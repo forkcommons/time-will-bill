@@ -15,7 +15,7 @@ from app.models import DataExport, DataImport, User
 from app.utils.backup import restore_backup as restore_backup_archive
 from app.utils.data_export import create_backup, export_filtered_data, export_user_data_gdpr
 from app.utils.data_import import ImportError as DataImportError
-from app.utils.data_import import import_csv_clients, import_csv_time_entries, import_from_harvest, import_from_toggl
+from app.utils.data_import import import_csv_clients, import_csv_time_entries, import_from_toggl
 from app.utils.error_handling import DEFAULT_CLIENT_ERROR, client_error_payload, client_error_response
 from app.utils.module_helpers import module_enabled
 
@@ -143,60 +143,18 @@ def import_toggl():
 @login_required
 @module_enabled("import_export")
 def import_harvest():
-    """
-    Import time entries from Harvest
-
-    Expected JSON body:
-    {
-        "account_id": "...",
-        "api_token": "...",
-        "start_date": "2024-01-01",
-        "end_date": "2024-12-31"
-    }
-    """
-    data = request.get_json()
-
-    if not data:
-        return jsonify({"error": "No data provided"}), 400
-
-    account_id = data.get("account_id")
-    api_token = data.get("api_token")
-    start_date_str = data.get("start_date")
-    end_date_str = data.get("end_date")
-
-    if not all([account_id, api_token, start_date_str, end_date_str]):
-        return jsonify({"error": "Missing required fields"}), 400
-
-    try:
-        # Parse dates
-        start_date = datetime.strptime(start_date_str, "%Y-%m-%d")
-        end_date = datetime.strptime(end_date_str, "%Y-%m-%d")
-
-        # Create import record
-        import_record = DataImport(
-            user_id=current_user.id, import_type="harvest", source_file=f"Harvest Account {account_id}"
-        )
-        db.session.add(import_record)
-        db.session.commit()
-
-        # Perform import
-        summary = import_from_harvest(
-            user_id=current_user.id,
-            account_id=account_id,
-            api_token=api_token,
-            start_date=start_date,
-            end_date=end_date,
-            import_record=import_record,
-        )
-
-        return jsonify({"success": True, "import_id": import_record.id, "summary": summary}), 200
-
-    except DataImportError as e:
-        current_app.logger.warning("Import validation failed: %s", e)
-        return client_error_response("Import failed", 400)
-    except Exception as e:
-        current_app.logger.error(f"Harvest import error: {str(e)}")
-        return jsonify({"error": "Import failed. Please check your credentials and try again."}), 500
+    """Harvest accounts are moved in with the harvest-fetch and harvest-load commands."""
+    return (
+        jsonify(
+            {
+                "error": (
+                    "Harvest is now moved in with the harvest-fetch and harvest-load commands. "
+                    "Use those commands instead of this import."
+                )
+            }
+        ),
+        410,
+    )
 
 
 @import_export_bp.route("/api/import/status/<int:import_id>")

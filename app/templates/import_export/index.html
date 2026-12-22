@@ -95,11 +95,7 @@
                 <!-- Harvest Import -->
                 <div class="mb-6">
                     <h3 class="text-lg font-medium text-gray-900 dark:text-white mb-2">{{ _('Import from Harvest') }}</h3>
-                    <p class="text-sm text-gray-600 dark:text-gray-400 mb-3">{{ _('Import time entries from Harvest') }}</p>
-
-                    <button onclick="showHarvestImportForm()" class="bg-orange-600 text-white px-4 py-2 rounded hover:bg-orange-700 transition">
-                        <i class="fas fa-clock mr-2"></i>{{ _('Import from Harvest') }}
-                    </button>
+                    <p class="text-sm text-gray-600 dark:text-gray-400">{{ _('Harvest is now moved in with the harvest-fetch and harvest-load commands.') }}</p>
                 </div>
 
                 {% if current_user.is_admin %}
@@ -248,44 +244,6 @@
                     {{ _('Import') }}
                 </button>
                 <button type="button" onclick="hideTogglImportForm()" class="flex-1 bg-gray-300 dark:bg-gray-600 text-gray-700 dark:text-white px-4 py-2 rounded hover:bg-gray-400 dark:hover:bg-gray-500 transition">
-                    {{ _('Cancel') }}
-                </button>
-            </div>
-        </form>
-    </div>
-</div>
-
-<!-- Harvest Import Modal -->
-<div id="harvest-modal" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-    <div class="bg-card-light dark:bg-card-dark rounded-lg p-6 max-w-md w-full mx-4">
-        <h3 class="text-xl font-semibold text-gray-900 dark:text-white mb-4">{{ _('Import from Harvest') }}</h3>
-
-        <form id="harvest-form" onsubmit="submitHarvestImport(event)" class="space-y-4">
-            <div>
-                <label class="form-label">{{ _('Account ID') }}</label>
-                <input type="text" name="account_id" required class="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md dark:bg-gray-700 dark:text-white">
-            </div>
-
-            <div>
-                <label class="form-label">{{ _('API Token') }}</label>
-                <input type="text" name="api_token" required class="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md dark:bg-gray-700 dark:text-white">
-            </div>
-
-            <div>
-                <label class="form-label">{{ _('Start Date') }}</label>
-                <input type="date" name="start_date" required class="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md dark:bg-gray-700 dark:text-white">
-            </div>
-
-            <div>
-                <label class="form-label">{{ _('End Date') }}</label>
-                <input type="date" name="end_date" required class="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md dark:bg-gray-700 dark:text-white">
-            </div>
-
-            <div class="flex space-x-3">
-                <button type="submit" class="flex-1 bg-orange-600 text-white px-4 py-2 rounded hover:bg-orange-700 transition">
-                    {{ _('Import') }}
-                </button>
-                <button type="button" onclick="hideHarvestImportForm()" class="flex-1 bg-gray-300 dark:bg-gray-600 text-gray-700 dark:text-white px-4 py-2 rounded hover:bg-gray-400 dark:hover:bg-gray-500 transition">
                     {{ _('Cancel') }}
                 </button>
             </div>
@@ -466,50 +424,6 @@ async function submitTogglImport(event) {
                 window.showToast({{ _('Import successful: %(count)s records imported', count='__N__')|tojson }}.replace('__N__', String(result.summary.successful)), 'success');
             }
             hideTogglImportForm();
-            loadImportHistory();
-        } else {
-            window.ttAlert({{ _('Error:')|tojson }} + ' ' + result.error, { variant: 'error' });
-        }
-    } catch (error) {
-        window.ttAlert({{ _('Error:')|tojson }} + ' ' + error.message, { variant: 'error' });
-    }
-}
-
-// Harvest Import
-function showHarvestImportForm() {
-    document.getElementById('harvest-modal').classList.remove('hidden');
-}
-
-function hideHarvestImportForm() {
-    document.getElementById('harvest-modal').classList.add('hidden');
-}
-
-async function submitHarvestImport(event) {
-    event.preventDefault();
-    const form = event.target;
-    const formData = new FormData(form);
-
-    const data = {
-        account_id: formData.get('account_id'),
-        api_token: formData.get('api_token'),
-        start_date: formData.get('start_date'),
-        end_date: formData.get('end_date')
-    };
-
-    try {
-        const response = await fetch('/api/import/harvest', {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify(data)
-        });
-
-        const result = await response.json();
-
-        if (response.ok) {
-            if (window.showToast) {
-                window.showToast({{ _('Import successful: %(count)s records imported', count='__N__')|tojson }}.replace('__N__', String(result.summary.successful)), 'success');
-            }
-            hideHarvestImportForm();
             loadImportHistory();
         } else {
             window.ttAlert({{ _('Error:')|tojson }} + ' ' + result.error, { variant: 'error' });

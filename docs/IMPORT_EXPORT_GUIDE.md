@@ -10,7 +10,7 @@ The TimeTracker Import/Export system provides comprehensive functionality for mi
 
 - **CSV Import**: Bulk import time entries from CSV files
 - **Toggl Track Import**: Direct integration with Toggl Track API
-- **Harvest Import**: Direct integration with Harvest API
+- **Harvest Move-In**: Two commands that move a Harvest account (see below)
 - **Backup Restore**: Restore from previous backups (admin only)
 - **Migration Wizard**: Step-by-step import process with preview
 
@@ -124,38 +124,24 @@ Toggl has rate limits on their API. For large imports:
 
 ---
 
-### Harvest Import
+### Harvest Move-In
 
-#### Prerequisites
+You move a Harvest account with two commands, run where TimeTracker runs. The first command only reads from Harvest and saves files. The second command reads those files.
 
-You'll need:
-- Harvest Account ID (find in Account Settings)
-- Personal Access Token (create in Developers → Personal Access Tokens)
+You need your Harvest Account ID and a Personal Access Token from a Harvest administrator. Put them in the environment variables `HARVEST_ACCOUNT_ID` and `HARVEST_TOKEN`.
 
-#### Steps to Import from Harvest
+```bash
+flask harvest-fetch --out harvest-export
+flask harvest-load --from harvest-export --admin your-admin-username --dry-run
+flask harvest-load --from harvest-export --admin your-admin-username --report harvest-report.json
+```
 
-1. Click "Import from Harvest"
-2. Enter your Account ID
-3. Enter your API Token
-4. Select date range for import
-5. Click "Import"
-6. Wait for the import to complete
-
-#### What Gets Imported
-
-- All time entries within the selected date range
-- Projects (automatically created if they don't exist)
-- Clients (linked to projects)
-- Tasks (if present in Harvest)
-- Notes
-- Billable status
-- Hours tracked
-
-#### Notes
-
-- Harvest provides daily totals rather than start/end times
-- Imported entries will have a default start time of 12:00 PM on the tracked date
-- Duration is preserved accurately
+- `--dry-run` checks everything and saves nothing. Use it first.
+- The load saves everything or nothing. If the hours do not match Harvest, it saves nothing and says why.
+- You can run the load again. Records that are already there are not added twice.
+- Running timers are not moved. Stop them in Harvest first.
+- New people cannot sign in until they use "forgot password" or an admin gives them a password.
+- The export folder holds private data. Delete it when you are done.
 
 ---
 
@@ -322,20 +308,6 @@ Content-Type: application/json
 }
 ```
 
-#### Harvest Import
-
-```http
-POST /api/import/harvest
-Content-Type: application/json
-
-{
-  "account_id": "12345",
-  "api_token": "your_api_token",
-  "start_date": "2024-01-01",
-  "end_date": "2024-12-31"
-}
-```
-
 #### Import Status
 
 ```http
@@ -444,7 +416,7 @@ GET /api/export/history
 **Problem**: "Project name is required" error
 - **Solution**: Ensure every row has a project_name value
 
-**Problem**: Toggl/Harvest import fails
+**Problem**: Toggl import fails
 - **Solution**:
   - Verify API credentials are correct
   - Check date range is valid
@@ -544,7 +516,6 @@ The Migration Wizard provides a guided experience for importing data from other 
 
 Select your source time tracker:
 - Toggl Track
-- Harvest
 - CSV file
 
 ### Step 2: Enter Credentials
