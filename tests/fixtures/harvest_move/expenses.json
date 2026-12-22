@@ -1,0 +1,13 @@
+[
+  {
+    "id": 1101,
+    "spent_date": "2025-03-18",
+    "user": {"id": 102, "name": "Alice Active"},
+    "project": {"id": 402, "name": "People Billing"},
+    "expense_category": {"id": 1001, "name": "Travel"},
+    "notes": "Made-up rail fare",
+    "total_cost": 42.50,
+    "billable": true,
+    "is_locked": false
+  }
+]

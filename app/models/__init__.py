@@ -54,6 +54,7 @@ from .extra_good import ExtraGood
 from .focus_session import FocusSession
 from .gamification import Badge, Leaderboard, LeaderboardEntry, UserBadge
 from .geofence import Geofence, GeofencePolicy
+from .harvest_import_map import HarvestImportMap
 from .import_export import DataExport, DataImport
 from .integration import Integration, IntegrationCredential, IntegrationEvent
 from .integration_external_event_link import IntegrationExternalEventLink
@@ -163,6 +164,7 @@ __all__ = [
     "FocusSession",
     "Geofence",
     "GeofencePolicy",
+    "HarvestImportMap",
     "RecurringBlock",
     "ReminderPolicy",
     "ReminderPolicyLevel",

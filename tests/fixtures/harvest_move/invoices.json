@@ -1,0 +1,20 @@
+[
+  {
+    "id": 901,
+    "number": "INV-100",
+    "client": {"id": 201, "name": "Example Client"},
+    "issue_date": "2024-04-01",
+    "due_date": "2024-05-01",
+    "amount": 146.30,
+    "state": "paid"
+  },
+  {
+    "id": 902,
+    "number": "INV-101",
+    "client": {"id": 201, "name": "Example Client"},
+    "issue_date": "2025-04-01",
+    "due_date": "2025-05-01",
+    "amount": 560.00,
+    "state": "paid"
+  }
+]
