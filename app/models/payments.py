@@ -305,14 +305,15 @@ class CreditNoteItem(db.Model):
             return disc_amt
         disc_pct = Decimal(str(self.discount_percent or 0))
         if disc_pct:
-            gross = Decimal(str(self.quantity or 1)) * Decimal(str(self.unit_price or 0))
+            gross = Decimal(str(self.quantity or 0)) * Decimal(str(self.unit_price or 0))
             return (gross * disc_pct / 100).quantize(Decimal("0.01"))
         return Decimal("0")
 
     @property
     def line_net(self) -> Decimal:
-        gross = Decimal(str(self.quantity or 1)) * Decimal(str(self.unit_price or 0))
-        return max(Decimal("0"), gross - self.line_discount_total)
+        """Net amount, below zero for a minus line, as on the bill."""
+        gross = Decimal(str(self.quantity or 0)) * Decimal(str(self.unit_price or 0))
+        return gross - self.line_discount_total
 
     def to_dict(self):
         return {
