@@ -82,18 +82,13 @@
                     <span class="text-text-muted-light dark:text-text-muted-dark">{{ _('Subtotal') }}:</span>
                     <span>{{ "%.2f"|format(invoice.subtotal) }} {{ invoice.currency_code }}</span>
                 </div>
-                {% if invoice.tax2_rate is not none %}
-                    {% for tax_line in invoice.tax_lines() %}
+                {% if invoice.tax2_rate is not none or invoice.tax_rate > 0 or invoice.tax_amount %}
+                    {% for tax_line in invoice.tax_rows() %}
                     <div class="flex justify-between">
                         <span class="text-text-muted-light dark:text-text-muted-dark">{{ _('Second tax') if tax_line.kind == 'second' else _('Tax') }} ({{ tax_line.rate|format_tax_rate }}%):</span>
                         <span>{{ "%.2f"|format(tax_line.amount) }} {{ invoice.currency_code }}</span>
                     </div>
                     {% endfor %}
-                {% elif invoice.tax_rate > 0 %}
-                <div class="flex justify-between">
-                    <span class="text-text-muted-light dark:text-text-muted-dark">{{ _('Tax') }} ({{ invoice.tax_rate|format_tax_rate }}%):</span>
-                    <span>{{ "%.2f"|format(invoice.tax_amount) }} {{ invoice.currency_code }}</span>
-                </div>
                 {% endif %}
                 <div class="flex justify-between text-lg font-bold pt-2 border-t border-border-light dark:border-border-dark">
                     <span>{{ _('Total') }}:</span>

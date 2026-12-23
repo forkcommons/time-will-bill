@@ -337,7 +337,10 @@ def build_context(invoice, settings=None) -> Dict[str, Any]:
                 }
             )
     has_second_tax = any(line.get("kind") == "second" for line in tax_lines)
-    from app.utils.tax_rates import format_tax_rate
+
+    from app.utils.tax_rates import format_tax_rate, merge_tax_lines
+
+    tax_rows = merge_tax_lines(tax_lines)
 
     invoice_view = InvoicePdfView(invoice, settings)
     if getattr(invoice, "project", None) is None:
@@ -357,6 +360,7 @@ def build_context(invoice, settings=None) -> Dict[str, Any]:
         "tax2_rate": (_to_decimal(invoice.tax2_rate) if getattr(invoice, "tax2_rate", None) is not None else None),
         "tax2_amount": _to_decimal(getattr(invoice, "tax2_amount", None)),
         "tax_lines": tax_lines,
+        "tax_rows": tax_rows,
         "has_second_tax": has_second_tax,
         "discount": discount,
         "show_breakdown": bool(tax_amount or discount or has_second_tax),

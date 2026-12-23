@@ -658,6 +658,8 @@ class InvoicePDFGenerator:
         invoice_wrapper.display_number = pdf_display_number(self.invoice, self.settings)
         if hasattr(self.invoice, "tax_lines"):
             invoice_wrapper.tax_lines = self.invoice.tax_lines
+        if hasattr(self.invoice, "tax_rows"):
+            invoice_wrapper.tax_rows = self.invoice.tax_rows
 
         # Convert relationships to lists
         try:
@@ -1398,26 +1400,21 @@ class InvoicePDFGenerator:
         """)
 
         # Tax if applicable
-        from app.utils.tax_rates import format_tax_rate
+        from app.utils.tax_rates import format_tax_rate, invoice_tax_rows
 
-        if getattr(self.invoice, "tax2_rate", None) is not None:
-            for tax_line in self.invoice.tax_lines():
+        tax_rate = getattr(self.invoice, "tax_rate", None) or 0
+        tax_amount = getattr(self.invoice, "tax_amount", None) or 0
+        if getattr(self.invoice, "tax2_rate", None) is not None or tax_rate > 0 or tax_amount:
+            for tax_row in invoice_tax_rows(self.invoice):
                 label = (
-                    f"Second tax ({format_tax_rate(tax_line['rate'])}%):"
-                    if tax_line["kind"] == "second"
-                    else f"Tax ({format_tax_rate(tax_line['rate'])}%):"
+                    f"Second tax ({format_tax_rate(tax_row['rate'])}%):"
+                    if tax_row["kind"] == "second"
+                    else f"Tax ({format_tax_rate(tax_row['rate'])}%):"
                 )
                 rows.append(f"""
             <tr>
                 <td colspan="3" class="num">{label}</td>
-                <td class="num">{self._format_currency(tax_line['amount'])}</td>
-            </tr>
-            """)
-        elif self.invoice.tax_rate > 0:
-            rows.append(f"""
-            <tr>
-                <td colspan="3" class="num">Tax ({format_tax_rate(self.invoice.tax_rate)}%):</td>
-                <td class="num">{self._format_currency(self.invoice.tax_amount)}</td>
+                <td class="num">{self._format_currency(tax_row['amount'])}</td>
             </tr>
             """)
 

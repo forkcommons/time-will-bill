@@ -330,25 +330,18 @@ class InvoicePDFGeneratorFallback:
         # Add totals
         data.append(["", "", _("Subtotal:"), self._format_currency(self.invoice.subtotal)])
 
-        from app.utils.tax_rates import format_tax_rate
+        from app.utils.tax_rates import format_tax_rate, invoice_tax_rows
 
-        if getattr(self.invoice, "tax2_rate", None) is not None:
-            for tax_line in self.invoice.tax_lines():
+        tax_rate = getattr(self.invoice, "tax_rate", None) or 0
+        tax_amount = getattr(self.invoice, "tax_amount", None) or 0
+        if getattr(self.invoice, "tax2_rate", None) is not None or tax_rate > 0 or tax_amount:
+            for tax_row in invoice_tax_rows(self.invoice):
                 label = (
-                    _("Second tax (%(rate)s%%):", rate=format_tax_rate(tax_line["rate"]))
-                    if tax_line["kind"] == "second"
-                    else _("Tax (%(rate)s%%):", rate=format_tax_rate(tax_line["rate"]))
+                    _("Second tax (%(rate)s%%):", rate=format_tax_rate(tax_row["rate"]))
+                    if tax_row["kind"] == "second"
+                    else _("Tax (%(rate)s%%):", rate=format_tax_rate(tax_row["rate"]))
                 )
-                data.append(["", "", label, self._format_currency(tax_line["amount"])])
-        elif self.invoice.tax_rate > 0:
-            data.append(
-                [
-                    "",
-                    "",
-                    _("Tax (%(rate)s%%):", rate=format_tax_rate(self.invoice.tax_rate)),
-                    self._format_currency(self.invoice.tax_amount),
-                ]
-            )
+                data.append(["", "", label, self._format_currency(tax_row["amount"])])
 
         data.append(["", "", _("Total Amount:"), self._format_currency(self.invoice.total_amount)])
 

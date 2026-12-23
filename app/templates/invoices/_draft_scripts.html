@@ -156,6 +156,7 @@
       }
       const amount = document.createElement('dd');
       amount.setAttribute('data-live', '');
+      if (taxLines.length === 1) amount.id = 'draftTax';
       amount.textContent = (line.amount || '') + ' ' + (currency || '');
       row.appendChild(term);
       row.appendChild(amount);

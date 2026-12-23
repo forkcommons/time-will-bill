@@ -2674,6 +2674,8 @@ def duplicate_invoice(invoice_id):
         notes=original_invoice.notes,
         terms=original_invoice.terms,
         currency_code=original_invoice.currency_code,
+        discount_percent=original_invoice.discount_percent,
+        discount_amount=original_invoice.discount_amount,
     )
 
     db.session.add(new_invoice)
@@ -2693,6 +2695,8 @@ def duplicate_invoice(invoice_id):
             tax_rate=original_item.tax_rate,
             tax2_applies=original_item.tax2_applies,
             vat_category=original_item.vat_category,
+            discount_percent=original_item.discount_percent,
+            discount_amount=original_item.discount_amount,
         )
         db.session.add(new_item)
 
@@ -3734,7 +3738,12 @@ def _draft_totals(invoice):
         "total": _money_text(invoice.total_amount),
         "currency": invoice.currency_code,
     }
-    if invoice.tax2_rate is not None:
+    rows = invoice.tax_rows()
+    # One plain tax: the page shows the VAT category under it.
+    plain_note = ""
+    if len(rows) == 1 and rows[0]["kind"] == "first":
+        plain_note = " · ".join(filter(None, [(invoice.vat_category or "S").upper(), invoice.vat_exemption_reason]))
+    if rows:
         totals["tax_lines"] = [
             {
                 "label": (
@@ -3742,10 +3751,10 @@ def _draft_totals(invoice):
                     if line["kind"] == "second"
                     else _("VAT %(rate)s%%", rate=format_tax_rate(line["rate"]))
                 ),
-                "note": (_("on the price plus the first tax") if line["kind"] == "second" and line["compound"] else ""),
+                "note": (_("on the price plus the first tax") if line["kind"] == "second" and line["compound"] else plain_note),
                 "amount": _money_text(line["amount"]),
             }
-            for line in invoice.tax_lines()
+            for line in rows
         ]
     return totals
 
