@@ -16,7 +16,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Set
 
 import sqlalchemy as sa
 from sqlalchemy import inspect as sa_inspect
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 from sqlalchemy.orm.attributes import NO_VALUE, PASSIVE_NO_INITIALIZE
 
 from app import db
@@ -53,15 +53,15 @@ def _pending_project_with_client(project, session):
     client = session.get(Client, project.client_id)
     if client is None:
         return project
-    return SimpleNamespace(id=project.id, hourly_rate=project.hourly_rate, client_obj=client)
+    return SimpleNamespace(id=project.id, hourly_rate=project.hourly_rate, client_obj=client, _source_project=project)
 
 
-def _configured_rate(project, client, user_id, start_time, session=None):
+def _configured_rate(project, client, user_id, start_time, session=None, task=None):
     """Configured rate for an entry target, using the invoice resolver's rule."""
     from app.utils.invoice_time_entry_items import resolve_configured_entry_rate
 
     project = _pending_project_with_client(project, session)
-    target = SimpleNamespace(project=project, client=client, user_id=user_id, start_time=start_time)
+    target = SimpleNamespace(project=project, client=client, user_id=user_id, start_time=start_time, task=task)
     return resolve_configured_entry_rate(target)
 
 
@@ -80,22 +80,32 @@ def _billable_hours(entry) -> Decimal:
     return round_quantity(Decimal(str(seconds)) / Decimal("3600"))
 
 
-def _rate_cache_key(project, client, user_id, on_date):
+def _task_identity(task):
+    if task is None:
+        return None
+    task_id = getattr(task, "id", None)
+    if task_id is not None:
+        return ("task", task_id)
+    return ("task-new", id(task))
+
+
+def _rate_cache_key(project, client, user_id, on_date, task=None):
+    task_key = _task_identity(task)
     if project is not None:
         project_key = ("project", project.id if project.id is not None else id(project))
-        return (project_key, user_id, on_date)
+        return (project_key, task_key, user_id, on_date)
     if client is not None:
         client_key = ("client", client.id if client.id is not None else id(client))
     else:
         client_key = ("client", None)
-    return (client_key,)
+    return (client_key, task_key, user_id, on_date)
 
 
-def _cached_configured_rate(project, client, user_id, start_time, cache, session=None):
+def _cached_configured_rate(project, client, user_id, start_time, cache, session=None, task=None):
     on_date = start_time.date() if start_time else None
-    key = _rate_cache_key(project, client, user_id, on_date)
+    key = _rate_cache_key(project, client, user_id, on_date, task)
     if key not in cache:
-        cache[key] = _configured_rate(project, client, user_id, start_time, session)
+        cache[key] = _configured_rate(project, client, user_id, start_time, session, task)
     return cache[key]
 
 
@@ -121,6 +131,41 @@ def _effective_project(entry, state, session):
     if entry.project_id is not None:
         return session.get(Project, entry.project_id)
     return None
+
+
+def _effective_task(entry, state, session, tasks_by_id=None):
+    from app.models import Task
+
+    rel_hist = state.get_history("task", PASSIVE_NO_INITIALIZE)
+    if rel_hist.has_changes():
+        if rel_hist.added:
+            return rel_hist.added[0]
+        return entry.__dict__.get("task")
+    fk_hist = state.get_history("task_id", PASSIVE_NO_INITIALIZE)
+    if fk_hist.has_changes():
+        task_id = fk_hist.added[0] if fk_hist.added else entry.task_id
+        if task_id is None:
+            return None
+        if tasks_by_id is not None:
+            return tasks_by_id.get(task_id)
+        return session.get(Task, task_id)
+    if "task" in entry.__dict__:
+        return entry.__dict__["task"]
+    if entry.task_id is not None:
+        if tasks_by_id is not None:
+            return tasks_by_id.get(entry.task_id)
+        return session.get(Task, entry.task_id)
+    return None
+
+
+def _tasks_by_id_for_entries(session, entries):
+    task_ids = {entry.task_id for entry in entries if getattr(entry, "task_id", None) is not None}
+    if not task_ids:
+        return {}
+    from app.models import Task
+
+    with session.no_autoflush:
+        return {task.id: task for task in Task.query.filter(Task.id.in_(task_ids)).all()}
 
 
 def _effective_client(entry, state, session):
@@ -329,6 +374,7 @@ def save_rates_before_flush(session: Session) -> None:
             return
 
         cache: Dict[tuple, Any] = {}
+        tasks_by_id = _tasks_by_id_for_entries(session, [entry for entry, _is_new in to_resolve])
         with session.no_autoflush:
             for entry, is_new in to_resolve:
                 try:
@@ -336,7 +382,8 @@ def save_rates_before_flush(session: Session) -> None:
                     project = _effective_project(entry, state, session)
                     client = _effective_client(entry, state, session) if project is None else None
                     user_id = _effective_user_id(entry, state)
-                    rate = _cached_configured_rate(project, client, user_id, entry.start_time, cache, session)
+                    task = _effective_task(entry, state, session, tasks_by_id)
+                    rate = _cached_configured_rate(project, client, user_id, entry.start_time, cache, session, task)
                     if is_new:
                         if rate.found:
                             entry.billable_rate = rate.rate
@@ -389,9 +436,13 @@ def fill_missing_rates(dry_run: bool = False, project_id: Optional[int] = None) 
     try:
         while True:
             with session.no_autoflush:
-                query = session.query(TimeEntry).filter(
-                    TimeEntry.id > last_id,
-                    TimeEntry.billable_rate.is_(None),
+                query = (
+                    session.query(TimeEntry)
+                    .options(joinedload(TimeEntry.task))
+                    .filter(
+                        TimeEntry.id > last_id,
+                        TimeEntry.billable_rate.is_(None),
+                    )
                 )
                 if project_id is not None:
                     query = query.filter(TimeEntry.project_id == project_id)
@@ -409,7 +460,10 @@ def fill_missing_rates(dry_run: bool = False, project_id: Optional[int] = None) 
                     project = _effective_project(entry, state, session)
                     client = _effective_client(entry, state, session) if project is None else None
                     user_id = _effective_user_id(entry, state)
-                    configured = _cached_configured_rate(project, client, user_id, entry.start_time, cache, session)
+                    task = _effective_task(entry, state, session)
+                    configured = _cached_configured_rate(
+                        project, client, user_id, entry.start_time, cache, session, task
+                    )
                     if not configured.found:
                         result["no_rate"] += 1
                         continue
@@ -450,6 +504,7 @@ def reprice_unbilled(project_id: int, dry_run: bool = False) -> Dict[str, Any]:
             with session.no_autoflush:
                 batch = (
                     session.query(TimeEntry)
+                    .options(joinedload(TimeEntry.task))
                     .filter(TimeEntry.id > last_id, TimeEntry.project_id == project_id)
                     .order_by(TimeEntry.id.asc())
                     .limit(BATCH_SIZE)
@@ -468,7 +523,10 @@ def reprice_unbilled(project_id: int, dry_run: bool = False) -> Dict[str, Any]:
                     project = _effective_project(entry, state, session)
                     client = _effective_client(entry, state, session) if project is None else None
                     user_id = _effective_user_id(entry, state)
-                    configured = _cached_configured_rate(project, client, user_id, entry.start_time, cache, session)
+                    task = _effective_task(entry, state, session)
+                    configured = _cached_configured_rate(
+                        project, client, user_id, entry.start_time, cache, session, task
+                    )
                     hours = _billable_hours(entry)
                     if configured.found:
                         new_rate = _bill_rate(configured.rate)
@@ -511,7 +569,7 @@ def reprice_moved_entries(entry_ids: Sequence[int], project_id: Optional[int]) -
         with session.no_autoflush:
             for start in range(0, len(ids), BATCH_SIZE):
                 chunk = ids[start : start + BATCH_SIZE]
-                batch = TimeEntry.query.filter(TimeEntry.id.in_(chunk)).all()
+                batch = TimeEntry.query.options(joinedload(TimeEntry.task)).filter(TimeEntry.id.in_(chunk)).all()
                 active_ids = _active_invoice_entry_ids(session, [entry.id for entry in batch])
                 for entry in batch:
                     if entry.paid or entry.id in active_ids:
@@ -520,7 +578,11 @@ def reprice_moved_entries(entry_ids: Sequence[int], project_id: Optional[int]) -
                         client = None
                         if project is None and entry.client_id is not None:
                             client = session.get(Client, entry.client_id)
-                        rate = _cached_configured_rate(project, client, entry.user_id, entry.start_time, cache, session)
+                        state = sa_inspect(entry)
+                        task = _effective_task(entry, state, session)
+                        rate = _cached_configured_rate(
+                            project, client, entry.user_id, entry.start_time, cache, session, task
+                        )
                         entry.billable_rate = rate.rate if rate.found else None
                     except Exception:
                         logger.warning(

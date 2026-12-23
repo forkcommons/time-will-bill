@@ -2,7 +2,7 @@ import csv
 import io
 import re
 from datetime import date, datetime
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 
 from flask import (
     Blueprint,
@@ -37,6 +37,7 @@ from app.services.task_service import normalize_assignee_ids, task_assigned_to_a
 from app.utils.db import safe_commit
 from app.utils.error_handling import sanitize_log_value
 from app.utils.pagination import get_pagination_params
+from app.utils.permissions import user_can_edit_project
 from app.utils.safe_redirect import safe_redirect, safe_redirect_target
 from app.utils.scope_filter import get_active_projects_for_user, user_can_access_project
 from app.utils.timezone import convert_app_datetime_to_user, now_in_app_timezone
@@ -94,6 +95,20 @@ def _parse_assignee_ids_from_form(form=None):
             expanded.append(text)
     singular = form.get("assigned_to") or form.get("assignee_id") or form.get("user_id")
     return normalize_assignee_ids(assignee_ids=expanded, assigned_to=singular)
+
+
+def _parse_task_hourly_rate(value):
+    """Parse an optional task hourly price; return (rate, invalid)."""
+    text = (value or "").strip()
+    if not text:
+        return None, False
+    try:
+        rate = Decimal(text)
+        if not rate.is_finite() or rate < 0:
+            return None, True
+    except (InvalidOperation, TypeError, ValueError):
+        return None, True
+    return rate, False
 
 
 @tasks_bp.route("/tasks")
@@ -265,6 +280,7 @@ def create_task():
                 projects=projects,
                 users=users,
                 kanban_columns=KanbanColumn.get_active_columns(project_id=None),
+                can_edit_project_rates=any(user_can_edit_project(current_user, p) for p in projects),
             )
 
         # Sanitize and validate name
@@ -279,6 +295,7 @@ def create_task():
                 projects=projects,
                 users=users,
                 kanban_columns=KanbanColumn.get_active_columns(project_id=None),
+                can_edit_project_rates=any(user_can_edit_project(current_user, p) for p in projects),
             )
 
         # Validate project exists
@@ -292,6 +309,7 @@ def create_task():
                 projects=projects,
                 users=users,
                 kanban_columns=KanbanColumn.get_active_columns(project_id=None),
+                can_edit_project_rates=any(user_can_edit_project(current_user, p) for p in projects),
             )
 
         # Scope check: deny if user cannot access the selected project
@@ -304,7 +322,24 @@ def create_task():
                 projects=projects,
                 users=users,
                 kanban_columns=KanbanColumn.get_active_columns(project_id=None),
+                can_edit_project_rates=any(user_can_edit_project(current_user, p) for p in projects),
             )
+
+        can_edit_project_rates = user_can_edit_project(current_user, project)
+        hourly_rate = None
+        if can_edit_project_rates:
+            hourly_rate, invalid_hourly_rate = _parse_task_hourly_rate(request.form.get("hourly_rate"))
+            if invalid_hourly_rate:
+                flash(_("Invalid hourly rate format"), "error")
+                projects = get_active_projects_for_user(current_user)
+                users = User.query.order_by(User.username).all()
+                return render_template(
+                    "tasks/create.html",
+                    projects=projects,
+                    users=users,
+                    kanban_columns=KanbanColumn.get_active_columns(project_id=None),
+                    can_edit_project_rates=True,
+                )
 
         # Validate priority
         if priority not in ["low", "medium", "high", "urgent"]:
@@ -340,6 +375,7 @@ def create_task():
                     projects=projects,
                     users=users,
                     kanban_columns=KanbanColumn.get_active_columns(project_id=None),
+                    can_edit_project_rates=can_edit_project_rates,
                 )
 
         # Gantt color (hex e.g. #3b82f6)
@@ -369,6 +405,7 @@ def create_task():
             color=color_val,
             status=status,
             tags=tags_val,
+            hourly_rate=hourly_rate,
         )
 
         if not result["success"]:
@@ -380,6 +417,7 @@ def create_task():
                 projects=projects,
                 users=users,
                 kanban_columns=KanbanColumn.get_active_columns(project_id=None),
+                can_edit_project_rates=can_edit_project_rates,
             )
 
         task = result["task"]
@@ -398,6 +436,7 @@ def create_task():
                 users=users,
                 kanban_columns=KanbanColumn.get_columns_with_global_fallback(project_id=project_id),
                 custom_field_definitions=_task_custom_field_definitions(),
+                can_edit_project_rates=can_edit_project_rates,
             )
         if not safe_commit("create_task_custom_fields", {"task_id": task.id}):
             flash(_("Could not save custom fields due to a database error."), "error")
@@ -441,6 +480,7 @@ def create_task():
         users=users,
         kanban_columns=KanbanColumn.get_active_columns(project_id=None),
         custom_field_definitions=_task_custom_field_definitions(),
+        can_edit_project_rates=any(user_can_edit_project(current_user, p) for p in projects),
     )
 
 
@@ -540,6 +580,8 @@ def edit_task(task_id):
         flash(_("You can only edit tasks you created"), "error")
         return redirect(url_for("tasks.view_task", task_id=task.id))
 
+    can_edit_project_rates = user_can_edit_project(current_user, db.session.get(Project, task.project_id))
+
     if request.method == "POST":
         # Preload context for potential validation errors
         projects = Project.query.filter_by(status="active").order_by(Project.name).all()
@@ -563,6 +605,7 @@ def edit_task(task_id):
                 task=task,
                 projects=projects,
                 users=users,
+                can_edit_project_rates=can_edit_project_rates,
                 kanban_columns=KanbanColumn.get_columns_with_global_fallback(project_id=task.project_id),
             )
 
@@ -576,6 +619,7 @@ def edit_task(task_id):
                 task=task,
                 projects=projects,
                 users=users,
+                can_edit_project_rates=can_edit_project_rates,
                 kanban_columns=KanbanColumn.get_columns_with_global_fallback(project_id=task.project_id),
             )
 
@@ -594,6 +638,7 @@ def edit_task(task_id):
                 task=task,
                 projects=projects,
                 users=users,
+                can_edit_project_rates=can_edit_project_rates,
                 kanban_columns=KanbanColumn.get_columns_with_global_fallback(project_id=task.project_id),
             )
         new_project = Project.query.filter_by(id=project_id, status="active").first()
@@ -604,8 +649,24 @@ def edit_task(task_id):
                 task=task,
                 projects=projects,
                 users=users,
+                can_edit_project_rates=can_edit_project_rates,
                 kanban_columns=KanbanColumn.get_columns_with_global_fallback(project_id=task.project_id),
             )
+
+        can_edit_project_rates = user_can_edit_project(current_user, new_project)
+        hourly_rate = None
+        if can_edit_project_rates:
+            hourly_rate, invalid_hourly_rate = _parse_task_hourly_rate(request.form.get("hourly_rate"))
+            if invalid_hourly_rate:
+                flash(_("Invalid hourly rate format"), "error")
+                return render_template(
+                    "tasks/edit.html",
+                    task=task,
+                    projects=projects,
+                    users=users,
+                    can_edit_project_rates=can_edit_project_rates,
+                    kanban_columns=KanbanColumn.get_columns_with_global_fallback(project_id=task.project_id),
+                )
 
         # Validate priority
         if priority not in ["low", "medium", "high", "urgent"]:
@@ -633,6 +694,7 @@ def edit_task(task_id):
                     task=task,
                     projects=projects,
                     users=users,
+                    can_edit_project_rates=can_edit_project_rates,
                     kanban_columns=KanbanColumn.get_columns_with_global_fallback(project_id=task.project_id),
                 )
 
@@ -669,6 +731,8 @@ def edit_task(task_id):
         task.description = description
         task.priority = priority
         task.estimated_hours = estimated_hours
+        if can_edit_project_rates:
+            task.hourly_rate = hourly_rate
         task.due_date = due_date
         task.set_assignees(assignee_ids)
         # Tags (comma-separated, max 500 chars)
@@ -702,6 +766,7 @@ def edit_task(task_id):
                     task=task,
                     projects=projects,
                     users=users,
+                    can_edit_project_rates=can_edit_project_rates,
                     kanban_columns=KanbanColumn.get_columns_with_global_fallback(project_id=task.project_id),
                     milestones=Milestone.query.filter_by(project_id=task.project_id)
                     .order_by(Milestone.due_date.asc().nullslast(), Milestone.name)
@@ -735,6 +800,7 @@ def edit_task(task_id):
                             task=task,
                             projects=projects,
                             users=users,
+                            can_edit_project_rates=can_edit_project_rates,
                             kanban_columns=KanbanColumn.get_columns_with_global_fallback(project_id=task.project_id),
                         )
                     else:
@@ -747,6 +813,7 @@ def edit_task(task_id):
                                 task=task,
                                 projects=projects,
                                 users=users,
+                                can_edit_project_rates=can_edit_project_rates,
                                 kanban_columns=KanbanColumn.get_columns_with_global_fallback(
                                     project_id=task.project_id
                                 ),
@@ -808,6 +875,7 @@ def edit_task(task_id):
                             task=task,
                             projects=projects,
                             users=users,
+                            can_edit_project_rates=can_edit_project_rates,
                             kanban_columns=KanbanColumn.get_columns_with_global_fallback(project_id=task.project_id),
                         )
             except ValueError as e:
@@ -817,6 +885,7 @@ def edit_task(task_id):
                     task=task,
                     projects=projects,
                     users=users,
+                    can_edit_project_rates=can_edit_project_rates,
                     kanban_columns=KanbanColumn.get_columns_with_global_fallback(project_id=task.project_id),
                 )
 
@@ -831,6 +900,7 @@ def edit_task(task_id):
                 task=task,
                 projects=projects,
                 users=users,
+                can_edit_project_rates=can_edit_project_rates,
                 kanban_columns=KanbanColumn.get_columns_with_global_fallback(project_id=task.project_id),
                 milestones=Milestone.query.filter_by(project_id=task.project_id)
                 .order_by(Milestone.due_date.asc().nullslast(), Milestone.name)
@@ -848,6 +918,7 @@ def edit_task(task_id):
                 task=task,
                 projects=projects,
                 users=users,
+                can_edit_project_rates=can_edit_project_rates,
                 kanban_columns=KanbanColumn.get_columns_with_global_fallback(project_id=task.project_id),
             )
 
@@ -879,6 +950,7 @@ def edit_task(task_id):
         task=task,
         projects=projects,
         users=users,
+        can_edit_project_rates=can_edit_project_rates,
         kanban_columns=KanbanColumn.get_columns_with_global_fallback(project_id=task.project_id),
         milestones=Milestone.query.filter_by(project_id=task.project_id)
         .order_by(Milestone.due_date.asc().nullslast(), Milestone.name)

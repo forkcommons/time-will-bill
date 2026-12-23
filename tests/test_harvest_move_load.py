@@ -238,10 +238,14 @@ def test_load_imports_supported_harvest_data_and_reports_warnings(app, admin_use
     assert set(tasks) == {"403:701", "403:702", "401:704", "401:705"}
     assert tasks["403:701"].name == "Design"
     assert tasks["403:701"].status == "todo"
+    assert tasks["403:701"].hourly_rate == Decimal("150.00")
     assert tasks["403:702"].name == "Review"
     assert tasks["403:702"].status == "done"
+    assert tasks["403:702"].hourly_rate == Decimal("180.00")
     assert tasks["401:704"].name == "Internal Admin"
+    assert tasks["401:704"].hourly_rate is None
     assert tasks["401:705"].name == "General Work"
+    assert tasks["401:705"].hourly_rate is None
 
     assert RateOverride.query.count() == 3
     alice_data = _map("user", "102").data
@@ -258,7 +262,8 @@ def test_load_imports_supported_harvest_data_and_reports_warnings(app, admin_use
     assert sum("fixed fee" in warning for warning in warnings) == 1
     assert any("monthly fees" in warning for warning in warnings)
     assert any("milestone fees" in warning for warning in warnings)
-    assert any("bills by tasks" in warning for warning in warnings)
+    assert not any("bills by tasks" in warning or "per-task rates" in warning for warning in warnings)
+    assert not any("rounded to 2 decimals" in warning for warning in warnings if "task" in warning)
 
     assert report["running_timers"] == [
         {
@@ -1294,27 +1299,31 @@ def test_commit_inside_step_raises_harvest_load_error(app, admin_user, monkeypat
     assert Client.query.filter_by(name="Must not be saved").count() == 0
 
 
-def test_harvest_task_price_differs_from_every_app_price_and_gives_no_difference(app, admin_user, capsys):
+def test_harvest_task_prices_are_saved_and_money_report_agrees_with_harvest(app, admin_user, capsys):
     report = load_export(FIXTURE_FOLDER, admin_user.id)
 
     assert report["ok"] is True
     assert report["rate_differences"]["count"] == 0
     assert report["rate_differences"]["examples"] == []
     assert report["unbilled_at_wrong_rate"] == []
+    assert not any("bills by tasks" in warning or "per-task rates" in warning for warning in report["warnings"])
     entry_8 = _entry_for("8")
     entry_9 = _entry_for("9")
-    assert resolve_configured_entry_rate(entry_8).found is False
-    assert resolve_configured_entry_rate(entry_9).found is False
+    assert resolve_configured_entry_rate(entry_8).found is True
+    assert resolve_configured_entry_rate(entry_8).rate == Decimal("150.00")
+    assert resolve_configured_entry_rate(entry_9).found is True
+    assert resolve_configured_entry_rate(entry_9).rate == Decimal("180.00")
     assert resolve_entry_rate(entry_8).rate == Decimal("150.00")
     assert resolve_entry_rate(entry_9).rate == Decimal("180.00")
+    assert db.session.get(Task, entry_8.task_id).hourly_rate == Decimal("150.00")
+    assert db.session.get(Task, entry_9.task_id).hourly_rate == Decimal("180.00")
 
     _print_summary(report)
     output = capsys.readouterr().out
     assert "CHECK BEFORE YOU BILL:" not in output
     assert "Rate differences: 0" in output
-    assert "Project 'Task Billing' bills by tasks in Harvest" in output
-    assert "new hours use the app's price settings" in output
-    assert "Moved hours keep Harvest's price even if the project price changes later" in output
+    assert "bills by tasks in Harvest" not in output
+    assert "per-task rates" not in output
 
 
 def test_started_time_accepts_24_hour_and_single_digit_hours(app, admin_user, export_tmp):
@@ -1390,17 +1399,115 @@ def test_harvest_move_guide_documents_scope_files_and_export_folder():
     section = guide.split("### Harvest Move-In", 1)[1].split("\n---", 1)[0]
     for phrase in (
         "Moved:** people, clients, contacts, projects, tasks, rates, hours, bills, payments, expenses and receipts",
-        "Not moved:** time off, estimates, retainer balances, monthly and fixed fee settings and task prices",
+        "Task prices for Harvest projects that bill by task are saved on each task",
+        "Not moved:** time off, estimates, retainer balances, monthly and fixed fee settings",
         "harvest-fetch --files-only",
         "Do not edit an old bill",
         "Keep the export folder in a safe, private place",
         "old bill PDFs are only there",
         "nothing already loaded is updated",
         "Moved hours keep Harvest's price even if the project price changes later",
+        "The same holds when a task's price changes",
         "New hours still use this app's price settings",
-        "task prices do not exist yet",
+        "person override for the date, task price, project override for the date, project price, then client price",
+        "Harvest task prices are rounded to 2 decimals; if that changes a price, the load adds one warning with the count",
         "loads the exact hours",
         "uses the unrounded hours",
         "more than 2 decimals",
     ):
         assert phrase in section
+
+
+def test_harvest_load_saves_task_rates_only_for_by_task_projects(app, admin_user, export_tmp):
+    export_folder = _copy_export(export_tmp)
+    assignments_path = export_folder / "task_assignments.json"
+    assignments = _read_json(assignments_path)
+    assignments.extend(
+        [
+            {
+                "id": 603,
+                "project": {"id": 401, "name": "Project Billing"},
+                "task": {"id": 704, "name": "Internal Admin"},
+                "is_active": True,
+                "billable": True,
+                "hourly_rate": 88.88,
+                "budget": None,
+            },
+            {
+                "id": 604,
+                "project": {"id": 402, "name": "People Billing"},
+                "task": {"id": 701, "name": "Design"},
+                "is_active": True,
+                "billable": True,
+                "hourly_rate": 77.77,
+                "budget": None,
+            },
+        ]
+    )
+    _write_json(assignments_path, assignments)
+    manifest_path = export_folder / "manifest.json"
+    manifest = _read_json(manifest_path)
+    manifest["resources"]["task_assignments"]["count"] = len(assignments)
+    _write_json(manifest_path, manifest)
+
+    report = load_export(export_folder, admin_user.id)
+
+    assert report["ok"] is True
+    assert report["rate_differences"]["count"] == 0
+    tasks = {
+        map_row.harvest_id: db.session.get(Task, map_row.local_id)
+        for map_row in HarvestImportMap.query.filter_by(kind="project_task").all()
+    }
+    assert tasks["403:701"].hourly_rate == Decimal("150.00")
+    assert tasks["403:702"].hourly_rate == Decimal("180.00")
+    assert tasks["401:704"].hourly_rate is None
+    assert tasks["401:705"].hourly_rate is None
+    assert tasks["402:701"].hourly_rate is None
+    assert _map("project", "401").data["bill_by"] == "Project"
+    assert _map("project", "402").data["bill_by"] == "People"
+    assert _map("project", "403").data["bill_by"] == "Tasks"
+
+
+def test_harvest_task_rate_rounding_warns_once_with_count(app, admin_user, export_tmp):
+    export_folder = _copy_export(export_tmp)
+    assignments_path = export_folder / "task_assignments.json"
+    assignments = _read_json(assignments_path)
+    next(row for row in assignments if row["id"] == 601)["hourly_rate"] = 150.005
+    next(row for row in assignments if row["id"] == 602)["hourly_rate"] = 180.004
+    _write_json(assignments_path, assignments)
+
+    report = load_export(export_folder, admin_user.id)
+
+    assert report["ok"] is True
+    assert report["rate_differences"]["count"] == 0
+    assert report["billable_amount_by_year"]["ok"] is True
+    tasks = {
+        map_row.harvest_id: db.session.get(Task, map_row.local_id)
+        for map_row in HarvestImportMap.query.filter_by(kind="project_task").all()
+    }
+    assert tasks["403:701"].hourly_rate == Decimal("150.01")
+    assert tasks["403:702"].hourly_rate == Decimal("180.00")
+    rounding_warnings = [w for w in report["warnings"] if "task assignment hourly rates were rounded" in w]
+    assert len(rounding_warnings) == 1
+    assert rounding_warnings[0].startswith("2 Harvest task assignment hourly rates were rounded to 2 decimals")
+
+
+def test_harvest_later_load_does_not_update_loaded_task_rates(app, admin_user, export_tmp):
+    export_folder = _copy_export(export_tmp)
+    first = load_export(export_folder, admin_user.id)
+    assert first["ok"] is True
+    task_id = _map("project_task", "403:701").local_id
+    assert db.session.get(Task, task_id).hourly_rate == Decimal("150.00")
+
+    assignments_path = export_folder / "task_assignments.json"
+    assignments = _read_json(assignments_path)
+    next(row for row in assignments if row["id"] == 601)["hourly_rate"] = 200.00
+    _write_json(assignments_path, assignments)
+
+    second = load_export(export_folder, admin_user.id)
+
+    assert second["ok"] is True
+    assert second["created"]["tasks"] == 0
+    assert second["already_there"]["tasks"] == 4
+    assert second["warnings"] == []
+    assert db.session.get(Task, task_id).hourly_rate == Decimal("150.00")

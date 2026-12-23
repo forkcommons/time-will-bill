@@ -36,18 +36,19 @@ class RateOverride(db.Model):
     user = db.relationship("User", backref=db.backref("rate_overrides", lazy="dynamic"))
 
     @classmethod
-    def resolve_rate(cls, project, user_id=None, on_date=None):
+    def resolve_rate(cls, project, user_id=None, on_date=None, task=None):
         """Resolve effective hourly rate for a project/user at a given date."""
-        rate, _source = cls.resolve_rate_with_source(project, user_id=user_id, on_date=on_date)
+        rate, _source = cls.resolve_rate_with_source(project, user_id=user_id, on_date=on_date, task=task)
         return rate
 
     @classmethod
-    def resolve_rate_with_source(cls, project, user_id=None, on_date=None):
+    def resolve_rate_with_source(cls, project, user_id=None, on_date=None, task=None):
         """Resolve the effective hourly rate and report where it came from.
 
         Returns ``(rate, source)``. ``source`` is one of ``"user_override"``,
-        ``"project_override"``, ``"project"``, ``"client"``, or ``None`` when no
-        rate is configured anywhere in the chain (``rate`` is then ``Decimal("0")``).
+        ``"task"``, ``"project_override"``, ``"project"``, ``"client"``, or ``None``
+        when no rate is configured anywhere in the chain (``rate`` is then
+        ``Decimal("0")``).
         """
         if not project:
             return Decimal("0"), None
@@ -58,16 +59,27 @@ class RateOverride(db.Model):
             if user_ovr:
                 return Decimal(user_ovr.hourly_rate), "user_override"
 
-        # Step 2: project-level override
+        # Step 2: task price, only when the task belongs to this project
+        task_project = getattr(task, "__dict__", {}).get("project") if task is not None else None
+        task_project_id = getattr(task, "project_id", None) if task is not None else None
+        project_source = getattr(project, "_source_project", project)
+        belongs_to_project = (
+            task_project_id is not None and project.id is not None and task_project_id == project.id
+        ) or (task_project is not None and (task_project is project or task_project is project_source))
+        task_rate = getattr(task, "hourly_rate", None) if belongs_to_project else None
+        if task_rate is not None:
+            return Decimal(str(task_rate)), "task"
+
+        # Step 3: project-level override
         proj_ovr = cls._override_query(project.id, None, on_date).first()
         if proj_ovr:
             return Decimal(proj_ovr.hourly_rate), "project_override"
 
-        # Step 3: project rate
+        # Step 4: project rate
         if project.hourly_rate:
             return Decimal(project.hourly_rate), "project"
 
-        # Step 4: client default
+        # Step 5: client default
         try:
             if project.client_obj and project.client_obj.default_hourly_rate:
                 return Decimal(project.client_obj.default_hourly_rate), "client"

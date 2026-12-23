@@ -105,6 +105,15 @@
                             </div>
                         </div>
 
+                        {% if can_edit_project_rates %}
+                        <!-- Task hourly price -->
+                        <div class="mb-4">
+                            <label for="hourly_rate" class="form-label">{{ _('Hourly price for this task (optional)') }}</label>
+                            <input type="number" id="hourly_rate" name="hourly_rate" value="{{ request.form.get('hourly_rate', '') }}" step="0.01" min="0" placeholder="0.00" class="form-input">
+                            <p class="text-xs text-text-muted-light dark:text-text-muted-dark mt-1">{{ _('Leave empty to use the project and client prices. Enter 0 for free work.') }}</p>
+                        </div>
+                        {% endif %}
+
                         <!-- Assignment (multi-user) -->
                         <div class="mb-4">
                             <label for="assignee_ids" class="form-label">{{ _('Assign To') }}</label>
