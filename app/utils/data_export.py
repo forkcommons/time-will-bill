@@ -234,7 +234,11 @@ def create_backup(user_id):
         "clients": [_client_to_dict(c) for c in Client.query.all()],
         "projects": [_project_to_dict(p) for p in Project.query.all()],
         "tasks": [_task_to_dict(t) for t in Task.query.all()],
-        "time_entries": [_time_entry_to_dict(te) for te in TimeEntry.query.all()],
+        # The saved price is only in this admin backup; people's own exports leave it out
+        "time_entries": [
+            {**_time_entry_to_dict(te), "billable_rate": None if te.billable_rate is None else str(te.billable_rate)}
+            for te in TimeEntry.query.all()
+        ],
         "expenses": [_expense_to_dict(e) for e in Expense.query.all()],
         "expense_categories": [_expense_category_to_dict(ec) for ec in ExpenseCategory.query.all()],
         "mileage": [_mileage_to_dict(m) for m in Mileage.query.all()],
