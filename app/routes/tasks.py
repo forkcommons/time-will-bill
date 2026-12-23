@@ -2,7 +2,7 @@ import csv
 import io
 import re
 from datetime import date, datetime
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from flask import (
     Blueprint,
@@ -97,6 +97,9 @@ def _parse_assignee_ids_from_form(form=None):
     return normalize_assignee_ids(assignee_ids=expanded, assigned_to=singular)
 
 
+_MAX_TASK_HOURLY_RATE = Decimal("9999999.99")
+
+
 def _parse_task_hourly_rate(value):
     """Parse an optional task hourly price; return (rate, invalid)."""
     text = (value or "").strip()
@@ -105,6 +108,9 @@ def _parse_task_hourly_rate(value):
     try:
         rate = Decimal(text)
         if not rate.is_finite() or rate < 0:
+            return None, True
+        rate = rate.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        if rate > _MAX_TASK_HOURLY_RATE:
             return None, True
     except (InvalidOperation, TypeError, ValueError):
         return None, True
@@ -327,7 +333,7 @@ def create_task():
 
         can_edit_project_rates = user_can_edit_project(current_user, project)
         hourly_rate = None
-        if can_edit_project_rates:
+        if can_edit_project_rates and "hourly_rate" in request.form:
             hourly_rate, invalid_hourly_rate = _parse_task_hourly_rate(request.form.get("hourly_rate"))
             if invalid_hourly_rate:
                 flash(_("Invalid hourly rate format"), "error")
@@ -655,7 +661,8 @@ def edit_task(task_id):
 
         can_edit_project_rates = user_can_edit_project(current_user, new_project)
         hourly_rate = None
-        if can_edit_project_rates:
+        should_write_rate = can_edit_project_rates and "hourly_rate" in request.form
+        if should_write_rate:
             hourly_rate, invalid_hourly_rate = _parse_task_hourly_rate(request.form.get("hourly_rate"))
             if invalid_hourly_rate:
                 flash(_("Invalid hourly rate format"), "error")
@@ -698,11 +705,32 @@ def edit_task(task_id):
                     kanban_columns=KanbanColumn.get_columns_with_global_fallback(project_id=task.project_id),
                 )
 
+        from app.services.custom_field_service import CustomFieldService
+
+        cf_service = CustomFieldService()
+        missing_label = cf_service.apply_from_form(task, "task", request.form)
+        if missing_label:
+            flash(_("Custom field '%(field)s' is required", field=missing_label), "error")
+            return render_template(
+                "tasks/edit.html",
+                task=task,
+                projects=projects,
+                users=users,
+                can_edit_project_rates=can_edit_project_rates,
+                kanban_columns=KanbanColumn.get_columns_with_global_fallback(project_id=task.project_id),
+                milestones=Milestone.query.filter_by(project_id=task.project_id)
+                .order_by(Milestone.due_date.asc().nullslast(), Milestone.name)
+                .all(),
+                custom_field_definitions=_task_custom_field_definitions(),
+            )
+
         # Update task
         # Handle project change first so any early returns (status flows) still persist it
         if project_id != task.project_id:
             old_project_id = task.project_id
             task.project_id = project_id
+            if should_write_rate:
+                task.hourly_rate = hourly_rate
             # Keep related time entries consistent with the task's project; entries on an
             # invoice are frozen and stay where they are
             try:
@@ -731,7 +759,7 @@ def edit_task(task_id):
         task.description = description
         task.priority = priority
         task.estimated_hours = estimated_hours
-        if can_edit_project_rates:
+        if should_write_rate:
             task.hourly_rate = hourly_rate
         task.due_date = due_date
         task.set_assignees(assignee_ids)
@@ -756,6 +784,7 @@ def edit_task(task_id):
         if selected_status and selected_status in valid_statuses and selected_status != task.status:
             wip_error = KanbanColumn.wip_violation_message(task.project_id, selected_status, task_id=task.id)
             if wip_error:
+                db.session.rollback()
                 flash(wip_error, "error")
                 from app.services.custom_field_service import CustomFieldService
 
@@ -807,6 +836,7 @@ def edit_task(task_id):
                         try:
                             task.start_task()
                         except ValueError as e:
+                            db.session.rollback()
                             flash(sanitize_log_value(e, max_len=200), "error")
                             return render_template(
                                 "tasks/edit.html",
@@ -879,6 +909,7 @@ def edit_task(task_id):
                             kanban_columns=KanbanColumn.get_columns_with_global_fallback(project_id=task.project_id),
                         )
             except ValueError as e:
+                db.session.rollback()
                 flash(sanitize_log_value(e, max_len=200), "error")
                 return render_template(
                     "tasks/edit.html",
@@ -888,25 +919,6 @@ def edit_task(task_id):
                     can_edit_project_rates=can_edit_project_rates,
                     kanban_columns=KanbanColumn.get_columns_with_global_fallback(project_id=task.project_id),
                 )
-
-        from app.services.custom_field_service import CustomFieldService
-
-        cf_service = CustomFieldService()
-        missing_label = cf_service.apply_from_form(task, "task", request.form)
-        if missing_label:
-            flash(_("Custom field '%(field)s' is required", field=missing_label), "error")
-            return render_template(
-                "tasks/edit.html",
-                task=task,
-                projects=projects,
-                users=users,
-                can_edit_project_rates=can_edit_project_rates,
-                kanban_columns=KanbanColumn.get_columns_with_global_fallback(project_id=task.project_id),
-                milestones=Milestone.query.filter_by(project_id=task.project_id)
-                .order_by(Milestone.due_date.asc().nullslast(), Milestone.name)
-                .all(),
-                custom_field_definitions=_task_custom_field_definitions(),
-            )
 
         # Always update the updated_at timestamp to local time after edits
         task.updated_at = now_in_app_timezone()

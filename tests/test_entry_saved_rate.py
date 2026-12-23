@@ -661,6 +661,98 @@ def test_admin_backup_keeps_the_saved_rate_and_own_export_does_not(app, user, ad
         assert "billable_rate" not in handle.read()
 
 
+def test_task_move_to_no_price_clears_rate_that_belonged_to_old_task(app, user):
+    client = Client(name="Old Task Rate Client", default_hourly_rate=None)
+    client.status = "active"
+    db.session.add(client)
+    db.session.flush()
+    project = _project(client, user, name="Old Task Rate Project", rate=None)
+    task_a = Task(name="Priced Task A", project_id=project.id, created_by=user.id, hourly_rate=Decimal("150.00"))
+    task_b = Task(name="Unpriced Task B", project_id=project.id, created_by=user.id)
+    db.session.add_all([task_a, task_b])
+    db.session.commit()
+
+    to_task = _entry(user, project=project, task_id=task_a.id)
+    to_none = _entry(user, project=project, task_id=task_a.id)
+    db.session.commit()
+    assert _fresh(to_task).billable_rate == Decimal("150")
+    assert _fresh(to_none).billable_rate == Decimal("150")
+
+    to_task = _fresh(to_task)
+    to_task.task_id = task_b.id
+    db.session.commit()
+    assert _fresh(to_task).billable_rate is None
+
+    to_none = _fresh(to_none)
+    to_none.task_id = None
+    db.session.commit()
+    assert _fresh(to_none).billable_rate is None
+
+
+def test_task_move_keeps_saved_rate_that_was_not_the_old_task_price(app, user):
+    client = Client(name="Manual Rate Client", default_hourly_rate=None)
+    client.status = "active"
+    db.session.add(client)
+    db.session.flush()
+    project = _project(client, user, name="Manual Rate Project", rate=None)
+    task_a = Task(name="Priced Task A", project_id=project.id, created_by=user.id, hourly_rate=Decimal("150.00"))
+    task_b = Task(name="Unpriced Task B", project_id=project.id, created_by=user.id)
+    db.session.add_all([task_a, task_b])
+    db.session.commit()
+
+    entry = _entry(user, project=project, task_id=task_a.id, billable_rate=Decimal("175.00"))
+    db.session.commit()
+    assert _fresh(entry).billable_rate == Decimal("175")
+
+    entry = _fresh(entry)
+    entry.task_id = task_b.id
+    db.session.commit()
+    assert _fresh(entry).billable_rate == Decimal("175")
+
+
+def test_string_task_id_saves_task_price_on_create_and_move(app, user, project):
+    task_a = Task(name="String Price A", project_id=project.id, created_by=user.id, hourly_rate=Decimal("123.45"))
+    task_b = Task(name="String Price B", project_id=project.id, created_by=user.id, hourly_rate=Decimal("145.67"))
+    db.session.add_all([task_a, task_b])
+    db.session.commit()
+
+    created = _entry(user, project=project, task_id=str(task_a.id))
+    db.session.commit()
+    assert _fresh(created).billable_rate == Decimal("123.45")
+
+    moved = _fresh(created)
+    moved.task_id = str(task_b.id)
+    db.session.commit()
+    refreshed = _fresh(moved)
+    assert refreshed.task_id == task_b.id
+    assert refreshed.billable_rate == Decimal("145.67")
+
+
+def test_admin_backup_keeps_task_price_and_own_export_does_not(app, user, admin_user, project):
+    import json
+
+    from app.utils.data_export import create_backup, export_user_data_gdpr
+
+    task = Task(
+        project_id=project.id,
+        name="Backup Priced Task",
+        created_by=user.id,
+        hourly_rate=Decimal("66.66"),
+    )
+    db.session.add(task)
+    db.session.flush()
+    task.set_assignees([user.id])
+    db.session.commit()
+
+    with open(create_backup(admin_user.id)["filepath"], encoding="utf-8") as handle:
+        backup_task = next(t for t in json.load(handle)["tasks"] if t["id"] == task.id)
+    assert Decimal(backup_task["hourly_rate"]) == Decimal("66.66")
+
+    with open(export_user_data_gdpr(user.id)["filepath"], encoding="utf-8") as handle:
+        own_task = next(t for t in json.load(handle)["tasks"] if t["id"] == task.id)
+    assert "hourly_rate" not in own_task
+
+
 def test_new_project_and_client_in_same_flush_are_seen(app, user):
     with db.session.no_autoflush:
         client = Client(name="Same Flush Client", default_hourly_rate=Decimal("60.00"))

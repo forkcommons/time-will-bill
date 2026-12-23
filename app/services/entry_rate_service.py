@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 from datetime import date, datetime
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from types import SimpleNamespace
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set
 
@@ -80,6 +80,25 @@ def _billable_hours(entry) -> Decimal:
     return round_quantity(Decimal(str(seconds)) / Decimal("3600"))
 
 
+def _normalized_task_id(task_id):
+    """Task id as the integer used by the lookup dict when it is a numeric string."""
+    if isinstance(task_id, str):
+        candidate = task_id.strip()
+        if candidate.isdigit():
+            return int(candidate)
+    return task_id
+
+
+def _same_saved_rate(saved, task_rate) -> bool:
+    """True when a saved entry price is the same money as a task's own price."""
+    if saved is None or task_rate is None:
+        return False
+    try:
+        return Decimal(str(saved)) == Decimal(str(task_rate))
+    except (InvalidOperation, TypeError, ValueError):
+        return False
+
+
 def _task_identity(task):
     if task is None:
         return None
@@ -143,7 +162,7 @@ def _effective_task(entry, state, session, tasks_by_id=None):
         return entry.__dict__.get("task")
     fk_hist = state.get_history("task_id", PASSIVE_NO_INITIALIZE)
     if fk_hist.has_changes():
-        task_id = fk_hist.added[0] if fk_hist.added else entry.task_id
+        task_id = _normalized_task_id(fk_hist.added[0] if fk_hist.added else entry.task_id)
         if task_id is None:
             return None
         if tasks_by_id is not None:
@@ -152,20 +171,74 @@ def _effective_task(entry, state, session, tasks_by_id=None):
     if "task" in entry.__dict__:
         return entry.__dict__["task"]
     if entry.task_id is not None:
+        task_id = _normalized_task_id(entry.task_id)
         if tasks_by_id is not None:
-            return tasks_by_id.get(entry.task_id)
-        return session.get(Task, entry.task_id)
+            return tasks_by_id.get(task_id)
+        return session.get(Task, task_id)
     return None
 
 
 def _tasks_by_id_for_entries(session, entries):
-    task_ids = {entry.task_id for entry in entries if getattr(entry, "task_id", None) is not None}
+    task_ids = {
+        _normalized_task_id(getattr(entry, "task_id", None))
+        for entry in entries
+        if getattr(entry, "task_id", None) is not None
+    }
+    task_ids.discard(None)
     if not task_ids:
         return {}
     from app.models import Task
 
     with session.no_autoflush:
         return {task.id: task for task in Task.query.filter(Task.id.in_(task_ids)).all()}
+
+
+def _old_task_for_change(entry, state, session):
+    """Return the task an entry is moving away from, or None when the task did not change."""
+    from app.models import Task
+
+    rel_hist = state.get_history("task", PASSIVE_NO_INITIALIZE)
+    fk_hist = state.get_history("task_id", PASSIVE_NO_INITIALIZE)
+    rel_changed = rel_hist.has_changes()
+    fk_changed = fk_hist.has_changes()
+    if not rel_changed and not fk_changed:
+        return None
+
+    old_obj = None
+    old_id = NO_VALUE
+    new_obj = None
+    new_id = entry.task_id
+    if rel_changed:
+        if rel_hist.deleted:
+            old_obj = rel_hist.deleted[0]
+            old_id = getattr(old_obj, "id", None)
+        else:
+            old_id = None
+        if rel_hist.added:
+            new_obj = rel_hist.added[0]
+            new_id = getattr(new_obj, "id", None)
+        else:
+            new_id = None
+    elif fk_changed:
+        if fk_hist.deleted:
+            old_id = fk_hist.deleted[0]
+        else:
+            old_id = state.committed_state.get("task_id", NO_VALUE)
+        if old_id is NO_VALUE and entry.id is not None:
+            old_row = _old_scalar_row(entry, session)
+            if old_row is not None:
+                old_id = old_row.task_id
+        new_id = fk_hist.added[0] if fk_hist.added else entry.task_id
+
+    if old_obj is None and old_id is not NO_VALUE and old_id is not None:
+        old_obj = session.get(Task, _normalized_task_id(old_id))
+    if old_obj is None:
+        return None
+    if new_obj is not None and old_obj is new_obj:
+        return None
+    if old_id is not NO_VALUE and old_id is not None and _normalized_task_id(old_id) == _normalized_task_id(new_id):
+        return None
+    return old_obj
 
 
 def _effective_client(entry, state, session):
@@ -254,6 +327,9 @@ def _tracked_change(entry, state, session) -> bool:
             continue
         old = old_value(name, hist)
         new = hist.added[0] if hist.added else getattr(entry, name)
+        if name == "task_id" and old is not NO_VALUE:
+            old = _normalized_task_id(old)
+            new = _normalized_task_id(new)
         if old is NO_VALUE or old != new:
             return True
 
@@ -398,6 +474,11 @@ def save_rates_before_flush(session: Session) -> None:
                     ):
                         # Moved to a place without a price: the old price does not belong there
                         entry.billable_rate = None
+                    else:
+                        old_task = _old_task_for_change(entry, state, session)
+                        if old_task is not None and _same_saved_rate(old_task.hourly_rate, entry.billable_rate):
+                            # The saved price came from the task being left, not from this placement
+                            entry.billable_rate = None
                 except Exception:
                     logger.warning(
                         "Could not resolve the saved rate for time entry %s",
