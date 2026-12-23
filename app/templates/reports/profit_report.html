@@ -37,7 +37,7 @@
 {% if mixed_currency %}
 <div class="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200 rounded-xl p-4 mb-6" role="status">
     <i class="fas fa-coins mr-2"></i>
-    {{ _('Amounts use different currencies') }} ({{ currencies|join(', ') }}). {{ _('Money totals are not added.') }}
+    {{ _('Amounts use different currencies') }} ({{ currencies|join(', ') }}). {{ _('Amounts in different currencies are not added together.') }}
 </div>
 {% endif %}
 
