@@ -13,11 +13,12 @@ import math
 import re
 from collections import defaultdict
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
 from app import db
 from app.models import Project, Task, TimeEntry
-from app.services.entry_money_service import billable_money
+from app.services.entry_money_service import billable_money_and_hours
 from app.services.llm_service import AIServiceError, LLMService
 from app.utils.error_handling import sanitize_log_value
 
@@ -188,16 +189,18 @@ class ForecastService:
         budget_hours = _safe_float(getattr(project, "estimated_hours", 0))
         budget_amount = _safe_float(getattr(project, "budget_amount", 0))
         hourly_rate = _safe_float(getattr(project, "hourly_rate", 0))
+        derived_rate: Optional[Decimal] = None
         if hourly_rate <= 0 and budget_hours > 0 and budget_amount > 0:
-            try:
-                hourly_rate = budget_amount / budget_hours
-            except ZeroDivisionError:
-                hourly_rate = 0.0
+            derived_rate = Decimal(str(budget_amount)) / Decimal(str(budget_hours))
+            hourly_rate = float(derived_rate)
 
         hours_remaining = max(0.0, budget_hours - total_logged_hours)
         budget_used_percent = _clamp_percent((total_logged_hours / budget_hours) * 100) if budget_hours > 0 else 0
         try:
-            budget_amount_used = round(float(billable_money(entry_query)), 2)
+            entered_money, billable_hours = billable_money_and_hours(entry_query)
+            if derived_rate is not None and entered_money == 0 and billable_hours > 0:
+                entered_money = billable_hours * derived_rate
+            budget_amount_used = round(float(entered_money), 2)
         except Exception:
             logger.exception(
                 "ForecastService: budget money query failed for project %s", sanitize_log_value(project_id)

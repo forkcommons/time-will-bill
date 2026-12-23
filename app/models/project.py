@@ -1,6 +1,8 @@
 from datetime import datetime
 from decimal import Decimal
 
+from sqlalchemy import case, func
+
 from app import db
 
 
@@ -147,6 +149,9 @@ class Project(db.Model):
     @property
     def total_hours(self):
         """Calculate total hours spent on this project"""
+        precomputed = getattr(self, "_precomputed_total_hours", None)
+        if precomputed is not None:
+            return precomputed
         from .time_entry import TimeEntry
 
         total_seconds = (
@@ -160,6 +165,9 @@ class Project(db.Model):
     @property
     def total_billable_hours(self):
         """Calculate total billable hours spent on this project"""
+        precomputed = getattr(self, "_precomputed_total_billable_hours", None)
+        if precomputed is not None:
+            return precomputed
         from .time_entry import TimeEntry
 
         total_seconds = (
@@ -175,6 +183,9 @@ class Project(db.Model):
         """Calculate billable value from each entry's resolved rate."""
         if not self.billable:
             return 0.0
+        precomputed = getattr(self, "_precomputed_money", None)
+        if precomputed is not None:
+            return float(precomputed)
         from app.services.entry_money_service import billable_money
         from .time_entry import TimeEntry
 
@@ -187,6 +198,9 @@ class Project(db.Model):
     @property
     def total_costs(self):
         """Calculate total project costs (expenses)"""
+        precomputed = getattr(self, "_precomputed_total_costs", None)
+        if precomputed is not None:
+            return precomputed
         from .project_cost import ProjectCost
 
         total = (
@@ -197,6 +211,9 @@ class Project(db.Model):
     @property
     def total_billable_costs(self):
         """Calculate total billable project costs"""
+        precomputed = getattr(self, "_precomputed_total_billable_costs", None)
+        if precomputed is not None:
+            return precomputed
         from .project_cost import ProjectCost
 
         total = (
@@ -220,6 +237,9 @@ class Project(db.Model):
     @property
     def budget_consumed_amount(self):
         """Compute consumed budget from each entry's resolved billable rate."""
+        precomputed = getattr(self, "_precomputed_money", None)
+        if precomputed is not None:
+            return float(precomputed)
         try:
             from app.services.entry_money_service import billable_money
             from .time_entry import TimeEntry
@@ -243,6 +263,75 @@ class Project(db.Model):
             return self.budget_consumed_amount >= float(self.budget_amount) * threshold
         except Exception:
             return False
+
+    @classmethod
+    def precompute_page_stats(cls, projects, *, include_hours=False, include_costs=False):
+        """Share grouped time-entry money and list statistics across a page of projects."""
+        project_list = [project for project in projects if project is not None]
+        project_ids = [project.id for project in project_list if project.id is not None]
+        if not project_ids:
+            return
+
+        from app.services.entry_money_service import billable_money
+        from .project_cost import ProjectCost
+        from .time_entry import TimeEntry
+
+        money_query = TimeEntry.query.filter(
+            TimeEntry.project_id.in_(project_ids),
+            TimeEntry.end_time.isnot(None),
+        )
+        money_by_project = billable_money(money_query, "project_id")
+        for project in project_list:
+            project._precomputed_money = float(money_by_project.get(project.id, Decimal("0")))
+
+        if include_hours:
+            seconds_rows = (
+                db.session.query(
+                    TimeEntry.project_id,
+                    func.coalesce(func.sum(TimeEntry.duration_seconds), 0),
+                    func.coalesce(
+                        func.sum(case((TimeEntry.billable.is_(True), TimeEntry.duration_seconds), else_=0)),
+                        0,
+                    ),
+                )
+                .filter(
+                    TimeEntry.project_id.in_(project_ids),
+                    TimeEntry.end_time.isnot(None),
+                )
+                .group_by(TimeEntry.project_id)
+                .all()
+            )
+            hours_by_project = {
+                project_id: (round((total or 0) / 3600, 2), round((billable or 0) / 3600, 2))
+                for project_id, total, billable in seconds_rows
+            }
+            for project in project_list:
+                total_hours, billable_hours = hours_by_project.get(project.id, (0.0, 0.0))
+                project._precomputed_total_hours = total_hours
+                project._precomputed_total_billable_hours = billable_hours
+
+        if include_costs:
+            cost_rows = (
+                db.session.query(
+                    ProjectCost.project_id,
+                    func.coalesce(func.sum(ProjectCost.amount), 0),
+                    func.coalesce(
+                        func.sum(case((ProjectCost.billable.is_(True), ProjectCost.amount), else_=0)),
+                        0,
+                    ),
+                )
+                .filter(ProjectCost.project_id.in_(project_ids))
+                .group_by(ProjectCost.project_id)
+                .all()
+            )
+            costs_by_project = {
+                project_id: (Decimal(str(total or 0)), Decimal(str(billable or 0)))
+                for project_id, total, billable in cost_rows
+            }
+            for project in project_list:
+                total_costs, billable_costs = costs_by_project.get(project.id, (Decimal("0"), Decimal("0")))
+                project._precomputed_total_costs = float(total_costs)
+                project._precomputed_total_billable_costs = float(billable_costs)
 
     def get_entries_by_user(self, user_id=None, start_date=None, end_date=None):
         """Get time entries for this project, optionally filtered by user and date range"""

@@ -1232,6 +1232,14 @@ def export_project_excel():
         can_view_all=can_view_all,
     )
     projects_data = report_data["projects_data"]
+    export_projects_data = [
+        {
+            **project_data,
+            "total_hours": project_data.get("total_hours_exact", project_data.get("total_hours", 0)),
+            "billable_hours": project_data.get("billable_hours_exact", project_data.get("billable_hours", 0)),
+        }
+        for project_data in projects_data
+    ]
 
     from app.telemetry.otel_setup import business_span, record_export_duration_seconds
 
@@ -1242,7 +1250,7 @@ def export_project_excel():
         export_type="project_report",
         num_projects=len(projects_data),
     ):
-        output, filename = create_project_report_excel(projects_data, start_date, end_date)
+        output, filename = create_project_report_excel(export_projects_data, start_date, end_date)
     record_export_duration_seconds(time.monotonic() - _exp_t0, "project_report")
 
     # Track event
@@ -1728,6 +1736,8 @@ def unpaid_hours_report():
                                 "project_id": p["project"].id,
                                 "project_name": p["project"].name,
                                 "hours": p["hours"],
+                                "amount": p.get("amount", 0.0),
+                                "show_rate": p.get("show_rate", False),
                                 "rate": p["rate"],
                             }
                             for p in d["projects"]

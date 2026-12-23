@@ -53,10 +53,12 @@ def budget_dashboard():
             .all()
         )
 
+    Project.precompute_page_stats(projects)
+
     # Get budget status for each project
     project_budgets = []
     for project in projects:
-        budget_status = get_budget_status(project.id)
+        budget_status = get_budget_status(project.id, project=project)
         if budget_status:
             project_budgets.append(budget_status)
 
@@ -162,7 +164,7 @@ def get_resource_allocation(project_id):
             return jsonify({"error": "Access denied"}), 403
 
     days = request.args.get("days", 30, type=int)
-    allocation = analyze_resource_allocation(project_id, days)
+    allocation = analyze_resource_allocation(project_id, days, user=current_user)
 
     if allocation is None:
         return jsonify({"error": "Project not found"}), 404
@@ -346,7 +348,7 @@ def project_budget_detail(project_id):
     completion_estimate = estimate_completion_date(project_id, 30)
 
     # Get resource allocation
-    resource_allocation = analyze_resource_allocation(project_id, 30)
+    resource_allocation = analyze_resource_allocation(project_id, 30, user=current_user)
 
     # Get cost trends
     cost_trends = analyze_cost_trends(project_id, 90, "week")
@@ -399,8 +401,10 @@ def get_budget_summary():
         "projects": [],
     }
 
+    Project.precompute_page_stats(projects)
+
     for project in projects:
-        budget_status = get_budget_status(project.id)
+        budget_status = get_budget_status(project.id, project=project)
         if budget_status:
             summary["total_budget"] += budget_status["budget_amount"]
             summary["total_consumed"] += budget_status["consumed_amount"]
