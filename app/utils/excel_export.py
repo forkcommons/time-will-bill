@@ -663,3 +663,203 @@ def create_payments_list_excel(payments):
     filename = f"payments_list_{timestamp}.xlsx"
 
     return output, filename
+
+
+def create_profit_report_excel(
+    rows,
+    totals,
+    start_date,
+    end_date,
+    unknown_cost_hours=0,
+    mixed_currency=False,
+    currencies=None,
+    default_currency=None,
+):
+    """Create an Excel workbook for the profit report.
+
+    Args:
+        rows: Per-project profit row dictionaries.
+        totals: Totals row dictionary (money fields may be None when currencies differ).
+        start_date: Report start date string.
+        end_date: Report end date string.
+        unknown_cost_hours: Hours in the period with no known people cost.
+        mixed_currency: True when something in the report could not be added because currencies differ.
+        currencies: Currency codes contributing to the report.
+        default_currency: App currency code used for work value and people cost.
+
+    Returns:
+        tuple: (BytesIO object with Excel file, filename)
+    """
+    if not default_currency:
+        try:
+            from app.models import Settings
+
+            settings = Settings.get_settings()
+            default_currency = ((settings.currency if settings else None) or "EUR").strip().upper() or "EUR"
+        except Exception:
+            default_currency = "EUR"
+    app_currency = (default_currency or "EUR").strip().upper() or "EUR"
+
+    def normalize_currency(code):
+        return ((code or "").strip().upper()) or None
+
+    def set_money(cell, value, currency=None):
+        cell.value = value
+        code = normalize_currency(currency)
+        if code and code != app_currency:
+            cell.number_format = f'#,##0.00 "{code}"'
+        else:
+            cell.number_format = "#,##0.00"
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Profit Report"
+
+    header_font = Font(bold=True, color="FFFFFF")
+    header_fill = PatternFill(start_color="4472C4", end_color="4472C4", fill_type="solid")
+    border = Border(
+        left=Side(style="thin"), right=Side(style="thin"), top=Side(style="thin"), bottom=Side(style="thin")
+    )
+
+    ws.merge_cells("A1:I1")
+    title_cell = ws["A1"]
+    title_cell.value = f"Profit Report: {start_date} to {end_date}"
+    title_cell.font = Font(bold=True, size=14)
+    title_cell.alignment = Alignment(horizontal="center")
+
+    headers = [
+        "Project",
+        "Value of Work",
+        "Payments Received",
+        "Cost of People",
+        "Expenses",
+        "Other Costs",
+        "Profit",
+        "Profit %",
+        "Hours Without Cost",
+    ]
+    for col_num, header in enumerate(headers, 1):
+        cell = ws.cell(row=3, column=col_num, value=header)
+        cell.font = header_font
+        cell.fill = header_fill
+        cell.border = border
+
+    for row_num, row in enumerate(rows, 4):
+        row_mixed = bool(row.get("mixed_currencies"))
+        project_cell = ws.cell(row=row_num, column=1, value=row.get("project_name", ""))
+        project_cell.border = border
+
+        work_cell = ws.cell(row=row_num, column=2)
+        work_cell.border = border
+        set_money(work_cell, row.get("work_value", 0), app_currency)
+
+        revenue_cell = ws.cell(row=row_num, column=3)
+        revenue_cell.border = border
+        if row.get("revenue_mixed_currencies"):
+            revenue_cell.value = "Mixed currencies"
+        else:
+            set_money(revenue_cell, row.get("revenue", 0), row.get("revenue_currency") or app_currency)
+
+        labor_cell = ws.cell(row=row_num, column=4)
+        labor_cell.border = border
+        set_money(labor_cell, row.get("labor_cost", 0), app_currency)
+
+        expenses_cell = ws.cell(row=row_num, column=5)
+        expenses_cell.border = border
+        if row.get("expenses_mixed_currencies"):
+            expenses_cell.value = "Mixed currencies"
+        else:
+            set_money(expenses_cell, row.get("expenses", 0), row.get("expenses_currency") or app_currency)
+
+        costs_cell = ws.cell(row=row_num, column=6)
+        costs_cell.border = border
+        if row.get("project_costs_mixed_currencies"):
+            costs_cell.value = "Mixed currencies"
+        else:
+            set_money(
+                costs_cell,
+                row.get("project_costs", 0),
+                row.get("project_costs_currency") or app_currency,
+            )
+
+        profit_cell = ws.cell(row=row_num, column=7)
+        profit_cell.border = border
+        percent_cell = ws.cell(row=row_num, column=8)
+        percent_cell.border = border
+        if row_mixed:
+            profit_cell.value = "Mixed currencies"
+            percent_cell.value = "—"
+        else:
+            set_money(profit_cell, row.get("margin", 0), row.get("margin_currency") or app_currency)
+            percent_cell.value = row.get("margin_percent", 0)
+            percent_cell.number_format = '0.00"%"'
+
+        hours_cell = ws.cell(row=row_num, column=9, value=float(row.get("unknown_cost_hours", 0) or 0))
+        hours_cell.border = border
+        hours_cell.number_format = "0.00"
+
+    totals = totals or {}
+    total_row = len(rows) + 4
+    ws.cell(row=total_row, column=1, value="TOTALS").font = Font(bold=True)
+    money_columns = (
+        (2, "work_value", "work_value_currency"),
+        (3, "revenue", "revenue_currency"),
+        (4, "labor_cost", "labor_cost_currency"),
+        (5, "expenses", "expenses_currency"),
+        (6, "project_costs", "project_costs_currency"),
+        (7, "margin", "margin_currency"),
+    )
+    for col_num, key, currency_key in money_columns:
+        cell = ws.cell(row=total_row, column=col_num)
+        cell.border = border
+        value = totals.get(key)
+        if value is None:
+            cell.value = "Mixed currencies"
+        else:
+            set_money(cell, value, totals.get(currency_key) or app_currency)
+
+    percent_cell = ws.cell(row=total_row, column=8)
+    percent_cell.border = border
+    percent_value = totals.get("margin_percent")
+    if percent_value is None:
+        percent_cell.value = "—"
+    else:
+        percent_cell.value = percent_value
+        percent_cell.number_format = '0.00"%"'
+
+    hours_cell = ws.cell(row=total_row, column=9, value=float(unknown_cost_hours or 0))
+    hours_cell.border = border
+    hours_cell.number_format = "0.00"
+
+    note_row = total_row + 2
+    if mixed_currency:
+        labels = ", ".join(sorted(currencies or []))
+        ws.cell(
+            row=note_row,
+            column=1,
+            value=f"Amounts use different currencies ({labels}); money totals are not added.",
+        )
+        note_row += 1
+    if float(unknown_cost_hours or 0) > 0:
+        ws.cell(
+            row=note_row,
+            column=1,
+            value=f"{float(unknown_cost_hours):.2f} hours have no known cost, so the real profit is lower",
+        )
+
+    for col_idx, col in enumerate(ws.columns, 1):
+        max_length = 0
+        column = get_column_letter(col_idx)
+        for cell in col:
+            try:
+                if cell.value and len(str(cell.value)) > max_length:
+                    max_length = len(str(cell.value))
+            except (AttributeError, TypeError):
+                pass
+        ws.column_dimensions[column].width = min(max_length + 2, 50)
+
+    output = io.BytesIO()
+    wb.save(output)
+    output.seek(0)
+    filename = f"profit_report_{start_date}_to_{end_date}.xlsx"
+    return output, filename

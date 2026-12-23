@@ -9,9 +9,10 @@ import pytest
 pytestmark = [pytest.mark.integration]
 
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 
 from app import db
-from app.models import TimeEntry
+from app.models import Expense, TimeEntry, UserCostRate
 from app.services.metrics_service import MetricsService
 
 # ---------------------------------------------------------------------------
@@ -71,15 +72,17 @@ def _add_entry(user, project, *, seconds, billable, when):
 def test_profitability_computes_labor_cost_and_margin(app, user, project):
     start = date.today() - timedelta(days=7)
     end = date.today() + timedelta(days=1)
-    # 1 billable hour at the project's 75.00/h rate, no revenue booked
+    # 1 billable hour at the project's 75.00/h price by a person who costs 30.00/h, nothing paid yet
+    db.session.add(UserCostRate(user_id=user.id, cost_rate=30))
     _add_entry(user, project, seconds=3600, billable=True, when=datetime.utcnow() - timedelta(days=1))
     db.session.commit()
 
     rows = MetricsService().profitability_by_project(start, end, is_admin=True)
     row = next(r for r in rows if r["project_id"] == project.id)
-    assert row["labor_cost"] == pytest.approx(75.0)
+    assert row["work_value"] == pytest.approx(75.0)
+    assert row["labor_cost"] == pytest.approx(30.0)
     assert row["revenue"] == 0.0
-    assert row["margin"] == pytest.approx(-75.0)
+    assert row["margin"] == pytest.approx(45.0)
 
 
 def test_org_utilization_forecast_ratio_and_shape(app, user, project):
@@ -101,8 +104,13 @@ def test_org_utilization_forecast_ratio_and_shape(app, user, project):
 # ---------------------------------------------------------------------------
 
 
-def test_profitability_endpoint_returns_projects(authenticated_client):
+def test_profitability_endpoint_forbidden_for_non_admin(authenticated_client):
     r = authenticated_client.get("/api/analytics/profitability?days=30")
+    assert r.status_code == 403
+
+
+def test_profitability_endpoint_returns_projects(admin_authenticated_client):
+    r = admin_authenticated_client.get("/api/analytics/profitability?days=30")
     assert r.status_code == 200
     data = r.get_json()
     assert "projects" in data
@@ -129,3 +137,33 @@ def test_org_forecast_allowed_for_admin(admin_authenticated_client):
     assert r.status_code == 200
     data = r.get_json()
     assert "projected_billable_hours_per_week" in data
+
+
+def test_profitability_excludes_rejected_expenses_but_counts_other_statuses(app, user, project):
+    today = date.today()
+    project.hourly_rate = Decimal("100.00")
+    _add_entry(user, project, seconds=3600, billable=True, when=datetime.combine(today, datetime.min.time()))
+    for status, amount in (
+        ("pending", "10.00"),
+        ("approved", "20.00"),
+        ("reimbursed", "30.00"),
+        ("rejected", "1000.00"),
+    ):
+        db.session.add(
+            Expense(
+                user_id=user.id,
+                project_id=project.id,
+                title=f"{status} expense",
+                category="travel",
+                amount=Decimal(amount),
+                expense_date=today,
+                status=status,
+            )
+        )
+    db.session.commit()
+
+    rows = MetricsService().profitability_by_project(today, today, is_admin=True)
+    row = next(r for r in rows if r["project_id"] == project.id)
+    assert row["expenses"] == pytest.approx(60.0)
+    assert row["total_cost"] == pytest.approx(60.0)
+    assert row["margin"] == pytest.approx(40.0)

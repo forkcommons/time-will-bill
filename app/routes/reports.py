@@ -29,7 +29,7 @@ from app.services.scheduled_report_service import ScheduledReportService
 from app.utils.excel_export import create_project_report_excel, create_time_entries_excel
 from app.utils.posthog_monitoring import track_error, track_export_performance, track_validation_error
 from app.utils.support_report_generation import record_report_generation_for_current_user
-from app.utils.timezone import utc_now_naive
+from app.utils.timezone import local_now, utc_now_naive
 
 # Optional PowerPoint export - only import if available
 try:
@@ -2189,3 +2189,241 @@ def estimates_vs_actuals_json():
         is_admin=current_user.is_admin,
     )
     return jsonify(data)
+
+
+def _profit_report_currencies(start_day, end_day, default_currency, rows=None):
+    """Currency codes with a non-zero amount among the profit rows."""
+    from app.models import Expense
+
+    if rows is None:
+        from app.services.metrics_service import MetricsService
+
+        rows = MetricsService().profitability_by_project(start_day, end_day, is_admin=True)
+    codes = set()
+    if any((row.get("work_value") or 0) != 0 or (row.get("labor_cost") or 0) != 0 for row in rows):
+        codes.add(default_currency)
+    for pid, code, total in (
+        db.session.query(
+            Expense.project_id,
+            Expense.currency_code,
+            func.sum(Expense.amount + func.coalesce(Expense.tax_amount, 0)),
+        )
+        .filter(
+            Expense.expense_date >= start_day,
+            Expense.expense_date <= end_day,
+            Expense.status != "rejected",
+        )
+        .group_by(Expense.project_id, Expense.currency_code)
+        .all()
+    ):
+        if Decimal(str(total or 0)) != 0:
+            codes.add((code or "EUR").strip().upper() or "EUR")
+    for pid, code, total in (
+        db.session.query(
+            ProjectCost.project_id,
+            ProjectCost.currency_code,
+            func.sum(ProjectCost.amount),
+        )
+        .filter(ProjectCost.cost_date >= start_day, ProjectCost.cost_date <= end_day)
+        .group_by(ProjectCost.project_id, ProjectCost.currency_code)
+        .all()
+    ):
+        if Decimal(str(total or 0)) != 0:
+            codes.add((code or "EUR").strip().upper() or "EUR")
+    payment_currency = func.coalesce(Payment.currency, Invoice.currency_code)
+    for pid, code, total in (
+        db.session.query(
+            Invoice.project_id,
+            payment_currency,
+            func.sum(Payment.amount),
+        )
+        .join(Payment, Payment.invoice_id == Invoice.id)
+        .filter(
+            Payment.payment_date >= start_day,
+            Payment.payment_date <= end_day,
+            Payment.status == "completed",
+        )
+        .group_by(Invoice.project_id, payment_currency)
+        .all()
+    ):
+        if Decimal(str(total or 0)) != 0:
+            codes.add((code or "EUR").strip().upper() or "EUR")
+    return codes
+
+
+def _profit_report_data(start_date_arg, end_date_arg):
+    """Rows, column totals and currency details shared by the profit page and its Excel export."""
+    from app.services.metrics_service import MetricsService
+
+    today = local_now().date()
+    if not start_date_arg:
+        start_date_arg = (today - timedelta(days=30)).strftime("%Y-%m-%d")
+    if not end_date_arg:
+        end_date_arg = today.strftime("%Y-%m-%d")
+
+    start_day = datetime.strptime(start_date_arg, "%Y-%m-%d").date()
+    end_day = datetime.strptime(end_date_arg, "%Y-%m-%d").date()
+
+    rows = MetricsService().profitability_by_project(start_day, end_day, is_admin=True)
+
+    settings = Settings.get_settings()
+    default_currency = ((settings.currency if settings else None) or "EUR").strip().upper() or "EUR"
+    currencies = _profit_report_currencies(start_day, end_day, default_currency, rows)
+
+    def column_total(key, currency_key=None, mixed_key=None):
+        total = Decimal("0")
+        codes = set()
+        mixed = False
+        for row in rows:
+            amount = Decimal(str(row.get(key) or 0))
+            total += amount
+            if mixed_key and row.get(mixed_key):
+                mixed = True
+                continue
+            if amount == 0:
+                continue
+            code = row.get(currency_key) if currency_key else default_currency
+            if not code:
+                mixed = True
+            else:
+                codes.add(code)
+        if mixed or len(codes) > 1:
+            return None, None, True
+        currency = next(iter(codes)) if len(codes) == 1 else default_currency
+        return float(total), currency, False
+
+    work_value, work_value_currency, work_value_mixed = column_total("work_value")
+    revenue, revenue_currency, revenue_mixed = column_total("revenue", "revenue_currency", "revenue_mixed_currencies")
+    labor_cost, labor_cost_currency, labor_cost_mixed = column_total("labor_cost")
+    expenses, expenses_currency, expenses_mixed = column_total(
+        "expenses", "expenses_currency", "expenses_mixed_currencies"
+    )
+    project_costs, project_costs_currency, project_costs_mixed = column_total(
+        "project_costs", "project_costs_currency", "project_costs_mixed_currencies"
+    )
+
+    profit_part_currencies = set()
+    profit_mixed = any(row.get("mixed_currencies") for row in rows)
+    for row in rows:
+        if (row.get("work_value") or 0) != 0 or (row.get("labor_cost") or 0) != 0:
+            profit_part_currencies.add(default_currency)
+        for key, currency_key, mixed_key in (
+            ("expenses", "expenses_currency", "expenses_mixed_currencies"),
+            ("project_costs", "project_costs_currency", "project_costs_mixed_currencies"),
+        ):
+            if row.get(mixed_key):
+                profit_mixed = True
+                continue
+            if (row.get(key) or 0) == 0:
+                continue
+            code = row.get(currency_key)
+            if code:
+                profit_part_currencies.add(code)
+            else:
+                profit_mixed = True
+    if len(profit_part_currencies) > 1:
+        profit_mixed = True
+
+    if profit_mixed:
+        margin = None
+        margin_currency = None
+        margin_percent = None
+        total_cost = None
+    else:
+        margin = float(sum(Decimal(str(row.get("margin") or 0)) for row in rows))
+        margin_currency = next(iter(profit_part_currencies)) if len(profit_part_currencies) == 1 else default_currency
+        margin_percent = float(Decimal(str(margin)) / Decimal(str(work_value)) * 100) if work_value else 0.0
+        total_cost = float(
+            Decimal(str(labor_cost or 0)) + Decimal(str(expenses or 0)) + Decimal(str(project_costs or 0))
+        )
+
+    unknown_cost_hours = round(sum(float(row.get("unknown_cost_hours") or 0) for row in rows), 2)
+    mixed_currency = any(
+        (work_value_mixed, revenue_mixed, labor_cost_mixed, expenses_mixed, project_costs_mixed, profit_mixed)
+    )
+    totals = {
+        "work_value": work_value,
+        "revenue": revenue,
+        "labor_cost": labor_cost,
+        "expenses": expenses,
+        "project_costs": project_costs,
+        "total_cost": total_cost,
+        "margin": margin,
+        "margin_percent": margin_percent,
+        "unknown_cost_hours": unknown_cost_hours,
+        "work_value_currency": work_value_currency,
+        "revenue_currency": revenue_currency,
+        "labor_cost_currency": labor_cost_currency,
+        "expenses_currency": expenses_currency,
+        "project_costs_currency": project_costs_currency,
+        "margin_currency": margin_currency,
+    }
+
+    return {
+        "rows": rows,
+        "totals": totals,
+        "unknown_cost_hours": unknown_cost_hours,
+        "mixed_currency": mixed_currency,
+        "currencies": sorted(currencies),
+        "default_currency": default_currency,
+        "start_date": start_day.strftime("%Y-%m-%d"),
+        "end_date": end_day.strftime("%Y-%m-%d"),
+    }
+
+
+@reports_bp.route("/reports/profit")
+@login_required
+@module_enabled("reports")
+def profit_report():
+    """Per-project profit: value of work minus people cost, expenses and other costs (admin only)."""
+    from flask import abort
+
+    if not current_user.is_admin:
+        abort(403)
+
+    try:
+        data = _profit_report_data(request.args.get("start_date"), request.args.get("end_date"))
+    except ValueError:
+        flash(_("Invalid date format"), "error")
+        return redirect(url_for("reports.profit_report"))
+
+    log_event("report.viewed", user_id=current_user.id, report_type="profit")
+    return render_template("reports/profit_report.html", **data)
+
+
+@reports_bp.route("/reports/profit/export/excel")
+@login_required
+@module_enabled("reports")
+def export_profit_excel():
+    """Export the per-project profit report as Excel (admin only)."""
+    from flask import abort
+
+    from app.utils.excel_export import create_profit_report_excel
+
+    if not current_user.is_admin:
+        abort(403)
+
+    try:
+        data = _profit_report_data(request.args.get("start_date"), request.args.get("end_date"))
+    except ValueError:
+        flash(_("Invalid date format"), "error")
+        return redirect(url_for("reports.profit_report"))
+
+    output, filename = create_profit_report_excel(
+        data["rows"],
+        data["totals"],
+        data["start_date"],
+        data["end_date"],
+        unknown_cost_hours=data["unknown_cost_hours"],
+        mixed_currency=data["mixed_currency"],
+        currencies=data["currencies"],
+        default_currency=data["default_currency"],
+    )
+    log_event("export.excel", user_id=current_user.id, export_type="profit_report", num_projects=len(data["rows"]))
+    track_event(current_user.id, "export.excel", {"export_type": "profit_report", "num_projects": len(data["rows"])})
+    return send_file(
+        output,
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        as_attachment=True,
+        download_name=filename,
+    )

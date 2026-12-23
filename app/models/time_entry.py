@@ -6,6 +6,8 @@ from sqlalchemy.orm import Session
 from app import db
 from app.utils.timezone import local_to_utc, utc_to_local
 
+_UNSET_COST_RATE = object()
+
 
 def local_now():
     """Get current time in local timezone as naive datetime (for database storage)"""
@@ -36,6 +38,7 @@ class TimeEntry(db.Model):
     source = db.Column(db.String(20), default="manual", nullable=False)  # 'manual' or 'auto'
     billable = db.Column(db.Boolean, default=True, nullable=False)
     billable_rate = db.Column(db.Numeric(12, 4), nullable=True)
+    cost_rate = db.Column(db.Numeric(12, 4), nullable=True)
     paid = db.Column(db.Boolean, default=False, nullable=False, index=True)
     invoice_number = db.Column(db.String(100), nullable=True)
     custom_fields = db.Column(db.JSON, nullable=True)
@@ -70,6 +73,7 @@ class TimeEntry(db.Model):
         duration_seconds=None,
         break_seconds=None,
         billable_rate=None,
+        cost_rate=_UNSET_COST_RATE,
         **kwargs,
     ):
         """Initialize a TimeEntry instance.
@@ -90,6 +94,7 @@ class TimeEntry(db.Model):
             duration_seconds: Optional duration override (usually calculated automatically)
             break_seconds: Optional break time in seconds to subtract from duration
             billable_rate: Saved hourly rate; None means work it out from settings
+            cost_rate: Saved hourly cost; None means work it out from the person's cost rows
             **kwargs: Additional keyword arguments (for SQLAlchemy compatibility)
         """
         if break_seconds is not None:
@@ -122,6 +127,10 @@ class TimeEntry(db.Model):
         self.billable = billable
         if billable_rate is not None:
             self.billable_rate = billable_rate
+        self._cost_rate_explicit = False
+        if cost_rate is not _UNSET_COST_RATE:
+            self.cost_rate = cost_rate
+            self._cost_rate_explicit = True
         self.paid = paid
         self.invoice_number = invoice_number.strip() if invoice_number else None
 
@@ -522,3 +531,7 @@ def _save_time_entry_rates(session, flush_context, instances):
     from app.services.entry_rate_service import save_rates_before_flush
 
     save_rates_before_flush(session)
+
+    from app.services.entry_cost_service import save_costs_before_flush
+
+    save_costs_before_flush(session)

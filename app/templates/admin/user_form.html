@@ -1,4 +1,11 @@
 {% extends "base.html" %}
+{% macro display_cost(value) -%}
+{%- set raw = "%.4f"|format(value|float) -%}
+{%- set trimmed = raw.rstrip('0') -%}
+{%- if trimmed.endswith('.') -%}{{ trimmed }}00
+{%- elif trimmed.split('.')[-1]|length == 1 -%}{{ trimmed }}0
+{%- else -%}{{ trimmed }}{%- endif -%}
+{%- endmacro %}
 
 {% block content %}
 <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-6">
@@ -155,7 +162,62 @@
             <button type="submit" class="btn btn-primary">Save</button>
         </div>
     </form>
+
 </div>
+
+{% if user and current_user.is_admin %}
+<div class="mt-6 bg-card-light dark:bg-card-dark p-6 rounded-xl border border-border-light dark:border-border-dark shadow-sm">
+    <h2 class="text-xl font-semibold mb-2">{{ _('What this person costs') }}</h2>
+    <p class="text-sm text-text-muted-light dark:text-text-muted-dark mb-4">
+        {{ _('Hourly cost is used only for internal profit reporting. It never changes a bill or a price.') }}
+    </p>
+    {% if user_cost_rates %}
+    <div class="overflow-x-auto mb-5">
+        <table class="min-w-full text-sm">
+            <thead>
+                <tr class="border-b border-border-light dark:border-border-dark text-left">
+                    <th class="py-2 pr-4">{{ _('Starts') }}</th>
+                    <th class="py-2 pr-4">{{ _('Cost per hour') }}</th>
+                    <th class="py-2">{{ _('Action') }}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in user_cost_rates %}
+                <tr class="border-b border-border-light dark:border-border-dark">
+                    <td class="py-2 pr-4">{{ row.start_date.isoformat() if row.start_date else _('From the start') }}</td>
+                    <td class="py-2 pr-4">{{ display_cost(row.cost_rate) }}</td>
+                    <td class="py-2">
+                        <form method="POST" action="{{ url_for('admin.preview_user_cost_rate', user_id=user.id) }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <input type="hidden" name="action" value="delete">
+                            <input type="hidden" name="row_id" value="{{ row.id }}">
+                            <button type="submit" class="text-sm text-red-600 hover:underline">{{ _('Remove') }}</button>
+                        </form>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <p class="text-sm text-text-muted-light dark:text-text-muted-dark mb-5">{{ _('No cost rows yet.') }}</p>
+    {% endif %}
+    <form method="POST" action="{{ url_for('admin.preview_user_cost_rate', user_id=user.id) }}" class="flex flex-col sm:flex-row sm:items-end gap-3">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="save">
+        <div>
+            <label for="cost_rate" class="form-label">{{ _('Cost per hour') }}</label>
+            <input type="number" step="0.0001" min="0" name="cost_rate" id="cost_rate" required class="form-input">
+        </div>
+        <div>
+            <label for="cost_start_date" class="form-label">{{ _('Starts') }}</label>
+            <input type="date" name="start_date" id="cost_start_date" class="form-input">
+            <p class="text-xs text-text-muted-light dark:text-text-muted-dark mt-1">{{ _('Leave empty to apply from the start.') }}</p>
+        </div>
+        <button type="submit" class="btn btn-primary">{{ _('Review changes') }}</button>
+    </form>
+</div>
+{% endif %}
 
 <script nonce="{{ csp_nonce() }}">
 function toggleClientPortalOptions() {

@@ -22,7 +22,18 @@ from sqlalchemy import event
 from sqlalchemy.orm import joinedload
 
 from app import db
-from app.models import Client, Contact, HarvestImportMap, Project, RateOverride, Settings, Task, TimeEntry, User
+from app.models import (
+    Client,
+    Contact,
+    HarvestImportMap,
+    Project,
+    RateOverride,
+    Settings,
+    Task,
+    TimeEntry,
+    User,
+    UserCostRate,
+)
 
 HANDLED_RESOURCES = frozenset(
     {
@@ -143,6 +154,7 @@ def load_export(folder: Path, admin_user_id: int, *, dry_run: bool = False) -> d
 
         import_steps: tuple[LoadStep, ...] = (
             _load_users,
+            _load_cost_rates,
             _load_clients,
             _load_contacts,
             _load_projects,
@@ -309,6 +321,36 @@ def _load_users(context: HarvestLoadContext) -> None:
                 }
             )
     _flush_maps(context, pending, "user")
+
+
+def _load_cost_rates(context: HarvestLoadContext) -> None:
+    raw_cost_rates = _raw_rows(context.raw.get("cost_rates"))
+    existing_keys = {
+        (user_id, start_date)
+        for user_id, start_date in UserCostRate.query.with_entities(
+            UserCostRate.user_id, UserCostRate.start_date
+        ).all()
+    }
+    for row in raw_cost_rates:
+        user_harvest_id = _id_str(row.get("_user_id"))
+        user_map = context.map_lookup.get(("user", user_harvest_id)) if user_harvest_id is not None else None
+        user_id = user_map.local_id if user_map is not None else None
+        if user_id is None:
+            continue
+        amount = _to_decimal(row.get("amount"))
+        if amount is None or amount < 0:
+            continue
+        if _has_more_than_four_decimals(amount):
+            amount = amount.quantize(RATE_STORAGE_STEP, rounding=ROUND_HALF_UP)
+        try:
+            start_date = _parse_date(row.get("start_date"))
+        except ValueError:
+            continue
+        key = (user_id, start_date)
+        if key in existing_keys:
+            continue
+        db.session.add(UserCostRate(user_id=user_id, cost_rate=amount, start_date=start_date))
+        existing_keys.add(key)
 
 
 def _load_clients(context: HarvestLoadContext) -> None:
@@ -930,6 +972,11 @@ def _load_time_entries(context: HarvestLoadContext) -> None:
             stored_rate = harvest_rate.quantize(RATE_STORAGE_STEP, rounding=ROUND_HALF_UP)
             precision_rate_ids.append(harvest_id)
 
+        harvest_cost_rate = _to_decimal(row.get("cost_rate"))
+        stored_cost_rate = harvest_cost_rate
+        if harvest_cost_rate is not None and _has_more_than_four_decimals(harvest_cost_rate):
+            stored_cost_rate = harvest_cost_rate.quantize(RATE_STORAGE_STEP, rounding=ROUND_HALF_UP)
+
         rounded_hours = _to_decimal(row.get("rounded_hours"))
         if bool(row.get("billable", False)) and not is_billed and rounded_hours is not None and rounded_hours != hours:
             rounded_hours_count += 1
@@ -957,6 +1004,7 @@ def _load_time_entries(context: HarvestLoadContext) -> None:
             source="harvest",
             billable=bool(row.get("billable", False)),
             billable_rate=stored_rate,
+            cost_rate=stored_cost_rate,
             paid=paid,
             invoice_number=invoice_number,
         )
