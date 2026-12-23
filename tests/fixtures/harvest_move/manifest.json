@@ -19,7 +19,7 @@
     "time_entries": {"file": "time_entries.json", "count": 10, "available": true, "error": null},
     "expense_categories": {"file": "expense_categories.json", "count": 1, "available": true, "error": null},
     "expenses": {"file": "expenses.json", "count": 1, "available": true, "error": null},
-    "invoices": {"file": "invoices.json", "count": 2, "available": true, "error": null},
+    "invoices": {"file": "invoices.json", "count": 3, "available": true, "error": null},
     "invoice_payments": {"file": "invoice_payments.json", "count": 1, "available": true, "error": null},
     "estimates": {"file": "estimates.json", "count": 0, "available": true, "error": null},
     "pto_types": {"file": "pto_types.json", "count": 1, "available": true, "error": null},

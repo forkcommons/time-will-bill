@@ -192,7 +192,11 @@ class InvoiceCostsService:
         if end is not None:
             criteria.append(Expense.expense_date <= end)
         own = self._own(Expense, invoice)
-        criteria.append(or_(Expense.invoice_id.is_(None), own) if own is not None else Expense.invoice_id.is_(None))
+        unbilled = and_(
+            Expense.invoice_id.is_(None),
+            or_(Expense.invoiced.is_(None), Expense.invoiced.is_(False)),
+        )
+        criteria.append(or_(unbilled, own) if own is not None else unbilled)
         clause = and_(*criteria)
         if keep_own and own is not None:
             clause = or_(clause, own)

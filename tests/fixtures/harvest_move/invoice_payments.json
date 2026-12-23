@@ -1,3 +1,14 @@
 [
-  {"id": 1201, "_invoice_id": 901, "amount": 146.30, "paid_at": "2024-04-15", "recorded_by": {"id": 101}}
+  {
+    "id": 1201,
+    "_invoice_id": 901,
+    "amount": 146.30,
+    "paid_at": "2024-04-15T12:00:00Z",
+    "paid_date": "2024-04-15",
+    "recorded_by": "Admin Person",
+    "recorded_by_email": "admin@example.com",
+    "notes": "Check 1001",
+    "transaction_id": "txn-1201",
+    "payment_gateway": {"id": 1, "name": "Stripe"}
+  }
 ]

@@ -1,5 +1,8 @@
 {
   "id": 9000,
   "name": "Example Studio",
-  "base_uri": "https://example.com"
+  "base_uri": "https://example.com",
+  "expense_feature": true,
+  "invoice_feature": true,
+  "approval_feature": true
 }

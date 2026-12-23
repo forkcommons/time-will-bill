@@ -1,3 +1,3 @@
 [
-  {"id": 1001, "name": "Travel", "unit_name": "mile", "unit_price": 0.00}
+  {"id": 1001, "name": "Travel", "unit_name": "mile", "unit_price": 0.00, "is_active": true}
 ]

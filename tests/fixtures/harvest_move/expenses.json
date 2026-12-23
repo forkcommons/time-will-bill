@@ -1,13 +1,21 @@
 [
   {
     "id": 1101,
-    "spent_date": "2025-03-18",
-    "user": {"id": 102, "name": "Alice Active"},
+    "client": {"id": 201, "name": "Example Client"},
     "project": {"id": 402, "name": "People Billing"},
-    "expense_category": {"id": 1001, "name": "Travel"},
+    "expense_category": {"id": 1001, "name": "Travel", "unit_name": "mile", "unit_price": 0.00},
+    "user": {"id": 102, "name": "Alice Active"},
+    "user_assignment": null,
+    "receipt": null,
+    "invoice": null,
     "notes": "Made-up rail fare",
+    "units": 1.00,
     "total_cost": 42.50,
     "billable": true,
-    "is_locked": false
+    "approval_status": "approved",
+    "is_locked": false,
+    "is_billed": false,
+    "locked_reason": null,
+    "spent_date": "2025-03-18"
   }
 ]

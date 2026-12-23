@@ -57,7 +57,8 @@ def test_load_imports_supported_harvest_data_and_reports_warnings(app, admin_use
     assert report["account_id"] == "acct-demo-001"
     assert (
         report["created_users_notice"]
-        == '2 people were created; each must use "forgot password" or get a password from an admin.'
+        == '2 people were created; each must use "forgot password" or get a password from an admin. '
+        "Email notices are off for new people until they turn them on."
     )
     assert report["created"] == {
         "users": 2,
@@ -67,6 +68,10 @@ def test_load_imports_supported_harvest_data_and_reports_warnings(app, admin_use
         "tasks": 4,
         "rates": 3,
         "time_entries": 9,
+        "expense_categories": 1,
+        "expenses": 1,
+        "invoices": 3,
+        "payments": 1,
     }
     assert report["already_there"] == {
         "users": 1,
@@ -76,6 +81,10 @@ def test_load_imports_supported_harvest_data_and_reports_warnings(app, admin_use
         "tasks": 0,
         "rates": 0,
         "time_entries": 0,
+        "expense_categories": 0,
+        "expenses": 0,
+        "invoices": 0,
+        "payments": 0,
     }
     assert report["skipped"] == {
         "users": 0,
@@ -85,6 +94,10 @@ def test_load_imports_supported_harvest_data_and_reports_warnings(app, admin_use
         "tasks": 0,
         "rates": 0,
         "time_entries": 1,
+        "expense_categories": 0,
+        "expenses": 0,
+        "invoices": 0,
+        "payments": 0,
     }
 
     assert User.query.count() == 3
@@ -240,12 +253,7 @@ def test_load_imports_supported_harvest_data_and_reports_warnings(app, admin_use
         }
     ]
     assert report["not_loaded"] == {
-        "company": 1,
         "roles": 2,
-        "expense_categories": 1,
-        "expenses": 1,
-        "invoices": 2,
-        "invoice_payments": 1,
         "estimates": 0,
         "pto_types": 1,
         "pto_balances": 2,
@@ -378,6 +386,10 @@ def test_second_run_is_idempotent_and_new_entry_loads_alone(app, admin_user, exp
         "tasks": 4,
         "rates": 3,
         "time_entries": 9,
+        "expense_categories": 1,
+        "expenses": 1,
+        "invoices": 3,
+        "payments": 1,
     }
     assert second["skipped"]["time_entries"] == 1
     assert second["warnings"] == []
@@ -632,7 +644,10 @@ def test_cli_load_dry_run_writes_report_and_rolls_back(app, admin_user, runner, 
 
     assert result.exit_code == 0, result.output
     assert "Harvest dry run: ok" in result.output
-    assert '2 people were created; each must use "forgot password" or get a password from an admin.' in result.output
+    assert (
+        '2 people were created; each must use "forgot password" or get a password from an admin. '
+        "Email notices are off for new people until they turn them on."
+    ) in result.output
     assert report_path.exists()
     serialized = _read_json(report_path)
     assert serialized["dry_run"] is True

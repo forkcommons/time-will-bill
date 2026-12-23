@@ -1,7 +1,7 @@
 """Import a fetched Harvest account export into TimeTracker.
 
-The loader covers people, clients, contacts, projects, tasks, rates and hours. Invoices,
-payments, expenses and time off are reported as not loaded yet.
+The loader covers people, clients, contacts, projects, tasks, rates, hours, invoices,
+payments and expenses. Time off is reported as not loaded yet.
 """
 
 from __future__ import annotations
@@ -34,8 +34,23 @@ HANDLED_RESOURCES = frozenset(
         "time_entries",
     }
 )
-REPORT_KINDS = ("users", "clients", "contacts", "projects", "tasks", "rates", "time_entries")
-SKIPPED_KINDS_THAT_FAIL = ("users", "clients", "projects", "tasks")
+REPORT_KINDS = (
+    "users",
+    "clients",
+    "contacts",
+    "projects",
+    "tasks",
+    "rates",
+    "time_entries",
+    "expense_categories",
+    "expenses",
+    "invoices",
+    "payments",
+)
+MONEY_HANDLED_RESOURCES = frozenset({"expense_categories", "expenses", "invoices", "invoice_payments"})
+READ_ONLY_RESOURCES = frozenset({"company"})
+NOT_LOADED_SKIP_RESOURCES = HANDLED_RESOURCES | MONEY_HANDLED_RESOURCES | READ_ONLY_RESOURCES
+SKIPPED_KINDS_THAT_FAIL = ("users", "clients", "projects", "tasks", "expenses", "invoices", "payments")
 PROJECT_FACT_KEYS = (
     "currency",
     "starts_on",
@@ -77,6 +92,12 @@ class HarvestLoadContext:
     skipped: dict[str, int] = field(default_factory=lambda: {kind: 0 for kind in REPORT_KINDS})
     running_timers: list[dict[str, Any]] = field(default_factory=list)
     harvest_administrators: list[dict[str, Any]] = field(default_factory=list)
+    approval_feature: bool = False
+    money_today: date | None = None
+    money_files_index: dict[str, Any] = field(default_factory=dict)
+    money_raw: dict[str, Any] = field(default_factory=dict)
+    receipt_copy_tasks: list[Any] = field(default_factory=list)
+    receipt_missing_ids: list[str] = field(default_factory=list)
 
 
 LoadStep = Callable[[HarvestLoadContext], None]
@@ -89,6 +110,8 @@ def load_export(folder: Path, admin_user_id: int, *, dry_run: bool = False) -> d
     same checks and calculations, then rolls the transaction back.
     """
     folder = Path(folder)
+    copied_receipts: list[str] = []
+    committed = False
     try:
         manifest, resources, raw, warnings = _prepare_export(folder)
         account_id = str(manifest["account_id"])
@@ -118,6 +141,10 @@ def load_export(folder: Path, admin_user_id: int, *, dry_run: bool = False) -> d
         for step in import_steps:
             step(context)
 
+        from app.services.harvest_move import load_money
+
+        load_money.run_money_steps(context)
+
         db.session.flush()
         local_ids = _plain_local_ids(context.map_lookup)
         db.session.expire_all()
@@ -130,10 +157,23 @@ def load_export(folder: Path, admin_user_id: int, *, dry_run: bool = False) -> d
             db.session.rollback()
             report["saved"] = False
         else:
+            if context.receipt_copy_tasks:
+                copied_receipts = load_money.copy_receipts(context.receipt_copy_tasks)
             db.session.commit()
+            committed = True
+            if copied_receipts:
+                report["receipts"]["copied"] = len(copied_receipts)
+                report["receipts"]["copied_ids"] = copied_receipts
             report["saved"] = True
         return report
     except Exception:
+        if copied_receipts and not committed:
+            try:
+                from app.services.harvest_move import load_money as money
+
+                money.remove_receipts(context.receipt_copy_tasks)
+            except Exception:
+                pass
         db.session.rollback()
         raise
 
@@ -203,6 +243,7 @@ def _load_users(context: HarvestLoadContext) -> None:
                     full_name=full_name,
                 )
                 local_user.is_active = bool(row.get("is_active", True))
+                local_user.email_notifications = False
                 local_user.set_password(secrets.token_urlsafe(32))
                 db.session.add(local_user)
                 used_usernames.add(username.casefold())
@@ -505,8 +546,10 @@ def _load_rates(context: HarvestLoadContext) -> None:
             user_assignments_by_project[project_id].append(row)
 
     existing_rate_windows: dict[tuple[int, int], list[RateOverride]] = defaultdict(list)
-    if local_project_ids:
-        for override in RateOverride.query.filter(RateOverride.project_id.in_(local_project_ids)).all():
+    sorted_project_ids = sorted(local_project_ids)
+    for start in range(0, len(sorted_project_ids), BATCH_SIZE):
+        chunk = sorted_project_ids[start : start + BATCH_SIZE]
+        for override in RateOverride.query.filter(RateOverride.project_id.in_(chunk)).all():
             existing_rate_windows[(override.project_id, override.user_id)].append(override)
 
     pending: list[tuple[RateOverride, str, dict[str, Any] | None]] = []
@@ -993,14 +1036,6 @@ def _task_name(container: dict[str, Any], task_global: dict[str, Any], task_id: 
     return str(name).strip()
 
 
-def _has_harvest_value(value: Any) -> bool:
-    if value in (None, ""):
-        return False
-    if isinstance(value, str):
-        return value.strip().casefold() not in ("", "none")
-    return bool(value)
-
-
 def _project_extra_data(
     row: dict[str, Any],
     harvest_id: str,
@@ -1046,11 +1081,20 @@ def _project_extra_data(
 
     if bool(row.get("budget_is_monthly")):
         warnings.append(
-            f"Project '{name}' has monthly fees in Harvest; TimeTracker does not import monthly fees, "
-            "so the schedule is kept in the import map."
+            f"Project '{name}' has budget_is_monthly in Harvest: the budget starts again each month. "
+            "That does not mean monthly fees; TimeTracker does not reset budgets monthly, so the setting "
+            "is kept in the import map."
         )
 
-    if _has_harvest_value(row.get("milestones")) or _has_harvest_value(row.get("fee_schedule")):
+    fee_schedule = str(row.get("fee_schedule") or "").strip().casefold()
+    milestones = row.get("milestones")
+    has_milestones = isinstance(milestones, list) and len(milestones) > 0
+    if fee_schedule == "monthly":
+        warnings.append(
+            f"Project '{name}' has monthly fees in Harvest (fee_schedule 'monthly'); TimeTracker does not "
+            "import monthly fees, so the schedule is kept in the import map."
+        )
+    if fee_schedule == "milestone" or (has_milestones and fee_schedule != "single"):
         warnings.append(
             f"Project '{name}' has milestone fees in Harvest; TimeTracker does not import milestone fees, "
             "so the schedule is kept in the import map."
@@ -1160,13 +1204,14 @@ def _hours_have_more_than_two_decimals(hours: Decimal) -> bool:
 def _stored_rate_index(
     db_entries: list[TimeEntry],
 ) -> dict[tuple[int, int | None], list[RateOverride]]:
-    project_ids = {entry.project_id for entry in db_entries if entry.project_id is not None}
+    sorted_project_ids = sorted({entry.project_id for entry in db_entries if entry.project_id is not None})
     result: dict[tuple[int, int | None], list[RateOverride]] = defaultdict(list)
-    if not project_ids:
+    if not sorted_project_ids:
         return result
-    overrides = RateOverride.query.filter(RateOverride.project_id.in_(project_ids)).all()
-    for override in overrides:
-        result[(override.project_id, override.user_id)].append(override)
+    for start in range(0, len(sorted_project_ids), BATCH_SIZE):
+        chunk = sorted_project_ids[start : start + BATCH_SIZE]
+        for override in RateOverride.query.filter(RateOverride.project_id.in_(chunk)).all():
+            result[(override.project_id, override.user_id)].append(override)
     for rows in result.values():
         rows.sort(
             key=lambda override: (
@@ -1219,7 +1264,10 @@ def _stored_entry_rate(
 
 def _created_users_notice(count: int) -> str:
     verb = "person was" if count == 1 else "people were"
-    return f'{count} {verb} created; each must use "forgot password" or get a password from an admin.'
+    return (
+        f'{count} {verb} created; each must use "forgot password" or get a password from an admin. '
+        "Email notices are off for new people until they turn them on."
+    )
 
 
 def _failed_skipped_counts(skipped: dict[str, int], running_timer_count: int) -> dict[str, int]:
@@ -1272,9 +1320,10 @@ def _build_report(
     time_entry_ids = local_ids.get("time_entry", {})
     db_entries: list[TimeEntry] = []
     db_ids = sorted(set(time_entry_ids.values()))
-    if db_ids:
-        db_entries = (
-            TimeEntry.query.filter(TimeEntry.id.in_(db_ids))
+    for start in range(0, len(db_ids), BATCH_SIZE):
+        chunk = db_ids[start : start + BATCH_SIZE]
+        db_entries.extend(
+            TimeEntry.query.filter(TimeEntry.id.in_(chunk))
             .options(
                 joinedload(TimeEntry.project).joinedload(Project.client_obj),
                 joinedload(TimeEntry.client),
@@ -1390,8 +1439,13 @@ def _build_report(
     }
     failed_skipped = _failed_skipped_counts(context.skipped, len(context.running_timers))
 
-    return {
-        "ok": bool(hours_side["ok"] and uninvoiced_side["ok"] and not failed_skipped),
+    from app.services.harvest_move.load_money import build_money_report
+
+    money_report = build_money_report(context, local_ids=local_ids)
+    money_ok = bool(money_report.pop("ok"))
+
+    report = {
+        "ok": bool(hours_side["ok"] and uninvoiced_side["ok"] and not failed_skipped and money_ok),
         "saved": False,
         "dry_run": dry_run,
         "account_id": context.account_id,
@@ -1413,12 +1467,14 @@ def _build_report(
         "not_loaded": _not_loaded_resources(context.folder, context.resources),
         "created_users_notice": _created_users_notice(context.created["users"]),
     }
+    report.update(money_report)
+    return report
 
 
 def _not_loaded_resources(folder: Path, resources: dict[str, Any]) -> dict[str, int]:
     result: dict[str, int] = {}
     for name, meta in resources.items():
-        if name in HANDLED_RESOURCES or not isinstance(meta, dict):
+        if name in NOT_LOADED_SKIP_RESOURCES or not isinstance(meta, dict):
             continue
         file_name = meta.get("file") or f"{name}.json"
         path = folder / file_name
@@ -1431,7 +1487,7 @@ def _not_loaded_resources(folder: Path, resources: dict[str, Any]) -> dict[str, 
         result[name] = int(count)
     for path in sorted(folder.glob("*.json")):
         name = path.stem
-        if name == "manifest" or name in HANDLED_RESOURCES or name in result:
+        if name in ("manifest", "files") or name in NOT_LOADED_SKIP_RESOURCES or name in result:
             continue
         payload = _read_json(path)
         result[name] = len(payload) if isinstance(payload, list) else 1 if isinstance(payload, dict) else 0

@@ -27,30 +27,60 @@ def register_harvest_commands(app):
         type=click.Path(file_okay=False, path_type=Path),
         help="New or empty directory for the exported JSON files",
     )
-    def harvest_fetch(out_dir: Path):
+    @click.option(
+        "--no-files",
+        "no_files",
+        is_flag=True,
+        help="Skip downloading invoice PDFs and expense receipts after the export",
+    )
+    @click.option(
+        "--files-only",
+        "files_only",
+        is_flag=True,
+        help="Download only invoice PDFs and expense receipts from an existing export",
+    )
+    def harvest_fetch(out_dir: Path, no_files: bool, files_only: bool):
         """Fetch a complete, read-only Harvest account export."""
-        account_id = (os.environ.get("HARVEST_ACCOUNT_ID") or "").strip()
-        token = (os.environ.get("HARVEST_TOKEN") or "").strip()
-        missing = []
-        if not account_id:
-            missing.append("HARVEST_ACCOUNT_ID")
-        if not token:
-            missing.append("HARVEST_TOKEN")
-        if missing:
-            raise click.ClickException("Missing Harvest environment variable(s): " + ", ".join(missing))
+        if no_files and files_only:
+            raise click.UsageError("--no-files and --files-only cannot be used together")
 
-        from app.services.harvest_move import fetch
+        manifest = None
+        if not files_only:
+            account_id = (os.environ.get("HARVEST_ACCOUNT_ID") or "").strip()
+            token = (os.environ.get("HARVEST_TOKEN") or "").strip()
+            missing = []
+            if not account_id:
+                missing.append("HARVEST_ACCOUNT_ID")
+            if not token:
+                missing.append("HARVEST_TOKEN")
+            if missing:
+                raise click.ClickException("Missing Harvest environment variable(s): " + ", ".join(missing))
 
-        try:
-            manifest = fetch.fetch_all(account_id, token, out_dir, progress=click.echo)
-        except Exception as exc:
-            raise click.ClickException(str(exc)) from exc
-        resource_items = sum(
-            meta.get("count", 0)
-            for meta in (manifest.get("resources") or {}).values()
-            if isinstance(meta, dict) and isinstance(meta.get("count"), int)
-        )
-        click.echo(f"Harvest export saved in {out_dir} ({resource_items} records).")
+            from app.services.harvest_move import fetch
+
+            try:
+                manifest = fetch.fetch_all(account_id, token, out_dir, progress=click.echo)
+            except Exception as exc:
+                raise click.ClickException(str(exc)) from exc
+
+        files_result = None
+        if not no_files:
+            from app.services.harvest_move import files
+
+            try:
+                files_result = files.fetch_files(out_dir, progress=click.echo)
+            except Exception as exc:
+                raise click.ClickException(str(exc)) from exc
+
+        if manifest is not None:
+            resource_items = sum(
+                meta.get("count", 0)
+                for meta in (manifest.get("resources") or {}).values()
+                if isinstance(meta, dict) and isinstance(meta.get("count"), int)
+            )
+            click.echo(f"Harvest export saved in {out_dir} ({resource_items} records).")
+        if isinstance(files_result, dict):
+            _print_files_result(files_result, out_dir)
 
     @app.cli.command("harvest-load")
     @with_appcontext
@@ -105,6 +135,10 @@ def _json_default(value: Any) -> Any:
     raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
 
 
+WARNING_PREVIEW_LIMIT = 20
+DIFFERENCE_PREVIEW_LIMIT = 20
+
+
 def _print_summary(report: dict[str, Any]) -> None:
     mode = "dry run" if report.get("dry_run") else "load"
     status = "ok" if report.get("ok") else "not ok"
@@ -116,7 +150,10 @@ def _print_summary(report: dict[str, Any]) -> None:
     if not notice:
         created_users = (report.get("created") or {}).get("users", 0)
         verb = "person was" if created_users == 1 else "people were"
-        notice = f'{created_users} {verb} created; each must use "forgot password" or get a password from an admin.'
+        notice = (
+            f'{created_users} {verb} created; each must use "forgot password" or get a password from an admin. '
+            "Email notices are off for new people until they turn them on."
+        )
     click.echo(notice)
     skipped = ", ".join(f"{kind} {count}" for kind, count in (report.get("skipped") or {}).items() if count)
     if skipped:
@@ -136,13 +173,117 @@ def _print_summary(report: dict[str, Any]) -> None:
         f"Rate differences: {differences.get('count', 0)} "
         f"(local minus Harvest {_fmt(differences.get('money_difference'))})"
     )
+    _print_money_summary(report)
+    _print_different(report.get("different"))
     warnings = report.get("warnings") or []
     if warnings:
         click.echo(f"Warnings: {len(warnings)}")
+        for warning in warnings[:WARNING_PREVIEW_LIMIT]:
+            click.echo(f"- {warning}")
+        remaining = len(warnings) - WARNING_PREVIEW_LIMIT
+        if remaining > 0:
+            click.echo(f"... and {remaining} more warnings")
     if not report.get("ok"):
         click.echo("Nothing was saved.")
         for line in _not_saved_lines(report):
             click.echo(line)
+    elif report.get("dry_run"):
+        click.echo("Dry run: nothing was saved")
+
+
+def _print_money_summary(report: dict[str, Any]) -> None:
+    invoices = report.get("invoices")
+    if isinstance(invoices, dict):
+        _print_invoice_groups("Invoices (file)", invoices.get("file"))
+        _print_invoice_groups("Invoices (database)", invoices.get("database"))
+    closed = report.get("closed")
+    if isinstance(closed, dict):
+        for label, key in (("Closed bills (file)", "file"), ("Closed bills (database)", "database")):
+            bucket = closed.get(key) or {}
+            click.echo(f"{label}: count {bucket.get('count', 0)}, owed {_fmt(bucket.get('owed', 0))}")
+    expenses = report.get("expenses")
+    if isinstance(expenses, dict):
+        _print_expense_groups("Expenses (file)", expenses.get("file"))
+        _print_expense_groups("Expenses (database)", expenses.get("database"))
+        uninvoiced = expenses.get("uninvoiced_billable") or {}
+        for label, key in (
+            ("Uninvoiced billable expenses (file)", "file"),
+            ("Uninvoiced billable expenses (database)", "database"),
+        ):
+            bucket = uninvoiced.get(key) or {}
+            click.echo(f"{label}: count {bucket.get('count', 0)}, total {_fmt(bucket.get('total', 0))}")
+    receipts = report.get("receipts")
+    if isinstance(receipts, dict):
+        click.echo(f"Receipts: copied {receipts.get('copied', 0)}, missing {receipts.get('missing', 0)}")
+    retainers = report.get("retainers")
+    if isinstance(retainers, dict):
+        click.echo(f"Retainers: {retainers.get('count', 0)} bill(s) name a retainer.")
+        click.echo("Retainer balances must be entered by hand.")
+
+
+def _print_different(different: Any) -> None:
+    if not isinstance(different, dict):
+        return
+    rows: list[tuple[str, dict[str, Any]]] = []
+    for kind, label in (("invoices", "invoice"), ("expenses", "expense")):
+        entries = different.get(kind)
+        if not isinstance(entries, list):
+            continue
+        for entry in entries:
+            if isinstance(entry, dict):
+                rows.append((label, entry))
+    if not rows:
+        return
+    click.echo(f"Different: {len(rows)}")
+    for label, row in rows[:DIFFERENCE_PREVIEW_LIMIT]:
+        bill_number = row.get("bill_number")
+        bill_text = bill_number if bill_number not in (None, "") else "none"
+        click.echo(
+            f"- {label} {row.get('harvest_id')} (bill {bill_text}) {row.get('field')}: "
+            f"Harvest {_fmt(row.get('harvest_value'))}, stored {_fmt(row.get('stored_value'))}"
+        )
+    remaining = len(rows) - DIFFERENCE_PREVIEW_LIMIT
+    if remaining > 0:
+        click.echo(f"... and {remaining} more differences")
+
+
+def _print_files_result(result: dict[str, Any], out_dir: Path) -> None:
+    invoice_pdfs = result.get("invoice_pdfs")
+    invoice_pdfs = invoice_pdfs if isinstance(invoice_pdfs, dict) else {}
+    receipts = result.get("receipts")
+    receipts = receipts if isinstance(receipts, dict) else {}
+    click.echo(
+        f"Harvest files saved: invoice PDFs {invoice_pdfs.get('saved', 0)}, " f"receipts {receipts.get('saved', 0)}."
+    )
+    click.echo(
+        f"Harvest files failed: invoice PDFs {invoice_pdfs.get('failed', 0)}, "
+        f"receipts {receipts.get('failed', 0)}. "
+        f"Running `harvest-fetch --files-only --out {out_dir}` again retries only the failed files."
+    )
+
+
+def _print_invoice_groups(label: str, groups: Any) -> None:
+    if not isinstance(groups, dict) or not groups:
+        click.echo(f"{label}: none")
+        return
+    for currency in sorted(groups):
+        states = groups.get(currency) or {}
+        for state in sorted(states):
+            bucket = states.get(state) or {}
+            click.echo(
+                f"{label}: {currency} {state}: count {bucket.get('count', 0)}, "
+                f"total {_fmt(bucket.get('total', 0))}, tax {_fmt(bucket.get('tax', 0))}, "
+                f"paid {_fmt(bucket.get('paid', 0))}, owed {_fmt(bucket.get('owed', 0))}"
+            )
+
+
+def _print_expense_groups(label: str, groups: Any) -> None:
+    if not isinstance(groups, dict) or not groups:
+        click.echo(f"{label}: none")
+        return
+    for currency in sorted(groups):
+        bucket = groups.get(currency) or {}
+        click.echo(f"{label}: {currency}: count {bucket.get('count', 0)}, total {_fmt(bucket.get('total', 0))}")
 
 
 def _not_saved_lines(report: dict[str, Any]) -> list[str]:
@@ -176,7 +317,11 @@ def _not_saved_lines(report: dict[str, Any]) -> list[str]:
 
     running_timers = len(report.get("running_timers") or [])
     skipped = report.get("skipped") or {}
-    failed_skipped = {kind: skipped[kind] for kind in ("users", "clients", "projects", "tasks") if skipped.get(kind)}
+    failed_skipped = {
+        kind: skipped[kind]
+        for kind in ("users", "clients", "projects", "tasks", "expenses", "invoices", "payments")
+        if skipped.get(kind)
+    }
     time_entries_skipped = max(0, int(skipped.get("time_entries") or 0) - running_timers)
     if time_entries_skipped:
         failed_skipped["time_entries"] = time_entries_skipped
@@ -184,6 +329,19 @@ def _not_saved_lines(report: dict[str, Any]) -> list[str]:
         lines.append(
             "Rows were skipped: " + ", ".join(f"{kind} {count}" for kind, count in failed_skipped.items()) + "."
         )
+    invoices = report.get("invoices")
+    if isinstance(invoices, dict) and not invoices.get("ok", True):
+        lines.append("Invoice totals differ between Harvest and the database.")
+    expenses = report.get("expenses")
+    if isinstance(expenses, dict):
+        if not expenses.get("ok", True):
+            lines.append("Expense totals differ between Harvest and the database.")
+        uninvoiced_money = expenses.get("uninvoiced_billable") or {}
+        if not uninvoiced_money.get("ok", True):
+            lines.append("Uninvoiced billable expenses differ between Harvest and the database.")
+    closed = report.get("closed")
+    if isinstance(closed, dict) and not closed.get("ok", True):
+        lines.append("Closed bills differ between Harvest and the database.")
     if needs_empty_copy:
         lines.append("Hours were billed or changed in Harvest after an earlier load, so load into an empty copy.")
     if not lines:
