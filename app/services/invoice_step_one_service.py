@@ -50,6 +50,7 @@ from app.utils.invoice_time_entry_items import (
     layout_examples,
     normalize_layout,
     normalize_template,
+    resolve_entry_rate,
     round_quantity,
     too_short_entry_ids,
 )
@@ -151,9 +152,9 @@ def _parse_day(value) -> Optional[date]:
 class RateTable:
     """Hourly rates of many time entries from one query.
 
-    Gives the same answer as ``resolve_entry_rate``: the person's override for the date, the
-    project's override for the date, the project's rate, the client's rate; the client's rate for
-    an entry logged on the client without a project.
+    Gives the same answer as ``resolve_entry_rate``: the entry's saved rate first, else the
+    person's override for the date, the project's override for the date, the project's rate,
+    the client's rate; the client's rate for an entry logged on the client without a project.
     """
 
     def __init__(self, project_ids: Iterable[Optional[int]]):
@@ -177,6 +178,8 @@ class RateTable:
         return None
 
     def __call__(self, entry: TimeEntry) -> EntryRate:
+        if getattr(entry, "billable_rate", None) is not None:
+            return resolve_entry_rate(entry)
         project = getattr(entry, "project", None)
         if project is None:
             # Logged on the client without a project: the client's rate

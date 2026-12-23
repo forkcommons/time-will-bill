@@ -346,6 +346,8 @@ def test_modules_off_creation_works(client, user, setup):
 
 def test_summary_amount_matches_the_created_draft(client, user, setup):
     """Rates loaded at once for the page give what the lines get: person override with a date."""
+    # Entries keep their creation rate; leave this one unpriced so the later override applies.
+    setup["entries"]["a2"].billable_rate = None
     db.session.add(
         RateOverride(
             project_id=setup["analytics"].id,
@@ -867,6 +869,8 @@ def test_user_limited_to_projects_does_not_see_or_bill_time_on_the_client(app, s
 
 
 def test_currency_change_alone_rewrites_the_rate_in_hours_lines(client, user, setup):
+    # Entries keep their creation rate; leave this one unpriced so the later override splits the lines.
+    setup["entries"]["a2"].billable_rate = None
     db.session.add(
         RateOverride(project_id=setup["analytics"].id, user_id=setup["colleague"].id, hourly_rate=Decimal("55.00"))
     )

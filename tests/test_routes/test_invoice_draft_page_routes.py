@@ -832,6 +832,9 @@ def test_regroup_returns_missing_rate_warnings_in_the_answer(client, user, draft
     _login(client, user)
     invoice = draft["invoice"]
     draft["project"].hourly_rate = None
+    # Entries keep their creation rate; leave these unpriced so the project having no rate warns.
+    for entry in draft["entries"]:
+        entry.billable_rate = None
     db.session.commit()
     resp = client.post(f"/invoices/{invoice.id}/regroup", data={"hours_layout": "person"}, headers=JSON)
     assert resp.status_code == 200
@@ -943,6 +946,9 @@ def _plan_of_three(prepaid):
     """3 prepaid hours at 40/h: A (2 h) is fully covered, B (3 h) takes 1 and bills 2, C (2 h) is new."""
     prepaid["client"].prepaid_hours_monthly = Decimal("3")
     a, b, c = prepaid["entry"](3, 2), prepaid["entry"](4, 3), prepaid["entry"](5, 2)
+    # Entries keep their creation rate; leave these unpriced so the later rate applies.
+    for entry in (a, b, c):
+        entry.billable_rate = None
     a.project.hourly_rate = Decimal("40.00")
     db.session.commit()
     invoice = prepaid["draft_with"]([a, b])

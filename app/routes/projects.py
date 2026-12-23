@@ -665,6 +665,11 @@ def view_project(project_id):
 
     # Precompute budget status for template (business rule: over/critical/warning/healthy)
     project = result["project"]
+
+    from app.utils.permissions import user_can_edit_project
+
+    can_reprice_unbilled = user_can_edit_project(current_user, project)
+
     budget_status = None
     if project.budget_amount and float(project.budget_amount) > 0:
         consumed = float(project.budget_consumed_amount or 0)
@@ -696,6 +701,7 @@ def view_project(project_id):
         link_templates_by_field=link_templates_by_field,
         attachments=attachments,
         budget_status=budget_status,
+        can_reprice_unbilled=can_reprice_unbilled,
         milestones=Milestone.query.filter_by(project_id=project.id)
         .order_by(Milestone.due_date.asc().nullslast(), Milestone.name)
         .all(),
@@ -2107,6 +2113,68 @@ def delete_rate(project_id, override_id):
 
     flash(_("Rate override deleted successfully"), "success")
     return redirect(url_for("projects.list_rates", project_id=project.id))
+
+
+@projects_bp.route("/projects/<int:project_id>/reprice-unbilled", methods=["GET", "POST"])
+@login_required
+@admin_or_permission_required("edit_projects", "edit_all_projects", "edit_own_projects")
+def reprice_unbilled_hours(project_id):
+    """Confirm on GET, apply on POST: use the project's current prices for its unbilled entries."""
+    from flask import abort
+
+    from app.services.entry_rate_service import reprice_unbilled
+    from app.utils.permissions import user_can_edit_project
+    from app.utils.scope_filter import user_can_access_project
+
+    project = Project.query.get_or_404(project_id)
+    if not user_can_access_project(current_user, project_id):
+        abort(403)
+    if not user_can_edit_project(current_user, project):
+        abort(403)
+
+    if request.method == "GET":
+        try:
+            preview = reprice_unbilled(project.id, dry_run=True)
+        except Exception:
+            current_app.logger.exception("Could not check unbilled hours for project %s", project.id)
+            flash(_("Could not check the prices for unbilled hours."), "error")
+            return redirect(url_for("projects.view_project", project_id=project.id))
+        return render_template("projects/reprice_unbilled.html", project=project, result=preview)
+
+    try:
+        result = reprice_unbilled(project.id, dry_run=False)
+    except Exception:
+        current_app.logger.exception("Could not reprice unbilled hours for project %s", project.id)
+        flash(_("Could not update the prices for unbilled hours."), "error")
+        return redirect(url_for("projects.view_project", project_id=project.id))
+
+    changed = result["changed"]
+    if changed:
+        Activity.log(
+            user_id=current_user.id,
+            action="repriced",
+            entity_type="project",
+            entity_id=project.id,
+            entity_name=project.name,
+            description=(
+                f"Used the current prices for {changed} unbilled time "
+                f'{"entry" if changed == 1 else "entries"} on "{project.name}" '
+                f'(old amount {result["old_amount"]:.2f}, new amount {result["new_amount"]:.2f})'
+            ),
+            ip_address=request.remote_addr,
+            user_agent=request.headers.get("User-Agent"),
+        )
+
+    flash(
+        ngettext(
+            "Used the current prices for %(count)d unbilled time entry.",
+            "Used the current prices for %(count)d unbilled time entries.",
+            changed,
+            count=changed,
+        ),
+        "success" if changed else "info",
+    )
+    return redirect(url_for("projects.view_project", project_id=project.id))
 
 
 # API endpoint for getting project costs as JSON

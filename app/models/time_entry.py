@@ -1,5 +1,8 @@
 from datetime import datetime, timedelta, timezone
 
+from sqlalchemy import event
+from sqlalchemy.orm import Session
+
 from app import db
 from app.utils.timezone import local_to_utc, utc_to_local
 
@@ -32,6 +35,7 @@ class TimeEntry(db.Model):
     tags = db.Column(db.String(500), nullable=True)  # Comma-separated tags
     source = db.Column(db.String(20), default="manual", nullable=False)  # 'manual' or 'auto'
     billable = db.Column(db.Boolean, default=True, nullable=False)
+    billable_rate = db.Column(db.Numeric(12, 4), nullable=True)
     paid = db.Column(db.Boolean, default=False, nullable=False, index=True)
     invoice_number = db.Column(db.String(100), nullable=True)
     custom_fields = db.Column(db.JSON, nullable=True)
@@ -65,6 +69,7 @@ class TimeEntry(db.Model):
         invoice_number=None,
         duration_seconds=None,
         break_seconds=None,
+        billable_rate=None,
         **kwargs,
     ):
         """Initialize a TimeEntry instance.
@@ -84,6 +89,7 @@ class TimeEntry(db.Model):
             invoice_number: Optional internal invoice number reference
             duration_seconds: Optional duration override (usually calculated automatically)
             break_seconds: Optional break time in seconds to subtract from duration
+            billable_rate: Saved hourly rate; None means work it out from settings
             **kwargs: Additional keyword arguments (for SQLAlchemy compatibility)
         """
         if break_seconds is not None:
@@ -114,6 +120,8 @@ class TimeEntry(db.Model):
         self.tags = tags.strip() if tags else None
         self.source = source
         self.billable = billable
+        if billable_rate is not None:
+            self.billable_rate = billable_rate
         self.paid = paid
         self.invoice_number = invoice_number.strip() if invoice_number else None
 
@@ -506,3 +514,11 @@ class TimeEntry(db.Model):
 
         total_seconds = query.scalar() or 0
         return round(total_seconds / 3600, 2)
+
+
+@event.listens_for(Session, "before_flush")
+def _save_time_entry_rates(session, flush_context, instances):
+    """Save the rate on new or reassigned time entries before they are written."""
+    from app.services.entry_rate_service import save_rates_before_flush
+
+    save_rates_before_flush(session)

@@ -70,6 +70,10 @@ def test_rate_falls_back_from_project_to_client_to_zero(app, rated_project):
     entry = _entry(user, project, datetime(2026, 3, 10, 9, 0))
     assert resolve_entry_rate(entry).rate == Decimal("100.00")
 
+    # The configured fallback chain applies while the entry has no saved rate.
+    entry.billable_rate = None
+    db.session.commit()
+
     project.hourly_rate = None
     db.session.commit()
     assert resolve_entry_rate(entry).rate == Decimal("80.00")

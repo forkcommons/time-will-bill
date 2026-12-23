@@ -15,7 +15,7 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple, Union
 from sqlalchemy import and_, exists, or_
 
 from app import db
-from app.models import Invoice, InvoiceItem, InvoiceTimeLink, TimeEntry
+from app.models import Invoice, InvoiceItem, InvoiceTimeLink, Project, TimeEntry
 from app.utils.invoice_time_entry_items import (
     LAYOUT_DETAILED,
     LAYOUT_NONE,
@@ -1550,7 +1550,8 @@ class InvoiceTimeService:
             InvoiceTimeLink.query.options(
                 joinedload(InvoiceTimeLink.time_entry).joinedload(TimeEntry.user),
                 joinedload(InvoiceTimeLink.time_entry).joinedload(TimeEntry.task),
-                joinedload(InvoiceTimeLink.time_entry).joinedload(TimeEntry.project),
+                joinedload(InvoiceTimeLink.time_entry).joinedload(TimeEntry.project).joinedload(Project.client_obj),
+                joinedload(InvoiceTimeLink.time_entry).joinedload(TimeEntry.client),
             )
             .filter(
                 InvoiceTimeLink.invoice_id == invoice.id,

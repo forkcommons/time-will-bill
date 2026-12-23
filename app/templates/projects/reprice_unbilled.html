@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% from "components/ui.html" import page_header %}
+
+{% block content %}
+{% set breadcrumbs = [
+    {'text': 'Projects', 'url': url_for('projects.list_projects')},
+    {'text': project.name, 'url': url_for('projects.view_project', project_id=project.id)},
+    {'text': 'Use current prices'}
+] %}
+
+{{ page_header(
+    icon_class='fas fa-tags',
+    title_text=_('Use current prices for unbilled hours'),
+    subtitle_text=project.name,
+    breadcrumbs=breadcrumbs
+) }}
+
+<div class="max-w-2xl mx-auto">
+    <div class="bg-card-light dark:bg-card-dark p-6 rounded-xl border border-border-light dark:border-border-dark shadow-sm">
+        {% if result.changed %}
+        <p class="text-base font-medium mb-4">
+            {{ ngettext('%(count)d unbilled time entry will change.', '%(count)d unbilled time entries will change.', result.changed, count=result.changed) }}
+        </p>
+        <dl class="grid grid-cols-2 gap-y-2 text-sm mb-6">
+            <dt class="text-text-muted-light dark:text-text-muted-dark">{{ _('Old amount:') }}</dt>
+            <dd class="font-medium">{{ result.old_amount|format_currency }}</dd>
+            <dt class="text-text-muted-light dark:text-text-muted-dark">{{ _('New amount:') }}</dt>
+            <dd class="font-medium">{{ result.new_amount|format_currency }}</dd>
+        </dl>
+        {% else %}
+        <p class="text-base mb-6">{{ _('No unbilled time entries will change.') }}</p>
+        {% endif %}
+
+        <div class="p-4 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-lg text-sm text-amber-800 dark:text-amber-200 mb-6">
+            <p>{{ _('This also changes hours moved from Harvest, unless they are billed.') }}</p>
+        </div>
+
+        {% if result.changed %}
+        <form method="POST" action="{{ url_for('projects.reprice_unbilled_hours', project_id=project.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div class="flex justify-end gap-3 pt-4 border-t border-border-light dark:border-border-dark">
+                <a href="{{ url_for('projects.view_project', project_id=project.id) }}" class="px-4 py-2 rounded-lg bg-gray-200 dark:bg-gray-700 text-gray-800 dark:text-gray-200 hover:bg-gray-300 dark:hover:bg-gray-600 transition-colors">
+                    {{ _('Cancel') }}
+                </a>
+                <button type="submit" class="px-4 py-2 rounded-lg bg-primary text-white hover:bg-primary/90 transition-colors">
+                    <i class="fas fa-check mr-2"></i>{{ _('Use current prices') }}
+                </button>
+            </div>
+        </form>
+        {% else %}
+        <div class="flex justify-end pt-4 border-t border-border-light dark:border-border-dark">
+            <a href="{{ url_for('projects.view_project', project_id=project.id) }}" class="px-4 py-2 rounded-lg bg-gray-200 dark:bg-gray-700 text-gray-800 dark:text-gray-200 hover:bg-gray-300 dark:hover:bg-gray-600 transition-colors">
+                {{ _('Cancel') }}
+            </a>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

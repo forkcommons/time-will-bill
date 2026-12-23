@@ -119,6 +119,9 @@ def test_create_invoice_from_time_entries_with_tax(app, test_project, test_user)
 
     service = InvoiceService()
 
+    test_project.hourly_rate = Decimal("50.00")
+    db.session.commit()
+
     # Create time entries
     entry1 = TimeEntry(
         user_id=test_user.id,
@@ -137,10 +140,6 @@ def test_create_invoice_from_time_entries_with_tax(app, test_project, test_user)
         billable=True,
     )
     db.session.add_all([entry1, entry2])
-    db.session.commit()
-
-    # Set project hourly rate
-    test_project.hourly_rate = Decimal("50.00")
     db.session.commit()
 
     result = service.create_invoice_from_time_entries(
