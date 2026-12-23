@@ -27,10 +27,12 @@ from app.models import (
     Client,
     ExpenseCategory,
     ExtraGood,
+    Invoice,
     KanbanColumn,
     Project,
     ProjectAttachment,
     ProjectCost,
+    ProjectFee,
     RateOverride,
     RecurringProjectCost,
     Task,
@@ -449,6 +451,16 @@ def create_project():
 
         project = result["project"]
 
+        if request.form.get("billing_type") == "fixed_fee":
+            from app.services.project_fee_service import FeeError, set_fixed_fee
+
+            try:
+                set_fixed_fee(project, True)
+            except FeeError as exc:
+                return _create_form_error(str(exc))
+            if not safe_commit("create_project_fixed_fee", {"project_id": project.id}):
+                return _create_form_error(_("Could not save project due to a database error"))
+
         # Gantt color (hex e.g. #3b82f6)
         color_val = request.form.get("color", "").strip()
         if color_val and re.match(r"^#[0-9A-Fa-f]{6}$", color_val):
@@ -671,6 +683,23 @@ def view_project(project_id):
 
     can_reprice_unbilled = user_can_edit_project(current_user, project)
 
+    fees = []
+    fees_total = Decimal("0")
+    fee_invoices = {}
+    if project.is_fixed_fee:
+        fees = (
+            ProjectFee.query.filter_by(project_id=project.id)
+            .order_by(ProjectFee.fee_date.asc(), ProjectFee.id.asc())
+            .all()
+        )
+        fees_total = sum((Decimal(str(fee.amount)) for fee in fees), Decimal("0"))
+        invoice_ids = sorted({fee.invoice_id for fee in fees if fee.invoice_id})
+        if invoice_ids:
+            fee_invoices = {
+                invoice.id: invoice.invoice_number
+                for invoice in Invoice.query.filter(Invoice.id.in_(invoice_ids)).all()
+            }
+
     budget_status = None
     if project.budget_amount and float(project.budget_amount) > 0:
         consumed = float(project.budget_consumed_amount or 0)
@@ -703,6 +732,10 @@ def view_project(project_id):
         attachments=attachments,
         budget_status=budget_status,
         can_reprice_unbilled=can_reprice_unbilled,
+        can_edit_fees=can_reprice_unbilled,
+        fees=fees,
+        fees_total=fees_total,
+        fee_invoices=fee_invoices,
         milestones=Milestone.query.filter_by(project_id=project.id)
         .order_by(Milestone.due_date.asc().nullslast(), Milestone.name)
         .all(),
@@ -1005,6 +1038,28 @@ def edit_project(project_id):
         code = request.form.get("code", "").strip()
         budget_amount_raw = request.form.get("budget_amount", "").strip()
         budget_threshold_raw = request.form.get("budget_threshold_percent", "").strip()
+
+        billing_type = request.form.get("billing_type")
+        if billing_type in ("hourly", "fixed_fee"):
+            from app.services.project_fee_service import FeeError, set_fixed_fee
+
+            wanted = billing_type == "fixed_fee"
+            if wanted != bool(project.is_fixed_fee):
+                try:
+                    set_fixed_fee(project, wanted)
+                except FeeError as exc:
+                    db.session.rollback()
+                    flash(str(exc), "error")
+                    from app.services.custom_field_service import CustomFieldService
+
+                    return render_template(
+                        "projects/edit.html",
+                        project=project,
+                        clients=clients,
+                        only_one_client=only_one_client,
+                        single_client=single_client,
+                        custom_field_definitions=CustomFieldService().get_definitions("project"),
+                    )
 
         # Validate required fields
         if not name or not client_id:
@@ -1323,6 +1378,12 @@ def delete_project(project_id):
     if not user_can_delete_project(current_user, project):
         abort(403)
 
+    from app.services.project_fee_service import project_has_billed_fee
+
+    if project_has_billed_fee(project):
+        flash(_("Cannot delete project with a fee on a bill"), "error")
+        return redirect(url_for("projects.view_project", project_id=project_id))
+
     # Check if project has time entries
     if project.time_entries.count() > 0:
         flash(_("Cannot delete project with existing time entries"), "error")
@@ -1384,6 +1445,13 @@ def bulk_delete_projects():
             if not user_can_delete_project(current_user, project):
                 skipped_count += 1
                 errors.append(f"'{project.name}': Permission denied")
+                continue
+
+            from app.services.project_fee_service import project_has_billed_fee
+
+            if project_has_billed_fee(project):
+                skipped_count += 1
+                errors.append(f"'{project.name}': Has a fee on a bill")
                 continue
 
             # Check for time entries
@@ -2905,3 +2973,155 @@ def project_health(project_id):
     project = Project.query.get_or_404(project_id)
     health = ProjectHealthService.get_health(project)
     return render_template("projects/health.html", project=project, health=health)
+
+
+# ===== FIXED FEE ROUTES =====
+
+_FEE_CENT = Decimal("0.01")
+
+
+def _fee_amount(raw):
+    """Money typed on a fee form: a number of at least 0, to 2 decimals."""
+    text = (raw or "").strip()
+    try:
+        value = Decimal(text)
+    except (ArithmeticError, ValueError):
+        raise ValueError(_("Enter the amount as a number, like 1250.00"))
+    if not value.is_finite():
+        raise ValueError(_("Enter the amount as a number, like 1250.00"))
+    if value < 0:
+        raise ValueError(_("The amount cannot be negative"))
+    return value.quantize(_FEE_CENT)
+
+
+def _fee_day(raw, missing):
+    text = (raw or "").strip()
+    if not text:
+        raise ValueError(missing)
+    try:
+        return datetime.strptime(text, "%Y-%m-%d").date()
+    except ValueError:
+        raise ValueError(_("Choose a valid date"))
+
+
+def _fee_project(project_id):
+    """The fixed fee project a fee form changes; 403 without edit permission, 404 when hourly."""
+    from app.utils.permissions import user_can_edit_project
+    from app.utils.scope_filter import user_can_access_project
+
+    project = Project.query.get_or_404(project_id)
+    if not user_can_access_project(current_user, project_id) or not user_can_edit_project(current_user, project):
+        abort(403)
+    if not project.is_fixed_fee:
+        abort(404)
+    return project
+
+
+def _fee_back(project, message=None, category="success"):
+    if message:
+        flash(message, category)
+    return redirect(url_for("projects.view_project", project_id=project.id) + "#fixed-fees")
+
+
+@projects_bp.route("/projects/<int:project_id>/fees", methods=["POST"])
+@login_required
+@admin_or_permission_required("edit_projects", "edit_all_projects", "edit_own_projects")
+def add_fee(project_id):
+    """Add one fee to a fixed fee project."""
+    from app.services.project_fee_service import FeeError, create_fee
+
+    project = _fee_project(project_id)
+    name = (request.form.get("name") or "").strip()
+    try:
+        if not name:
+            raise ValueError(_("Enter the fee name"))
+        fee_date = _fee_day(request.form.get("fee_date"), _("Choose the fee date"))
+        amount = _fee_amount(request.form.get("amount"))
+    except ValueError as exc:
+        return _fee_back(project, str(exc), "error")
+    try:
+        create_fee(project, name, fee_date, amount, current_user.id)
+    except FeeError as exc:
+        db.session.rollback()
+        return _fee_back(project, str(exc), "error")
+    if not safe_commit("add_project_fee", {"project_id": project.id}):
+        return _fee_back(project, _("Could not save the fee due to a database error."), "error")
+    return _fee_back(project, _("Fee added"))
+
+
+@projects_bp.route("/projects/<int:project_id>/fees/monthly", methods=["POST"])
+@login_required
+@admin_or_permission_required("edit_projects", "edit_all_projects", "edit_own_projects")
+def add_monthly_fees(project_id):
+    """Add one fee a month, same day each month, for 1 to 60 months."""
+    from app.services.project_fee_service import FeeError, create_monthly_fees
+
+    project = _fee_project(project_id)
+    name = (request.form.get("name") or "").strip()
+    try:
+        if not name:
+            raise ValueError(_("Enter the fee name"))
+        first_date = _fee_day(request.form.get("first_date"), _("Choose the first date"))
+        amount = _fee_amount(request.form.get("amount"))
+        try:
+            months = int((request.form.get("months") or "").strip())
+        except ValueError:
+            raise ValueError(_("Enter the number of months, from 1 to 60"))
+        if months < 1 or months > 60:
+            raise ValueError(_("Enter the number of months, from 1 to 60"))
+    except ValueError as exc:
+        return _fee_back(project, str(exc), "error")
+    try:
+        fees = create_monthly_fees(project, name, amount, first_date, months, current_user.id)
+    except FeeError as exc:
+        db.session.rollback()
+        return _fee_back(project, str(exc), "error")
+    if not safe_commit("add_project_monthly_fees", {"project_id": project.id}):
+        return _fee_back(project, _("Could not save the fees due to a database error."), "error")
+    return _fee_back(project, ngettext("%(num)d monthly fee added", "%(num)d monthly fees added", len(fees)))
+
+
+@projects_bp.route("/projects/<int:project_id>/fees/<int:fee_id>", methods=["POST"])
+@login_required
+@admin_or_permission_required("edit_projects", "edit_all_projects", "edit_own_projects")
+def edit_fee(project_id, fee_id):
+    """Change a fee that is not billed yet."""
+    from app.services.project_fee_service import FeeError, update_fee
+
+    project = _fee_project(project_id)
+    fee = ProjectFee.query.filter_by(id=fee_id, project_id=project.id).first_or_404()
+    name = (request.form.get("name") or "").strip()
+    try:
+        if not name:
+            raise ValueError(_("Enter the fee name"))
+        fee_date = _fee_day(request.form.get("fee_date"), _("Choose the fee date"))
+        amount = _fee_amount(request.form.get("amount"))
+    except ValueError as exc:
+        return _fee_back(project, str(exc), "error")
+    try:
+        update_fee(fee, name, fee_date, amount)
+    except FeeError as exc:
+        db.session.rollback()
+        return _fee_back(project, str(exc), "error")
+    if not safe_commit("edit_project_fee", {"project_id": project.id, "fee_id": fee.id}):
+        return _fee_back(project, _("Could not save the fee due to a database error."), "error")
+    return _fee_back(project, _("Fee saved"))
+
+
+@projects_bp.route("/projects/<int:project_id>/fees/<int:fee_id>/delete", methods=["POST"])
+@login_required
+@admin_or_permission_required("edit_projects", "edit_all_projects", "edit_own_projects")
+def delete_fee(project_id, fee_id):
+    """Delete a fee that is not billed yet."""
+    from app.services.project_fee_service import FeeError, delete_fee as delete_fee_service
+
+    project = _fee_project(project_id)
+    fee = ProjectFee.query.filter_by(id=fee_id, project_id=project.id).first_or_404()
+    try:
+        delete_fee_service(fee)
+    except FeeError as exc:
+        db.session.rollback()
+        return _fee_back(project, str(exc), "error")
+    if not safe_commit("delete_project_fee", {"project_id": project.id, "fee_id": fee_id}):
+        return _fee_back(project, _("Could not delete the fee due to a database error."), "error")
+    return _fee_back(project, _("Fee deleted"))

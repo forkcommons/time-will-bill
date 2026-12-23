@@ -1820,11 +1820,11 @@ def export_unpaid_hours_excel():
     if not can_view_all:
         query = query.filter(TimeEntry.user_id == current_user.id)
 
-    # Leave out entries billed by fully paid invoices
-    from app.services.invoice_time_service import InvoiceTimeService
+    # Leave out entries billed by fully paid invoices, and hours a fixed fee covers
+    from app.services.invoice_time_service import InvoiceTimeService, not_covered_by_fee_clause
 
     on_fully_paid = InvoiceTimeService.active_entry_ids_query(Invoice.payment_status == "fully_paid")
-    all_entries = query.filter(~TimeEntry.id.in_(on_fully_paid)).all()
+    all_entries = query.filter(~TimeEntry.id.in_(on_fully_paid), not_covered_by_fee_clause()).all()
 
     # Filter by client if specified (check both entry.client_id and project.client_id)
     if client_id:

@@ -23,6 +23,7 @@ from app.models import (
     Invoice,
     Payment,
     Project,
+    ProjectFee,
     RateOverride,
     Task,
     TimeEntry,
@@ -107,10 +108,7 @@ def _json_text(value: Any) -> str:
     if isinstance(value, (list, tuple)):
         return "[" + ",".join(_json_text(item) for item in value) + "]"
     if isinstance(value, dict):
-        items = [
-            f"{json.dumps(str(key), ensure_ascii=False)}:{_json_text(item)}"
-            for key, item in value.items()
-        ]
+        items = [f"{json.dumps(str(key), ensure_ascii=False)}:{_json_text(item)}" for key, item in value.items()]
         return "{" + ",".join(items) + "}"
     raise TypeError(f"Unsupported JSON value: {type(value).__name__}")
 
@@ -200,17 +198,11 @@ class FakeHarvestSession:
         self.billable_rates_by_user = _group_rows_by_parent(raw_billable_rates, "_user_id")
         self.cost_rates_by_user = _group_rows_by_parent(raw_cost_rates, "_user_id")
         self.payments_by_invoice = _group_rows_by_parent(raw_payments, "_invoice_id")
-        served["billable_rates"] = [
-            row for rows in self.billable_rates_by_user.values() for row in rows
-        ]
+        served["billable_rates"] = [row for rows in self.billable_rates_by_user.values() for row in rows]
         served["cost_rates"] = [row for rows in self.cost_rates_by_user.values() for row in rows]
-        served["invoice_payments"] = [
-            row for rows in self.payments_by_invoice.values() for row in rows
-        ]
+        served["invoice_payments"] = [row for rows in self.payments_by_invoice.values() for row in rows]
         self.served = served
-        self._admin_user = next(
-            row for row in served["users"] if "administrator" in (row.get("access_roles") or [])
-        )
+        self._admin_user = next(row for row in served["users"] if "administrator" in (row.get("access_roles") or []))
 
     def get(self, url: str, **kwargs: Any) -> FakeResponse:
         parsed = urlsplit(url)
@@ -239,11 +231,7 @@ class FakeHarvestSession:
         if user_rates is not None:
             user_id = unquote(user_rates.group(1))
             resource = user_rates.group(2)
-            by_user = (
-                self.billable_rates_by_user
-                if resource == "billable_rates"
-                else self.cost_rates_by_user
-            )
+            by_user = self.billable_rates_by_user if resource == "billable_rates" else self.cost_rates_by_user
             return self._list_response(resource, by_user.get(user_id, []))
 
         payment_match = re.fullmatch(r"/v2/invoices/([^/]+)/payments", path)
@@ -325,6 +313,22 @@ def _expected_rate_count(
     return count
 
 
+def _expected_fee_count(projects: list[dict[str, Any]]) -> int:
+    count = 0
+    for project in projects:
+        if not project.get("is_fixed_fee"):
+            continue
+        schedule = str(project.get("fee_schedule") or "").strip().casefold()
+        parts = [part for part in (project.get("milestones") or []) if isinstance(part, dict)]
+        if schedule == "single":
+            count += 1
+        elif schedule in ("monthly", "milestone") or parts:
+            count += len(parts)
+        elif project.get("fee") is not None:
+            count += 1
+    return count
+
+
 def _expected_created_counts(
     session: FakeHarvestSession,
     local_admin_email: str,
@@ -332,11 +336,7 @@ def _expected_created_counts(
     served = session.served
     user_ids = {str(row["id"]) for row in served["users"]}
     client_ids = {str(row["id"]) for row in served["clients"]}
-    project_ids = {
-        str(row["id"])
-        for row in served["projects"]
-        if _linked_id(row.get("client")) in client_ids
-    }
+    project_ids = {str(row["id"]) for row in served["projects"] if _linked_id(row.get("client")) in client_ids}
     projects = [row for row in served["projects"] if str(row["id"]) in project_ids]
 
     task_pairs: set[tuple[str, str]] = set()
@@ -346,22 +346,12 @@ def _expected_created_counts(
         if project_id in project_ids and task_id is not None:
             task_pairs.add((project_id, task_id))
 
-    invoice_ids = {
-        str(row["id"])
-        for row in served["invoices"]
-        if _linked_id(row.get("client")) in client_ids
-    }
+    invoice_ids = {str(row["id"]) for row in served["invoices"] if _linked_id(row.get("client")) in client_ids}
     admin_email = local_admin_email.casefold()
     return {
-        "users": sum(
-            1
-            for row in served["users"]
-            if str(row.get("email") or "").strip().casefold() != admin_email
-        ),
+        "users": sum(1 for row in served["users"] if str(row.get("email") or "").strip().casefold() != admin_email),
         "clients": len(client_ids),
-        "contacts": sum(
-            1 for row in served["contacts"] if _linked_id(row.get("client")) in client_ids
-        ),
+        "contacts": sum(1 for row in served["contacts"] if _linked_id(row.get("client")) in client_ids),
         "projects": len(project_ids),
         "tasks": len(task_pairs),
         "rates": _expected_rate_count(
@@ -387,10 +377,9 @@ def _expected_created_counts(
         "expenses": sum(1 for row in served["expenses"] if row.get("spent_date")),
         "invoices": len(invoice_ids),
         "payments": sum(
-            len(rows)
-            for invoice_id, rows in session.payments_by_invoice.items()
-            if invoice_id in invoice_ids
+            len(rows) for invoice_id, rows in session.payments_by_invoice.items() if invoice_id in invoice_ids
         ),
+        "fees": _expected_fee_count(projects),
     }
 
 
@@ -407,6 +396,7 @@ def _loaded_counts() -> dict[str, int]:
         "expenses": Expense.query.count(),
         "invoices": Invoice.query.count(),
         "payments": Payment.query.count(),
+        "fees": ProjectFee.query.count(),
         "maps": HarvestImportMap.query.count(),
     }
 
@@ -456,24 +446,16 @@ def test_fetch_files_and_load_export_end_to_end(app, admin_user, work_dir: Path)
     exported_billable_rates = _read_export_json(export_dir / "billable_rates.json")
     exported_cost_rates = _read_export_json(export_dir / "cost_rates.json")
     exported_payments = _read_export_json(export_dir / "invoice_payments.json")
-    assert {str(row["_user_id"]) for row in exported_billable_rates} == set(
-        session.billable_rates_by_user
-    )
-    assert {str(row["_user_id"]) for row in exported_cost_rates} == set(
-        session.cost_rates_by_user
-    )
-    assert {str(row["_invoice_id"]) for row in exported_payments} == set(
-        session.payments_by_invoice
-    )
+    assert {str(row["_user_id"]) for row in exported_billable_rates} == set(session.billable_rates_by_user)
+    assert {str(row["_user_id"]) for row in exported_cost_rates} == set(session.cost_rates_by_user)
+    assert {str(row["_invoice_id"]) for row in exported_payments} == set(session.payments_by_invoice)
 
     assert '"amount":100.00' in (export_dir / "billable_rates.json").read_text(encoding="utf-8")
     assert '"amount":146.30' in (export_dir / "invoice_payments.json").read_text(encoding="utf-8")
     assert '"total_cost":42.50' in (export_dir / "expenses.json").read_text(encoding="utf-8")
 
     receipt_expenses = [
-        row
-        for row in served["expenses"]
-        if isinstance(row.get("receipt"), dict) and row["receipt"].get("url")
+        row for row in served["expenses"] if isinstance(row.get("receipt"), dict) and row["receipt"].get("url")
     ]
     file_result = fetch_files(export_dir, session=session, sleep=lambda _seconds: None)
     assert file_result == {
@@ -523,9 +505,7 @@ def test_fetch_files_and_load_export_end_to_end(app, admin_user, work_dir: Path)
 
     assert Payment.query.count() == expected_created["payments"]
     payment_invoice_id, payment_rows = next(
-        (invoice_id, rows)
-        for invoice_id, rows in session.payments_by_invoice.items()
-        if rows
+        (invoice_id, rows) for invoice_id, rows in session.payments_by_invoice.items() if rows
     )
     payment = Payment.query.one()
     invoice_map = HarvestImportMap.query.filter_by(
@@ -559,9 +539,7 @@ def test_fetch_files_and_load_export_end_to_end(app, admin_user, work_dir: Path)
     }
 
     counts_before = _loaded_counts()
-    map_keys_before = sorted(
-        (row.kind, row.harvest_id, row.local_id) for row in HarvestImportMap.query.all()
-    )
+    map_keys_before = sorted((row.kind, row.harvest_id, row.local_id) for row in HarvestImportMap.query.all())
     upload_dir = Path(get_receipt_upload_folder())
     copied_files_before = sorted(path.name for path in upload_dir.iterdir())
 
@@ -576,10 +554,7 @@ def test_fetch_files_and_load_export_end_to_end(app, admin_user, work_dir: Path)
     assert second["receipts"]["copied"] == 0
     assert second["warnings"] == []
     assert _loaded_counts() == counts_before
-    assert (
-        sorted((row.kind, row.harvest_id, row.local_id) for row in HarvestImportMap.query.all())
-        == map_keys_before
-    )
+    assert sorted((row.kind, row.harvest_id, row.local_id) for row in HarvestImportMap.query.all()) == map_keys_before
     assert sorted(path.name for path in upload_dir.iterdir()) == copied_files_before
 
 
@@ -610,9 +585,7 @@ def test_cli_harvest_fetch_files_only_needs_no_token_and_calls_files(
     monkeypatch.setattr(fetch_module, "fetch_all", fail_fetch_all)
     monkeypatch.setattr(files_module, "fetch_files", fake_fetch_files)
 
-    result = runner.invoke(
-        args=["harvest-fetch", "--files-only", "--out", str(export_dir)]
-    )
+    result = runner.invoke(args=["harvest-fetch", "--files-only", "--out", str(export_dir)])
 
     assert result.exit_code == 0, result.output
     assert [folder for folder, _progress in calls] == [export_dir]

@@ -1,5 +1,6 @@
 import calendar
 from datetime import datetime, timedelta
+from decimal import Decimal
 
 from flask import Blueprint, jsonify, render_template, request
 from flask_login import current_user, login_required
@@ -13,6 +14,52 @@ from app.utils.module_helpers import module_enabled
 from app.utils.timezone import local_now
 
 analytics_bp = Blueprint("analytics", __name__)
+
+
+def _fee_totals_for_admin(start_day, end_day):
+    if not current_user.is_admin:
+        return {}
+    from app.services.project_fee_service import fees_total_by_project
+
+    return fees_total_by_project(start_day, end_day)
+
+
+def _merge_fee_totals(money_by_project, fee_totals):
+    if not fee_totals:
+        return money_by_project
+    merged = dict(money_by_project)
+    for project_id, amount in fee_totals.items():
+        merged[project_id] = merged.get(project_id, Decimal("0")) + amount
+    return merged
+
+
+def _append_fee_only_projects(project_results, fee_totals, start_day, end_day, *, billable_only=False):
+    results = list(project_results)
+    if not fee_totals:
+        return results
+    known_ids = {row[0] for row in results}
+    missing_ids = [project_id for project_id in fee_totals if project_id not in known_ids]
+    if not missing_ids:
+        return results
+    entries = db.session.query(TimeEntry.project_id).filter(
+        TimeEntry.project_id.in_(missing_ids),
+        TimeEntry.end_time.isnot(None),
+        TimeEntry.start_time >= start_day,
+        TimeEntry.start_time <= end_day,
+    )
+    if billable_only:
+        entries = entries.filter(TimeEntry.billable.is_(True))
+    with_hours = {row[0] for row in entries.distinct().all()}
+    fee_only_ids = sorted(
+        (project_id for project_id in missing_ids if project_id not in with_hours),
+        key=lambda project_id: fee_totals[project_id],
+        reverse=True,
+    )
+    if not fee_only_ids:
+        return results
+    names = dict(db.session.query(Project.id, Project.name).filter(Project.id.in_(fee_only_ids)).all())
+    results.extend((project_id, names.get(project_id, f"Project {project_id}"), 0) for project_id in fee_only_ids)
+    return results
 
 
 @analytics_bp.route("/analytics")
@@ -646,6 +693,8 @@ def project_efficiency():
         .limit(8)
         .all()
     )
+    fee_totals = _fee_totals_for_admin(start_date, end_date)
+    results = _append_fee_only_projects(results, fee_totals, start_date, end_date)
 
     labels = [name or "No project" for _, name, _ in results]
     hours_data = [round((seconds or 0) / 3600, 2) for _, _, seconds in results]
@@ -665,6 +714,7 @@ def project_efficiency():
         if not current_user.is_admin:
             money_query = money_query.filter(TimeEntry.user_id == current_user.id)
         revenue_by_project = billable_money(money_query, "project_id")
+    revenue_by_project = _merge_fee_totals(revenue_by_project, fee_totals)
     revenue_data = [float(revenue_by_project.get(project_id, 0)) for project_id in project_ids]
 
     return jsonify(
@@ -946,7 +996,8 @@ def revenue_metrics():
     if not current_user.is_admin:
         revenue_query = revenue_query.filter(TimeEntry.user_id == current_user.id)
 
-    total_revenue = billable_money(revenue_query)
+    fee_totals = _fee_totals_for_admin(start_date, end_date)
+    total_revenue = billable_money(revenue_query) + sum(fee_totals.values(), Decimal("0"))
 
     # Get billable hours
     billable_query = db.session.query(func.sum(TimeEntry.duration_seconds).label("total_seconds")).filter(
@@ -989,12 +1040,14 @@ def revenue_metrics():
         .limit(8)
         .all()
     )
+    project_results = _append_fee_only_projects(project_results, fee_totals, start_date, end_date, billable_only=True)
 
     project_labels = [project_name or "No project" for _, project_name, _ in project_results]
     project_ids = [project_id for project_id, _, _ in project_results]
     revenue_by_project = {}
     if project_ids:
         revenue_by_project = billable_money(revenue_query, "project_id")
+    revenue_by_project = _merge_fee_totals(revenue_by_project, fee_totals)
     project_revenue = [float(revenue_by_project.get(project_id, 0)) for project_id in project_ids]
 
     return jsonify(
@@ -1373,7 +1426,8 @@ def revenue_vs_payments():
     if not current_user.is_admin:
         revenue_query = revenue_query.filter(TimeEntry.user_id == current_user.id)
 
-    potential_revenue = float(billable_money(revenue_query))
+    fee_totals = _fee_totals_for_admin(start_date, end_date)
+    potential_revenue = float(billable_money(revenue_query) + sum(fee_totals.values(), Decimal("0")))
 
     # Get actual payments
     payment_query = db.session.query(func.sum(Payment.amount).label("total_amount")).filter(

@@ -1,0 +1,110 @@
+{# Fixed fees of a fixed fee project: what is billed, what is not, and the forms to change them. #}
+{% if project.is_fixed_fee %}
+<div id="fixed-fees" class="bg-card-light dark:bg-card-dark p-6 rounded-xl border border-border-light dark:border-border-dark shadow-sm">
+    <div class="flex items-center justify-between mb-4">
+        <h2 class="text-lg font-semibold flex items-center">
+            <i class="fas fa-file-invoice-dollar mr-2 text-emerald-500"></i>
+            {{ _('Fixed fees') }}
+        </h2>
+    </div>
+
+    {% if fees %}
+    <div class="overflow-x-auto">
+        <table class="w-full text-sm">
+            <thead>
+                <tr class="text-left text-text-muted-light dark:text-text-muted-dark">
+                    <th class="py-1">{{ _('Name') }}</th>
+                    <th class="py-1">{{ _('Date') }}</th>
+                    <th class="py-1 text-right">{{ _('Amount') }}</th>
+                    <th class="py-1 pl-4">{{ _('State') }}</th>
+                    {% if can_edit_fees %}<th class="py-1"><span class="sr-only">{{ _('Change') }}</span></th>{% endif %}
+                </tr>
+            </thead>
+            <tbody>
+                {% for fee in fees %}
+                <tr class="border-t border-border-light dark:border-border-dark align-top" data-fee-id="{{ fee.id }}">
+                    <td class="py-2">{{ fee.name }}</td>
+                    <td class="py-2 whitespace-nowrap">{{ fee.fee_date|format_date }}</td>
+                    <td class="py-2 text-right tabular-nums whitespace-nowrap">{{ "%.2f"|format(fee.amount) }}</td>
+                    <td class="py-2 pl-4">
+                        {% if fee.is_billed %}
+                        <a class="text-primary hover:underline" href="{{ url_for('invoices.view_invoice', invoice_id=fee.invoice_id) if fee.invoice_id else '#' }}">{{ fee_invoices.get(fee.invoice_id) or _('View bill') }}</a>
+                        {% else %}
+                        {{ _('Not billed') }}
+                        {% endif %}
+                    </td>
+                    {% if can_edit_fees %}
+                    <td class="py-2">
+                        {% if not fee.is_billed %}
+                        <div class="flex flex-wrap items-center justify-end gap-2">
+                            <form method="POST" action="{{ url_for('projects.edit_fee', project_id=project.id, fee_id=fee.id) }}" class="flex flex-wrap items-center gap-2">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <label class="sr-only" for="fee-name-{{ fee.id }}">{{ _('Name') }}</label>
+                                <input id="fee-name-{{ fee.id }}" type="text" name="name" value="{{ fee.name }}" maxlength="200" required class="form-input w-32 text-sm">
+                                <label class="sr-only" for="fee-date-{{ fee.id }}">{{ _('Date') }}</label>
+                                <input id="fee-date-{{ fee.id }}" type="date" name="fee_date" value="{{ fee.fee_date.isoformat() }}" required class="form-input w-36 text-sm">
+                                <label class="sr-only" for="fee-amount-{{ fee.id }}">{{ _('Amount') }}</label>
+                                <input id="fee-amount-{{ fee.id }}" type="number" step="0.01" min="0" name="amount" value="{{ '%.2f'|format(fee.amount) }}" required class="form-input w-28 text-sm text-right">
+                                <button type="submit" class="btn btn-secondary btn-sm">{{ _('Save') }}</button>
+                            </form>
+                            <form method="POST" action="{{ url_for('projects.delete_fee', project_id=project.id, fee_id=fee.id) }}">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <button type="submit" class="btn btn-secondary btn-sm">{{ _('Delete') }}</button>
+                            </form>
+                        </div>
+                        {% endif %}
+                    </td>
+                    {% endif %}
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <p class="text-sm text-text-muted-light dark:text-text-muted-dark mb-4">{{ _('No fixed fees yet.') }}</p>
+    {% endif %}
+
+    <div class="mt-4 text-right text-sm">
+        {{ _('Total') }}:
+        <strong class="tabular-nums" data-fees-total>{{ "%.2f"|format(fees_total) }}</strong>
+    </div>
+
+    {% if can_edit_fees %}
+    <div class="mt-4 pt-4 border-t border-border-light dark:border-border-dark grid grid-cols-1 md:grid-cols-2 gap-6">
+        <form method="POST" action="{{ url_for('projects.add_fee', project_id=project.id) }}" class="space-y-2">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <h3 class="text-sm font-semibold">{{ _('Add one fee') }}</h3>
+            <label class="block text-sm">{{ _('Name') }}
+                <input type="text" name="name" maxlength="200" required class="form-input w-full">
+            </label>
+            <label class="block text-sm">{{ _('Date') }}
+                <input type="date" name="fee_date" required class="form-input w-full">
+            </label>
+            <label class="block text-sm">{{ _('Amount') }}
+                <input type="number" step="0.01" min="0" name="amount" required class="form-input w-full">
+            </label>
+            <button type="submit" class="btn btn-primary btn-sm">{{ _('Add fee') }}</button>
+        </form>
+        <form method="POST" action="{{ url_for('projects.add_monthly_fees', project_id=project.id) }}" class="space-y-2">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <h3 class="text-sm font-semibold">{{ _('Add monthly fees') }}</h3>
+            <label class="block text-sm">{{ _('Name') }}
+                <input type="text" name="name" maxlength="200" required class="form-input w-full">
+            </label>
+            <label class="block text-sm">{{ _('Amount') }}
+                <input type="number" step="0.01" min="0" name="amount" required class="form-input w-full">
+            </label>
+            <div class="grid grid-cols-2 gap-2">
+                <label class="block text-sm">{{ _('First date') }}
+                    <input type="date" name="first_date" required class="form-input w-full">
+                </label>
+                <label class="block text-sm">{{ _('Number of months') }}
+                    <input type="number" name="months" min="1" max="60" value="12" required class="form-input w-full">
+                </label>
+            </div>
+            <button type="submit" class="btn btn-primary btn-sm">{{ _('Add monthly fees') }}</button>
+        </form>
+    </div>
+    {% endif %}
+</div>
+{% endif %}

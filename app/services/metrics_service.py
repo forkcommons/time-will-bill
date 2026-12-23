@@ -30,6 +30,7 @@ class MetricsService:
         """Value of work minus the real cost of people and direct costs per project."""
         from app.services.entry_cost_service import labor_cost
         from app.services.entry_money_service import billable_money
+        from app.services.project_fee_service import fees_total_by_project
 
         start_dt = start_date if isinstance(start_date, datetime) else datetime.combine(start_date, datetime.min.time())
         end_dt = end_date if isinstance(end_date, datetime) else datetime.combine(end_date, datetime.max.time())
@@ -48,6 +49,8 @@ class MetricsService:
             entry_q = entry_q.filter(TimeEntry.user_id == user_id)
 
         work_value_by_project: Dict[Optional[int], Decimal] = billable_money(entry_q, group_by="project_id")
+        for project_id, amount in fees_total_by_project(start_day, end_day).items():
+            work_value_by_project[project_id] = work_value_by_project.get(project_id, Decimal("0")) + amount
         cost_by_project = labor_cost(entry_q, group_by="project_id")
 
         expense_rows = (

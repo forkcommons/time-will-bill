@@ -356,6 +356,9 @@ class Invoice(db.Model):
 
         for cost in ProjectCost.query.filter_by(invoice_id=self.id).all():
             cost.unmark_as_invoiced()
+        from app.services.project_fee_service import release_invoice_fees
+
+        release_invoice_fees(self)
         project_goods = ExtraGood.query.filter(ExtraGood.invoice_id == self.id, ExtraGood.project_id.isnot(None)).all()
         for good in project_goods:
             if keep_goods_copy:

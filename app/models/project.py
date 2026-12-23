@@ -17,6 +17,7 @@ class Project(db.Model):
     quote_id = db.Column(db.Integer, db.ForeignKey("quotes.id"), nullable=True, index=True)
     description = db.Column(db.Text, nullable=True)
     billable = db.Column(db.Boolean, default=True, nullable=False)
+    is_fixed_fee = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
     hourly_rate = db.Column(db.Numeric(9, 2), nullable=True)
     billing_ref = db.Column(db.String(100), nullable=True)
     # How hours became lines on the project's last invoice: the default for the next one
@@ -45,6 +46,7 @@ class Project(db.Model):
     time_entries = db.relationship("TimeEntry", backref="project", lazy="dynamic", cascade="all, delete-orphan")
     tasks = db.relationship("Task", backref="project", lazy="dynamic", cascade="all, delete-orphan")
     costs = db.relationship("ProjectCost", backref="project", lazy="dynamic", cascade="all, delete-orphan")
+    fees = db.relationship("ProjectFee", backref="project", lazy="dynamic", cascade="all, delete-orphan")
     extra_goods = db.relationship("ExtraGood", backref="project", lazy="dynamic", cascade="all, delete-orphan")
     # comments relationship is defined via backref in Comment model
 
@@ -227,7 +229,8 @@ class Project(db.Model):
     @property
     def total_project_value(self):
         """Calculate total project value (billable hours + billable costs)"""
-        return self.estimated_cost + self.total_billable_costs
+        fees = float(sum((fee.amount for fee in self.fees), Decimal("0"))) if self.is_fixed_fee else 0.0
+        return self.estimated_cost + fees + self.total_billable_costs
 
     @property
     def actual_hours(self):
@@ -237,7 +240,7 @@ class Project(db.Model):
     @property
     def budget_consumed_amount(self):
         """Compute consumed budget from each entry's resolved billable rate."""
-        precomputed = getattr(self, "_precomputed_money", None)
+        precomputed = getattr(self, "_precomputed_budget_money", None)
         if precomputed is not None:
             return float(precomputed)
         try:
@@ -248,7 +251,7 @@ class Project(db.Model):
                 TimeEntry.project_id == self.id,
                 TimeEntry.end_time.isnot(None),
             )
-            return float(billable_money(query))
+            return float(billable_money(query, budget=True))
         except Exception:
             if self.hourly_rate:
                 return float(self.total_billable_hours * float(self.hourly_rate))
@@ -283,6 +286,14 @@ class Project(db.Model):
         money_by_project = billable_money(money_query, "project_id")
         for project in project_list:
             project._precomputed_money = float(money_by_project.get(project.id, Decimal("0")))
+            project._precomputed_budget_money = project._precomputed_money
+        # On a fixed fee project the hours use up the budget but are not money to bill
+        fixed = [project for project in project_list if project.is_fixed_fee]
+        if fixed:
+            fixed_query = money_query.filter(TimeEntry.project_id.in_([project.id for project in fixed]))
+            budget_by_project = billable_money(fixed_query, "project_id", budget=True)
+            for project in fixed:
+                project._precomputed_budget_money = float(budget_by_project.get(project.id, Decimal("0")))
 
         if include_hours:
             seconds_rows = (
@@ -478,7 +489,7 @@ class Project(db.Model):
     def to_dict(self, user=None):
         """Convert project to dictionary for API responses"""
         budget_consumed = self.budget_consumed_amount
-        estimated_cost = budget_consumed if self.billable else 0.0
+        estimated_cost = self.estimated_cost if self.is_fixed_fee else (budget_consumed if self.billable else 0.0)
         billable_costs = self.total_billable_costs
         budget_threshold_exceeded = False
         if self.budget_amount:
@@ -496,6 +507,7 @@ class Project(db.Model):
             "client": self.client,
             "description": self.description,
             "billable": self.billable,
+            "is_fixed_fee": bool(self.is_fixed_fee),
             "hourly_rate": float(self.hourly_rate) if self.hourly_rate else None,
             "billing_ref": self.billing_ref,
             "status": self.status,
@@ -512,7 +524,7 @@ class Project(db.Model):
             "budget_threshold_exceeded": budget_threshold_exceeded,
             "total_costs": self.total_costs,
             "total_billable_costs": billable_costs,
-            "total_project_value": estimated_cost + billable_costs,
+            "total_project_value": self.total_project_value if self.is_fixed_fee else estimated_cost + billable_costs,
             "custom_fields": self.custom_fields or {},
             # Archiving metadata
             "is_archived": self.is_archived,

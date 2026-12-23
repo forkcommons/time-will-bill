@@ -63,6 +63,14 @@
                         <p id="billableHelp" class="text-xs text-text-muted-light dark:text-text-muted-dark mt-1">{{ _('Enable billing for this project') }}</p>
                         <p id="billableLockedHelp" class="text-xs text-amber-600 dark:text-amber-400 mt-1 hidden">{{ _('This client is non-billable; projects cannot be marked billable.') }}</p>
                     </div>
+                    {% set current_billing = request.form.get('billing_type') if request.form and request.form.get('billing_type') else ('fixed_fee' if project.is_fixed_fee else 'hourly') %}
+                    <div>
+                        <label for="billing_type" class="form-label">{{ _('How do you bill this project?') }}</label>
+                        <select id="billing_type" name="billing_type" class="form-input">
+                            <option value="hourly" {% if current_billing != 'fixed_fee' %}selected{% endif %}>{{ _('By the hour') }}</option>
+                            <option value="fixed_fee" {% if current_billing == 'fixed_fee' %}selected{% endif %}>{{ _('Fixed fee') }}</option>
+                        </select>
+                    </div>
                     <div>
                         <label for="hourly_rate" class="form-label">{{ _('Hourly Rate') }}</label>
                         <input type="number" step="0.01" min="0" id="hourly_rate" name="hourly_rate" value="{{ request.form.get('hourly_rate', project.hourly_rate or '') }}" placeholder="e.g. 75.00" class="form-input">

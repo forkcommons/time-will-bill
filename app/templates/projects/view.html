@@ -136,6 +136,12 @@
 </div>
 {% endif %}
 
+{% if project.is_fixed_fee %}
+<div class="mb-6">
+    {% include 'projects/_fixed_fees.html' %}
+</div>
+{% endif %}
+
 <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
     <!-- Left Column: Project Details -->
     <div class="lg:col-span-1 space-y-6">
@@ -437,6 +443,7 @@
                 </a>
             </div>
         </div>
+
 
         <div class="bg-card-light dark:bg-card-dark p-6 rounded-xl border border-border-light dark:border-border-dark shadow-sm">
             <h2 class="text-lg font-semibold mb-4">User Contributions</h2>

@@ -1761,6 +1761,19 @@ class InvoiceService:
         from app.services.invoice_costs_service import InvoiceCostsService
 
         cost_lines = InvoiceCostsService.snapshot_cost_lines(invoice)
+        from app.models import ProjectFee
+
+        fee_lines = [
+            (fee, fee.invoice_item_id)
+            for fee in ProjectFee.query.filter(
+                ProjectFee.invoice_id == invoice.id, ProjectFee.invoice_item_id.isnot(None)
+            ).all()
+        ]
+        # Clear the line ids first: the database also clears them when its lines are deleted, and a
+        # reused line id would otherwise look unchanged to the session
+        for fee, _old_item_id in fee_lines:
+            fee.invoice_item_id = None
+        db.session.flush()
         invoice.items.delete()
         new_items: List[InvoiceItem] = []
         row_ids: List[Any] = []
@@ -1816,6 +1829,24 @@ class InvoiceService:
             time_links.carry_line_state(previous_lines, item, row_id)
         # A row with the id of a cost line keeps its project costs; the costs of a line left out are unbilled
         InvoiceCostsService().carry_cost_lines(invoice, cost_lines, new_items, row_ids)
+        # A row with the id of a fee line keeps its fee; the fee of a line left out is free again
+        fee_item_ids = {old_item_id for _fee, old_item_id in fee_lines}
+        kept_fee_lines: Dict[int, InvoiceItem] = {}
+        for item, row_id in zip(new_items, row_ids):
+            try:
+                old_id = int(row_id) if row_id not in (None, "") else None
+            except (TypeError, ValueError):
+                old_id = None
+            if old_id in fee_item_ids and old_id not in kept_fee_lines:
+                kept_fee_lines[old_id] = item
+        for fee, old_item_id in fee_lines:
+            if old_item_id in kept_fee_lines:
+                fee.invoice_id = invoice.id
+                fee.invoice_item_id = kept_fee_lines[old_item_id].id
+            else:
+                fee.invoice_id = None
+                fee.invoice_item_id = None
+        db.session.flush()
         # Entries no line keeps any more give back the prepaid hours they used on this draft
         time_links.release_dropped_prepaid(invoice, previous_hours.keys())
 
@@ -1892,6 +1923,10 @@ class InvoiceService:
             # Only the lines go: entries covered by prepaid hours keep their link without a line,
             # in step with the prepaid ledger
             previous_hours = time_links.detach_lines(invoice)
+            from app.services.project_fee_service import release_invoice_fees
+
+            # Every line goes, so the fees on them are free again
+            release_invoice_fees(invoice)
             invoice.items.delete()
 
         # Entries on another invoice, or (when adding) already on a line of this one, are refused:

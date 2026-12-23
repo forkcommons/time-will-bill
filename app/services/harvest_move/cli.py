@@ -248,6 +248,15 @@ def _print_money_summary(report: dict[str, Any]) -> None:
     if isinstance(retainers, dict):
         click.echo(f"Retainers: {retainers.get('count', 0)} bill(s) name a retainer.")
         click.echo("Retainer balances must be entered by hand.")
+    fees = report.get("fees")
+    if isinstance(fees, dict):
+        file_fees = fees.get("file") or {}
+        database_fees = fees.get("database") or {}
+        click.echo(f"Fees (file): count {file_fees.get('count', 0)}, total {_fmt(file_fees.get('total', 0))}")
+        click.echo(
+            f"Fees (database): count {database_fees.get('count', 0)}, "
+            f"total {_fmt(database_fees.get('total', 0))}, unbilled {database_fees.get('unbilled', 0)}"
+        )
 
 
 def _print_different(different: Any) -> None:
@@ -371,6 +380,9 @@ def _not_saved_lines(report: dict[str, Any]) -> list[str]:
     closed = report.get("closed")
     if isinstance(closed, dict) and not closed.get("ok", True):
         lines.append("Closed bills differ between Harvest and the database.")
+    fees = report.get("fees")
+    if isinstance(fees, dict) and not fees.get("ok", True):
+        lines.append("Harvest fees were not all loaded.")
     if needs_empty_copy:
         lines.append("Hours were billed or changed in Harvest after an earlier load, so load into an empty copy.")
     if not lines:

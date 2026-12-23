@@ -272,6 +272,9 @@
         <h2 class="text-lg font-semibold mb-4">{{ _('Project costs') }}</h2>
         <div id="stepOneCostsParts" aria-live="polite">{% if parts %}{{ parts.costs | safe }}{% endif %}</div>
     </section>
+    <section class="bg-card-light dark:bg-card-dark p-4 sm:p-6 rounded-xl border border-border-light dark:border-border-dark shadow-sm{% if not has_fixed_fees %} hidden{% endif %}" id="stepOneFees">
+        <div id="stepOneFeesParts" aria-live="polite">{% if parts %}{{ parts.fees | safe }}{% endif %}</div>
+    </section>
 
     {# 4. Before you create #}
     <div id="stepOneWarnings" aria-live="polite">{% if parts %}{{ parts.warnings | safe }}{% endif %}</div>
@@ -568,7 +571,7 @@ document.addEventListener('DOMContentLoaded', function () {
     // Expenses and costs: a tick, an untick or another way to show costs changes the summary
     form.addEventListener('change', function (e) {
         var t = e.target;
-        if (t && t.classList && (t.classList.contains('js-expense') || t.classList.contains('js-cost') || t.classList.contains('js-costs-layout'))) schedule();
+        if (t && t.classList && (t.classList.contains('js-expense') || t.classList.contains('js-cost') || t.classList.contains('js-costs-layout') || t.classList.contains('js-fee'))) schedule();
     });
     // Approve an expense waiting for approval, then show step 1 again
     form.addEventListener('click', function (e) {
@@ -612,7 +615,9 @@ document.addEventListener('DOMContentLoaded', function () {
             expense_seen: values('input[name="expense_seen"]'),
             cost_ids: values('.js-cost:checked'),
             cost_seen: values('input[name="cost_seen"]'),
-            costs_layout: (form.querySelector('.js-costs-layout:checked') || form.querySelector('input[name="costs_layout"]') || {}).value || ''
+            costs_layout: (form.querySelector('.js-costs-layout:checked') || form.querySelector('input[name="costs_layout"]') || {}).value || '',
+            fee_ids: values('.js-fee:checked'),
+            fee_seen: values('input[name="fee_seen"]')
         };
         return b;
     }
@@ -638,6 +643,9 @@ document.addEventListener('DOMContentLoaded', function () {
             setPart('stepOneHoursParts', res.html.hours);
             setPart('stepOneExpensesParts', res.html.expenses);
             setPart('stepOneCostsParts', res.html.costs);
+            setPart('stepOneFeesParts', res.html.fees);
+            var feesSection = document.getElementById('stepOneFees');
+            if (feesSection) feesSection.classList.toggle('hidden', !res.fixed_fees);
             setPart('stepOneWarnings', res.html.warnings);
             setPart('stepOneSummary', res.html.summary);
             setExamples(res.examples);

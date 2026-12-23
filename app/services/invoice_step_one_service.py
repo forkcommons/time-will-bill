@@ -24,9 +24,11 @@ from app.models import (
     ClientPrepaidConsumption,
     Expense,
     Invoice,
+    InvoiceItem,
     InvoiceTimeLink,
     Project,
     ProjectCost,
+    ProjectFee,
     RateOverride,
     Task,
     TimeEntry,
@@ -41,7 +43,12 @@ from app.services.invoice_costs_service import (
     expense_statuses,
     normalize_costs_layout,
 )
-from app.services.invoice_time_service import LINE_KIND_MANUAL, LINE_KIND_MANUAL_HOURS, InvoiceTimeService
+from app.services.invoice_time_service import (
+    LINE_KIND_MANUAL,
+    LINE_KIND_MANUAL_HOURS,
+    InvoiceTimeService,
+    not_fixed_fee_clause,
+)
 from app.utils.invoice_time_entry_items import (
     LAYOUT_NONE,
     BillableTimeEntry,
@@ -257,6 +264,9 @@ class StepOneSelection:
     cost_ids: Optional[List[int]] = None
     cost_seen: List[int] = field(default_factory=list)
     costs_layout: Optional[str] = None
+    # Fixed fees of the selected fixed fee projects: ticked, and those the page showed
+    fee_ids: Optional[List[int]] = None
+    fee_seen: List[int] = field(default_factory=list)
 
     def __post_init__(self):
         if self.no_project and self.client_entries_allowed:
@@ -297,6 +307,11 @@ class StepOneSummary:
     costs_total: Decimal = Decimal("0")
     costs_layout: str = COSTS_BY_COST
     cost_lines: int = 0
+    # Fixed fees of the selected fixed fee projects, ticked or not
+    fees: List[Dict] = field(default_factory=list)
+    fees_total: Decimal = Decimal("0")
+    fee_lines: int = 0
+    has_fixed_fees: bool = False
 
 
 @dataclass
@@ -310,6 +325,9 @@ class ExpensesAndCosts:
     layout: str = COSTS_BY_COST
     # Step 1 of a draft: the costs and their layout are those the draft already bills
     costs_unchanged: bool = False
+    fees: List[ProjectFee] = field(default_factory=list)
+    chosen_fees: List[ProjectFee] = field(default_factory=list)
+    fees_unchanged: bool = False
 
 
 class InvoiceStepOneService:
@@ -341,8 +359,10 @@ class InvoiceStepOneService:
             TimeEntry.paid == False,  # noqa: E712
             ~exists().where(and_(InvoiceTimeLink.time_entry_id == TimeEntry.id, InvoiceTimeLink.released_at.is_(None))),
         )
+        # Hours on a fixed fee project are not offered; ones already on this draft stay
+        offerable = and_(unbilled, not_fixed_fee_clause())
         own = self._linked_to(invoice)
-        return and_(TimeEntry.end_time.isnot(None), or_(unbilled, own) if own is not None else unbilled)
+        return and_(TimeEntry.end_time.isnot(None), or_(offerable, own) if own is not None else offerable)
 
     @staticmethod
     def scope_clause(
@@ -374,7 +394,7 @@ class InvoiceStepOneService:
         return and_(*parts) if parts else db.true()
 
     def client_projects(self, client: Client, user=None, invoice: Optional[Invoice] = None) -> List[Project]:
-        """The client's billable projects step 1 offers: active ones, and others that still have hours to bill.
+        """The client's billable projects step 1 offers: active ones, and others with hours or an unbilled fee.
 
         A user limited to assigned projects (subcontractor) gets those only; a draft's own project is
         always offered.
@@ -388,6 +408,7 @@ class InvoiceStepOneService:
         projects = query.order_by(Project.name.asc(), Project.id.asc()).all()
         inactive = [p.id for p in projects if p.status != "active"]
         with_hours = set()
+        with_fees = set()
         if inactive:
             with_hours = {
                 row[0]
@@ -396,7 +417,22 @@ class InvoiceStepOneService:
                 .distinct()
                 .all()
             }
-        offered = [p for p in projects if p.status == "active" or p.id in with_hours]
+            fee_conditions = [ProjectFee.invoice_item_id.is_(None)]
+            if invoice is not None and invoice.id is not None:
+                fee_conditions.append(ProjectFee.invoice_id == invoice.id)
+            with_fees = {
+                row[0]
+                for row in db.session.query(ProjectFee.project_id)
+                .join(Project, Project.id == ProjectFee.project_id)
+                .filter(
+                    ProjectFee.project_id.in_(inactive),
+                    Project.is_fixed_fee.is_(True),
+                    or_(*fee_conditions),
+                )
+                .distinct()
+                .all()
+            }
+        offered = [p for p in projects if p.status == "active" or p.id in with_hours or p.id in with_fees]
         if invoice is not None and invoice.project is not None and invoice.project not in offered:
             offered = sorted(offered + [invoice.project], key=lambda p: (p.name or "", p.id))
         return offered
@@ -428,8 +464,22 @@ class InvoiceStepOneService:
         )
         return {project_id: (int(seconds or 0), int(count or 0)) for project_id, seconds, count in rows}
 
-    def collect(self, selection: StepOneSelection, *, invoice: Optional[Invoice] = None) -> List[TimeEntry]:
-        """Entries the selection bills, oldest first, with their project, person and task loaded."""
+    def collect(
+        self,
+        selection: StepOneSelection,
+        *,
+        invoice: Optional[Invoice] = None,
+        keep_entry_ids: Optional[Iterable[int]] = None,
+    ) -> List[TimeEntry]:
+        """Entries the selection bills, oldest first, with their project, person and task loaded.
+
+        ``keep_entry_ids``: entries that were on this draft before it let go of its hours, so they
+        stay available when they are still in the chosen period and projects.
+        """
+        available = self.available_clause(invoice)
+        keep = sorted({int(entry_id) for entry_id in (keep_entry_ids or ()) if entry_id is not None})
+        if keep:
+            available = or_(available, and_(TimeEntry.id.in_(keep), TimeEntry.end_time.isnot(None)))
         return (
             TimeEntry.query.options(
                 joinedload(TimeEntry.project).joinedload(Project.client_obj),
@@ -438,7 +488,7 @@ class InvoiceStepOneService:
                 joinedload(TimeEntry.task),
             )
             .filter(
-                self.available_clause(invoice),
+                available,
                 self.scope_clause(
                     selection.project_ids, selection.client.id, selection.client_entries, selection.no_project
                 ),
@@ -557,7 +607,17 @@ class InvoiceStepOneService:
         )
         for project in projects:
             seconds, count = by_project.get(project.id, (0, 0))
-            result.projects.append({"id": project.id, "name": project.name, "hours": _hours(seconds), "entries": count})
+            result.projects.append(
+                {
+                    "id": project.id,
+                    "name": project.name,
+                    "hours": _hours(seconds),
+                    "entries": count,
+                    "fixed_fee": bool(project.is_fixed_fee),
+                }
+            )
+        by_id = {p.id: p for p in projects}
+        result.has_fixed_fees = any(by_id[pid].is_fixed_fee for pid in selected if pid in by_id)
         seconds, count = by_project.get(None, (0, 0))
         if count:
             result.client_entries = {"hours": _hours(seconds), "entries": count}
@@ -667,7 +727,12 @@ class InvoiceStepOneService:
                     Decimal("0"),
                 )
             result.draft = self.draft_amount(
-                invoice, result.amount, remove_line_ids, result.expenses_total, result.costs_total
+                invoice,
+                result.amount,
+                remove_line_ids,
+                result.expenses_total,
+                result.costs_total,
+                result.fees_total,
             )
         return result
 
@@ -679,8 +744,15 @@ class InvoiceStepOneService:
         """
         if invoice is None or invoice.id is None:
             return []
+        fee_items = {
+            fee.invoice_item_id for fee in ProjectFee.query.filter_by(invoice_id=invoice.id) if fee.invoice_item_id
+        }
         return sorted(
-            (item for item in invoice.items.all() if (item.kind or LINE_KIND_MANUAL) in BY_HAND_KINDS),
+            (
+                item
+                for item in invoice.items.all()
+                if (item.kind or LINE_KIND_MANUAL) in BY_HAND_KINDS and item.id not in fee_items
+            ),
             key=lambda i: (i.position or 0, i.id or 0),
         )
 
@@ -691,6 +763,7 @@ class InvoiceStepOneService:
         remove_line_ids: Iterable[int] = (),
         expenses_net: Optional[Decimal] = None,
         costs_net: Optional[Decimal] = None,
+        fees_net: Optional[Decimal] = None,
     ) -> Dict:
         """The draft's amount before tax after Save, counted as ``Invoice.calculate_totals`` does.
 
@@ -707,7 +780,10 @@ class InvoiceStepOneService:
             expenses_net = sum((Decimal(str(e.total_amount or 0)) for e in invoice.expenses), Decimal("0"))
         if costs_net is None:
             costs_net = sum((Decimal(i.line_net) for i in self.costs.cost_lines(invoice)), Decimal("0"))
-        combined = Decimal(hours_net) + by_hand + goods + Decimal(expenses_net) + Decimal(costs_net)
+        if fees_net is None:
+            draft_fees = ProjectFee.query.filter_by(invoice_id=invoice.id).all()
+            fees_net = sum(self._chosen_fee_nets(draft_fees, invoice).values(), Decimal("0"))
+        combined = Decimal(hours_net) + by_hand + goods + Decimal(expenses_net) + Decimal(costs_net) + Decimal(fees_net)
         discount = Decimal(str(invoice.discount_amount or 0))
         if not discount and invoice.discount_percent and combined:
             discount = combined * (Decimal(str(invoice.discount_percent)) / 100)
@@ -716,6 +792,7 @@ class InvoiceStepOneService:
             "by_hand": by_hand.quantize(HOURS),
             "expenses": Decimal(expenses_net).quantize(HOURS),
             "costs": Decimal(costs_net).quantize(HOURS),
+            "fees": Decimal(fees_net).quantize(HOURS),
             "other": goods.quantize(HOURS),
             "discount": discount.quantize(HOURS),
             "total": (combined - discount).quantize(HOURS),
@@ -765,11 +842,21 @@ class InvoiceStepOneService:
             if selection.no_project
             else self.costs.period_costs(project_ids, start, end, invoice=invoice, keep_own=not changed)
         )
+        fees = []
+        if not selection.no_project and project_ids:
+            from app.services.project_fee_service import unbilled_fees
+
+            fees = unbilled_fees(project_ids, include_invoice=invoice)
 
         def default(item):
             if invoice is not None and invoice.id is not None and item.invoice_id == invoice.id:
                 return True
             return changed and bool(item.billable)
+
+        def fee_default(fee):
+            if invoice is not None and invoice.id is not None and fee.invoice_id == invoice.id:
+                return True
+            return changed and (end is None or fee.fee_date <= end)
 
         layout = normalize_costs_layout(selection.costs_layout)
         if layout is None:
@@ -780,12 +867,16 @@ class InvoiceStepOneService:
             costs=costs,
             chosen_costs=self.costs.choose(costs, selection.cost_ids, selection.cost_seen, default),
             layout=layout,
+            fees=fees,
+            chosen_fees=self.costs.choose(fees, selection.fee_ids, selection.fee_seen, fee_default),
         )
         if draft:
             linked = {c.id for c in self.costs.invoice_costs(invoice) if c.invoice_item_id}
             result.costs_unchanged = {c.id for c in result.chosen_costs} == linked and (
                 layout == self.costs.invoice_layout(invoice)
             )
+            billed = {f.id for f in ProjectFee.query.filter_by(invoice_id=invoice.id) if f.invoice_item_id}
+            result.fees_unchanged = {f.id for f in result.chosen_fees} == billed
         return result
 
     def _fill_expenses_and_costs(self, result: StepOneSummary, selection: StepOneSelection) -> None:
@@ -824,6 +915,21 @@ class InvoiceStepOneService:
                     "checked": cost.id in chosen_costs,
                 }
             )
+        chosen_fees = {fee.id for fee in extra.chosen_fees}
+        for fee in extra.fees:
+            result.fees.append(
+                {
+                    "id": fee.id,
+                    "date": fee.fee_date,
+                    "name": fee.name,
+                    "project_id": fee.project_id,
+                    "project": fee.project.name if fee.project else "",
+                    "amount": Decimal(str(fee.amount)),
+                    "checked": fee.id in chosen_fees,
+                }
+            )
+        result.fees_total = sum(self._chosen_fee_nets(extra.chosen_fees, selection.invoice).values(), Decimal("0"))
+        result.fee_lines = len(extra.chosen_fees)
         result.expenses_total = sum((expense_amount(e) for e in extra.chosen_expenses), Decimal("0"))
         result.costs_layout = extra.layout
         if extra.costs_unchanged:
@@ -854,6 +960,25 @@ class InvoiceStepOneService:
         if non_billable:
             result.warnings.append({"kind": "was_non_billable", "items": non_billable})
 
+    @staticmethod
+    def _chosen_fee_nets(fees: Sequence[ProjectFee], invoice: Optional[Invoice]) -> Dict[int, Decimal]:
+        """Each ticked fee's amount on the bill: its draft line's own net when that line is already there."""
+        draft_items: Dict[int, InvoiceItem] = {}
+        if invoice is not None and invoice.id is not None:
+            item_ids = [fee.invoice_item_id for fee in fees if fee.invoice_id == invoice.id and fee.invoice_item_id]
+            if item_ids:
+                draft_items = {
+                    item.id: item
+                    for item in InvoiceItem.query.filter(
+                        InvoiceItem.id.in_(item_ids), InvoiceItem.invoice_id == invoice.id
+                    ).all()
+                }
+        nets: Dict[int, Decimal] = {}
+        for fee in fees:
+            item = draft_items.get(fee.invoice_item_id)
+            nets[fee.id] = Decimal(item.line_net) if item is not None else Decimal(str(fee.amount))
+        return nets
+
     def add_expenses_and_costs(self, invoice: Invoice, extra: ExpensesAndCosts) -> Dict[str, int]:
         """Bill the ticked expenses and costs on a new draft. The caller commits."""
         return self.costs.add_to_draft(invoice, extra.chosen_expenses, extra.chosen_costs, extra.layout)
@@ -861,6 +986,32 @@ class InvoiceStepOneService:
     def sync_expenses_and_costs(self, invoice: Invoice, extra: ExpensesAndCosts) -> Dict[str, int]:
         """Step 1 of a draft saved: it bills the ticked expenses and costs. The caller commits."""
         return self.costs.sync_draft(invoice, extra.chosen_expenses, extra.chosen_costs, extra.layout)
+
+    def sync_fees(self, invoice: Invoice, extra: ExpensesAndCosts) -> Dict[str, int]:
+        """Step 1 of a draft saved: bill the ticked fees, free unticked ones and drop their lines.
+
+        Fees already on this draft that are no longer ticked (or whose project is no longer
+        selected) are freed and their line removed. The caller commits.
+        """
+        from app.services.project_fee_service import add_fees_to_invoice
+
+        self.time_links._require_draft(invoice)
+        wanted = {fee.id for fee in extra.chosen_fees}
+        released = 0
+        for fee in ProjectFee.query.filter_by(invoice_id=invoice.id).all():
+            if fee.id in wanted:
+                continue
+            item = db.session.get(InvoiceItem, fee.invoice_item_id) if fee.invoice_item_id else None
+            fee.invoice_id = None
+            fee.invoice_item_id = None
+            if item is not None and item.invoice_id == invoice.id:
+                db.session.delete(item)
+            released += 1
+        db.session.flush()
+        to_add = [fee.id for fee in extra.chosen_fees if fee.invoice_id != invoice.id]
+        items = add_fees_to_invoice(invoice, to_add) if to_add else []
+        invoice.calculate_totals()
+        return {"fees_released": released, "fees_added": len(items), "fee_lines": len(items)}
 
     def remove_manual_lines(self, invoice: Invoice, item_ids: Iterable[int]) -> int:
         """Delete the draft's lines added by hand that step 1 marked Remove. The caller commits."""
@@ -1004,8 +1155,8 @@ class InvoiceStepOneService:
     def draft_selection(self, invoice: Invoice) -> StepOneSelection:
         """Step 1 of a draft as it was: its period, its projects, its layout and template.
 
-        The projects are the invoice's own and those of the entries it bills; a draft made before
-        step 1 existed takes its period from those entries (Last month when it has none).
+        The projects are the invoice's own, those of the entries it bills and those of its fees; a
+        draft made before step 1 existed takes its period from those entries (Last month when it has none).
         """
         rows = (
             db.session.query(TimeEntry.project_id, func.min(TimeEntry.start_time), func.max(TimeEntry.start_time))
@@ -1014,8 +1165,13 @@ class InvoiceStepOneService:
             .group_by(TimeEntry.project_id)
             .all()
         )
+        fee_projects = {
+            row[0] for row in db.session.query(ProjectFee.project_id).filter(ProjectFee.invoice_id == invoice.id).all()
+        }
         project_ids = sorted(
-            pid for pid in ({invoice.project_id} | {pid for pid, _first, _last in rows if pid}) if pid is not None
+            pid
+            for pid in ({invoice.project_id} | {pid for pid, _first, _last in rows if pid} | fee_projects)
+            if pid is not None
         )
         client_entries = any(pid is None for pid, _first, _last in rows)
         if invoice.period_start or invoice.period_end:
@@ -1065,7 +1221,13 @@ class InvoiceStepOneService:
     # Writers
     # ------------------------------------------------------------------
     def add_hours(
-        self, invoice: Invoice, selection: StepOneSelection, projects: Sequence[Project], created_by: Optional[int]
+        self,
+        invoice: Invoice,
+        selection: StepOneSelection,
+        projects: Sequence[Project],
+        created_by: Optional[int],
+        *,
+        keep_entry_ids: Optional[Iterable[int]] = None,
     ):
         """Collect the selection's hours onto a draft, as Generate from Time does.
 
@@ -1081,7 +1243,7 @@ class InvoiceStepOneService:
             invoice.line_template = None
             return None
 
-        entries = self.collect(selection)
+        entries = self.collect(selection, keep_entry_ids=keep_entry_ids)
         if invoice.period_start is None and invoice.period_end is None and entries:
             # All unbilled: the period is the one the entries span
             invoice.period_start = entries[0].start_time.date()
@@ -1134,10 +1296,13 @@ class InvoiceStepOneService:
             if entry_id.strip().isdigit()
         }
         slot = next((index for index, item in enumerate(before) if item.kind == "time"), 0)
+        # Read the links before releasing them: the draft's own hours stay available while the chosen
+        # period and projects still cover them, also when their project became fixed fee since.
+        keep_entry_ids = self.time_links.invoice_entry_ids(invoice)
         self.release_hours(invoice)
         invoice.period_start = selection.period.start
         invoice.period_end = selection.period.end
-        lines = self.add_hours(invoice, selection, projects, created_by)
+        lines = self.add_hours(invoice, selection, projects, created_by, keep_entry_ids=keep_entry_ids)
         if lines is not None and excluded_ids:
             lines = self.time_links.rebuild_lines(
                 invoice,

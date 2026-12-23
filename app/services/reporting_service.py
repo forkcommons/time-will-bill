@@ -251,7 +251,15 @@ class ReportingService:
             TimeEntry.start_time >= datetime.fromisoformat(time_summary["start_date"]),
             TimeEntry.start_time <= datetime.fromisoformat(time_summary["end_date"]),
         )
-        potential_revenue = float(billable_money(revenue_query))
+        from app.services.project_fee_service import fees_total_by_project
+
+        if start_date is None and end_date is None:
+            fee_start, fee_end = date.min, date.max
+        else:
+            fee_start = (start_date or datetime.fromisoformat(time_summary["start_date"])).date()
+            fee_end = (end_date or datetime.fromisoformat(time_summary["end_date"])).date()
+        fees_total = fees_total_by_project(fee_start, fee_end, [project_id]).get(project_id, Decimal("0"))
+        potential_revenue = float(billable_money(revenue_query) + fees_total)
 
         return {
             "project_id": project_id,
@@ -459,6 +467,17 @@ class ReportingService:
             .order_by(TimeEntry.start_time.desc())
             .all()
         )
+        include_fees = bool(can_view_all) and user_id_filter is None
+        fees_by_project: Dict[int, Decimal] = {}
+        if include_fees:
+            from app.services.project_fee_service import fees_total_by_project
+
+            fees_by_project = fees_total_by_project(
+                start_dt.date(),
+                end_dt.date(),
+                [project_id] if project_id else None,
+            )
+
         # Hours without a project: one row per client
         billable_by_project: Dict[Any, Decimal] = {}
         for (pid, cid), amount in billable_money(query, ("project_id", "client_id")).items():
@@ -482,6 +501,7 @@ class ReportingService:
                     "billable_amount": 0.0,
                     "total_costs": 0.0,
                     "billable_costs": 0.0,
+                    "fees": 0.0,
                     "total_value": 0.0,
                     "user_totals": {},
                 }
@@ -493,12 +513,33 @@ class ReportingService:
             username = entry.user.display_name if entry.user else "Unknown"
             agg["user_totals"][username] = agg["user_totals"].get(username, 0.0) + hours
 
+        missing_project_ids = [pid for pid in fees_by_project if pid not in projects_map]
+        if missing_project_ids:
+            for project in Project.query.filter(Project.id.in_(missing_project_ids)).all():
+                projects_map[project.id] = {
+                    "id": project.id,
+                    "name": project.name,
+                    "client": project.client,
+                    "description": project.description or "",
+                    "billable": project.billable,
+                    "hourly_rate": float(project.hourly_rate) if project.hourly_rate else None,
+                    "total_hours": 0.0,
+                    "billable_hours": 0.0,
+                    "billable_amount": 0.0,
+                    "total_costs": 0.0,
+                    "billable_costs": 0.0,
+                    "fees": 0.0,
+                    "total_value": 0.0,
+                    "user_totals": {},
+                }
+
         for pid, agg in projects_map.items():
             if agg["billable"]:
                 agg["billable_amount"] = float(billable_by_project.get(pid, Decimal("0")))
             if agg["id"] is None:
                 agg["total_value"] = agg["billable_amount"]
                 continue
+            agg["fees"] = float(fees_by_project.get(pid, Decimal("0")))
             costs_query = ProjectCost.query.filter(
                 ProjectCost.project_id == pid,
                 ProjectCost.cost_date >= start_dt.date(),
@@ -512,7 +553,7 @@ class ReportingService:
                 agg["total_costs"] += float(cost.amount)
                 if cost.billable:
                     agg["billable_costs"] += float(cost.amount)
-            agg["total_value"] = agg["billable_amount"] + agg["billable_costs"]
+            agg["total_value"] = agg["billable_amount"] + agg["billable_costs"] + agg["fees"]
 
         projects_data = []
         total_hours = 0.0
@@ -520,6 +561,7 @@ class ReportingService:
         total_billable_amount = 0.0
         total_costs = 0.0
         total_billable_costs = 0.0
+        total_fees = 0.0
         total_project_value = 0.0
         for agg in projects_map.values():
             total_hours += agg["total_hours"]
@@ -527,6 +569,7 @@ class ReportingService:
             total_billable_amount += agg["billable_amount"]
             total_costs += agg["total_costs"]
             total_billable_costs += agg["billable_costs"]
+            total_fees += agg["fees"]
             total_project_value += agg["total_value"]
             agg["total_hours_exact"] = agg["total_hours"]
             agg["billable_hours_exact"] = agg["billable_hours"]
@@ -535,6 +578,7 @@ class ReportingService:
             agg["billable_amount"] = round(agg["billable_amount"], 2)
             agg["total_costs"] = round(agg["total_costs"], 2)
             agg["billable_costs"] = round(agg["billable_costs"], 2)
+            agg["fees"] = round(agg["fees"], 2)
             agg["total_value"] = round(agg["total_value"], 2)
             agg["user_totals"] = [{"username": u, "hours": round(h, 1)} for u, h in agg["user_totals"].items()]
             projects_data.append(agg)
@@ -545,6 +589,7 @@ class ReportingService:
             "total_billable_amount": round(total_billable_amount, 2),
             "total_costs": round(total_costs, 2),
             "total_billable_costs": round(total_billable_costs, 2),
+            "fees": round(total_fees, 2),
             "total_project_value": round(total_project_value, 2),
             "projects_count": len(projects_data),
         }
@@ -582,11 +627,11 @@ class ReportingService:
         if client_id:
             query = query.filter(TimeEntry.client_id == client_id)
 
-        from app.services.invoice_time_service import InvoiceTimeService
+        from app.services.invoice_time_service import InvoiceTimeService, not_covered_by_fee_clause
 
-        # Leave out entries billed by fully paid invoices
+        # Leave out entries billed by fully paid invoices, and hours a fixed fee covers
         on_fully_paid = InvoiceTimeService.active_entry_ids_query(Invoice.payment_status == "fully_paid")
-        unpaid_query = query.filter(~TimeEntry.id.in_(on_fully_paid))
+        unpaid_query = query.filter(~TimeEntry.id.in_(on_fully_paid), not_covered_by_fee_clause())
         unpaid_entries = unpaid_query.all()
         money_by_target = billable_money(unpaid_query, ("project_id", "client_id")) if unpaid_entries else {}
 

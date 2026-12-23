@@ -49,7 +49,7 @@ def calculate_burn_rate(project_id: int, days: int = 30) -> Optional[Dict]:
         func.date(TimeEntry.start_time) >= start_date,
         func.date(TimeEntry.start_time) <= end_date,
     )
-    time_cost = billable_money(time_entries)
+    time_cost = billable_money(time_entries, budget=True)
 
     # Calculate direct costs
     direct_costs = ProjectCost.get_total_costs(project_id, start_date=start_date, end_date=end_date, billable_only=True)
@@ -204,7 +204,7 @@ def analyze_resource_allocation(project_id: int, days: int = 30, user=None) -> O
             func.date(TimeEntry.start_time) >= start_date,
             func.date(TimeEntry.start_time) <= end_date,
         )
-        cost_by_user = billable_money(cost_entries, "user_id")
+        cost_by_user = billable_money(cost_entries, "user_id", budget=True)
 
     for user_id, username, full_name, total_seconds, entry_count in user_data:
         hours = (total_seconds or 0) / 3600
@@ -285,7 +285,7 @@ def analyze_cost_trends(project_id: int, days: int = 90, granularity: str = "wee
     # Group by period
     period_costs: dict = defaultdict(float)
 
-    for day, money in billable_money(time_entries, "day").items():
+    for day, money in billable_money(time_entries, "day", budget=True).items():
         period_key = _get_period_key(day, granularity)
         period_costs[period_key] += float(money)
 
@@ -421,7 +421,7 @@ def _calculate_confidence(project_id: int, days: int) -> str:
         func.date(TimeEntry.start_time) >= start_date,
         func.date(TimeEntry.start_time) <= end_date,
     )
-    daily_costs = {day: float(money) for day, money in billable_money(time_entries, "day").items()}
+    daily_costs = {day: float(money) for day, money in billable_money(time_entries, "day", budget=True).items()}
 
     if len(daily_costs) < 7:
         return "low"

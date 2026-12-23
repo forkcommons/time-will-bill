@@ -190,6 +190,16 @@ def _active_link_exists():
     return exists().where(and_(InvoiceTimeLink.time_entry_id == TimeEntry.id, InvoiceTimeLink.released_at.is_(None)))
 
 
+def not_fixed_fee_clause():
+    """SQL condition: the entry has no project or its project is not a fixed-fee project."""
+    return or_(TimeEntry.project_id.is_(None), ~TimeEntry.project.has(Project.is_fixed_fee.is_(True)))
+
+
+def not_covered_by_fee_clause():
+    """SQL condition: a fixed fee does not cover the entry; hours a bill already lists stay in."""
+    return or_(not_fixed_fee_clause(), _active_link_exists())
+
+
 class InvoiceTimeService:
     """Links between time entries and invoice lines."""
 
@@ -215,6 +225,7 @@ class InvoiceTimeService:
             TimeEntry.end_time.isnot(None),
             TimeEntry.paid == False,  # noqa: E712
             ~_active_link_exists(),
+            not_fixed_fee_clause(),
         )
         scope = []
         if project_ids is not None:
@@ -1409,14 +1420,16 @@ class InvoiceTimeService:
         self._require_draft(invoice)
         hours = self.detach_lines(invoice, [item])
         freed = self.release_dropped_prepaid(invoice, hours.keys())
-        # A cost line's project costs are unbilled again with it
+        # A cost line's project costs and fees are unbilled again with it
         from app.models import ProjectCost
+        from app.services.project_fee_service import release_line_fees
         from app.utils.inventory_reservations import cancel_invoice_stock_reservation
 
         cancel_invoice_stock_reservation(invoice.id, item.stock_item_id, item.warehouse_id)
 
         for cost in ProjectCost.query.filter(ProjectCost.invoice_item_id == item.id).all():
             cost.unmark_as_invoiced()
+        release_line_fees([item.id])
         db.session.delete(item)
         db.session.flush()
         invoice.calculate_totals()

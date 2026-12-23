@@ -61,11 +61,12 @@ REPORT_KINDS = (
     "expenses",
     "invoices",
     "payments",
+    "fees",
 )
 MONEY_HANDLED_RESOURCES = frozenset({"expense_categories", "expenses", "invoices", "invoice_payments"})
 READ_ONLY_RESOURCES = frozenset({"company"})
 NOT_LOADED_SKIP_RESOURCES = HANDLED_RESOURCES | MONEY_HANDLED_RESOURCES | READ_ONLY_RESOURCES
-SKIPPED_KINDS_THAT_FAIL = ("users", "clients", "projects", "tasks", "expenses", "invoices", "payments")
+SKIPPED_KINDS_THAT_FAIL = ("users", "clients", "projects", "tasks", "expenses", "invoices", "payments", "fees")
 PROJECT_FACT_KEYS = (
     "currency",
     "starts_on",
@@ -327,9 +328,7 @@ def _load_cost_rates(context: HarvestLoadContext) -> None:
     raw_cost_rates = _raw_rows(context.raw.get("cost_rates"))
     existing_keys = {
         (user_id, start_date)
-        for user_id, start_date in UserCostRate.query.with_entities(
-            UserCostRate.user_id, UserCostRate.start_date
-        ).all()
+        for user_id, start_date in UserCostRate.query.with_entities(UserCostRate.user_id, UserCostRate.start_date).all()
     }
     for row in raw_cost_rates:
         user_harvest_id = _id_str(row.get("_user_id"))
@@ -549,6 +548,7 @@ def _load_projects(context: HarvestLoadContext) -> None:
             created_by=context.admin_user_id,
             status="active" if row.get("is_active", True) else "archived",
         )
+        project.is_fixed_fee = bool(row.get("is_fixed_fee"))
 
         budget_by = str(row.get("budget_by") or "").strip().casefold()
         if budget_by == "project":
@@ -1314,12 +1314,7 @@ def _project_extra_data(
         unsupported.append(f"budget type '{budget_by}'")
 
     fee = _to_decimal(row.get("fee"))
-    if bool(row.get("is_fixed_fee")):
-        warnings.append(
-            f"Project '{name}' is a fixed fee project in Harvest; TimeTracker does not import fixed fee billing, "
-            "so the fee is kept in the import map."
-        )
-    elif fee is not None and fee != 0:
+    if not bool(row.get("is_fixed_fee")) and fee is not None and fee != 0:
         unsupported.append(f"fee {fee}")
 
     if bool(row.get("budget_is_monthly")):
@@ -1327,20 +1322,6 @@ def _project_extra_data(
             f"Project '{name}' has budget_is_monthly in Harvest: the budget starts again each month. "
             "That does not mean monthly fees; TimeTracker does not reset budgets monthly, so the setting "
             "is kept in the import map."
-        )
-
-    fee_schedule = str(row.get("fee_schedule") or "").strip().casefold()
-    milestones = row.get("milestones")
-    has_milestones = isinstance(milestones, list) and len(milestones) > 0
-    if fee_schedule == "monthly":
-        warnings.append(
-            f"Project '{name}' has monthly fees in Harvest (fee_schedule 'monthly'); TimeTracker does not "
-            "import monthly fees, so the schedule is kept in the import map."
-        )
-    if fee_schedule == "milestone" or (has_milestones and fee_schedule != "single"):
-        warnings.append(
-            f"Project '{name}' has milestone fees in Harvest; TimeTracker does not import milestone fees, "
-            "so the schedule is kept in the import map."
         )
 
     if unsupported:

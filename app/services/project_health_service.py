@@ -28,7 +28,8 @@ class ProjectHealthService:
                 TimeEntry.query.filter(
                     TimeEntry.project_id == project.id,
                     TimeEntry.end_time.isnot(None),
-                )
+                ),
+                budget=True,
             )
         )
         extra_costs = float(project.total_costs or 0)
@@ -127,7 +128,7 @@ class ProjectHealthService:
             TimeEntry.start_time >= start_dt,
         )
         buckets = {}
-        for day, money in billable_money(entries, "day").items():
+        for day, money in billable_money(entries, "day", budget=True).items():
             iso = day.isocalendar()
             key = f"{iso[0]}-W{iso[1]:02d}"
             buckets[key] = buckets.get(key, 0) + float(money)
