@@ -45,12 +45,12 @@ class EntryRate:
 
 
 def resolve_configured_entry_rate(entry: TimeEntry) -> EntryRate:
-    """Configured hourly rate for a time entry: person and date first, then project, then client.
+    """Configured hourly rate: person and date, task, project override, project, then client.
 
-    Uses ``RateOverride.resolve_rate_with_source`` with the entry's project, user and
-    start date. An entry logged on the client without a project takes the client's
-    default rate. Returns ``EntryRate(Decimal("0"), found=False)`` when nothing in the
-    chain has a rate, so callers can bill at 0 and warn.
+    Uses ``RateOverride.resolve_rate_with_source`` with the entry's project, user,
+    start date and task. An entry logged on the client without a project takes the
+    client's default rate. Returns ``EntryRate(Decimal("0"), found=False)`` when nothing
+    in the chain has a rate, so callers can bill at 0 and warn.
     """
     from app.models import RateOverride
 
@@ -61,7 +61,8 @@ def resolve_configured_entry_rate(entry: TimeEntry) -> EntryRate:
             return EntryRate(rate=Decimal(str(client.default_hourly_rate)), found=True)
         return EntryRate(rate=Decimal("0"), found=False)
     on_date = entry.start_time.date() if getattr(entry, "start_time", None) else None
-    rate, source = RateOverride.resolve_rate_with_source(project, user_id=entry.user_id, on_date=on_date)
+    task = getattr(entry, "task", None)
+    rate, source = RateOverride.resolve_rate_with_source(project, user_id=entry.user_id, on_date=on_date, task=task)
     return EntryRate(rate=Decimal(str(rate)), found=source is not None)
 
 
@@ -69,7 +70,8 @@ def resolve_entry_rate(entry: TimeEntry) -> EntryRate:
     """The hourly rate for a time entry: its saved rate first, else the configured rate.
 
     A saved rate is rounded to whole cents with half-up rounding, the same precision a bill
-    line keeps. A missing saved rate falls back to the configured settings as before.
+    line keeps. A missing saved rate falls back to the configured person, task, project and
+    client settings.
     """
     saved = getattr(entry, "billable_rate", None)
     if saved is not None:

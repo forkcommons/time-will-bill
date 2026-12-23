@@ -2,6 +2,7 @@
 Service for task business logic.
 """
 
+from decimal import Decimal
 from typing import Any, Dict, List, Optional, Sequence, Union
 
 from app import db
@@ -120,6 +121,7 @@ class TaskService:
         status: Optional[str] = None,
         tags: Optional[str] = None,
         milestone_id: Optional[int] = None,
+        hourly_rate: Optional[Decimal] = None,
     ) -> Dict[str, Any]:
         """
         Create a new task.
@@ -137,6 +139,7 @@ class TaskService:
             color: Optional Gantt chart bar color (hex e.g. #3b82f6)
             status: Optional initial status (todo, in_progress, review, done, cancelled)
             milestone_id: Optional milestone in the same project (None = unlinked)
+            hourly_rate: Optional task-specific hourly price (None = use project and client prices)
 
         Returns:
             dict with 'success', 'message', and 'task' keys
@@ -175,6 +178,7 @@ class TaskService:
             status=task_status,
             created_by=created_by,
             tags=tags,
+            hourly_rate=hourly_rate,
         )
         if color:
             task.color = color

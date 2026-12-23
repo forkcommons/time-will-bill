@@ -134,6 +134,7 @@ def list_projects():
         per_page=20,
         scope_project_ids=scope_project_ids,
     )
+    Project.precompute_page_stats(result["projects"], include_hours=True)
 
     # Get user's favorite project IDs for quick lookup in template
     from app.models.user_favorite_project import UserFavoriteProject

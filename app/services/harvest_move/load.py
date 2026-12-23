@@ -539,9 +539,15 @@ def _load_tasks(context: HarvestLoadContext) -> None:
     raw_task_assignments = _raw_rows(context.raw.get("task_assignments"))
     raw_tasks = _raw_rows(context.raw.get("tasks"))
     raw_time_entries = _raw_rows(context.raw.get("time_entries"))
+    raw_projects = _raw_rows(context.raw.get("projects"))
 
     local_project_ids = {row[0] for row in Project.query.with_entities(Project.id).all()}
     tasks_by_id = {hid: row for row in raw_tasks if (hid := _id_str(row.get("id"))) is not None}
+    project_bill_by = {
+        hid: str(row.get("bill_by") or "").strip().casefold()
+        for row in raw_projects
+        if (hid := _id_str(row.get("id"))) is not None
+    }
 
     pair_meta: dict[tuple[str, str], dict[str, Any]] = {}
     for row in raw_task_assignments:
@@ -568,6 +574,7 @@ def _load_tasks(context: HarvestLoadContext) -> None:
         }
 
     pending: list[tuple[Task, str, dict[str, Any] | None]] = []
+    rounded_task_rate_count = 0
     for (project_harvest_id, task_harvest_id), meta in pair_meta.items():
         map_harvest_id = f"{project_harvest_id}:{task_harvest_id}"
         if ("project_task", map_harvest_id) in context.map_lookup:
@@ -584,11 +591,19 @@ def _load_tasks(context: HarvestLoadContext) -> None:
         assignment_is_active = assignment.get("is_active") if isinstance(assignment, dict) else None
         is_active = task_global.get("is_active", True) if assignment_is_active is None else assignment_is_active
         task_name = meta["task_name"][:200].rstrip() or f"Task {task_harvest_id}"
+        task_hourly_rate = None
+        if project_bill_by.get(project_harvest_id) == "tasks" and isinstance(assignment, dict):
+            raw_rate = _to_decimal(assignment.get("hourly_rate"))
+            if raw_rate is not None:
+                task_hourly_rate = raw_rate.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                if task_hourly_rate != raw_rate:
+                    rounded_task_rate_count += 1
         task = Task(
             project_id=project_id,
             name=task_name,
             created_by=context.admin_user_id,
             status="done" if not is_active else "todo",
+            hourly_rate=task_hourly_rate,
         )
         db.session.add(task)
         if isinstance(assignment, dict):
@@ -607,6 +622,13 @@ def _load_tasks(context: HarvestLoadContext) -> None:
         pending.append((task, map_harvest_id, task_data))
         context.created["tasks"] += 1
     _flush_maps(context, pending, "project_task")
+    if rounded_task_rate_count:
+        if rounded_task_rate_count == 1:
+            context.warnings.append("1 Harvest task assignment hourly rate was rounded to 2 decimals on the task.")
+        else:
+            context.warnings.append(
+                f"{rounded_task_rate_count} Harvest task assignment hourly rates were rounded to 2 decimals on the tasks."
+            )
 
 
 def _load_rates(context: HarvestLoadContext) -> None:
@@ -1298,11 +1320,6 @@ def _project_extra_data(
             )
         data["bill_by"] = "Tasks"
         data["task_rates"] = task_rates
-        warnings.append(
-            f"Project '{name}' bills by tasks in Harvest; TimeTracker has no per-task rates, so new hours use the "
-            "app's price settings. Moved hours keep Harvest's price even if the project price changes later; task "
-            "rates are kept in the import map."
-        )
     return data, warnings
 
 
@@ -1442,6 +1459,7 @@ def _build_report(
             .options(
                 joinedload(TimeEntry.project).joinedload(Project.client_obj),
                 joinedload(TimeEntry.client),
+                joinedload(TimeEntry.task),
             )
             .all()
         )

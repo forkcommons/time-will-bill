@@ -1,4 +1,5 @@
 from datetime import datetime
+from decimal import Decimal
 
 from sqlalchemy import event
 from sqlalchemy.orm import Session
@@ -21,6 +22,7 @@ class Task(db.Model):
     )  # 'todo', 'in_progress', 'review', 'done', 'cancelled'
     priority = db.Column(db.String(20), default="medium", nullable=False)  # 'low', 'medium', 'high', 'urgent'
     estimated_hours = db.Column(db.Float, nullable=True)
+    hourly_rate = db.Column(db.Numeric(9, 2), nullable=True)
     due_date = db.Column(db.Date, nullable=True, index=True)
     created_by = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
     created_at = db.Column(db.DateTime, default=now_in_app_timezone, nullable=False)
@@ -65,12 +67,14 @@ class Task(db.Model):
         created_by=None,
         status="todo",
         tags=None,
+        hourly_rate=None,
     ):
         self.project_id = project_id
         self.name = name.strip()
         self.description = description.strip() if description else None
         self.priority = priority
         self.estimated_hours = estimated_hours
+        self.hourly_rate = Decimal(str(hourly_rate)) if hourly_rate is not None else None
         self.due_date = due_date
         self.created_by = created_by
         self.status = status

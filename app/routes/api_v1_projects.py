@@ -63,6 +63,10 @@ def list_projects():
         per_page=per_page,
         scope_project_ids=scope_project_ids,
     )
+    from app.models import Project
+
+    Project.precompute_page_stats(result["projects"], include_hours=True, include_costs=True)
+
     pag = result["pagination"]
     pagination_dict = {
         "page": pag.page,

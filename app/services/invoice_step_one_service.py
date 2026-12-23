@@ -28,6 +28,7 @@ from app.models import (
     Project,
     ProjectCost,
     RateOverride,
+    Task,
     TimeEntry,
     User,
 )
@@ -150,19 +151,27 @@ def _parse_day(value) -> Optional[date]:
 
 
 class RateTable:
-    """Hourly rates of many time entries from one query.
+    """Hourly rates of many time entries in a fixed number of queries.
 
     Gives the same answer as ``resolve_entry_rate``: the entry's saved rate first, else the
-    person's override for the date, the project's override for the date, the project's rate,
-    the client's rate; the client's rate for an entry logged on the client without a project.
+    person's override for the date, the task's price, the project's override for the date, the
+    project's rate, the client's rate; the client's rate for an entry logged on the client
+    without a project.
     """
 
     def __init__(self, project_ids: Iterable[Optional[int]]):
         ids = sorted({pid for pid in project_ids if pid})
         self._overrides: Dict[Tuple[int, Optional[int]], List[RateOverride]] = defaultdict(list)
+        self._tasks: Dict[int, Tuple[Optional[int], Optional[Decimal]]] = {}
         if ids:
             for row in RateOverride.query.filter(RateOverride.project_id.in_(ids)).all():
                 self._overrides[(row.project_id, row.user_id)].append(row)
+            for task_id, project_id, hourly_rate in (
+                Task.query.with_entities(Task.id, Task.project_id, Task.hourly_rate)
+                .filter(Task.project_id.in_(ids))
+                .all()
+            ):
+                self._tasks[task_id] = (project_id, hourly_rate)
         for rows in self._overrides.values():
             # Latest start first, open start last (``order_by(effective_from.desc().nullslast())``)
             rows.sort(key=lambda r: (r.effective_from is None, -(r.effective_from or date.min).toordinal(), r.id))
@@ -176,6 +185,19 @@ class RateTable:
             ):
                 return row
         return None
+
+    def _task_rate(self, entry: TimeEntry, project: Project) -> Optional[Decimal]:
+        task = entry.__dict__.get("task")
+        if task is not None:
+            task_project_id = getattr(task, "project_id", None)
+            task_rate = getattr(task, "hourly_rate", None)
+        elif entry.task_id is not None:
+            task_project_id, task_rate = self._tasks.get(entry.task_id, (None, None))
+        else:
+            return None
+        if task_project_id != project.id or task_rate is None:
+            return None
+        return Decimal(str(task_rate))
 
     def __call__(self, entry: TimeEntry) -> EntryRate:
         if getattr(entry, "billable_rate", None) is not None:
@@ -192,6 +214,9 @@ class RateTable:
             row = self._override(project.id, entry.user_id, on_date)
             if row is not None:
                 return EntryRate(Decimal(row.hourly_rate), True)
+        task_rate = self._task_rate(entry, project)
+        if task_rate is not None:
+            return EntryRate(task_rate, True)
         row = self._override(project.id, None, on_date)
         if row is not None:
             return EntryRate(Decimal(row.hourly_rate), True)

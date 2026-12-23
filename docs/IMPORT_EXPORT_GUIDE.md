@@ -136,14 +136,15 @@ flask harvest-load --from harvest-export --admin your-admin-username --dry-run
 flask harvest-load --from harvest-export --admin your-admin-username --report harvest-report.json
 ```
 
-- **Moved:** people, clients, contacts, projects, tasks, rates, hours, bills, payments, expenses and receipts.
-- **Not moved:** time off, estimates, retainer balances, monthly and fixed fee settings and task prices.
+- **Moved:** people, clients, contacts, projects, tasks, rates, hours, bills, payments, expenses and receipts. Task prices for Harvest projects that bill by task are saved on each task.
+- **Not moved:** time off, estimates, retainer balances, monthly and fixed fee settings.
 - `--dry-run` checks everything and saves nothing. Use it first.
 - The load saves everything or nothing. If the hours do not match Harvest, it saves nothing and says why.
 - You can run the load again. Records that are already there are not added twice, and nothing already loaded is updated; time entries loaded earlier are left alone even if the export later changes. If an expense was loaded without a receipt, a later load copies the receipt when it is in the export.
 - Running timers are not moved. Stop them in Harvest first.
 - New people cannot sign in until they use "forgot password" or an admin gives them a password.
-- Moved hours keep Harvest's price even if the project price changes later. New hours still use this app's price settings, and task prices do not exist yet; projects that bill by task in Harvest get a warning to check before billing.
+- Moved hours keep Harvest's price even if the project price changes later. The same holds when a task's price changes. New hours still use this app's price settings: person override for the date, task price, project override for the date, project price, then client price.
+- Harvest task prices are rounded to 2 decimals; if that changes a price, the load adds one warning with the count.
 - Before billing, check `CHECK BEFORE YOU BILL:`. It lists only unbilled hours whose price still differs from Harvest, such as hours with no Harvest price or a Harvest price with more than 2 decimals.
 - If Harvest gives a billable, unbilled entry rounded hours that differ from its exact hours, TimeTracker loads the exact hours and adds one warning with the count and both totals. A new bill here uses the unrounded hours.
 - Do not edit an old bill. Editing a bill works out its total and tax again, so it may no longer match the Harvest bill.
