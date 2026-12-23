@@ -2179,3 +2179,159 @@ def estimates_vs_actuals_json():
         is_admin=current_user.is_admin,
     )
     return jsonify(data)
+
+
+def _profit_report_currencies(start_day, end_day, default_currency):
+    """Currency codes that contribute money amounts to the profit rows."""
+    from app.models import Expense
+
+    codes = {default_currency}
+    for (code,) in (
+        db.session.query(Expense.currency_code)
+        .filter(
+            Expense.expense_date >= start_day,
+            Expense.expense_date <= end_day,
+            Expense.project_id.isnot(None),
+        )
+        .distinct()
+        .all()
+    ):
+        codes.add((code or "EUR").strip().upper())
+    for (code,) in (
+        db.session.query(ProjectCost.currency_code)
+        .filter(ProjectCost.cost_date >= start_day, ProjectCost.cost_date <= end_day)
+        .distinct()
+        .all()
+    ):
+        codes.add((code or "EUR").strip().upper())
+    for (code,) in (
+        db.session.query(Invoice.currency_code)
+        .join(Payment, Payment.invoice_id == Invoice.id)
+        .filter(
+            Payment.payment_date >= start_day,
+            Payment.payment_date <= end_day,
+            Invoice.project_id.isnot(None),
+        )
+        .distinct()
+        .all()
+    ):
+        codes.add((code or "EUR").strip().upper())
+    return codes
+
+
+def _profit_report_data(start_date_arg, end_date_arg):
+    """Rows, totals and currency details shared by the profit page and its Excel export."""
+    from app.services.metrics_service import MetricsService
+
+    today = utc_now_naive()
+    if not start_date_arg:
+        start_date_arg = (today - timedelta(days=30)).strftime("%Y-%m-%d")
+    if not end_date_arg:
+        end_date_arg = today.strftime("%Y-%m-%d")
+
+    start_day = datetime.strptime(start_date_arg, "%Y-%m-%d").date()
+    end_day = datetime.strptime(end_date_arg, "%Y-%m-%d").date()
+
+    rows = MetricsService().profitability_by_project(start_day, end_day, is_admin=True)
+
+    settings = Settings.get_settings()
+    default_currency = ((settings.currency if settings else None) or "EUR").strip().upper() or "EUR"
+    currencies = _profit_report_currencies(start_day, end_day, default_currency)
+    mixed_currency = len(currencies) > 1
+
+    def total_of(key):
+        return sum(row[key] for row in rows)
+
+    work_value = total_of("work_value")
+    margin = total_of("margin")
+    unknown_cost_hours = round(total_of("unknown_cost_hours"), 2)
+    totals = {
+        "work_value": work_value,
+        "revenue": total_of("revenue"),
+        "labor_cost": total_of("labor_cost"),
+        "expenses": total_of("expenses"),
+        "project_costs": total_of("project_costs"),
+        "total_cost": total_of("total_cost"),
+        "margin": margin,
+        "margin_percent": (margin / work_value * 100) if work_value else 0.0,
+        "unknown_cost_hours": unknown_cost_hours,
+    }
+    if mixed_currency:
+        for key in (
+            "work_value",
+            "revenue",
+            "labor_cost",
+            "expenses",
+            "project_costs",
+            "total_cost",
+            "margin",
+            "margin_percent",
+        ):
+            totals[key] = None
+
+    return {
+        "rows": rows,
+        "totals": totals,
+        "unknown_cost_hours": unknown_cost_hours,
+        "mixed_currency": mixed_currency,
+        "currencies": sorted(currencies),
+        "start_date": start_day.strftime("%Y-%m-%d"),
+        "end_date": end_day.strftime("%Y-%m-%d"),
+    }
+
+
+@reports_bp.route("/reports/profit")
+@login_required
+@module_enabled("reports")
+def profit_report():
+    """Per-project profit: value of work minus people cost, expenses and other costs (admin only)."""
+    from flask import abort
+
+    if not current_user.is_admin:
+        abort(403)
+
+    try:
+        data = _profit_report_data(request.args.get("start_date"), request.args.get("end_date"))
+    except ValueError:
+        flash(_("Invalid date format"), "error")
+        return redirect(url_for("reports.profit_report"))
+
+    log_event("report.viewed", user_id=current_user.id, report_type="profit")
+    return render_template("reports/profit_report.html", **data)
+
+
+@reports_bp.route("/reports/profit/export/excel")
+@login_required
+@module_enabled("reports")
+def export_profit_excel():
+    """Export the per-project profit report as Excel (admin only)."""
+    from flask import abort
+
+    from app.utils.excel_export import create_profit_report_excel
+
+    if not current_user.is_admin:
+        abort(403)
+
+    try:
+        data = _profit_report_data(request.args.get("start_date"), request.args.get("end_date"))
+    except ValueError:
+        flash(_("Invalid date format"), "error")
+        return redirect(url_for("reports.profit_report"))
+
+    output, filename = create_profit_report_excel(
+        data["rows"],
+        data["totals"],
+        data["start_date"],
+        data["end_date"],
+        unknown_cost_hours=data["unknown_cost_hours"],
+        mixed_currency=data["mixed_currency"],
+        currencies=data["currencies"],
+    )
+    log_event("export.excel", user_id=current_user.id, export_type="profit_report", num_projects=len(data["rows"]))
+    track_event(current_user.id, "export.excel", {"export_type": "profit_report", "num_projects": len(data["rows"])})
+    return send_file(
+        output,
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        as_attachment=True,
+        download_name=filename,
+    )

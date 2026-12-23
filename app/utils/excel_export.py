@@ -663,3 +663,136 @@ def create_payments_list_excel(payments):
     filename = f"payments_list_{timestamp}.xlsx"
 
     return output, filename
+
+
+def create_profit_report_excel(
+    rows,
+    totals,
+    start_date,
+    end_date,
+    unknown_cost_hours=0,
+    mixed_currency=False,
+    currencies=None,
+):
+    """Create an Excel workbook for the profit report.
+
+    Args:
+        rows: Per-project profit row dictionaries.
+        totals: Totals row dictionary (money fields may be None when currencies differ).
+        start_date: Report start date string.
+        end_date: Report end date string.
+        unknown_cost_hours: Hours in the period with no known people cost.
+        mixed_currency: True when rows mix currencies so money is not totaled.
+        currencies: Currency codes contributing to the report.
+
+    Returns:
+        tuple: (BytesIO object with Excel file, filename)
+    """
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Profit Report"
+
+    header_font = Font(bold=True, color="FFFFFF")
+    header_fill = PatternFill(start_color="4472C4", end_color="4472C4", fill_type="solid")
+    border = Border(
+        left=Side(style="thin"), right=Side(style="thin"), top=Side(style="thin"), bottom=Side(style="thin")
+    )
+
+    ws.merge_cells("A1:I1")
+    title_cell = ws["A1"]
+    title_cell.value = f"Profit Report: {start_date} to {end_date}"
+    title_cell.font = Font(bold=True, size=14)
+    title_cell.alignment = Alignment(horizontal="center")
+
+    headers = [
+        "Project",
+        "Value of Work",
+        "Payments Received",
+        "Cost of People",
+        "Expenses",
+        "Other Costs",
+        "Profit",
+        "Profit %",
+        "Hours Without Cost",
+    ]
+    for col_num, header in enumerate(headers, 1):
+        cell = ws.cell(row=3, column=col_num, value=header)
+        cell.font = header_font
+        cell.fill = header_fill
+        cell.border = border
+
+    for row_num, row in enumerate(rows, 4):
+        values = [
+            row.get("project_name", ""),
+            row.get("work_value", 0),
+            row.get("revenue", 0),
+            row.get("labor_cost", 0),
+            row.get("expenses", 0),
+            row.get("project_costs", 0),
+            row.get("margin", 0),
+            row.get("margin_percent", 0),
+            row.get("unknown_cost_hours", 0),
+        ]
+        for col_num, value in enumerate(values, 1):
+            cell = ws.cell(row=row_num, column=col_num, value=value)
+            cell.border = border
+            if col_num in (2, 3, 4, 5, 6, 7):
+                cell.number_format = "#,##0.00"
+            elif col_num == 8:
+                cell.number_format = '0.00"%"'
+            elif col_num == 9:
+                cell.number_format = "0.00"
+
+    totals = totals or {}
+    total_row = len(rows) + 4
+    ws.cell(row=total_row, column=1, value="TOTALS").font = Font(bold=True)
+    money_keys = ("work_value", "revenue", "labor_cost", "expenses", "project_costs", "margin")
+    for col_num, key in enumerate(money_keys, 2):
+        cell = ws.cell(row=total_row, column=col_num)
+        cell.border = border
+        if mixed_currency:
+            cell.value = "Mixed currencies"
+        else:
+            cell.value = totals.get(key, 0)
+            cell.number_format = "#,##0.00"
+    percent_cell = ws.cell(row=total_row, column=8)
+    percent_cell.border = border
+    if not mixed_currency:
+        percent_cell.value = totals.get("margin_percent", 0)
+        percent_cell.number_format = '0.00"%"'
+    hours_cell = ws.cell(row=total_row, column=9, value=float(unknown_cost_hours or 0))
+    hours_cell.border = border
+    hours_cell.number_format = "0.00"
+
+    note_row = total_row + 2
+    if mixed_currency:
+        labels = ", ".join(sorted(currencies or []))
+        ws.cell(
+            row=note_row,
+            column=1,
+            value=f"Amounts use different currencies ({labels}); money totals are not added.",
+        )
+        note_row += 1
+    if float(unknown_cost_hours or 0) > 0:
+        ws.cell(
+            row=note_row,
+            column=1,
+            value=f"{float(unknown_cost_hours):.2f} hours have no known cost, so the real profit is lower",
+        )
+
+    for col_idx, col in enumerate(ws.columns, 1):
+        max_length = 0
+        column = get_column_letter(col_idx)
+        for cell in col:
+            try:
+                if cell.value and len(str(cell.value)) > max_length:
+                    max_length = len(str(cell.value))
+            except (AttributeError, TypeError):
+                pass
+        ws.column_dimensions[column].width = min(max_length + 2, 50)
+
+    output = io.BytesIO()
+    wb.save(output)
+    output.seek(0)
+    filename = f"profit_report_{start_date}_to_{end_date}.xlsx"
+    return output, filename

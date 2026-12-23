@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="max-w-2xl mx-auto bg-card-light dark:bg-card-dark p-6 rounded-xl border border-border-light dark:border-border-dark shadow-sm">
+    <h1 class="text-2xl font-bold mb-3">{{ _('Confirm cost change') }}</h1>
+    <p class="mb-4">
+        {{ changed_hours }} {{ _('hours will change') }} ({{ changed_entries }} {{ _('time entries') }}) for {{ user.username }}.
+    </p>
+    {% if action == 'delete' %}
+    <p class="mb-4">{{ _('The cost row starting') }} {{ start_date.isoformat() if start_date else _('from the start') }} {{ _('will be removed.') }}</p>
+    {% else %}
+    <p class="mb-4">{{ _('The new cost per hour is') }} {{ rate }}, {{ _('starting') }} {{ start_date.isoformat() if start_date else _('from the start') }}.</p>
+    {% endif %}
+    <p class="text-sm text-text-muted-light dark:text-text-muted-dark mb-6">
+        {{ _('Bills and billable prices are not changed.') }}
+    </p>
+    <form method="POST" action="{{ url_for('admin.apply_user_cost_rate', user_id=user.id) }}" class="flex gap-3">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="{{ action }}">
+        {% if row %}<input type="hidden" name="row_id" value="{{ row.id }}">{% endif %}
+        {% if action != 'delete' %}
+        <input type="hidden" name="cost_rate" value="{{ rate }}">
+        <input type="hidden" name="start_date" value="{{ start_date.isoformat() if start_date else '' }}">
+        {% endif %}
+        <button type="submit" class="btn btn-primary">{{ _('Confirm') }}</button>
+        <a href="{{ url_for('admin.edit_user', user_id=user.id) }}" class="bg-gray-200 dark:bg-gray-700 px-4 py-2 rounded-lg">{{ _('Cancel') }}</a>
+    </form>
+</div>
+{% endblock %}

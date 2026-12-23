@@ -1,11 +1,12 @@
 import os
 import time
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
 import requests
 from flask import (
     Blueprint,
+    abort,
     Response,
     current_app,
     flash,
@@ -866,7 +867,7 @@ def get_upload_folder():
 @admin_or_permission_required("access_admin")
 def admin_dashboard():
     """Admin dashboard"""
-    from datetime import datetime, timedelta
+    from datetime import date, datetime, timedelta
 
     from sqlalchemy import case, func
 
@@ -1246,6 +1247,15 @@ def edit_user(user_id):
 
     user = User.query.get_or_404(user_id)
     clients = Client.query.filter_by(status="active").order_by(Client.name).all()
+    user_cost_rates = []
+    if current_user.is_admin:
+        from app.models import UserCostRate
+
+        user_cost_rates = (
+            UserCostRate.query.filter_by(user_id=user.id)
+            .order_by(UserCostRate.start_date.isnot(None), UserCostRate.start_date)
+            .all()
+        )
     from app.utils.role_assignment import filter_assignable_roles, user_can_assign_role, user_can_reset_password_for
 
     all_roles = filter_assignable_roles(current_user, Role.query.order_by(Role.name).all())
@@ -1267,6 +1277,7 @@ def edit_user(user_id):
                 clients=clients,
                 all_roles=all_roles,
                 assigned_client_ids=assigned_client_ids,
+                user_cost_rates=user_cost_rates,
             )
 
         from app.utils.deleted_usernames import claims_admin_username
@@ -1280,6 +1291,7 @@ def edit_user(user_id):
                 clients=clients,
                 all_roles=all_roles,
                 assigned_client_ids=assigned_client_ids,
+                user_cost_rates=user_cost_rates,
             )
 
         allowed, role_err = user_can_assign_role(current_user, role_name)
@@ -1291,6 +1303,7 @@ def edit_user(user_id):
                 clients=clients,
                 all_roles=all_roles,
                 assigned_client_ids=assigned_client_ids,
+                user_cost_rates=user_cost_rates,
             )
 
         # Check if username is already taken by another user
@@ -1303,6 +1316,7 @@ def edit_user(user_id):
                 clients=clients,
                 all_roles=all_roles,
                 assigned_client_ids=assigned_client_ids,
+                user_cost_rates=user_cost_rates,
             )
 
         # Validate client portal settings
@@ -1314,6 +1328,7 @@ def edit_user(user_id):
                 clients=clients,
                 all_roles=all_roles,
                 assigned_client_ids=assigned_client_ids,
+                user_cost_rates=user_cost_rates,
             )
 
         # Get the Role object from the database
@@ -1329,6 +1344,7 @@ def edit_user(user_id):
                     clients=clients,
                     all_roles=all_roles,
                     assigned_client_ids=assigned_client_ids,
+                    user_cost_rates=user_cost_rates,
                 )
 
         # Handle password reset if provided
@@ -1346,6 +1362,7 @@ def edit_user(user_id):
                     clients=clients,
                     all_roles=all_roles,
                     assigned_client_ids=assigned_client_ids,
+                    user_cost_rates=user_cost_rates,
                 )
 
             # Validate password
@@ -1357,6 +1374,7 @@ def edit_user(user_id):
                     clients=clients,
                     all_roles=all_roles,
                     assigned_client_ids=assigned_client_ids,
+                    user_cost_rates=user_cost_rates,
                 )
 
             if new_password != password_confirm:
@@ -1367,6 +1385,7 @@ def edit_user(user_id):
                     clients=clients,
                     all_roles=all_roles,
                     assigned_client_ids=assigned_client_ids,
+                    user_cost_rates=user_cost_rates,
                 )
 
             # Set the new password
@@ -1422,6 +1441,7 @@ def edit_user(user_id):
                 clients=clients,
                 all_roles=all_roles,
                 assigned_client_ids=assigned_client_ids,
+                user_cost_rates=user_cost_rates,
             )
 
         if new_password:
@@ -1431,8 +1451,135 @@ def edit_user(user_id):
         return redirect(url_for("admin.list_users"))
 
     return render_template(
-        "admin/user_form.html", user=user, clients=clients, all_roles=all_roles, assigned_client_ids=assigned_client_ids
+        "admin/user_form.html",
+        user=user,
+        clients=clients,
+        all_roles=all_roles,
+        assigned_client_ids=assigned_client_ids,
+        user_cost_rates=user_cost_rates,
     )
+
+
+
+def _cost_preview_hours(user_id, start_date, rate=None, row_id=None, delete=False):
+    from decimal import Decimal
+
+    import sqlalchemy as sa
+
+    from app.models import TimeEntry, UserCostRate
+    from app.services.entry_cost_service import _entries_in_window, _window_bounds
+    from app.utils.invoice_time_entry_items import round_quantity
+
+    session = db.session
+    if row_id is not None:
+        row = session.get(UserCostRate, row_id)
+        if row is None or row.user_id != user_id:
+            return Decimal("0.00")
+        start_date = row.start_date
+    lower, upper = _window_bounds(session, user_id, start_date, exclude_id=row_id)
+    query = _entries_in_window(session.query(TimeEntry.duration_seconds), lower, upper).filter(
+        TimeEntry.user_id == user_id
+    )
+    if not delete and rate is not None:
+        query = query.filter(sa.or_(TimeEntry.cost_rate.is_(None), TimeEntry.cost_rate != rate))
+    rows = query.all()
+    return sum(
+        (round_quantity(Decimal(str(duration_seconds or 0)) / Decimal("3600")) for (duration_seconds,) in rows),
+        Decimal("0.00"),
+    )
+
+
+def _parse_cost_rate_form():
+    from decimal import Decimal, InvalidOperation
+
+    try:
+        rate = Decimal((request.form.get("cost_rate") or "").strip())
+    except (InvalidOperation, ValueError):
+        raise ValueError("Enter a valid cost per hour.")
+    if not rate.is_finite() or rate < 0:
+        raise ValueError("Cost per hour cannot be negative.")
+    raw_start = (request.form.get("start_date") or "").strip()
+    try:
+        start_date = date.fromisoformat(raw_start) if raw_start else None
+    except ValueError:
+        raise ValueError("Enter a valid start date.")
+    return rate, start_date
+
+
+@admin_bp.route("/admin/users/<int:user_id>/cost-rates/preview", methods=["POST"])
+@login_required
+def preview_user_cost_rate(user_id):
+    """Preview how many hours an admin cost-row change will affect."""
+    from app.models import UserCostRate
+    from app.services.entry_cost_service import delete_cost_rate, set_cost_rate
+
+    if not current_user.is_admin:
+        abort(403)
+    user = User.query.get_or_404(user_id)
+    action = request.form.get("action", "save")
+    if action == "delete":
+        row_id = request.form.get("row_id", type=int)
+        row = UserCostRate.query.get_or_404(row_id) if row_id else None
+        if row is None or row.user_id != user.id:
+            abort(404)
+        changed_entries = delete_cost_rate(row.id, dry_run=True)
+        changed_hours = _cost_preview_hours(user.id, row.start_date, row_id=row.id, delete=True)
+        return render_template(
+            "admin/user_cost_preview.html",
+            user=user,
+            action="delete",
+            row=row,
+            rate=None,
+            start_date=row.start_date,
+            changed_entries=changed_entries,
+            changed_hours=changed_hours,
+        )
+    try:
+        rate, start_date = _parse_cost_rate_form()
+    except ValueError as exc:
+        flash(_(str(exc)), "error")
+        return redirect(url_for("admin.edit_user", user_id=user.id))
+    changed_entries = set_cost_rate(user.id, rate, start_date, dry_run=True)
+    changed_hours = _cost_preview_hours(user.id, start_date, rate=rate)
+    return render_template(
+        "admin/user_cost_preview.html",
+        user=user,
+        action="save",
+        row=None,
+        rate=rate,
+        start_date=start_date,
+        changed_entries=changed_entries,
+        changed_hours=changed_hours,
+    )
+
+
+@admin_bp.route("/admin/users/<int:user_id>/cost-rates/apply", methods=["POST"])
+@login_required
+def apply_user_cost_rate(user_id):
+    """Apply an admin cost-row change."""
+    from app.models import UserCostRate
+    from app.services.entry_cost_service import delete_cost_rate, set_cost_rate
+
+    if not current_user.is_admin:
+        abort(403)
+    user = User.query.get_or_404(user_id)
+    action = request.form.get("action", "save")
+    if action == "delete":
+        row_id = request.form.get("row_id", type=int)
+        row = UserCostRate.query.get_or_404(row_id) if row_id else None
+        if row is None or row.user_id != user.id:
+            abort(404)
+        changed = delete_cost_rate(row.id)
+        flash(_("Cost row removed. %(count)s time entries updated.", count=changed), "success")
+        return redirect(url_for("admin.edit_user", user_id=user.id))
+    try:
+        rate, start_date = _parse_cost_rate_form()
+    except ValueError as exc:
+        flash(_(str(exc)), "error")
+        return redirect(url_for("admin.edit_user", user_id=user.id))
+    changed = set_cost_rate(user.id, rate, start_date)
+    flash(_("Cost rate saved. %(count)s time entries updated.", count=changed), "success")
+    return redirect(url_for("admin.edit_user", user_id=user.id))
 
 
 @admin_bp.route("/admin/users/<int:user_id>/erase", methods=["POST"])
@@ -1453,6 +1600,13 @@ def erase_user_gdpr(user_id):
     )
     if not result.get("success"):
         flash(_(result.get("message", "Could not anonymize user")), "error")
+        return redirect(url_for("admin.list_users"))
+
+    from app.models import UserCostRate
+
+    UserCostRate.query.filter_by(user_id=user_id).delete()
+    if not safe_commit("admin_erase_user_costs", {"user_id": user_id}):
+        flash(_("Could not remove the person cost rows."), "error")
         return redirect(url_for("admin.list_users"))
 
     flash(_("User anonymized successfully (GDPR erasure)"), "success")
@@ -1492,8 +1646,10 @@ def delete_user(user_id):
             raise
 
     username = user.username
+    from app.models import UserCostRate
     from app.utils.deleted_usernames import reserve_deleted_username
 
+    UserCostRate.query.filter_by(user_id=user.id).delete()
     reserve_deleted_username(username, deleted_by_user_id=current_user.id)
     db.session.delete(user)
     if not safe_commit("admin_delete_user", {"user_id": user.id}):

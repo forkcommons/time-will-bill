@@ -26,6 +26,7 @@ from app.models import (
     Task,
     TimeEntry,
     User,
+    UserCostRate,
 )
 from app.services.harvest_move.cli import _print_summary
 from app.services.harvest_move.load import HarvestLoadError, load_export
@@ -1511,3 +1512,34 @@ def test_harvest_later_load_does_not_update_loaded_task_rates(app, admin_user, e
     assert second["already_there"]["tasks"] == 4
     assert second["warnings"] == []
     assert db.session.get(Task, task_id).hourly_rate == Decimal("150.00")
+
+
+def test_harvest_load_fills_cost_rates_and_keeps_entry_costs(app, admin_user, export_tmp):
+    export_folder = _copy_export(export_tmp)
+    entries_path = export_folder / "time_entries.json"
+    entries = _read_json(entries_path)
+    next(row for row in entries if row["id"] == 3)["cost_rate"] = None
+    next(row for row in entries if row["id"] == 7)["cost_rate"] = 50.12345
+    _write_json(entries_path, entries)
+
+    first = load_export(export_folder, admin_user.id)
+    assert first["ok"] is True
+    assert first["saved"] is True
+
+    alice_id = _map("user", "102").local_id
+    bob_id = _map("user", "103").local_id
+    rows = UserCostRate.query.order_by(UserCostRate.user_id).all()
+    assert len(rows) == 3
+    assert {(row.user_id, row.start_date, row.cost_rate) for row in rows} == {
+        (alice_id, date(2024, 1, 1), Decimal("40.0000")),
+        (bob_id, date(2024, 1, 1), Decimal("30.0000")),
+        (_map("user", "101").local_id, date(2024, 1, 1), Decimal("50.0000")),
+    }
+    assert _entry_for("4").cost_rate == Decimal("40.0000")
+    assert _entry_for("3").cost_rate is None
+    assert _entry_for("7").cost_rate == Decimal("50.1235")
+
+    second = load_export(export_folder, admin_user.id)
+    assert second["ok"] is True
+    assert second["created"]["time_entries"] == 0
+    assert UserCostRate.query.count() == 3

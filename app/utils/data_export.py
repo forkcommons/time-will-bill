@@ -34,6 +34,7 @@ from app.models import (
     Task,
     TimeEntry,
     User,
+    UserCostRate,
     WeeklyTimeGoal,
 )
 from app.repositories import TimeEntryRepository
@@ -239,8 +240,23 @@ def create_backup(user_id):
         ],
         # The saved price is only in this admin backup; people's own exports leave it out
         "time_entries": [
-            {**_time_entry_to_dict(te), "billable_rate": None if te.billable_rate is None else str(te.billable_rate)}
+            {
+                **_time_entry_to_dict(te),
+                "billable_rate": None if te.billable_rate is None else str(te.billable_rate),
+                "cost_rate": None if te.cost_rate is None else str(te.cost_rate),
+            }
             for te in TimeEntry.query.all()
+        ],
+        "user_cost_rates": [
+            {
+                "id": row.id,
+                "user_id": row.user_id,
+                "cost_rate": str(row.cost_rate),
+                "start_date": row.start_date.isoformat() if row.start_date else None,
+                "created_at": row.created_at.isoformat() if row.created_at else None,
+                "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+            }
+            for row in UserCostRate.query.all()
         ],
         "expenses": [_expense_to_dict(e) for e in Expense.query.all()],
         "expense_categories": [_expense_category_to_dict(ec) for ec in ExpenseCategory.query.all()],

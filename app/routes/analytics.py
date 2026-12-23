@@ -99,11 +99,14 @@ def hours_by_day():
 @login_required
 @module_enabled("analytics")
 def profitability_dashboard():
-    """Project profitability: revenue minus labor, expenses, and project costs."""
+    """Project profitability: value of work minus people cost, expenses, and project costs (admin only)."""
     try:
         days = int(request.args.get("days", 30))
     except (ValueError, TypeError):
         return jsonify({"error": "Invalid parameters"}), 400
+
+    if not current_user.is_admin:
+        return jsonify({"error": "Admin only"}), 403
 
     end_date = datetime.now().date()
     start_date = end_date - timedelta(days=days)

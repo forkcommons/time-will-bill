@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% from "components/ui.html" import page_header %}
+
+{% block content %}
+{% set breadcrumbs = [
+    {'text': _('Reports'), 'url': url_for('reports.reports')},
+    {'text': _('Profit')}
+] %}
+{{ page_header('fas fa-chart-line', _('Profit Report'), subtitle_text=_('Value of work minus the cost of people, expenses and other project costs'), breadcrumbs=breadcrumbs) }}
+
+<div class="bg-card-light dark:bg-card-dark p-6 rounded-xl border border-border-light dark:border-border-dark shadow-sm mb-6">
+    <form method="GET" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div>
+            <label for="start_date" class="form-label">{{ _('Start Date') }}</label>
+            <input type="date" name="start_date" id="start_date" value="{{ start_date }}" class="form-input user-date-input">
+        </div>
+        <div>
+            <label for="end_date" class="form-label">{{ _('End Date') }}</label>
+            <input type="date" name="end_date" id="end_date" value="{{ end_date }}" class="form-input user-date-input">
+        </div>
+        <div class="flex items-end gap-2 md:col-span-2">
+            <button type="submit" class="btn btn-primary">{{ _('Apply') }}</button>
+            <a href="{{ url_for('reports.export_profit_excel', start_date=start_date, end_date=end_date) }}" class="btn btn-success inline-flex items-center">
+                <i class="fas fa-file-excel mr-2"></i>{{ _('Export to Excel') }}
+            </a>
+        </div>
+    </form>
+</div>
+
+{% if unknown_cost_hours > 0 %}
+<div class="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200 rounded-xl p-4 mb-6" role="status">
+    <i class="fas fa-triangle-exclamation mr-2"></i>
+    {{ "%.2f"|format(unknown_cost_hours) }} {{ _('hours have no known cost, so the real profit is lower') }}
+</div>
+{% endif %}
+
+{% if mixed_currency %}
+<div class="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200 rounded-xl p-4 mb-6" role="status">
+    <i class="fas fa-coins mr-2"></i>
+    {{ _('Amounts use different currencies') }} ({{ currencies|join(', ') }}). {{ _('Money totals are not added.') }}
+</div>
+{% endif %}
+
+<div class="bg-card-light dark:bg-card-dark p-6 rounded-xl border border-border-light dark:border-border-dark shadow-sm overflow-x-auto">
+    <table class="w-full text-left responsive-cards">
+        <thead class="border-b border-border-light dark:border-border-dark">
+            <tr>
+                <th class="p-3">{{ _('Project') }}</th>
+                <th class="p-3">{{ _('Value of Work') }}</th>
+                <th class="p-3">{{ _('Payments Received') }}</th>
+                <th class="p-3">{{ _('Cost of People') }}</th>
+                <th class="p-3">{{ _('Expenses') }}</th>
+                <th class="p-3">{{ _('Other Costs') }}</th>
+                <th class="p-3">{{ _('Profit') }}</th>
+                <th class="p-3">{{ _('Profit %') }}</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for row in rows %}
+            <tr class="border-b border-border-light dark:border-border-dark">
+                <td class="p-3" data-label="{{ _('Project') }}">{{ row.project_name }}</td>
+                <td class="p-3" data-label="{{ _('Value of Work') }}">{{ row.work_value|format_currency }}</td>
+                <td class="p-3" data-label="{{ _('Payments Received') }}">{{ row.revenue|format_currency }}</td>
+                <td class="p-3" data-label="{{ _('Cost of People') }}">{{ row.labor_cost|format_currency }}</td>
+                <td class="p-3" data-label="{{ _('Expenses') }}">{{ row.expenses|format_currency }}</td>
+                <td class="p-3" data-label="{{ _('Other Costs') }}">{{ row.project_costs|format_currency }}</td>
+                <td class="p-3 font-semibold {% if row.margin < 0 %}text-red-600 dark:text-red-400{% else %}text-green-600 dark:text-green-400{% endif %}" data-label="{{ _('Profit') }}">{{ row.margin|format_currency }}</td>
+                <td class="p-3">{{ "%.1f"|format(row.margin_percent) }}%</td>
+            </tr>
+            {% else %}
+            <tr>
+                <td colspan="8" class="p-8 text-center text-text-muted-light dark:text-text-muted-dark">{{ _('No data for the selected period.') }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+        {% if rows %}
+        <tfoot class="border-t-2 border-border-light dark:border-border-dark font-bold">
+            <tr>
+                <td class="p-3">{{ _('Totals') }}</td>
+                {% if mixed_currency %}
+                <td class="p-3" colspan="5">{{ _('Mixed currencies') }}</td>
+                <td class="p-3" data-label="{{ _('Profit') }}">{{ _('Mixed currencies') }}</td>
+                <td class="p-3">—</td>
+                {% else %}
+                <td class="p-3" data-label="{{ _('Value of Work') }}">{{ totals.work_value|format_currency }}</td>
+                <td class="p-3" data-label="{{ _('Payments Received') }}">{{ totals.revenue|format_currency }}</td>
+                <td class="p-3" data-label="{{ _('Cost of People') }}">{{ totals.labor_cost|format_currency }}</td>
+                <td class="p-3" data-label="{{ _('Expenses') }}">{{ totals.expenses|format_currency }}</td>
+                <td class="p-3" data-label="{{ _('Other Costs') }}">{{ totals.project_costs|format_currency }}</td>
+                <td class="p-3 {% if totals.margin < 0 %}text-red-600 dark:text-red-400{% else %}text-green-600 dark:text-green-400{% endif %}" data-label="{{ _('Profit') }}">{{ totals.margin|format_currency }}</td>
+                <td class="p-3">{{ "%.1f"|format(totals.margin_percent) }}%</td>
+                {% endif %}
+            </tr>
+        </tfoot>
+        {% endif %}
+    </table>
+</div>
+{% endblock %}
