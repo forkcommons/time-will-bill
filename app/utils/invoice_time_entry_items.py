@@ -44,8 +44,8 @@ class EntryRate:
     found: bool
 
 
-def resolve_entry_rate(entry: TimeEntry) -> EntryRate:
-    """Hourly rate for a time entry: person and date first, then project, then client.
+def resolve_configured_entry_rate(entry: TimeEntry) -> EntryRate:
+    """Configured hourly rate for a time entry: person and date first, then project, then client.
 
     Uses ``RateOverride.resolve_rate_with_source`` with the entry's project, user and
     start date. An entry logged on the client without a project takes the client's
@@ -63,6 +63,19 @@ def resolve_entry_rate(entry: TimeEntry) -> EntryRate:
     on_date = entry.start_time.date() if getattr(entry, "start_time", None) else None
     rate, source = RateOverride.resolve_rate_with_source(project, user_id=entry.user_id, on_date=on_date)
     return EntryRate(rate=Decimal(str(rate)), found=source is not None)
+
+
+def resolve_entry_rate(entry: TimeEntry) -> EntryRate:
+    """The hourly rate for a time entry: its saved rate first, else the configured rate.
+
+    A saved rate is rounded to whole cents with half-up rounding, the same precision a bill
+    line keeps. A missing saved rate falls back to the configured settings as before.
+    """
+    saved = getattr(entry, "billable_rate", None)
+    if saved is not None:
+        rounded = Decimal(str(saved)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        return EntryRate(rate=rounded, found=True)
+    return resolve_configured_entry_rate(entry)
 
 
 @dataclass

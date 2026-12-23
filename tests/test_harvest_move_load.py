@@ -30,6 +30,7 @@ from app.models import (
 from app.services.harvest_move.cli import _print_summary
 from app.services.harvest_move.load import HarvestLoadError, load_export
 from app.services.invoice_time_service import InvoiceTimeService
+from app.utils.invoice_time_entry_items import resolve_configured_entry_rate, resolve_entry_rate
 
 FIXTURE_FOLDER = Path(__file__).parent / "fixtures" / "harvest_move"
 
@@ -342,9 +343,9 @@ def test_report_totals_uninvoiced_and_rate_differences(app, admin_user):
     }
     assert report["billable_amount_by_year"]["database"] == {
         2024: Decimal("146.30"),
-        2025: Decimal("3925.00"),
+        2025: Decimal("4435.00"),
     }
-    assert report["billable_amount_by_year"]["ok"] is False
+    assert report["billable_amount_by_year"]["ok"] is True
     assert report["uninvoiced_billable_hours"] == {
         "file": Decimal("28.0"),
         "database": Decimal("28"),
@@ -353,13 +354,11 @@ def test_report_totals_uninvoiced_and_rate_differences(app, admin_user):
     assert report["ok"] is True
 
     differences = report["rate_differences"]
-    assert differences["count"] == 2
-    assert differences["money_difference"] == Decimal("-510.0")
-    assert len(differences["examples"]) == 2
-    assert {example["harvest_entry_id"] for example in differences["examples"]} == {8, 9}
-    for example in differences["examples"]:
-        assert example["local_rate"] == Decimal("0")
-        assert example["harvest_rate"] in (Decimal("150.00"), Decimal("180.00"))
+    assert differences["count"] == 0
+    assert differences["money_difference"] == Decimal("0")
+    assert differences["examples"] == []
+    assert resolve_entry_rate(_entry_for("8")).rate == Decimal("150.00")
+    assert resolve_entry_rate(_entry_for("9")).rate == Decimal("180.00")
 
     entry_8_data = _map("time_entry", "8").data
     entry_9_data = _map("time_entry", "9").data
@@ -846,6 +845,15 @@ def test_rate_differences_read_database_rounding(app, admin_user, export_tmp):
     next(row for row in entries if row["id"] == 4)["billable_rate"] = 120.00
     _write_json(entries_path, entries)
 
+    first = load_export(export_folder, admin_user.id)
+    assert first["ok"] is True
+    entry_4 = _entry_for("4")
+    db.session.query(TimeEntry).filter(TimeEntry.id == entry_4.id).update(
+        {"billable_rate": None}, synchronize_session=False
+    )
+    db.session.commit()
+    db.session.expire_all()
+
     report = load_export(export_folder, admin_user.id)
     assert report["ok"] is True
 
@@ -865,6 +873,189 @@ def test_rate_differences_read_database_rounding(app, admin_user, export_tmp):
     assert example["rate_difference"] == Decimal("-20.00")
     assert example["money_difference"] == Decimal("-20.00")
     assert all(item["local_rate"] != Decimal("99.995") for item in report["rate_differences"]["examples"])
+
+
+def test_harvest_rates_are_saved_and_missing_rates_stay_null(app, admin_user, export_tmp, capsys):
+    export_folder = _copy_export(export_tmp)
+    entries_path = export_folder / "time_entries.json"
+    entries = _read_json(entries_path)
+    next(row for row in entries if row["id"] == 4)["billable_rate"] = None
+    _write_json(entries_path, entries)
+
+    report = load_export(export_folder, admin_user.id)
+    assert report["ok"] is True
+
+    expected_rates = {
+        "1": Decimal("110.00"),
+        "2": Decimal("110.00"),
+        "5": Decimal("100.00"),
+        "6": Decimal("125.00"),
+        "7": Decimal("140.00"),
+        "8": Decimal("150.00"),
+        "9": Decimal("180.00"),
+    }
+    for harvest_id, expected in expected_rates.items():
+        stored = _entry_for(harvest_id).billable_rate
+        assert isinstance(stored, Decimal)
+        assert stored == expected
+
+    entry_4 = _entry_for("4")
+    assert entry_4.billable_rate is None
+    assert _entry_for("3").billable_rate is None
+    assert _map("time_entry", "4").data["billable_rate"] is None
+    live_rate = resolve_entry_rate(entry_4)
+    assert live_rate.found is True
+    assert live_rate.rate == Decimal("100.00")
+    assert report["unbilled_at_wrong_rate"] == [
+        {
+            "name": "People Billing",
+            "hours": Decimal("1.0"),
+            "harvest_value": Decimal("0"),
+            "local_value": Decimal("100.00"),
+        }
+    ]
+
+    _print_summary(report)
+    lines = capsys.readouterr().out.splitlines()
+    assert "CHECK BEFORE YOU BILL:" in lines
+    start = lines.index("CHECK BEFORE YOU BILL:")
+    end = next(index for index, line in enumerate(lines) if index > start and line.startswith("Total difference:"))
+    check_lines = lines[start + 1 : end]
+    assert any("People Billing" in line and "Harvest 0.00" in line and "here 100.00" in line for line in check_lines)
+    assert all("Task Billing" not in line for line in check_lines)
+
+
+def test_more_than_four_decimal_harvest_rate_keeps_full_value_in_map_and_warns(app, admin_user, export_tmp):
+    export_folder = _copy_export(export_tmp)
+    entries_path = export_folder / "time_entries.json"
+    entries = _read_json(entries_path)
+    next(row for row in entries if row["id"] == 8)["billable_rate"] = 150.12345
+    _write_json(entries_path, entries)
+
+    report = load_export(export_folder, admin_user.id)
+    assert report["ok"] is True
+
+    entry_8 = _entry_for("8")
+    assert isinstance(entry_8.billable_rate, Decimal)
+    assert entry_8.billable_rate == Decimal("150.1235")
+    assert _map("time_entry", "8").data["billable_rate"] == "150.12345"
+    assert resolve_entry_rate(entry_8).rate == Decimal("150.12")
+
+    precision_warnings = [warning for warning in report["warnings"] if "more than 4 decimals" in warning]
+    assert len(precision_warnings) == 1
+    assert "1 Harvest time entry" in precision_warnings[0]
+    assert "First Harvest ids: 8." in precision_warnings[0]
+    assert report["unbilled_at_wrong_rate"] == [
+        {
+            "name": "Task Billing",
+            "hours": Decimal("1.0"),
+            "harvest_value": Decimal("150.12345"),
+            "local_value": Decimal("150.12"),
+        }
+    ]
+
+
+def test_two_entries_with_more_than_four_decimal_rates_give_one_warning(app, admin_user, export_tmp):
+    export_folder = _copy_export(export_tmp)
+    entries_path = export_folder / "time_entries.json"
+    entries = _read_json(entries_path)
+    next(row for row in entries if row["id"] == 8)["billable_rate"] = 150.12345
+    next(row for row in entries if row["id"] == 9)["billable_rate"] = 180.98765
+    _write_json(entries_path, entries)
+
+    report = load_export(export_folder, admin_user.id)
+    assert report["ok"] is True
+
+    assert _entry_for("8").billable_rate == Decimal("150.1235")
+    assert _entry_for("9").billable_rate == Decimal("180.9877")
+    assert _map("time_entry", "8").data["billable_rate"] == "150.12345"
+    assert _map("time_entry", "9").data["billable_rate"] == "180.98765"
+
+    precision_warnings = [warning for warning in report["warnings"] if "more than 4 decimals" in warning]
+    assert len(precision_warnings) == 1
+    assert "2 Harvest time entries" in precision_warnings[0]
+    assert "First Harvest ids: 8, 9." in precision_warnings[0]
+
+
+def test_rounded_hours_warning_is_one_per_account_and_loads_exact_hours(app, admin_user, export_tmp):
+    export_folder = _copy_export(export_tmp)
+    entries_path = export_folder / "time_entries.json"
+    entries = _read_json(entries_path)
+    for entry_id, hours in ((4, 0.2501), (6, 0.2502)):
+        entry = next(row for row in entries if row["id"] == entry_id)
+        entry["hours"] = hours
+        entry["hours_without_timer"] = hours
+        entry["rounded_hours"] = 0.25
+    next(row for row in entries if row["id"] == 1)["rounded_hours"] = 0.0
+    next(row for row in entries if row["id"] == 3)["rounded_hours"] = 0.0
+    _write_json(entries_path, entries)
+
+    report = load_export(export_folder, admin_user.id)
+    assert report["ok"] is True
+    assert _entry_for("4").duration_seconds == 900
+    assert _entry_for("6").duration_seconds == 901
+
+    rounded_warnings = [warning for warning in report["warnings"] if "rounded hours" in warning]
+    assert len(rounded_warnings) == 1
+    warning = rounded_warnings[0]
+    assert "2 billable, unbilled time entries" in warning
+    assert "exact total 0.5003 hours" in warning
+    assert "rounded total 0.5 hours" in warning
+    assert "a new bill here uses the unrounded hours" in warning
+
+
+def test_second_load_of_pre_change_export_leaves_existing_entries_alone(app, admin_user, export_tmp):
+    export_folder = _copy_export(export_tmp)
+    first = load_export(export_folder, admin_user.id)
+    assert first["saved"] is True
+
+    db.session.query(TimeEntry).update({"billable_rate": None}, synchronize_session=False)
+    db.session.commit()
+    db.session.expire_all()
+    entry_4_before = _entry_for("4")
+    assert entry_4_before.billable_rate is None
+    assert entry_4_before.duration_seconds == 3600
+    assert entry_4_before.notes == "Work before the mid-year rate change"
+
+    entries_path = export_folder / "time_entries.json"
+    entries = _read_json(entries_path)
+    entry_4_row = next(row for row in entries if row["id"] == 4)
+    entry_4_row["billable_rate"] = 999.00
+    entry_4_row["notes"] = "Changed in Harvest after the first load"
+    new_entry = dict(entry_4_row)
+    new_entry.update(
+        {
+            "id": 11,
+            "spent_date": "2025-09-01",
+            "hours": 0.5,
+            "hours_without_timer": 0.5,
+            "rounded_hours": 0.5,
+            "billable_rate": 140.00,
+            "notes": "Added after the first load",
+            "is_billed": False,
+            "invoice": None,
+            "is_running": False,
+            "started_time": None,
+            "ended_time": None,
+        }
+    )
+    entries.append(new_entry)
+    _write_json(entries_path, entries)
+    manifest_path = export_folder / "manifest.json"
+    manifest = _read_json(manifest_path)
+    manifest["resources"]["time_entries"]["count"] = len(entries)
+    _write_json(manifest_path, manifest)
+
+    second = load_export(export_folder, admin_user.id)
+    assert second["ok"] is True
+    assert second["created"]["time_entries"] == 1
+    assert second["already_there"]["time_entries"] == 9
+    entry_4_after = _entry_for("4")
+    assert entry_4_after.billable_rate is None
+    assert entry_4_after.duration_seconds == 3600
+    assert entry_4_after.notes == "Work before the mid-year rate change"
+    assert _map("time_entry", "4").data["billable_rate"] == "100.00"
+    assert _entry_for("11").billable_rate == Decimal("140.00")
 
 
 def test_hours_tolerance_is_per_entry_and_not_more_than_half_a_second(app, admin_user, export_tmp):
@@ -1103,25 +1294,27 @@ def test_commit_inside_step_raises_harvest_load_error(app, admin_user, monkeypat
     assert Client.query.filter_by(name="Must not be saved").count() == 0
 
 
-def test_unbilled_task_rate_warning_is_reported_and_printed(app, admin_user, capsys):
+def test_harvest_task_price_differs_from_every_app_price_and_gives_no_difference(app, admin_user, capsys):
     report = load_export(FIXTURE_FOLDER, admin_user.id)
 
     assert report["ok"] is True
-    assert report["unbilled_at_wrong_rate"] == [
-        {
-            "name": "Task Billing",
-            "hours": Decimal("1.0"),
-            "harvest_value": Decimal("150.00"),
-            "local_value": Decimal("0.00"),
-        }
-    ]
+    assert report["rate_differences"]["count"] == 0
+    assert report["rate_differences"]["examples"] == []
+    assert report["unbilled_at_wrong_rate"] == []
+    entry_8 = _entry_for("8")
+    entry_9 = _entry_for("9")
+    assert resolve_configured_entry_rate(entry_8).found is False
+    assert resolve_configured_entry_rate(entry_9).found is False
+    assert resolve_entry_rate(entry_8).rate == Decimal("150.00")
+    assert resolve_entry_rate(entry_9).rate == Decimal("180.00")
 
     _print_summary(report)
-    lines = capsys.readouterr().out.splitlines()
-    assert "CHECK BEFORE YOU BILL:" in lines
-    start = lines.index("CHECK BEFORE YOU BILL:")
-    assert any("Task Billing" in line and "150.00" in line and "0.00" in line for line in lines[start + 1 :])
-    assert "Total difference: 150.00" in lines
+    output = capsys.readouterr().out
+    assert "CHECK BEFORE YOU BILL:" not in output
+    assert "Rate differences: 0" in output
+    assert "Project 'Task Billing' bills by tasks in Harvest" in output
+    assert "new hours use the app's price settings" in output
+    assert "Moved hours keep Harvest's price even if the project price changes later" in output
 
 
 def test_started_time_accepts_24_hour_and_single_digit_hours(app, admin_user, export_tmp):
@@ -1202,5 +1395,12 @@ def test_harvest_move_guide_documents_scope_files_and_export_folder():
         "Do not edit an old bill",
         "Keep the export folder in a safe, private place",
         "old bill PDFs are only there",
+        "nothing already loaded is updated",
+        "Moved hours keep Harvest's price even if the project price changes later",
+        "New hours still use this app's price settings",
+        "task prices do not exist yet",
+        "loads the exact hours",
+        "uses the unrounded hours",
+        "more than 2 decimals",
     ):
         assert phrase in section

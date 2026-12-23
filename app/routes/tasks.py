@@ -49,15 +49,19 @@ ALLOWED_NEXT_PREFIXES = ("/kanban", "/gantt", "/tasks", "/projects")
 def _move_task_time_entries(task, project_id):
     """Move the task's time entries to ``project_id``, except those on an invoice.
 
+    Moved entries take the new project's configured rate; invoiced entries keep theirs.
     Returns how many entries stayed because an invoice bills them.
     """
+    from app.services.entry_rate_service import reprice_moved_entries
     from app.services.invoice_time_service import InvoiceTimeService
 
     on_invoice = TimeEntry.id.in_(InvoiceTimeService.active_entry_ids_query())
     left = TimeEntry.query.filter(TimeEntry.task_id == task.id, on_invoice).count()
-    TimeEntry.query.filter(TimeEntry.task_id == task.id, ~on_invoice).update(
-        {"project_id": project_id}, synchronize_session="fetch"
-    )
+    moving = TimeEntry.query.filter(TimeEntry.task_id == task.id, ~on_invoice)
+    moved_ids = [row[0] for row in moving.with_entities(TimeEntry.id).all()]
+    if moved_ids:
+        moving.update({"project_id": project_id}, synchronize_session="fetch")
+        reprice_moved_entries(moved_ids, project_id)
     return left
 
 

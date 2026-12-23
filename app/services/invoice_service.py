@@ -9,6 +9,8 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional
 
+from sqlalchemy.orm import joinedload
+
 from app import db
 from app.constants import InvoiceStatus, PaymentStatus, WebhookEvent
 from app.models import Invoice, InvoiceItem, TimeEntry
@@ -1225,13 +1227,22 @@ class InvoiceService:
         if not client:
             return {"ok": False, "error": "not_found"}
 
-        projects = Project.query.filter_by(client_id=client_id).all()
+        projects = Project.query.options(joinedload(Project.client_obj)).filter_by(client_id=client_id).all()
         projects_by_id = {p.id: p for p in projects}
         project_ids = list(projects_by_id.keys())
 
         from app.services.invoice_time_service import InvoiceTimeService
 
-        unbilled = InvoiceTimeService().billable_unbilled(project_ids, client_id=client_id)
+        unbilled = (
+            InvoiceTimeService.unbilled_query(project_ids, client_id=client_id)
+            .options(
+                joinedload(TimeEntry.project).joinedload(Project.client_obj),
+                joinedload(TimeEntry.user),
+                joinedload(TimeEntry.client),
+            )
+            .order_by(TimeEntry.start_time.asc(), TimeEntry.id.asc())
+            .all()
+        )
 
         orphans = [e for e in unbilled if e.project_id is None]
         if orphans:
@@ -1298,6 +1309,7 @@ class InvoiceService:
                 "blocked_reason": br,
             }
 
+        from app.services.invoice_step_one_service import RateTable
         from app.services.invoice_time_service import InvoiceTimeService
         from app.utils.invoice_time_entry_items import LAYOUT_PROJECT, build_time_entry_lines
 
@@ -1309,13 +1321,16 @@ class InvoiceService:
         total_hours = sum(self._time_entry_hours_decimal(e) for e in entries)
         estimated = Decimal("0")
         rate_warnings: List[str] = []
+        rates = RateTable([e.project_id for e in entries])
         for pid, elist in groups.items():
             proj = projects_by_id.get(pid)
             if not proj:
                 continue
             # Same lines create_client_unbilled_invoice builds; nothing is added to the session
             layout, template = time_links.resolve_layout(proj, fallback_layout=LAYOUT_PROJECT)
-            lines = build_time_entry_lines(None, elist, layout=layout, template=template, project_name=proj.name)
+            lines = build_time_entry_lines(
+                None, elist, layout=layout, template=template, project_name=proj.name, rate_resolver=rates
+            )
             estimated += sum((item.line_net for item in lines.items), Decimal("0"))
             rate_warnings.extend(lines.warnings)
 
@@ -1348,14 +1363,16 @@ class InvoiceService:
         end_dt: Optional[datetime] = None,
     ) -> Dict[str, Any]:
         """Unbilled hours and amount per project using invoice rate resolution."""
-        from sqlalchemy.orm import joinedload
-
-        from app.models import Project, RateOverride, Settings
+        from app.models import Project, Settings
         from app.services.invoice_time_service import InvoiceTimeService
 
         query = (
             InvoiceTimeService.unbilled_query()
-            .options(joinedload(TimeEntry.project), joinedload(TimeEntry.user))
+            .options(
+                joinedload(TimeEntry.project).joinedload(Project.client_obj),
+                joinedload(TimeEntry.user),
+                joinedload(TimeEntry.client),
+            )
             .filter(TimeEntry.project_id.isnot(None))
         )
         if project_id:
@@ -1387,7 +1404,10 @@ class InvoiceService:
             }
 
         unbilled: List[TimeEntry] = entries
+        from app.services.invoice_step_one_service import RateTable
+        from app.utils.invoice_time_entry_items import round_quantity
 
+        rates = RateTable([e.project_id for e in unbilled])
         projects_by_id: Dict[int, Any] = {}
         for entry in unbilled:
             if entry.project_id and entry.project_id not in projects_by_id:
@@ -1403,8 +1423,15 @@ class InvoiceService:
         for pid, elist in sorted(by_project.items(), key=lambda x: x[0]):
             proj = projects_by_id.get(pid)
             hrs = sum((self._time_entry_hours_decimal(e) for e in elist), Decimal("0"))
-            rate = RateOverride.resolve_rate(proj) if proj else Decimal("0")
-            amount = (hrs * rate).quantize(Decimal("0.01"))
+            rated = [(round_quantity(self._time_entry_hours_decimal(e)), rates(e).rate) for e in elist]
+            amount = sum((hours * rate for hours, rate in rated), Decimal("0")).quantize(Decimal("0.01"))
+            distinct_rates = {rate for _hours, rate in rated}
+            if len(distinct_rates) == 1:
+                rate = next(iter(distinct_rates))
+            elif hrs:
+                rate = (amount / hrs).quantize(Decimal("0.01"))
+            else:
+                rate = Decimal("0")
             total_hours += hrs
             total_amount += amount
             project_rows.append(

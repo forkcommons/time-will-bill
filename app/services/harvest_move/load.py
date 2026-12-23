@@ -74,6 +74,7 @@ PROJECT_FACT_KEYS = (
 BATCH_SIZE = 1000
 RATE_DIFFERENCE_EXAMPLES = 50
 RATE_ROUNDING_TOLERANCE_SECONDS = Decimal("0.5")
+RATE_STORAGE_STEP = Decimal("0.0001")
 
 
 class HarvestLoadError(ValueError):
@@ -786,12 +787,25 @@ def _load_time_entries(context: HarvestLoadContext) -> None:
     local_client_ids = {row[0] for row in Client.query.with_entities(Client.id).all()}
     local_task_ids = {row[0] for row in Task.query.with_entities(Task.id).all()}
     pending: list[tuple[TimeEntry, str, dict[str, Any]]] = []
+    rounded_hours_count = 0
+    exact_hours_total = Decimal("0")
+    rounded_hours_total = Decimal("0")
+    precision_rate_ids: list[str] = []
 
     def flush_batch() -> None:
         if not pending:
             return
         db.session.add_all([item[0] for item in pending])
         db.session.flush()
+        no_rate_entries = [entry for entry, _, entry_data in pending if entry_data.get("billable_rate") is None]
+        if no_rate_entries:
+            cleared = False
+            for entry in no_rate_entries:
+                if entry.billable_rate is not None:
+                    entry.billable_rate = None
+                    cleared = True
+            if cleared:
+                db.session.flush()
         new_maps = [
             _make_map(context.account_id, context.map_lookup, "time_entry", harvest_id, entry.id, entry_data)
             for entry, harvest_id, entry_data in pending
@@ -888,8 +902,20 @@ def _load_time_entries(context: HarvestLoadContext) -> None:
         if is_billed:
             invoice_number = str(raw_invoice_number)[:100] if raw_invoice_number not in (None, "") else "Harvest"
 
+        harvest_rate = _to_decimal(row.get("billable_rate"))
+        stored_rate = harvest_rate
+        if harvest_rate is not None and _has_more_than_four_decimals(harvest_rate):
+            stored_rate = harvest_rate.quantize(RATE_STORAGE_STEP, rounding=ROUND_HALF_UP)
+            precision_rate_ids.append(harvest_id)
+
+        rounded_hours = _to_decimal(row.get("rounded_hours"))
+        if bool(row.get("billable", False)) and not is_billed and rounded_hours is not None and rounded_hours != hours:
+            rounded_hours_count += 1
+            exact_hours_total += hours
+            rounded_hours_total += rounded_hours
+
         entry_data = {
-            "billable_rate": row.get("billable_rate"),
+            "billable_rate": harvest_rate,
             "cost_rate": row.get("cost_rate"),
             "rounded_hours": row.get("rounded_hours"),
             "approval_status": row.get("approval_status"),
@@ -908,6 +934,7 @@ def _load_time_entries(context: HarvestLoadContext) -> None:
             notes=row.get("notes"),
             source="harvest",
             billable=bool(row.get("billable", False)),
+            billable_rate=stored_rate,
             paid=paid,
             invoice_number=invoice_number,
         )
@@ -919,6 +946,29 @@ def _load_time_entries(context: HarvestLoadContext) -> None:
         if len(pending) >= BATCH_SIZE:
             flush_batch()
     flush_batch()
+    if precision_rate_ids:
+        count = len(precision_rate_ids)
+        first_ids = ", ".join(precision_rate_ids[:5])
+        if count == 1:
+            context.warnings.append(
+                "1 Harvest time entry has a billable rate with more than 4 decimals; the rate was rounded to "
+                "4 decimals and the full rate was kept in the import map. "
+                f"First Harvest ids: {first_ids}."
+            )
+        else:
+            context.warnings.append(
+                f"{count} Harvest time entries have billable rates with more than 4 decimals; the rates were "
+                "rounded to 4 decimals and the full rates were kept in the import map. "
+                f"First Harvest ids: {first_ids}."
+            )
+    if rounded_hours_count:
+        entry_word = "entry" if rounded_hours_count == 1 else "entries"
+        context.warnings.append(
+            f"Harvest rounded hours differ from exact hours for {rounded_hours_count} billable, unbilled time "
+            f"{entry_word}: exact total {_format_plain_decimal(exact_hours_total)} hours, rounded total "
+            f"{_format_plain_decimal(rounded_hours_total)} hours. TimeTracker loaded the exact hours; a new bill here "
+            "uses the unrounded hours."
+        )
 
 
 def _prepare_export(
@@ -1092,6 +1142,15 @@ def _address_text(value: Any) -> str | None:
     return value.strip() or None
 
 
+def _has_more_than_four_decimals(value: Decimal) -> bool:
+    exponent = value.as_tuple().exponent
+    return isinstance(exponent, int) and exponent < -4
+
+
+def _format_plain_decimal(value: Decimal) -> str:
+    return format(value.normalize(), "f")
+
+
 def _to_decimal(value: Any) -> Decimal | None:
     if value is None or value == "":
         return None
@@ -1240,7 +1299,8 @@ def _project_extra_data(
         data["bill_by"] = "Tasks"
         data["task_rates"] = task_rates
         warnings.append(
-            f"Project '{name}' bills by tasks in Harvest; TimeTracker has no per-task rates, so the task "
+            f"Project '{name}' bills by tasks in Harvest; TimeTracker has no per-task rates, so new hours use the "
+            "app's price settings. Moved hours keep Harvest's price even if the project price changes later; task "
             "rates are kept in the import map."
         )
     return data, warnings
@@ -1317,67 +1377,6 @@ def _hours_have_more_than_two_decimals(hours: Decimal) -> bool:
     return hours.as_tuple().exponent < -2
 
 
-def _stored_rate_index(
-    db_entries: list[TimeEntry],
-) -> dict[tuple[int, int | None], list[RateOverride]]:
-    sorted_project_ids = sorted({entry.project_id for entry in db_entries if entry.project_id is not None})
-    result: dict[tuple[int, int | None], list[RateOverride]] = defaultdict(list)
-    if not sorted_project_ids:
-        return result
-    for start in range(0, len(sorted_project_ids), BATCH_SIZE):
-        chunk = sorted_project_ids[start : start + BATCH_SIZE]
-        for override in RateOverride.query.filter(RateOverride.project_id.in_(chunk)).all():
-            result[(override.project_id, override.user_id)].append(override)
-    for rows in result.values():
-        rows.sort(
-            key=lambda override: (
-                override.effective_from is None,
-                -override.effective_from.toordinal() if override.effective_from is not None else 0,
-            )
-        )
-    return result
-
-
-def _matching_override_rate(
-    overrides: list[RateOverride],
-    on_date: date | None,
-) -> Decimal | None:
-    for override in overrides:
-        if on_date is not None:
-            if override.effective_from is not None and override.effective_from > on_date:
-                continue
-            if override.effective_to is not None and override.effective_to < on_date:
-                continue
-        return Decimal(override.hourly_rate)
-    return None
-
-
-def _stored_entry_rate(
-    entry: TimeEntry,
-    rate_index: dict[tuple[int, int | None], list[RateOverride]],
-) -> Decimal:
-    project = entry.project
-    if project is None:
-        client = entry.client
-        if client is not None and client.default_hourly_rate:
-            return Decimal(client.default_hourly_rate)
-        return Decimal("0")
-
-    on_date = entry.start_time.date() if entry.start_time is not None else None
-    if entry.user_id is not None:
-        user_rate = _matching_override_rate(rate_index.get((project.id, entry.user_id), []), on_date)
-        if user_rate is not None:
-            return user_rate
-    project_rate = _matching_override_rate(rate_index.get((project.id, None), []), on_date)
-    if project_rate is not None:
-        return project_rate
-    if project.hourly_rate:
-        return Decimal(project.hourly_rate)
-    if project.client_obj is not None and project.client_obj.default_hourly_rate:
-        return Decimal(project.client_obj.default_hourly_rate)
-    return Decimal("0")
-
-
 def _created_users_notice(count: int) -> str:
     verb = "person was" if count == 1 else "people were"
     return (
@@ -1447,26 +1446,15 @@ def _build_report(
             .all()
         )
     db_entries_by_id = {entry.id: entry for entry in db_entries}
-    rate_index = _stored_rate_index(db_entries)
 
-    project_rate_cache: dict[tuple[int, int | None, date | None], Decimal] = {}
-    client_rate_cache: dict[tuple[int | None, date | None], Decimal] = {}
+    from app.utils.invoice_time_entry_items import resolve_entry_rate
 
-    def cached_rate(entry: TimeEntry) -> Decimal:
-        entry_date = entry.start_time.date() if entry.start_time is not None else None
-        if entry.project_id is not None:
-            key = (entry.project_id, entry.user_id, entry_date)
-            cached = project_rate_cache.get(key)
-            if cached is None:
-                cached = _stored_entry_rate(entry, rate_index)
-                project_rate_cache[key] = cached
-            return cached
-        client_key = (entry.client_id, entry_date)
-        cached = client_rate_cache.get(client_key)
-        if cached is None:
-            cached = _stored_entry_rate(entry, rate_index)
-            client_rate_cache[client_key] = cached
-        return cached
+    local_rates: dict[int, Decimal] = {}
+
+    def local_entry_rate(entry: TimeEntry) -> Decimal:
+        if entry.id not in local_rates:
+            local_rates[entry.id] = resolve_entry_rate(entry).rate
+        return local_rates[entry.id]
 
     db_hours_by_year: dict[int, Decimal] = {}
     db_seconds_by_year: dict[int, Decimal] = {}
@@ -1482,7 +1470,7 @@ def _build_report(
         db_hours_by_year[year] = db_hours_by_year.get(year, Decimal("0")) + hours
         db_seconds_by_year[year] = db_seconds_by_year.get(year, Decimal("0")) + Decimal(duration_seconds)
         if entry.billable:
-            local_rate = cached_rate(entry)
+            local_rate = local_entry_rate(entry)
             db_amount_by_year[year] = db_amount_by_year.get(year, Decimal("0")) + hours * local_rate
             if not entry.paid:
                 db_uninvoiced += hours
@@ -1503,7 +1491,7 @@ def _build_report(
         if entry is None:
             continue
         harvest_rate = _to_decimal(row.get("billable_rate")) or Decimal("0")
-        local_rate = cached_rate(entry)
+        local_rate = local_entry_rate(entry)
         if local_rate == harvest_rate:
             continue
         hours = _to_decimal(row.get("hours")) or Decimal("0")

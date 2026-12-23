@@ -318,6 +318,29 @@ def register_cli_commands(app):
             click.echo(f"✗ {e}")
             raise SystemExit(1)
 
+    @app.cli.command("fill-entry-rates")
+    @with_appcontext
+    @click.option("--project", "project_id", type=int, default=None, help="Only fill in rates for this project ID")
+    @click.option("--dry-run", is_flag=True, help="Show what would be filled in without saving")
+    def fill_entry_rates(project_id, dry_run):
+        """Fill in a saved hourly rate on unbilled time entries that have none."""
+        from app.services.entry_rate_service import fill_missing_rates
+
+        try:
+            result = fill_missing_rates(dry_run=dry_run, project_id=project_id)
+        except Exception as exc:
+            raise click.ClickException(f"Could not fill in time entry rates: {exc}") from exc
+        scope = f" for project {project_id}" if project_id is not None else ""
+        click.echo(f"Checked {result['checked']} time entries with no saved rate{scope}.")
+        if dry_run:
+            click.echo(f"Dry run: would fill in a saved rate on {result['changed']} of them; nothing was saved.")
+        else:
+            click.echo(f"Filled in a saved rate on {result['changed']} of them.")
+        click.echo(f"No rate was configured for {result['no_rate']} of them.")
+        click.echo(f"Skipped {result['skipped_billed']} because they are already billed.")
+        click.echo(f"Old amount: {result['old_amount']:,.2f}")
+        click.echo(f"New amount: {result['new_amount']:,.2f}")
+
     from app.services.harvest_move.cli import register_harvest_commands
 
     register_harvest_commands(app)
