@@ -80,13 +80,9 @@
                         {% elif invoice.discount_percent and invoice.discount_percent > 0 %}
                         <span class="mr-6">{{ _('Discount') }} <strong>{{ money(invoice.discount_percent) }}%</strong></span>
                         {% endif %}
-                        {% if invoice.tax2_rate is not none %}
-                        {% for tax_line in invoice.tax_lines() %}
+                        {% for tax_line in invoice.tax_rows() %}
                         <span class="mr-6">{{ _('Second tax') if tax_line.kind == 'second' else _('VAT') }} {{ tax_line.rate|format_tax_rate }}% <strong{% if loop.last %} id="issuedTax"{% endif %}>{{ money(tax_line.amount) }} {{ invoice.currency_code }}</strong></span>
                         {% endfor %}
-                        {% else %}
-                        <span class="mr-6">{{ _('VAT') }} {{ (invoice.tax_rate or 0)|format_tax_rate }}% <strong id="issuedTax">{{ money(invoice.tax_amount) }} {{ invoice.currency_code }}</strong></span>
-                        {% endif %}
                         <span class="text-lg">{{ _('Total') }} <strong id="issuedTotal">{{ money(invoice.total_amount) }} {{ invoice.currency_code }}</strong></span>
                     </td>
                 </tr>

@@ -385,25 +385,19 @@ def create_invoice_excel(invoice, items):
     ws.cell(row=row, column=3, value="Subtotal:").font = Font(bold=True)
     ws.cell(row=row, column=4, value=float(invoice.subtotal)).number_format = "#,##0.00"
 
-    from app.utils.tax_rates import format_tax_rate
+    from app.utils.tax_rates import format_tax_rate, invoice_tax_rows
 
     row += 1
-    if getattr(invoice, "tax2_rate", None) is not None:
-        for tax_line in invoice.tax_lines():
-            label = (
-                f"Second tax ({format_tax_rate(tax_line['rate'])}%):"
-                if tax_line["kind"] == "second"
-                else f"Tax ({format_tax_rate(tax_line['rate'])}%):"
-            )
-            ws.cell(row=row, column=3, value=label).font = Font(bold=True)
-            ws.cell(row=row, column=4, value=float(tax_line["amount"])).number_format = "#,##0.00"
-            row += 1
-        row -= 1
-    else:
-        ws.cell(row=row, column=3, value=f"Tax ({format_tax_rate(invoice.tax_rate)}%):").font = Font(bold=True)
-        ws.cell(row=row, column=4, value=float(invoice.tax_amount)).number_format = "#,##0.00"
+    for tax_row in invoice_tax_rows(invoice):
+        label = (
+            f"Second tax ({format_tax_rate(tax_row['rate'])}%):"
+            if tax_row["kind"] == "second"
+            else f"Tax ({format_tax_rate(tax_row['rate'])}%):"
+        )
+        ws.cell(row=row, column=3, value=label).font = Font(bold=True)
+        ws.cell(row=row, column=4, value=float(tax_row["amount"])).number_format = "#,##0.00"
+        row += 1
 
-    row += 1
     ws.cell(row=row, column=3, value="TOTAL:").font = Font(bold=True, size=12)
     total_cell = ws.cell(row=row, column=4, value=float(invoice.total_amount))
     total_cell.number_format = "#,##0.00"
@@ -477,7 +471,10 @@ def create_invoices_list_excel(invoices):
         cell.border = border
 
     # Write data
+    from app.utils.tax_rates import format_tax_rate, invoice_tax_rows
+
     for row_num, invoice in enumerate(invoices, 2):
+        rates = [row["rate"] for row in invoice_tax_rows(invoice) if row["kind"] == "first"]
         data = [
             invoice.invoice_number,
             invoice.display_client_name or "N/A",
@@ -487,7 +484,7 @@ def create_invoices_list_excel(invoices):
             invoice.status or "draft",
             invoice.payment_status or "unpaid",
             float(invoice.subtotal or 0),
-            float(invoice.tax_rate or 0),
+            float(rates[0]) if len(rates) == 1 else " / ".join(format_tax_rate(rate) for rate in rates),
             float(invoice.tax_amount or 0),
             float(invoice.tax2_rate) if invoice.tax2_rate is not None else "",
             float(invoice.tax2_amount or 0),

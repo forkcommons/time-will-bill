@@ -199,8 +199,9 @@
                             </tr>
                             {% endfor %}
                         {% else %}
+                            {% set single_rate = breakdown[0].rate if breakdown else invoice.tax_rate %}
                             <tr>
-                                <td colspan="3" class="num">{{ _('Tax (%(rate)s%%):', rate=invoice.tax_rate|format_tax_rate) }}</td>
+                                <td colspan="3" class="num">{{ _('Tax (%(rate)s%%):', rate=single_rate|format_tax_rate) }}</td>
                                 <td class="num">{{ format_money(invoice.tax_amount) }}</td>
                             </tr>
                         {% endif %}

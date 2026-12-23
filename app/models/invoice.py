@@ -549,6 +549,12 @@ class Invoice(db.Model):
             )
         return lines
 
+    def tax_rows(self):
+        """Tax lines as printed: one row per rate, and one row also when the bill has no lines yet."""
+        from app.utils.tax_rates import invoice_tax_rows
+
+        return invoice_tax_rows(self)
+
     def _apply_tax_rules_if_any(self):
         """Apply matching tax rule to set `tax_rate` if applicable.
         Chooses the most specific active rule by client->project->country/region.

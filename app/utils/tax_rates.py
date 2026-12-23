@@ -69,3 +69,31 @@ def format_tax_rate(rate) -> str:
         return str(rate)
     text = format(value.quantize(FOUR_PLACES, rounding=ROUND_HALF_UP), "f")
     return text.rstrip("0").rstrip(".") or "0"
+
+
+def merge_tax_lines(tax_lines):
+    """One row per kind and rate: two VAT categories with the same rate print as one row."""
+    rows = {}
+    for line in tax_lines:
+        row = rows.setdefault(
+            (line["kind"], line["rate"]),
+            {
+                "kind": line["kind"],
+                "rate": line["rate"],
+                "compound": bool(line.get("compound")),
+                "amount": Decimal("0.00"),
+            },
+        )
+        row["amount"] += Decimal(str(line["amount"] or 0))
+    return list(rows.values())
+
+
+def invoice_tax_rows(invoice):
+    """Printed tax rows of an invoice, or of a preview object that has only a rate and an amount."""
+    source = getattr(invoice, "tax_lines", None)
+    lines = source() if callable(source) else source
+    if not lines:
+        rate = Decimal(str(getattr(invoice, "tax_rate", None) or 0))
+        amount = Decimal(str(getattr(invoice, "tax_amount", None) or 0))
+        lines = [{"kind": "first", "rate": rate, "amount": amount}]
+    return merge_tax_lines(lines)

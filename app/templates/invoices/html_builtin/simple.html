@@ -129,10 +129,10 @@
   {% if show_breakdown %}
   <tr><td class="muted">Subtotal</td><td>{{ money(subtotal) }}</td></tr>
   {% if discount %}<tr><td class="muted">Discount</td><td>−{{ money(discount) }}</td></tr>{% endif %}
-  {% if has_second_tax %}
-  {% for line in tax_lines %}<tr><td class="muted">{% if line.kind == 'second' %}Second tax {{ format_tax_rate(line.rate) }}%{% if line.compound %} (compound){% endif %}{% else %}VAT {{ format_tax_rate(line.rate) }}%{% endif %}</td><td>{{ money(line.amount) }}</td></tr>
+  {% if has_second_tax or tax_amount %}
+  {% for line in tax_rows %}<tr><td class="muted">{% if line.kind == 'second' %}Second tax {{ format_tax_rate(line.rate) }}%{% if line.compound %} (compound){% endif %}{% else %}VAT {{ format_tax_rate(line.rate) }}%{% endif %}</td><td>{{ money(line.amount) }}</td></tr>
   {% endfor %}
-  {% elif tax_amount %}<tr><td class="muted">VAT {{ format_tax_rate(tax_rate) }}%</td><td>{{ money(tax_amount) }}</td></tr>{% endif %}
+  {% endif %}
   {% endif %}
   <tr class="grand"><td>Total due</td><td>{{ currency }} {{ money(total) }}</td></tr>
 </table>

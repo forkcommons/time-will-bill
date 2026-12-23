@@ -6,7 +6,7 @@ Provides high-level operations for creating, issuing, and querying credit notes.
 from __future__ import annotations
 
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Dict, List, Optional
 
 from app import db
@@ -43,23 +43,127 @@ class CreditNoteService:
         return cn
 
     @staticmethod
-    def _copy_invoice_items(cn: Any, invoice: Any, qty_multiplier: Decimal = Decimal("1")) -> None:
-        """Copy all line items from *invoice* to *cn*, scaling quantity by *qty_multiplier*."""
+    def _invoice_other_totals(invoice: Any) -> tuple[Decimal, Decimal]:
+        """Return the invoice's extra-goods and expenses totals, as tax calculation does."""
+        goods_total = Decimal("0")
+        expenses_total = Decimal("0")
+        try:
+            goods_total = sum(
+                (Decimal(str(good.total_amount or 0)) for good in invoice.extra_goods),
+                Decimal("0"),
+            )
+        except Exception:
+            pass
+        try:
+            expenses_total = sum(
+                (Decimal(str(expense.total_amount or 0)) for expense in invoice.expenses),
+                Decimal("0"),
+            )
+        except Exception:
+            pass
+        return goods_total, expenses_total
+
+    @classmethod
+    def _add_credit_note_lines(
+        cls,
+        cn: Any,
+        invoice: Any,
+        credit_quantities: Optional[Dict[int, Decimal]] = None,
+        *,
+        full_credit: bool = False,
+    ) -> None:
+        """Add invoice lines to *cn*, allocating bill and line discounts proportionally."""
         from app.models.payments import CreditNoteItem
 
         line_items = invoice.items.all() if hasattr(invoice.items, "all") else list(invoice.items or [])
+        goods_total, expenses_total = cls._invoice_other_totals(invoice)
+
+        item_nets: Dict[int, Decimal] = {}
+        items_net = Decimal("0")
+        for item in line_items:
+            net = Decimal(str(item.line_net))
+            item_nets[item.id] = net
+            items_net += net
+
+        combined_net = items_net + goods_total + expenses_total
+        bill_discount = Decimal(str(invoice.discount_amount or 0))
+        if not bill_discount:
+            bill_discount_pct = Decimal(str(invoice.discount_percent or 0))
+            if bill_discount_pct and combined_net:
+                bill_discount = combined_net * (bill_discount_pct / 100)
+
+        keep_ratio = Decimal("1")
+        if bill_discount and combined_net:
+            keep_ratio = Decimal("1") - (bill_discount / combined_net)
+
+        records: List[Dict[str, Any]] = []
         for pos, item in enumerate(sorted(line_items, key=lambda x: getattr(x, "position", 0))):
-            qty = Decimal(str(item.quantity or 1)) * qty_multiplier
+            if credit_quantities is not None and item.id not in credit_quantities:
+                continue
+            if full_credit and not item.quantity:
+                continue  # nothing was billed on this line
+
+            original_qty = Decimal(str(item.quantity or 1))
+            qty = original_qty
+            if credit_quantities is not None:
+                qty = credit_quantities[item.id] or original_qty
+
+            item_net = item_nets[item.id]
+            gross = qty * Decimal(str(item.unit_price or 0))
+            preserve_copy = (
+                not item.quantity
+                or item_net <= 0
+                or (not full_credit and not bill_discount and qty == Decimal(str(item.quantity)))
+            )
+
+            record: Dict[str, Any] = {
+                "item": item,
+                "qty": qty,
+                "gross": gross,
+                "preserve_copy": preserve_copy,
+                "raw_net": None,
+                "net": None,
+            }
+            if not preserve_copy:
+                raw_net = (item_net * qty / Decimal(str(item.quantity))) * keep_ratio
+                record["raw_net"] = raw_net
+                record["net"] = raw_net.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            records.append(record)
+
+        if full_credit:
+            recomputed = [record for record in records if not record["preserve_copy"]]
+            if recomputed:
+                target = sum((record["raw_net"] for record in recomputed), Decimal("0")).quantize(
+                    Decimal("0.01"), rounding=ROUND_HALF_UP
+                )
+                if len(recomputed) == len(records) and not goods_total and not expenses_total:
+                    # Follow the cent the bill itself was stored with.
+                    stored = Decimal(str(invoice.subtotal or 0)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                    if abs(stored - target) <= Decimal("0.01"):
+                        target = stored
+                remainder = target - sum((record["net"] for record in recomputed), Decimal("0"))
+                if remainder:
+                    largest = max(recomputed, key=lambda record: record["raw_net"])
+                    largest["net"] += remainder
+
+        for pos, record in enumerate(records):
+            item = record["item"]
+            if record["preserve_copy"]:
+                discount_percent = item.discount_percent
+                discount_amount = item.discount_amount
+            else:
+                discount_percent = Decimal("0")
+                discount_amount = record["gross"] - record["net"]
             cni = CreditNoteItem(
                 credit_note_id=cn.id,
                 description=item.description,
-                quantity=qty,
+                quantity=record["qty"],
                 unit_price=Decimal(str(item.unit_price or 0)),
                 tax_rate=item.tax_rate,
                 tax2_applies=bool(getattr(item, "tax2_applies", True)),
                 vat_category=item.vat_category,
-                discount_percent=item.discount_percent,
-                discount_amount=item.discount_amount,
+                discount_percent=discount_percent,
+                discount_amount=discount_amount,
                 position=pos,
                 invoice_item_id=item.id,
             )
@@ -82,10 +186,22 @@ class CreditNoteService:
         db.session.add(cn)
         db.session.flush()  # get cn.id
 
-        cls._copy_invoice_items(cn, invoice)
+        cls._add_credit_note_lines(cn, invoice, full_credit=True)
         db.session.flush()
 
         cn.calculate_totals()
+        goods_total, expenses_total = cls._invoice_other_totals(invoice)
+        if (
+            not goods_total
+            and not expenses_total
+            and invoice.subtotal is not None
+            and cn.subtotal == invoice.subtotal
+        ):
+            cn.subtotal = invoice.subtotal
+            cn.tax_amount = invoice.tax_amount
+            cn.tax2_amount = invoice.tax2_amount
+            cn.total_amount = invoice.total_amount
+            cn.amount = cn.total_amount
 
         if auto_issue:
             cls.issue_credit_note(cn)
@@ -115,9 +231,6 @@ class CreditNoteService:
           - ``invoice_item_id`` (int): source line item id
           - ``quantity`` (Decimal|float|str): quantity to credit (defaults to full line qty)
         """
-        from app.models.invoice import InvoiceItem
-        from app.models.payments import CreditNoteItem
-
         cn = cls._make_credit_note(invoice, user_id, reason)
         db.session.add(cn)
         db.session.flush()
@@ -128,26 +241,7 @@ class CreditNoteService:
             qty = Decimal(str(spec.get("quantity", 0)))
             spec_map[iid] = qty
 
-        line_items = invoice.items.all() if hasattr(invoice.items, "all") else list(invoice.items or [])
-        for pos, item in enumerate(sorted(line_items, key=lambda x: getattr(x, "position", 0))):
-            if item.id not in spec_map:
-                continue
-            qty = spec_map[item.id] or Decimal(str(item.quantity or 1))
-            cni = CreditNoteItem(
-                credit_note_id=cn.id,
-                description=item.description,
-                quantity=qty,
-                unit_price=Decimal(str(item.unit_price or 0)),
-                tax_rate=item.tax_rate,
-                tax2_applies=bool(getattr(item, "tax2_applies", True)),
-                vat_category=item.vat_category,
-                discount_percent=item.discount_percent,
-                discount_amount=item.discount_amount,
-                position=pos,
-                invoice_item_id=item.id,
-            )
-            db.session.add(cni)
-
+        cls._add_credit_note_lines(cn, invoice, spec_map)
         db.session.flush()
         cn.calculate_totals()
 
