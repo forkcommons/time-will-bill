@@ -114,7 +114,7 @@ class CreditNoteService:
 
         if credit_quantities is None and lines:
             # The lines must add up to the bill. The largest line takes the odd cent.
-            target = sum((line["raw"] for line in lines), Decimal("0")).quantize(cent, rounding=ROUND_HALF_UP)
+            target = (combined_net - bill_discount).quantize(cent, rounding=ROUND_HALF_UP)
             stored = Decimal(str(invoice.subtotal or 0)).quantize(cent, rounding=ROUND_HALF_UP)
             if abs(stored - target) <= cent:
                 target = stored
@@ -122,20 +122,21 @@ class CreditNoteService:
             largest["credit"] += target - sum((line["credit"] for line in lines), Decimal("0"))
 
         for pos, line in enumerate(lines):
-            db.session.add(
-                CreditNoteItem(
-                    credit_note_id=cn.id,
-                    description=line["description"],
-                    quantity=line["quantity"],
-                    unit_price=line["unit_price"],
-                    tax_rate=line["tax_rate"],
-                    tax2_applies=line["tax2_applies"],
-                    vat_category=line["vat_category"],
-                    discount_amount=line["quantity"] * line["unit_price"] - line["credit"],
-                    position=pos,
-                    invoice_item_id=line["item_id"],
-                )
+            gross = (line["quantity"] * line["unit_price"]).quantize(cent, rounding=ROUND_HALF_UP)
+            item = CreditNoteItem(
+                credit_note_id=cn.id,
+                description=line["description"],
+                quantity=line["quantity"],
+                unit_price=line["unit_price"],
+                tax_rate=line["tax_rate"],
+                tax2_applies=line["tax2_applies"],
+                vat_category=line["vat_category"],
+                discount_amount=gross - line["credit"],
+                position=pos,
+                invoice_item_id=line["item_id"],
             )
+            item.total_amount = line["credit"]
+            db.session.add(item)
 
     # ------------------------------------------------------------------
     # Public API

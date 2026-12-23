@@ -70,6 +70,8 @@ CASES = {
     "minus price": ([WORK, ("1", "-100", {})], [], [], {}),
     "minus line and bill discount": ([WORK, ("-1", "33.33", {"tax_rate": 20})], [], [], {"discount_percent": 10}),
     "line discount bigger than the line": ([WORK, ("1", "50", {"discount_amount": 80})], [], [], {}),
+    "lines add up to zero, fixed discount": ([WORK, ("-10", "100", {})], [], [], {"discount_amount": 10}),
+    "half cents": ([("0.5", "10.01", {}), ("0.5", "10.03", {})], [("Cable", "0.5", "10.01")], [], {}),
     "no quantity, but a discount": ([WORK, ("0", "50", {"discount_amount": 30})], [], [], {}),
 }
 
@@ -106,5 +108,8 @@ def test_credit_note_page_and_pdf_show_goods_and_minus_lines(app, client, user, 
         sess["_fresh"] = True
     page = client.get(f"/credit-notes/{note.id}").get_data(as_text=True)
     assert "Cable" in page and "-100.00" in page and "1210.00" in page
+    from app.utils.fatturapa import _collect_lines
+
+    assert [line["line_total"] for line in _collect_lines(note)] == [item.total_amount for item in note.items]
     for kind in ("pdf", "ubl"):
         assert client.get(f"/credit-notes/{note.id}/{kind}").status_code == 200
