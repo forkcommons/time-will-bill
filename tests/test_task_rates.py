@@ -902,6 +902,143 @@ def test_admin_edit_form_validates_and_saves_task_rate(app, admin_authenticated_
     assert db.session.get(Task, task_id).hourly_rate is None
 
 
+def test_task_edit_keeps_price_when_form_has_no_rate_field_and_new_project_is_editable(
+    app, authenticated_client, admin_user, user
+):
+    from app.models import Permission, Role
+
+    role = Role.query.filter_by(name="user").first()
+    role.add_permission(Permission.query.filter_by(name="edit_own_projects").one())
+    db.session.commit()
+    db.session.expire_all()
+
+    client = _client(user)
+    old_project = _project(user, client, rate=None, name="Old Rate Project", created_by=admin_user)
+    new_project = _project(user, client, rate=None, name="New Rate Project", created_by=user)
+    task = Task(project_id=old_project.id, name="Keep Price", created_by=user.id, hourly_rate=Decimal("55.00"))
+    db.session.add(task)
+    db.session.commit()
+    task_id = task.id
+
+    page = authenticated_client.get(f"/tasks/{task_id}/edit")
+    assert page.status_code == 200
+    assert 'name="hourly_rate"' not in page.get_data(as_text=True)
+
+    resp = authenticated_client.post(
+        f"/tasks/{task_id}/edit",
+        data=_task_form(new_project, task=task),
+    )
+    assert resp.status_code in (302, 303)
+    db.session.expire_all()
+    moved = db.session.get(Task, task_id)
+    assert moved.project_id == new_project.id
+    assert moved.hourly_rate == Decimal("55.00")
+
+
+def test_task_edit_with_new_project_and_price_prices_moved_hours_at_new_task_price(
+    app, admin_authenticated_client, admin_user, user
+):
+    client = _client(user, default_rate=None)
+    old_project = _project(user, client, rate=Decimal("70.00"), name="Old Price Move", created_by=admin_user)
+    new_project = _project(user, client, rate=Decimal("80.00"), name="New Price Move", created_by=admin_user)
+    task = Task(
+        project_id=old_project.id,
+        name="Move And Price",
+        created_by=admin_user.id,
+        hourly_rate=Decimal("50.00"),
+    )
+    db.session.add(task)
+    db.session.flush()
+    entry = _entry(user, project=old_project, task=task, hours=1)
+    db.session.commit()
+    task_id, entry_id = task.id, entry.id
+    assert _fresh(entry).billable_rate == Decimal("50.00")
+
+    resp = admin_authenticated_client.post(
+        f"/tasks/{task_id}/edit",
+        data=_task_form(new_project, task=task, hourly_rate="150.00"),
+    )
+    assert resp.status_code in (302, 303)
+
+    db.session.expire_all()
+    task = db.session.get(Task, task_id)
+    entry = db.session.get(TimeEntry, entry_id)
+    assert task.project_id == new_project.id
+    assert task.hourly_rate == Decimal("150.00")
+    assert entry.project_id == new_project.id
+    assert entry.billable_rate == Decimal("150.00")
+
+
+def test_task_edit_failure_after_move_leaves_nothing_saved(app, admin_authenticated_client, admin_user, user):
+    from app.models import CustomFieldDefinition
+
+    client = _client(user, default_rate=None)
+    old_project = _project(user, client, rate=Decimal("75.00"), name="Old Fail Move", created_by=admin_user)
+    new_project = _project(user, client, rate=Decimal("80.00"), name="New Fail Move", created_by=admin_user)
+    task = Task(project_id=old_project.id, name="Fail Later", created_by=admin_user.id, hourly_rate=Decimal("55.00"))
+    db.session.add(task)
+    db.session.flush()
+    entry = _entry(user, project=old_project, task=task, hours=1)
+    db.session.add(
+        CustomFieldDefinition(
+            field_key="required_task_cf",
+            entity_type="task",
+            label="Required Task Field",
+            created_by=user.id,
+            is_active=True,
+            is_mandatory=True,
+        )
+    )
+    db.session.commit()
+    task_id, entry_id = task.id, entry.id
+    assert _fresh(entry).billable_rate == Decimal("55.00")
+
+    resp = admin_authenticated_client.post(
+        f"/tasks/{task_id}/edit",
+        data=_task_form(new_project, task=task, hourly_rate="200.00", status="in_progress"),
+    )
+    assert resp.status_code == 200
+    assert "Required Task Field" in resp.get_data(as_text=True)
+
+    db.session.commit()
+    db.session.expire_all()
+    task = db.session.get(Task, task_id)
+    entry = db.session.get(TimeEntry, entry_id)
+    assert task.project_id == old_project.id
+    assert task.hourly_rate == Decimal("55.00")
+    assert task.status == "todo"
+    assert entry.project_id == old_project.id
+    assert entry.billable_rate == Decimal("55.00")
+
+
+def test_parse_task_hourly_rate_rounds_half_up_and_rejects_over_column_limit():
+    from app.routes.tasks import _parse_task_hourly_rate
+
+    assert _parse_task_hourly_rate("123.455") == (Decimal("123.46"), False)
+    assert _parse_task_hourly_rate("1.005") == (Decimal("1.01"), False)
+    assert _parse_task_hourly_rate("9999999.994") == (Decimal("9999999.99"), False)
+    assert _parse_task_hourly_rate("9999999.995") == (None, True)
+    assert _parse_task_hourly_rate("10000000.00") == (None, True)
+
+
+def test_task_form_rounds_valid_price_and_rejects_price_over_column_limit(app, admin_authenticated_client, project):
+    rounded = admin_authenticated_client.post(
+        "/tasks/create",
+        data=_task_form(project, name="Rounded Task", hourly_rate="12.345"),
+        follow_redirects=True,
+    )
+    assert rounded.status_code == 200
+    assert Task.query.filter_by(name="Rounded Task").one().hourly_rate == Decimal("12.35")
+
+    resp = admin_authenticated_client.post(
+        "/tasks/create",
+        data=_task_form(project, name="Too Expensive Task", hourly_rate="9999999.995"),
+    )
+    assert resp.status_code == 200
+    assert "Invalid hourly rate format" in resp.get_data(as_text=True)
+    assert Task.query.filter_by(name="Too Expensive Task").count() == 0
+
+
 def test_task_rate_is_not_in_task_to_dict_or_api(app, client_with_token, user, project):
     task = Task(project_id=project.id, name="API Task", created_by=user.id, hourly_rate=Decimal("123.45"))
     db.session.add(task)

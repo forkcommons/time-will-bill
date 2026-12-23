@@ -233,7 +233,10 @@ def create_backup(user_id):
         "users": [u.to_dict() for u in User.query.all()],
         "clients": [_client_to_dict(c) for c in Client.query.all()],
         "projects": [_project_to_dict(p) for p in Project.query.all()],
-        "tasks": [_task_to_dict(t) for t in Task.query.all()],
+        "tasks": [
+            {**_task_to_dict(t), "hourly_rate": None if t.hourly_rate is None else str(t.hourly_rate)}
+            for t in Task.query.all()
+        ],
         # The saved price is only in this admin backup; people's own exports leave it out
         "time_entries": [
             {**_time_entry_to_dict(te), "billable_rate": None if te.billable_rate is None else str(te.billable_rate)}
