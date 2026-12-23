@@ -238,7 +238,7 @@
         <tbody>
             {% for entry in recent_entries %}
             <tr class="border-b border-border-light dark:border-border-dark">
-                <td class="p-2" data-label="{{ _('Project') }}">{{ entry.project.name }}</td>
+                <td class="p-2" data-label="{{ _('Project') }}">{{ entry.project.name if entry.project else _('No project') }}</td>
                 <td class="p-2" data-label="{{ _('Duration') }}">{{ entry.duration }}</td>
                 <td class="p-2" data-label="{{ _('Date') }}">{{ entry.start_time|user_date }}</td>
             </tr>

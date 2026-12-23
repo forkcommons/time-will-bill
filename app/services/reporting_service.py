@@ -459,15 +459,19 @@ class ReportingService:
             .order_by(TimeEntry.start_time.desc())
             .all()
         )
-        billable_by_project = billable_money(query, "project_id")
+        # Hours without a project: one row per client
+        billable_by_project: Dict[Any, Decimal] = {}
+        for (pid, cid), amount in billable_money(query, ("project_id", "client_id")).items():
+            key = pid if pid is not None else ("client", cid)
+            billable_by_project[key] = billable_by_project.get(key, Decimal("0")) + amount
 
         projects_map = {}
         for entry in entries:
             project = entry.project
-            pid = project.id if project else None
+            pid = project.id if project else ("client", entry.client_id)
             if pid not in projects_map:
                 projects_map[pid] = {
-                    "id": pid,
+                    "id": project.id if project else None,
                     "name": project.name if project else "No project",
                     "client": project.client if project else (entry.client.name if entry.client else None),
                     "description": project.description if project else "",
@@ -492,7 +496,7 @@ class ReportingService:
         for pid, agg in projects_map.items():
             if agg["billable"]:
                 agg["billable_amount"] = float(billable_by_project.get(pid, Decimal("0")))
-            if pid is None:
+            if agg["id"] is None:
                 agg["total_value"] = agg["billable_amount"]
                 continue
             costs_query = ProjectCost.query.filter(

@@ -529,3 +529,65 @@ def test_limited_user_gets_no_projectless_hours_of_others(app, client, user, sco
     assert InvoiceItem.query.filter_by(invoice_id=invoice.id).count() == 0
     result = InvoiceService().create_client_unbilled_invoice(business.id, scope_restricted_user.id)
     assert result["error"] == "no_unbilled_entries"
+
+
+def test_direct_hours_of_two_clients_stay_apart_and_keep_their_own_name(app, client, admin_user):
+    """Reports give each client its own row; a one-click bill does not print another project's name."""
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+
+    from app.services import InvoiceService
+    from app.services.reporting_service import ReportingService
+
+    one, two = ClientFactory(name="Direct One"), ClientFactory(name="Direct Two")
+    project = ProjectFactory(name="Big Project", client_id=one.id)
+    db.session.add_all(
+        [
+            _entry(admin_user, one, project, hours=5),
+            _entry(admin_user, one, hours=3),
+            _entry(admin_user, two, hours=2),
+        ]
+    )
+    db.session.commit()
+    start, end = _period()
+
+    rows = [r for r in InvoiceService().get_unbilled_report()["projects"] if r["project_id"] is None]
+    assert {r["client_id"]: r["hours"] for r in rows} == {one.id: 3.0, two.id: 2.0}
+
+    report = ReportingService().get_project_report_data(
+        datetime.combine(start, time.min), datetime.combine(end, time.max), can_view_all=True
+    )
+    direct = [r for r in report["projects_data"] if r["id"] is None]
+    assert {r["client"]: r["total_hours"] for r in direct} == {"Direct One": 3.0, "Direct Two": 2.0}
+
+    _login(client, admin_user)
+    response = client.get(f"/reports/unpaid-hours/export/excel?start_date={start}&end_date={end}")
+    assert response.status_code == 200
+    sheet = load_workbook(BytesIO(response.data))["Summary"]
+    lines = {(r[0], r[1]): r[2] for r in sheet.iter_rows(min_row=4, values_only=True)}
+    assert lines[("Direct One", "No project")] == 3
+    assert lines[("Direct Two", "No project")] == 2
+
+    result = InvoiceService().create_client_unbilled_invoice(one.id, admin_user.id)
+    lines = InvoiceItem.query.filter_by(invoice_id=result["invoice_id"]).all()
+    assert {float(line.quantity): "Big Project" in line.description for line in lines} == {5.0: True, 3.0: False}
+
+
+def test_service_adds_only_this_clients_direct_hours(app, client, admin_user, user):
+    from app.services import InvoiceService
+
+    one, two = ClientFactory(), ClientFactory()
+    mine, other = _entry(admin_user, one), _entry(admin_user, two)
+    db.session.add_all([mine, other])
+    db.session.commit()
+    _login(client, admin_user)
+    client.post("/invoices/new", data=_step_one_form(one, hours_layout="none"))
+    invoice = Invoice.query.filter_by(client_id=one.id).one()
+    add = InvoiceService().add_time_entries_to_invoice
+    assert add(invoice.id, admin_user.id, [other.id], is_admin=True)["error"] == "no_entries"
+    assert add(invoice.id, admin_user.id, [mine.id, other.id], is_admin=True)["success"] is True
+    assert set(InvoiceTimeService.invoice_entry_ids(invoice)) == {mine.id}
+    invoice.created_by = user.id
+    db.session.commit()
+    assert add(invoice.id, user.id, [mine.id])["error"] == "no_entries"

@@ -828,6 +828,7 @@ class InvoiceTimeService:
         project=None,
         remember: bool = True,
         fallback_layout: Optional[str] = None,
+        use_invoice_project: bool = True,
     ) -> TimeEntryLines:
         """Build lines for time entries on a draft invoice and link the entries to them.
 
@@ -840,7 +841,9 @@ class InvoiceTimeService:
         """
         self._require_draft(invoice)
         entries = list(entries or [])
-        project = project if project is not None else invoice.project
+        # Off for hours without a project on a bill that has one: they must not print its name
+        if project is None and use_invoice_project:
+            project = invoice.project
         layout, template = self.resolve_layout(project, layout, template, fallback_layout)
         if invoice.id is None:
             db.session.flush()

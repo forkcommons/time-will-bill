@@ -182,7 +182,7 @@ def test_unpaid_hours_client_row_counts_projectless_entries(app, test_client, us
     assert row["client"].id == test_client.id
     assert row["total_hours"] == 3.0
     assert row["estimated_amount"] == 320.0
-    assert row["projects"] == []
+    assert [(p["project_name"], p["hours"]) for p in row["projects"]] == [("No project", 3.0)]
     assert report["summary"]["total_estimated_amount"] == 320.0
 
 
