@@ -20,6 +20,7 @@ from app.models import (
     Invoice,
     Payment,
     Project,
+    ProjectFee,
     RateOverride,
     ReminderPolicy,
     Settings,
@@ -90,6 +91,7 @@ def test_load_imports_supported_harvest_data_and_reports_warnings(app, admin_use
         "expenses": 1,
         "invoices": 3,
         "payments": 1,
+        "fees": 1,
     }
     assert report["already_there"] == {
         "users": 1,
@@ -103,6 +105,7 @@ def test_load_imports_supported_harvest_data_and_reports_warnings(app, admin_use
         "expenses": 0,
         "invoices": 0,
         "payments": 0,
+        "fees": 0,
     }
     assert report["skipped"] == {
         "users": 0,
@@ -116,6 +119,7 @@ def test_load_imports_supported_harvest_data_and_reports_warnings(app, admin_use
         "expenses": 0,
         "invoices": 0,
         "payments": 0,
+        "fees": 0,
     }
 
     assert User.query.count() == 3
@@ -260,9 +264,9 @@ def test_load_imports_supported_harvest_data_and_reports_warnings(app, admin_use
     warnings = report["warnings"]
     assert any("Harvest client 202" in warning and "(Harvest 202)" in warning for warning in warnings)
     assert any("already in use" in warning for warning in warnings)
-    assert sum("fixed fee" in warning for warning in warnings) == 1
-    assert any("monthly fees" in warning for warning in warnings)
-    assert any("milestone fees" in warning for warning in warnings)
+    assert not any("does not import" in warning and "fee" in warning for warning in warnings)
+    fee = ProjectFee.query.one()
+    assert (fee.project.is_fixed_fee, fee.amount, fee.is_billed) == (True, Decimal("1250.00"), False)
     assert not any("bills by tasks" in warning or "per-task rates" in warning for warning in warnings)
     assert not any("rounded to 2 decimals" in warning for warning in warnings if "task" in warning)
 
@@ -411,6 +415,7 @@ def test_second_run_is_idempotent_and_new_entry_loads_alone(app, admin_user, exp
         "expenses": 1,
         "invoices": 3,
         "payments": 1,
+        "fees": 1,
     }
     assert second["skipped"]["time_entries"] == 1
     assert second["warnings"] == []
@@ -1401,7 +1406,7 @@ def test_harvest_move_guide_documents_scope_files_and_export_folder():
     for phrase in (
         "Moved:** people, clients, contacts, projects, tasks, rates, hours, bills, payments, expenses and receipts",
         "Task prices for Harvest projects that bill by task are saved on each task",
-        "Not moved:** time off, estimates, retainer balances, monthly and fixed fee settings",
+        "Not moved:** time off, estimates, retainer balances, monthly budgets",
         "harvest-fetch --files-only",
         "Do not edit an old bill",
         "Keep the export folder in a safe, private place",

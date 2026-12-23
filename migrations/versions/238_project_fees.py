@@ -71,6 +71,12 @@ def upgrade():
         op.create_index("ix_project_fees_fee_date", FEE_TABLE, ["fee_date"])
         op.create_index("ix_project_fees_invoice_id", FEE_TABLE, ["invoice_id"])
         op.create_index("ix_project_fees_invoice_item_id", FEE_TABLE, ["invoice_item_id"])
+    # A database built from the old model, not from migrations, still refuses a bill without a project
+    if _has_column(inspector, "invoices", "project_id"):
+        column = next(c for c in inspector.get_columns("invoices") if c["name"] == "project_id")
+        if not column["nullable"]:
+            with op.batch_alter_table("invoices", schema=None) as batch_op:
+                batch_op.alter_column("project_id", existing_type=sa.Integer(), nullable=True)
 
 
 def downgrade():

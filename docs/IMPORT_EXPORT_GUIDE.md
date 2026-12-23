@@ -138,7 +138,8 @@ flask harvest-load --from harvest-export --admin your-admin-username --report ha
 
 - **Moved:** people, clients, contacts, projects, tasks, rates, hours, bills, payments, expenses and receipts. Task prices for Harvest projects that bill by task are saved on each task.
 - Harvest person cost rates (`cost_rates`) are loaded as dated cost rows, and each moved hour keeps Harvest's own cost rate. Costs are admin-only.
-- **Not moved:** time off, estimates, retainer balances, monthly and fixed fee settings.
+- **Fixed fee projects:** the fee, or each milestone, comes over as a fee on the project. Monthly fees come over only when the export lists them. No fee is marked as billed: check the fees of each project that already has a bill.
+- **Not moved:** time off, estimates, retainer balances, monthly budgets.
 - `--dry-run` checks everything and saves nothing. Use it first.
 - The load saves everything or nothing. If the hours do not match Harvest, it saves nothing and says why.
 - You can run the load again. Records that are already there are not added twice, and nothing already loaded is updated; time entries loaded earlier are left alone even if the export later changes. If an expense was loaded without a receipt, a later load copies the receipt when it is in the export.
