@@ -87,9 +87,7 @@ def _rate(v: Any) -> str:
 def _refuse_second_tax(document: Any) -> None:
     amount = Decimal(str(getattr(document, "tax2_amount", 0) or 0))
     if getattr(document, "tax2_rate", None) is not None or amount != 0:
-        raise ValueError(
-            "Electronic invoices cannot include a second tax. Remove the second tax before exporting."
-        )
+        raise ValueError("Electronic invoices cannot include a second tax. Remove the second tax before exporting.")
 
 
 def _money4(v: Any) -> str:

@@ -2208,9 +2208,7 @@ def export_invoice_csv(invoice_id):
             writer.writerow(
                 ["Second tax rate" if is_second else "Tax Rate", "", "", f"{format_tax_rate(tax_line['rate'])}%"]
             )
-            writer.writerow(
-                ["Second tax amount" if is_second else "Tax Amount", "", "", float(tax_line["amount"])]
-            )
+            writer.writerow(["Second tax amount" if is_second else "Tax Amount", "", "", float(tax_line["amount"])])
     else:
         writer.writerow(["Tax Rate", "", "", f"{format_tax_rate(invoice.tax_rate)}%"])
         writer.writerow(["Tax Amount", "", "", float(invoice.tax_amount)])

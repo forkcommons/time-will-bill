@@ -412,9 +412,7 @@ class Invoice(db.Model):
         except Exception:
             pass
         try:
-            expenses_total = sum(
-                (Decimal(str(expense.total_amount or 0)) for expense in self.expenses), Decimal("0")
-            )
+            expenses_total = sum((Decimal(str(expense.total_amount or 0)) for expense in self.expenses), Decimal("0"))
         except Exception:
             pass
 
@@ -448,18 +446,14 @@ class Invoice(db.Model):
         subtotal, first_groups, second_taxable, second_first_raw, _, _ = self._tax_source()
         self.subtotal = subtotal
 
-        first_raw = sum(
-            (taxable * (rate / 100) for (_, rate), taxable in first_groups.items()), Decimal("0")
-        )
+        first_raw = sum((taxable * (rate / 100) for (_, rate), taxable in first_groups.items()), Decimal("0"))
         first_tax = first_raw.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
         second_tax = Decimal("0.00")
         if self.tax2_rate is not None:
             second_base = second_taxable + (second_first_raw if self.tax2_compound else Decimal("0"))
             second_rate = Decimal(str(self.tax2_rate))
-            second_tax = (second_base * (second_rate / 100)).quantize(
-                Decimal("0.01"), rounding=ROUND_HALF_UP
-            )
+            second_tax = (second_base * (second_rate / 100)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
         self.tax2_amount = second_tax
         self.tax_amount = first_tax + second_tax
@@ -535,9 +529,7 @@ class Invoice(db.Model):
             for line in self._first_tax_lines(self.first_tax_amount)
         ]
 
-        second_amount = Decimal(str(self.tax2_amount or 0)).quantize(
-            Decimal("0.01"), rounding=ROUND_HALF_UP
-        )
+        second_amount = Decimal(str(self.tax2_amount or 0)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         if self.tax2_rate is not None or second_amount:
             _, _, second_taxable, second_first_raw, _, _ = self._tax_source()
             compound = bool(self.tax2_compound)

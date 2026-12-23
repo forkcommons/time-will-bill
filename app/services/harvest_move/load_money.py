@@ -914,9 +914,7 @@ def _tax_reproduction_check(
 
     expected1 = (base1 * tax1 / Decimal("100")).quantize(CENT, rounding=ROUND_HALF_UP)
     expected2_simple = (base2 * tax2 / Decimal("100")).quantize(CENT, rounding=ROUND_HALF_UP)
-    expected2_compound = ((base2 + second_first_tax_raw) * tax2 / Decimal("100")).quantize(
-        CENT, rounding=ROUND_HALF_UP
-    )
+    expected2_compound = ((base2 + second_first_tax_raw) * tax2 / Decimal("100")).quantize(CENT, rounding=ROUND_HALF_UP)
 
     first_matches = expected1 == _round2(harvest_tax_amount)
     simple_matches = expected2_simple == _round2(harvest_tax2_amount)

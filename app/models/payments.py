@@ -122,9 +122,7 @@ class CreditNote(db.Model):
             second_tax = Decimal("0.00")
             if second_rate is not None:
                 second_base = subtotal + (first_raw if self.tax2_compound else Decimal("0"))
-                second_tax = (second_base * (second_rate / 100)).quantize(
-                    Decimal("0.01"), rounding=ROUND_HALF_UP
-                )
+                second_tax = (second_base * (second_rate / 100)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
             self.subtotal = subtotal
             self.tax2_amount = second_tax
             self.tax_amount = first_tax + second_tax
@@ -150,9 +148,7 @@ class CreditNote(db.Model):
         second_tax = Decimal("0.00")
         if second_rate is not None:
             second_base = second_taxable + (second_first_raw if self.tax2_compound else Decimal("0"))
-            second_tax = (second_base * (second_rate / 100)).quantize(
-                Decimal("0.01"), rounding=ROUND_HALF_UP
-            )
+            second_tax = (second_base * (second_rate / 100)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
         self.subtotal = subtotal
         self.tax2_amount = second_tax
