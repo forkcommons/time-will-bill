@@ -29,7 +29,9 @@ class RecurringInvoice(db.Model):
     client_email = db.Column(db.String(200), nullable=True)
     client_address = db.Column(db.Text, nullable=True)
     due_date_days = db.Column(db.Integer, nullable=False, default=30)  # Days from issue date to due date
-    tax_rate = db.Column(db.Numeric(5, 2), nullable=False, default=0)
+    tax_rate = db.Column(db.Numeric(7, 4), nullable=False, default=0)
+    tax2_rate = db.Column(db.Numeric(7, 4), nullable=True)
+    tax2_compound = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
     currency_code = db.Column(db.String(3), nullable=False, default="EUR")
     notes = db.Column(db.Text, nullable=True)
     terms = db.Column(db.Text, nullable=True)
@@ -74,6 +76,9 @@ class RecurringInvoice(db.Model):
         self.client_address = kwargs.get("client_address")
         self.due_date_days = kwargs.get("due_date_days", 30)
         self.tax_rate = Decimal(str(kwargs.get("tax_rate", 0)))
+        tax2_rate = kwargs.get("tax2_rate")
+        self.tax2_rate = Decimal(str(tax2_rate)) if tax2_rate not in (None, "") else None
+        self.tax2_compound = bool(kwargs.get("tax2_compound", False))
         self.currency_code = kwargs.get("currency_code", "EUR")
         self.notes = kwargs.get("notes")
         self.terms = kwargs.get("terms")
@@ -147,6 +152,8 @@ class RecurringInvoice(db.Model):
             "client_email": self.client_email,
             "due_date_days": self.due_date_days,
             "tax_rate": float(self.tax_rate),
+            "tax2_rate": float(self.tax2_rate) if self.tax2_rate is not None else None,
+            "tax2_compound": bool(self.tax2_compound),
             "currency_code": self.currency_code,
             "auto_send": self.auto_send,
             "auto_include_time_entries": self.auto_include_time_entries,

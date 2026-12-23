@@ -11,6 +11,7 @@ from app import db
 from app.routes.api_v1_common import _parse_date
 from app.utils.api_auth import require_api_token
 from app.utils.api_responses import error_response, validation_error_response
+from app.utils.tax_rates import parse_tax_rate
 
 api_v1_invoices_bp = Blueprint("api_v1_invoices", __name__, url_prefix="/api/v1")
 
@@ -58,6 +59,40 @@ def _load_invoice_for_api(invoice_id):
     return invoice, None
 
 
+def _invoice_tax_lines(invoice):
+    """The separate tax lines for API responses, when the invoice has a second tax."""
+    if getattr(invoice, "tax2_rate", None) is None:
+        return None
+    from app.utils.tax_rates import format_tax_rate
+
+    return [
+        {
+            "kind": line["kind"],
+            "rate": float(line["rate"]),
+            "rate_text": format_tax_rate(line["rate"]),
+            "compound": bool(line["compound"]),
+            "taxable": float(line["taxable"]),
+            "amount": float(line["amount"]),
+        }
+        for line in invoice.tax_lines()
+    ]
+
+
+def _invoice_api_dict(invoice):
+    data = invoice.to_dict()
+    tax_lines = _invoice_tax_lines(invoice)
+    if tax_lines is not None:
+        data["tax_lines"] = tax_lines
+    return data
+
+
+def _detail_with_tax_lines(detail, invoice):
+    tax_lines = _invoice_tax_lines(invoice)
+    if tax_lines is not None:
+        detail["tax_lines"] = tax_lines
+    return detail
+
+
 @api_v1_invoices_bp.route("/invoices", methods=["GET"])
 @require_api_token("read:invoices")
 def list_invoices():
@@ -86,7 +121,7 @@ def list_invoices():
         "next_page": pagination.page + 1 if pagination.has_next else None,
         "prev_page": pagination.page - 1 if pagination.has_prev else None,
     }
-    return jsonify({"invoices": [inv.to_dict() for inv in result["invoices"]], "pagination": pagination_dict})
+    return jsonify({"invoices": [_invoice_api_dict(inv) for inv in result["invoices"]], "pagination": pagination_dict})
 
 
 @api_v1_invoices_bp.route("/invoices/<int:invoice_id>", methods=["GET"])
@@ -97,7 +132,9 @@ def get_invoice(invoice_id):
     if not result.get("success"):
         status = 404 if result.get("error") == "not_found" else 403
         return error_response(result.get("message", "Error"), status_code=status)
-    return jsonify({"invoice": result["invoice"]})
+    from app.models import Invoice
+
+    return jsonify({"invoice": _detail_with_tax_lines(result["invoice"], Invoice.query.get(invoice_id))})
 
 
 @api_v1_invoices_bp.route("/invoices", methods=["POST"])
@@ -135,6 +172,17 @@ def create_invoice():
                 errors={"issue_date": ["Invalid issue_date format, expected YYYY-MM-DD"]},
                 message="Invalid issue_date format, expected YYYY-MM-DD",
             )
+    errors = {}
+    try:
+        tax_rate = parse_tax_rate(data["tax_rate"]) if data.get("tax_rate") not in (None, "") else None
+    except ValueError:
+        errors["tax_rate"] = ["Invalid tax rate"]
+    try:
+        tax2_rate = parse_tax_rate(data["tax2_rate"]) if data.get("tax2_rate") not in (None, "") else None
+    except ValueError:
+        errors["tax2_rate"] = ["Invalid tax2_rate"]
+    if errors:
+        return validation_error_response(errors=errors, message="Invalid tax rate")
     invoice_service = InvoiceService()
     result = invoice_service.create_invoice(
         project_id=data["project_id"],
@@ -147,13 +195,15 @@ def create_invoice():
         client_address=data.get("client_address"),
         notes=data.get("notes"),
         terms=data.get("terms"),
-        tax_rate=data.get("tax_rate"),
+        tax_rate=tax_rate,
+        tax2_rate=tax2_rate,
+        tax2_compound=bool(data.get("tax2_compound", False)),
         currency_code=data.get("currency_code"),
         issue_date=issue_dt,
     )
     if not result.get("success"):
         return error_response(result.get("message", "Could not create invoice"), status_code=400)
-    return jsonify({"message": "Invoice created successfully", "invoice": result["invoice"].to_dict()}), 201
+    return jsonify({"message": "Invoice created successfully", "invoice": _invoice_api_dict(result["invoice"])}), 201
 
 
 @api_v1_invoices_bp.route("/invoices/<int:invoice_id>", methods=["PUT", "PATCH"])
@@ -189,9 +239,17 @@ def update_invoice(invoice_id):
             update_kwargs["due_date"] = parsed
     if "tax_rate" in data:
         try:
-            update_kwargs["tax_rate"] = float(data["tax_rate"])
-        except (ValueError, TypeError) as e:
-            current_app.logger.warning("Invalid tax_rate value in invoice update: %s - %s", data.get("tax_rate"), e)
+            update_kwargs["tax_rate"] = parse_tax_rate(data["tax_rate"])
+        except ValueError:
+            return validation_error_response({"tax_rate": ["Invalid tax rate"]}, message="Invalid tax_rate")
+    if "tax2_rate" in data:
+        value = data["tax2_rate"]
+        try:
+            update_kwargs["tax2_rate"] = parse_tax_rate(value) if value not in (None, "") else None
+        except ValueError:
+            return validation_error_response({"tax2_rate": ["Invalid tax2_rate"]}, message="Invalid tax2_rate")
+    if "tax2_compound" in data:
+        update_kwargs["tax2_compound"] = bool(data["tax2_compound"])
     invoice_service = InvoiceService()
     result = invoice_service.update_invoice(invoice_id=invoice.id, user_id=g.api_user.id, **update_kwargs)
     if not result.get("success"):
@@ -205,7 +263,7 @@ def update_invoice(invoice_id):
         if parsed_issue:
             result["invoice"].issue_date = parsed_issue
             direct_dirty = True
-    if "tax_rate" in update_kwargs:
+    if any(field in update_kwargs for field in ("tax_rate", "tax2_rate", "tax2_compound")):
         result["invoice"].calculate_totals()
         direct_dirty = True
     if direct_dirty:
@@ -224,7 +282,7 @@ def update_invoice(invoice_id):
         trigger_invoice_sync(result["invoice"], event="updated")
     except Exception:
         pass
-    return jsonify({"message": "Invoice updated successfully", "invoice": result["invoice"].to_dict()})
+    return jsonify({"message": "Invoice updated successfully", "invoice": _invoice_api_dict(result["invoice"])})
 
 
 @api_v1_invoices_bp.route("/invoices/<int:invoice_id>", methods=["DELETE"])
@@ -301,11 +359,14 @@ def create_invoice_from_time_entries():
     detail = _invoice_service().get_invoice_detail(
         result["invoice"].id, user_id=g.api_user.id, is_admin=g.api_user.is_admin
     )
+    invoice_data = detail.get("invoice", _invoice_api_dict(result["invoice"]))
+    if detail.get("invoice"):
+        _detail_with_tax_lines(invoice_data, result["invoice"])
     return (
         jsonify(
             {
                 "message": result["message"],
-                "invoice": detail.get("invoice", result["invoice"].to_dict()),
+                "invoice": invoice_data,
                 "warnings": result.get("warnings", []),
             }
         ),
@@ -349,9 +410,10 @@ def generate_invoice_from_time(invoice_id):
             error_code=result.get("error") if status == 409 else None,
         )
     detail = _invoice_service().get_invoice_detail(invoice_id, user_id=g.api_user.id, is_admin=g.api_user.is_admin)
-    return jsonify(
-        {"message": result["message"], "invoice": detail.get("invoice"), "warnings": result.get("warnings", [])}
-    )
+    invoice_data = detail.get("invoice")
+    if invoice_data:
+        _detail_with_tax_lines(invoice_data, result["invoice"])
+    return jsonify({"message": result["message"], "invoice": invoice_data, "warnings": result.get("warnings", [])})
 
 
 @api_v1_invoices_bp.route("/invoices/<int:invoice_id>/items", methods=["PUT"])
@@ -399,7 +461,10 @@ def set_invoice_items(invoice_id):
             error_code=err if status == 409 or err == "duplicate_line_id" else None,
         )
     detail = _invoice_service().get_invoice_detail(invoice_id, user_id=g.api_user.id, is_admin=g.api_user.is_admin)
-    return jsonify({"message": "Invoice items updated", "invoice": detail.get("invoice")})
+    invoice_data = detail.get("invoice")
+    if invoice_data:
+        _detail_with_tax_lines(invoice_data, result["invoice"])
+    return jsonify({"message": "Invoice items updated", "invoice": invoice_data})
 
 
 @api_v1_invoices_bp.route("/invoices/<int:invoice_id>/pdf", methods=["GET"])
@@ -563,6 +628,8 @@ def send_invoice_peppol_api(invoice_id):
     invoice, err = _load_invoice_for_api(invoice_id)
     if err:
         return err
+    if invoice.tax2_rate is not None:
+        return error_response("Electronic invoices cannot carry a second tax", status_code=400)
     issue_err = _issue_before_send_api(invoice)
     if issue_err:
         return issue_err
@@ -599,6 +666,8 @@ def send_invoice_sdi_api(invoice_id):
     invoice = Invoice.query.get(invoice_id)
     if not invoice:
         return error_response("Invoice not found", status_code=404)
+    if invoice.tax2_rate is not None:
+        return error_response("Electronic invoices cannot carry a second tax", status_code=400)
     issue_err = _issue_before_send_api(invoice)
     if issue_err:
         return issue_err
@@ -678,6 +747,8 @@ def export_invoice_ubl_api(invoice_id):
     invoice, err = _load_invoice_for_api(invoice_id)
     if err:
         return err
+    if invoice.tax2_rate is not None:
+        return error_response("Electronic invoices cannot carry a second tax", status_code=400)
     try:
         from app.integrations.peppol import build_peppol_ubl_invoice_xml
         from app.services.peppol_service import PeppolService
@@ -706,6 +777,8 @@ def export_invoice_xrechnung_api(invoice_id):
     invoice, err = _load_invoice_for_api(invoice_id)
     if err:
         return err
+    if invoice.tax2_rate is not None:
+        return error_response("Electronic invoices cannot carry a second tax", status_code=400)
     from app.models import Settings
     from app.utils.xrechnung import build_xrechnung_ubl_invoice_xml, validate_xrechnung_ready
 
@@ -722,6 +795,8 @@ def export_invoice_xrechnung_api(invoice_id):
             mimetype="application/xml",
             headers={"Content-Disposition": f"attachment; filename={fn}"},
         )
+    except ValueError as e:
+        return error_response(str(e) or "Cannot generate XRechnung", status_code=400)
     except Exception as e:
         current_app.logger.error("API XRechnung export failed for invoice %s: %s", invoice_id, e, exc_info=True)
         return error_response("XRechnung export failed", status_code=500)
@@ -734,6 +809,8 @@ def export_invoice_fatturapa_api(invoice_id):
     invoice, err = _load_invoice_for_api(invoice_id)
     if err:
         return err
+    if invoice.tax2_rate is not None:
+        return error_response("Electronic invoices cannot carry a second tax", status_code=400)
     from app.models import Settings
     from app.utils.fatturapa import build_fatturapa_xml, progressivo_from_id, validate_fatturapa_ready
 
@@ -750,6 +827,8 @@ def export_invoice_fatturapa_api(invoice_id):
             mimetype="application/xml",
             headers={"Content-Disposition": f"attachment; filename={filename}"},
         )
+    except ValueError as e:
+        return error_response(str(e) or "Cannot generate FatturaPA", status_code=400)
     except Exception as e:
         current_app.logger.error("API FatturaPA export failed for invoice %s: %s", invoice_id, e, exc_info=True)
         return error_response("FatturaPA export failed", status_code=500)

@@ -377,7 +377,7 @@ def create_invoice_excel(invoice, items):
         ws.cell(row=row, column=1, value=item.description)
         ws.cell(row=row, column=2, value=item.quantity).number_format = "0.00"
         ws.cell(row=row, column=3, value=float(item.unit_price)).number_format = "#,##0.00"
-        ws.cell(row=row, column=4, value=float(item.amount)).number_format = "#,##0.00"
+        ws.cell(row=row, column=4, value=float(item.total_amount)).number_format = "#,##0.00"
         row += 1
 
     # Totals
@@ -385,9 +385,23 @@ def create_invoice_excel(invoice, items):
     ws.cell(row=row, column=3, value="Subtotal:").font = Font(bold=True)
     ws.cell(row=row, column=4, value=float(invoice.subtotal)).number_format = "#,##0.00"
 
+    from app.utils.tax_rates import format_tax_rate
+
     row += 1
-    ws.cell(row=row, column=3, value=f"Tax ({invoice.tax_rate}%):").font = Font(bold=True)
-    ws.cell(row=row, column=4, value=float(invoice.tax_amount)).number_format = "#,##0.00"
+    if getattr(invoice, "tax2_rate", None) is not None:
+        for tax_line in invoice.tax_lines():
+            label = (
+                f"Second tax ({format_tax_rate(tax_line['rate'])}%):"
+                if tax_line["kind"] == "second"
+                else f"Tax ({format_tax_rate(tax_line['rate'])}%):"
+            )
+            ws.cell(row=row, column=3, value=label).font = Font(bold=True)
+            ws.cell(row=row, column=4, value=float(tax_line["amount"])).number_format = "#,##0.00"
+            row += 1
+        row -= 1
+    else:
+        ws.cell(row=row, column=3, value=f"Tax ({format_tax_rate(invoice.tax_rate)}%):").font = Font(bold=True)
+        ws.cell(row=row, column=4, value=float(invoice.tax_amount)).number_format = "#,##0.00"
 
     row += 1
     ws.cell(row=row, column=3, value="TOTAL:").font = Font(bold=True, size=12)
@@ -444,6 +458,8 @@ def create_invoices_list_excel(invoices):
         "Subtotal",
         "Tax Rate (%)",
         "Tax Amount",
+        "Second Tax Rate (%)",
+        "Second Tax Amount",
         "Total Amount",
         "Amount Paid",
         "Outstanding",
@@ -473,6 +489,8 @@ def create_invoices_list_excel(invoices):
             float(invoice.subtotal or 0),
             float(invoice.tax_rate or 0),
             float(invoice.tax_amount or 0),
+            float(invoice.tax2_rate) if invoice.tax2_rate is not None else "",
+            float(invoice.tax2_amount or 0),
             float(invoice.total_amount or 0),
             float(invoice.amount_paid or 0),
             float(invoice.outstanding_amount or 0),
@@ -486,12 +504,12 @@ def create_invoices_list_excel(invoices):
             cell.border = border
 
             # Format number columns
-            if col_num in [8, 10, 11, 12, 13]:  # Money columns
+            if col_num in [8, 10, 12, 13, 14, 15]:  # Money columns
                 if isinstance(value, (int, float)):
                     cell.number_format = "#,##0.00"
-            elif col_num == 9:  # Tax rate percentage
+            elif col_num in [9, 11]:  # Tax rate percentage
                 if isinstance(value, (int, float)):
-                    cell.number_format = "0.00"
+                    cell.number_format = "General"
 
     # Auto-adjust column widths
     for col_idx, col in enumerate(ws.columns, 1):

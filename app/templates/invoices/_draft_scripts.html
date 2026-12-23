@@ -146,6 +146,8 @@
       if (el && value !== undefined) el.textContent = value + ' ' + totals.currency;
     };
     put('draftSubtotal', totals.subtotal);
+    put('draftTaxFirst', totals.tax_first);
+    put('draftTax2', totals.tax2);
     put('draftTax', totals.tax);
     put('draftAmountDue', totals.total);
   }

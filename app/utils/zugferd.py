@@ -23,7 +23,7 @@ import os
 from datetime import datetime, timezone
 from typing import Any, Optional, Tuple
 
-from app.utils.cii_invoice import CIIParty, build_cii_invoice_xml
+from app.utils.cii_invoice import CIIParty, _refuse_second_tax, build_cii_invoice_xml
 from app.utils.pdfa3 import FACTURX_EMBEDDED_FILENAME as _PDFA_FX_NAME
 from app.utils.pdfa3 import apply_output_intent, apply_pdfa3_metadata
 
@@ -232,6 +232,11 @@ def embed_zugferd_xml_in_pdf(
     Returns:
         (new_pdf_bytes, None) on success, or (original_pdf_bytes, error_message) on failure.
     """
+    try:
+        _refuse_second_tax(invoice)
+    except ValueError as e:
+        return pdf_bytes, str(e)
+
     try:
         import pikepdf
     except ImportError as e:

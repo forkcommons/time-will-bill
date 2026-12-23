@@ -110,6 +110,12 @@ def sample_invoice():
         subtotal=subtotal,
         tax_rate=Decimal("20"),
         tax_amount=tax,
+        tax2_rate=None,
+        tax2_amount=Decimal("0"),
+        tax2_compound=False,
+        tax_lines=lambda: [
+            {"kind": "first", "rate": Decimal("20"), "compound": False, "taxable": subtotal, "amount": tax}
+        ],
         discount_amount=Decimal("0"),
         total_amount=subtotal + tax,
         currency_code=getattr(_settings(), "currency", None) or "EUR",

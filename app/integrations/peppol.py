@@ -20,7 +20,7 @@ import os
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Dict, Optional, Sequence, Tuple
 
 import requests
@@ -97,6 +97,26 @@ def _money(v: Any) -> str:
     except Exception:
         d = Decimal("0")
     return f"{d.quantize(Decimal('0.01'))}"
+
+
+def _rate(v: Any) -> str:
+    """Format a tax percentage with at least 2 and up to 4 decimals."""
+    try:
+        d = v if isinstance(v, Decimal) else Decimal(str(v or 0))
+    except Exception:
+        d = Decimal("0")
+    q = d.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+    whole, frac = format(q, "f").split(".")
+    frac = frac.rstrip("0") or "0"
+    return f"{whole}.{frac.ljust(2, '0')}"
+
+
+def _refuse_second_tax(document: Any) -> None:
+    amount = Decimal(str(getattr(document, "tax2_amount", 0) or 0))
+    if getattr(document, "tax2_rate", None) is not None or amount != 0:
+        raise ValueError(
+            "Electronic invoices cannot include a second tax. Remove the second tax before exporting."
+        )
 
 
 def _qty(v: Any) -> str:
@@ -183,6 +203,8 @@ def build_peppol_ubl_invoice_xml(
     Returns:
         (xml_string_utf8, sha256_hex)
     """
+    _refuse_second_tax(invoice)
+
     # Namespaces
     ns_invoice = "urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"
     ns_cac = "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2"
@@ -281,7 +303,7 @@ def build_peppol_ubl_invoice_xml(
             grp_rate = Decimal(str(grp.get("rate", 0)))
             grp_cat = grp.get("category") or ("S" if grp_rate > 0 else "Z")
             _text(tax_cat, cbc + "ID", grp_cat)
-            _text(tax_cat, cbc + "Percent", _money(grp_rate))
+            _text(tax_cat, cbc + "Percent", _rate(grp_rate))
             tax_scheme = ET.SubElement(tax_cat, cac + "TaxScheme")
             _text(tax_scheme, cbc + "ID", "VAT")
     else:
@@ -295,7 +317,7 @@ def build_peppol_ubl_invoice_xml(
         tax_sub_amount_el.text = _money(getattr(invoice, "tax_amount", 0))
         tax_cat = ET.SubElement(tax_sub, cac + "TaxCategory")
         _text(tax_cat, cbc + "ID", "S" if tax_rate > 0 else "Z")
-        _text(tax_cat, cbc + "Percent", _money(tax_rate))
+        _text(tax_cat, cbc + "Percent", _rate(tax_rate))
         tax_scheme = ET.SubElement(tax_cat, cac + "TaxScheme")
         _text(tax_scheme, cbc + "ID", "VAT")
 
@@ -354,7 +376,7 @@ def build_peppol_ubl_invoice_xml(
         eff_cat = line_vat_category or ("S" if eff_rate > 0 else "Z")
         line_tax_cat = ET.SubElement(item_el, cac + "ClassifiedTaxCategory")
         _text(line_tax_cat, cbc + "ID", eff_cat)
-        _text(line_tax_cat, cbc + "Percent", _money(eff_rate))
+        _text(line_tax_cat, cbc + "Percent", _rate(eff_rate))
         line_tax_scheme = ET.SubElement(line_tax_cat, cac + "TaxScheme")
         _text(line_tax_scheme, cbc + "ID", "VAT")
 
@@ -504,6 +526,8 @@ def build_peppol_ubl_credit_note_xml(
 
     Returns (xml_string, document_id).
     """
+    _refuse_second_tax(credit_note)
+    _refuse_second_tax(invoice)
     nsmap = {
         "": "urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2",
         "cac": "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2",
@@ -564,7 +588,7 @@ def build_peppol_ubl_credit_note_xml(
     tax_sub_amount_el.text = _money(getattr(credit_note, "tax_amount", 0) or 0)
     tax_cat = ET.SubElement(tax_sub, cac + "TaxCategory")
     _text(tax_cat, cbc + "ID", "S" if tax_rate > 0 else "Z")
-    _text(tax_cat, cbc + "Percent", _money(tax_rate))
+    _text(tax_cat, cbc + "Percent", _rate(tax_rate))
     tax_scheme = ET.SubElement(tax_cat, cac + "TaxScheme")
     _text(tax_scheme, cbc + "ID", "VAT")
 
@@ -595,7 +619,7 @@ def build_peppol_ubl_credit_note_xml(
         line_tax_cat = ET.SubElement(item_el, cac + "ClassifiedTaxCategory")
         item_rate = Decimal(str(item.tax_rate if getattr(item, "tax_rate", None) is not None else tax_rate))
         _text(line_tax_cat, cbc + "ID", "S" if item_rate > 0 else "Z")
-        _text(line_tax_cat, cbc + "Percent", _money(item_rate))
+        _text(line_tax_cat, cbc + "Percent", _rate(item_rate))
         ts = ET.SubElement(line_tax_cat, cac + "TaxScheme")
         _text(ts, cbc + "ID", "VAT")
         price = ET.SubElement(cl, cac + "Price")
@@ -618,7 +642,7 @@ def build_peppol_ubl_credit_note_xml(
         _text(item_el, cbc + "Name", getattr(credit_note, "reason", None) or "Credit")
         line_tax_cat = ET.SubElement(item_el, cac + "ClassifiedTaxCategory")
         _text(line_tax_cat, cbc + "ID", "S" if tax_rate > 0 else "Z")
-        _text(line_tax_cat, cbc + "Percent", _money(tax_rate))
+        _text(line_tax_cat, cbc + "Percent", _rate(tax_rate))
         ts = ET.SubElement(line_tax_cat, cac + "TaxScheme")
         _text(ts, cbc + "ID", "VAT")
         price = ET.SubElement(cl, cac + "Price")

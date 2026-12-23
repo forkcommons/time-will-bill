@@ -72,6 +72,8 @@ class RecurringInvoiceService:
             client_email=recurring_invoice.client_email,
             client_address=recurring_invoice.client_address,
             tax_rate=recurring_invoice.tax_rate,
+            tax2_rate=recurring_invoice.tax2_rate,
+            tax2_compound=bool(recurring_invoice.tax2_compound),
             notes=recurring_invoice.notes,
             terms=recurring_invoice.terms,
             currency_code=currency_code,

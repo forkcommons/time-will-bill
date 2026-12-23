@@ -35,6 +35,8 @@ class CreditNoteService:
             status="draft",
             currency_code=getattr(invoice, "currency_code", "EUR") or "EUR",
             tax_rate=getattr(invoice, "tax_rate", Decimal("0")) or Decimal("0"),
+            tax2_rate=getattr(invoice, "tax2_rate", None),
+            tax2_compound=bool(getattr(invoice, "tax2_compound", False)),
             vat_category=getattr(invoice, "vat_category", None),
             notes=reason,
         )
@@ -54,6 +56,7 @@ class CreditNoteService:
                 quantity=qty,
                 unit_price=Decimal(str(item.unit_price or 0)),
                 tax_rate=item.tax_rate,
+                tax2_applies=bool(getattr(item, "tax2_applies", True)),
                 vat_category=item.vat_category,
                 discount_percent=item.discount_percent,
                 discount_amount=item.discount_amount,
@@ -136,6 +139,7 @@ class CreditNoteService:
                 quantity=qty,
                 unit_price=Decimal(str(item.unit_price or 0)),
                 tax_rate=item.tax_rate,
+                tax2_applies=bool(getattr(item, "tax2_applies", True)),
                 vat_category=item.vat_category,
                 discount_percent=item.discount_percent,
                 discount_amount=item.discount_amount,
@@ -172,6 +176,9 @@ class CreditNoteService:
         # no extra VAT layer), so keep tax_rate at 0 for this mode.
         cn.amount = Decimal(str(amount))
         cn.tax_rate = Decimal("0")
+        cn.tax2_rate = None
+        cn.tax2_compound = False
+        cn.tax2_amount = Decimal("0")
         db.session.add(cn)
         db.session.flush()
 

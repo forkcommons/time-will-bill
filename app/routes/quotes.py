@@ -13,6 +13,7 @@ from app.utils.error_handling import DEFAULT_CLIENT_ERROR, client_error_payload,
 from app.utils.permissions import admin_or_permission_required, permission_required
 from app.utils.quote_access import quote_list_scope_user_id
 from app.utils.safe_redirect import safe_redirect, safe_redirect_target
+from app.utils.tax_rates import parse_tax_rate
 
 quotes_bp = Blueprint("quotes", __name__)
 
@@ -223,10 +224,8 @@ def create_quote():
                 )
 
             try:
-                tax_rate = Decimal(tax_rate) if tax_rate else Decimal("0")
-                if tax_rate < 0 or tax_rate > 100:
-                    raise InvalidOperation
-            except (InvalidOperation, ValueError):
+                tax_rate = parse_tax_rate(tax_rate or "0")
+            except ValueError:
                 flash(_("Invalid tax rate format"), "error")
                 return render_template(
                     "quotes/create.html",
@@ -601,10 +600,8 @@ def edit_quote(quote_id):
         coupon_code = request.form.get("coupon_code", "").strip()
 
         try:
-            tax_rate = Decimal(tax_rate) if tax_rate else Decimal("0")
-            if tax_rate < 0 or tax_rate > 100:
-                raise InvalidOperation
-        except (InvalidOperation, ValueError):
+            tax_rate = parse_tax_rate(tax_rate or "0")
+        except ValueError:
             flash(_("Invalid tax rate format"), "error")
             inv = _quote_form_inventory_context()
             return render_template("quotes/edit.html", quote=quote, clients=Client.get_active_clients(), **inv)
@@ -1555,9 +1552,10 @@ def create_template():
         is_public = request.form.get("is_public", "false").lower() == "true"
 
         try:
-            default_tax_rate = Decimal(default_tax_rate) if default_tax_rate else Decimal("0")
-        except (ValueError, InvalidOperation):
-            default_tax_rate = Decimal("0")
+            default_tax_rate = parse_tax_rate(default_tax_rate or "0")
+        except ValueError:
+            flash(_("Invalid tax rate format"), "error")
+            return render_template("quotes/template_form.html")
 
         # Get default items
         item_descriptions = request.form.getlist("item_description[]")

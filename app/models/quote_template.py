@@ -23,7 +23,7 @@ class QuoteTemplate(db.Model):
     template_data = db.Column(db.Text, nullable=True)  # JSON string with quote configuration
 
     # Common fields that can be preset
-    default_tax_rate = db.Column(db.Numeric(5, 2), nullable=True, default=0)
+    default_tax_rate = db.Column(db.Numeric(7, 4), nullable=True, default=0)
     default_currency_code = db.Column(db.String(3), nullable=True, default="EUR")
     default_payment_terms = db.Column(db.String(100), nullable=True)
     default_terms = db.Column(db.Text, nullable=True)  # Terms and conditions

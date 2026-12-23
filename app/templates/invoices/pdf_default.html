@@ -113,7 +113,7 @@
                                 <br><small class="discount-info">{{ _('Discount: -%(amt)s', amt=format_money(item.discount_amount)) }}</small>
                             {% endif %}
                             {% if item.tax_rate is not none and item.tax_rate != invoice.tax_rate %}
-                                <br><small class="tax-info">{{ _('Tax: %(rate).2f%%', rate=item.tax_rate) }}</small>
+                                <br><small class="tax-info">{{ _('Tax: %(rate)s%%', rate=item.tax_rate|format_tax_rate) }}</small>
                             {% endif %}
                         </td>
                         <td class="num">{{ '%.2f' % item.quantity }}</td>
@@ -179,20 +179,29 @@
                         <td class="num"></td>
                     </tr>
                     {% endif %}
-                    {% if invoice.tax_amount > 0 %}
+                    {% if invoice.tax_amount > 0 or (invoice.tax2_rate is defined and invoice.tax2_rate is not none) %}
+                        {% if invoice.tax2_rate is defined and invoice.tax2_rate is not none %}
+                            {% for tax_line in invoice.tax_lines() %}
+                            <tr>
+                                <td colspan="3" class="num">{% if tax_line.kind == 'second' %}{{ _('Second tax %(rate)s%%:', rate=tax_line.rate|format_tax_rate) }}{% else %}{{ _('VAT %(cat)s %(rate)s%%:', cat=invoice.vat_category or 'S', rate=tax_line.rate|format_tax_rate) }}{% endif %}</td>
+                                <td class="num">{{ format_money(tax_line.amount) }}</td>
+                            </tr>
+                            {% endfor %}
+                        {% else %}
                         {% set breakdown = invoice.tax_breakdown() %}
                         {% if breakdown|length > 1 %}
                             {% for grp in breakdown %}
                             <tr>
-                                <td colspan="3" class="num">{{ _('VAT %(cat)s %(rate).2f%%:', cat=grp.category, rate=grp.rate) }}</td>
+                                <td colspan="3" class="num">{{ _('VAT %(cat)s %(rate)s%%:', cat=grp.category, rate=grp.rate|format_tax_rate) }}</td>
                                 <td class="num">{{ format_money(grp.tax) }}</td>
                             </tr>
                             {% endfor %}
                         {% else %}
                             <tr>
-                                <td colspan="3" class="num">{{ _('Tax (%(rate).2f%%):', rate=invoice.tax_rate) }}</td>
+                                <td colspan="3" class="num">{{ _('Tax (%(rate)s%%):', rate=invoice.tax_rate|format_tax_rate) }}</td>
                                 <td class="num">{{ format_money(invoice.tax_amount) }}</td>
                             </tr>
+                        {% endif %}
                         {% endif %}
                     {% endif %}
                     <tr>

@@ -72,6 +72,7 @@ from app.utils.api_responses import (
 from app.utils.error_handling import DEFAULT_CLIENT_ERROR, client_error_payload, client_error_response, safe_log
 from app.utils.quote_access import quote_list_scope_user_id
 from app.utils.scope_filter import apply_client_scope, apply_project_scope
+from app.utils.tax_rates import parse_tax_rate
 from app.utils.timezone import get_app_timezone, parse_local_datetime, utc_to_local
 
 api_v1_bp = Blueprint("api_v1", __name__, url_prefix="/api/v1")
@@ -1536,6 +1537,13 @@ def create_quote():
     if data.get("valid_until"):
         valid_until = _parse_date(data.get("valid_until"))
 
+    tax_rate = None
+    if data.get("tax_rate") not in (None, ""):
+        try:
+            tax_rate = parse_tax_rate(data["tax_rate"])
+        except ValueError:
+            return validation_error_response({"tax_rate": ["Invalid tax rate"]}, message="Invalid tax_rate")
+
     # Use service layer to create quote
     quote_service = QuoteService()
     result = quote_service.create_quote(
@@ -1546,7 +1554,7 @@ def create_quote():
         total_amount=Decimal(str(data.get("total_amount", 0))) if data.get("total_amount") else None,
         hourly_rate=Decimal(str(data.get("hourly_rate"))) if data.get("hourly_rate") else None,
         estimated_hours=data.get("estimated_hours"),
-        tax_rate=Decimal(str(data.get("tax_rate", 0))) if data.get("tax_rate") else None,
+        tax_rate=tax_rate,
         currency_code=data.get("currency_code", "EUR"),
         valid_until=valid_until,
     )
@@ -1621,7 +1629,10 @@ def update_quote(quote_id):
     if "description" in data:
         update_kwargs["description"] = data["description"].strip() if data["description"] else None
     if "tax_rate" in data:
-        update_kwargs["tax_rate"] = Decimal(str(data["tax_rate"]))
+        try:
+            update_kwargs["tax_rate"] = parse_tax_rate(data["tax_rate"])
+        except ValueError:
+            return validation_error_response({"tax_rate": ["Invalid tax rate"]}, message="Invalid tax_rate")
     if "currency_code" in data:
         update_kwargs["currency_code"] = data["currency_code"]
     # status is not mass-assignable via generic update (use dedicated quote workflow routes).
@@ -2854,6 +2865,16 @@ def create_recurring_invoice():
     if not next_date:
         return jsonify({"error": "Invalid next_run_date (YYYY-MM-DD)"}), 400
     start_date = _parse_date(data.get("start_date")) or next_date
+    raw_tax_rate = data.get("tax_rate", 0)
+    raw_tax2_rate = data.get("tax2_rate")
+    try:
+        tax_rate = parse_tax_rate(raw_tax_rate if raw_tax_rate not in (None, "") else 0)
+    except ValueError:
+        return validation_error_response({"tax_rate": ["Invalid tax rate"]}, message="Invalid tax_rate")
+    try:
+        tax2_rate = parse_tax_rate(raw_tax2_rate) if raw_tax2_rate not in (None, "") else None
+    except ValueError:
+        return validation_error_response({"tax2_rate": ["Invalid tax2_rate"]}, message="Invalid tax2_rate")
     ri = RecurringInvoice(
         name=data["name"],
         project_id=data["project_id"],
@@ -2868,7 +2889,9 @@ def create_recurring_invoice():
         client_email=data.get("client_email"),
         client_address=data.get("client_address"),
         due_date_days=data.get("due_date_days", 30),
-        tax_rate=data.get("tax_rate", 0),
+        tax_rate=tax_rate,
+        tax2_rate=tax2_rate,
+        tax2_compound=bool(data.get("tax2_compound", False)),
         currency_code=data.get("currency_code", "EUR"),
         notes=data.get("notes"),
         terms=data.get("terms"),
@@ -2931,11 +2954,17 @@ def update_recurring_invoice(ri_id):
             return validation_error_response({"due_date_days": ["Invalid value."]}, message="Invalid due_date_days")
     if "tax_rate" in data:
         try:
-            from decimal import Decimal
-
-            ri.tax_rate = Decimal(str(data["tax_rate"]))
-        except (ValueError, TypeError, InvalidOperation):
+            ri.tax_rate = parse_tax_rate(data["tax_rate"])
+        except ValueError:
             return validation_error_response({"tax_rate": ["Invalid value."]}, message="Invalid tax_rate")
+    if "tax2_rate" in data:
+        value = data["tax2_rate"]
+        try:
+            ri.tax2_rate = parse_tax_rate(value) if value not in (None, "") else None
+        except ValueError:
+            return validation_error_response({"tax2_rate": ["Invalid value."]}, message="Invalid tax2_rate")
+    if "tax2_compound" in data:
+        ri.tax2_compound = bool(data["tax2_compound"])
     db.session.commit()
     return jsonify({"message": "Recurring invoice updated successfully", "recurring_invoice": ri.to_dict()})
 
@@ -2976,6 +3005,42 @@ def generate_from_recurring_invoice(ri_id):
 
 
 # ==================== Credit Notes ====================
+
+
+def _credit_note_tax_fields(cn):
+    """Tax fields and the printed tax lines of a credit note for API responses."""
+    subtotal = Decimal(str(cn.subtotal or 0))
+    first_amount = cn.first_tax_amount
+    lines = [
+        {
+            "kind": "first",
+            "rate": float(cn.tax_rate or 0),
+            "compound": False,
+            "taxable": float(subtotal),
+            "amount": float(first_amount),
+        }
+    ]
+    second_amount = Decimal(str(cn.tax2_amount or 0))
+    if cn.tax2_rate is not None or second_amount:
+        compound = bool(cn.tax2_compound)
+        base = subtotal + (first_amount if compound else Decimal("0"))
+        lines.append(
+            {
+                "kind": "second",
+                "rate": float(cn.tax2_rate or 0),
+                "compound": compound,
+                "taxable": float(base),
+                "amount": float(second_amount),
+            }
+        )
+    return {
+        "tax_rate": float(cn.tax_rate or 0),
+        "tax2_rate": float(cn.tax2_rate) if cn.tax2_rate is not None else None,
+        "tax2_compound": bool(cn.tax2_compound),
+        "tax_amount": float(cn.tax_amount or 0),
+        "tax2_amount": float(cn.tax2_amount or 0),
+        "tax_lines": lines,
+    }
 
 
 @api_v1_bp.route("/credit-notes", methods=["GET"])
@@ -3029,6 +3094,7 @@ def list_credit_notes():
                     "reason": cn.reason,
                     "created_by": cn.created_by,
                     "created_at": cn.created_at.isoformat() if cn.created_at else None,
+                    **_credit_note_tax_fields(cn),
                 }
                 for cn in pagination.items
             ],
@@ -3062,6 +3128,7 @@ def get_credit_note(cn_id):
                 "reason": cn.reason,
                 "created_by": cn.created_by,
                 "created_at": cn.created_at.isoformat() if cn.created_at else None,
+                **_credit_note_tax_fields(cn),
             }
         }
     )
@@ -3112,6 +3179,7 @@ def create_credit_note():
                     "reason": cn.reason,
                     "created_by": cn.created_by,
                     "created_at": cn.created_at.isoformat() if cn.created_at else None,
+                    **_credit_note_tax_fields(cn),
                 },
             }
         ),
@@ -3144,8 +3212,28 @@ def update_credit_note(cn_id):
             cn.amount = Decimal(str(data["amount"]))
         except (ValueError, TypeError, InvalidOperation):
             return validation_error_response({"amount": ["Invalid value."]}, message="Invalid amount")
+    if "tax_rate" in data:
+        try:
+            cn.tax_rate = parse_tax_rate(data["tax_rate"])
+        except ValueError:
+            return validation_error_response({"tax_rate": ["Invalid value."]}, message="Invalid tax_rate")
+    if "tax2_rate" in data:
+        value = data["tax2_rate"]
+        try:
+            cn.tax2_rate = parse_tax_rate(value) if value not in (None, "") else None
+        except ValueError:
+            return validation_error_response({"tax2_rate": ["Invalid value."]}, message="Invalid tax2_rate")
+    if "tax2_compound" in data:
+        cn.tax2_compound = bool(data["tax2_compound"])
+    if any(field in data for field in ("tax_rate", "tax2_rate", "tax2_compound")):
+        cn.calculate_totals()
     db.session.commit()
-    return jsonify({"message": "Credit note updated successfully"})
+    return jsonify(
+        {
+            "message": "Credit note updated successfully",
+            "credit_note": {**cn.to_dict(), **_credit_note_tax_fields(cn)},
+        }
+    )
 
 
 @api_v1_bp.route("/credit-notes/<int:cn_id>", methods=["DELETE"])
@@ -3213,6 +3301,8 @@ def download_credit_note_ubl_api(cn_id):
     err = require_invoice_access(cn.invoice)
     if err:
         return err
+    if cn.tax2_rate is not None:
+        return error_response("Electronic credit notes cannot carry a second tax", status_code=400)
     invoice = cn.invoice
     try:
         settings = Settings.get_settings()

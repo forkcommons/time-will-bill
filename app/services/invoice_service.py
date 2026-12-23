@@ -16,6 +16,7 @@ from app.constants import InvoiceStatus, PaymentStatus, WebhookEvent
 from app.models import Invoice, InvoiceItem, TimeEntry
 from app.repositories import InvoiceRepository, ProjectRepository
 from app.utils.db import safe_commit
+from app.utils.tax_rates import parse_tax_rate
 from app.utils.event_bus import emit_event
 from app.utils.transactions import transactional
 
@@ -239,6 +240,8 @@ class InvoiceService:
         notes: Optional[str] = None,
         terms: Optional[str] = None,
         tax_rate: Optional[float] = None,
+        tax2_rate: Optional[float] = None,
+        tax2_compound: bool = False,
         currency_code: Optional[str] = None,
         issue_date: Optional[date] = None,
     ) -> Dict[str, Any]:
@@ -267,6 +270,8 @@ class InvoiceService:
                 notes=notes,
                 terms=terms,
                 tax_rate=tax_rate,
+                tax2_rate=tax2_rate,
+                tax2_compound=tax2_compound,
                 currency_code=currency_code,
                 issue_date=issue_date,
             )
@@ -340,6 +345,8 @@ class InvoiceService:
         notes: Optional[str] = None,
         terms: Optional[str] = None,
         tax_rate: Optional[float] = None,
+        tax2_rate: Optional[float] = None,
+        tax2_compound: bool = False,
         currency_code: Optional[str] = None,
         issue_date: Optional[date] = None,
     ):
@@ -358,7 +365,9 @@ class InvoiceService:
             client_address=client_address,
             notes=notes,
             terms=terms,
-            tax_rate=Decimal(str(tax_rate)) if tax_rate else Decimal("0.00"),
+            tax_rate=parse_tax_rate(tax_rate) if tax_rate not in (None, "") else Decimal("0.0000"),
+            tax2_rate=parse_tax_rate(tax2_rate) if tax2_rate not in (None, "") else None,
+            tax2_compound=bool(tax2_compound),
             currency_code=currency_code or "EUR",
             issue_date=issue_date or date.today(),
             status=InvoiceStatus.DRAFT.value,
@@ -814,7 +823,12 @@ class InvoiceService:
         if "terms" in kwargs:
             invoice.terms = kwargs["terms"]
         if "tax_rate" in kwargs:
-            invoice.tax_rate = Decimal(str(kwargs["tax_rate"]))
+            invoice.tax_rate = parse_tax_rate(kwargs["tax_rate"])
+        if "tax2_rate" in kwargs:
+            value = kwargs["tax2_rate"]
+            invoice.tax2_rate = parse_tax_rate(value) if value not in (None, "") else None
+        if "tax2_compound" in kwargs:
+            invoice.tax2_compound = bool(kwargs["tax2_compound"])
         if "currency_code" in kwargs:
             invoice.currency_code = kwargs["currency_code"]
         # status transitions only when explicitly allowed (e.g. cancel soft-delete)
@@ -1651,6 +1665,17 @@ class InvoiceService:
             detail["project_name"] = invoice.project.name
         return {"success": True, "invoice": detail}
 
+    @staticmethod
+    def _parse_bool(value, default: bool = True) -> bool:
+        if value is None:
+            return default
+        if isinstance(value, str):
+            text = value.strip().lower()
+            if not text:
+                return default
+            return text in {"1", "true", "yes", "y", "on"}
+        return bool(value)
+
     def set_invoice_items(
         self,
         invoice_id: int,
@@ -1710,11 +1735,12 @@ class InvoiceService:
 
             # Optional per-line fields
             _tax_rate = None
-            if row.get("tax_rate") is not None:
+            if row.get("tax_rate") is not None and str(row["tax_rate"]).strip() != "":
                 try:
-                    _tax_rate = Decimal(str(row["tax_rate"]))
+                    _tax_rate = parse_tax_rate(row["tax_rate"])
                 except (InvalidOperation, TypeError, ValueError):
                     _tax_rate = None
+            _tax2_applies = self._parse_bool(row.get("tax2_applies", True), default=True)
             _vat_category = row.get("vat_category") or None
             try:
                 _disc_pct = Decimal(str(row.get("discount_percent") or 0))
@@ -1736,6 +1762,7 @@ class InvoiceService:
                 unit_price=unit_price,
                 time_entry_ids=",".join(str(i) for i in line_entry_ids(row.get("time_entry_ids"))) or None,
                 tax_rate=_tax_rate,
+                tax2_applies=_tax2_applies,
                 vat_category=_vat_category,
                 discount_percent=_disc_pct,
                 discount_amount=_disc_amt,

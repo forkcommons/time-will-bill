@@ -57,7 +57,7 @@
             <dt class="text-text-muted-light dark:text-text-muted-dark">{{ _('Currency') }}</dt><dd>{{ invoice.currency_code }}</dd>
             <dt class="text-text-muted-light dark:text-text-muted-dark">{{ _('VAT') }}</dt>
             <dd>
-                {{ (invoice.vat_category or 'S')|upper }} · {{ "%.2f"|format(invoice.tax_rate or 0) }}%
+                {{ (invoice.vat_category or 'S')|upper }} · {{ (invoice.tax_rate or 0)|format_tax_rate }}%{% if invoice.tax2_rate is not none %} + {{ invoice.tax2_rate|format_tax_rate }}%{% endif %}
                 {% if invoice.vat_exemption_reason %}<span class="block text-xs text-text-muted-light dark:text-text-muted-dark">{{ _('reason printed: %(reason)s', reason=invoice.vat_exemption_reason) }}</span>{% endif %}
             </dd>
         </dl>

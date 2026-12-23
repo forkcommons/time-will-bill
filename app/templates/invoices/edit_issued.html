@@ -26,7 +26,7 @@
         &middot; {{ _('issued %(date)s', date=invoice.issue_date|format_date) }}
         {% if invoice.period_start and invoice.period_end %}&middot; {{ invoice.period_start|format_date }} – {{ invoice.period_end|format_date }}{% endif %}
         &middot; {{ invoice.currency_code }}
-        &middot; {{ _('VAT') }} {{ (invoice.vat_category or 'S')|upper }} {{ "%.2f"|format(invoice.tax_rate or 0) }}%
+        &middot; {{ _('VAT') }} {{ (invoice.vat_category or 'S')|upper }} {{ (invoice.tax_rate or 0)|format_tax_rate }}%
         {# As on the invoice page: the printed number when the client sees another one, and the series #}
         {% if invoice.printed_differs or series_label %}
         <p class="mt-1 text-text-muted-light dark:text-text-muted-dark" id="issuedNumberNote">{{ [_('printed as No. %(number)s', number=invoice.printed_number) if invoice.printed_differs else None, _('Series %(series)s', series=series_label) if series_label else None] | select | join(' · ') }}</p>
@@ -80,7 +80,13 @@
                         {% elif invoice.discount_percent and invoice.discount_percent > 0 %}
                         <span class="mr-6">{{ _('Discount') }} <strong>{{ money(invoice.discount_percent) }}%</strong></span>
                         {% endif %}
-                        <span class="mr-6">{{ _('VAT') }} {{ "%.2f"|format(invoice.tax_rate or 0) }}% <strong id="issuedTax">{{ money(invoice.tax_amount) }} {{ invoice.currency_code }}</strong></span>
+                        {% if invoice.tax2_rate is not none %}
+                        {% for tax_line in invoice.tax_lines() %}
+                        <span class="mr-6">{{ _('Second tax') if tax_line.kind == 'second' else _('VAT') }} {{ tax_line.rate|format_tax_rate }}% <strong{% if loop.last %} id="issuedTax"{% endif %}>{{ money(tax_line.amount) }} {{ invoice.currency_code }}</strong></span>
+                        {% endfor %}
+                        {% else %}
+                        <span class="mr-6">{{ _('VAT') }} {{ (invoice.tax_rate or 0)|format_tax_rate }}% <strong id="issuedTax">{{ money(invoice.tax_amount) }} {{ invoice.currency_code }}</strong></span>
+                        {% endif %}
                         <span class="text-lg">{{ _('Total') }} <strong id="issuedTotal">{{ money(invoice.total_amount) }} {{ invoice.currency_code }}</strong></span>
                     </td>
                 </tr>

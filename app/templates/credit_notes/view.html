@@ -66,7 +66,13 @@
       <h2 class="text-lg font-semibold mb-4">{{ _('Totals') }}</h2>
       <dl class="space-y-2 text-sm">
         <div class="flex justify-between"><dt>{{ _('Subtotal') }}</dt><dd>{{ '%.2f'|format(cn.subtotal or 0) }}</dd></div>
+        {% if cn.tax2_rate is not none %}
+        {% for tax_line in tax_lines %}
+        <div class="flex justify-between"><dt>{{ _('Second tax') if tax_line.kind == 'second' else _('Tax') }} ({{ tax_line.rate|format_tax_rate }}%){% if tax_line.kind == 'second' and tax_line.compound %} (compound){% endif %}</dt><dd>{{ '%.2f'|format(tax_line.amount) }}</dd></div>
+        {% endfor %}
+        {% else %}
         <div class="flex justify-between"><dt>{{ _('Tax') }}</dt><dd>{{ '%.2f'|format(cn.tax_amount or 0) }}</dd></div>
+        {% endif %}
         <div class="flex justify-between font-semibold text-base border-t border-border-light dark:border-border-dark pt-2"><dt>{{ _('Total credit') }}</dt><dd>{{ '%.2f'|format(cn.total_amount or cn.amount or 0) }}</dd></div>
       </dl>
     </div>

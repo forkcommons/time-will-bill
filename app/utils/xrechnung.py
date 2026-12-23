@@ -162,6 +162,8 @@ def _invoice_with_buyer_reference(invoice: Any, buyer_reference: str) -> Any:
         "subtotal",
         "tax_rate",
         "tax_amount",
+        "tax2_rate",
+        "tax2_amount",
         "total_amount",
         "notes",
         "items",
@@ -321,6 +323,9 @@ def build_xrechnung_ubl_invoice_xml(
     Build XRechnung 3.0 UBL XML and return (xml_string, sha256_hex).
     Call validate_xrechnung_ready first in routes.
     """
+    from app.integrations.peppol import _refuse_second_tax
+
+    _refuse_second_tax(invoice)
     buyer_reference = effective_buyer_reference(invoice, client)
     supplier = build_supplier_party(settings)
     customer = build_customer_party(invoice, client, buyer_reference)
@@ -336,6 +341,9 @@ def build_xrechnung_ubl_invoice_xml(
 
 # Backwards compatibility for smoke tests / docs
 def build_minimal_xrechnung_xml(invoice: Any, *, seller_name: str, buyer_name: str, currency: str = "EUR") -> str:
+    from app.integrations.peppol import _refuse_second_tax
+
+    _refuse_second_tax(invoice)
     settings = SimpleNamespace(
         company_name=seller_name,
         company_street="Street 1",

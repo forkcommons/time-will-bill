@@ -27,7 +27,7 @@ class Expense(db.Model):
 
     # Tax information
     tax_amount = db.Column(db.Numeric(10, 2), nullable=True, default=0)
-    tax_rate = db.Column(db.Numeric(5, 2), nullable=True, default=0)  # Percentage
+    tax_rate = db.Column(db.Numeric(7, 4), nullable=True, default=0)  # Percentage
 
     # Payment information
     payment_method = db.Column(

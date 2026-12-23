@@ -68,11 +68,21 @@ def generate_credit_note_pdf(cn) -> bytes:
         story.append(table)
         story.append(Spacer(1, 12))
 
+    from app.utils.tax_rates import format_tax_rate
+
     subtotal = Decimal(str(cn.subtotal if cn.subtotal is not None else 0))
     tax = Decimal(str(cn.tax_amount if cn.tax_amount is not None else 0))
+    second_tax = Decimal(str(cn.tax2_amount or 0))
+    first_tax = tax - second_tax
     total = Decimal(str(cn.total_amount if cn.total_amount is not None else cn.amount or 0))
     story.append(Paragraph(f"<b>Subtotal:</b> {subtotal:.2f} {currency}", normal))
-    story.append(Paragraph(f"<b>Tax:</b> {tax:.2f} {currency}", normal))
+    if cn.tax2_rate is not None:
+        story.append(Paragraph(f"<b>Tax ({format_tax_rate(cn.tax_rate)}%):</b> {first_tax:.2f} {currency}", normal))
+        story.append(
+            Paragraph(f"<b>Second tax ({format_tax_rate(cn.tax2_rate)}%):</b> {second_tax:.2f} {currency}", normal)
+        )
+    else:
+        story.append(Paragraph(f"<b>Tax:</b> {tax:.2f} {currency}", normal))
     story.append(Paragraph(f"<b>Total credit:</b> {total:.2f} {currency}", normal))
 
     doc.build(story)

@@ -106,8 +106,22 @@ def portal_get_invoice(invoice_id):
                 "description": item.description,
                 "quantity": float(item.quantity or 0),
                 "unit_price": float(item.unit_price or 0),
+                "tax2_applies": bool(getattr(item, "tax2_applies", True)),
             }
         )
+    from app.utils.tax_rates import format_tax_rate
+
+    tax_lines = [
+        {
+            "kind": line["kind"],
+            "rate": float(line["rate"]),
+            "rate_text": format_tax_rate(line["rate"]),
+            "compound": bool(line["compound"]),
+            "taxable": float(line["taxable"]),
+            "amount": float(line["amount"]),
+        }
+        for line in inv.tax_lines()
+    ]
     return jsonify(
         {
             "invoice": {
@@ -116,8 +130,14 @@ def portal_get_invoice(invoice_id):
                 "display_number": inv.display_number,
                 "status": inv.status,
                 "client_name": inv.client_name,
+                "subtotal": float(inv.subtotal or 0),
                 "total_amount": float(inv.total_amount or 0),
                 "tax_rate": float(inv.tax_rate or 0),
+                "tax2_rate": float(inv.tax2_rate) if inv.tax2_rate is not None else None,
+                "tax2_compound": bool(inv.tax2_compound),
+                "tax_amount": float(inv.tax_amount or 0),
+                "tax2_amount": float(inv.tax2_amount or 0),
+                "tax_lines": tax_lines,
                 "currency_code": getattr(inv, "currency_code", None) or "EUR",
                 "due_date": inv.due_date.isoformat() if inv.due_date else None,
                 "notes": inv.notes,

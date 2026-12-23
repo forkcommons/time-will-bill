@@ -148,6 +148,8 @@ flask harvest-load --from harvest-export --admin your-admin-username --report ha
 - Harvest task prices are rounded to 2 decimals; if that changes a price, the load adds one warning with the count.
 - Before billing, check `CHECK BEFORE YOU BILL:`. It lists only unbilled hours whose price still differs from Harvest, such as hours with no Harvest price or a Harvest price with more than 2 decimals.
 - If Harvest gives a billable, unbilled entry rounded hours that differ from its exact hours, TimeTracker loads the exact hours and adds one warning with the count and both totals. A new bill here uses the unrounded hours.
+- Harvest's two taxes are loaded as two separate taxes, with the first tax's rate and the second tax's rate, compound or simple flag, and second-tax amount. A line that Harvest did not tax for one of the two taxes keeps that mark. Recalculating an imported bill reproduces the same total when the rates and flags reproduce Harvest's amounts.
+- Tax rates are kept to four decimal places, so Harvest rates such as 8.875% are not rounded to 8.88%.
 - Do not edit an old bill. Editing a bill works out its total and tax again, so it may no longer match the Harvest bill.
 - If a file download fails, run `harvest-fetch --files-only --out harvest-export` again to retry only the missing invoice PDFs and receipts.
 - Keep the export folder in a safe, private place. The old bill PDFs are only there; TimeTracker does not put them in the app. Do not delete the export folder.
@@ -206,6 +208,16 @@ Export all your personal data for compliance with data protection regulations.
 - `projects.csv` - Projects
 - `expenses.csv` - Expenses
 - etc.
+
+---
+
+### Invoice Tax Rates and Electronic Invoices
+
+Invoice, quote, expense and credit-note tax rates keep up to four decimal places. Bills, recurring bills and credit notes can also have a second tax, either simple (on the price after discount) or compound (on that price plus the first tax of the same lines). A bill line or credit-note line can be left out of the second tax.
+
+The bill's tax amount is always the total of the first and second tax. Old bills keep their stored amounts until someone edits their lines or tax settings. When a bill is copied, reissued, generated from a recurring template or credited, both taxes and the line marks are copied.
+
+**Electronic invoices (Peppol/UBL, Factur-X/ZUGFeRD, XRechnung, FatturaPA/SDI) support one tax per line.** A bill or credit note that has a second tax is refused with a message asking you to remove the second tax before exporting. Rates are written with the decimals they need (at least two), so 8.875% is written as `8.875`.
 
 ---
 

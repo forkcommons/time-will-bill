@@ -70,8 +70,13 @@ TEMPLATE_VARIABLES = [
     ("show_hours", "True if any line bills hours (row.is_hours)"),
     ("currency", "Invoice currency"),
     ("subtotal", "Subtotal"),
-    ("tax_rate", "VAT rate, %"),
-    ("tax_amount", "VAT amount"),
+    ("tax_rate", "First VAT rate, %"),
+    ("tax_amount", "Total tax amount"),
+    ("tax2_rate", "Second tax rate, % (empty if none)"),
+    ("tax2_amount", "Second tax amount"),
+    ("tax_lines", "Each tax line: kind, rate, compound, taxable, amount"),
+    ("has_second_tax", "True when the invoice has a second tax"),
+    ("format_tax_rate(x)", "Tax rate without trailing zeros: 8.875 -> 8.875"),
     ("discount", "Discount amount"),
     ("show_breakdown", "True if there is VAT or a discount"),
     ("total", "Total to pay"),
@@ -306,6 +311,34 @@ def build_context(invoice, settings=None) -> Dict[str, Any]:
 
     from app.utils.invoice_numbering import InvoicePdfView
 
+    raw_tax_lines = getattr(invoice, "tax_lines", None)
+    tax_lines = raw_tax_lines() if callable(raw_tax_lines) else list(raw_tax_lines or [])
+    if not tax_lines:
+        first_rate = _to_decimal(getattr(invoice, "tax_rate", None))
+        second_raw = getattr(invoice, "tax2_rate", None)
+        second_amount = _to_decimal(getattr(invoice, "tax2_amount", None))
+        tax_lines = [
+            {
+                "kind": "first",
+                "rate": first_rate,
+                "compound": False,
+                "taxable": subtotal,
+                "amount": tax_amount - second_amount,
+            }
+        ]
+        if second_raw is not None:
+            tax_lines.append(
+                {
+                    "kind": "second",
+                    "rate": _to_decimal(second_raw),
+                    "compound": bool(getattr(invoice, "tax2_compound", False)),
+                    "taxable": subtotal,
+                    "amount": second_amount,
+                }
+            )
+    has_second_tax = any(line.get("kind") == "second" for line in tax_lines)
+    from app.utils.tax_rates import format_tax_rate
+
     return {
         "invoice": InvoicePdfView(invoice, settings),
         "seller": _seller(settings),
@@ -317,12 +350,17 @@ def build_context(invoice, settings=None) -> Dict[str, Any]:
         "subtotal": subtotal,
         "tax_rate": _to_decimal(getattr(invoice, "tax_rate", None)),
         "tax_amount": tax_amount,
+        "tax2_rate": (_to_decimal(invoice.tax2_rate) if getattr(invoice, "tax2_rate", None) is not None else None),
+        "tax2_amount": _to_decimal(getattr(invoice, "tax2_amount", None)),
+        "tax_lines": tax_lines,
+        "has_second_tax": has_second_tax,
         "discount": discount,
-        "show_breakdown": bool(tax_amount or discount),
+        "show_breakdown": bool(tax_amount or discount or has_second_tax),
         "total": total,
         "payment_purpose": getattr(invoice, "notes", None) or "",
         "terms": terms,
         "money": format_amount,
+        "format_tax_rate": format_tax_rate,
         "qty": format_quantity,
         "doc_date": format_doc_date,
         "lines": text_lines,

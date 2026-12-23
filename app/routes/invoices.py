@@ -55,9 +55,15 @@ from app.utils.posthog_funnels import (
 )
 from app.utils.prepaid_hours import PrepaidHoursAllocator
 from app.utils.safe_redirect import safe_redirect, safe_redirect_target
+from app.utils.tax_rates import format_tax_rate, parse_tax_rate
 
 invoices_bp = Blueprint("invoices", __name__)
 logger = logging.getLogger(__name__)
+
+
+@invoices_bp.app_template_filter("format_tax_rate")
+def _format_tax_rate_filter(rate):
+    return format_tax_rate(rate)
 
 
 @invoices_bp.route("/invoices")
@@ -330,9 +336,15 @@ def _step_one_header(data, client, period):
             raise StepOneError(_("Invalid date: %(value)s", value=value))
 
     try:
-        tax_rate = Decimal(text("tax_rate") or "0")
-    except (InvalidOperation, ValueError):
+        tax_rate = parse_tax_rate(text("tax_rate") or "0")
+    except ValueError:
         raise StepOneError(_("Invalid tax rate format"))
+    tax2_text = text("tax2_rate")
+    try:
+        tax2_rate = parse_tax_rate(tax2_text) if tax2_text else None
+    except ValueError:
+        raise StepOneError(_("Invalid second tax rate"))
+    tax2_compound = data.flag("tax2_compound")
     vat_category = text("vat_category").upper() or None
     if vat_category not in _STEP_ONE_VAT_CATEGORIES:
         vat_category = None
@@ -351,6 +363,8 @@ def _step_one_header(data, client, period):
         "cig": text("cig") or None,
         "cup": text("cup") or None,
         "tax_rate": tax_rate,
+        "tax2_rate": tax2_rate,
+        "tax2_compound": tax2_compound,
         "notes": text("notes") or None,
         "terms": text("terms") or None,
         "issue_date": issue_date,
@@ -603,6 +617,8 @@ def _step_one_values(form=None, invoice=None):
         "cig",
         "cup",
         "tax_rate",
+        "tax2_rate",
+        "tax2_compound",
         "notes",
         "terms",
         "issue_date",
@@ -611,13 +627,19 @@ def _step_one_values(form=None, invoice=None):
         "invoice_number",
     )
     if form is not None:
-        return {name: (form.get(name) or "") for name in names}
+        values = {name: (form.get(name) or "") for name in names}
+        values["tax2_compound"] = values.get("tax2_compound") or "0"
+        return values
     if invoice is None:
-        return {name: "" for name in names}
+        values = {name: "" for name in names}
+        values["tax2_compound"] = "0"
+        return values
     values = {name: "" if getattr(invoice, name, None) is None else str(getattr(invoice, name)) for name in names}
     values["issue_date"] = invoice.issue_date.isoformat() if invoice.issue_date else ""
     values["due_date"] = invoice.due_date.isoformat() if invoice.due_date else ""
-    values["tax_rate"] = str(invoice.tax_rate if invoice.tax_rate is not None else "")
+    values["tax_rate"] = format_tax_rate(invoice.tax_rate)
+    values["tax2_rate"] = format_tax_rate(invoice.tax2_rate)
+    values["tax2_compound"] = "1" if invoice.tax2_compound else "0"
     # Drafts prefill bill-to from the live client so a rename is not re-saved as the old snapshot.
     if invoice.status == "draft" and invoice.client:
         values["client_name"] = invoice.client.name or ""
@@ -2179,8 +2201,19 @@ def export_invoice_csv(invoice_id):
 
     writer.writerow([])
     writer.writerow(["Subtotal", "", "", float(invoice.subtotal)])
-    writer.writerow(["Tax Rate", "", "", f"{float(invoice.tax_rate)}%"])
-    writer.writerow(["Tax Amount", "", "", float(invoice.tax_amount)])
+    tax_lines = invoice.tax_lines()
+    if invoice.tax2_rate is not None:
+        for tax_line in tax_lines:
+            is_second = tax_line["kind"] == "second"
+            writer.writerow(
+                ["Second tax rate" if is_second else "Tax Rate", "", "", f"{format_tax_rate(tax_line['rate'])}%"]
+            )
+            writer.writerow(
+                ["Second tax amount" if is_second else "Tax Amount", "", "", float(tax_line["amount"])]
+            )
+    else:
+        writer.writerow(["Tax Rate", "", "", f"{format_tax_rate(invoice.tax_rate)}%"])
+        writer.writerow(["Tax Amount", "", "", float(invoice.tax_amount)])
     writer.writerow(["Total Amount", "", "", float(invoice.total_amount)])
 
     output.seek(0)
@@ -2202,6 +2235,9 @@ def export_invoice_ubl(invoice_id):
         return safe_redirect(
             request.referrer, allow_absolute_same_host=True, fallback=url_for("invoices.list_invoices")
         )
+    if invoice.tax2_rate is not None:
+        flash(_("Electronic invoices cannot carry a second tax."), "error")
+        return redirect(url_for("invoices.view_invoice", invoice_id=invoice_id))
     try:
         from app.integrations.peppol import build_peppol_ubl_invoice_xml
         from app.services.peppol_service import PeppolService
@@ -2215,7 +2251,7 @@ def export_invoice_ubl(invoice_id):
             ubl_xml, mimetype="application/xml", headers={"Content-Disposition": f"attachment; filename={fn}"}
         )
     except ValueError as e:
-        flash(_("Cannot generate UBL. Please try again."), "error")
+        flash(str(e) or _("Cannot generate UBL."), "error")
         return redirect(url_for("invoices.view_invoice", invoice_id=invoice_id))
     except Exception as e:
         from app.utils.error_reporting import log_and_capture
@@ -2239,6 +2275,18 @@ def export_invoice_xrechnung(invoice_id):
             request.referrer, allow_absolute_same_host=True, fallback=url_for("invoices.list_invoices")
         )
 
+    if invoice.tax2_rate is not None:
+        return Response(
+            json.dumps(
+                {
+                    "error": "second_tax_not_supported",
+                    "message": _("Electronic invoices cannot carry a second tax."),
+                }
+            ),
+            status=400,
+            mimetype="application/json",
+        )
+
     settings = Settings.get_settings()
     client = getattr(invoice, "client", None)
     errors = validate_xrechnung_ready(invoice, settings, client)
@@ -2251,6 +2299,9 @@ def export_invoice_xrechnung(invoice_id):
         xml, _sha = build_xrechnung_ubl_invoice_xml(invoice, settings, client)
         fn = f"{invoice.invoice_number}-xrechnung.xml"
         return Response(xml, mimetype="application/xml", headers={"Content-Disposition": f"attachment; filename={fn}"})
+    except ValueError as e:
+        flash(str(e) or _("Cannot generate XRechnung."), "error")
+        return redirect(url_for("invoices.view_invoice", invoice_id=invoice_id))
     except Exception as e:
         from app.utils.error_reporting import log_and_capture
 
@@ -2275,6 +2326,18 @@ def export_invoice_fatturapa(invoice_id):
             request.referrer, allow_absolute_same_host=True, fallback=url_for("invoices.list_invoices")
         )
 
+    if invoice.tax2_rate is not None:
+        return Response(
+            json.dumps(
+                {
+                    "error": "second_tax_not_supported",
+                    "message": _("Electronic invoices cannot carry a second tax."),
+                }
+            ),
+            status=400,
+            mimetype="application/json",
+        )
+
     settings = Settings.get_settings()
     client = getattr(invoice, "client", None)
     errors = validate_fatturapa_ready(invoice, settings, client)
@@ -2289,6 +2352,9 @@ def export_invoice_fatturapa(invoice_id):
         return Response(
             xml, mimetype="application/xml", headers={"Content-Disposition": f"attachment; filename={filename}"}
         )
+    except ValueError as e:
+        flash(str(e) or _("Cannot generate FatturaPA."), "error")
+        return redirect(url_for("invoices.view_invoice", invoice_id=invoice_id))
     except Exception as e:
         from app.utils.error_reporting import log_and_capture
 
@@ -2545,6 +2611,8 @@ def duplicate_invoice(invoice_id):
         created_by=current_user.id,
         client_id=original_invoice.client_id,
         tax_rate=original_invoice.tax_rate,
+        tax2_rate=original_invoice.tax2_rate,
+        tax2_compound=original_invoice.tax2_compound,
         notes=original_invoice.notes,
         terms=original_invoice.terms,
         currency_code=original_invoice.currency_code,
@@ -2564,6 +2632,9 @@ def duplicate_invoice(invoice_id):
             description=original_item.description,
             quantity=original_item.quantity,
             unit_price=original_item.unit_price,
+            tax_rate=original_item.tax_rate,
+            tax2_applies=original_item.tax2_applies,
+            vat_category=original_item.vat_category,
         )
         db.session.add(new_item)
 
@@ -2715,6 +2786,10 @@ def send_invoice_peppol_route(invoice_id):
     if not current_user.is_admin and invoice.created_by != current_user.id:
         return jsonify({"error": "Permission denied"}), 403
 
+    if invoice.tax2_rate is not None:
+        message = _("Electronic invoices cannot carry a second tax.")
+        return jsonify({"error": message, "message": message}), 400
+
     try:
         from app.services import PeppolService
 
@@ -2740,6 +2815,10 @@ def send_invoice_sdi_route(invoice_id):
 
     if not current_user.is_admin and invoice.created_by != current_user.id:
         return jsonify({"error": "Permission denied"}), 403
+
+    if invoice.tax2_rate is not None:
+        message = _("Electronic invoices cannot carry a second tax.")
+        return jsonify({"error": message, "message": message}), 400
 
     try:
         from app.services import SdiService
@@ -3586,6 +3665,9 @@ def _draft_totals(invoice):
     return {
         "subtotal": _money_text(invoice.subtotal),
         "tax": _money_text(invoice.tax_amount),
+        "tax_first": _money_text(invoice.first_tax_amount),
+        "tax2": _money_text(invoice.tax2_amount),
+        "has_tax2": invoice.tax2_rate is not None,
         "total": _money_text(invoice.total_amount),
         "currency": invoice.currency_code,
     }
@@ -3685,6 +3767,8 @@ def _draft_field_labels():
         "quantity": _("Quantity"),
         "unit_price": _("Unit price"),
         "tax_rate": _("Line VAT rate"),
+        "tax2_applies": _("Second tax"),
+        "tax2_rate": _("Second tax rate"),
         "vat_category": _("VAT category"),
         "discount_percent": _("Line discount"),
         "discount_amount": _("Line discount amount"),
@@ -3955,6 +4039,10 @@ def draft_add_line(invoice_id):
     if refusal is not None:
         return refusal
     hours = (request.form.get("line_type") or "").strip() == "hours"
+    tax2_values = request.form.getlist("tax2_applies")
+    tax2_applies = True
+    if tax2_values:
+        tax2_applies = str(tax2_values[-1]).strip().lower() in ("1", "true", "yes", "y", "on")
     try:
         item = InvoiceTimeService().add_manual_line(
             invoice,
@@ -3962,6 +4050,7 @@ def draft_add_line(invoice_id):
             request.form.get("quantity"),
             request.form.get("unit_price"),
             hours=hours,
+            tax2_applies=tax2_applies,
         )
     except InvoiceTimeError as exc:
         return _draft_error(invoice, exc)
@@ -3976,6 +4065,7 @@ DRAFT_LINE_FIELDS = (
     "quantity",
     "unit_price",
     "tax_rate",
+    "tax2_applies",
     "vat_category",
     "discount_percent",
     "discount_amount",
@@ -3996,6 +4086,8 @@ def draft_update_line(invoice_id, item_id):
         return refusal
     item = _draft_line(invoice, item_id)
     values = {field: request.form.get(field) for field in DRAFT_LINE_FIELDS if field in request.form}
+    if "tax2_applies" in request.form:
+        values["tax2_applies"] = request.form.getlist("tax2_applies")[-1]
     try:
         InvoiceTimeService().update_line(invoice, item, values)
     except InvoiceTimeError as exc:

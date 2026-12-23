@@ -27,7 +27,7 @@ class ExpenseCategory(db.Model):
     # Settings
     requires_receipt = db.Column(db.Boolean, default=True, nullable=False)
     requires_approval = db.Column(db.Boolean, default=True, nullable=False)
-    default_tax_rate = db.Column(db.Numeric(5, 2), nullable=True)
+    default_tax_rate = db.Column(db.Numeric(7, 4), nullable=True)
     is_active = db.Column(db.Boolean, default=True, nullable=False)
 
     # Metadata

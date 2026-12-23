@@ -11,6 +11,7 @@ from app.models import Client, Invoice, Project, RecurringInvoice, Settings
 from app.utils.db import safe_commit
 from app.utils.error_handling import DEFAULT_CLIENT_ERROR, client_error_payload, client_error_response
 from app.utils.module_helpers import module_enabled
+from app.utils.tax_rates import parse_tax_rate
 
 recurring_invoices_bp = Blueprint("recurring_invoices", __name__)
 logger = logging.getLogger(__name__)
@@ -59,6 +60,8 @@ def create_recurring_invoice():
         client_address = request.form.get("client_address", "").strip()
         due_date_days = request.form.get("due_date_days", type=int, default=30)
         tax_rate = request.form.get("tax_rate", "0").strip()
+        tax2_rate = request.form.get("tax2_rate", "").strip()
+        tax2_compound = request.form.get("tax2_compound", "0").strip() in ("1", "on", "true", "yes", "compound")
         notes = request.form.get("notes", "").strip()
         terms = request.form.get("terms", "").strip()
         auto_send = request.form.get("auto_send") == "on"
@@ -84,7 +87,8 @@ def create_recurring_invoice():
                 return render_template("recurring_invoices/create.html")
 
         try:
-            tax_rate = Decimal(tax_rate)
+            tax_rate = parse_tax_rate(tax_rate)
+            tax2_rate = parse_tax_rate(tax2_rate) if tax2_rate else None
         except ValueError:
             flash(_("Invalid tax rate format"), "error")
             return render_template("recurring_invoices/create.html")
@@ -127,6 +131,8 @@ def create_recurring_invoice():
             client_address=client_address,
             due_date_days=due_date_days,
             tax_rate=tax_rate,
+            tax2_rate=tax2_rate,
+            tax2_compound=tax2_compound,
             notes=notes,
             terms=terms,
             currency_code=currency_code,
@@ -195,6 +201,19 @@ def edit_recurring_invoice(recurring_id):
 
     if request.method == "POST":
         # Update recurring invoice
+        try:
+            new_tax_rate = parse_tax_rate(request.form.get("tax_rate", "0"))
+            tax2_text = (request.form.get("tax2_rate") or "").strip()
+            new_tax2_rate = parse_tax_rate(tax2_text) if tax2_text else None
+        except ValueError:
+            flash(_("Invalid tax rate format"), "error")
+            return render_template(
+                "recurring_invoices/edit.html",
+                recurring=recurring,
+                projects=Project.query.filter_by(status="active").order_by(Project.name).all(),
+                clients=Client.query.filter_by(status="active").order_by(Client.name).all(),
+            )
+        tax2_compound_value = request.form.get("tax2_compound", "0").strip() in ("1", "on", "true", "yes", "compound")
         recurring.name = request.form.get("name", "").strip()
         recurring.frequency = request.form.get("frequency", "").strip()
         recurring.interval = request.form.get("interval", type=int, default=1)
@@ -211,7 +230,9 @@ def edit_recurring_invoice(recurring_id):
         recurring.client_email = request.form.get("client_email", "").strip()
         recurring.client_address = request.form.get("client_address", "").strip()
         recurring.due_date_days = request.form.get("due_date_days", type=int, default=30)
-        recurring.tax_rate = Decimal(request.form.get("tax_rate", "0"))
+        recurring.tax_rate = new_tax_rate
+        recurring.tax2_rate = new_tax2_rate
+        recurring.tax2_compound = tax2_compound_value
         recurring.notes = request.form.get("notes", "").strip()
         recurring.terms = request.form.get("terms", "").strip()
         recurring.auto_send = request.form.get("auto_send") == "on"

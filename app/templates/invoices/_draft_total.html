@@ -72,12 +72,23 @@
                         <button type="submit" class="btn btn-secondary btn-sm">{{ _('Save') }}</button>
                     </form>
                 </div>
+                {% if invoice.tax2_rate is not none %}
+                    {% for tax_line in invoice.tax_lines() %}
+                    <div class="flex justify-between py-2">
+                        <dt>{% if tax_line.kind == 'second' %}{{ _('Second tax %(rate)s%%', rate=tax_line.rate|format_tax_rate) }}{% else %}{{ _('VAT %(rate)s%%', rate=tax_line.rate|format_tax_rate) }}{% endif %}
+                            {% if tax_line.kind == 'second' and tax_line.compound %}<span class="block text-xs text-text-muted-light dark:text-text-muted-dark">{{ _('on the price plus the first tax') }}</span>{% endif %}
+                        </dt>
+                        <dd {% if tax_line.kind == 'second' %}id="draftTax2"{% else %}id="draftTaxFirst"{% endif %} data-live>{{ money(tax_line.amount) }} {{ invoice.currency_code }}</dd>
+                    </div>
+                    {% endfor %}
+                {% else %}
                 <div class="flex justify-between py-2">
-                    <dt>{{ _('VAT %(rate)s%%', rate=money(invoice.tax_rate)) }}
+                    <dt>{{ _('VAT %(rate)s%%', rate=invoice.tax_rate|format_tax_rate) }}
                         <span class="block text-xs text-text-muted-light dark:text-text-muted-dark">{{ (invoice.vat_category or 'S')|upper }}{% if invoice.vat_exemption_reason %} · {{ invoice.vat_exemption_reason }}{% endif %}</span>
                     </dt>
                     <dd id="draftTax" data-live>{{ money(invoice.tax_amount) }} {{ invoice.currency_code }}</dd>
                 </div>
+                {% endif %}
             </dl>
             <div class="mt-3 rounded-lg bg-indigo-50 dark:bg-indigo-900/30 p-4 flex justify-between items-center">
                 <span class="font-semibold">{{ _('Amount Due') }}</span>

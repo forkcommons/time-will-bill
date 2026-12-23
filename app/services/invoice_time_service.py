@@ -15,6 +15,7 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple, Union
 from sqlalchemy import and_, exists, or_
 
 from app import db
+from app.utils.tax_rates import parse_tax_rate
 from app.models import Invoice, InvoiceItem, InvoiceTimeLink, Project, TimeEntry
 from app.utils.invoice_time_entry_items import (
     LAYOUT_DETAILED,
@@ -1169,6 +1170,7 @@ class InvoiceTimeService:
         unit_price=None,
         *,
         hours: bool = False,
+        tax2_applies: bool = True,
     ) -> InvoiceItem:
         """Add a line typed in to a draft, after its other lines.
 
@@ -1188,6 +1190,7 @@ class InvoiceTimeService:
             description=description,
             quantity=quantity.quantize(MONEY_PLACES),
             unit_price=price.quantize(MONEY_PLACES),
+            tax2_applies=tax2_applies,
             position=self._next_position(invoice),
         )
         item.kind = LINE_KIND_MANUAL_HOURS if hours else LINE_KIND_MANUAL
@@ -1228,8 +1231,20 @@ class InvoiceTimeService:
                 if is_time:
                     item.price_edited = True
         if "tax_rate" in values:
-            rate = self.parse_amount(values["tax_rate"], "tax_rate", allow_empty=True, minimum=Decimal("0"))
-            item.tax_rate = rate
+            raw_rate = (str(values["tax_rate"]) if values["tax_rate"] is not None else "").strip()
+            if not raw_rate:
+                item.tax_rate = None
+            else:
+                try:
+                    item.tax_rate = parse_tax_rate(raw_rate.replace(",", "."))
+                except ValueError:
+                    raise InvalidLineValueError("tax_rate", "not_a_number") from None
+        if "tax2_applies" in values:
+            raw_applies = values["tax2_applies"]
+            if isinstance(raw_applies, str):
+                item.tax2_applies = raw_applies.strip().lower() in {"1", "true", "yes", "y", "on"}
+            else:
+                item.tax2_applies = bool(raw_applies)
         if "vat_category" in values:
             category = (values["vat_category"] or "").strip().upper() or None
             if category is not None and category not in VAT_CATEGORIES:

@@ -46,7 +46,7 @@
                         {% endif %}
                     </td>
                     <td class="p-4" data-label="{{ _('Currency') }}">{{ template.default_currency_code or 'EUR' }}</td>
-                    <td class="p-4" data-label="{{ _('Tax Rate') }}">{{ template.default_tax_rate or 0 }}%</td>
+                    <td class="p-4" data-label="{{ _('Tax Rate') }}">{{ (template.default_tax_rate or 0)|format_tax_rate }}%</td>
                     <td class="p-4" data-label="{{ _('Items') }}">{{ template.items_list|length }}</td>
                     <td class="p-4" data-label="{{ _('Usage') }}">{{ template.usage_count or 0 }}</td>
                     <td class="p-4" data-label="{{ _('Visibility') }}">

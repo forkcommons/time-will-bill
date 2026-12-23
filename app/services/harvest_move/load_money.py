@@ -45,6 +45,7 @@ from app.utils.paths import PathEscapeError, safe_path_under
 NO_REMINDER_POLICY_NAME = "Harvest bills: no reminders"
 ZERO = Decimal("0")
 CENT = Decimal("0.01")
+RATE_PLACES = Decimal("0.0001")
 RECEIPT_EXTENSIONS = frozenset({"png", "jpg", "jpeg", "gif", "webp", "pdf"})
 RECEIPT_STORED_PREFIX = "uploads/receipts"
 INVOICE_DIFFERENCE_FIELDS = ("currency", "state", "total", "tax", "paid", "owed")
@@ -653,8 +654,9 @@ def _load_invoices(context: HarvestLoadContext) -> list[_LoadedInvoice]:
         if used_fallback:
             context.warnings.append(_invoice_number_warning(harvest_id, raw_number, invoice_number))
 
-        tax1 = _dec(row.get("tax"))
-        tax2 = _dec(row.get("tax2"))
+        tax1 = _round4(_dec(row.get("tax")))
+        has_tax2 = row.get("tax2") not in (None, "")
+        tax2 = _round4(_dec(row.get("tax2"))) if has_tax2 else None
         tax_amount = _dec(row.get("tax_amount"))
         tax2_amount = _dec(row.get("tax2_amount"))
         discount_amount = _dec(row.get("discount_amount"))
@@ -664,25 +666,19 @@ def _load_invoices(context: HarvestLoadContext) -> list[_LoadedInvoice]:
         subtotal = line_sum - discount_amount
         total_tax_amount = tax_amount + tax2_amount
         total_amount = _dec(row.get("amount"))
-        invoice_tax_rate = _round2(tax1 + tax2)
-
-        stored_tax_rate = _round2(tax1)
-        stored_tax2_rate = _round2(tax2)
-        needs_tax_notes = _tax_reproduction_check(
+        needs_tax_notes, tax2_compound = _tax_reproduction_check(
             lines,
             discount_amount,
-            stored_tax_rate,
-            stored_tax2_rate,
             tax1,
-            tax2,
+            tax2 if tax2 is not None else ZERO,
             tax_amount,
             tax2_amount,
         )
-        invoice_notes = _invoice_notes(row, needs_tax_notes, tax1, tax_amount, tax2, tax2_amount)
+        invoice_notes = _invoice_notes(row, needs_tax_notes, tax1, tax_amount, tax2 or ZERO, tax2_amount)
         if needs_tax_notes:
             context.warnings.append(
-                f"Harvest invoice {harvest_id}: the 2-decimal tax rate(s) cannot reproduce the Harvest tax "
-                "amount; the Harvest tax rates and amounts were kept in the invoice notes."
+                f"Harvest invoice {harvest_id}: the tax rates cannot reproduce the Harvest tax amount; "
+                "the Harvest tax rates and amounts were kept in the invoice notes."
             )
 
         buyer_reference_source = _optional_text(row.get("purchase_order"))
@@ -711,7 +707,10 @@ def _load_invoices(context: HarvestLoadContext) -> list[_LoadedInvoice]:
             buyer_reference=buyer_reference,
             issue_date=issue_date,
             notes=invoice_notes,
-            tax_rate=invoice_tax_rate,
+            tax_rate=tax1,
+            tax2_rate=tax2,
+            tax2_compound=tax2_compound,
+            tax2_amount=tax2_amount,
             currency_code=currency,
             discount_percent=discount_percent,
             discount_amount=discount_amount,
@@ -756,7 +755,7 @@ def _load_invoices(context: HarvestLoadContext) -> list[_LoadedInvoice]:
             line_amount = _dec(line.get("amount"))
             taxed = bool(line.get("taxed"))
             taxed2 = bool(line.get("taxed2"))
-            line_tax_rate = _round2((tax1 if taxed else ZERO) + (tax2 if taxed2 else ZERO))
+            line_tax_rate = tax1 if taxed else ZERO
             description = str(line.get("description") or "")
             if _needs_rounding(quantity) or _needs_rounding(unit_price):
                 description = f"{description} ({format(quantity, 'f')} x {format(unit_price, 'f')})"
@@ -770,6 +769,7 @@ def _load_invoices(context: HarvestLoadContext) -> list[_LoadedInvoice]:
                 quantity=quantity,
                 unit_price=unit_price,
                 tax_rate=line_tax_rate,
+                tax2_applies=taxed2,
                 position=position,
             )
             item.total_amount = line_amount
@@ -887,13 +887,11 @@ def _invoice_number_warning(harvest_id: str, raw_number: str, stored_number: str
 def _tax_reproduction_check(
     lines: list[dict[str, Any]],
     discount_amount: Decimal,
-    stored_tax_rate: Decimal,
-    stored_tax2_rate: Decimal,
     tax1: Decimal,
     tax2: Decimal,
     harvest_tax_amount: Decimal,
     harvest_tax2_amount: Decimal,
-) -> bool:
+) -> tuple[bool, bool]:
     line_sum = sum((_dec(line.get("amount")) for line in lines), ZERO)
     subtotal = line_sum - discount_amount
     discount_ratio = Decimal("1")
@@ -902,26 +900,31 @@ def _tax_reproduction_check(
 
     base1 = ZERO
     base2 = ZERO
+    second_first_tax_raw = ZERO
     for line in lines:
         amount = _dec(line.get("amount")) * discount_ratio
-        if bool(line.get("taxed")):
+        taxed = bool(line.get("taxed"))
+        taxed2 = bool(line.get("taxed2"))
+        if taxed:
             base1 += amount
-        if bool(line.get("taxed2")):
+        if taxed2:
             base2 += amount
+            if taxed:
+                second_first_tax_raw += amount * (tax1 / Decimal("100"))
 
-    expected1 = (base1 * stored_tax_rate / Decimal("100")).quantize(CENT, rounding=ROUND_HALF_UP)
-    expected2 = (base2 * stored_tax2_rate / Decimal("100")).quantize(CENT, rounding=ROUND_HALF_UP)
-    line_mismatch = expected1 != _round2(harvest_tax_amount) or expected2 != _round2(harvest_tax2_amount)
-
-    invoice_rate = _round2(tax1 + tax2)
-    expected_invoice = (subtotal * invoice_rate / Decimal("100")).quantize(CENT, rounding=ROUND_HALF_UP)
-    invoice_mismatch = expected_invoice != _round2(harvest_tax_amount + harvest_tax2_amount)
-
-    rates_rounded = _needs_rounding(tax1 + tax2) or any(
-        _needs_rounding((tax1 if bool(line.get("taxed")) else ZERO) + (tax2 if bool(line.get("taxed2")) else ZERO))
-        for line in lines
+    expected1 = (base1 * tax1 / Decimal("100")).quantize(CENT, rounding=ROUND_HALF_UP)
+    expected2_simple = (base2 * tax2 / Decimal("100")).quantize(CENT, rounding=ROUND_HALF_UP)
+    expected2_compound = ((base2 + second_first_tax_raw) * tax2 / Decimal("100")).quantize(
+        CENT, rounding=ROUND_HALF_UP
     )
-    return line_mismatch or invoice_mismatch or rates_rounded
+
+    first_matches = expected1 == _round2(harvest_tax_amount)
+    simple_matches = expected2_simple == _round2(harvest_tax2_amount)
+    compound_matches = expected2_compound == _round2(harvest_tax2_amount)
+    compound = not simple_matches and compound_matches
+    second_matches = compound_matches if compound else simple_matches
+    rates_rounded = _needs_rate_rounding(tax1) or _needs_rate_rounding(tax2)
+    return (not first_matches or not second_matches or rates_rounded), compound
 
 
 def _invoice_notes(
@@ -1354,6 +1357,14 @@ def _safe_date(value: Any) -> date | None:
 def _dec(value: Any) -> Decimal:
     result = _to_decimal(value)
     return result if result is not None else ZERO
+
+
+def _round4(value: Decimal) -> Decimal:
+    return value.quantize(RATE_PLACES, rounding=ROUND_HALF_UP)
+
+
+def _needs_rate_rounding(value: Decimal) -> bool:
+    return _round4(value) != value
 
 
 def _round2(value: Decimal) -> Decimal:

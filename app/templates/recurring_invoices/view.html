@@ -56,7 +56,11 @@
             <dd class="text-sm text-gray-900 dark:text-gray-100">{{ recurring.due_date_days }} days from issue date</dd>
 
             <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">Tax Rate</dt>
-            <dd class="text-sm text-gray-900 dark:text-gray-100">{{ recurring.tax_rate }}%</dd>
+            <dd class="text-sm text-gray-900 dark:text-gray-100">{{ recurring.tax_rate|format_tax_rate }}%</dd>
+            {% if recurring.tax2_rate is not none %}
+            <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">Second tax</dt>
+            <dd class="text-sm text-gray-900 dark:text-gray-100">{{ recurring.tax2_rate|format_tax_rate }}%{% if recurring.tax2_compound %} (on the price plus the first tax){% else %} (on the price){% endif %}</dd>
+            {% endif %}
 
             <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">Currency</dt>
             <dd class="text-sm text-gray-900 dark:text-gray-100">{{ recurring.currency_code }}</dd>

@@ -152,7 +152,7 @@
                             {% endif %}
                             {% if quote.tax_amount > 0 %}
                             <tr>
-                                <td colspan="3" class="p-3 text-right font-medium">{{ _('Tax') }} ({{ "%.2f"|format(quote.tax_rate) }}%):</td>
+                                <td colspan="3" class="p-3 text-right font-medium">{{ _('Tax') }} ({{ quote.tax_rate|format_tax_rate }}%):</td>
                                 <td class="p-3 font-medium">{{ "%.2f"|format(quote.tax_amount) }} {{ quote.currency_code }}</td>
                             </tr>
                             {% endif %}
