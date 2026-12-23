@@ -162,8 +162,11 @@ class Client(db.Model):
 
     @property
     def estimated_total_cost(self):
-        """Calculate billable value of this client's billable projects."""
+        """Calculate billable value of this client's billable projects, including fixed fees."""
+        from datetime import date
+
         from app.services.entry_money_service import billable_money
+        from app.services.project_fee_service import fees_total_by_project
         from .project import Project
         from .time_entry import TimeEntry
 
@@ -172,7 +175,14 @@ class Client(db.Model):
             Project.billable.is_(True),
             TimeEntry.end_time.isnot(None),
         )
-        return float(billable_money(query))
+        project_ids = [
+            row[0]
+            for row in db.session.query(Project.id)
+            .filter(Project.client_id == self.id, Project.billable.is_(True))
+            .all()
+        ]
+        fees = sum(fees_total_by_project(date.min, date.max, project_ids).values(), Decimal("0"))
+        return float(billable_money(query) + fees)
 
     @property
     def prepaid_plan_enabled(self):

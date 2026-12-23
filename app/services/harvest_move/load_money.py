@@ -307,8 +307,18 @@ def build_money_report(context: HarvestLoadContext, *, local_ids: dict[str, dict
             continue
         candidates, _warnings = _fee_candidates(row, harvest_id, _project_name(row, harvest_id), today)
         for candidate in candidates:
-            if _valid_fee_amount(candidate.raw_amount) is not None:
-                expected_fees[candidate.map_id] = candidate
+            if _valid_fee_amount(candidate.raw_amount) is None:
+                continue
+            map_row = context.map_lookup.get(("project_fee", candidate.map_id))
+            if map_row is not None:
+                local_fee = db.session.get(ProjectFee, map_row.local_id) if map_row.local_id is not None else None
+                if local_fee is None:
+                    context.warnings.append(
+                        f"Project '{_project_name(row, harvest_id)}': fee '{candidate.name}' was loaded before and "
+                        "was deleted in the app; it was not made again and is not counted."
+                    )
+                    continue
+            expected_fees[candidate.map_id] = candidate
     file_fee_total = sum(
         (_valid_fee_amount(candidate.raw_amount) or ZERO for candidate in expected_fees.values()), ZERO
     )
@@ -621,22 +631,37 @@ def _load_project_fees(context: HarvestLoadContext) -> None:
         if project_map is None or project_map.local_id is None:
             continue
         project = db.session.get(Project, project_map.local_id)
-        if project is None or not project.is_fixed_fee:
+        if project is None:
             continue
         name = _project_name(row, harvest_id)
+        if not project.is_fixed_fee:
+            context.warnings.append(
+                f"Project '{name}': fixed fee in Harvest but billed by the hour here, so its fees were not loaded."
+            )
+            continue
         candidates, warnings = _fee_candidates(row, harvest_id, name, context.today)
         context.warnings.extend(warnings)
         for candidate in candidates:
-            if ("project_fee", candidate.map_id) in context.map_lookup:
-                context.already_there["fees"] += 1
+            existing_map = context.map_lookup.get(("project_fee", candidate.map_id))
+            if existing_map is not None:
+                existing_fee = (
+                    db.session.get(ProjectFee, existing_map.local_id) if existing_map.local_id is not None else None
+                )
+                if existing_fee is not None:
+                    context.already_there["fees"] += 1
                 continue
             amount = _valid_fee_amount(candidate.raw_amount)
             if amount is None:
-                context.skipped["fees"] += 1
-                context.warnings.append(
-                    f"Project '{name}': fee '{candidate.name}' was not imported because its amount is missing or "
-                    "not a valid non-negative amount."
-                )
+                if _fee_amount_missing(candidate.raw_amount):
+                    context.warnings.append(
+                        f"Project '{name}': fee '{candidate.name}' was not imported because no amount was given."
+                    )
+                else:
+                    context.skipped["fees"] += 1
+                    context.warnings.append(
+                        f"Project '{name}': fee '{candidate.name}' was not imported because its amount is not a "
+                        "valid non-negative amount."
+                    )
                 continue
             fee = ProjectFee(
                 project_id=project.id,
@@ -740,6 +765,14 @@ def _no_fee_warning(project_name: str) -> tuple[list[_FeeCandidate], list[str]]:
         f"Project '{project_name}' is a fixed fee project in Harvest, but the export gives no fee or fee schedule; "
         "no fees were made for it."
     ]
+
+
+def _fee_amount_missing(value: Any) -> bool:
+    if value is None:
+        return True
+    if isinstance(value, str):
+        return not value.strip()
+    return False
 
 
 def _valid_fee_amount(value: Any) -> Decimal | None:

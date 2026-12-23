@@ -38,6 +38,7 @@ from app.models import (
     PeppolInboundDocument,
     Project,
     ProjectCost,
+    ProjectFee,
     RateOverride,
     Settings,
     TimeEntry,
@@ -265,10 +266,27 @@ def _step_one_selection(data, client, projects, invoice=None):
         client_entries = data.flag("client_entries")
     else:
         by_project = InvoiceStepOneService().hours_by_project(client, offered, period, invoice, allowed)
+        fee_projects = set()
+        if offered and any(p.is_fixed_fee for p in projects):
+            # Fixed fee projects whose unbilled fee is due by the end of the period are ticked too
+            fee_query = (
+                db.session.query(ProjectFee.project_id)
+                .join(Project, Project.id == ProjectFee.project_id)
+                .filter(
+                    ProjectFee.project_id.in_(offered),
+                    ProjectFee.invoice_item_id.is_(None),
+                    Project.is_fixed_fee.is_(True),
+                )
+            )
+            if period.end is not None:
+                fee_query = fee_query.filter(ProjectFee.fee_date <= period.end)
+            fee_projects = {row[0] for row in fee_query.distinct().all()}
         if from_project_id in offered:
             project_ids = [from_project_id]
         else:
-            project_ids = [pid for pid in offered if by_project.get(pid, (0, 0))[1]] or offered[:1]
+            project_ids = [pid for pid in offered if by_project.get(pid, (0, 0))[1] or pid in fee_projects] or offered[
+                :1
+            ]
         client_entries = from_project_id not in offered and bool(by_project.get(None, (0, 0))[1])
     from app.services.invoice_costs_service import normalize_costs_layout
 

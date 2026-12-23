@@ -340,6 +340,54 @@ def test_reissue_correction_moves_the_fee_to_the_new_line(app, user, project, te
     assert unbilled_fees([project.id], include_invoice=draft) == [first, second]
 
 
+def test_update_and_delete_fee_lock_and_read_the_row_again_before_checking_is_billed(app, user, project, test_client):
+    from sqlalchemy import event
+
+    _fixed_project(project)
+    fee = create_fee(project, "Locked", date(2026, 4, 1), Decimal("100.00"), user.id)
+    invoice = _invoice(user, project, test_client)
+    db.session.commit()
+    stale = db.session.get(ProjectFee, fee.id)
+    assert stale.invoice_item_id is None
+    item = InvoiceItem(
+        invoice_id=invoice.id,
+        description="Test Project: Locked",
+        quantity=Decimal("1"),
+        unit_price=Decimal("100.00"),
+    )
+    db.session.add(item)
+    db.session.flush()
+    # Another request puts the fee on a bill while this session still holds the unbilled copy
+    db.session.execute(
+        sa.text("UPDATE project_fees SET invoice_id = :invoice_id, invoice_item_id = :item_id WHERE id = :fee_id"),
+        {"invoice_id": invoice.id, "item_id": item.id, "fee_id": fee.id},
+    )
+    db.session.flush()
+    assert stale.invoice_item_id is None
+
+    locked_selects = []
+
+    def capture(state):
+        if state.is_select and getattr(state.statement, "_for_update_arg", None) is not None:
+            locked_selects.append(state.statement)
+
+    event.listen(db.session, "do_orm_execute", capture)
+    try:
+        with pytest.raises(FeeError) as changed:
+            update_fee(stale, "Renamed", date(2026, 4, 2), Decimal("250.00"))
+        assert changed.value.code == "fee_billed"
+        with pytest.raises(FeeError) as deleted:
+            delete_fee(stale)
+        assert deleted.value.code == "fee_billed"
+    finally:
+        event.remove(db.session, "do_orm_execute", capture)
+    assert len(locked_selects) == 2
+    row = db.session.get(ProjectFee, fee.id)
+    assert row.invoice_item_id == item.id
+    assert (row.name, row.amount) == ("Locked", Decimal("100.00"))
+    db.session.rollback()
+
+
 # ---------------------------------------------------------------------------
 # Totals by project
 # ---------------------------------------------------------------------------
@@ -457,3 +505,17 @@ def test_migration_238_upgrade_and_downgrade_on_sqlite(migration_engine):
     assert "is_fixed_fee" not in {c["name"] for c in inspector.get_columns("projects")}
     with migration_engine.connect() as conn:
         assert conn.execute(sa.text("SELECT count(*) FROM projects")).scalar() == 1
+
+
+def test_add_fee_of_a_project_that_went_back_to_hourly_is_refused(app, user, project, test_client):
+    _fixed_project(project)
+    fee = create_fee(project, "Old fee", date(2026, 3, 1), "500.00", user.id)
+    set_fixed_fee(project, False)
+    invoice = _invoice(user, project, test_client)
+    db.session.commit()
+
+    with pytest.raises(FeeError) as refused:
+        add_fees_to_invoice(invoice, [fee.id])
+    assert refused.value.code == "not_fixed_fee"
+    assert fee.invoice_item_id is None
+    assert invoice.items.count() == 0

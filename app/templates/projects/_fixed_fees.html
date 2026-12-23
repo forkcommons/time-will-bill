@@ -16,7 +16,7 @@
                     <th class="py-1">{{ _('Name') }}</th>
                     <th class="py-1">{{ _('Date') }}</th>
                     <th class="py-1 text-right">{{ _('Amount') }}</th>
-                    <th class="py-1">{{ _('State') }}</th>
+                    <th class="py-1 pl-4">{{ _('State') }}</th>
                     {% if can_edit_fees %}<th class="py-1"><span class="sr-only">{{ _('Change') }}</span></th>{% endif %}
                 </tr>
             </thead>
@@ -26,7 +26,7 @@
                     <td class="py-2">{{ fee.name }}</td>
                     <td class="py-2 whitespace-nowrap">{{ fee.fee_date|format_date }}</td>
                     <td class="py-2 text-right tabular-nums whitespace-nowrap">{{ "%.2f"|format(fee.amount) }}</td>
-                    <td class="py-2">
+                    <td class="py-2 pl-4">
                         {% if fee.is_billed %}
                         <a class="text-primary hover:underline" href="{{ url_for('invoices.view_invoice', invoice_id=fee.invoice_id) if fee.invoice_id else '#' }}">{{ fee_invoices.get(fee.invoice_id) or _('View bill') }}</a>
                         {% else %}

@@ -1378,6 +1378,12 @@ def delete_project(project_id):
     if not user_can_delete_project(current_user, project):
         abort(403)
 
+    from app.services.project_fee_service import project_has_billed_fee
+
+    if project_has_billed_fee(project):
+        flash(_("Cannot delete project with a fee on a bill"), "error")
+        return redirect(url_for("projects.view_project", project_id=project_id))
+
     # Check if project has time entries
     if project.time_entries.count() > 0:
         flash(_("Cannot delete project with existing time entries"), "error")
@@ -1439,6 +1445,13 @@ def bulk_delete_projects():
             if not user_can_delete_project(current_user, project):
                 skipped_count += 1
                 errors.append(f"'{project.name}': Permission denied")
+                continue
+
+            from app.services.project_fee_service import project_has_billed_fee
+
+            if project_has_billed_fee(project):
+                skipped_count += 1
+                errors.append(f"'{project.name}': Has a fee on a bill")
                 continue
 
             # Check for time entries

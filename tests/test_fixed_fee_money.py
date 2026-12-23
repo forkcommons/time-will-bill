@@ -1,5 +1,8 @@
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from io import BytesIO
+
+from openpyxl import load_workbook
 
 from app import db
 from app.models import (
@@ -18,6 +21,7 @@ from app.services.invoice_time_service import InvoiceTimeService, not_fixed_fee_
 from app.services.metrics_service import MetricsService
 from app.services.project_fee_service import add_fees_to_invoice, create_fee
 from app.services.project_health_service import ProjectHealthService
+from app.services.reporting_service import ReportingService
 
 
 def _project(test_client, user, name="Fixed Fee Project", *, fixed=True, hourly_rate=None):
@@ -213,19 +217,29 @@ def test_profit_includes_fee_in_period_and_excludes_fee_outside_period(app, user
     assert only_fee_row["margin"] == 500.0
 
 
-def test_weekly_health_counts_fee_in_its_fee_week_and_health_work_value(app, user, test_client):
+def test_health_budget_uses_saved_hours_and_never_fees(app, user, test_client):
     project = _project(test_client, user)
     project.budget_amount = Decimal("1000.00")
     db.session.commit()
-    fee_day = date.today() - timedelta(days=2)
-    create_fee(project, "Milestone", fee_day, Decimal("300.00"), user.id)
+    recent_day = date.today() - timedelta(days=2)
+    create_fee(project, "Milestone", recent_day, Decimal("300.00"), user.id)
+    _entry(
+        user,
+        project,
+        hours="2",
+        rate="100.00",
+        start=datetime.combine(recent_day, datetime.min.time()) + timedelta(hours=9),
+    )
     db.session.commit()
 
     health = ProjectHealthService.get_health(project)
-    iso = fee_day.isocalendar()
+    iso = recent_day.isocalendar()
     week = f"{iso[0]}-W{iso[1]:02d}"
-    assert health["budget"]["consumed"] == 300.0
-    assert {row["week"]: row["amount"] for row in health["weekly_spend"]}[week] == 300.0
+    weekly = {row["week"]: row["amount"] for row in health["weekly_spend"]}
+    assert health["budget"]["consumed"] == 200.0
+    assert health["budget"]["burn_percent"] == 20.0
+    assert weekly[week] == 200.0
+    assert sum(weekly.values()) == 200.0
 
 
 def test_analytics_adds_fees_for_admin_only(app, client, user, admin_user, test_client):
@@ -288,3 +302,100 @@ def test_project_lists_split_budget_from_money_and_count_the_fee(app, user, test
         assert project.total_project_value == 900.0
         data = project.to_dict()
         assert (data["budget_consumed_amount"], data["estimated_cost"], data["total_project_value"]) == (100, None, 900)
+
+
+def test_reports_count_fees_for_all_viewers_and_leave_them_out_for_one_user(app, client, user, admin_user, test_client):
+    fixed = _project(test_client, user, name="Fixed Report")
+    fee_only = _project(test_client, user, name="Fee Only Report")
+    hourly = _project(test_client, user, name="Hourly Report", fixed=False, hourly_rate=Decimal("100.00"))
+    create_fee(fixed, "January fee", date(2026, 1, 15), Decimal("1000.00"), user.id)
+    create_fee(fixed, "March fee", date(2026, 3, 15), Decimal("500.00"), user.id)
+    create_fee(fee_only, "Setup", date(2026, 1, 20), Decimal("400.00"), user.id)
+    _entry(user, fixed, hours="2", rate="120", start=datetime(2026, 1, 10, 9))
+    _entry(user, hourly, hours="1", rate="100", start=datetime(2026, 1, 11, 9))
+    db.session.commit()
+
+    start = datetime(2026, 1, 1)
+    end = datetime(2026, 1, 31, 23, 59, 59)
+
+    report = ReportingService().get_project_report_data(start_dt=start, end_dt=end, can_view_all=True)
+    by_id = {row["id"]: row for row in report["projects_data"]}
+    fixed_row = by_id[fixed.id]
+    assert fixed_row["billable_amount"] == 0.0
+    assert fixed_row["fees"] == 1000.0
+    assert fixed_row["total_value"] == 1000.0
+    fee_only_row = by_id[fee_only.id]
+    assert fee_only_row["total_hours"] == 0.0
+    assert fee_only_row["billable_amount"] == 0.0
+    assert fee_only_row["fees"] == 400.0
+    assert fee_only_row["total_value"] == 400.0
+    hourly_row = by_id[hourly.id]
+    assert hourly_row["billable_amount"] == 100.0
+    assert hourly_row["fees"] == 0.0
+    assert hourly_row["total_value"] == 100.0
+    assert report["summary"]["fees"] == 1400.0
+    assert report["summary"]["total_billable_amount"] == 100.0
+    assert report["summary"]["total_project_value"] == 1500.0
+    assert report["summary"]["total_project_value"] == sum(row["total_value"] for row in report["projects_data"])
+
+    limited = ReportingService().get_project_report_data(
+        start_dt=start, end_dt=end, current_user_id=user.id, can_view_all=False
+    )
+    assert limited["summary"]["fees"] == 0.0
+    assert all(row["fees"] == 0.0 for row in limited["projects_data"])
+    assert next(row for row in limited["projects_data"] if row["id"] == fixed.id)["total_value"] == 0.0
+    assert all(row["id"] != fee_only.id for row in limited["projects_data"])
+
+    filtered = ReportingService().get_project_report_data(
+        start_dt=start, end_dt=end, user_id_filter=user.id, can_view_all=True
+    )
+    assert filtered["summary"]["fees"] == 0.0
+    assert all(row["fees"] == 0.0 for row in filtered["projects_data"])
+    assert next(row for row in filtered["projects_data"] if row["id"] == fixed.id)["total_value"] == 0.0
+
+    summary = ReportingService().get_project_summary(fixed.id, start_date=start, end_date=end)
+    assert summary["revenue"]["potential"] == 1000.0
+    summary_all = ReportingService().get_project_summary(fixed.id)
+    assert summary_all["revenue"]["potential"] == 1500.0
+    assert test_client.estimated_total_cost == 2000.0
+
+    _login(client, admin_user)
+    export = client.get("/reports/project/export/excel?start_date=2026-01-01&end_date=2026-01-31")
+    assert export.status_code == 200
+    rows = list(load_workbook(BytesIO(export.data)).active.iter_rows(min_row=4, values_only=True))
+    data_rows = [row for row in rows if row[0] and row[0] != "TOTALS"]
+    totals_row = next(row for row in rows if row[0] == "TOTALS")
+    assert {row[0] for row in data_rows} >= {"Fixed Report", "Fee Only Report", "Hourly Report"}
+    assert Decimal(str(totals_row[7])) == sum(Decimal(str(row[7])) for row in data_rows)
+    assert Decimal(str(totals_row[7])) == Decimal(str(report["summary"]["total_project_value"]))
+
+    page = client.get("/reports/project?start_date=2026-01-01&end_date=2026-01-31")
+    assert page.status_code == 200
+    page_html = page.get_data(as_text=True)
+    assert "Fee Only Report" in page_html
+    assert "Fixed Report" in page_html
+
+
+def test_unpaid_hours_leave_out_hours_a_fixed_fee_covers(app, client, user, admin_user, test_client):
+    fixed = _project(test_client, user, name="Covered Project")
+    hourly = _project(test_client, user, name="Hourly Project", fixed=False)
+    _entry(user, fixed, hours="2")
+    _entry(user, hourly, hours="3")
+    listed = _entry(user, fixed, hours="4", start=datetime(2026, 1, 16, 9))
+    _link(_invoice(test_client, fixed, user, status="sent", number="INV-COVERED"), listed)
+
+    report = ReportingService().get_unpaid_hours_report_data(
+        datetime(2026, 1, 1), datetime(2026, 1, 31), can_view_all=True
+    )
+    assert report["summary"]["total_unpaid_hours"] == 7.0
+
+    _login(client, admin_user)
+    response = client.get("/reports/unpaid-hours/export/excel?start_date=2026-01-01&end_date=2026-01-31")
+    assert response.status_code == 200
+    cells = [
+        cell
+        for sheet in load_workbook(BytesIO(response.data)).worksheets
+        for row in sheet.iter_rows(values_only=True)
+        for cell in row
+    ]
+    assert 7 in cells and 9 not in cells

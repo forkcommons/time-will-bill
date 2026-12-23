@@ -431,14 +431,60 @@ def test_dry_run_reports_fees_and_rolls_them_back(app, admin_user, tmp_path, mon
     assert ProjectFee.query.count() == 2
 
 
-def test_invalid_fixed_fee_skips_load_and_old_unsupported_warning_is_gone(app, admin_user, tmp_path, monkeypatch):
+def test_missing_fixed_fee_amount_warns_but_does_not_refuse_the_load(app, admin_user, tmp_path, monkeypatch):
     _fixed_day(monkeypatch)
     projects = [
         _project(401, "No Fee Given", 201, fee=None, fee_schedule="single"),
-        _project(402, "Hourly With Fee", 201, is_fixed_fee=False, fee=50),
+        _project(402, "Empty Fee Given", 201, fee="", fee_schedule="single"),
+        _project(
+            403,
+            "Milestone Without Amount",
+            201,
+            fee_schedule="milestone",
+            milestones=[
+                {"id": 1, "name": "Part With Amount", "date": "2025-02-01", "amount": 100.0},
+                {"id": 2, "name": "Part Without Amount", "date": "2025-03-01", "amount": None},
+                {"id": 3, "name": "Part With Blank Amount", "date": "2025-04-01", "amount": ""},
+            ],
+        ),
+        _project(404, "Hourly With Fee", 201, is_fixed_fee=False, fee=50),
     ]
     folder = _write_export(
-        tmp_path / "invalid",
+        tmp_path / "missing-fee",
+        resources={"clients": [_client(201, "Example Client")], "projects": projects},
+    )
+
+    report = load_export(folder, admin_user.id)
+
+    assert report["ok"] is True
+    assert report["saved"] is True
+    assert report["skipped"]["fees"] == 0
+    assert report["fees"]["ok"] is True
+    assert report["created"]["fees"] == 1
+    assert any("does not import fixed fee billing" in warning for warning in report["warnings"]) is False
+    assert sum("fee 'Fixed fee' was not imported" in warning for warning in report["warnings"]) == 2
+    assert sum("fee 'Part Without Amount' was not imported" in warning for warning in report["warnings"]) == 1
+    assert sum("fee 'Part With Blank Amount' was not imported" in warning for warning in report["warnings"]) == 1
+    assert any(
+        "Harvest budget settings that TimeTracker did not apply: fee 50" in warning for warning in report["warnings"]
+    )
+    assert [fee.name for fee in _fees_for(403)] == ["Part With Amount"]
+
+
+def test_wrong_fixed_fee_amount_still_refuses_the_load(app, admin_user, tmp_path, monkeypatch):
+    _fixed_day(monkeypatch)
+    projects = [
+        _project(401, "Text Fee", 201, fee="not a number", fee_schedule="single"),
+        _project(
+            402,
+            "Negative Milestone",
+            201,
+            fee_schedule="milestone",
+            milestones=[{"id": 1, "name": "Owed", "date": "2025-02-01", "amount": -5}],
+        ),
+    ]
+    folder = _write_export(
+        tmp_path / "wrong-fee",
         resources={"clients": [_client(201, "Example Client")], "projects": projects},
     )
 
@@ -446,11 +492,80 @@ def test_invalid_fixed_fee_skips_load_and_old_unsupported_warning_is_gone(app, a
 
     assert report["ok"] is False
     assert report["saved"] is False
-    assert report["skipped"]["fees"] == 1
-    assert any("does not import fixed fee billing" in warning for warning in report["warnings"]) is False
+    assert report["skipped"]["fees"] == 2
     assert any("fee 'Fixed fee' was not imported" in warning for warning in report["warnings"])
-    assert any(
-        "Harvest budget settings that TimeTracker did not apply: fee 50" in warning for warning in report["warnings"]
-    )
+    assert any("fee 'Owed' was not imported" in warning for warning in report["warnings"])
     assert ProjectFee.query.count() == 0
     assert Project.query.count() == 0
+
+
+def test_deleted_loaded_fee_is_not_made_again_and_does_not_fail_the_load(app, admin_user, tmp_path, monkeypatch):
+    _fixed_day(monkeypatch)
+    projects = [
+        _project(
+            401,
+            "Fixed Project",
+            201,
+            fee_schedule="milestone",
+            starts_on="2025-02-01",
+            milestones=[
+                {"id": 1, "name": "Part One", "date": "2025-02-01", "amount": 100.0},
+                {"id": 2, "name": "Part Two", "date": "2025-03-01", "amount": 200.0},
+            ],
+        ),
+    ]
+    folder = _write_export(
+        tmp_path / "deleted-fee",
+        resources={"clients": [_client(201, "Example Client")], "projects": projects},
+    )
+
+    first = load_export(folder, admin_user.id)
+    assert first["ok"] is True
+    fees = _fees_for(401)
+    assert [fee.name for fee in fees] == ["Part One", "Part Two"]
+    db.session.delete(fees[0])
+    db.session.commit()
+    assert ProjectFee.query.count() == 1
+
+    second = load_export(folder, admin_user.id)
+
+    assert second["ok"] is True
+    assert second["saved"] is True
+    assert second["created"]["fees"] == 0
+    assert second["already_there"]["fees"] == 1
+    assert second["fees"]["file"]["count"] == 1
+    assert second["fees"]["database"]["count"] == 1
+    assert second["fees"]["ok"] is True
+    assert [fee.name for fee in _fees_for(401)] == ["Part Two"]
+    deleted_warnings = [warning for warning in second["warnings"] if "Part One" in warning]
+    assert len(deleted_warnings) == 1
+    assert "deleted" in deleted_warnings[0]
+    assert "Fixed Project" in deleted_warnings[0]
+
+    third = load_export(folder, admin_user.id)
+    assert third["ok"] is True
+    assert third["fees"]["ok"] is True
+    assert ProjectFee.query.count() == 1
+
+
+def test_second_load_warns_when_the_project_is_hourly_here(app, admin_user, tmp_path, monkeypatch):
+    _fixed_day(monkeypatch)
+    folder = _write_export(
+        tmp_path / "hourly-here",
+        resources={
+            "clients": [_client(201, "Example Client")],
+            "projects": [_project(401, "Fixed Project", 201, fee_schedule="single", fee=100.0)],
+        },
+    )
+    assert load_export(folder, admin_user.id)["ok"] is True
+    for fee in _fees_for(401):
+        db.session.delete(fee)
+    HarvestImportMap.query.filter_by(kind="project_fee").delete()
+    _project_for(401).is_fixed_fee = False
+    db.session.commit()
+
+    second = load_export(folder, admin_user.id)
+
+    assert second["ok"] is True
+    assert ProjectFee.query.count() == 0
+    assert any("billed by the hour here" in warning for warning in second["warnings"])

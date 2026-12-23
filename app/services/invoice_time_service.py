@@ -195,6 +195,11 @@ def not_fixed_fee_clause():
     return or_(TimeEntry.project_id.is_(None), ~TimeEntry.project.has(Project.is_fixed_fee.is_(True)))
 
 
+def not_covered_by_fee_clause():
+    """SQL condition: a fixed fee does not cover the entry; hours a bill already lists stay in."""
+    return or_(not_fixed_fee_clause(), _active_link_exists())
+
+
 class InvoiceTimeService:
     """Links between time entries and invoice lines."""
 

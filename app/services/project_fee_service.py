@@ -107,26 +107,50 @@ def create_monthly_fees(project: Project, name, amount, first_date, months, user
     return fees
 
 
+def _locked_fee(fee: ProjectFee) -> ProjectFee:
+    """Read the fee again under a row lock, so a fee just put on another bill is seen as billed."""
+    fee_id = getattr(fee, "id", None)
+    if fee_id is None:
+        return fee
+    locked = ProjectFee.query.filter(ProjectFee.id == fee_id).populate_existing().with_for_update().one_or_none()
+    return locked if locked is not None else fee
+
+
 def update_fee(fee: ProjectFee, name, fee_date, amount) -> ProjectFee:
     """Change an unbilled fee; a billed fee stays as its bill line is."""
-    if fee.is_billed:
+    locked = _locked_fee(fee)
+    if locked.is_billed:
         raise FeeError("fee_billed", "This fee is on a bill. Take it off the draft bill to change it.")
     clean_name = _clean_name(name)
     clean_date = _clean_date(fee_date)
     clean_amount = _clean_amount(amount)
-    fee.name = clean_name
-    fee.fee_date = clean_date
-    fee.amount = clean_amount
+    locked.name = clean_name
+    locked.fee_date = clean_date
+    locked.amount = clean_amount
     db.session.flush()
-    return fee
+    return locked
 
 
 def delete_fee(fee: ProjectFee) -> None:
     """Delete an unbilled fee; a billed fee must be taken off its bill first."""
-    if fee.is_billed:
+    locked = _locked_fee(fee)
+    if locked.is_billed:
         raise FeeError("fee_billed", "This fee is on a bill. Take it off the draft bill to delete it.")
-    db.session.delete(fee)
+    db.session.delete(locked)
     db.session.flush()
+
+
+def project_has_billed_fee(project) -> bool:
+    """Whether a fee of ``project`` is on a bill, which stops the project being deleted."""
+    project_id = project if isinstance(project, int) else getattr(project, "id", None)
+    if project_id is None:
+        return False
+    return (
+        db.session.query(ProjectFee.id)
+        .filter(ProjectFee.project_id == project_id, ProjectFee.invoice_item_id.isnot(None))
+        .first()
+        is not None
+    )
 
 
 def set_fixed_fee(project: Project, value: bool) -> Project:
@@ -197,7 +221,7 @@ def add_fees_to_invoice(invoice, fee_ids) -> List[InvoiceItem]:
     """Put each fee on one ordinary line of a draft bill and recalculate it.
 
     The fee rows are locked so two bills cannot take the same fee. Raises ``FeeError`` with
-    ``not_draft``, ``not_found``, ``fee_billed`` or ``wrong_client``.
+    ``not_draft``, ``not_found``, ``fee_billed``, ``wrong_client`` or ``not_fixed_fee``.
     """
     if invoice is None:
         raise FeeError("not_found", "Invoice not found.")
@@ -225,6 +249,8 @@ def add_fees_to_invoice(invoice, fee_ids) -> List[InvoiceItem]:
         project = fee.project
         if project is None or project.client_id != invoice.client_id:
             raise FeeError("wrong_client", f"The fee '{fee.name}' belongs to another client's project.")
+        if not project.is_fixed_fee:
+            raise FeeError("not_fixed_fee", f"The project of the fee '{fee.name}' is billed by the hour.")
     positions = [item.position or 0 for item in invoice.items.all()]
     next_position = max(positions) + 1 if positions else 0
     items: List[InvoiceItem] = []
@@ -330,6 +356,7 @@ __all__ = [
     "delete_fee",
     "fees_total_by_project",
     "move_fees",
+    "project_has_billed_fee",
     "release_invoice_fees",
     "release_line_fees",
     "set_fixed_fee",

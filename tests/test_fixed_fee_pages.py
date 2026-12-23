@@ -1,6 +1,7 @@
 """Fixed fees on the project pages, step 1 of a bill, the draft page and the PDF HTML."""
 
 import re
+import uuid
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
@@ -9,9 +10,9 @@ from factories import ClientFactory, ProjectFactory, TimeEntryFactory, UserFacto
 from flask import g
 
 from app import db
-from app.models import Invoice, InvoiceItem, Project, ProjectFee
-from app.services.invoice_step_one_service import resolve_period
-from app.services.project_fee_service import set_fixed_fee
+from app.models import ApiToken, Invoice, InvoiceItem, Project, ProjectFee, TimeEntry
+from app.services.invoice_step_one_service import InvoiceStepOneService, resolve_period
+from app.services.project_fee_service import add_fees_to_invoice, set_fixed_fee
 
 pytestmark = [pytest.mark.routes]
 
@@ -159,6 +160,35 @@ def _fee_lines(invoice):
         for item in Invoice.query.get(invoice.id).items.all()
         if item.description in ("Website: Deposit", "Website: Retainer")
     ]
+
+
+def _checked_projects(html):
+    return {
+        int(value)
+        for value in re.findall(
+            r'<input type="checkbox" class="js-project" name="project_ids" value="(\d+)"[^>]*checked', html
+        )
+    }
+
+
+def _project_with_a_billed_fee(user, setup, name="Delete Me"):
+    project = ProjectFactory(name=name, client_id=setup["client"].id)
+    set_fixed_fee(project, True)
+    db.session.flush()
+    fee = setup["fee"](project, "Phase", LAST.start, "100.00")
+    invoice = Invoice(
+        invoice_number=f"INV-DEL-{uuid.uuid4().hex[:8]}",
+        project_id=project.id,
+        client_name=setup["client"].name,
+        due_date=date.today() + timedelta(days=30),
+        created_by=user.id,
+        client_id=setup["client"].id,
+    )
+    db.session.add(invoice)
+    db.session.flush()
+    add_fees_to_invoice(invoice, [fee.id])
+    db.session.commit()
+    return project, fee, invoice
 
 
 # --- the project form ---------------------------------------------------------------------------
@@ -483,3 +513,169 @@ def test_project_page_offers_the_fee_forms_to_who_can_edit(client, user, setup):
     page = client.get(f"/projects/{setup['fixed'].id}").get_data(as_text=True)
     assert "Add monthly fees" in page
     assert f"/fees/{setup['fees']['deposit'].id}/delete" in page
+
+
+# --- review faults -------------------------------------------------------------------------------
+
+
+def test_a_draft_keeps_the_fee_of_another_project_when_step_one_is_saved(client, user, setup):
+    _login(client, user)
+    hourly, fixed = setup["hourly"], setup["fixed"]
+    invoice = _create_invoice(client, setup, projects=("hourly", "fixed"), fees=("deposit",), seen=("deposit", "later"))
+    assert invoice.project_id == hourly.id
+    line = _fee_lines(invoice)[0]
+
+    page = client.get(f"/invoices/{invoice.id}/step-1").get_data(as_text=True)
+    checked = _checked_projects(page)
+    assert fixed.id in checked
+    posted = tuple(name for name, project in (("hourly", hourly), ("fixed", fixed)) if project.id in checked)
+    resp = client.post(
+        f"/invoices/{invoice.id}/step-1",
+        data=_step_one_form(setup, projects=posted, fees=("deposit",), seen=("deposit", "later")),
+    )
+    assert resp.status_code == 302, resp.get_data(as_text=True)[:1000]
+    deposit = _reload(setup["fees"]["deposit"])
+    assert deposit.invoice_id == invoice.id and deposit.invoice_item_id == line.id
+    assert [item.id for item in _fee_lines(invoice)] == [line.id]
+
+
+def test_after_the_x_a_freed_fee_is_offered_only_while_its_project_is_still_on_the_bill(client, user, setup):
+    _login(client, user)
+    fixed = setup["fixed"]
+    invoice = _create_invoice(client, setup, projects=("fixed",), fees=("deposit",), seen=("deposit", "later"))
+    line = _fee_lines(invoice)[0]
+    resp = client.post(f"/invoices/{invoice.id}/lines/{line.id}/delete", headers=JSON)
+    assert resp.status_code == 200, resp.get_data(as_text=True)[:1000]
+    assert _reload(setup["fees"]["deposit"]).invoice_item_id is None
+    html = client.get(f"/invoices/{invoice.id}").get_data(as_text=True)
+    # Website is still the draft's own project, so its freed fee is offered again
+    assert "Fixed fees not billed yet" in html
+    assert "Deposit" in html.split('id="unbilledFees"', 1)[1]
+
+    # A bill on another project, with no other line of Website on it, does not offer the fee again
+    second = _create_invoice(client, setup, projects=("hourly", "fixed"), fees=("deposit",), seen=("deposit", "later"))
+    line = _fee_lines(second)[0]
+    resp = client.post(f"/invoices/{second.id}/lines/{line.id}/delete", headers=JSON)
+    assert resp.status_code == 200, resp.get_data(as_text=True)[:1000]
+    html = client.get(f"/invoices/{second.id}").get_data(as_text=True)
+    assert "Fixed fees not billed yet" not in html
+
+
+def test_step_one_uses_an_edited_fee_lines_net_and_save_keeps_the_edit(client, user, setup):
+    _login(client, user)
+    invoice = _create_invoice(client, setup, projects=("fixed",), fees=("deposit",), seen=("deposit", "later"))
+    line = _fee_lines(invoice)[0]
+    resp = client.post(f"/invoices/{invoice.id}/lines/{line.id}", data={"unit_price": "800.00"}, headers=JSON)
+    assert resp.status_code == 200, resp.get_data(as_text=True)[:1000]
+    assert _reload(line).unit_price == Decimal("800.00")
+
+    res = _summary(
+        client, setup, invoice_id=invoice.id, projects=("fixed",), fees=("deposit",), seen=("deposit", "later")
+    )
+    summary_html = res["html"]["summary"]
+    assert "data-summary-amount>800.00 EUR<" in summary_html
+    assert "800.00 in fixed fees" in summary_html
+    assert "500.00 in fixed fees" not in summary_html
+
+    resp = client.post(
+        f"/invoices/{invoice.id}/step-1",
+        data=_step_one_form(setup, projects=("fixed",), fees=("deposit",), seen=("deposit", "later")),
+    )
+    assert resp.status_code == 302, resp.get_data(as_text=True)[:1000]
+    kept = _reload(line)
+    assert kept.unit_price == Decimal("800.00") and kept.quantity == Decimal("1")
+    assert Decimal(str(_reload(invoice).total_amount)) == Decimal("800.00")
+
+
+def test_recollect_keeps_hours_on_the_draft_when_their_project_becomes_fixed_fee(client, user, setup):
+    _login(client, user)
+    hourly = setup["hourly"]
+    entry = TimeEntry.query.filter_by(project_id=hourly.id).one()
+    invoice = _create_invoice(client, setup, projects=("hourly",), hours_layout="project")
+    assert [item.kind for item in invoice.items.all()] == ["time"]
+
+    set_fixed_fee(hourly, True)
+    db.session.commit()
+    # Another layout collects the hours again: the hours the draft already had stay available
+    resp = client.post(
+        f"/invoices/{invoice.id}/step-1",
+        data=_step_one_form(setup, projects=("hourly",), hours_layout="person"),
+    )
+    assert resp.status_code == 302, resp.get_data(as_text=True)[:1000]
+    invoice = _reload(invoice)
+    time_lines = [item for item in invoice.items.all() if item.kind == "time"]
+    assert len(time_lines) == 1
+    assert Decimal(str(time_lines[0].quantity)) == Decimal("1.00")
+    assert [link.time_entry_id for link in invoice.time_links.all()] == [entry.id]
+
+
+@pytest.mark.parametrize("status", ["archived", "completed"])
+def test_client_projects_offers_an_inactive_fixed_fee_project_only_while_it_has_an_unbilled_fee(
+    client, user, setup, status
+):
+    _login(client, user)
+    project = ProjectFactory(name=f"Dormant {status}", client_id=setup["client"].id, status=status)
+    set_fixed_fee(project, True)
+    db.session.commit()
+    service = InvoiceStepOneService()
+    assert project.id not in {p.id for p in service.client_projects(setup["client"], user)}
+
+    fee = setup["fee"](project, "Final milestone", LAST.start, "250.00")
+    assert project.id in {p.id for p in service.client_projects(setup["client"], user)}
+
+    # Once the fee is on another bill, the inactive project with no hours is not offered again
+    other = _create_invoice(client, setup, projects=("fixed",))
+    add_fees_to_invoice(other, [fee.id])
+    db.session.commit()
+    assert project.id not in {p.id for p in service.client_projects(setup["client"], user)}
+
+
+def test_a_new_bill_ticks_fixed_fee_projects_with_an_unbilled_fee_due_by_the_period_end(client, user, setup):
+    _login(client, user)
+    due = ProjectFactory(name="Due Retainer", client_id=setup["client"].id)
+    late = ProjectFactory(name="Late Retainer", client_id=setup["client"].id)
+    billed = ProjectFactory(name="Billed Retainer", client_id=setup["client"].id)
+    for project in (due, late, billed):
+        set_fixed_fee(project, True)
+    db.session.commit()
+    setup["fee"](due, "Monthly", LAST.end, "400.00")
+    setup["fee"](late, "Next month", LAST.end + timedelta(days=1), "400.00")
+    billed_fee = setup["fee"](billed, "Already billed", LAST.start, "300.00")
+    other = _create_invoice(client, setup, projects=("hourly",))
+    add_fees_to_invoice(other, [billed_fee.id])
+    db.session.commit()
+
+    html = client.get(f"/invoices/new?client_id={setup['client'].id}").get_data(as_text=True)
+    checked = _checked_projects(html)
+    assert due.id in checked
+    assert late.id not in checked
+    assert billed.id not in checked
+
+
+def test_deleting_a_project_with_a_fee_on_a_bill_is_refused_every_way(client, user, setup, api_token):
+    _login(client, user)
+    project, _fee, _invoice = _project_with_a_billed_fee(user, setup)
+
+    resp = client.post(f"/projects/{project.id}/delete", follow_redirects=True)
+    assert resp.status_code == 200
+    assert "Cannot delete project with a fee on a bill" in resp.get_data(as_text=True)
+    assert db.session.get(Project, project.id) is not None
+
+    resp = client.post("/projects/bulk-delete", data={"project_ids[]": [project.id]}, follow_redirects=True)
+    assert resp.status_code == 200
+    assert "Has a fee on a bill" in resp.get_data(as_text=True)
+    assert db.session.get(Project, project.id) is not None
+
+    _token, plain = api_token
+    resp = client.delete(f"/api/v1/projects/{project.id}", headers={"Authorization": f"Bearer {plain}"})
+    assert resp.status_code == 200  # the API archives; the project and its fee stay
+    assert _reload(project).status == "archived"
+    assert ProjectFee.query.filter_by(project_id=project.id).count() == 1
+
+
+def test_fixed_fees_table_puts_space_between_amount_and_state(client, user, setup):
+    _login(client, user)
+    html = client.get(f"/projects/{setup['fixed'].id}").get_data(as_text=True)
+    section = html.split('id="fixed-fees"', 1)[1]
+    assert re.search(r'<th class="py-1 pl-4">\s*State\s*</th>', section)
+    assert section.count('<td class="py-2 pl-4">') == 2
