@@ -306,7 +306,8 @@ def _collect_lines(invoice: Any) -> List[Dict[str, Any]]:
     lines: List[Dict[str, Any]] = []
     try:
         for it in list(getattr(invoice, "items", []) or []):
-            line_total = getattr(it, "line_net", None)
+            # A credit note line keeps its exact amount in total_amount.
+            line_total = None if getattr(it, "credit_note_id", None) else getattr(it, "line_net", None)
             if line_total is None:
                 line_total = getattr(it, "total_amount", 0) or 0
             lines.append(
