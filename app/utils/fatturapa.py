@@ -55,6 +55,24 @@ def _money(value: Any, places: int = 2) -> str:
     return str(d.quantize(q, rounding=ROUND_HALF_UP))
 
 
+def _rate(value: Any) -> str:
+    """Format a tax percentage with at least 2 and up to 4 decimals."""
+    try:
+        d = Decimal(str(value if value is not None else 0))
+    except Exception:
+        d = Decimal("0")
+    q = d.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+    whole, frac = format(q, "f").split(".")
+    frac = frac.rstrip("0") or "0"
+    return f"{whole}.{frac.ljust(2, '0')}"
+
+
+def _refuse_second_tax(document: Any) -> None:
+    amount = Decimal(str(getattr(document, "tax2_amount", 0) or 0))
+    if getattr(document, "tax2_rate", None) is not None or amount != 0:
+        raise ValueError("Electronic invoices cannot include a second tax. Remove the second tax before exporting.")
+
+
 def _unit_price(value: Any) -> str:
     """Amount8DecimalType: require at least 2 decimal places, up to 8."""
     raw = _money(value, places=8)
@@ -379,6 +397,7 @@ def build_fatturapa_xml(
     Returns (xml_string, filename, sha256_hex).
     Call validate_fatturapa_ready first in routes.
     """
+    _refuse_second_tax(invoice)
     formato = determine_formato(client)
     codice_dest, pec_dest = resolve_codice_destinatario(client)
     transmitter = _transmitter_id(settings)
@@ -515,7 +534,7 @@ def build_fatturapa_xml(
                 _set_text(sc, "Importo", _money(line_disc_amt))
         _set_text(det, "PrezzoTotale", _money(line_total))
         line_tax_rate = Decimal(str(line.get("line_tax_rate") or tax_rate))
-        _set_text(det, "AliquotaIVA", _money(line_tax_rate))
+        _set_text(det, "AliquotaIVA", _rate(line_tax_rate))
         line_natura = line.get("natura") or natura
         if line_natura:
             _set_text(det, "Natura", line_natura)
@@ -532,7 +551,7 @@ def build_fatturapa_xml(
             grp_cat = grp.get("category") or ("" if grp_rate > 0 else "O")
             grp_natura = resolve_natura_for_category(grp_cat, grp_rate) if grp_cat != "S" else ""
             riep = _sub(beni, "DatiRiepilogo")
-            _set_text(riep, "AliquotaIVA", _money(grp_rate))
+            _set_text(riep, "AliquotaIVA", _rate(grp_rate))
             if grp_natura:
                 _set_text(riep, "Natura", grp_natura)
             _set_text(riep, "ImponibileImporto", _money(grp["taxable"]))
@@ -552,7 +571,7 @@ def build_fatturapa_xml(
             inv_tax = (inv_sub * tax_rate / Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
         riep = _sub(beni, "DatiRiepilogo")
-        _set_text(riep, "AliquotaIVA", _money(tax_rate))
+        _set_text(riep, "AliquotaIVA", _rate(tax_rate))
         if natura:
             _set_text(riep, "Natura", natura)
         _set_text(riep, "ImponibileImporto", _money(inv_sub))
@@ -588,6 +607,8 @@ def build_fatturapa_credit_note_xml(credit_note, invoice, settings, client=None)
 
     Returns (xml_bytes, filename).
     """
+    _refuse_second_tax(credit_note)
+    _refuse_second_tax(invoice)
 
     # Reuse the invoice builder then patch document type + linked invoice reference.
     # build_fatturapa_xml expects an invoice-like object; we temporarily adapt via a shim.

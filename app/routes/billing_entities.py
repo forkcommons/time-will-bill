@@ -1,7 +1,5 @@
 """Admin pages of the Legal entities module: our billing entities and their payment accounts."""
 
-from decimal import Decimal, InvalidOperation
-
 from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
 from flask_babel import gettext as _
 from flask_login import current_user, login_required
@@ -11,6 +9,7 @@ from app.models import BillingEntity, PaymentAccount
 from app.utils.db import safe_commit
 from app.utils.module_helpers import module_enabled
 from app.utils.permissions import admin_or_permission_required
+from app.utils.tax_rates import parse_tax_rate
 
 billing_entities_bp = Blueprint("billing_entities", __name__)
 
@@ -42,9 +41,14 @@ def _fill_entity(entity):
     vat = (_clean("default_vat_category", 5) or "").upper()
     entity.default_vat_category = vat if vat in VAT_CATEGORIES else None
     rate = _clean("default_tax_rate")
-    try:
-        entity.default_tax_rate = Decimal(rate) if rate else None
-    except InvalidOperation:
+    tax_rate_error = None
+    if rate:
+        try:
+            entity.default_tax_rate = parse_tax_rate(rate)
+        except ValueError:
+            entity.default_tax_rate = rate
+            tax_rate_error = _("Invalid tax rate format")
+    else:
         entity.default_tax_rate = None
     entity.default_vat_exemption_code = _clean("default_vat_exemption_code", 50)
     entity.default_vat_exemption_reason = _clean("default_vat_exemption_reason")
@@ -54,6 +58,7 @@ def _fill_entity(entity):
 
         ref = _clean("pdf_template", 64)
         entity.pdf_template = ref if ref and ref_exists(ref) else None
+    return tax_rate_error
 
 
 LOGO_EXTENSIONS = ("png", "jpg", "jpeg", "gif", "webp")
@@ -137,7 +142,10 @@ def create():
         return _render_new(None)
     short_name = _clean("short_name", 200)
     entity = BillingEntity(short_name=short_name, legal_name=short_name)
-    _fill_entity(entity)
+    tax_rate_error = _fill_entity(entity)
+    if tax_rate_error:
+        flash(tax_rate_error, "error")
+        return _render_new(entity), 400
     if not short_name:
         flash(_("Short name is required"), "error")
         return _render_new(entity), 400
@@ -177,8 +185,10 @@ def update(entity_id):
     """
     entity = BillingEntity.query.get_or_404(entity_id)
     numbering = _posted_default_series(entity)
-    _fill_entity(entity)
+    tax_rate_error = _fill_entity(entity)
     errors = list(numbering["errors"]) if numbering else []
+    if tax_rate_error:
+        errors.append({"field": "default_tax_rate", "message": tax_rate_error, "use": None})
     if not errors:
         logo_error = _apply_logo(entity)
         if logo_error:

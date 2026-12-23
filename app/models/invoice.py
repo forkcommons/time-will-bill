@@ -1,6 +1,7 @@
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 
 from app import db
+from app.utils.tax_rates import TaxRateType
 from app.utils.invoice_numbering import allocate_next_invoice_number, default_issue_date
 from app.utils.timezone import utc_now_naive
 
@@ -36,8 +37,11 @@ class Invoice(db.Model):
 
     # Billing information
     subtotal = db.Column(db.Numeric(10, 2), nullable=False, default=0)
-    tax_rate = db.Column(db.Numeric(5, 2), nullable=False, default=0)  # Percentage
-    tax_amount = db.Column(db.Numeric(10, 2), nullable=False, default=0)
+    tax_rate = db.Column(TaxRateType(), nullable=False, default=0)  # Percentage
+    tax_amount = db.Column(db.Numeric(10, 2), nullable=False, default=0)  # Total of both taxes
+    tax2_rate = db.Column(TaxRateType(), nullable=True)  # Empty means no second tax
+    tax2_compound = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
+    tax2_amount = db.Column(db.Numeric(10, 2), nullable=False, default=0)  # Part of tax_amount
     total_amount = db.Column(db.Numeric(10, 2), nullable=False, default=0)
     currency_code = db.Column(db.String(3), nullable=False, default="EUR")
     template_id = db.Column(db.Integer, db.ForeignKey("invoice_templates.id"), nullable=True, index=True)
@@ -153,6 +157,10 @@ class Invoice(db.Model):
         self.notes = kwargs.get("notes")
         self.terms = kwargs.get("terms")
         self.tax_rate = Decimal(str(kwargs.get("tax_rate", 0)))
+        tax2_rate = kwargs.get("tax2_rate")
+        self.tax2_rate = Decimal(str(tax2_rate)) if tax2_rate not in (None, "") else None
+        self.tax2_compound = bool(kwargs.get("tax2_compound", False))
+        self.tax2_amount = Decimal(str(kwargs.get("tax2_amount", 0) or 0))
         self.currency_code = kwargs.get("currency_code") or self.currency_code
         self.template_id = kwargs.get("template_id") if kwargs.get("template_id") else None
 
@@ -368,59 +376,55 @@ class Invoice(db.Model):
         for consumption in consumptions:
             db.session.delete(consumption)
 
-    def calculate_totals(self):
-        """Calculate invoice totals from items, extra goods, and expenses.
+    @property
+    def first_tax_amount(self) -> Decimal:
+        """The part of tax_amount that is not the second tax."""
+        return Decimal(str(self.tax_amount or 0)) - Decimal(str(self.tax2_amount or 0))
 
-        Supports per-line tax rates (item.tax_rate), per-line discounts
-        (item.discount_percent / item.discount_amount), and invoice-level
-        discounts (self.discount_percent / self.discount_amount).
-
-        Groups taxable amounts by (vat_category, rate) so multi-rate invoices
-        produce a correct tax_breakdown() for e-invoice exporters.
-        """
-        # Optionally apply tax rules before totals (failures logged inside helper)
-        self._apply_tax_rules_if_any()
-
-        # --- Per-item line nets ---
-        items_net = Decimal("0")
-        # Build tax groups keyed by (vat_category, rate)
-        tax_groups: dict = {}
+    def _tax_source(self):
+        """Return subtotal, first-tax groups and second-tax bases for the current lines."""
         inv_tax_rate = Decimal(str(self.tax_rate or 0))
         inv_vat_cat = (self.vat_category or "S").upper()
+        first_groups: dict = {}
+        second_taxable = Decimal("0")
+        second_first_raw = Decimal("0")
 
         try:
             for item in self.items:
-                lnet = item.line_net
-                items_net += lnet
-                rate = item.effective_tax_rate(self)
+                lnet = Decimal(str(item.line_net))
+                rate = Decimal(str(item.effective_tax_rate(self)))
                 cat = (item.vat_category or inv_vat_cat).upper()
                 key = (cat, rate)
-                tax_groups[key] = tax_groups.get(key, Decimal("0")) + lnet
+                first_groups[key] = first_groups.get(key, Decimal("0")) + lnet
+                if getattr(item, "tax2_applies", True):
+                    second_taxable += lnet
+                    second_first_raw += lnet * (rate / 100)
+            items_net = sum(first_groups.values(), Decimal("0"))
         except Exception:
-            # Fallback: use stored total_amount for each item without grouping
-            items_net = sum(item.total_amount for item in self.items)
-            tax_groups = {(inv_vat_cat, inv_tax_rate): items_net}
+            items_net = sum((Decimal(str(item.total_amount or 0)) for item in self.items), Decimal("0"))
+            first_groups = {(inv_vat_cat, inv_tax_rate): items_net}
+            second_taxable = items_net
+            second_first_raw = items_net * (inv_tax_rate / 100)
 
-        # --- Goods & expenses use invoice-level tax ---
         goods_total = Decimal("0")
         expenses_total = Decimal("0")
         try:
-            goods_total = sum(good.total_amount for good in self.extra_goods)
+            goods_total = sum((Decimal(str(good.total_amount or 0)) for good in self.extra_goods), Decimal("0"))
         except Exception:
             pass
         try:
-            expenses_total = sum(expense.total_amount for expense in self.expenses)
+            expenses_total = sum((Decimal(str(expense.total_amount or 0)) for expense in self.expenses), Decimal("0"))
         except Exception:
             pass
 
         inv_other = goods_total + expenses_total
         if inv_other:
             key = (inv_vat_cat, inv_tax_rate)
-            tax_groups[key] = tax_groups.get(key, Decimal("0")) + inv_other
+            first_groups[key] = first_groups.get(key, Decimal("0")) + inv_other
+            second_taxable += inv_other
+            second_first_raw += inv_other * (inv_tax_rate / 100)
 
-        combined_net = items_net + goods_total + expenses_total
-
-        # --- Invoice-level discount ---
+        combined_net = items_net + inv_other
         inv_disc = Decimal(str(self.discount_amount or 0))
         if not inv_disc:
             inv_disc_pct = Decimal(str(self.discount_percent or 0))
@@ -428,83 +432,119 @@ class Invoice(db.Model):
                 inv_disc = combined_net * (inv_disc_pct / 100)
 
         subtotal = combined_net - inv_disc
+        if inv_disc and combined_net:
+            keep_ratio = Decimal("1") - (inv_disc / combined_net)
+            first_groups = {key: value * keep_ratio for key, value in first_groups.items()}
+            second_taxable *= keep_ratio
+            second_first_raw *= keep_ratio
+
+        return subtotal, first_groups, second_taxable, second_first_raw, inv_vat_cat, inv_tax_rate
+
+    def calculate_totals(self):
+        """Calculate invoice totals, including the optional simple or compound second tax."""
+        self._apply_tax_rules_if_any()
+
+        subtotal, first_groups, second_taxable, second_first_raw, _, _ = self._tax_source()
         self.subtotal = subtotal
 
-        # Distribute invoice discount proportionally across tax groups
-        if inv_disc and combined_net:
-            disc_ratio = inv_disc / combined_net
-            tax_groups = {k: v * (1 - disc_ratio) for k, v in tax_groups.items()}
+        first_raw = sum((taxable * (rate / 100) for (_, rate), taxable in first_groups.items()), Decimal("0"))
+        first_tax = first_raw.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
-        # --- Compute tax ---
-        tax_amount = Decimal("0")
-        for (cat, rate), taxable in tax_groups.items():
-            tax_amount += taxable * (rate / 100)
+        second_tax = Decimal("0.00")
+        if self.tax2_rate is not None:
+            second_base = second_taxable + (second_first_raw if self.tax2_compound else Decimal("0"))
+            second_rate = Decimal(str(self.tax2_rate))
+            second_tax = (second_base * (second_rate / 100)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
-        self.tax_amount = tax_amount.quantize(Decimal("0.01"))
+        self.tax2_amount = second_tax
+        self.tax_amount = first_tax + second_tax
         self.total_amount = subtotal + self.tax_amount
 
-        # Update status if overdue
         if self.status == "sent" and self.is_overdue:
             self.status = "overdue"
 
-    def tax_breakdown(self):
-        """Return per-rate tax grouping suitable for e-invoice exporters.
+    def _first_tax_lines(self, first_total=None):
+        """Build the first-tax groups, assigning any rounding difference to the largest group."""
+        _, first_groups, _, _, inv_vat_cat, inv_rate = self._tax_source()
+        if first_total is None:
+            first_total = sum(
+                (taxable * (rate / 100) for (_, rate), taxable in first_groups.items()), Decimal("0")
+            ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        else:
+            first_total = Decimal(str(first_total or 0)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
-        Returns a list of dicts sorted by (category, rate):
-            [{"category": "S", "rate": 20.0, "taxable": 100.00, "tax": 20.00}, ...]
-        """
-        inv_tax_rate = Decimal(str(self.tax_rate or 0))
-        inv_vat_cat = (self.vat_category or "S").upper()
-        groups: dict = {}
-
-        try:
-            for item in self.items:
-                lnet = item.line_net
-                rate = item.effective_tax_rate(self)
-                cat = (item.vat_category or inv_vat_cat).upper()
-                key = (cat, rate)
-                groups[key] = groups.get(key, Decimal("0")) + lnet
-        except Exception:
-            groups = {(inv_vat_cat, inv_tax_rate): sum(item.total_amount for item in self.items)}
-
-        try:
-            goods_total = sum(good.total_amount for good in self.extra_goods)
-        except Exception:
-            goods_total = Decimal("0")
-        try:
-            expenses_total = sum(expense.total_amount for expense in self.expenses)
-        except Exception:
-            expenses_total = Decimal("0")
-
-        inv_other = goods_total + expenses_total
-        if inv_other:
-            key = (inv_vat_cat, inv_tax_rate)
-            groups[key] = groups.get(key, Decimal("0")) + inv_other
-
-        # Apply invoice discount proportionally
-        combined = sum(groups.values())
-        inv_disc = Decimal(str(self.discount_amount or 0))
-        if not inv_disc:
-            inv_disc_pct = Decimal(str(self.discount_percent or 0))
-            if inv_disc_pct and combined:
-                inv_disc = combined * (inv_disc_pct / 100)
-        if inv_disc and combined:
-            disc_ratio = inv_disc / combined
-            groups = {k: v * (1 - disc_ratio) for k, v in groups.items()}
-
-        result = []
-        for (cat, rate), taxable in sorted(groups.items(), key=lambda x: (x[0][0], float(x[0][1]))):
-            taxable_q = taxable.quantize(Decimal("0.01"))
-            tax_q = (taxable * (rate / 100)).quantize(Decimal("0.01"))
-            result.append(
+        lines = []
+        for (cat, rate), taxable in sorted(first_groups.items(), key=lambda item: (item[0][0], item[0][1])):
+            raw_tax = taxable * (rate / 100)
+            lines.append(
                 {
                     "category": cat,
-                    "rate": float(rate),
-                    "taxable": float(taxable_q),
-                    "tax": float(tax_q),
+                    "rate": Decimal(str(rate)),
+                    "taxable": taxable,
+                    "raw_tax": raw_tax,
+                    "amount": raw_tax.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
                 }
             )
-        return result
+
+        if not lines and first_total:
+            lines.append(
+                {
+                    "category": inv_vat_cat,
+                    "rate": inv_rate,
+                    "taxable": Decimal("0"),
+                    "raw_tax": Decimal("0"),
+                    "amount": Decimal("0"),
+                }
+            )
+
+        if lines:
+            difference = first_total - sum((line["amount"] for line in lines), Decimal("0"))
+            if difference:
+                largest = max(range(len(lines)), key=lambda index: abs(lines[index]["raw_tax"]))
+                lines[largest]["amount"] += difference
+
+        return lines
+
+    def tax_breakdown(self):
+        """Return per-rate first-tax groups in the existing e-invoice exporter shape."""
+        return [
+            {
+                "category": line["category"],
+                "rate": float(line["rate"]),
+                "taxable": float(line["taxable"].quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
+                "tax": float(line["amount"]),
+            }
+            for line in self._first_tax_lines(self.first_tax_amount)
+        ]
+
+    def tax_lines(self):
+        """Return printable tax lines whose amounts add up exactly to tax_amount."""
+        lines = [
+            {
+                "kind": "first",
+                "rate": line["rate"],
+                "compound": False,
+                "taxable": line["taxable"].quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+                "amount": line["amount"],
+            }
+            for line in self._first_tax_lines(self.first_tax_amount)
+        ]
+
+        second_amount = Decimal(str(self.tax2_amount or 0)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        if self.tax2_rate is not None or second_amount:
+            _, _, second_taxable, second_first_raw, _, _ = self._tax_source()
+            compound = bool(self.tax2_compound)
+            second_base = second_taxable + (second_first_raw if compound else Decimal("0"))
+            lines.append(
+                {
+                    "kind": "second",
+                    "rate": Decimal(str(self.tax2_rate or 0)),
+                    "compound": compound,
+                    "taxable": second_base.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+                    "amount": second_amount,
+                }
+            )
+        return lines
 
     def _apply_tax_rules_if_any(self):
         """Apply matching tax rule to set `tax_rate` if applicable.
@@ -569,6 +609,9 @@ class Invoice(db.Model):
             "subtotal": float(self.subtotal),
             "tax_rate": float(self.tax_rate),
             "tax_amount": float(self.tax_amount),
+            "tax2_rate": float(self.tax2_rate) if self.tax2_rate is not None else None,
+            "tax2_compound": bool(self.tax2_compound),
+            "tax2_amount": float(self.tax2_amount or 0),
             "total_amount": float(self.total_amount),
             "currency_code": self.currency_code,
             "discount_percent": float(self.discount_percent) if self.discount_percent else 0,
@@ -617,7 +660,8 @@ class InvoiceItem(db.Model):
     total_amount = db.Column(db.Numeric(10, 2), nullable=False)
 
     # Per-line tax (nullable → falls back to invoice.tax_rate)
-    tax_rate = db.Column(db.Numeric(5, 2), nullable=True)
+    tax_rate = db.Column(TaxRateType(), nullable=True)
+    tax2_applies = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
     vat_category = db.Column(db.String(5), nullable=True)
 
     # Per-line discounts (discount_amount takes priority over discount_percent)
@@ -660,6 +704,7 @@ class InvoiceItem(db.Model):
         stock_item_id=None,
         warehouse_id=None,
         tax_rate=None,
+        tax2_applies=True,
         vat_category=None,
         discount_percent=None,
         discount_amount=None,
@@ -670,6 +715,7 @@ class InvoiceItem(db.Model):
         self.quantity = Decimal(str(quantity))
         self.unit_price = Decimal(str(unit_price))
         self.tax_rate = Decimal(str(tax_rate)) if tax_rate is not None else None
+        self.tax2_applies = bool(tax2_applies)
         self.vat_category = vat_category
         self.discount_percent = Decimal(str(discount_percent)) if discount_percent is not None else Decimal("0")
         self.discount_amount = Decimal(str(discount_amount)) if discount_amount is not None else Decimal("0")
@@ -741,6 +787,7 @@ class InvoiceItem(db.Model):
             "unit_price": float(self.unit_price),
             "total_amount": float(self.total_amount),
             "tax_rate": float(self.tax_rate) if self.tax_rate is not None else None,
+            "tax2_applies": bool(self.tax2_applies),
             "vat_category": self.vat_category,
             "discount_percent": float(self.discount_percent) if self.discount_percent else 0,
             "discount_amount": float(self.discount_amount) if self.discount_amount else 0,

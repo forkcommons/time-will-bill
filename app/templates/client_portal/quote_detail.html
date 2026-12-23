@@ -105,7 +105,7 @@
                 </div>
                 {% if quote.tax_rate > 0 %}
                 <div class="flex justify-between">
-                    <span class="text-text-muted-light dark:text-text-muted-dark">{{ _('Tax') }} ({{ "%.2f"|format(quote.tax_rate) }}%):</span>
+                    <span class="text-text-muted-light dark:text-text-muted-dark">{{ _('Tax') }} ({{ quote.tax_rate|format_tax_rate }}%):</span>
                     <span>{{ "%.2f"|format(quote.tax_amount) }} {{ quote.currency_code }}</span>
                 </div>
                 {% endif %}

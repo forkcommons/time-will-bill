@@ -4,6 +4,7 @@ from decimal import Decimal
 from sqlalchemy import Index
 
 from app import db
+from app.utils.tax_rates import TaxRateType
 
 
 class ExpenseCategory(db.Model):
@@ -27,7 +28,7 @@ class ExpenseCategory(db.Model):
     # Settings
     requires_receipt = db.Column(db.Boolean, default=True, nullable=False)
     requires_approval = db.Column(db.Boolean, default=True, nullable=False)
-    default_tax_rate = db.Column(db.Numeric(5, 2), nullable=True)
+    default_tax_rate = db.Column(TaxRateType(), nullable=True)
     is_active = db.Column(db.Boolean, default=True, nullable=False)
 
     # Metadata

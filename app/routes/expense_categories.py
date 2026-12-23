@@ -9,6 +9,7 @@ from app import db, log_event, track_event
 from app.models import ExpenseCategory
 from app.utils.db import safe_commit
 from app.utils.permissions import admin_or_permission_required
+from app.utils.tax_rates import parse_tax_rate
 
 expense_categories_bp = Blueprint("expense_categories", __name__)
 
@@ -64,6 +65,11 @@ def create_category():
         requires_approval = request.form.get("requires_approval") == "on"
         default_tax_rate = request.form.get("default_tax_rate", "").strip()
         is_active = request.form.get("is_active") == "on"
+        try:
+            default_tax_rate = parse_tax_rate(default_tax_rate) if default_tax_rate else None
+        except ValueError:
+            flash(_("Invalid tax rate format"), "error")
+            return redirect(url_for("expense_categories.create_category"))
 
         # Create category
         category = ExpenseCategory(
@@ -78,7 +84,7 @@ def create_category():
             budget_threshold_percent=int(budget_threshold_percent) if budget_threshold_percent else 80,
             requires_receipt=requires_receipt,
             requires_approval=requires_approval,
-            default_tax_rate=Decimal(default_tax_rate) if default_tax_rate else None,
+            default_tax_rate=default_tax_rate,
             is_active=is_active,
         )
 
@@ -165,7 +171,11 @@ def edit_category(category_id):
         category.requires_approval = request.form.get("requires_approval") == "on"
 
         default_tax_rate = request.form.get("default_tax_rate", "").strip()
-        category.default_tax_rate = Decimal(default_tax_rate) if default_tax_rate else None
+        try:
+            category.default_tax_rate = parse_tax_rate(default_tax_rate) if default_tax_rate else None
+        except ValueError:
+            flash(_("Invalid tax rate format"), "error")
+            return redirect(url_for("expense_categories.edit_category", category_id=category_id))
         category.is_active = request.form.get("is_active") == "on"
 
         category.updated_at = datetime.utcnow()

@@ -352,10 +352,19 @@
                 <span>Subtotal</span>
                 <span>{{ "%.2f"|format(invoice.subtotal) }} {{ invoice.currency_code }}</span>
             </div>
+            {% if invoice.tax2_rate is not none %}
+                {% for tax_line in invoice.tax_lines() %}
+                <div class="flex justify-between">
+                    <span>{% if tax_line.kind == 'second' %}Second tax ({{ tax_line.rate|format_tax_rate }}%){% if tax_line.compound %} <small>(compound)</small>{% endif %}{% else %}Tax ({{ tax_line.rate|format_tax_rate }}%){% endif %}</span>
+                    <span>{{ "%.2f"|format(tax_line.amount) }} {{ invoice.currency_code }}</span>
+                </div>
+                {% endfor %}
+            {% else %}
             <div class="flex justify-between">
-                <span>Tax ({{ "%.2f"|format(invoice.tax_rate) }}%)</span>
+                <span>Tax ({{ invoice.tax_rate|format_tax_rate }}%)</span>
                 <span>{{ "%.2f"|format(invoice.tax_amount) }} {{ invoice.currency_code }}</span>
             </div>
+            {% endif %}
             <div class="flex justify-between font-bold text-lg border-t border-gray-300 dark:border-gray-600 pt-2">
                 <span>Total</span>
                 <span>{{ "%.2f"|format(invoice.total_amount) }} {{ invoice.currency_code }}</span>

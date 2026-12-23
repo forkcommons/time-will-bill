@@ -15,6 +15,7 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple, Union
 from sqlalchemy import and_, exists, or_
 
 from app import db
+from app.utils.tax_rates import parse_tax_rate
 from app.models import Invoice, InvoiceItem, InvoiceTimeLink, Project, TimeEntry
 from app.utils.invoice_time_entry_items import (
     LAYOUT_DETAILED,
@@ -712,7 +713,13 @@ class InvoiceTimeService:
             self.refresh_item_cache(affected)
         return len(links)
 
-    def detach_lines(self, invoice: Invoice, items: Optional[Iterable[InvoiceItem]] = None) -> Dict[int, Decimal]:
+    def detach_lines(
+        self,
+        invoice: Invoice,
+        items: Optional[Iterable[InvoiceItem]] = None,
+        *,
+        tax2_excluded: Optional[set[int]] = None,
+    ) -> Dict[int, Decimal]:
         """Remove the links of a draft invoice's lines before the lines are replaced.
 
         Returns hours per entry so the new lines can keep them. Links of entries with no line
@@ -733,6 +740,8 @@ class InvoiceTimeService:
         links = query.all()
         for link in links:
             hours[link.time_entry_id] = hours.get(link.time_entry_id, Decimal("0")) + Decimal(link.hours or 0)
+            if tax2_excluded is not None and link.invoice_item is not None and not link.invoice_item.tax2_applies:
+                tax2_excluded.add(link.time_entry_id)
             db.session.delete(link)
         db.session.flush()
         return hours
@@ -872,6 +881,8 @@ class InvoiceTimeService:
         template: Optional[str] = None,
         keep_edited: bool = True,
         created_by: Optional[int] = None,
+        *,
+        tax2_excluded_entry_ids: Optional[Iterable[int]] = None,
     ) -> TimeEntryLines:
         """Regroup a draft's hours: its time lines are built again from the same entries and hours.
 
@@ -898,15 +909,58 @@ class InvoiceTimeService:
             for entry, hours in self._line_entries(item):
                 billable.append(BillableTimeEntry(entry=entry, billable_hours=hours))
 
-        hours = self.detach_lines(invoice, rebuilt)
+        excluded_ids = set(tax2_excluded_entry_ids or ())
+        hours = self.detach_lines(invoice, rebuilt, tax2_excluded=excluded_ids)
+        project_name = project.name if project is not None else None
         lines = build_time_entry_lines(
             invoice.id,
             billable,
             layout=layout,
             template=template,
-            project_name=project.name if project is not None else None,
+            project_name=project_name,
             currency=invoice.currency_code,
         )
+        if excluded_ids and lines.items:
+            by_id = {item.entry.id: item for item in billable}
+            split_items: List[InvoiceItem] = []
+            for item in lines.items:
+                ids = [int(part) for part in str(item.time_entry_ids or "").split(",") if part.strip().isdigit()]
+                with_second = [entry_id for entry_id in ids if entry_id not in excluded_ids]
+                without_second = [entry_id for entry_id in ids if entry_id in excluded_ids]
+                if not with_second or not without_second:
+                    item.tax2_applies = bool(with_second)
+                    split_items.append(item)
+                    continue
+                pieces: List[InvoiceItem] = []
+                for subset, applies in ((with_second, True), (without_second, False)):
+                    subset_billable = [by_id[entry_id] for entry_id in subset if entry_id in by_id]
+                    part_lines = build_time_entry_lines(
+                        invoice.id,
+                        subset_billable,
+                        layout=layout,
+                        template=template,
+                        project_name=project_name,
+                        currency=invoice.currency_code,
+                    ).items
+                    for part in part_lines:
+                        part.tax2_applies = applies
+                    pieces.extend(part_lines)
+                pieces.sort(key=lambda part: ids.index(int(str(part.time_entry_ids or "").split(",")[0])))
+                split_items.extend(pieces)
+            described = []
+            for item in split_items:
+                ids = [int(part) for part in str(item.time_entry_ids or "").split(",") if part.strip().isdigit()]
+                described.append((item, [by_id[entry_id].entry for entry_id in ids if entry_id in by_id]))
+            descriptions = describe_lines(
+                described,
+                layout=layout,
+                template=template,
+                currency=invoice.currency_code,
+                project_name=project_name,
+            )
+            for index, description in descriptions.items():
+                split_items[index].description = description
+            lines.items = split_items
         rebuilt_ids = {item.id for item in rebuilt}
         order: List[InvoiceItem] = []
         placed = False
@@ -1169,6 +1223,7 @@ class InvoiceTimeService:
         unit_price=None,
         *,
         hours: bool = False,
+        tax2_applies: bool = True,
     ) -> InvoiceItem:
         """Add a line typed in to a draft, after its other lines.
 
@@ -1188,6 +1243,7 @@ class InvoiceTimeService:
             description=description,
             quantity=quantity.quantize(MONEY_PLACES),
             unit_price=price.quantize(MONEY_PLACES),
+            tax2_applies=tax2_applies,
             position=self._next_position(invoice),
         )
         item.kind = LINE_KIND_MANUAL_HOURS if hours else LINE_KIND_MANUAL
@@ -1228,8 +1284,20 @@ class InvoiceTimeService:
                 if is_time:
                     item.price_edited = True
         if "tax_rate" in values:
-            rate = self.parse_amount(values["tax_rate"], "tax_rate", allow_empty=True, minimum=Decimal("0"))
-            item.tax_rate = rate
+            raw_rate = (str(values["tax_rate"]) if values["tax_rate"] is not None else "").strip()
+            if not raw_rate:
+                item.tax_rate = None
+            else:
+                try:
+                    item.tax_rate = parse_tax_rate(raw_rate.replace(",", "."))
+                except ValueError:
+                    raise InvalidLineValueError("tax_rate", "not_a_number") from None
+        if "tax2_applies" in values:
+            raw_applies = values["tax2_applies"]
+            if isinstance(raw_applies, str):
+                item.tax2_applies = raw_applies.strip().lower() in {"1", "true", "yes", "y", "on"}
+            else:
+                item.tax2_applies = bool(raw_applies)
         if "vat_category" in values:
             category = (values["vat_category"] or "").strip().upper() or None
             if category is not None and category not in VAT_CATEGORIES:

@@ -15,7 +15,7 @@ import hashlib
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Optional, Tuple
 
 NS_RSM = "urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100"
@@ -70,6 +70,24 @@ def _money(v: Any) -> str:
     except Exception:
         d = Decimal("0")
     return f"{d.quantize(Decimal('0.01'))}"
+
+
+def _rate(v: Any) -> str:
+    """Format a tax percentage with at least 2 and up to 4 decimals."""
+    try:
+        d = v if isinstance(v, Decimal) else Decimal(str(v or 0))
+    except Exception:
+        d = Decimal("0")
+    q = d.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+    whole, frac = format(q, "f").split(".")
+    frac = frac.rstrip("0") or "0"
+    return f"{whole}.{frac.ljust(2, '0')}"
+
+
+def _refuse_second_tax(document: Any) -> None:
+    amount = Decimal(str(getattr(document, "tax2_amount", 0) or 0))
+    if getattr(document, "tax2_rate", None) is not None or amount != 0:
+        raise ValueError("Electronic invoices cannot include a second tax. Remove the second tax before exporting.")
 
 
 def _money4(v: Any) -> str:
@@ -277,6 +295,7 @@ def build_cii_invoice_xml(
     Returns:
         (xml_string_utf8, sha256_hex)
     """
+    _refuse_second_tax(invoice)
     ET.register_namespace("rsm", NS_RSM)
     ET.register_namespace("ram", NS_RAM)
     ET.register_namespace("udt", NS_UDT)
@@ -358,7 +377,7 @@ def build_cii_invoice_xml(
         eff_rate = line_tax_rate if line_tax_rate is not None else tax_rate
         eff_cat = line_vat_category or tax_category
         _text_el(line_tax, ram + "CategoryCode", eff_cat)
-        _text_el(line_tax, ram + "RateApplicablePercent", _money(eff_rate))
+        _text_el(line_tax, ram + "RateApplicablePercent", _rate(eff_rate))
         # Line-level tax must NOT carry exemption reasons
 
         line_totals = _sub(line_settle, ram + "SpecifiedTradeSettlementLineMonetarySummation")
@@ -488,7 +507,7 @@ def build_cii_invoice_xml(
             _text_el(tax_el, ram + "CategoryCode", grp_cat)
             if grp_cat in _EXEMPTION_CATEGORIES and exemption_code:
                 _text_el(tax_el, ram + "ExemptionReasonCode", exemption_code)
-            _text_el(tax_el, ram + "RateApplicablePercent", _money(grp_rate))
+            _text_el(tax_el, ram + "RateApplicablePercent", _rate(grp_rate))
     else:
         # Fallback: single tax block
         tax_el = _sub(settlement, ram + "ApplicableTradeTax")
@@ -500,7 +519,7 @@ def build_cii_invoice_xml(
         _text_el(tax_el, ram + "CategoryCode", tax_category)
         if exemption_code:
             _text_el(tax_el, ram + "ExemptionReasonCode", exemption_code)
-        _text_el(tax_el, ram + "RateApplicablePercent", _money(tax_rate))
+        _text_el(tax_el, ram + "RateApplicablePercent", _rate(tax_rate))
 
     # Payment terms (due date)
     due_date = getattr(invoice, "due_date", None)
@@ -534,6 +553,8 @@ def build_cii_credit_note_xml(
     credit_note, invoice, seller: CIIParty, buyer: CIIParty, settings=None
 ) -> Tuple[str, str]:
     """Build CII XML for a credit note (TypeCode 381) referencing the original invoice."""
+    _refuse_second_tax(credit_note)
+    _refuse_second_tax(invoice)
 
     class _Shim:
         def __init__(self, cn, inv):

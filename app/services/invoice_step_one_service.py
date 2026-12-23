@@ -1085,11 +1085,27 @@ class InvoiceStepOneService:
     ):
         """Step 1 of a draft saved with another period, projects, layout or template: hours again."""
         before = sorted(invoice.items.all(), key=lambda i: (i.position or 0, i.id or 0))
+        excluded_ids = {
+            int(entry_id.strip())
+            for item in before
+            if item.kind == "time" and not item.tax2_applies
+            for entry_id in str(item.time_entry_ids or "").split(",")
+            if entry_id.strip().isdigit()
+        }
         slot = next((index for index, item in enumerate(before) if item.kind == "time"), 0)
         self.release_hours(invoice)
         invoice.period_start = selection.period.start
         invoice.period_end = selection.period.end
         lines = self.add_hours(invoice, selection, projects, created_by)
+        if lines is not None and excluded_ids:
+            lines = self.time_links.rebuild_lines(
+                invoice,
+                layout=selection.layout,
+                template=selection.template,
+                keep_edited=False,
+                created_by=created_by,
+                tax2_excluded_entry_ids=excluded_ids,
+            )
         # The new hours lines take the place of the first old one; lines added by hand keep their order
         kept = [item for item in before if item.kind != "time"]
         new = list(lines.items) if lines is not None else []

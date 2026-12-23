@@ -4,6 +4,7 @@ from decimal import Decimal
 from sqlalchemy import and_
 
 from app import db
+from app.utils.tax_rates import TaxRateType
 from app.utils.timezone import now_in_app_timezone
 
 
@@ -30,7 +31,7 @@ class Quote(db.Model):
 
     # Financial details (calculated from items)
     subtotal = db.Column(db.Numeric(10, 2), nullable=False, default=0)
-    tax_rate = db.Column(db.Numeric(5, 2), nullable=False, default=0)  # Tax rate percentage
+    tax_rate = db.Column(TaxRateType(), nullable=False, default=0)  # Tax rate percentage
     tax_amount = db.Column(db.Numeric(10, 2), nullable=False, default=0)
     total_amount = db.Column(db.Numeric(10, 2), nullable=False, default=0)
     currency_code = db.Column(db.String(3), nullable=False, default="EUR")

@@ -642,7 +642,10 @@ class InvoicePDFGenerator:
             "client_id",
             "subtotal",
             "tax_rate",
+            "tax2_rate",
+            "tax2_compound",
             "tax_amount",
+            "tax2_amount",
             "total_amount",
             "notes",
             "terms",
@@ -652,6 +655,8 @@ class InvoicePDFGenerator:
             except AttributeError:
                 pass
         invoice_wrapper.display_number = pdf_display_number(self.invoice, self.settings)
+        if hasattr(self.invoice, "tax_lines"):
+            invoice_wrapper.tax_lines = self.invoice.tax_lines
 
         # Convert relationships to lists
         try:
@@ -1376,10 +1381,25 @@ class InvoicePDFGenerator:
         """)
 
         # Tax if applicable
-        if self.invoice.tax_rate > 0:
+        from app.utils.tax_rates import format_tax_rate
+
+        if getattr(self.invoice, "tax2_rate", None) is not None:
+            for tax_line in self.invoice.tax_lines():
+                label = (
+                    f"Second tax ({format_tax_rate(tax_line['rate'])}%):"
+                    if tax_line["kind"] == "second"
+                    else f"Tax ({format_tax_rate(tax_line['rate'])}%):"
+                )
+                rows.append(f"""
+            <tr>
+                <td colspan="3" class="num">{label}</td>
+                <td class="num">{self._format_currency(tax_line['amount'])}</td>
+            </tr>
+            """)
+        elif self.invoice.tax_rate > 0:
             rows.append(f"""
             <tr>
-                <td colspan="3" class="num">Tax ({self.invoice.tax_rate:.2f}%):</td>
+                <td colspan="3" class="num">Tax ({format_tax_rate(self.invoice.tax_rate)}%):</td>
                 <td class="num">{self._format_currency(self.invoice.tax_amount)}</td>
             </tr>
             """)

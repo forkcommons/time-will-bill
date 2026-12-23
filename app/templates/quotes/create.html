@@ -154,7 +154,7 @@
             <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
                 <div>
                     <label for="tax_rate" class="form-label">{{ _('Tax Rate (%)') }}</label>
-                    <input type="number" step="0.01" min="0" max="100" id="tax_rate" name="tax_rate" value="{{ request.form.get('tax_rate','0') }}" class="form-input" data-calc-trigger>
+                    <input type="number" step="0.0001" min="0" max="100" id="tax_rate" name="tax_rate" value="{{ request.form.get('tax_rate','0') }}" class="form-input" data-calc-trigger>
                 </div>
                 <div>
                     <label for="currency_code" class="form-label">{{ _('Currency') }}</label>

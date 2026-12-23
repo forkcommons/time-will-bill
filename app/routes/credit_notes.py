@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import logging
+from decimal import Decimal
 
 from flask import (
     Blueprint,
@@ -44,6 +45,11 @@ def _check_access(invoice):
 
 def _get_cn_or_404(cn_id):
     return CreditNote.query.get_or_404(cn_id)
+
+
+def _credit_note_tax_lines(cn):
+    """Each tax of a credit note as printed: first tax plus the second when there is one."""
+    return cn.tax_lines()
 
 
 # ---------------------------------------------------------------------------
@@ -129,7 +135,9 @@ def view_credit_note(cn_id):
     _check_access(invoice)
     items = cn.items.all() if hasattr(cn.items, "all") else list(cn.items or [])
     items = sorted(items, key=lambda x: x.position)
-    return render_template("credit_notes/view.html", cn=cn, invoice=invoice, items=items)
+    return render_template(
+        "credit_notes/view.html", cn=cn, invoice=invoice, items=items, tax_lines=_credit_note_tax_lines(cn)
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -200,6 +208,8 @@ def download_ubl(cn_id):
     cn = _get_cn_or_404(cn_id)
     invoice = Invoice.query.get_or_404(cn.invoice_id)
     _check_access(invoice)
+    if cn.tax2_rate is not None:
+        abort(400, description=_("Electronic credit notes cannot carry a second tax."))
 
     try:
         from app.integrations.peppol import PeppolParty, build_peppol_ubl_credit_note_xml
@@ -238,6 +248,8 @@ def download_fatturapa(cn_id):
     cn = _get_cn_or_404(cn_id)
     invoice = Invoice.query.get_or_404(cn.invoice_id)
     _check_access(invoice)
+    if cn.tax2_rate is not None:
+        abort(400, description=_("Electronic credit notes cannot carry a second tax."))
 
     try:
         from app.models import Client, Settings

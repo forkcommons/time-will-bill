@@ -137,7 +137,7 @@
                     <label for="default_tax_rate" class="form-label">
                         Default Tax Rate (%)
                     </label>
-                    <input type="number" name="default_tax_rate" id="default_tax_rate" step="0.01"
+                    <input type="number" name="default_tax_rate" id="default_tax_rate" step="0.0001"
                            value="{{ category.default_tax_rate if category and category.default_tax_rate else '' }}"
                            placeholder="{{ _('e.g., 19.00') }}"
                            min="0" max="100"

@@ -1,8 +1,10 @@
 from datetime import date as _date
 from datetime import datetime
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
+from typing import Dict
 
 from app import db
+from app.utils.tax_rates import TaxRateType
 
 
 class Payment(db.Model):
@@ -85,8 +87,11 @@ class CreditNote(db.Model):
     currency_code = db.Column(db.String(3), nullable=True, default="EUR")
     subtotal = db.Column(db.Numeric(10, 2), nullable=True, default=0)
     tax_amount = db.Column(db.Numeric(10, 2), nullable=True, default=0)
+    tax2_amount = db.Column(db.Numeric(10, 2), nullable=True, default=0)
     total_amount = db.Column(db.Numeric(10, 2), nullable=True, default=0)
-    tax_rate = db.Column(db.Numeric(5, 2), nullable=True, default=0)
+    tax_rate = db.Column(TaxRateType(), nullable=True, default=0)
+    tax2_rate = db.Column(TaxRateType(), nullable=True)
+    tax2_compound = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
     vat_category = db.Column(db.String(5), nullable=True)
     notes = db.Column(db.Text, nullable=True)
 
@@ -101,35 +106,114 @@ class CreditNote(db.Model):
     # Totals
     # ------------------------------------------------------------------
 
-    def calculate_totals(self):
-        """Recalculate subtotal / tax_amount / total_amount from line items.
+    @property
+    def first_tax_amount(self) -> Decimal:
+        """The part of tax_amount that is not the second tax."""
+        return Decimal(str(self.tax_amount or 0)) - Decimal(str(self.tax2_amount or 0))
 
-        Falls back to the legacy `amount` field when there are no items.
-        """
+    def calculate_totals(self):
+        """Recalculate subtotal / tax_amount / total_amount from line items."""
         line_items = self.items.all() if hasattr(self.items, "all") else list(self.items or [])
+        second_rate = Decimal(str(self.tax2_rate)) if self.tax2_rate is not None else None
+
         if not line_items:
-            # Legacy flat-amount mode
             subtotal = Decimal(str(self.amount or 0))
             rate = Decimal(str(self.tax_rate or 0))
-            tax = (subtotal * rate / 100).quantize(Decimal("0.01"))
+            first_raw = subtotal * (rate / 100)
+            first_tax = first_raw.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            second_tax = Decimal("0.00")
+            if second_rate is not None:
+                second_base = subtotal + (first_raw if self.tax2_compound else Decimal("0"))
+                second_tax = (second_base * (second_rate / 100)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
             self.subtotal = subtotal
-            self.tax_amount = tax
-            self.total_amount = subtotal + tax
+            self.tax2_amount = second_tax
+            self.tax_amount = first_tax + second_tax
+            self.total_amount = subtotal + self.tax_amount
             return
 
         subtotal = Decimal("0")
-        tax_total = Decimal("0")
+        first_raw = Decimal("0")
+        second_taxable = Decimal("0")
+        second_first_raw = Decimal("0")
         for item in line_items:
             line_subtotal = Decimal(str(item.total_amount or 0))
             subtotal += line_subtotal
-            item_rate = Decimal(str(item.tax_rate if item.tax_rate is not None else (self.tax_rate or 0)))
-            tax_total += (line_subtotal * item_rate / 100).quantize(Decimal("0.01"))
+            rate = Decimal(str(item.tax_rate if item.tax_rate is not None else (self.tax_rate or 0)))
+            item_first = line_subtotal * (rate / 100)
+            first_raw += item_first
+            if getattr(item, "tax2_applies", True):
+                second_taxable += line_subtotal
+                second_first_raw += item_first
+
+        first_tax = first_raw.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        second_tax = Decimal("0.00")
+        if second_rate is not None:
+            second_base = second_taxable + (second_first_raw if self.tax2_compound else Decimal("0"))
+            second_tax = (second_base * (second_rate / 100)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
         self.subtotal = subtotal
-        self.tax_amount = tax_total
-        self.total_amount = subtotal + tax_total
-        # Keep legacy amount in sync
+        self.tax2_amount = second_tax
+        self.tax_amount = first_tax + second_tax
+        self.total_amount = subtotal + self.tax_amount
         self.amount = self.total_amount
+
+    def tax_lines(self):
+        """Return first-tax groups and the optional second tax, adding up to tax_amount."""
+        line_items = self.items.all() if hasattr(self.items, "all") else list(self.items or [])
+        if line_items:
+            first_groups: Dict[Decimal, Decimal] = {}
+            second_taxable = Decimal("0")
+            second_first_raw = Decimal("0")
+            for item in line_items:
+                line_subtotal = Decimal(str(item.total_amount or 0))
+                rate = Decimal(str(item.tax_rate if item.tax_rate is not None else (self.tax_rate or 0)))
+                first_groups[rate] = first_groups.get(rate, Decimal("0")) + line_subtotal
+                if getattr(item, "tax2_applies", True):
+                    second_taxable += line_subtotal
+                    second_first_raw += line_subtotal * (rate / 100)
+        else:
+            subtotal = Decimal(str(self.subtotal if self.subtotal is not None else self.amount or 0))
+            rate = Decimal(str(self.tax_rate or 0))
+            first_groups = {rate: subtotal}
+            second_taxable = subtotal
+            second_first_raw = subtotal * (rate / 100)
+
+        first_total = self.first_tax_amount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        lines = []
+        for rate, taxable in sorted(first_groups.items(), key=lambda pair: pair[0]):
+            raw_tax = taxable * (rate / 100)
+            lines.append(
+                {
+                    "kind": "first",
+                    "rate": rate,
+                    "compound": False,
+                    "taxable": taxable.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+                    "raw_tax": raw_tax,
+                    "amount": raw_tax.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+                }
+            )
+        if lines:
+            difference = first_total - sum((line["amount"] for line in lines), Decimal("0"))
+            if difference:
+                largest = max(range(len(lines)), key=lambda index: abs(lines[index]["raw_tax"]))
+                lines[largest]["amount"] += difference
+        result = [{key: value for key, value in line.items() if key != "raw_tax"} for line in lines]
+
+        second_amount = Decimal(str(self.tax2_amount or 0)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        second_rate = Decimal(str(self.tax2_rate)) if self.tax2_rate is not None else None
+        if second_rate is not None or second_amount:
+            compound = bool(self.tax2_compound)
+            second_base = second_taxable + (second_first_raw if compound else Decimal("0"))
+            result.append(
+                {
+                    "kind": "second",
+                    "rate": second_rate or Decimal("0"),
+                    "compound": compound,
+                    "taxable": second_base.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+                    "amount": second_amount,
+                }
+            )
+        return result
 
     # ------------------------------------------------------------------
     # Serialisation
@@ -144,8 +228,11 @@ class CreditNote(db.Model):
             "amount": float(self.amount or 0),
             "subtotal": float(self.subtotal or 0),
             "tax_amount": float(self.tax_amount or 0),
+            "tax2_amount": float(self.tax2_amount or 0),
             "total_amount": float(self.total_amount or 0),
             "tax_rate": float(self.tax_rate or 0),
+            "tax2_rate": float(self.tax2_rate) if self.tax2_rate is not None else None,
+            "tax2_compound": bool(self.tax2_compound),
             "vat_category": self.vat_category,
             "currency_code": self.currency_code or "EUR",
             "reason": self.reason,
@@ -172,7 +259,8 @@ class CreditNoteItem(db.Model):
     quantity = db.Column(db.Numeric(10, 2), nullable=False, default=1)
     unit_price = db.Column(db.Numeric(10, 2), nullable=False, default=0)
     total_amount = db.Column(db.Numeric(10, 2), nullable=False, default=0)
-    tax_rate = db.Column(db.Numeric(5, 2), nullable=True)
+    tax_rate = db.Column(TaxRateType(), nullable=True)
+    tax2_applies = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
     vat_category = db.Column(db.String(5), nullable=True)
     discount_percent = db.Column(db.Numeric(5, 2), nullable=True, default=0)
     discount_amount = db.Column(db.Numeric(10, 2), nullable=True, default=0)
@@ -190,6 +278,7 @@ class CreditNoteItem(db.Model):
         quantity,
         unit_price,
         tax_rate=None,
+        tax2_applies=True,
         vat_category=None,
         discount_percent=None,
         discount_amount=None,
@@ -201,6 +290,7 @@ class CreditNoteItem(db.Model):
         self.quantity = Decimal(str(quantity))
         self.unit_price = Decimal(str(unit_price))
         self.tax_rate = Decimal(str(tax_rate)) if tax_rate is not None else None
+        self.tax2_applies = bool(tax2_applies)
         self.vat_category = vat_category
         self.discount_percent = Decimal(str(discount_percent)) if discount_percent is not None else Decimal("0")
         self.discount_amount = Decimal(str(discount_amount)) if discount_amount is not None else Decimal("0")
@@ -233,6 +323,7 @@ class CreditNoteItem(db.Model):
             "unit_price": float(self.unit_price),
             "total_amount": float(self.total_amount),
             "tax_rate": float(self.tax_rate) if self.tax_rate is not None else None,
+            "tax2_applies": bool(self.tax2_applies),
             "vat_category": self.vat_category,
             "discount_percent": float(self.discount_percent or 0),
             "discount_amount": float(self.discount_amount or 0),

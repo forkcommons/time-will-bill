@@ -669,7 +669,7 @@ def test_prototype_bills_keep_harvest_figures_and_statuses(app, admin_user, tmp_
     assert not any("13150403" in warning for warning in warnings)
     assert not any("13150378" in warning for warning in warnings)
     assert not any("3007" in warning for warning in warnings)
-    assert any("3003" in warning and "cannot reproduce" in warning for warning in warnings)
+    assert not any("3003" in warning and "cannot reproduce" in warning for warning in warnings)
     assert any("3006 line 1" in warning and "rounded" in warning for warning in warnings)
     assert any("3006 line 2" in warning and "rounded" in warning for warning in warnings)
     assert any("3008" in warning and "no payment rows" in warning for warning in warnings)
@@ -681,21 +681,36 @@ def test_prototype_bills_keep_harvest_figures_and_statuses(app, admin_user, tmp_
     assert a.subtotal == Decimal("270.00")
     assert a.tax_amount == Decimal("18.90")
     assert a.total_amount == Decimal("288.90")
-    assert a.tax_rate == Decimal("7.00")
+    assert a.tax_rate == Decimal("5")
+    assert a.tax2_rate == Decimal("2")
+    assert a.tax2_compound is False
+    assert a.tax2_amount == Decimal("5.40")
+    assert a.first_tax_amount == Decimal("13.50")
     assert a.amount_paid == Decimal("0")
     assert a.payment_status == "unpaid"
     assert a.outstanding_amount == Decimal("288.90")
     assert a.buyer_reference is None
     assert a.notes == "Some notes about the invoice."
     a_items = _items_for(a)
-    assert [item.tax_rate for item in a_items] == [Decimal("7.00"), Decimal("7.00")]
+    assert [item.tax_rate for item in a_items] == [Decimal("5"), Decimal("5")]
+    assert [item.tax2_applies for item in a_items] == [True, True]
     assert [item.total_amount for item in a_items] == [Decimal("200.00"), Decimal("100.00")]
     assert a.reminder_policy_id is not None
+    a.calculate_totals()
+    assert a.subtotal == Decimal("270.00")
+    assert a.tax_amount == Decimal("18.90")
+    assert a.tax2_amount == Decimal("5.40")
+    assert a.total_amount == Decimal("288.90")
+    assert sum((line["amount"] for line in a.tax_lines()), Decimal("0.00")) == Decimal("18.90")
 
     # B: paid in full, mapped creator, other payment method
     b = _invoice_for(13150378)
     assert b.status == "paid"
     assert b.subtotal == Decimal("10000.00")
+    assert b.tax_rate == Decimal("5")
+    assert b.tax2_rate == Decimal("2")
+    assert b.tax2_compound is False
+    assert b.tax2_amount == Decimal("200.00")
     assert b.tax_amount == Decimal("700.00")
     assert b.total_amount == Decimal("10700.00")
     assert b.amount_paid == Decimal("10700.00")
@@ -724,14 +739,20 @@ def test_prototype_bills_keep_harvest_figures_and_statuses(app, admin_user, tmp_
     assert c.subtotal == Decimal("2100.00")
     assert c.tax_amount == Decimal("177.50")
     assert c.total_amount == Decimal("2277.50")
-    assert c.tax_rate == Decimal("8.88")
+    assert c.tax_rate == Decimal("8.875")
+    assert c.tax2_rate is None
+    assert c.tax2_amount == Decimal("0.00")
     assert c.amount_paid == Decimal("1000.00")
     assert c.payment_status == "partially_paid"
     assert c.outstanding_amount == Decimal("1277.50")
     assert c.payment_date == date(2025, 12, 20)
-    assert "Tax 8.875%: 177.50" in (c.notes or "")
+    assert c.notes is None
     c_items = _items_for(c)
-    assert [item.tax_rate for item in c_items] == [Decimal("8.88"), Decimal("0.00")]
+    assert [item.tax_rate for item in c_items] == [Decimal("8.875"), Decimal("0.00")]
+    c.calculate_totals()
+    assert c.tax_amount == Decimal("177.50")
+    assert c.tax2_amount == Decimal("0.00")
+    assert c.total_amount == Decimal("2277.50")
     assert [item.total_amount for item in c_items] == [Decimal("2000.00"), Decimal("100.00")]
     c_payments = c.sorted_payments
     assert [p.amount for p in c_payments] == [Decimal("400.00"), Decimal("600.00")]
@@ -789,13 +810,22 @@ def test_prototype_bills_keep_harvest_figures_and_statuses(app, admin_user, tmp_
     assert g.subtotal == Decimal("900.00")
     assert g.tax_amount == Decimal("135.00")
     assert g.total_amount == Decimal("1035.00")
-    assert g.tax_rate == Decimal("15.00")
+    assert g.tax_rate == Decimal("5")
+    assert g.tax2_rate == Decimal("10")
+    assert g.tax2_compound is False
+    assert g.tax2_amount == Decimal("90.00")
     assert g.amount_paid == Decimal("0")
     assert g.outstanding_amount == Decimal("1035.00")
     assert g.notes == "Line one\nLine two & <b>odd</b> \u00e9"
     g_items = _items_for(g)
-    assert [item.tax_rate for item in g_items] == [Decimal("15.00"), Decimal("0.00"), Decimal("0.00")]
+    assert [item.tax_rate for item in g_items] == [Decimal("5"), Decimal("0.00"), Decimal("0.00")]
+    assert [item.tax2_applies for item in g_items] == [True, False, False]
     assert [item.total_amount for item in g_items] == [Decimal("900.00"), Decimal("100.00"), Decimal("-100.00")]
+    g.calculate_totals()
+    assert g.subtotal == Decimal("900.00")
+    assert g.tax_amount == Decimal("135.00")
+    assert g.tax2_amount == Decimal("90.00")
+    assert g.total_amount == Decimal("1035.00")
     metadata = g.integration_metadata["harvest"]
     assert metadata["id"] == 3007
     assert metadata["state"] == "open"
@@ -918,15 +948,20 @@ def test_shared_fixture_loads_invoices_payments_expenses_and_compound_tax(app, a
     compound = _invoice_for(903)
     assert compound.status == "overdue"
     assert compound.subtotal == Decimal("100.00")
-    assert compound.tax_rate == Decimal("15.00")
+    assert compound.tax_rate == Decimal("5")
+    assert compound.tax2_rate == Decimal("10")
+    assert compound.tax2_compound is True
     assert compound.tax_amount == Decimal("15.50")
+    assert compound.tax2_amount == Decimal("10.50")
+    assert compound.first_tax_amount == Decimal("5.00")
     assert compound.total_amount == Decimal("115.50")
     assert compound.amount_paid == Decimal("0")
     assert compound.outstanding_amount == Decimal("115.50")
-    assert compound.notes == "Compound tax applies.\nTax 5%: 5.00; Tax 10%: 10.50"
+    assert compound.notes == "Compound tax applies."
     compound_lines = _items_for(compound)
     assert len(compound_lines) == 1
-    assert compound_lines[0].tax_rate == Decimal("15.00")
+    assert compound_lines[0].tax_rate == Decimal("5")
+    assert compound_lines[0].tax2_applies is True
     assert compound_lines[0].total_amount == Decimal("100.00")
     metadata = compound.integration_metadata["harvest"]
     assert set(metadata) == {
@@ -956,6 +991,12 @@ def test_shared_fixture_loads_invoices_payments_expenses_and_compound_tax(app, a
     assert metadata["estimate_id"] == 8001
     assert "client_key" not in json.dumps(compound.integration_metadata)
     assert "private-key-903" not in json.dumps(compound.integration_metadata)
+    compound.calculate_totals()
+    assert compound.subtotal == Decimal("100.00")
+    assert compound.tax_amount == Decimal("15.50")
+    assert compound.tax2_amount == Decimal("10.50")
+    assert compound.total_amount == Decimal("115.50")
+    assert sum((line["amount"] for line in compound.tax_lines()), Decimal("0.00")) == Decimal("15.50")
 
     expense = _expense_for(1101)
     assert expense.title == "Travel Made-up rail fare"
@@ -998,7 +1039,7 @@ def test_shared_fixture_loads_invoices_payments_expenses_and_compound_tax(app, a
 
     warnings = report["warnings"]
     assert any("902" in warning and "no payment rows" in warning for warning in warnings)
-    assert any("903" in warning and "cannot reproduce" in warning for warning in warnings)
+    assert not any("903" in warning and "cannot reproduce" in warning for warning in warnings)
     assert not any("901" in warning for warning in warnings)
 
 
