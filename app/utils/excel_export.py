@@ -722,6 +722,7 @@ def create_profit_report_excel(
         cell.border = border
 
     for row_num, row in enumerate(rows, 4):
+        row_mixed = bool(row.get("mixed_currencies"))
         values = [
             row.get("project_name", ""),
             row.get("work_value", 0),
@@ -729,13 +730,15 @@ def create_profit_report_excel(
             row.get("labor_cost", 0),
             row.get("expenses", 0),
             row.get("project_costs", 0),
-            row.get("margin", 0),
-            row.get("margin_percent", 0),
+            "Mixed currencies" if row_mixed else row.get("margin", 0),
+            "—" if row_mixed else row.get("margin_percent", 0),
             row.get("unknown_cost_hours", 0),
         ]
         for col_num, value in enumerate(values, 1):
             cell = ws.cell(row=row_num, column=col_num, value=value)
             cell.border = border
+            if row_mixed and col_num in (7, 8):
+                continue
             if col_num in (2, 3, 4, 5, 6, 7):
                 cell.number_format = "#,##0.00"
             elif col_num == 8:

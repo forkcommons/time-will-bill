@@ -1460,7 +1460,6 @@ def edit_user(user_id):
     )
 
 
-
 def _cost_preview_hours(user_id, start_date, rate=None, row_id=None, delete=False):
     from decimal import Decimal
 
@@ -1492,12 +1491,18 @@ def _cost_preview_hours(user_id, start_date, rate=None, row_id=None, delete=Fals
 def _parse_cost_rate_form():
     from decimal import Decimal, InvalidOperation
 
+    from app.services.entry_cost_service import _normalise_rate
+
     try:
         rate = Decimal((request.form.get("cost_rate") or "").strip())
     except (InvalidOperation, ValueError):
         raise ValueError("Enter a valid cost per hour.")
     if not rate.is_finite() or rate < 0:
         raise ValueError("Cost per hour cannot be negative.")
+    try:
+        rate = _normalise_rate(rate)
+    except ValueError as exc:
+        raise ValueError(str(exc)) from exc
     raw_start = (request.form.get("start_date") or "").strip()
     try:
         start_date = date.fromisoformat(raw_start) if raw_start else None
@@ -1600,13 +1605,6 @@ def erase_user_gdpr(user_id):
     )
     if not result.get("success"):
         flash(_(result.get("message", "Could not anonymize user")), "error")
-        return redirect(url_for("admin.list_users"))
-
-    from app.models import UserCostRate
-
-    UserCostRate.query.filter_by(user_id=user_id).delete()
-    if not safe_commit("admin_erase_user_costs", {"user_id": user_id}):
-        flash(_("Could not remove the person cost rows."), "error")
         return redirect(url_for("admin.list_users"))
 
     flash(_("User anonymized successfully (GDPR erasure)"), "success")

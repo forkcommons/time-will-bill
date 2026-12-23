@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Any, Dict, Optional
 
 from app import db
-from app.models import ApiToken, AuditLog, User
+from app.models import ApiToken, AuditLog, User, UserCostRate
 from app.utils.db import safe_commit
 from app.utils.deleted_usernames import reserve_deleted_username
 
@@ -71,6 +71,7 @@ class UserGdprService:
         user.anonymized_at = datetime.utcnow()
 
         ApiToken.query.filter_by(user_id=user.id).delete(synchronize_session=False)
+        UserCostRate.query.filter_by(user_id=user.id).delete(synchronize_session=False)
 
         AuditLog.log_change(
             user_id=actor_id,

@@ -9,6 +9,7 @@ from app import db
 from app.models import Invoice, Payment, Project, Settings, Task, TimeEntry, User
 from app.services.entry_money_service import billable_money
 from app.utils.module_helpers import module_enabled
+from app.utils.timezone import local_now
 
 analytics_bp = Blueprint("analytics", __name__)
 
@@ -108,7 +109,7 @@ def profitability_dashboard():
     if not current_user.is_admin:
         return jsonify({"error": "Admin only"}), 403
 
-    end_date = datetime.now().date()
+    end_date = local_now().date()
     start_date = end_date - timedelta(days=days)
 
     from app.services.metrics_service import MetricsService

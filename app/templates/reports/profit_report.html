@@ -58,14 +58,25 @@
         <tbody>
             {% for row in rows %}
             <tr class="border-b border-border-light dark:border-border-dark">
-                <td class="p-3" data-label="{{ _('Project') }}">{{ row.project_name }}</td>
+                <td class="p-3" data-label="{{ _('Project') }}">
+                    {% if row.project_id is not none %}
+                    <a href="{{ url_for('projects.view_project', project_id=row.project_id) }}" class="text-primary hover:underline">{{ row.project_name }}</a>
+                    {% else %}
+                    {{ row.project_name }}
+                    {% endif %}
+                </td>
                 <td class="p-3" data-label="{{ _('Value of Work') }}">{{ row.work_value|format_currency }}</td>
                 <td class="p-3" data-label="{{ _('Payments Received') }}">{{ row.revenue|format_currency }}</td>
                 <td class="p-3" data-label="{{ _('Cost of People') }}">{{ row.labor_cost|format_currency }}</td>
                 <td class="p-3" data-label="{{ _('Expenses') }}">{{ row.expenses|format_currency }}</td>
                 <td class="p-3" data-label="{{ _('Other Costs') }}">{{ row.project_costs|format_currency }}</td>
+                {% if row.mixed_currencies %}
+                <td class="p-3 font-semibold" data-label="{{ _('Profit') }}">{{ _('Mixed currencies') }}</td>
+                <td class="p-3">—</td>
+                {% else %}
                 <td class="p-3 font-semibold {% if row.margin < 0 %}text-red-600 dark:text-red-400{% else %}text-green-600 dark:text-green-400{% endif %}" data-label="{{ _('Profit') }}">{{ row.margin|format_currency }}</td>
                 <td class="p-3">{{ "%.1f"|format(row.margin_percent) }}%</td>
+                {% endif %}
             </tr>
             {% else %}
             <tr>

@@ -9,7 +9,12 @@ from typing import Any, Dict, List, Optional, Tuple
 from sqlalchemy import func
 
 from app import db
-from app.models import Expense, Invoice, Payment, Project, ProjectCost, TimeEntry
+from app.models import Expense, Invoice, Payment, Project, ProjectCost, Settings, TimeEntry
+
+
+def _currency_code(code: Optional[str]) -> str:
+    """Normalize a stored currency code, treating a missing value as EUR."""
+    return ((code or "EUR").strip().upper()) or "EUR"
 
 
 class MetricsService:
@@ -31,6 +36,9 @@ class MetricsService:
         start_day = start_dt.date()
         end_day = end_dt.date()
 
+        settings = Settings.get_settings()
+        default_currency = ((settings.currency if settings else None) or "EUR").strip().upper() or "EUR"
+
         entry_q = TimeEntry.query.filter(
             TimeEntry.end_time.isnot(None),
             TimeEntry.start_time >= start_dt,
@@ -39,39 +47,71 @@ class MetricsService:
         if not is_admin and user_id:
             entry_q = entry_q.filter(TimeEntry.user_id == user_id)
 
-        work_value_by_project: Dict[int, Decimal] = {
-            pid: value for pid, value in billable_money(entry_q, group_by="project_id").items() if pid is not None
-        }
+        work_value_by_project: Dict[Optional[int], Decimal] = billable_money(entry_q, group_by="project_id")
+        cost_by_project = labor_cost(entry_q, group_by="project_id")
 
-        cost_totals = labor_cost(entry_q, group_by="project_id")
-        cost_by_project = {pid: total for pid, total in cost_totals.items() if pid is not None}
-
-        expense_q = (
+        expense_rows = (
             db.session.query(
                 Expense.project_id,
+                Expense.currency_code,
                 func.sum(Expense.amount + func.coalesce(Expense.tax_amount, 0)).label("total"),
             )
-            .filter(Expense.expense_date >= start_day, Expense.expense_date <= end_day)
-            .group_by(Expense.project_id)
+            .filter(
+                Expense.expense_date >= start_day,
+                Expense.expense_date <= end_day,
+                Expense.status != "rejected",
+            )
+            .group_by(Expense.project_id, Expense.currency_code)
+            .all()
         )
-        expenses_by_project = {
-            row.project_id: Decimal(str(row.total or 0)) for row in expense_q.all() if row.project_id
-        }
+        expenses_by_project: Dict[Optional[int], Decimal] = {}
+        expense_currencies: Dict[Optional[int], set[str]] = {}
+        for pid, code, total in expense_rows:
+            amount = Decimal(str(total or 0))
+            expenses_by_project[pid] = expenses_by_project.get(pid, Decimal("0")) + amount
+            if amount != 0:
+                expense_currencies.setdefault(pid, set()).add(_currency_code(code))
 
-        cost_q = (
-            db.session.query(ProjectCost.project_id, func.sum(ProjectCost.amount).label("total"))
+        cost_rows = (
+            db.session.query(
+                ProjectCost.project_id,
+                ProjectCost.currency_code,
+                func.sum(ProjectCost.amount).label("total"),
+            )
             .filter(ProjectCost.cost_date >= start_day, ProjectCost.cost_date <= end_day)
-            .group_by(ProjectCost.project_id)
+            .group_by(ProjectCost.project_id, ProjectCost.currency_code)
+            .all()
         )
-        costs_by_project = {row.project_id: Decimal(str(row.total or 0)) for row in cost_q.all() if row.project_id}
+        costs_by_project: Dict[Optional[int], Decimal] = {}
+        cost_currencies: Dict[Optional[int], set[str]] = {}
+        for pid, code, total in cost_rows:
+            amount = Decimal(str(total or 0))
+            costs_by_project[pid] = costs_by_project.get(pid, Decimal("0")) + amount
+            if amount != 0:
+                cost_currencies.setdefault(pid, set()).add(_currency_code(code))
 
-        payment_q = (
-            db.session.query(Invoice.project_id, func.sum(Payment.amount).label("total"))
+        payment_rows = (
+            db.session.query(
+                Invoice.project_id,
+                Invoice.currency_code,
+                func.sum(Payment.amount).label("total"),
+            )
             .join(Payment, Payment.invoice_id == Invoice.id)
-            .filter(Payment.payment_date >= start_day, Payment.payment_date <= end_day)
-            .group_by(Invoice.project_id)
+            .filter(
+                Payment.payment_date >= start_day,
+                Payment.payment_date <= end_day,
+                Payment.status == "completed",
+            )
+            .group_by(Invoice.project_id, Invoice.currency_code)
+            .all()
         )
-        revenue_by_project = {row.project_id: Decimal(str(row.total or 0)) for row in payment_q.all() if row.project_id}
+        revenue_by_project: Dict[Optional[int], Decimal] = {}
+        revenue_currencies: Dict[Optional[int], set[str]] = {}
+        for pid, code, total in payment_rows:
+            amount = Decimal(str(total or 0))
+            revenue_by_project[pid] = revenue_by_project.get(pid, Decimal("0")) + amount
+            if amount != 0:
+                revenue_currencies.setdefault(pid, set()).add(_currency_code(code))
 
         projects = {p.id: p for p in Project.query.all()}
         project_ids = (
@@ -93,22 +133,37 @@ class MetricsService:
             costs = costs_by_project.get(pid, Decimal("0"))
             total_cost = labor + expenses + costs
             profit = work_value - total_cost
+
+            row_currencies: set[str] = set()
+            if work_value != 0 or labor != 0:
+                row_currencies.add(default_currency)
+            row_currencies.update(expense_currencies.get(pid, set()))
+            row_currencies.update(cost_currencies.get(pid, set()))
+            row_currencies.update(revenue_currencies.get(pid, set()))
+            mixed_currencies = len(row_currencies) > 1
+
             rows.append(
                 {
                     "project_id": pid,
-                    "project_name": project.name if project else f"Project {pid}",
+                    "project_name": ("No project" if pid is None else (project.name if project else f"Project {pid}")),
                     "revenue": float(revenue),
                     "work_value": float(work_value),
                     "labor_cost": float(labor),
                     "expenses": float(expenses),
                     "project_costs": float(costs),
-                    "total_cost": float(total_cost),
-                    "margin": float(profit),
-                    "margin_percent": float((profit / work_value * 100) if work_value else 0),
+                    "total_cost": None if mixed_currencies else float(total_cost),
+                    "margin": None if mixed_currencies else float(profit),
+                    "margin_percent": (
+                        None if mixed_currencies else float((profit / work_value * 100) if work_value else 0)
+                    ),
+                    "mixed_currencies": mixed_currencies,
                     "unknown_cost_hours": float(unknown_hours),
                 }
             )
-        rows.sort(key=lambda r: r["margin"], reverse=True)
+        rows.sort(
+            key=lambda r: (r["margin"] is not None, r["margin"] if r["margin"] is not None else 0.0),
+            reverse=True,
+        )
         return rows
 
     @staticmethod

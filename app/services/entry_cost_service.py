@@ -18,6 +18,7 @@ from app import db
 logger = logging.getLogger(__name__)
 ZERO = Decimal("0")
 COST_STEP = Decimal("0.0001")
+MAX_COST_RATE = Decimal("99999999.9999")
 GroupKey = Union[str, Tuple[str, ...]]
 
 
@@ -169,10 +170,7 @@ def _cost_rows_by_user(
             undated[user_id] = rate
         else:
             dated.setdefault(user_id, []).append((start_date, rate))
-    return {
-        user_id: (undated.get(user_id), dated.get(user_id, []))
-        for user_id in ids
-    }
+    return {user_id: (undated.get(user_id), dated.get(user_id, [])) for user_id in ids}
 
 
 def _cost_from_bulk(
@@ -248,7 +246,13 @@ def _normalise_rate(rate: Any) -> Decimal:
         raise ValueError("Cost rate must be a number")
     if not value.is_finite() or value < ZERO:
         raise ValueError("Cost rate cannot be negative")
-    return value.quantize(COST_STEP, rounding=ROUND_HALF_UP)
+    try:
+        rounded = value.quantize(COST_STEP, rounding=ROUND_HALF_UP)
+    except InvalidOperation as exc:
+        raise ValueError("Cost per hour cannot exceed 99999999.9999.") from exc
+    if rounded > MAX_COST_RATE:
+        raise ValueError("Cost per hour cannot exceed 99999999.9999.")
+    return rounded
 
 
 def _normalise_start_date(value: Any) -> Optional[date]:
@@ -286,10 +290,7 @@ def _window_bounds(
         lower = None
     else:
         next_start = (
-            query.filter(UserCostRate.start_date > start_date)
-            .order_by(UserCostRate.start_date.asc())
-            .limit(1)
-            .scalar()
+            query.filter(UserCostRate.start_date > start_date).order_by(UserCostRate.start_date.asc()).limit(1).scalar()
         )
         lower = _start_of_day(start_date)
     upper = _start_of_day(next_start) if next_start is not None else None
@@ -307,6 +308,21 @@ def _entries_in_window(query, lower: Optional[datetime], upper: Optional[datetim
     return query
 
 
+def _entry_rate_change_query(
+    session: Session,
+    user_id: int,
+    lower: Optional[datetime],
+    upper: Optional[datetime],
+    target_rate: Optional[Decimal],
+):
+    from app.models import TimeEntry
+
+    query = _entries_in_window(session.query(TimeEntry), lower, upper).filter(TimeEntry.user_id == user_id)
+    if target_rate is None:
+        return query.filter(TimeEntry.cost_rate.isnot(None))
+    return query.filter(sa.or_(TimeEntry.cost_rate.is_(None), TimeEntry.cost_rate != target_rate))
+
+
 def set_cost_rate(user_id: int, rate: Any, start_date: Any, dry_run: bool = False) -> int:
     """Add or change a person's cost row and pin matching entries to that rate."""
     from app.models import TimeEntry, UserCostRate
@@ -322,26 +338,22 @@ def set_cost_rate(user_id: int, rate: Any, start_date: Any, dry_run: bool = Fals
                 .first()
             )
             lower, upper = _window_bounds(session, user_id, day, exclude_id=row.id if row else None)
-            query = _entries_in_window(session.query(TimeEntry.id), lower, upper).filter(TimeEntry.user_id == user_id)
-            changed_ids = [
-                entry_id
-                for (entry_id,) in query.filter(
-                    sa.or_(TimeEntry.cost_rate.is_(None), TimeEntry.cost_rate != value)
-                ).all()
-            ]
+            query = _entry_rate_change_query(session, user_id, lower, upper, value)
+            changed_count = query.with_entities(TimeEntry.id).count()
             if dry_run:
-                return len(changed_ids)
+                return changed_count
             if row is None:
                 row = UserCostRate(user_id=user_id, cost_rate=value, start_date=day)
                 session.add(row)
             else:
                 row.cost_rate = value
-            if changed_ids:
-                session.query(TimeEntry).filter(TimeEntry.id.in_(changed_ids)).update(
-                    {TimeEntry.cost_rate: value}, synchronize_session="fetch"
+            if changed_count:
+                query.update(
+                    {TimeEntry.cost_rate: value, TimeEntry.updated_at: TimeEntry.updated_at},
+                    synchronize_session=False,
                 )
             session.commit()
-            return len(changed_ids)
+            return changed_count
     except Exception:
         if not dry_run:
             session.rollback()
@@ -366,27 +378,18 @@ def delete_cost_rate(row_id: int, dry_run: bool = False) -> int:
                 previous = [item for item in dated if item[0] < row.start_date]
                 if previous:
                     target_rate = previous[-1][1]
-            query = _entries_in_window(session.query(TimeEntry), lower, upper).filter(
-                TimeEntry.user_id == row.user_id
-            )
-            if target_rate is None:
-                changed_ids = [entry.id for entry in query.filter(TimeEntry.cost_rate.isnot(None)).all()]
-            else:
-                changed_ids = [
-                    entry.id
-                    for entry in query.filter(
-                        sa.or_(TimeEntry.cost_rate.is_(None), TimeEntry.cost_rate != target_rate)
-                    ).all()
-                ]
+            query = _entry_rate_change_query(session, row.user_id, lower, upper, target_rate)
+            changed_count = query.with_entities(TimeEntry.id).count()
             if dry_run:
-                return len(changed_ids)
+                return changed_count
             session.delete(row)
-            if changed_ids:
-                session.query(TimeEntry).filter(TimeEntry.id.in_(changed_ids)).update(
-                    {TimeEntry.cost_rate: target_rate}, synchronize_session="fetch"
+            if changed_count:
+                query.update(
+                    {TimeEntry.cost_rate: target_rate, TimeEntry.updated_at: TimeEntry.updated_at},
+                    synchronize_session=False,
                 )
             session.commit()
-            return len(changed_ids)
+            return changed_count
     except Exception:
         if not dry_run:
             session.rollback()
@@ -442,9 +445,7 @@ def save_costs_before_flush(session: Session) -> None:
             if getattr(entry, "_cost_rate_explicit", False) or entry.cost_rate is not None:
                 continue
             try:
-                entry.cost_rate = _resolve_cost_for(
-                    session, entry.user_id, _entry_date(entry.start_time)
-                )
+                entry.cost_rate = _resolve_cost_for(session, entry.user_id, _entry_date(entry.start_time))
             except Exception:
                 logger.warning(
                     "Could not resolve the cost for new time entry %s",

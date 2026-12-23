@@ -78,6 +78,9 @@ EXCLUDED_FIELDS = {
     "id",
     "created_at",
     "updated_at",
+    # Rates are personal pricing data; never copy them into audit history.
+    "cost_rate",
+    "billable_rate",
     "password",
     "password_hash",
     # User 2FA / auth secrets (#801)
@@ -138,6 +141,10 @@ def get_request_info():
 
 def get_entity_name(instance):
     """Get a human-readable name for an entity instance"""
+    if instance.__class__.__name__ == "UserCostRate":
+        start = getattr(instance, "start_date", None)
+        return f"UserCostRate user={instance.user_id}" + (f" from={start}" if start else "")
+
     # Try common name fields
     for field in ["name", "title", "username", "email", "invoice_number"]:
         if hasattr(instance, field):

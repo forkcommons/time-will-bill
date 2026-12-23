@@ -29,7 +29,7 @@ from app.services.scheduled_report_service import ScheduledReportService
 from app.utils.excel_export import create_project_report_excel, create_time_entries_excel
 from app.utils.posthog_monitoring import track_error, track_export_performance, track_validation_error
 from app.utils.support_report_generation import record_report_generation_for_current_user
-from app.utils.timezone import utc_now_naive
+from app.utils.timezone import local_now, utc_now_naive
 
 # Optional PowerPoint export - only import if available
 try:
@@ -2191,41 +2191,62 @@ def estimates_vs_actuals_json():
     return jsonify(data)
 
 
-def _profit_report_currencies(start_day, end_day, default_currency):
-    """Currency codes that contribute money amounts to the profit rows."""
+def _profit_report_currencies(start_day, end_day, default_currency, rows=None):
+    """Currency codes with a non-zero amount among the profit rows."""
     from app.models import Expense
 
-    codes = {default_currency}
-    for (code,) in (
-        db.session.query(Expense.currency_code)
+    if rows is None:
+        from app.services.metrics_service import MetricsService
+
+        rows = MetricsService().profitability_by_project(start_day, end_day, is_admin=True)
+    codes = set()
+    if any((row.get("work_value") or 0) != 0 or (row.get("labor_cost") or 0) != 0 for row in rows):
+        codes.add(default_currency)
+    for pid, code, total in (
+        db.session.query(
+            Expense.project_id,
+            Expense.currency_code,
+            func.sum(Expense.amount + func.coalesce(Expense.tax_amount, 0)),
+        )
         .filter(
             Expense.expense_date >= start_day,
             Expense.expense_date <= end_day,
-            Expense.project_id.isnot(None),
+            Expense.status != "rejected",
         )
-        .distinct()
+        .group_by(Expense.project_id, Expense.currency_code)
         .all()
     ):
-        codes.add((code or "EUR").strip().upper())
-    for (code,) in (
-        db.session.query(ProjectCost.currency_code)
+        if Decimal(str(total or 0)) != 0:
+            codes.add((code or "EUR").strip().upper() or "EUR")
+    for pid, code, total in (
+        db.session.query(
+            ProjectCost.project_id,
+            ProjectCost.currency_code,
+            func.sum(ProjectCost.amount),
+        )
         .filter(ProjectCost.cost_date >= start_day, ProjectCost.cost_date <= end_day)
-        .distinct()
+        .group_by(ProjectCost.project_id, ProjectCost.currency_code)
         .all()
     ):
-        codes.add((code or "EUR").strip().upper())
-    for (code,) in (
-        db.session.query(Invoice.currency_code)
+        if Decimal(str(total or 0)) != 0:
+            codes.add((code or "EUR").strip().upper() or "EUR")
+    for pid, code, total in (
+        db.session.query(
+            Invoice.project_id,
+            Invoice.currency_code,
+            func.sum(Payment.amount),
+        )
         .join(Payment, Payment.invoice_id == Invoice.id)
         .filter(
             Payment.payment_date >= start_day,
             Payment.payment_date <= end_day,
-            Invoice.project_id.isnot(None),
+            Payment.status == "completed",
         )
-        .distinct()
+        .group_by(Invoice.project_id, Invoice.currency_code)
         .all()
     ):
-        codes.add((code or "EUR").strip().upper())
+        if Decimal(str(total or 0)) != 0:
+            codes.add((code or "EUR").strip().upper() or "EUR")
     return codes
 
 
@@ -2233,7 +2254,7 @@ def _profit_report_data(start_date_arg, end_date_arg):
     """Rows, totals and currency details shared by the profit page and its Excel export."""
     from app.services.metrics_service import MetricsService
 
-    today = utc_now_naive()
+    today = local_now().date()
     if not start_date_arg:
         start_date_arg = (today - timedelta(days=30)).strftime("%Y-%m-%d")
     if not end_date_arg:
@@ -2246,38 +2267,39 @@ def _profit_report_data(start_date_arg, end_date_arg):
 
     settings = Settings.get_settings()
     default_currency = ((settings.currency if settings else None) or "EUR").strip().upper() or "EUR"
-    currencies = _profit_report_currencies(start_day, end_day, default_currency)
+    currencies = _profit_report_currencies(start_day, end_day, default_currency, rows)
     mixed_currency = len(currencies) > 1
 
     def total_of(key):
         return sum(row[key] for row in rows)
 
-    work_value = total_of("work_value")
-    margin = total_of("margin")
     unknown_cost_hours = round(total_of("unknown_cost_hours"), 2)
-    totals = {
-        "work_value": work_value,
-        "revenue": total_of("revenue"),
-        "labor_cost": total_of("labor_cost"),
-        "expenses": total_of("expenses"),
-        "project_costs": total_of("project_costs"),
-        "total_cost": total_of("total_cost"),
-        "margin": margin,
-        "margin_percent": (margin / work_value * 100) if work_value else 0.0,
-        "unknown_cost_hours": unknown_cost_hours,
-    }
     if mixed_currency:
-        for key in (
-            "work_value",
-            "revenue",
-            "labor_cost",
-            "expenses",
-            "project_costs",
-            "total_cost",
-            "margin",
-            "margin_percent",
-        ):
-            totals[key] = None
+        totals = {
+            "work_value": None,
+            "revenue": None,
+            "labor_cost": None,
+            "expenses": None,
+            "project_costs": None,
+            "total_cost": None,
+            "margin": None,
+            "margin_percent": None,
+            "unknown_cost_hours": unknown_cost_hours,
+        }
+    else:
+        work_value = total_of("work_value")
+        margin = total_of("margin")
+        totals = {
+            "work_value": work_value,
+            "revenue": total_of("revenue"),
+            "labor_cost": total_of("labor_cost"),
+            "expenses": total_of("expenses"),
+            "project_costs": total_of("project_costs"),
+            "total_cost": total_of("total_cost"),
+            "margin": margin,
+            "margin_percent": (margin / work_value * 100) if work_value else 0.0,
+            "unknown_cost_hours": unknown_cost_hours,
+        }
 
     return {
         "rows": rows,
