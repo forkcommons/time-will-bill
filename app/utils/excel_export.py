@@ -691,6 +691,7 @@ def create_profit_report_excel(
     unknown_cost_hours=0,
     mixed_currency=False,
     currencies=None,
+    default_currency=None,
 ):
     """Create an Excel workbook for the profit report.
 
@@ -700,12 +701,34 @@ def create_profit_report_excel(
         start_date: Report start date string.
         end_date: Report end date string.
         unknown_cost_hours: Hours in the period with no known people cost.
-        mixed_currency: True when rows mix currencies so money is not totaled.
+        mixed_currency: True when something in the report could not be added because currencies differ.
         currencies: Currency codes contributing to the report.
+        default_currency: App currency code used for work value and people cost.
 
     Returns:
         tuple: (BytesIO object with Excel file, filename)
     """
+    if not default_currency:
+        try:
+            from app.models import Settings
+
+            settings = Settings.get_settings()
+            default_currency = ((settings.currency if settings else None) or "EUR").strip().upper() or "EUR"
+        except Exception:
+            default_currency = "EUR"
+    app_currency = (default_currency or "EUR").strip().upper() or "EUR"
+
+    def normalize_currency(code):
+        return ((code or "").strip().upper()) or None
+
+    def set_money(cell, value, currency=None):
+        cell.value = value
+        code = normalize_currency(currency)
+        if code and code != app_currency:
+            cell.number_format = f'#,##0.00 "{code}"'
+        else:
+            cell.number_format = "#,##0.00"
+
     wb = Workbook()
     ws = wb.active
     ws.title = "Profit Report"
@@ -740,44 +763,88 @@ def create_profit_report_excel(
         cell.border = border
 
     for row_num, row in enumerate(rows, 4):
-        values = [
-            row.get("project_name", ""),
-            row.get("work_value", 0),
-            row.get("revenue", 0),
-            row.get("labor_cost", 0),
-            row.get("expenses", 0),
-            row.get("project_costs", 0),
-            row.get("margin", 0),
-            row.get("margin_percent", 0),
-            row.get("unknown_cost_hours", 0),
-        ]
-        for col_num, value in enumerate(values, 1):
-            cell = ws.cell(row=row_num, column=col_num, value=value)
-            cell.border = border
-            if col_num in (2, 3, 4, 5, 6, 7):
-                cell.number_format = "#,##0.00"
-            elif col_num == 8:
-                cell.number_format = '0.00"%"'
-            elif col_num == 9:
-                cell.number_format = "0.00"
+        row_mixed = bool(row.get("mixed_currencies"))
+        project_cell = ws.cell(row=row_num, column=1, value=row.get("project_name", ""))
+        project_cell.border = border
+
+        work_cell = ws.cell(row=row_num, column=2)
+        work_cell.border = border
+        set_money(work_cell, row.get("work_value", 0), app_currency)
+
+        revenue_cell = ws.cell(row=row_num, column=3)
+        revenue_cell.border = border
+        if row.get("revenue_mixed_currencies"):
+            revenue_cell.value = "Mixed currencies"
+        else:
+            set_money(revenue_cell, row.get("revenue", 0), row.get("revenue_currency") or app_currency)
+
+        labor_cell = ws.cell(row=row_num, column=4)
+        labor_cell.border = border
+        set_money(labor_cell, row.get("labor_cost", 0), app_currency)
+
+        expenses_cell = ws.cell(row=row_num, column=5)
+        expenses_cell.border = border
+        if row.get("expenses_mixed_currencies"):
+            expenses_cell.value = "Mixed currencies"
+        else:
+            set_money(expenses_cell, row.get("expenses", 0), row.get("expenses_currency") or app_currency)
+
+        costs_cell = ws.cell(row=row_num, column=6)
+        costs_cell.border = border
+        if row.get("project_costs_mixed_currencies"):
+            costs_cell.value = "Mixed currencies"
+        else:
+            set_money(
+                costs_cell,
+                row.get("project_costs", 0),
+                row.get("project_costs_currency") or app_currency,
+            )
+
+        profit_cell = ws.cell(row=row_num, column=7)
+        profit_cell.border = border
+        percent_cell = ws.cell(row=row_num, column=8)
+        percent_cell.border = border
+        if row_mixed:
+            profit_cell.value = "Mixed currencies"
+            percent_cell.value = "—"
+        else:
+            set_money(profit_cell, row.get("margin", 0), row.get("margin_currency") or app_currency)
+            percent_cell.value = row.get("margin_percent", 0)
+            percent_cell.number_format = '0.00"%"'
+
+        hours_cell = ws.cell(row=row_num, column=9, value=float(row.get("unknown_cost_hours", 0) or 0))
+        hours_cell.border = border
+        hours_cell.number_format = "0.00"
 
     totals = totals or {}
     total_row = len(rows) + 4
     ws.cell(row=total_row, column=1, value="TOTALS").font = Font(bold=True)
-    money_keys = ("work_value", "revenue", "labor_cost", "expenses", "project_costs", "margin")
-    for col_num, key in enumerate(money_keys, 2):
+    money_columns = (
+        (2, "work_value", "work_value_currency"),
+        (3, "revenue", "revenue_currency"),
+        (4, "labor_cost", "labor_cost_currency"),
+        (5, "expenses", "expenses_currency"),
+        (6, "project_costs", "project_costs_currency"),
+        (7, "margin", "margin_currency"),
+    )
+    for col_num, key, currency_key in money_columns:
         cell = ws.cell(row=total_row, column=col_num)
         cell.border = border
-        if mixed_currency:
+        value = totals.get(key)
+        if value is None:
             cell.value = "Mixed currencies"
         else:
-            cell.value = totals.get(key, 0)
-            cell.number_format = "#,##0.00"
+            set_money(cell, value, totals.get(currency_key) or app_currency)
+
     percent_cell = ws.cell(row=total_row, column=8)
     percent_cell.border = border
-    if not mixed_currency:
-        percent_cell.value = totals.get("margin_percent", 0)
+    percent_value = totals.get("margin_percent")
+    if percent_value is None:
+        percent_cell.value = "—"
+    else:
+        percent_cell.value = percent_value
         percent_cell.number_format = '0.00"%"'
+
     hours_cell = ws.cell(row=total_row, column=9, value=float(unknown_cost_hours or 0))
     hours_cell.border = border
     hours_cell.number_format = "0.00"

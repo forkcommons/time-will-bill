@@ -37,7 +37,7 @@
 {% if mixed_currency %}
 <div class="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200 rounded-xl p-4 mb-6" role="status">
     <i class="fas fa-coins mr-2"></i>
-    {{ _('Amounts use different currencies') }} ({{ currencies|join(', ') }}). {{ _('Money totals are not added.') }}
+    {{ _('Amounts use different currencies') }} ({{ currencies|join(', ') }}). {{ _('Amounts in different currencies are not added together.') }}
 </div>
 {% endif %}
 
@@ -58,14 +58,31 @@
         <tbody>
             {% for row in rows %}
             <tr class="border-b border-border-light dark:border-border-dark">
-                <td class="p-3" data-label="{{ _('Project') }}">{{ row.project_name }}</td>
-                <td class="p-3" data-label="{{ _('Value of Work') }}">{{ row.work_value|format_currency }}</td>
-                <td class="p-3" data-label="{{ _('Payments Received') }}">{{ row.revenue|format_currency }}</td>
-                <td class="p-3" data-label="{{ _('Cost of People') }}">{{ row.labor_cost|format_currency }}</td>
-                <td class="p-3" data-label="{{ _('Expenses') }}">{{ row.expenses|format_currency }}</td>
-                <td class="p-3" data-label="{{ _('Other Costs') }}">{{ row.project_costs|format_currency }}</td>
-                <td class="p-3 font-semibold {% if row.margin < 0 %}text-red-600 dark:text-red-400{% else %}text-green-600 dark:text-green-400{% endif %}" data-label="{{ _('Profit') }}">{{ row.margin|format_currency }}</td>
+                <td class="p-3" data-label="{{ _('Project') }}">
+                    {% if row.project_id is not none %}
+                    <a href="{{ url_for('projects.view_project', project_id=row.project_id) }}" class="text-primary hover:underline">{{ row.project_name }}</a>
+                    {% else %}
+                    {{ row.project_name }}
+                    {% endif %}
+                </td>
+                <td class="p-3" data-label="{{ _('Value of Work') }}">{{ row.work_value|format_currency(default_currency) }}</td>
+                <td class="p-3" data-label="{{ _('Payments Received') }}">
+                    {% if row.revenue_mixed_currencies %}{{ _('Mixed currencies') }}{% else %}{{ row.revenue|format_currency(row.revenue_currency or default_currency) }}{% endif %}
+                </td>
+                <td class="p-3" data-label="{{ _('Cost of People') }}">{{ row.labor_cost|format_currency(default_currency) }}</td>
+                <td class="p-3" data-label="{{ _('Expenses') }}">
+                    {% if row.expenses_mixed_currencies %}{{ _('Mixed currencies') }}{% else %}{{ row.expenses|format_currency(row.expenses_currency or default_currency) }}{% endif %}
+                </td>
+                <td class="p-3" data-label="{{ _('Other Costs') }}">
+                    {% if row.project_costs_mixed_currencies %}{{ _('Mixed currencies') }}{% else %}{{ row.project_costs|format_currency(row.project_costs_currency or default_currency) }}{% endif %}
+                </td>
+                {% if row.mixed_currencies %}
+                <td class="p-3 font-semibold" data-label="{{ _('Profit') }}">{{ _('Mixed currencies') }}</td>
+                <td class="p-3">—</td>
+                {% else %}
+                <td class="p-3 font-semibold{% if row.margin < 0 %} text-red-600 dark:text-red-400{% elif row.margin > 0 %} text-green-600 dark:text-green-400{% endif %}" data-label="{{ _('Profit') }}">{{ row.margin|format_currency(row.margin_currency or default_currency) }}</td>
                 <td class="p-3">{{ "%.1f"|format(row.margin_percent) }}%</td>
+                {% endif %}
             </tr>
             {% else %}
             <tr>
@@ -77,17 +94,36 @@
         <tfoot class="border-t-2 border-border-light dark:border-border-dark font-bold">
             <tr>
                 <td class="p-3">{{ _('Totals') }}</td>
-                {% if mixed_currency %}
-                <td class="p-3" colspan="5">{{ _('Mixed currencies') }}</td>
+                {% if totals.work_value is none %}
+                <td class="p-3" data-label="{{ _('Value of Work') }}">{{ _('Mixed currencies') }}</td>
+                {% else %}
+                <td class="p-3" data-label="{{ _('Value of Work') }}">{{ totals.work_value|format_currency(totals.work_value_currency or default_currency) }}</td>
+                {% endif %}
+                {% if totals.revenue is none %}
+                <td class="p-3" data-label="{{ _('Payments Received') }}">{{ _('Mixed currencies') }}</td>
+                {% else %}
+                <td class="p-3" data-label="{{ _('Payments Received') }}">{{ totals.revenue|format_currency(totals.revenue_currency or default_currency) }}</td>
+                {% endif %}
+                {% if totals.labor_cost is none %}
+                <td class="p-3" data-label="{{ _('Cost of People') }}">{{ _('Mixed currencies') }}</td>
+                {% else %}
+                <td class="p-3" data-label="{{ _('Cost of People') }}">{{ totals.labor_cost|format_currency(totals.labor_cost_currency or default_currency) }}</td>
+                {% endif %}
+                {% if totals.expenses is none %}
+                <td class="p-3" data-label="{{ _('Expenses') }}">{{ _('Mixed currencies') }}</td>
+                {% else %}
+                <td class="p-3" data-label="{{ _('Expenses') }}">{{ totals.expenses|format_currency(totals.expenses_currency or default_currency) }}</td>
+                {% endif %}
+                {% if totals.project_costs is none %}
+                <td class="p-3" data-label="{{ _('Other Costs') }}">{{ _('Mixed currencies') }}</td>
+                {% else %}
+                <td class="p-3" data-label="{{ _('Other Costs') }}">{{ totals.project_costs|format_currency(totals.project_costs_currency or default_currency) }}</td>
+                {% endif %}
+                {% if totals.margin is none %}
                 <td class="p-3" data-label="{{ _('Profit') }}">{{ _('Mixed currencies') }}</td>
                 <td class="p-3">—</td>
                 {% else %}
-                <td class="p-3" data-label="{{ _('Value of Work') }}">{{ totals.work_value|format_currency }}</td>
-                <td class="p-3" data-label="{{ _('Payments Received') }}">{{ totals.revenue|format_currency }}</td>
-                <td class="p-3" data-label="{{ _('Cost of People') }}">{{ totals.labor_cost|format_currency }}</td>
-                <td class="p-3" data-label="{{ _('Expenses') }}">{{ totals.expenses|format_currency }}</td>
-                <td class="p-3" data-label="{{ _('Other Costs') }}">{{ totals.project_costs|format_currency }}</td>
-                <td class="p-3 {% if totals.margin < 0 %}text-red-600 dark:text-red-400{% else %}text-green-600 dark:text-green-400{% endif %}" data-label="{{ _('Profit') }}">{{ totals.margin|format_currency }}</td>
+                <td class="p-3{% if totals.margin < 0 %} text-red-600 dark:text-red-400{% elif totals.margin > 0 %} text-green-600 dark:text-green-400{% endif %}" data-label="{{ _('Profit') }}">{{ totals.margin|format_currency(totals.margin_currency or default_currency) }}</td>
                 <td class="p-3">{{ "%.1f"|format(totals.margin_percent) }}%</td>
                 {% endif %}
             </tr>

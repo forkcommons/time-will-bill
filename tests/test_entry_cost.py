@@ -11,7 +11,7 @@ import sqlalchemy as sa
 from flask import url_for
 
 from app import db
-from app.models import TimeEntry, User, UserCostRate
+from app.models import AuditLog, Settings, TimeEntry, User, UserCostRate
 from app.services.entry_cost_service import (
     CostTotal,
     delete_cost_rate,
@@ -130,6 +130,7 @@ def test_labor_cost_grouping_and_constant_query_count(app, user, project):
     db.session.commit()
 
     statements = []
+
     def capture(conn, cursor, statement, parameters, context, executemany):
         statements.append(statement)
 
@@ -274,9 +275,7 @@ def test_migration_236_upgrade_twice_and_downgrade_twice(tmp_path):
     from alembic.migration import MigrationContext
     from alembic.operations import Operations
 
-    migration_path = next(
-        (Path(__file__).parents[1] / "migrations" / "versions").glob("236_*.py")
-    )
+    migration_path = next((Path(__file__).parents[1] / "migrations" / "versions").glob("236_*.py"))
     spec = importlib.util.spec_from_file_location("migration_236", migration_path)
     migration = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(migration)
@@ -344,3 +343,131 @@ def test_cost_lookup_failure_does_not_stop_entry_save(app, user, project, monkey
     entry = _entry(user, project, datetime(2026, 3, 10, 9, 0))
     db.session.commit()
     assert _fresh(entry).cost_rate is None
+
+
+def test_cost_rate_bulk_updates_avoid_id_in_lists_and_keep_entry_updated_at(app, user, project):
+    entry = _entry(user, project, datetime(2026, 3, 10, 9, 0))
+    original_updated_at = datetime(2020, 1, 1, 12, 0)
+    entry.updated_at = original_updated_at
+    db.session.commit()
+
+    statements = []
+
+    def capture(conn, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+
+    sa.event.listen(db.engine, "before_cursor_execute", capture)
+    try:
+        preview = set_cost_rate(user.id, Decimal("25.55555"), date(2026, 1, 1), dry_run=True)
+        applied = set_cost_rate(user.id, Decimal("25.55555"), date(2026, 1, 1))
+    finally:
+        sa.event.remove(db.engine, "before_cursor_execute", capture)
+
+    assert preview == applied == 1
+    updates = [s for s in statements if s.lstrip().upper().startswith("UPDATE TIME_ENTRIES")]
+    assert len(updates) == 1
+    assert " IN (" not in updates[0].upper()
+    entry = _fresh(entry)
+    assert entry.cost_rate == Decimal("25.5556")
+    assert entry.updated_at == original_updated_at
+
+    row = UserCostRate.query.filter_by(user_id=user.id, start_date=date(2026, 1, 1)).one()
+    entry.updated_at = original_updated_at
+    db.session.commit()
+    statements.clear()
+    sa.event.listen(db.engine, "before_cursor_execute", capture)
+    try:
+        delete_preview = delete_cost_rate(row.id, dry_run=True)
+        delete_applied = delete_cost_rate(row.id)
+    finally:
+        sa.event.remove(db.engine, "before_cursor_execute", capture)
+
+    assert delete_preview == delete_applied == 1
+    updates = [s for s in statements if s.lstrip().upper().startswith("UPDATE TIME_ENTRIES")]
+    assert len(updates) == 1
+    assert " IN (" not in updates[0].upper()
+    assert not any(s.lstrip().upper().startswith("SELECT") and "TIME_ENTRIES.NOTES" in s.upper() for s in statements)
+    entry = _fresh(entry)
+    assert entry.cost_rate is None
+    assert entry.updated_at == original_updated_at
+
+
+def test_cost_rate_above_column_limit_is_refused_in_service_and_form(app, admin_authenticated_client, user, project):
+    entry = _entry(user, project, datetime(2026, 3, 10, 9, 0))
+    db.session.commit()
+
+    with pytest.raises(ValueError, match="99999999.9999"):
+        set_cost_rate(user.id, Decimal("100000000.0000"), date(2026, 1, 1))
+    assert UserCostRate.query.filter_by(user_id=user.id).count() == 0
+    assert _fresh(entry).cost_rate is None
+
+    response = admin_authenticated_client.post(
+        url_for("admin.preview_user_cost_rate", user_id=user.id),
+        data={"action": "save", "cost_rate": "99999999.99995", "start_date": "2026-01-01"},
+    )
+    assert response.status_code == 302
+    assert UserCostRate.query.filter_by(user_id=user.id).count() == 0
+
+    preview = admin_authenticated_client.post(
+        url_for("admin.preview_user_cost_rate", user_id=user.id),
+        data={"action": "save", "cost_rate": "25.55555", "start_date": "2026-01-01"},
+    )
+    assert preview.status_code == 200
+    assert b'value="25.5556"' in preview.data
+
+    applied = admin_authenticated_client.post(
+        url_for("admin.apply_user_cost_rate", user_id=user.id),
+        data={"action": "save", "cost_rate": "25.55555", "start_date": "2026-01-01"},
+    )
+    assert applied.status_code == 302
+    assert UserCostRate.query.filter_by(user_id=user.id).one().cost_rate == Decimal("25.5556")
+
+
+def test_audit_rows_do_not_store_people_cost_or_saved_billable_rate(app, user, project):
+    entry = _entry(user, project, datetime(2026, 3, 10, 9, 0))
+    db.session.commit()
+    entry = _fresh(entry)
+    entry.cost_rate = Decimal("45.1234")
+    entry.billable_rate = Decimal("123.4567")
+    db.session.flush()
+
+    logs = AuditLog.query.filter_by(entity_type="TimeEntry", entity_id=entry.id).all()
+    assert logs
+    assert all(log.field_name not in ("cost_rate", "billable_rate") for log in logs)
+    for log in logs:
+        assert "45.1234" not in (log.old_value or "")
+        assert "45.1234" not in (log.new_value or "")
+        assert "123.4567" not in (log.old_value or "")
+        assert "123.4567" not in (log.new_value or "")
+        assert "cost_rate" not in (log.change_description or "")
+        assert "billable_rate" not in (log.change_description or "")
+
+    from app.utils.audit import get_entity_name
+
+    row = UserCostRate(user_id=user.id, cost_rate=Decimal("55.9999"), start_date=None)
+    db.session.add(row)
+    db.session.commit()
+    assert "55.9999" not in get_entity_name(row)
+    for log in AuditLog.query.filter_by(entity_type="UserCostRate", entity_id=row.id).all():
+        assert "55.9999" not in (log.old_value or "")
+        assert "55.9999" not in (log.new_value or "")
+        assert "55.9999" not in (log.change_description or "")
+
+
+def test_self_service_gdpr_erasure_removes_cost_rows(app, authenticated_client, user):
+    _cost_row(user, "12", None)
+    user_id = user.id
+    with app.app_context():
+        settings = Settings.get_settings()
+        disabled = list(settings.disabled_module_ids or [])
+        if "import_export" in disabled:
+            settings.disabled_module_ids = [m for m in disabled if m != "import_export"]
+            db.session.add(settings)
+            db.session.commit()
+
+    response = authenticated_client.post("/api/erase-account", json={"confirm": True, "reason": "self erase"})
+    assert response.status_code == 200
+
+    with app.app_context():
+        assert UserCostRate.query.filter_by(user_id=user_id).count() == 0
+        assert db.session.get(User, user_id).anonymized_at is not None
