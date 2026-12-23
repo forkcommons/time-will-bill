@@ -199,6 +199,9 @@ class InvoiceCorrectionService:
         # Move what stays billed to the draft, so cancelling the invoice does not release it. A cost
         # points at the copy of its line
         InvoiceCostsService.move_costs(costs, draft, new_items)
+        from app.services.project_fee_service import move_fees
+
+        move_fees(new_items, draft)
         for expense in expenses:
             expense.mark_as_invoiced(draft.id)
         for consumption in consumptions:

@@ -295,6 +295,8 @@ def _step_one_selection(data, client, projects, invoice=None):
         cost_ids=data.get_ids("cost_ids") if shown else None,
         cost_seen=data.get_ids("cost_seen") if shown else [],
         costs_layout=normalize_costs_layout(data.get("costs_layout")),
+        fee_ids=data.get_ids("fee_ids") if shown else None,
+        fee_seen=data.get_ids("fee_seen") if shown else [],
     )
 
 
@@ -574,6 +576,7 @@ def _step_one_parts(selection, projects, summary, remove_line_ids=()):
         "hours": render_template("invoices/_step1_hours.html", **context),
         "expenses": render_template("invoices/_step1_expenses.html", **context),
         "costs": render_template("invoices/_step1_costs.html", **context),
+        "fees": render_template("invoices/_step1_fees.html", **context),
         "warnings": render_template("invoices/_step1_warnings.html", **context),
         "summary": render_template("invoices/_step1_summary.html", **context),
     }
@@ -613,6 +616,7 @@ def _step_one_payload(selection, projects, summary, remove_line_ids=()):
         "examples": examples,
         "lines": summary.lines,
         "hours": _hours_label(summary.tracked_hours),
+        "fixed_fees": bool(summary.has_fixed_fees),
     }
 
 
@@ -712,11 +716,8 @@ def _render_step_one(invoice=None, selection=None, form=None, number_error=None,
         except StepOneError:
             selection = _step_one_selection(_StepOneInput({}), client, projects)
     remove_line_ids = data.get_ids("remove_line_ids") if form is not None else []
-    parts = (
-        _step_one_parts(selection, projects, service.summary(selection, projects, remove_line_ids), remove_line_ids)
-        if selection
-        else None
-    )
+    summary = service.summary(selection, projects, remove_line_ids) if selection else None
+    parts = _step_one_parts(selection, projects, summary, remove_line_ids) if selection else None
 
     posted = None
     if number_error is not None:
@@ -758,6 +759,7 @@ def _render_step_one(invoice=None, selection=None, form=None, number_error=None,
             period=selection.period if selection is not None else resolve_period(None),
             primary_project=primary,
             parts=parts,
+            has_fixed_fees=bool(summary and summary.has_fixed_fees),
             values=values,
             dates_touched=dates_touched,
             posted=posted,
@@ -803,6 +805,7 @@ def new_invoice():
 
     from app.services.invoice_step_one_service import InvoiceStepOneService, StepOneError
     from app.services.invoice_time_service import InvoiceTimeError
+    from app.services.project_fee_service import FeeError
     from app.utils import billing_entities as billing
     from app.utils import client_entities as bill_to
 
@@ -901,9 +904,17 @@ def new_invoice():
         db.session.flush()
         lines = service.add_hours(invoice, selection, projects, current_user.id)
         service.add_expenses_and_costs(invoice, extra)
+        if extra.chosen_fees:
+            from app.services.project_fee_service import add_fees_to_invoice
+
+            add_fees_to_invoice(invoice, [fee.id for fee in extra.chosen_fees])
     except InvoiceTimeError as exc:
         db.session.rollback()
         _flash_time_entries_error(exc)
+        return _render_step_one(form=form, selection=selection, status=409)
+    except FeeError as exc:
+        db.session.rollback()
+        flash(str(exc), "error")
         return _render_step_one(form=form, selection=selection, status=409)
     invoice.calculate_totals()
     if not safe_commit("new_invoice_step_one", {"invoice_number": invoice.invoice_number, "client_id": client.id}):
@@ -912,7 +923,9 @@ def new_invoice():
 
     _announce_new_invoice(invoice, _t0)
     _flash_short_entries(lines)
-    count = (len(lines.items) if lines is not None else 0) + len(service.costs.cost_lines(invoice))
+    count = (
+        (len(lines.items) if lines is not None else 0) + len(service.costs.cost_lines(invoice)) + len(extra.chosen_fees)
+    )
     flash(_("Draft %(number)s created with %(count)s lines", number=invoice.invoice_number, count=count), "success")
     return redirect(url_for("invoices.view_invoice", invoice_id=invoice.id))
 
@@ -970,6 +983,7 @@ def edit_step_one(invoice_id):
 
     from app.services.invoice_step_one_service import InvoiceStepOneService, StepOneError
     from app.services.invoice_time_service import InvoiceTimeError, InvoiceTimeService
+    from app.services.project_fee_service import FeeError
     from app.utils import billing_entities as billing
     from app.utils import client_entities as bill_to
 
@@ -1100,6 +1114,7 @@ def edit_step_one(invoice_id):
     collected = service.hours_changed(before, selection)
     try:
         removed = service.remove_manual_lines(invoice, data.get_ids("remove_line_ids"))
+        lines = None
         if collected:
             lines = service.recollect(invoice, selection, projects, current_user.id)
         else:
@@ -1112,9 +1127,15 @@ def edit_step_one(invoice_id):
             invoice.calculate_totals()
         # Unticked expenses and costs are let go, new ones billed; nothing changes when nothing did
         synced = service.sync_expenses_and_costs(invoice, extra)
+        # Ticked fees stay once; unticked ones are freed and their line removed
+        fee_result = service.sync_fees(invoice, extra)
     except InvoiceTimeError as exc:
         db.session.rollback()
         _flash_time_entries_error(exc)
+        return _render_step_one(invoice, selection=selection, form=form, status=409)
+    except FeeError as exc:
+        db.session.rollback()
+        flash(str(exc), "error")
         return _render_step_one(invoice, selection=selection, form=form, status=409)
     if not safe_commit("edit_step_one", {"invoice_id": invoice.id}):
         flash(_("Could not update invoice due to a database error. Please check server logs."), "error")
@@ -1124,8 +1145,14 @@ def edit_step_one(invoice_id):
         count = len(lines.items) if lines is not None else 0
         flash(_("Hours collected again: %(count)s lines", count=count), "success")
         _flash_short_entries(lines)
-    elif synced["expenses_released"] or synced["expenses_added"] or synced["costs_rebuilt"]:
-        flash(_("Invoice details saved; expenses and project costs updated"), "success")
+    elif (
+        synced["expenses_released"]
+        or synced["expenses_added"]
+        or synced["costs_rebuilt"]
+        or fee_result["fees_released"]
+        or fee_result["fees_added"]
+    ):
+        flash(_("Invoice details saved; expenses, project costs and fixed fees updated"), "success")
     elif removed:
         flash(_("Invoice details saved; the hours lines did not change"), "success")
     else:
@@ -3499,8 +3526,13 @@ def _draft_page_context(invoice):
         base = hours_total + other_total + goods_total + expenses_total + costs_total
         discount = (base * discount_percent / 100).quantize(Decimal("0.01"))
 
+    from app.services.project_fee_service import unbilled_fees
+
+    fee_projects = _draft_costs_context_projects(invoice)
+    unbilled_fees = unbilled_fees([p.id for p in fee_projects]) if fee_projects else []
     return {
         **costs_context,
+        "unbilled_fees": unbilled_fees,
         "invoice": invoice,
         "seller": seller,
         "pay_to": pay_to,
@@ -4599,6 +4631,32 @@ def _draft_costs_context_projects(invoice):
     if not ids:
         return []
     return Project.query.filter(Project.id.in_(ids)).all()
+
+
+@invoices_bp.route("/invoices/<int:invoice_id>/fees/add", methods=["POST"])
+@login_required
+def draft_add_fee(invoice_id):
+    """Add button on a fee not billed yet: it becomes a line of Other items on this draft."""
+    from app.models import ProjectFee
+    from app.services.project_fee_service import FeeError, add_fees_to_invoice
+
+    invoice, refusal = _draft_for_action(invoice_id)
+    if refusal is not None:
+        return refusal
+    fee_id = request.form.get("fee_id", type=int)
+    project_ids = {p.id for p in _draft_costs_context_projects(invoice)}
+    fee = db.session.get(ProjectFee, fee_id) if fee_id else None
+    if fee is None or fee.project_id not in project_ids:
+        abort(404)
+    try:
+        add_fees_to_invoice(invoice, [fee.id])
+    except FeeError as exc:
+        db.session.rollback()
+        return _draft_failed(invoice.id, str(exc), 400, exc.code)
+    failed = _draft_commit(invoice, "add_fee")
+    if failed is not None:
+        return failed
+    return _draft_done(invoice, _("Fee added to the invoice."), anchor="other-items")
 
 
 @invoices_bp.route("/invoices/<int:invoice_id>/costs/<int:cost_id>/remove", methods=["POST"])

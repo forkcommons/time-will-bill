@@ -22,6 +22,7 @@ from app.models import (
     InvoiceItem,
     Payment,
     Project,
+    ProjectFee,
     ReminderPolicy,
     User,
 )
@@ -36,6 +37,7 @@ from app.services.harvest_move.load import (
     _linked_id,
     _make_map,
     _parse_date,
+    _raw_rows,
     _read_json,
     _ref_id,
     _to_decimal,
@@ -50,6 +52,12 @@ RECEIPT_EXTENSIONS = frozenset({"png", "jpg", "jpeg", "gif", "webp", "pdf"})
 RECEIPT_STORED_PREFIX = "uploads/receipts"
 INVOICE_DIFFERENCE_FIELDS = ("currency", "state", "total", "tax", "paid", "owed")
 EXPENSE_DIFFERENCE_FIELDS = ("currency", "amount", "uninvoiced_billable")
+FEE_SCHEDULE_SINGLE = "single"
+FEE_SCHEDULE_MONTHLY = "monthly"
+FEE_SCHEDULE_MILESTONE = "milestone"
+SINGLE_FEE_NAME = "Fixed fee"
+FEE_NAME_MAX_LENGTH = 200
+FEE_AMOUNT_MAX = Decimal("9999999999.99")
 
 
 @dataclass(frozen=True)
@@ -70,10 +78,19 @@ class _LoadedInvoice:
     invoice: Invoice
 
 
+@dataclass(frozen=True)
+class _FeeCandidate:
+    map_id: str
+    name: str
+    fee_date: date
+    raw_amount: Any
+
+
 def run_money_steps(context: HarvestLoadContext) -> None:
     """Load the money resources into the transaction prepared by load.py."""
 
     _read_money_resources(context)
+    _load_project_fees(context)
     existing_categories = _categories_by_name()
     _load_expense_categories(context, existing_categories)
     loaded_invoices = _load_invoices(context)
@@ -274,6 +291,44 @@ def build_money_report(context: HarvestLoadContext, *, local_ids: dict[str, dict
     expenses_ok = file_expense_groups == database_expense_groups and file_expense_checks == database_expense_checks
 
     closed_ok = file_closed == database_closed
+
+    expected_fees: dict[str, _FeeCandidate] = {}
+    for row in _raw_rows(context.raw.get("projects")):
+        if not bool(row.get("is_fixed_fee")):
+            continue
+        harvest_id = _id_str(row.get("id"))
+        if harvest_id is None:
+            continue
+        project_map = context.map_lookup.get(("project", harvest_id))
+        if project_map is None or project_map.local_id is None:
+            continue
+        project = db.session.get(Project, project_map.local_id)
+        if project is None or not project.is_fixed_fee:
+            continue
+        candidates, _warnings = _fee_candidates(row, harvest_id, _project_name(row, harvest_id), today)
+        for candidate in candidates:
+            if _valid_fee_amount(candidate.raw_amount) is not None:
+                expected_fees[candidate.map_id] = candidate
+    file_fee_total = sum(
+        (_valid_fee_amount(candidate.raw_amount) or ZERO for candidate in expected_fees.values()), ZERO
+    )
+    database_fee_count = 0
+    database_fee_total = ZERO
+    database_unbilled_fees = 0
+    for map_id in expected_fees:
+        map_row = context.map_lookup.get(("project_fee", map_id))
+        fee = (
+            db.session.get(ProjectFee, map_row.local_id)
+            if map_row is not None and map_row.local_id is not None
+            else None
+        )
+        if fee is None:
+            continue
+        database_fee_count += 1
+        database_fee_total += _dec(fee.amount)
+        if fee.invoice_item_id is None:
+            database_unbilled_fees += 1
+    fees_ok = database_fee_count == len(expected_fees)
     missing_ids = list(dict.fromkeys(context.receipt_missing_ids))
     retainer_count = sum(1 for row in raw_invoices if _reference_id_value(row.get("retainer")) is not None)
     invoice_by_harvest_id = {
@@ -304,7 +359,7 @@ def build_money_report(context: HarvestLoadContext, *, local_ids: dict[str, dict
     }
 
     return {
-        "ok": invoices_ok and closed_ok and expenses_ok and uninvoiced_ok,
+        "ok": invoices_ok and closed_ok and expenses_ok and uninvoiced_ok and fees_ok,
         "invoices": {
             "file": file_invoice_groups,
             "database": database_invoice_groups,
@@ -338,6 +393,15 @@ def build_money_report(context: HarvestLoadContext, *, local_ids: dict[str, dict
         "retainers": {
             "count": retainer_count,
             "note": "Retainer balances must be entered by hand.",
+        },
+        "fees": {
+            "file": {"count": len(expected_fees), "total": file_fee_total},
+            "database": {
+                "count": database_fee_count,
+                "total": database_fee_total,
+                "unbilled": database_unbilled_fees,
+            },
+            "ok": fees_ok,
         },
         "different": different,
     }
@@ -542,6 +606,164 @@ def _read_resource(context: HarvestLoadContext, name: str, *, expect_object: boo
     if not expect_object and not isinstance(payload, list):
         raise HarvestLoadError(f"Harvest resource '{name}' must be a JSON list")
     return payload
+
+
+def _load_project_fees(context: HarvestLoadContext) -> None:
+    """Create ProjectFee rows for each fixed fee project in the export, once per Harvest fee."""
+    billed_project_ids = _billed_project_harvest_ids(context)
+    for row in _raw_rows(context.raw.get("projects")):
+        if not bool(row.get("is_fixed_fee")):
+            continue
+        harvest_id = _id_str(row.get("id"))
+        if harvest_id is None:
+            continue
+        project_map = context.map_lookup.get(("project", harvest_id))
+        if project_map is None or project_map.local_id is None:
+            continue
+        project = db.session.get(Project, project_map.local_id)
+        if project is None or not project.is_fixed_fee:
+            continue
+        name = _project_name(row, harvest_id)
+        candidates, warnings = _fee_candidates(row, harvest_id, name, context.today)
+        context.warnings.extend(warnings)
+        for candidate in candidates:
+            if ("project_fee", candidate.map_id) in context.map_lookup:
+                context.already_there["fees"] += 1
+                continue
+            amount = _valid_fee_amount(candidate.raw_amount)
+            if amount is None:
+                context.skipped["fees"] += 1
+                context.warnings.append(
+                    f"Project '{name}': fee '{candidate.name}' was not imported because its amount is missing or "
+                    "not a valid non-negative amount."
+                )
+                continue
+            fee = ProjectFee(
+                project_id=project.id,
+                name=candidate.name,
+                fee_date=candidate.fee_date,
+                amount=amount,
+                created_by=context.admin_user_id,
+            )
+            db.session.add(fee)
+            db.session.flush()
+            _add_map(
+                context,
+                "project_fee",
+                candidate.map_id,
+                fee.id,
+                {
+                    "project_harvest_id": harvest_id,
+                    "name": candidate.name,
+                    "fee_date": candidate.fee_date,
+                    "amount": amount,
+                },
+            )
+            context.created["fees"] += 1
+        if harvest_id in billed_project_ids:
+            context.warnings.append(
+                f"Project '{name}' is a fixed fee project with at least one bill in the Harvest export: "
+                "no fee was marked as billed, so check which fees are already billed."
+            )
+
+
+def _project_name(row: dict[str, Any], harvest_id: str) -> str:
+    fallback = f"Harvest Project {harvest_id}"
+    name = str(row.get("name") or fallback).strip()[:FEE_NAME_MAX_LENGTH].rstrip()
+    return name or fallback
+
+
+def _fee_candidates(
+    row: dict[str, Any],
+    harvest_id: str,
+    project_name: str,
+    today: date,
+) -> tuple[list[_FeeCandidate], list[str]]:
+    schedule = str(row.get("fee_schedule") or "").strip().casefold()
+    raw_milestones = row.get("milestones")
+    parts = (
+        [(position, part) for position, part in enumerate(raw_milestones, start=1) if isinstance(part, dict)]
+        if isinstance(raw_milestones, list)
+        else []
+    )
+    fallback_date = _safe_date(row.get("starts_on")) or today
+
+    if schedule == FEE_SCHEDULE_SINGLE:
+        return [_single_fee_candidate(row, harvest_id, fallback_date)], []
+
+    if schedule in (FEE_SCHEDULE_MONTHLY, FEE_SCHEDULE_MILESTONE) or parts:
+        if not parts:
+            if schedule == FEE_SCHEDULE_MONTHLY:
+                return [], [
+                    f"Project '{project_name}' has monthly fees in Harvest (fee_schedule 'monthly') but the "
+                    "export gives no monthly fee rows; no fees were made for it."
+                ]
+            if schedule == FEE_SCHEDULE_MILESTONE:
+                return [], [
+                    f"Project '{project_name}' has milestone fees in Harvest (fee_schedule 'milestone') but the "
+                    "export gives no milestone fee rows; no fees were made for it."
+                ]
+            return _no_fee_warning(project_name)
+        label = "monthly" if schedule == FEE_SCHEDULE_MONTHLY else "milestone"
+        name_prefix = "Monthly fee" if label == "monthly" else "Milestone"
+        candidates: list[_FeeCandidate] = []
+        for position, part in parts:
+            part_key = _id_str(part.get("id")) or str(position)
+            raw_name = str(part.get("name") or "").strip()
+            name = (raw_name or f"{name_prefix} {position}")[:FEE_NAME_MAX_LENGTH].rstrip()
+            candidates.append(
+                _FeeCandidate(
+                    map_id=f"{harvest_id}:{label}:{part_key}",
+                    name=name or f"{name_prefix} {position}",
+                    fee_date=_safe_date(part.get("date")) or fallback_date,
+                    raw_amount=part.get("amount"),
+                )
+            )
+        return candidates, []
+
+    if _to_decimal(row.get("fee")) is not None:
+        return [_single_fee_candidate(row, harvest_id, fallback_date)], []
+    return _no_fee_warning(project_name)
+
+
+def _single_fee_candidate(row: dict[str, Any], harvest_id: str, fee_date: date) -> _FeeCandidate:
+    return _FeeCandidate(
+        map_id=f"{harvest_id}:single",
+        name=SINGLE_FEE_NAME,
+        fee_date=fee_date,
+        raw_amount=row.get("fee"),
+    )
+
+
+def _no_fee_warning(project_name: str) -> tuple[list[_FeeCandidate], list[str]]:
+    return [], [
+        f"Project '{project_name}' is a fixed fee project in Harvest, but the export gives no fee or fee schedule; "
+        "no fees were made for it."
+    ]
+
+
+def _valid_fee_amount(value: Any) -> Decimal | None:
+    amount = _to_decimal(value)
+    if amount is None or not amount.is_finite():
+        return None
+    amount = amount.quantize(CENT, rounding=ROUND_HALF_UP)
+    if amount < ZERO or amount > FEE_AMOUNT_MAX:
+        return None
+    return amount
+
+
+def _billed_project_harvest_ids(context: HarvestLoadContext) -> set[str]:
+    billed: set[str] = set()
+    for row in context.money_raw.get("invoices") or []:
+        if not isinstance(row, dict):
+            continue
+        for line in row.get("line_items") or []:
+            if not isinstance(line, dict):
+                continue
+            project_id = _linked_id(line, "project")
+            if project_id is not None:
+                billed.add(project_id)
+    return billed
 
 
 def _categories_by_name() -> dict[str, ExpenseCategory]:

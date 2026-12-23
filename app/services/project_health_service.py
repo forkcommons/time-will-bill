@@ -1,6 +1,7 @@
 """Aggregated project health metrics."""
 
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 from typing import Any, Dict, List
 
 from sqlalchemy import func
@@ -23,6 +24,9 @@ class ProjectHealthService:
         hours_budget = float(project.estimated_hours or 0)
         hours_remaining = round(hours_budget - hours_tracked, 2) if hours_budget else None
 
+        from app.services.project_fee_service import fees_total_by_project
+
+        fees_total = fees_total_by_project(date.min, date.max, [project.id]).get(project.id, Decimal("0"))
         time_cost = float(
             billable_money(
                 TimeEntry.query.filter(
@@ -30,6 +34,7 @@ class ProjectHealthService:
                     TimeEntry.end_time.isnot(None),
                 )
             )
+            + fees_total
         )
         extra_costs = float(project.total_costs or 0)
         expenses_total = float(
@@ -131,4 +136,15 @@ class ProjectHealthService:
             iso = day.isocalendar()
             key = f"{iso[0]}-W{iso[1]:02d}"
             buckets[key] = buckets.get(key, 0) + float(money)
+        if project.is_fixed_fee:
+            from app.models import ProjectFee
+
+            for fee in ProjectFee.query.filter(
+                ProjectFee.project_id == project.id,
+                ProjectFee.fee_date >= start,
+                ProjectFee.fee_date <= end,
+            ).all():
+                iso = fee.fee_date.isocalendar()
+                key = f"{iso[0]}-W{iso[1]:02d}"
+                buckets[key] = buckets.get(key, 0) + float(fee.amount or 0)
         return [{"week": week, "amount": round(amount, 2)} for week, amount in sorted(buckets.items())]

@@ -87,6 +87,7 @@ from .permission import Permission, Role
 from .project import Project
 from .project_attachment import ProjectAttachment
 from .project_cost import ProjectCost
+from .project_fee import ProjectFee
 from .project_stock_allocation import ProjectStockAllocation
 from .project_template import ProjectTemplate
 from .purchase_order import PurchaseOrder, PurchaseOrderItem
@@ -173,6 +174,7 @@ __all__ = [
     "RateOverride",
     "SavedFilter",
     "ProjectCost",
+    "ProjectFee",
     "InvoiceTemplate",
     "Currency",
     "ExchangeRate",

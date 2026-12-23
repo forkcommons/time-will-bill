@@ -1,0 +1,37 @@
+{# Step 1: fixed fees of the selected fixed fee projects, ticked when due by the end of the period. #}
+{% if summary.has_fixed_fees %}
+<div id="stepOneFeeList">
+    <h2 class="text-lg font-semibold mb-4">{{ _('Fixed fees') }}</h2>
+    {% if summary.fees %}
+    <div class="overflow-x-auto">
+        <table class="w-full text-sm">
+            <thead>
+                <tr class="text-left text-text-muted-light dark:text-text-muted-dark">
+                    <th class="p-1 w-8"><span class="sr-only">{{ _('Bill') }}</span></th>
+                    <th class="p-1">{{ _('Date') }}</th><th class="p-1">{{ _('Fee') }}</th>
+                    <th class="p-1">{{ _('Project') }}</th>
+                    <th class="p-1 text-right">{{ _('Amount') }}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for f in summary.fees %}
+                <tr class="border-t border-border-light dark:border-border-dark align-top" data-fee-id="{{ f.id }}">
+                    <td class="p-1">
+                        <input type="hidden" name="fee_seen" value="{{ f.id }}">
+                        <input type="checkbox" class="js-fee" name="fee_ids" value="{{ f.id }}" aria-label="{{ _('Bill %(name)s', name=f.name) }}"{% if f.checked %} checked{% endif %}>
+                    </td>
+                    <td class="p-1 whitespace-nowrap">{{ f.date|format_date }}</td>
+                    <td class="p-1">{{ f.name }}</td>
+                    <td class="p-1">{{ f.project }}</td>
+                    <td class="p-1 text-right whitespace-nowrap">{{ "%.2f"|format(f.amount) }} {{ currency }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    <p class="mt-3 text-sm">{{ ngettext('Ticked fees, %(num)d line', 'Ticked fees, %(num)d lines', summary.fee_lines) }} <strong class="tabular-nums" data-fees-total>{{ "%.2f"|format(summary.fees_total) }} {{ currency }}</strong></p>
+    {% else %}
+    <p class="text-sm text-text-muted-light dark:text-text-muted-dark">{{ _('No unbilled fixed fees on the selected projects.') }}</p>
+    {% endif %}
+</div>
+{% endif %}

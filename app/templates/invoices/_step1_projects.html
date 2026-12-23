@@ -16,7 +16,11 @@
                     <input type="checkbox" class="js-project" name="project_ids" value="{{ p.id }}"{% if p.id in selection.project_ids %} checked{% endif %}>
                     <span class="truncate">{{ p.name }}</span>
                 </span>
+                {% if p.fixed_fee %}
+                <span class="shrink-0 font-medium">{{ _('Fixed fee') }}</span>
+                {% else %}
                 <span class="shrink-0 tabular-nums {% if p.hours > 0 %}font-medium{% else %}text-text-muted-light dark:text-text-muted-dark{% endif %}">{{ hours_label(p.hours) }} h</span>
+                {% endif %}
             </label>
             {% endfor %}
             {% if not selection.no_project and (summary.client_entries or selection.client_entries) %}

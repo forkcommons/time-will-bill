@@ -30,6 +30,7 @@ from app.models import (
     InvoiceTimeLink,
     Payment,
     Project,
+    ProjectFee,
     RateOverride,
     ReminderPolicy,
     ReminderPolicyLevel,
@@ -1453,13 +1454,13 @@ def test_expense_statuses_and_app_billable_offers(app, admin_user, tmp_path, app
     assert {expense.id for expense in extra.chosen_expenses} == expected_ids
 
 
-def test_fee_schedule_and_monthly_budget_warnings(app, admin_user, tmp_path):
+def test_fee_schedule_warnings_for_fixed_fee_projects_and_monthly_budget(app, admin_user, tmp_path):
     projects = [
         _project(401, "Single Empty", 201, fee_schedule="single", milestones=[]),
         _project(402, "Single With Milestones", 201, fee_schedule="single", milestones=[{"id": 1}]),
-        _project(403, "Monthly Only", 201, fee_schedule="monthly", milestones=[]),
-        _project(404, "Milestone Schedule", 201, fee_schedule="milestone", milestones=[]),
-        _project(405, "Milestone List", 201, fee_schedule=None, milestones=[{"id": 2}]),
+        _project(403, "Monthly Only", 201, is_fixed_fee=True, fee=500, fee_schedule="monthly", milestones=[]),
+        _project(404, "Milestone Schedule", 201, is_fixed_fee=True, fee_schedule="milestone", milestones=[]),
+        _project(405, "Milestone List", 201, is_fixed_fee=True, milestones=[{"id": 2, "amount": 25}]),
         _project(406, "No Schedule", 201, fee_schedule=None, milestones=[]),
         _project(407, "Monthly And Milestones", 201, fee_schedule="monthly", milestones=[{"id": 3}]),
         _project(408, "Monthly Budget", 201, budget_is_monthly=True, fee_schedule=None, milestones=[]),
@@ -1474,30 +1475,35 @@ def test_fee_schedule_and_monthly_budget_warnings(app, admin_user, tmp_path):
 
     assert report["ok"] is True
     warnings = report["warnings"]
+    assert not any("does not import" in warning and "fees" in warning for warning in warnings)
     monthly_projects = {
         name
         for name in {project["name"] for project in projects}
-        if any(f"Project '{name}'" in warning and "fee_schedule 'monthly'" in warning for warning in warnings)
+        if any(f"Project '{name}'" in warning and "no monthly fee rows" in warning for warning in warnings)
     }
     milestone_projects = {
         name
         for name in {project["name"] for project in projects}
-        if any(f"Project '{name}'" in warning and "milestone fees" in warning for warning in warnings)
+        if any(f"Project '{name}'" in warning and "no milestone fee rows" in warning for warning in warnings)
     }
     budget_projects = {
         name
         for name in {project["name"] for project in projects}
         if any(f"Project '{name}'" in warning and "budget_is_monthly" in warning for warning in warnings)
     }
-    assert monthly_projects == {"Monthly Only", "Monthly And Milestones"}
-    assert milestone_projects == {"Milestone Schedule", "Milestone List", "Monthly And Milestones"}
+    assert monthly_projects == {"Monthly Only"}
+    assert milestone_projects == {"Milestone Schedule"}
     assert budget_projects == {"Monthly Budget"}
-    for name in ("Single Empty", "Single With Milestones", "No Schedule"):
+    for name in ("Single Empty", "Single With Milestones", "Milestone List", "No Schedule", "Monthly And Milestones"):
         assert not any(f"Project '{name}'" in warning for warning in warnings)
     budget_warning = next(warning for warning in warnings if "Project 'Monthly Budget'" in warning)
     assert "budget starts again each month" in budget_warning
     assert "does not mean monthly fees" in budget_warning
     assert "fee_schedule 'monthly'" not in budget_warning
+    assert report["created"]["fees"] == 1
+    for harvest_id in (403, 404, 407):
+        assert ProjectFee.query.filter_by(project_id=_local_id("project", harvest_id)).count() == 0
+    assert ProjectFee.query.filter_by(project_id=_local_id("project", 405)).count() == 1
 
 
 def test_receipt_copied_and_pdf_path_kept_in_map_data(app, admin_user, tmp_path):

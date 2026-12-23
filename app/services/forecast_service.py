@@ -197,7 +197,7 @@ class ForecastService:
         hours_remaining = max(0.0, budget_hours - total_logged_hours)
         budget_used_percent = _clamp_percent((total_logged_hours / budget_hours) * 100) if budget_hours > 0 else 0
         try:
-            entered_money, billable_hours = billable_money_and_hours(entry_query)
+            entered_money, billable_hours = billable_money_and_hours(entry_query, budget=True)
             if derived_rate is not None and entered_money == 0 and billable_hours > 0:
                 entered_money = billable_hours * derived_rate
             budget_amount_used = round(float(entered_money), 2)

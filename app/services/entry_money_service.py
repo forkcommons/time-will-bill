@@ -6,9 +6,10 @@ from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any, Dict, Optional, Tuple, Union
 
-from sqlalchemy.orm import Query
+from sqlalchemy import and_, exists, or_
+from sqlalchemy.orm import Query, aliased
 
-from app.models import Client, Project, TimeEntry
+from app.models import Client, Invoice, InvoiceTimeLink, Project, TimeEntry
 from app.utils.invoice_time_entry_items import round_quantity, resolve_entry_rate
 
 ZERO = Decimal("0")
@@ -100,7 +101,34 @@ def _bulk_rates(rows) -> None:
         row._entry_rate = rate_table(target)
 
 
-def _load_rows(query: Query, names: Optional[Tuple[str, ...]]):
+def _billable_entry_filter(budget: bool):
+    conditions = [TimeEntry.billable.is_(True)]
+    if not budget:
+        fixed_project, link, bill = aliased(Project), aliased(InvoiceTimeLink), aliased(Invoice)
+        on_non_cancelled_invoice = exists().where(
+            and_(
+                link.time_entry_id == TimeEntry.id,
+                link.released_at.is_(None),
+                link.invoice_id == bill.id,
+                bill.status != "cancelled",
+            )
+        )
+        conditions.append(
+            or_(
+                TimeEntry.project_id.is_(None),
+                ~exists().where(
+                    and_(
+                        fixed_project.id == TimeEntry.project_id,
+                        fixed_project.is_fixed_fee.is_(True),
+                    )
+                ),
+                on_non_cancelled_invoice,
+            )
+        )
+    return and_(*conditions)
+
+
+def _load_rows(query: Query, names: Optional[Tuple[str, ...]], budget: bool = False):
     base_columns = [
         TimeEntry.id,
         TimeEntry.project_id,
@@ -114,7 +142,7 @@ def _load_rows(query: Query, names: Optional[Tuple[str, ...]]):
     columns = list(base_columns)
     for name in names or ():
         columns.append(_group_column(name))
-    raw_rows = query.filter(TimeEntry.billable.is_(True)).with_entities(*columns).order_by(None).all()
+    raw_rows = query.filter(_billable_entry_filter(budget)).with_entities(*columns).order_by(None).all()
     rows = []
     for raw in raw_rows:
         row = SimpleNamespace(
@@ -137,10 +165,15 @@ def _entry_money_hours(row) -> Tuple[Decimal, Decimal]:
     return hours * row._entry_rate.rate, hours
 
 
-def billable_money(query: Query, group_by: Optional[GroupKey] = None) -> Union[Decimal, Dict[Any, Decimal]]:
-    """Total money of billable entries in ``query``, optionally grouped by TimeEntry columns."""
+def billable_money(
+    query: Query, group_by: Optional[GroupKey] = None, budget: bool = False
+) -> Union[Decimal, Dict[Any, Decimal]]:
+    """Total money of billable entries in ``query``, optionally grouped by TimeEntry columns.
+
+    ``budget=True`` values every hour at its saved rate, including hours on fixed-fee projects.
+    """
     names = _group_names(group_by)
-    rows = _load_rows(query, names)
+    rows = _load_rows(query, names, budget=budget)
     _bulk_rates(rows)
     if names is None:
         return sum((_entry_money_hours(row)[0] for row in rows), ZERO)
@@ -153,11 +186,11 @@ def billable_money(query: Query, group_by: Optional[GroupKey] = None) -> Union[D
 
 
 def billable_money_and_hours(
-    query: Query, group_by: Optional[GroupKey] = None
+    query: Query, group_by: Optional[GroupKey] = None, budget: bool = False
 ) -> Union[Tuple[Decimal, Decimal], Dict[Any, Tuple[Decimal, Decimal]]]:
     """Money and rounded billable hours of ``query``, optionally grouped by TimeEntry columns."""
     names = _group_names(group_by)
-    rows = _load_rows(query, names)
+    rows = _load_rows(query, names, budget=budget)
     _bulk_rates(rows)
     if names is None:
         money = ZERO
