@@ -339,8 +339,12 @@ def build_context(invoice, settings=None) -> Dict[str, Any]:
     has_second_tax = any(line.get("kind") == "second" for line in tax_lines)
     from app.utils.tax_rates import format_tax_rate
 
+    invoice_view = InvoicePdfView(invoice, settings)
+    if getattr(invoice, "project", None) is None:
+        invoice_view.project = SimpleNamespace(id=None, name="", code="", description="", billing_ref="")
+
     return {
-        "invoice": InvoicePdfView(invoice, settings),
+        "invoice": invoice_view,
         "seller": _seller(settings),
         "buyer": _buyer(invoice),
         "payment_details": (payment_details or "").strip(),

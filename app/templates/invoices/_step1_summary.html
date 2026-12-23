@@ -47,7 +47,9 @@
             <dl class="text-sm pt-2 tabular-nums space-y-0.5" data-summary-parts>
                 <div class="flex md:justify-end gap-3"><dt class="text-text-muted-light dark:text-text-muted-dark">{{ _('Hours') }}</dt><dd>{{ "%.2f"|format(summary.amount) }} {{ currency }}</dd></div>
                 <div class="flex md:justify-end gap-3"><dt class="text-text-muted-light dark:text-text-muted-dark">{{ _('Expenses') }}</dt><dd data-summary-expenses>{{ "%.2f"|format(summary.expenses_total) }} {{ currency }}</dd></div>
+                {% if not (selection and selection.no_project) %}
                 <div class="flex md:justify-end gap-3"><dt class="text-text-muted-light dark:text-text-muted-dark">{{ _('Project costs') }}</dt><dd data-summary-costs>{{ "%.2f"|format(summary.costs_total) }} {{ currency }}</dd></div>
+                {% endif %}
             </dl>
             <div class="text-sm text-text-muted-light dark:text-text-muted-dark pt-2">{{ _('Amount before tax') }}</div>
             <div class="text-2xl font-semibold tabular-nums" data-summary-amount>{{ "%.2f"|format(summary.amount + summary.expenses_total + summary.costs_total) }} {{ currency }}</div>

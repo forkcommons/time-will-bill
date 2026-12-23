@@ -10,6 +10,7 @@ but are not actively used in the new implementation.
 import html as html_lib
 import os
 from datetime import datetime
+from types import SimpleNamespace
 
 try:
     # Try importing WeasyPrint. This may fail on systems without native deps.
@@ -728,8 +729,13 @@ class InvoicePDFGenerator:
             )
         invoice_wrapper.all_line_items = all_line_items
 
-        # Project
-        invoice_wrapper.project = self.invoice.project
+        # Project (an empty object keeps custom templates' invoice.project.* fields blank)
+        project = getattr(self.invoice, "project", None)
+        invoice_wrapper.project = (
+            project
+            if project is not None
+            else SimpleNamespace(id=None, name="", code="", description="", billing_ref="")
+        )
 
         # Client (for PEPPOL compliance when setting is on)
         invoice_wrapper.client = getattr(self.invoice, "client", None)
@@ -1013,6 +1019,8 @@ class InvoicePDFGenerator:
         except Exception:
             invoice_expenses = []
         invoice_data.expenses = invoice_expenses
+        if getattr(self.invoice, "project", None) is None:
+            invoice_data.project = SimpleNamespace(id=None, name="", code="", description="", billing_ref="")
 
         # Load decorative images
         try:
@@ -1199,11 +1207,7 @@ class InvoicePDFGenerator:
                         {self._get_client_email_html()}
                         {self._get_client_address_html()}
                     </div>
-                    <div class="card">
-                        <div class="section-title">{_('Project')}</div>
-                        <div><strong>{self._escape(self.invoice.project.name)}</strong></div>
-                        {self._get_project_description_html()}
-                    </div>
+                    {self._get_project_card_html()}
                 </div>
 
                 <!-- Invoice Items -->
@@ -1305,10 +1309,23 @@ class InvoicePDFGenerator:
             return f'<div class="client-address">{self.invoice.client_address}</div>'
         return ""
 
+    def _get_project_card_html(self):
+        """The project card, omitted for a bill without a project."""
+        project = getattr(self.invoice, "project", None)
+        if project is None or not getattr(project, "name", None):
+            return ""
+        return (
+            f'<div class="card"><div class="section-title">{_("Project")}</div>'
+            f"<div><strong>{self._escape(project.name)}</strong></div>"
+            f"{self._get_project_description_html()}</div>"
+        )
+
     def _get_project_description_html(self):
         """Generate HTML for project description if available"""
-        if self.invoice.project.description:
-            return f'<div class="project-description">{self.invoice.project.description}</div>'
+        project = getattr(self.invoice, "project", None)
+        description = getattr(project, "description", None) if project is not None else None
+        if description:
+            return f'<div class="project-description">{description}</div>'
         return ""
 
     def _generate_items_rows(self):

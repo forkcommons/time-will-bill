@@ -111,7 +111,7 @@
             </div>
             <p class="col-span-12 text-xs text-text-muted-light dark:text-text-muted-dark">
                 {% if can_approve %}{{ _('Saved as an approved expense.') }}{% else %}{{ _('Saved as an expense waiting for approval.') }}{% endif %}
-                {{ _('Paid every month?') }} <button type="button" class="underline" data-toggle="logCost" aria-controls="logCost">{{ _('Log it as a project cost') }}</button>
+                {% if draft_projects %}{{ _('Paid every month?') }} <button type="button" class="underline" data-toggle="logCost" aria-controls="logCost">{{ _('Log it as a project cost') }}</button>{% endif %}
             </p>
         </form>
     </div>

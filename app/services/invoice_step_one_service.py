@@ -243,6 +243,7 @@ class StepOneSelection:
     layout: Optional[str] = None
     template: Optional[str] = None
     client_entries: bool = False
+    no_project: bool = False
     currency: Optional[str] = None
     invoice: Optional[Invoice] = None
     primary_project_id: Optional[int] = None
@@ -258,6 +259,8 @@ class StepOneSelection:
     costs_layout: Optional[str] = None
 
     def __post_init__(self):
+        if self.no_project and self.client_entries_allowed:
+            self.client_entries = True
         if not self.client_entries_allowed:
             self.client_entries = False
 
@@ -342,8 +345,17 @@ class InvoiceStepOneService:
         return and_(TimeEntry.end_time.isnot(None), or_(unbilled, own) if own is not None else unbilled)
 
     @staticmethod
-    def scope_clause(project_ids: Sequence[int], client_id: Optional[int], client_entries: bool):
-        """Entries of these projects, plus entries logged on the client without a project."""
+    def scope_clause(
+        project_ids: Sequence[int], client_id: Optional[int], client_entries: bool, no_project: bool = False
+    ):
+        """Entries of these projects, plus entries logged on the client without a project.
+
+        For a no-project bill the project list is ignored and only the client's projectless hours count.
+        """
+        if no_project:
+            if client_entries and client_id:
+                return and_(TimeEntry.project_id.is_(None), TimeEntry.client_id == client_id)
+            return db.false()
         parts = []
         ids = [pid for pid in project_ids if pid]
         if ids:
@@ -396,6 +408,7 @@ class InvoiceStepOneService:
         period: BillingPeriod,
         invoice: Optional[Invoice] = None,
         client_entries: bool = True,
+        no_project: bool = False,
     ) -> Dict[Optional[int], Tuple[int, int]]:
         """{project_id (None: logged on the client): (seconds, entries)} that step 1 may bill in the period.
 
@@ -407,7 +420,7 @@ class InvoiceStepOneService:
             )
             .filter(
                 self.available_clause(invoice),
-                self.scope_clause(project_ids, client.id, client_entries),
+                self.scope_clause(project_ids, client.id, client_entries, no_project),
                 self._period_clause(period),
             )
             .group_by(TimeEntry.project_id)
@@ -426,7 +439,9 @@ class InvoiceStepOneService:
             )
             .filter(
                 self.available_clause(invoice),
-                self.scope_clause(selection.project_ids, selection.client.id, selection.client_entries),
+                self.scope_clause(
+                    selection.project_ids, selection.client.id, selection.client_entries, selection.no_project
+                ),
                 self._period_clause(selection.period),
             )
             .order_by(TimeEntry.start_time.asc(), TimeEntry.id.asc())
@@ -527,11 +542,18 @@ class InvoiceStepOneService:
         client = selection.client
         invoice = selection.invoice
         period = selection.period
-        selected = [pid for pid in selection.project_ids if pid in {p.id for p in projects}]
+        selected = (
+            [] if selection.no_project else [pid for pid in selection.project_ids if pid in {p.id for p in projects}]
+        )
         result = StepOneSummary(period=period)
 
         by_project = self.hours_by_project(
-            client, [p.id for p in projects], period, invoice, client_entries=selection.client_entries_allowed
+            client,
+            [p.id for p in projects],
+            period,
+            invoice,
+            client_entries=selection.client_entries_allowed,
+            no_project=selection.no_project,
         )
         for project in projects:
             seconds, count = by_project.get(project.id, (0, 0))
@@ -546,6 +568,7 @@ class InvoiceStepOneService:
                 project_ids=selected,
                 period=period,
                 client_entries=selection.client_entries,
+                no_project=selection.no_project,
                 invoice=invoice,
                 client_entries_allowed=selection.client_entries_allowed,
             ),
@@ -704,10 +727,13 @@ class InvoiceStepOneService:
     @staticmethod
     def scope_changed(before: StepOneSelection, after: StepOneSelection) -> bool:
         """Whether a draft's expenses and costs are collected again: another period or other projects."""
+        before_ids = [] if before.no_project else sorted(set(before.project_ids))
+        after_ids = [] if after.no_project else sorted(set(after.project_ids))
         return (
             (before.period.start, before.period.end) != (after.period.start, after.period.end)
-            or sorted(set(before.project_ids)) != sorted(set(after.project_ids))
+            or before_ids != after_ids
             or bool(before.client_entries) != bool(after.client_entries)
+            or bool(before.no_project) != bool(after.no_project)
         )
 
     def expenses_and_costs(self, selection: StepOneSelection) -> ExpensesAndCosts:
@@ -723,16 +749,22 @@ class InvoiceStepOneService:
         draft = invoice is not None and invoice.id is not None
         changed = not draft or self.scope_changed(self.draft_selection(invoice), selection)
         start, end = selection.period.start, selection.period.end
+        project_ids = [] if selection.no_project else selection.project_ids
         expenses = self.costs.period_expenses(
             selection.client.id,
-            selection.project_ids,
+            project_ids,
             start,
             end,
-            client_entries=selection.client_entries and selection.client_entries_allowed,
+            client_entries=(selection.client_entries or selection.no_project) and selection.client_entries_allowed,
             invoice=invoice,
             keep_own=not changed,
         )
-        costs = self.costs.period_costs(selection.project_ids, start, end, invoice=invoice, keep_own=not changed)
+        # A bill without a project never offers project costs.
+        costs = (
+            []
+            if selection.no_project
+            else self.costs.period_costs(project_ids, start, end, invoice=invoice, keep_own=not changed)
+        )
 
         def default(item):
             if invoice is not None and invoice.id is not None and item.invoice_id == invoice.id:
@@ -848,7 +880,7 @@ class InvoiceStepOneService:
         client = selection.client
         invoice = selection.invoice
         period = selection.period
-        scope = self.scope_clause(selection.project_ids, client.id, selection.client_entries)
+        scope = self.scope_clause(selection.project_ids, client.id, selection.client_entries, selection.no_project)
         warnings: List[Dict] = []
 
         running = (
@@ -946,6 +978,7 @@ class InvoiceStepOneService:
                     selection.project_ids,
                     selection.client.id,
                     selection.client_entries and selection.client_entries_allowed,
+                    selection.no_project,
                 ),
             )
             .scalar()
@@ -955,6 +988,8 @@ class InvoiceStepOneService:
     @staticmethod
     def primary_project(selection: StepOneSelection, projects: Sequence[Project]) -> Optional[Project]:
         """The invoice's own project: the one step 1 came from if it is selected, else the first selected."""
+        if selection.no_project:
+            return None
         by_id = {p.id: p for p in projects}
         if selection.primary_project_id in selection.project_ids and selection.primary_project_id in by_id:
             return by_id[selection.primary_project_id]
@@ -979,7 +1014,9 @@ class InvoiceStepOneService:
             .group_by(TimeEntry.project_id)
             .all()
         )
-        project_ids = sorted({invoice.project_id} | {pid for pid, _first, _last in rows if pid})
+        project_ids = sorted(
+            pid for pid in ({invoice.project_id} | {pid for pid, _first, _last in rows if pid}) if pid is not None
+        )
         client_entries = any(pid is None for pid, _first, _last in rows)
         if invoice.period_start or invoice.period_end:
             period = period_from_dates(invoice.period_start, invoice.period_end)
@@ -1000,6 +1037,7 @@ class InvoiceStepOneService:
             layout=layout,
             template=template or default_line_template(layout),
             client_entries=client_entries,
+            no_project=invoice.project_id is None,
             currency=invoice.currency_code,
             invoice=invoice,
             primary_project_id=invoice.project_id,
@@ -1012,10 +1050,13 @@ class InvoiceStepOneService:
         layout_after = normalize_layout(after.layout) or layout_before
         template_before = normalize_template(before.template) or default_line_template(layout_before)
         template_after = normalize_template(after.template) or default_line_template(layout_after)
+        before_ids = [] if before.no_project else sorted(set(before.project_ids))
+        after_ids = [] if after.no_project else sorted(set(after.project_ids))
         return (
             (before.period.start, before.period.end) != (after.period.start, after.period.end)
-            or sorted(set(before.project_ids)) != sorted(set(after.project_ids))
+            or before_ids != after_ids
             or bool(before.client_entries) != bool(after.client_entries)
+            or bool(before.no_project) != bool(after.no_project)
             or layout_before != layout_after
             or (layout_after != LAYOUT_NONE and template_before != template_after)
         )
@@ -1058,7 +1099,7 @@ class InvoiceStepOneService:
             created_by=created_by,
         )
         for project in projects:
-            if project.id in selection.project_ids and project is not primary:
+            if not selection.no_project and project.id in selection.project_ids and project is not primary:
                 project.last_hours_layout = invoice.hours_layout
                 project.last_line_template = invoice.line_template
         return lines

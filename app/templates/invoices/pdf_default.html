@@ -79,6 +79,7 @@
                     <div class="client-address">{{ invoice.client_address|e }}</div>
                 {% endif %}
             </div>
+            {% if invoice.project and invoice.project.name %}
             <div class="card">
                 <div class="section-title">{{ _('Project') }}</div>
                 <div><strong>{{ invoice.project.name|e }}</strong></div>
@@ -86,6 +87,7 @@
                     <div class="project-description">{{ invoice.project.description|e }}</div>
                 {% endif %}
             </div>
+            {% endif %}
         </div>
 
         <div>

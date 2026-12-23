@@ -147,7 +147,7 @@ def create_invoice():
 
     data = request.get_json() or {}
     errors = {}
-    required = ["project_id", "client_id", "client_name", "due_date"]
+    required = ["client_id", "client_name", "due_date"]
     missing = [f for f in required if not data.get(f)]
     if missing:
         for f in missing:
@@ -156,9 +156,10 @@ def create_invoice():
     err = require_client_access(data.get("client_id"))
     if err:
         return err
-    err = require_project_access(data.get("project_id"))
-    if err:
-        return err
+    if data.get("project_id") is not None:
+        err = require_project_access(data.get("project_id"))
+        if err:
+            return err
     due_dt = _parse_date(data.get("due_date"))
     if not due_dt:
         return validation_error_response(
@@ -190,7 +191,7 @@ def create_invoice():
         return validation_error_response(errors=errors, message="; ".join(values[0] for values in errors.values()))
     invoice_service = InvoiceService()
     result = invoice_service.create_invoice(
-        project_id=data["project_id"],
+        project_id=data.get("project_id"),
         client_id=data["client_id"],
         client_name=data["client_name"],
         due_date=due_dt,

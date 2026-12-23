@@ -584,7 +584,7 @@ def view_client(client_id):
             can_invoice_unbilled_time = True
             from app.services import InvoiceService
 
-            unbilled_invoice_preview = InvoiceService().get_client_unbilled_invoice_preview(client_id)
+            unbilled_invoice_preview = InvoiceService().get_client_unbilled_invoice_preview(client_id, current_user)
     except Exception as e:
         current_app.logger.warning("Could not load unbilled invoice preview for client %s: %s", client_id, e)
 

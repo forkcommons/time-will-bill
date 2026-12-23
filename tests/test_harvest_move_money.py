@@ -784,12 +784,10 @@ def test_prototype_bills_keep_harvest_figures_and_statuses(app, admin_user, tmp_
     assert e.outstanding_amount == Decimal("800.00")
     assert e.payments.count() == 0
 
-    # F: no project on any line, fallback per-client bill project, rounded lines
+    # F: no project on any line, the bill has no project, rounded lines
     f = _invoice_for(3006)
-    fallback = db.session.get(Project, f.project_id)
-    assert fallback.name == "Imported from Harvest"
-    assert fallback.client_id == _local_id("client", 77)
-    assert _local_id("bill_project", 77) == fallback.id
+    assert f.project_id is None
+    assert HarvestImportMap.query.filter_by(kind="bill_project").count() == 0
     assert f.status == "paid"
     assert f.subtotal == Decimal("115.45")
     assert f.total_amount == Decimal("115.45")
@@ -1220,9 +1218,8 @@ def test_duplicate_empty_and_long_invoice_numbers(app, admin_user, tmp_path):
     assert any("704" in warning and "empty" in warning for warning in warnings)
     assert any("705" in warning and "longer than 50" in warning for warning in warnings)
 
-    fallback_id = _local_id("bill_project", 501)
     for harvest_id in (701, 702, 703, 704, 705):
-        assert _invoice_for(harvest_id).project_id == fallback_id
+        assert _invoice_for(harvest_id).project_id is None
 
 
 def test_new_bill_through_invoice_service_does_not_collide(app, admin_user, tmp_path, monkeypatch):

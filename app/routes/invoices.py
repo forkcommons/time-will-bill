@@ -216,21 +216,28 @@ def _step_one_projects_query():
 
 
 def _step_one_clients():
-    """Clients the user may invoice from step 1: those with at least one project the user can see."""
+    """Clients the user may invoice: client scope, plus clients of visible projects as before."""
     from app.models import Client
+    from app.utils.scope_filter import apply_client_scope_to_model
 
-    client_ids = _step_one_projects_query().with_entities(Project.client_id).distinct()
-    return Client.query.filter(Client.id.in_(client_ids)).order_by(Client.name.asc()).all()
+    project_clients = _step_one_projects_query().with_entities(Project.client_id).distinct()
+    direct = Client.status == "active"
+    scope = apply_client_scope_to_model(Client, current_user)
+    if scope is not None:
+        direct = db.and_(direct, scope)
+    return Client.query.filter(db.or_(direct, Client.id.in_(project_clients))).order_by(Client.name.asc()).all()
 
 
 def _step_one_client(client_id):
-    """The client, if the user may invoice it (sees at least one of its projects); else None."""
+    """The client, if the user may invoice it through client scope or a visible project; else None."""
     from app.models import Client
+    from app.utils.scope_filter import user_can_access_client
 
     if not client_id:
         return None
-    if _step_one_projects_query().filter(Project.client_id == client_id).first() is None:
-        return None
+    if not user_can_access_client(current_user, client_id):
+        if _step_one_projects_query().filter(Project.client_id == client_id).first() is None:
+            return None
     return db.session.get(Client, client_id)
 
 
@@ -248,8 +255,12 @@ def _step_one_selection(data, client, projects, invoice=None):
     period = resolve_period(data.get("period"), data.get("period_start"), data.get("period_end"))
     offered = [p.id for p in projects]
     from_project_id = data.get_int("from_project_id")
+    no_project = data.flag("no_project")
     allowed = _step_one_client_entries_allowed()
-    if data.flag("projects_touched") or invoice is not None:
+    if no_project:
+        project_ids = []
+        client_entries = allowed
+    elif data.flag("projects_touched") or invoice is not None:
         project_ids = [pid for pid in data.get_ids("project_ids") if pid in offered]
         client_entries = data.flag("client_entries")
     else:
@@ -263,7 +274,7 @@ def _step_one_selection(data, client, projects, invoice=None):
 
     # Expenses and costs: the ticks count only when the page showed its blocks for this period and these
     # projects; with another period or other projects everything of them comes ticked again
-    project_ids = [pid for pid in offered if pid in project_ids]
+    project_ids = [pid for pid in offered if pid in project_ids] if not no_project else []
     shown = data.flag("expenses_costs_shown") and data.get("expenses_costs_scope") == _expenses_costs_scope(
         period, project_ids, client_entries
     )
@@ -276,8 +287,9 @@ def _step_one_selection(data, client, projects, invoice=None):
         client_entries=client_entries,
         currency=normalize_currency_code(data.get("currency_code")) or (invoice.currency_code if invoice else None),
         invoice=invoice,
-        primary_project_id=from_project_id if invoice is None else invoice.project_id,
+        primary_project_id=None if no_project else (from_project_id if invoice is None else invoice.project_id),
         client_entries_allowed=allowed,
+        no_project=no_project,
         expense_ids=data.get_ids("expense_ids") if shown else None,
         expense_seen=data.get_ids("expense_seen") if shown else [],
         cost_ids=data.get_ids("cost_ids") if shown else None,
@@ -720,7 +732,10 @@ def _render_step_one(invoice=None, selection=None, form=None, number_error=None,
     primary = service.primary_project(selection, projects) if selection is not None else None
     # The From / Pay to and Bill to blocks follow #project_id (the invoice's own project), which the
     # page's script keeps in step with the client and the selected projects
-    form_projects = [invoice.project] if invoice is not None else [p for ps in projects_by_client.values() for p in ps]
+    if invoice is not None:
+        form_projects = [invoice.project] if invoice.project is not None else []
+    else:
+        form_projects = [p for ps in projects_by_client.values() for p in ps]
     defaults = client_defaults([c.id for c in clients])
     values = _step_one_values(form, invoice)
     # Dates typed or saved stay; the page's script moves the others with the period
@@ -768,7 +783,7 @@ def _render_step_one(invoice=None, selection=None, form=None, number_error=None,
             hours_layouts=[(layout, HOURS_LAYOUT_LABELS[layout]) for layout in HOURS_LAYOUTS],
             default_line_templates=DEFAULT_LINE_TEMPLATES,
             **billing_form_context(form_projects, settings, issue_date=number_issue, period=number_period),
-            **bill_to_form_context(form_projects, invoice=invoice),
+            **bill_to_form_context(form_projects, invoice=invoice, client_id=client.id if client else None),
             series_draft=draft_number_context(invoice) if invoice is not None else None,
         ),
         status,
@@ -806,7 +821,7 @@ def new_invoice():
         flash(str(exc), "error")
         return _render_step_one(form=form, status=400)
     primary = service.primary_project(selection, projects)
-    if primary is None:
+    if primary is None and not selection.no_project:
         flash(_("Select at least one project: the invoice needs one"), "error")
         return _render_step_one(form=form, selection=selection, status=400)
 
@@ -855,7 +870,7 @@ def new_invoice():
 
     invoice = Invoice(
         invoice_number=invoice_number,
-        project_id=primary.id,
+        project_id=primary.id if primary is not None else None,
         client_name=header.pop("client_name"),
         due_date=header.pop("due_date"),
         created_by=current_user.id,
@@ -987,7 +1002,7 @@ def edit_step_one(invoice_id):
         flash(str(exc), "error")
         return _render_step_one(invoice, form=form, status=400)
     primary = service.primary_project(selection, projects)
-    if primary is None:
+    if primary is None and not selection.no_project:
         flash(_("Select at least one project: the invoice needs one"), "error")
         return _render_step_one(invoice, selection=selection, form=form, status=400)
     before = service.draft_selection(invoice)
@@ -1081,7 +1096,7 @@ def edit_step_one(invoice_id):
         if gap:
             flash(_("%(number)s will become a gap: later invoices of the series skipped it.", number=gap), "warning")
 
-    invoice.project_id = primary.id
+    invoice.project_id = primary.id if primary is not None else None
     collected = service.hours_changed(before, selection)
     try:
         removed = service.remove_manual_lines(invoice, data.get_ids("remove_line_ids"))
@@ -4578,8 +4593,11 @@ def _draft_costs_context_projects(invoice):
     """Projects an expense or a cost logged on the draft may belong to: the draft's own."""
     from app.services.invoice_step_one_service import InvoiceStepOneService
 
-    ids = set(InvoiceStepOneService().draft_selection(invoice).project_ids)
-    ids.add(invoice.project_id)
+    ids = {pid for pid in InvoiceStepOneService().draft_selection(invoice).project_ids if pid is not None}
+    if invoice.project_id is not None:
+        ids.add(invoice.project_id)
+    if not ids:
+        return []
     return Project.query.filter(Project.id.in_(ids)).all()
 
 
@@ -4671,6 +4689,8 @@ def draft_log_cost(invoice_id):
         return refusal
     form = request.form
     projects = _draft_costs_context_projects(invoice)
+    if not projects:
+        return _draft_failed(invoice.id, _("Project costs need a project."), 400, "no_project")
     project_id = form.get("project_id", type=int)
     if not any(p.id == project_id for p in projects):
         project_id = invoice.project_id

@@ -7,8 +7,9 @@ import os
 import time
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
+from sqlalchemy import and_
 from sqlalchemy.orm import joinedload
 
 from app import db
@@ -229,7 +230,7 @@ class InvoiceService:
 
     def create_invoice(
         self,
-        project_id: int,
+        project_id: Optional[int],
         client_id: int,
         client_name: str,
         due_date: date,
@@ -252,10 +253,17 @@ class InvoiceService:
             dict with 'success', 'message', and 'invoice' keys
         """
         t0 = time.monotonic()
-        # Validate project
-        project = self.project_repo.get_by_id(project_id)
-        if not project:
-            return {"success": False, "message": "Invalid project", "error": "invalid_project"}
+        from app.models import Client, User
+        from app.utils.scope_filter import user_can_access_client
+
+        client = db.session.get(Client, client_id)
+        actor = db.session.get(User, created_by)
+        if not client or not actor or not user_can_access_client(actor, client_id):
+            return {"success": False, "message": "Invalid client", "error": "invalid_client"}
+        if project_id is not None:
+            project = self.project_repo.get_by_id(project_id)
+            if not project or project.client_id != client_id:
+                return {"success": False, "message": "Invalid project", "error": "invalid_project"}
 
         try:
             invoice = self._create_invoice_row(
@@ -334,7 +342,7 @@ class InvoiceService:
     @transactional
     def _create_invoice_row(
         self,
-        project_id: int,
+        project_id: Optional[int],
         client_id: int,
         client_name: str,
         due_date: date,
@@ -1038,9 +1046,14 @@ class InvoiceService:
 
         from sqlalchemy.orm import joinedload
 
+        entry_scope = (
+            and_(TimeEntry.project_id.is_(None), TimeEntry.client_id == client_id)
+            if project_id is None
+            else TimeEntry.project_id == project_id
+        )
         all_project_entries = (
             TimeEntry.query.options(joinedload(TimeEntry.user), joinedload(TimeEntry.task))
-            .filter(TimeEntry.project_id == project_id)
+            .filter(entry_scope)
             .order_by(TimeEntry.start_time.asc())
             .all()
         )
@@ -1054,31 +1067,43 @@ class InvoiceService:
             row[0]
             for row in time_links.active_entry_ids_query()
             .join(TimeEntry, TimeEntry.id == InvoiceTimeLink.time_entry_id)
-            .filter(TimeEntry.project_id == project_id)
+            .filter(entry_scope)
             .all()
         }
         already_on_this_invoice = [e for e in billable_completed if e.id in on_this_invoice]
         already_on_other_invoice = [
             e for e in billable_completed if e.id in billed_anywhere and e.id not in on_this_invoice
         ]
+        unbilled_query = time_links.unbilled_query(
+            [project_id] if project_id is not None else [],
+            client_id=client_id if project_id is None else None,
+        )
+        if project_id is None:
+            unbilled_query = unbilled_query.filter(TimeEntry.project_id.is_(None))
         unbilled_entries = (
-            time_links.unbilled_query([project_id])
-            .options(joinedload(TimeEntry.user), joinedload(TimeEntry.task))
+            unbilled_query.options(joinedload(TimeEntry.user), joinedload(TimeEntry.task))
             .order_by(TimeEntry.start_time.asc())
             .all()
         )
 
-        unbilled_costs = ProjectCost.get_uninvoiced_costs(invoice.project_id)
-        unbilled_expenses = Expense.get_uninvoiced_expenses(project_id=invoice.project_id)
-        project_goods = (
-            ExtraGood.query.filter(
-                ExtraGood.project_id == invoice.project_id,
-                ExtraGood.invoice_id.is_(None),
-                ExtraGood.billable == True,
+        if project_id is None:
+            unbilled_costs = []
+            unbilled_expenses = [
+                e for e in Expense.get_uninvoiced_expenses(client_id=client_id) if e.project_id is None
+            ]
+            project_goods = []
+        else:
+            unbilled_costs = ProjectCost.get_uninvoiced_costs(project_id)
+            unbilled_expenses = Expense.get_uninvoiced_expenses(project_id=project_id)
+            project_goods = (
+                ExtraGood.query.filter(
+                    ExtraGood.project_id == project_id,
+                    ExtraGood.invoice_id.is_(None),
+                    ExtraGood.billable == True,
+                )
+                .order_by(ExtraGood.created_at.desc())
+                .all()
             )
-            .order_by(ExtraGood.created_at.desc())
-            .all()
-        )
 
         grouped_time_entries = []
         current_date = None
@@ -1228,9 +1253,10 @@ class InvoiceService:
         payload["message"] = "Could not update linked time entries"
         return payload
 
-    def _client_unbilled_invoice_state(self, client_id: int) -> Dict[str, Any]:
+    def _client_unbilled_invoice_state(self, client_id: int, user=None) -> Dict[str, Any]:
         """
         Shared logic for preview and create: candidate entries, unbilled subset, grouping.
+        Hours without a project are left out for a user who may only see some projects.
 
         Returns keys: ok (bool), error (optional str), blocked_reason (optional str),
         unbilled_entries (list), groups (dict project_id -> entries), projects_by_id, currency.
@@ -1258,19 +1284,8 @@ class InvoiceService:
             .all()
         )
 
-        orphans = [e for e in unbilled if e.project_id is None]
-        if orphans:
-            return {
-                "ok": False,
-                "error": "no_project_entries",
-                "message": "Unbilled time without a project cannot be invoiced; assign a project first.",
-                "unbilled_entries": [],
-                "groups": {},
-                "projects_by_id": projects_by_id,
-                "currency": (Settings.get_settings().currency if Settings.get_settings() else "EUR"),
-            }
-
-        invoicable = [e for e in unbilled if e.project_id is not None]
+        hide_direct = user is not None and not user.is_admin and user.get_allowed_project_ids() is not None
+        invoicable = [e for e in unbilled if e.project_id is not None] if hide_direct else unbilled
         if not invoicable:
             settings = Settings.get_settings()
             return {
@@ -1283,7 +1298,7 @@ class InvoiceService:
                 "currency": settings.currency if settings else "EUR",
             }
 
-        groups: Dict[int, List[TimeEntry]] = {}
+        groups: Dict[Optional[int], List[TimeEntry]] = {}
         for entry in invoicable:
             pid = entry.project_id
             groups.setdefault(pid, []).append(entry)
@@ -1299,9 +1314,9 @@ class InvoiceService:
             "currency": currency,
         }
 
-    def get_client_unbilled_invoice_preview(self, client_id: int) -> Dict[str, Any]:
+    def get_client_unbilled_invoice_preview(self, client_id: int, user=None) -> Dict[str, Any]:
         """Summarize unbilled time for one client (matches create eligibility)."""
-        state = self._client_unbilled_invoice_state(client_id)
+        state = self._client_unbilled_invoice_state(client_id, user)
         currency = state.get("currency") or "EUR"
 
         if state.get("error") == "not_found":
@@ -1329,7 +1344,7 @@ class InvoiceService:
 
         time_links = InvoiceTimeService()
         entries: List[TimeEntry] = state["unbilled_entries"]
-        groups: Dict[int, List[TimeEntry]] = state["groups"]
+        groups: Dict[Optional[int], List[TimeEntry]] = state["groups"]
         projects_by_id = state["projects_by_id"]
 
         total_hours = sum(self._time_entry_hours_decimal(e) for e in entries)
@@ -1337,13 +1352,18 @@ class InvoiceService:
         rate_warnings: List[str] = []
         rates = RateTable([e.project_id for e in entries])
         for pid, elist in groups.items():
-            proj = projects_by_id.get(pid)
-            if not proj:
+            proj = projects_by_id.get(pid) if pid is not None else None
+            if pid is not None and not proj:
                 continue
             # Same lines create_client_unbilled_invoice builds; nothing is added to the session
             layout, template = time_links.resolve_layout(proj, fallback_layout=LAYOUT_PROJECT)
             lines = build_time_entry_lines(
-                None, elist, layout=layout, template=template, project_name=proj.name, rate_resolver=rates
+                None,
+                elist,
+                layout=layout,
+                template=template,
+                project_name=proj.name if proj is not None else None,
+                rate_resolver=rates,
             )
             estimated += sum((item.line_net for item in lines.items), Decimal("0"))
             rate_warnings.extend(lines.warnings)
@@ -1380,14 +1400,10 @@ class InvoiceService:
         from app.models import Project, Settings
         from app.services.invoice_time_service import InvoiceTimeService
 
-        query = (
-            InvoiceTimeService.unbilled_query()
-            .options(
-                joinedload(TimeEntry.project).joinedload(Project.client_obj),
-                joinedload(TimeEntry.user),
-                joinedload(TimeEntry.client),
-            )
-            .filter(TimeEntry.project_id.isnot(None))
+        query = InvoiceTimeService.unbilled_query().options(
+            joinedload(TimeEntry.project).joinedload(Project.client_obj),
+            joinedload(TimeEntry.user),
+            joinedload(TimeEntry.client),
         )
         if project_id:
             query = query.filter(TimeEntry.project_id == project_id)
@@ -1427,14 +1443,18 @@ class InvoiceService:
             if entry.project_id and entry.project_id not in projects_by_id:
                 projects_by_id[entry.project_id] = entry.project
 
-        by_project: Dict[int, List[TimeEntry]] = {}
+        # Hours without a project: one row per client
+        by_project: Dict[Tuple[Optional[int], Optional[int]], List[TimeEntry]] = {}
         for entry in unbilled:
-            by_project.setdefault(entry.project_id, []).append(entry)
+            key = (entry.project_id, entry.client_id if entry.project_id is None else None)
+            by_project.setdefault(key, []).append(entry)
 
         project_rows = []
         total_hours = Decimal("0")
         total_amount = Decimal("0")
-        for pid, elist in sorted(by_project.items(), key=lambda x: x[0]):
+        for (pid, direct_client_id), elist in sorted(
+            by_project.items(), key=lambda x: (x[0][0] is None, x[0][0] or 0, x[0][1] or 0)
+        ):
             proj = projects_by_id.get(pid)
             hrs = sum((self._time_entry_hours_decimal(e) for e in elist), Decimal("0"))
             rated = [(round_quantity(self._time_entry_hours_decimal(e)), rates(e).rate) for e in elist]
@@ -1451,8 +1471,8 @@ class InvoiceService:
             project_rows.append(
                 {
                     "project_id": pid,
-                    "project_name": proj.name if proj else None,
-                    "client_id": proj.client_id if proj else None,
+                    "project_name": proj.name if proj else "No project",
+                    "client_id": proj.client_id if proj else direct_client_id,
                     "entry_count": len(elist),
                     "hours": float(hrs),
                     "hourly_rate": float(rate),
@@ -1487,10 +1507,10 @@ class InvoiceService:
         Returns:
             success + invoice_id, invoice_number, total, item_count; or success False + error/message.
         """
-        from app.models import Client, Settings
+        from app.models import Client, Settings, User
         from app.utils.invoice_time_entry_items import LAYOUT_PROJECT
 
-        state = self._client_unbilled_invoice_state(client_id)
+        state = self._client_unbilled_invoice_state(client_id, db.session.get(User, acting_user_id))
         if state.get("error") == "not_found":
             return {"success": False, "error": "not_found", "message": "Client not found"}
 
@@ -1502,26 +1522,22 @@ class InvoiceService:
                 "message": state.get("message", "Cannot create invoice."),
             }
 
-        groups: Dict[int, List[TimeEntry]] = state["groups"]
+        groups: Dict[Optional[int], List[TimeEntry]] = state["groups"]
         projects_by_id = state["projects_by_id"]
         settings = Settings.get_settings()
         currency = state.get("currency") or (settings.currency if settings else "EUR")
 
-        # Invoice.project_id: project with largest unbilled hours (tie: lowest id)
+        # Invoice.project_id: project with largest unbilled hours (tie: lowest id).
+        # No project at all is a valid invoice for the client's direct hours.
         best_pid = None
         best_hours = Decimal("-1")
         for pid, elist in groups.items():
+            if pid is None:
+                continue
             hrs = sum((self._time_entry_hours_decimal(e) for e in elist), start=Decimal(0))
             if hrs > best_hours or (hrs == best_hours and (best_pid is None or pid < best_pid)):
                 best_hours = hrs
                 best_pid = pid
-
-        if best_pid is None:
-            return {
-                "success": False,
-                "error": "no_unbilled_entries",
-                "message": "No unbilled time entries for this client.",
-            }
 
         client = Client.query.get(client_id)
         from app.utils.invoice_defaults import due_date_for, terms_for
@@ -1583,9 +1599,9 @@ class InvoiceService:
 
         time_links = InvoiceTimeService()
         try:
-            for pid in sorted(groups.keys()):
-                proj = projects_by_id.get(pid)
-                if not proj:
+            for pid in sorted(groups.keys(), key=lambda value: (value is None, value or 0)):
+                proj = projects_by_id.get(pid) if pid is not None else None
+                if pid is not None and not proj:
                     continue
                 # Each project's hours as on its last invoice, else one line per project (split by rate).
                 # A one-click invoice does not change the project's default.
@@ -1596,6 +1612,7 @@ class InvoiceService:
                     project=proj,
                     remember=False,
                     fallback_layout=LAYOUT_PROJECT,
+                    use_invoice_project=proj is not None,
                 )
                 item_count += len(lines.items)
                 warnings.extend(lines.warnings)
@@ -1847,13 +1864,23 @@ class InvoiceService:
             TimeEntry.id.in_(time_entry_ids),
             TimeEntry.project_id == invoice.project_id,
             TimeEntry.billable == True,
-        ).all()
+        )
+        if invoice.project_id is None:
+            entries = entries.filter(TimeEntry.client_id == invoice.client_id)
+        entries = entries.all()
         if not entries:
             return {"success": False, "message": "No billable time entries found", "error": "no_entries"}
 
-        project = self.project_repo.get_by_id(invoice.project_id)
-        if not project:
+        project = self.project_repo.get_by_id(invoice.project_id) if invoice.project_id is not None else None
+        if invoice.project_id is not None and not project:
             return {"success": False, "message": "Invalid project", "error": "invalid_project"}
+        if project is None and not is_admin:
+            from app.models import User
+
+            # Hours without a project are not shown to a user who may only see some projects
+            actor = db.session.get(User, user_id)
+            if actor is None or actor.get_allowed_project_ids() is not None:
+                return {"success": False, "message": "No billable time entries found", "error": "no_entries"}
 
         from app.services.invoice_time_service import InvoiceTimeService
 

@@ -461,7 +461,7 @@ def generate_report_data(config, user_id=None):
             entry_data = {
                 "id": entry.id,
                 "date": entry.start_time.strftime("%Y-%m-%d") if entry.start_time else "",
-                "project": entry.project.name if entry.project else "",
+                "project": entry.project.name if entry.project else "No project",
                 "client": client_name,
                 "salesman": salesman or "",
                 "user": entry.user.username if entry.user else "",

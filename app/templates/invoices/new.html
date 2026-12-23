@@ -268,7 +268,7 @@
         <h2 class="text-lg font-semibold mb-4">{{ _('Expenses') }}</h2>
         <div id="stepOneExpensesParts" aria-live="polite">{% if parts %}{{ parts.expenses | safe }}{% endif %}</div>
     </section>
-    <section class="bg-card-light dark:bg-card-dark p-4 sm:p-6 rounded-xl border border-border-light dark:border-border-dark shadow-sm" id="stepOneCosts">
+    <section class="bg-card-light dark:bg-card-dark p-4 sm:p-6 rounded-xl border border-border-light dark:border-border-dark shadow-sm{% if selection and selection.no_project %} hidden{% endif %}" id="stepOneCosts">
         <h2 class="text-lg font-semibold mb-4">{{ _('Project costs') }}</h2>
         <div id="stepOneCostsParts" aria-live="polite">{% if parts %}{{ parts.costs | safe }}{% endif %}</div>
     </section>
@@ -512,10 +512,32 @@ document.addEventListener('DOMContentLoaded', function () {
     [startEl, endEl].forEach(function (el) { if (el) el.addEventListener('change', function () { if (periodKind() === 'custom') schedule(); }); });
 
     // Projects: the first request for a client picks them; a click makes them the user's choice
+    function syncProjectCosts() {
+        var noProject = form.querySelector('.js-no-project');
+        var costs = document.getElementById('stepOneCosts');
+        if (costs) costs.classList.toggle('hidden', !!(noProject && noProject.checked));
+    }
     form.addEventListener('change', function (e) {
         var t = e.target;
-        if (t && (t.classList.contains('js-project') || t.id === 'client_entries')) {
+        if (!t) return;
+        if (t.classList.contains('js-no-project')) {
             touchedInput.value = '1';
+            if (t.checked) {
+                form.querySelectorAll('.js-project').forEach(function (cb) { cb.checked = false; });
+                if (fromProject) fromProject.value = '';
+                if (projectInput) projectInput.value = '';
+            }
+            syncProjectCosts();
+            schedule();
+            return;
+        }
+        if (t.classList.contains('js-project') || t.id === 'client_entries') {
+            touchedInput.value = '1';
+            if (t.classList.contains('js-project') && t.checked) {
+                var noProject = form.querySelector('.js-no-project');
+                if (noProject) noProject.checked = false;
+                syncProjectCosts();
+            }
             schedule();
         }
     });
@@ -575,6 +597,7 @@ document.addEventListener('DOMContentLoaded', function () {
             period_start: startEl ? startEl.value : '',
             period_end: endEl ? endEl.value : '',
             project_ids: Array.prototype.map.call(form.querySelectorAll('.js-project:checked'), function (cb) { return cb.value; }),
+            no_project: !!(form.querySelector('.js-no-project:checked')),
             projects_touched: touchedInput.value,
             client_entries: !!(document.getElementById('client_entries') || {}).checked,
             from_project_id: fromProject.value,
@@ -624,7 +647,8 @@ document.addEventListener('DOMContentLoaded', function () {
             }
             if (!touched(issueEl)) { setDate(issueEl, res.period.issue_date); applyDue(); }
             var list = document.getElementById('stepOneProjectList');
-            if (list && list.dataset.primary) projectInput.value = list.dataset.primary;
+            if (list && projectInput) projectInput.value = list.dataset.primary || '';
+            syncProjectCosts();
             applyNumber(res.numbers);
             renderSummaryHead();
         }).catch(function () {});
@@ -644,8 +668,10 @@ document.addEventListener('DOMContentLoaded', function () {
                 var code = (data.currencies || {})[clientId()] || data.defaultCurrency;
                 if (code) currencySel.value = code;
             }
-            projectInput.value = c.project || '';
+            var noProject = form.querySelector('.js-no-project');
+            projectInput.value = noProject && noProject.checked ? '' : (c.project || '');
             projectInput.dispatchEvent(new Event('change'));
+            syncProjectCosts();
             setTimeout(function () { applyTerms(); applyDue(); renderSummaryHead(); renderBillTo(); }, 0);
             schedule();
         });

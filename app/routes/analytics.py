@@ -3,11 +3,12 @@ from datetime import datetime, timedelta
 
 from flask import Blueprint, jsonify, render_template, request
 from flask_login import current_user, login_required
-from sqlalchemy import case, extract, func
+from sqlalchemy import and_, case, extract, func, or_
 
 from app import db
 from app.models import Invoice, Payment, Project, Settings, Task, TimeEntry, User
 from app.services.entry_money_service import billable_money
+from app.services.reporting_service import apply_user_payment_scope
 from app.utils.module_helpers import module_enabled
 from app.utils.timezone import local_now
 
@@ -621,14 +622,18 @@ def project_efficiency():
     start_date = end_date - timedelta(days=days)
 
     query = (
-        db.session.query(Project.id, Project.name, func.sum(TimeEntry.duration_seconds).label("total_seconds"))
-        .join(TimeEntry)
+        db.session.query(
+            TimeEntry.project_id, Project.name, func.sum(TimeEntry.duration_seconds).label("total_seconds")
+        )
+        .outerjoin(Project, Project.id == TimeEntry.project_id)
         .filter(
             TimeEntry.end_time.isnot(None),
             TimeEntry.start_time >= start_date,
             TimeEntry.start_time <= end_date,
-            Project.status == "active",
-            Project.billable == True,
+            or_(
+                and_(Project.status == "active", Project.billable == True),
+                TimeEntry.project_id.is_(None),
+            ),
         )
     )
 
@@ -636,22 +641,26 @@ def project_efficiency():
         query = query.filter(TimeEntry.user_id == current_user.id)
 
     results = (
-        query.group_by(Project.id, Project.name).order_by(func.sum(TimeEntry.duration_seconds).desc()).limit(8).all()
+        query.group_by(TimeEntry.project_id, Project.name)
+        .order_by(func.sum(TimeEntry.duration_seconds).desc())
+        .limit(8)
+        .all()
     )
 
-    labels = [name for _, name, _ in results]
+    labels = [name or "No project" for _, name, _ in results]
     hours_data = [round((seconds or 0) / 3600, 2) for _, _, seconds in results]
     project_ids = [project_id for project_id, _, _ in results]
     revenue_by_project = {}
     if project_ids:
-        money_query = TimeEntry.query.join(Project).filter(
-            TimeEntry.project_id.in_(project_ids),
+        money_query = TimeEntry.query.outerjoin(Project).filter(
             TimeEntry.end_time.isnot(None),
             TimeEntry.start_time >= start_date,
             TimeEntry.start_time <= end_date,
             TimeEntry.billable == True,
-            Project.status == "active",
-            Project.billable == True,
+            or_(
+                and_(Project.status == "active", Project.billable == True),
+                TimeEntry.project_id.is_(None),
+            ),
         )
         if not current_user.is_admin:
             money_query = money_query.filter(TimeEntry.user_id == current_user.id)
@@ -712,7 +721,7 @@ def today_by_task():
             Project.name.label("project_name"),
             func.sum(TimeEntry.duration_seconds).label("total_seconds"),
         )
-        .join(Project, Project.id == TimeEntry.project_id)
+        .outerjoin(Project, Project.id == TimeEntry.project_id)
         .outerjoin(Task, Task.id == TimeEntry.task_id)
         .filter(TimeEntry.end_time.isnot(None), func.date(TimeEntry.start_time) == target_date)
     )
@@ -735,6 +744,7 @@ def today_by_task():
     for task_id, task_name, project_id, project_name, total_seconds in results:
         total_seconds = int(total_seconds or 0)
         total_hours = round(total_seconds / 3600, 2)
+        project_name = project_name or "No project"
         label = f"{project_name} • {task_name}" if task_name else f"{project_name} • No task"
         rows.append(
             {
@@ -814,9 +824,7 @@ def summary_with_comparison():
     ).filter(Payment.payment_date >= start_date, Payment.payment_date <= end_date, Payment.status == "completed")
 
     if not current_user.is_admin:
-        payment_query = (
-            payment_query.join(Invoice).join(Project).join(TimeEntry).filter(TimeEntry.user_id == current_user.id)
-        )
+        payment_query = apply_user_payment_scope(payment_query, current_user.id)
 
     payment_result = payment_query.first()
     total_payments = float(payment_result.total_payments or 0)
@@ -927,12 +935,12 @@ def revenue_metrics():
     currency = settings.currency
 
     # Billable revenue at the price each entry resolves to
-    revenue_query = TimeEntry.query.join(Project).filter(
+    revenue_query = TimeEntry.query.outerjoin(Project).filter(
         TimeEntry.end_time.isnot(None),
         TimeEntry.start_time >= start_date,
         TimeEntry.start_time <= end_date,
         TimeEntry.billable == True,
-        Project.billable == True,
+        or_(Project.billable == True, TimeEntry.project_id.is_(None)),
     )
 
     if not current_user.is_admin:
@@ -959,14 +967,16 @@ def revenue_metrics():
 
     # Get revenue by project
     project_query = (
-        db.session.query(Project.id, Project.name, func.sum(TimeEntry.duration_seconds).label("total_seconds"))
-        .join(TimeEntry)
+        db.session.query(
+            TimeEntry.project_id, Project.name, func.sum(TimeEntry.duration_seconds).label("total_seconds")
+        )
+        .outerjoin(Project, Project.id == TimeEntry.project_id)
         .filter(
             TimeEntry.end_time.isnot(None),
             TimeEntry.start_time >= start_date,
             TimeEntry.start_time <= end_date,
             TimeEntry.billable == True,
-            Project.billable == True,
+            or_(Project.billable == True, TimeEntry.project_id.is_(None)),
         )
     )
 
@@ -974,27 +984,17 @@ def revenue_metrics():
         project_query = project_query.filter(TimeEntry.user_id == current_user.id)
 
     project_results = (
-        project_query.group_by(Project.id, Project.name)
+        project_query.group_by(TimeEntry.project_id, Project.name)
         .order_by(func.sum(TimeEntry.duration_seconds).desc())
         .limit(8)
         .all()
     )
 
-    project_labels = [project_name for _, project_name, _ in project_results]
+    project_labels = [project_name or "No project" for _, project_name, _ in project_results]
     project_ids = [project_id for project_id, _, _ in project_results]
     revenue_by_project = {}
     if project_ids:
-        money_query = TimeEntry.query.join(Project).filter(
-            TimeEntry.project_id.in_(project_ids),
-            TimeEntry.end_time.isnot(None),
-            TimeEntry.start_time >= start_date,
-            TimeEntry.start_time <= end_date,
-            TimeEntry.billable == True,
-            Project.billable == True,
-        )
-        if not current_user.is_admin:
-            money_query = money_query.filter(TimeEntry.user_id == current_user.id)
-        revenue_by_project = billable_money(money_query, "project_id")
+        revenue_by_project = billable_money(revenue_query, "project_id")
     project_revenue = [float(revenue_by_project.get(project_id, 0)) for project_id in project_ids]
 
     return jsonify(
@@ -1145,9 +1145,7 @@ def payments_over_time():
     ).filter(Payment.payment_date >= start_date, Payment.payment_date <= end_date)
 
     if not current_user.is_admin:
-        query = (
-            query.join(Invoice).join(Project).join(TimeEntry).filter(TimeEntry.user_id == current_user.id).distinct()
-        )
+        query = apply_user_payment_scope(query, current_user.id)
 
     results = query.group_by(func.date(Payment.payment_date)).all()
 
@@ -1201,9 +1199,7 @@ def payments_by_status():
     ).filter(Payment.payment_date >= start_date, Payment.payment_date <= end_date)
 
     if not current_user.is_admin:
-        query = (
-            query.join(Invoice).join(Project).join(TimeEntry).filter(TimeEntry.user_id == current_user.id).distinct()
-        )
+        query = apply_user_payment_scope(query, current_user.id)
 
     results = query.group_by(Payment.status).all()
 
@@ -1242,9 +1238,7 @@ def payments_by_method():
     ).filter(Payment.payment_date >= start_date, Payment.payment_date <= end_date, Payment.method.isnot(None))
 
     if not current_user.is_admin:
-        query = (
-            query.join(Invoice).join(Project).join(TimeEntry).filter(TimeEntry.user_id == current_user.id).distinct()
-        )
+        query = apply_user_payment_scope(query, current_user.id)
 
     results = query.group_by(Payment.method).order_by(func.sum(Payment.amount).desc()).all()
 
@@ -1304,10 +1298,8 @@ def payment_summary():
     ).filter(Payment.payment_date >= prev_start_date, Payment.payment_date <= prev_end_date)
 
     if not current_user.is_admin:
-        current_query = (
-            current_query.join(Invoice).join(Project).join(TimeEntry).filter(TimeEntry.user_id == current_user.id)
-        )
-        prev_query = prev_query.join(Invoice).join(Project).join(TimeEntry).filter(TimeEntry.user_id == current_user.id)
+        current_query = apply_user_payment_scope(current_query, current_user.id)
+        prev_query = apply_user_payment_scope(prev_query, current_user.id)
 
     current_result = current_query.first()
     prev_result = prev_query.first()
@@ -1329,9 +1321,7 @@ def payment_summary():
     )
 
     if not current_user.is_admin:
-        status_query = (
-            status_query.join(Invoice).join(Project).join(TimeEntry).filter(TimeEntry.user_id == current_user.id)
-        )
+        status_query = apply_user_payment_scope(status_query, current_user.id)
 
     status_results = status_query.group_by(Payment.status).all()
 
@@ -1372,12 +1362,12 @@ def revenue_vs_payments():
     currency = settings.currency
 
     # Get billable revenue (potential) at the price each entry resolves to
-    revenue_query = TimeEntry.query.join(Project).filter(
+    revenue_query = TimeEntry.query.outerjoin(Project).filter(
         TimeEntry.end_time.isnot(None),
         TimeEntry.start_time >= start_date,
         TimeEntry.start_time <= end_date,
         TimeEntry.billable == True,
-        Project.billable == True,
+        or_(Project.billable == True, TimeEntry.project_id.is_(None)),
     )
 
     if not current_user.is_admin:
@@ -1391,9 +1381,7 @@ def revenue_vs_payments():
     )
 
     if not current_user.is_admin:
-        payment_query = (
-            payment_query.join(Invoice).join(Project).join(TimeEntry).filter(TimeEntry.user_id == current_user.id)
-        )
+        payment_query = apply_user_payment_scope(payment_query, current_user.id)
 
     actual_payments = payment_query.scalar() or 0
     actual_payments = float(actual_payments)

@@ -1,3 +1,4 @@
+{% if draft_projects %}
 {# Project costs: the cost lines, each with its costs; Regroup costs; + Log a cost #}
 <section id="costs" class="space-y-2">
     <h2 class="text-lg font-semibold">{{ _('Project costs') }} <span class="text-sm font-normal text-text-muted-light dark:text-text-muted-dark">{{ _('lines from project costs') }}</span></h2>
@@ -145,3 +146,4 @@
         </form>
     </div>
 </section>
+{% endif %}
