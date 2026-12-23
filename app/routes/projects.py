@@ -732,6 +732,7 @@ def view_project(project_id):
         attachments=attachments,
         budget_status=budget_status,
         can_reprice_unbilled=can_reprice_unbilled,
+        can_edit_fees=can_reprice_unbilled,
         fees=fees,
         fees_total=fees_total,
         fee_invoices=fee_invoices,

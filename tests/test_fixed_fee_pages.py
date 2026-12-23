@@ -476,3 +476,10 @@ def test_pdf_html_shows_the_fee_lines_and_amounts(client, user, setup):
     assert "500.00" in html
     # The later, unticked fee is not on the bill
     assert "Website: Retainer" not in html
+
+
+def test_project_page_offers_the_fee_forms_to_who_can_edit(client, user, setup):
+    _login(client, user)
+    page = client.get(f"/projects/{setup['fixed'].id}").get_data(as_text=True)
+    assert "Add monthly fees" in page
+    assert f"/fees/{setup['fees']['deposit'].id}/delete" in page
