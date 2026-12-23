@@ -7,7 +7,7 @@ from sqlalchemy import update
 from sqlalchemy.orm import joinedload
 
 from app import db
-from app.models import Project, RateOverride, Task, TimeEntry, User
+from app.models import Project, ProjectCost, RateOverride, Task, TimeEntry, User
 from app.services import ReportingService
 from app.services.entry_money_service import billable_money
 from app.utils.invoice_time_entry_items import build_time_entry_lines
@@ -27,6 +27,12 @@ def _save_entry(user_id, project_id, start, hours, *, task_id=None, saved_rate=N
     db.session.add(entry)
     db.session.commit()
     return entry
+
+
+def _login(client, user):
+    with client.session_transaction() as sess:
+        sess["_user_id"] = str(user.id)
+        sess["_fresh"] = True
 
 
 def _make_scenario(test_client, user):
@@ -178,3 +184,124 @@ def test_unpaid_hours_client_row_counts_projectless_entries(app, test_client, us
     assert row["estimated_amount"] == 320.0
     assert row["projects"] == []
     assert report["summary"]["total_estimated_amount"] == 320.0
+
+
+def test_project_excel_keeps_hours_to_two_decimals(app, admin_authenticated_client, test_client, user):
+    projects = [
+        Project(name="One Point Quarter", client_id=test_client.id, hourly_rate=Decimal("100.00")),
+        Project(name="Quarter One", client_id=test_client.id, hourly_rate=Decimal("100.00")),
+        Project(name="Quarter Two", client_id=test_client.id, hourly_rate=Decimal("100.00")),
+        Project(name="Quarter Three", client_id=test_client.id, hourly_rate=Decimal("100.00")),
+    ]
+    db.session.add_all(projects)
+    db.session.commit()
+
+    _save_entry(user.id, projects[0].id, datetime(2026, 1, 5, 9), "1.25")
+    for project in projects[1:]:
+        _save_entry(user.id, project.id, datetime(2026, 1, 5, 9), "0.25")
+
+    response = admin_authenticated_client.get("/reports/project/export/excel?start_date=2026-01-01&end_date=2026-01-31")
+    assert response.status_code == 200
+    workbook = load_workbook(BytesIO(response.data))
+    rows = list(workbook.active.iter_rows(min_row=4, values_only=True))
+    by_name = {row[0]: row for row in rows if row[0] and row[0] != "TOTALS"}
+
+    assert Decimal(str(by_name["One Point Quarter"][2])) == Decimal("1.25")
+    for name in ("Quarter One", "Quarter Two", "Quarter Three"):
+        assert Decimal(str(by_name[name][2])) == Decimal("0.25")
+    totals = next(row for row in rows if row[0] == "TOTALS")
+    assert Decimal(str(totals[2])) == Decimal("2.00")
+
+
+def test_project_report_costs_are_limited_to_viewer_rows(app, client, test_client, user):
+    other_user = User(username="cost-owner", role="user", email="cost-owner@example.com")
+    other_user.is_active = True
+    db.session.add(other_user)
+    db.session.commit()
+
+    project = Project(name="Cost Scope Project", client_id=test_client.id, hourly_rate=Decimal("100.00"))
+    db.session.add(project)
+    db.session.commit()
+    _save_entry(user.id, project.id, datetime(2026, 1, 5, 9), "1")
+    _save_entry(other_user.id, project.id, datetime(2026, 1, 6, 9), "1")
+    db.session.add_all(
+        [
+            ProjectCost(
+                project_id=project.id,
+                user_id=user.id,
+                description="Own cost",
+                category="travel",
+                amount=Decimal("10.00"),
+                cost_date=date(2026, 1, 10),
+                billable=True,
+            ),
+            ProjectCost(
+                project_id=project.id,
+                user_id=other_user.id,
+                description="Other cost",
+                category="travel",
+                amount=Decimal("25.00"),
+                cost_date=date(2026, 1, 11),
+                billable=True,
+            ),
+        ]
+    )
+    db.session.commit()
+
+    report = ReportingService().get_project_report_data(
+        start_dt=datetime(2026, 1, 1),
+        end_dt=datetime(2026, 1, 31, 23, 59, 59),
+        current_user_id=user.id,
+        can_view_all=False,
+    )
+    project_data = next(row for row in report["projects_data"] if row["id"] == project.id)
+    assert project_data["total_costs"] == 10.0
+    assert project_data["total_value"] == 110.0
+    assert report["summary"]["total_costs"] == 10.0
+
+    _login(client, user)
+    response = client.get("/reports/project/export/excel?start_date=2026-01-01&end_date=2026-01-31")
+    assert response.status_code == 200
+    workbook = load_workbook(BytesIO(response.data))
+    row = next(row for row in workbook.active.iter_rows(min_row=4, values_only=True) if row[0] == project.name)
+    assert Decimal(str(row[6])) == Decimal("10.00")
+    assert Decimal(str(row[7])) == Decimal("110.00")
+
+
+def test_unpaid_hours_shows_project_rate_only_when_it_matches_amount(app, client, test_client, user):
+    mixed_project = Project(name="Mixed Prices", client_id=test_client.id, hourly_rate=Decimal("100.00"))
+    matching_project = Project(name="Project Price", client_id=test_client.id, hourly_rate=Decimal("100.00"))
+    db.session.add_all([mixed_project, matching_project])
+    db.session.commit()
+
+    _save_entry(user.id, mixed_project.id, datetime(2026, 1, 5, 9), "1", saved_rate=Decimal("140.00"))
+    _save_entry(user.id, mixed_project.id, datetime(2026, 1, 6, 9), "1")
+    _save_entry(user.id, matching_project.id, datetime(2026, 1, 5, 9), "1.25")
+
+    report = ReportingService().get_unpaid_hours_report_data(
+        start_dt=datetime(2026, 1, 1),
+        end_dt=datetime(2026, 1, 31, 23, 59, 59),
+        can_view_all=True,
+    )
+    by_project = {
+        project_row["project"].id: project_row
+        for client_row in report["client_data"]
+        for project_row in client_row["projects"]
+    }
+    assert by_project[mixed_project.id]["amount"] == 240.0
+    assert by_project[mixed_project.id]["show_rate"] is False
+    assert by_project[matching_project.id]["amount"] == 125.0
+    assert by_project[matching_project.id]["show_rate"] is True
+
+    _login(client, user)
+    response = client.get("/reports/unpaid-hours?start_date=2026-01-01&end_date=2026-01-31")
+    assert response.status_code == 200
+    html = response.get_data(as_text=True)
+
+    def project_block(name):
+        start = html.index(f'<span class="font-medium">{name}</span>')
+        end = html.index("</div>", start)
+        return html[start:end]
+
+    assert "@ 100.00/h" not in project_block("Mixed Prices")
+    assert "@ 100.00/h" in project_block("Project Price")

@@ -143,13 +143,14 @@ def estimate_completion_date(project_id: int, analysis_days: int = 30) -> Option
     }
 
 
-def analyze_resource_allocation(project_id: int, days: int = 30) -> Optional[Dict]:
+def analyze_resource_allocation(project_id: int, days: int = 30, user=None) -> Optional[Dict]:
     """
     Analyze resource allocation and costs per team member.
 
     Args:
         project_id: ID of the project
         days: Number of days to analyze (default: 30)
+        user: Viewer whose permission decides whether per-person money is shown
 
     Returns:
         Dictionary with resource allocation data:
@@ -162,6 +163,9 @@ def analyze_resource_allocation(project_id: int, days: int = 30) -> Optional[Dic
     if not project:
         return None
 
+    from app.utils.permissions import user_can_edit_project
+
+    show_person_money = user_can_edit_project(user, project)
     end_date = datetime.now().date()
     start_date = end_date - timedelta(days=days)
 
@@ -191,18 +195,20 @@ def analyze_resource_allocation(project_id: int, days: int = 30) -> Optional[Dic
     total_cost = 0
 
     hourly_rate = float(project.hourly_rate or 0)
-    cost_entries = TimeEntry.query.filter(
-        TimeEntry.project_id == project_id,
-        TimeEntry.end_time.isnot(None),
-        TimeEntry.billable == True,
-        func.date(TimeEntry.start_time) >= start_date,
-        func.date(TimeEntry.start_time) <= end_date,
-    )
-    cost_by_user = billable_money(cost_entries, "user_id")
+    cost_by_user = {}
+    if show_person_money:
+        cost_entries = TimeEntry.query.filter(
+            TimeEntry.project_id == project_id,
+            TimeEntry.end_time.isnot(None),
+            TimeEntry.billable == True,
+            func.date(TimeEntry.start_time) >= start_date,
+            func.date(TimeEntry.start_time) <= end_date,
+        )
+        cost_by_user = billable_money(cost_entries, "user_id")
 
     for user_id, username, full_name, total_seconds, entry_count in user_data:
         hours = (total_seconds or 0) / 3600
-        cost = float(cost_by_user.get(user_id, Decimal("0")))
+        cost = float(cost_by_user.get(user_id, Decimal("0"))) if show_person_money else hours * hourly_rate
         total_hours += hours
         total_cost += cost
 
@@ -331,12 +337,13 @@ def analyze_cost_trends(project_id: int, days: int = 90, granularity: str = "wee
     }
 
 
-def get_budget_status(project_id: int) -> Optional[Dict]:
+def get_budget_status(project_id: int, project: Optional[Project] = None) -> Optional[Dict]:
     """
     Get comprehensive budget status for a project.
 
     Args:
         project_id: ID of the project
+        project: Already-loaded project for page-level batch calculations
 
     Returns:
         Dictionary with budget status:
@@ -347,7 +354,8 @@ def get_budget_status(project_id: int) -> Optional[Dict]:
         - status: 'healthy', 'warning', 'critical', 'over_budget'
         - threshold_percent: Budget threshold setting
     """
-    project = Project.query.get(project_id)
+    if project is None:
+        project = Project.query.get(project_id)
     if not project or not project.budget_amount:
         return None
 
@@ -456,7 +464,7 @@ def check_budget_alerts(project_id: int) -> List[Dict]:
     if not project or not project.budget_amount:
         return []
 
-    budget_status = get_budget_status(project_id)
+    budget_status = get_budget_status(project_id, project=project)
     if not budget_status:
         return []
 

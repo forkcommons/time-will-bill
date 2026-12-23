@@ -17,7 +17,7 @@ Example:
 """
 
 from datetime import date, datetime, timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy import func
@@ -480,7 +480,9 @@ class ReportingService:
                 ProjectCost.cost_date >= start_dt.date(),
                 ProjectCost.cost_date <= end_dt.date(),
             )
-            if user_id_filter is not None:
+            if not can_view_all and current_user_id is not None:
+                costs_query = costs_query.filter(ProjectCost.user_id == current_user_id)
+            elif user_id_filter is not None:
                 costs_query = costs_query.filter(ProjectCost.user_id == user_id_filter)
             for cost in costs_query.all():
                 agg["total_costs"] += float(cost.amount)
@@ -502,6 +504,8 @@ class ReportingService:
             total_costs += agg["total_costs"]
             total_billable_costs += agg["billable_costs"]
             total_project_value += agg["total_value"]
+            agg["total_hours_exact"] = agg["total_hours"]
+            agg["billable_hours_exact"] = agg["billable_hours"]
             agg["total_hours"] = round(agg["total_hours"], 1)
             agg["billable_hours"] = round(agg["billable_hours"], 1)
             agg["billable_amount"] = round(agg["billable_amount"], 2)
@@ -593,14 +597,22 @@ class ReportingService:
                     client_totals[cid]["projects"][pid] = {
                         "project": entry.project,
                         "hours": 0.0,
+                        "amount": 0.0,
                         "rate": float(entry.project.hourly_rate) if entry.project.hourly_rate else 0.0,
                     }
                 client_totals[cid]["projects"][pid]["hours"] += hours
 
         for target, amount in money_by_target.items():
             cid = target_clients.get(target)
-            if cid in client_totals:
-                client_totals[cid]["estimated_amount"] += float(amount)
+            if cid not in client_totals:
+                continue
+            amount_value = float(amount)
+            client_totals[cid]["estimated_amount"] += amount_value
+            project_id = target[0]
+            if project_id is not None:
+                project_row = client_totals[cid]["projects"].get(project_id)
+                if project_row is not None:
+                    project_row["amount"] += amount_value
 
         client_data = []
         total_unpaid_hours = 0.0
@@ -612,6 +624,15 @@ class ReportingService:
             data["projects"] = list(data["projects"].values())
             for proj in data["projects"]:
                 proj["hours"] = round(proj["hours"], 2)
+                proj["amount"] = round(proj["amount"], 2)
+                if proj["rate"] > 0:
+                    expected = (Decimal(str(proj["hours"])) * Decimal(str(proj["rate"]))).quantize(
+                        Decimal("0.01"), rounding=ROUND_HALF_UP
+                    )
+                    actual = Decimal(str(proj["amount"])).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                    proj["show_rate"] = expected == actual
+                else:
+                    proj["show_rate"] = False
             client_data.append(data)
             total_unpaid_hours += data["total_hours"]
             total_estimated_amount += data["estimated_amount"]
