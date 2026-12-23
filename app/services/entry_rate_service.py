@@ -204,6 +204,9 @@ def _tracked_change(entry, state, session) -> bool:
         hist = scalar_hists[name]
         if not hist.has_changes():
             continue
+        # The client does not decide the price of an entry that stays on its project
+        if name == "client_id" and entry.project_id is not None:
+            continue
         old = old_value(name, hist)
         new = hist.added[0] if hist.added else getattr(entry, name)
         if old is NO_VALUE or old != new:
@@ -221,7 +224,7 @@ def _tracked_change(entry, state, session) -> bool:
     # Relationship assignments update the foreign key only at flush time, after
     # scalar history has been inspected, so compare the related object's id.
     for name, hist in rel_hists.items():
-        if not hist.has_changes():
+        if not hist.has_changes() or (name == "client" and entry.project_id is not None):
             continue
         new_obj = hist.added[0] if hist.added else entry.__dict__.get(name)
         new_id = getattr(new_obj, "id", None) if new_obj is not None else None
@@ -340,8 +343,14 @@ def save_rates_before_flush(session: Session) -> None:
                     if is_new:
                         if rate.found:
                             entry.billable_rate = rate.rate
-                    else:
-                        entry.billable_rate = rate.rate if rate.found else None
+                    elif rate.found:
+                        entry.billable_rate = rate.rate
+                    elif any(
+                        state.get_history(name, PASSIVE_NO_INITIALIZE).has_changes()
+                        for name in ("project_id", "project", "client_id", "client")
+                    ):
+                        # Moved to a place without a price: the old price does not belong there
+                        entry.billable_rate = None
                 except Exception:
                     logger.warning(
                         "Could not resolve the saved rate for time entry %s",

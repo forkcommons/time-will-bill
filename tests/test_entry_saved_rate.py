@@ -255,6 +255,35 @@ def test_project_change_to_no_rate_clears_saved_rate(app, user, project):
     assert _fresh(entry).billable_rate is None
 
 
+def test_same_project_edit_keeps_saved_rate_when_nothing_is_configured(app, user):
+    client = Client(name="No Rate Edit Client", default_hourly_rate=None)
+    client.status = "active"
+    db.session.add(client)
+    db.session.flush()
+    project = _project(client, user, name="No Rate Edit Project", rate=None)
+    entry = _entry(user, project=project, billable_rate=Decimal("150"))
+    db.session.commit()
+
+    entry = _fresh(entry)
+    entry.start_time = entry.start_time + timedelta(days=1)
+    db.session.commit()
+    assert _fresh(entry).billable_rate == Decimal("150")
+
+
+def test_client_id_change_on_a_project_entry_keeps_saved_rate(app, user, project):
+    entry = _entry(user, project=project, billable_rate=Decimal("150"))
+    db.session.commit()
+
+    entry = _fresh(entry)
+    entry.client_id = project.client_id
+    db.session.commit()
+    assert _fresh(entry).billable_rate == Decimal("150")
+    entry = _fresh(entry)
+    entry.client_id = None
+    db.session.commit()
+    assert _fresh(entry).billable_rate == Decimal("150")
+
+
 def test_client_id_change_resaves_rate(app, user):
     first = Client(name="Client Rate First", default_hourly_rate=Decimal("70.00"))
     second = Client(name="Client Rate Second", default_hourly_rate=Decimal("80.00"))
