@@ -3,6 +3,7 @@ import io
 import time
 from datetime import datetime, timedelta
 from decimal import Decimal
+from types import SimpleNamespace
 
 from flask import Blueprint, current_app, flash, jsonify, redirect, render_template, request, send_file, url_for
 from flask_babel import _
@@ -1839,20 +1840,18 @@ def export_unpaid_hours_excel():
     for entry in unpaid_entries:
         # Get project
         project = entry.project
-        if not project:
-            continue
-
-        project_id = project.id
+        # Hours without a project: one row per client
+        project_id = project.id if project else ("client", entry.client_id)
         if project_id not in project_data:
             # Get client from entry or from project
             client = None
             if entry.client_id:
                 client = entry.client
-            elif project.client_id:
+            elif project and project.client_id:
                 client = project.client_obj
 
             project_data[project_id] = {
-                "project": project,
+                "project": project or SimpleNamespace(id=None, name="No project"),
                 "client": client,
                 "entries": [],
                 "total_hours": 0.0,
@@ -1871,9 +1870,10 @@ def export_unpaid_hours_excel():
             money_query = money_query.filter(
                 or_(TimeEntry.client_id == client_id, TimeEntry.project.has(Project.client_id == client_id))
             )
-        money_by_project = billable_money(money_query, "project_id")
-        for project_id, data in project_data.items():
-            data["estimated_amount"] = float(money_by_project.get(project_id, Decimal("0")))
+        for (pid, cid), amount in billable_money(money_query, ("project_id", "client_id")).items():
+            data = project_data.get(pid if pid is not None else ("client", cid))
+            if data is not None:
+                data["estimated_amount"] += float(amount)
 
     # Create Excel file
     from openpyxl import Workbook

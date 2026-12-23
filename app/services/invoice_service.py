@@ -7,7 +7,7 @@ import os
 import time
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy import and_
 from sqlalchemy.orm import joinedload
@@ -1443,14 +1443,18 @@ class InvoiceService:
             if entry.project_id and entry.project_id not in projects_by_id:
                 projects_by_id[entry.project_id] = entry.project
 
-        by_project: Dict[Optional[int], List[TimeEntry]] = {}
+        # Hours without a project: one row per client
+        by_project: Dict[Tuple[Optional[int], Optional[int]], List[TimeEntry]] = {}
         for entry in unbilled:
-            by_project.setdefault(entry.project_id, []).append(entry)
+            key = (entry.project_id, entry.client_id if entry.project_id is None else None)
+            by_project.setdefault(key, []).append(entry)
 
         project_rows = []
         total_hours = Decimal("0")
         total_amount = Decimal("0")
-        for pid, elist in sorted(by_project.items(), key=lambda x: (x[0] is None, x[0] or 0)):
+        for (pid, direct_client_id), elist in sorted(
+            by_project.items(), key=lambda x: (x[0][0] is None, x[0][0] or 0, x[0][1] or 0)
+        ):
             proj = projects_by_id.get(pid)
             hrs = sum((self._time_entry_hours_decimal(e) for e in elist), Decimal("0"))
             rated = [(round_quantity(self._time_entry_hours_decimal(e)), rates(e).rate) for e in elist]
@@ -1468,7 +1472,7 @@ class InvoiceService:
                 {
                     "project_id": pid,
                     "project_name": proj.name if proj else "No project",
-                    "client_id": proj.client_id if proj else next((e.client_id for e in elist if e.client_id), None),
+                    "client_id": proj.client_id if proj else direct_client_id,
                     "entry_count": len(elist),
                     "hours": float(hrs),
                     "hourly_rate": float(rate),
@@ -1608,6 +1612,7 @@ class InvoiceService:
                     project=proj,
                     remember=False,
                     fallback_layout=LAYOUT_PROJECT,
+                    use_invoice_project=proj is not None,
                 )
                 item_count += len(lines.items)
                 warnings.extend(lines.warnings)
@@ -1890,13 +1895,23 @@ class InvoiceService:
             TimeEntry.id.in_(time_entry_ids),
             TimeEntry.project_id == invoice.project_id,
             TimeEntry.billable == True,
-        ).all()
+        )
+        if invoice.project_id is None:
+            entries = entries.filter(TimeEntry.client_id == invoice.client_id)
+        entries = entries.all()
         if not entries:
             return {"success": False, "message": "No billable time entries found", "error": "no_entries"}
 
-        project = self.project_repo.get_by_id(invoice.project_id)
-        if not project:
+        project = self.project_repo.get_by_id(invoice.project_id) if invoice.project_id is not None else None
+        if invoice.project_id is not None and not project:
             return {"success": False, "message": "Invalid project", "error": "invalid_project"}
+        if project is None and not is_admin:
+            from app.models import User
+
+            # Hours without a project are not shown to a user who may only see some projects
+            actor = db.session.get(User, user_id)
+            if actor is None or actor.get_allowed_project_ids() is not None:
+                return {"success": False, "message": "No billable time entries found", "error": "no_entries"}
 
         from app.services.invoice_time_service import InvoiceTimeService
 

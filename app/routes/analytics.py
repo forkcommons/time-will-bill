@@ -771,7 +771,7 @@ def today_by_task():
             Project.name.label("project_name"),
             func.sum(TimeEntry.duration_seconds).label("total_seconds"),
         )
-        .join(Project, Project.id == TimeEntry.project_id)
+        .outerjoin(Project, Project.id == TimeEntry.project_id)
         .outerjoin(Task, Task.id == TimeEntry.task_id)
         .filter(TimeEntry.end_time.isnot(None), func.date(TimeEntry.start_time) == target_date)
     )
@@ -794,6 +794,7 @@ def today_by_task():
     for task_id, task_name, project_id, project_name, total_seconds in results:
         total_seconds = int(total_seconds or 0)
         total_hours = round(total_seconds / 3600, 2)
+        project_name = project_name or "No project"
         label = f"{project_name} • {task_name}" if task_name else f"{project_name} • No task"
         rows.append(
             {
