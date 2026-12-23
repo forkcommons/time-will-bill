@@ -100,6 +100,8 @@ class CreditNoteService:
         for pos, item in enumerate(sorted(line_items, key=lambda x: getattr(x, "position", 0))):
             if credit_quantities is not None and item.id not in credit_quantities:
                 continue
+            if full_credit and not item.quantity:
+                continue  # nothing was billed on this line
 
             original_qty = Decimal(str(item.quantity or 1))
             qty = original_qty
@@ -111,7 +113,7 @@ class CreditNoteService:
             preserve_copy = (
                 not item.quantity
                 or item_net <= 0
-                or (not bill_discount and qty == Decimal(str(item.quantity)))
+                or (not full_credit and not bill_discount and qty == Decimal(str(item.quantity)))
             )
 
             record: Dict[str, Any] = {
@@ -128,12 +130,17 @@ class CreditNoteService:
                 record["net"] = raw_net.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
             records.append(record)
 
-        if full_credit and bill_discount:
+        if full_credit:
             recomputed = [record for record in records if not record["preserve_copy"]]
             if recomputed:
                 target = sum((record["raw_net"] for record in recomputed), Decimal("0")).quantize(
                     Decimal("0.01"), rounding=ROUND_HALF_UP
                 )
+                if len(recomputed) == len(records) and not goods_total and not expenses_total:
+                    # Follow the cent the bill itself was stored with.
+                    stored = Decimal(str(invoice.subtotal or 0)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                    if abs(stored - target) <= Decimal("0.01"):
+                        target = stored
                 remainder = target - sum((record["net"] for record in recomputed), Decimal("0"))
                 if remainder:
                     largest = max(recomputed, key=lambda record: record["raw_net"])

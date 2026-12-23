@@ -2968,7 +2968,7 @@ async function initializePDFEditor() {
         'client-name': { text: '{{ invoice.client_name }}', fontSize: 14, fontStyle: 'bold' },
         'client-address': { text: '{{ invoice.client_address }}', fontSize: 12 },
         'subtotal': { text: 'Subtotal: {{ format_money(invoice.subtotal) }}', fontSize: 14 },
-        'tax': { text: '{% if invoice.tax_lines is defined and invoice.tax_lines()|length > 1 %}{% for tax_line in invoice.tax_lines() %}{% if tax_line.kind == "second" %}Second tax ({{ tax_line.rate }}%):{% else %}Tax ({{ tax_line.rate }}%):{% endif %} {{ format_money(tax_line.amount) }}{% if not loop.last %}\n{% endif %}{% endfor %}{% else %}Tax ({{ invoice.tax_rate }}%): {{ format_money(invoice.tax_amount) }}{% endif %}', fontSize: 14 },
+        'tax': { text: '{% if invoice.tax_lines is defined and invoice.tax_lines() %}{% for tax_line in invoice.tax_lines() %}{% if tax_line.kind == "second" %}Second tax ({{ tax_line.rate }}%):{% else %}Tax ({{ tax_line.rate }}%):{% endif %} {{ format_money(tax_line.amount) }}{% if not loop.last %}\n{% endif %}{% endfor %}{% else %}Tax ({{ invoice.tax_rate }}%): {{ format_money(invoice.tax_amount) }}{% endif %}', fontSize: 14 },
         'totals': { text: 'Total: {{ format_money(invoice.total_amount) }}', fontSize: 16, fontStyle: 'bold' },
         'notes': { text: 'Notes: {{ invoice.notes }}', fontSize: 11 },
         'terms': { text: 'Terms: {{ invoice.terms }}', fontSize: 10 },

@@ -2261,17 +2261,12 @@ def export_invoice_csv(invoice_id):
 
     writer.writerow([])
     writer.writerow(["Subtotal", "", "", float(invoice.subtotal)])
-    tax_lines = invoice.tax_lines()
-    if invoice.tax2_rate is not None:
-        for tax_line in tax_lines:
-            is_second = tax_line["kind"] == "second"
-            writer.writerow(
-                ["Second tax rate" if is_second else "Tax Rate", "", "", f"{format_tax_rate(tax_line['rate'])}%"]
-            )
-            writer.writerow(["Second tax amount" if is_second else "Tax Amount", "", "", float(tax_line["amount"])])
-    else:
-        writer.writerow(["Tax Rate", "", "", f"{format_tax_rate(invoice.tax_rate)}%"])
-        writer.writerow(["Tax Amount", "", "", float(invoice.tax_amount)])
+    for tax_line in invoice.tax_rows():
+        is_second = tax_line["kind"] == "second"
+        writer.writerow(
+            ["Second tax rate" if is_second else "Tax Rate", "", "", f"{format_tax_rate(tax_line['rate'])}%"]
+        )
+        writer.writerow(["Second tax amount" if is_second else "Tax Amount", "", "", float(tax_line["amount"])])
     writer.writerow(["Total Amount", "", "", float(invoice.total_amount)])
 
     output.seek(0)

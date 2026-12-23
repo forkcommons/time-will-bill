@@ -471,7 +471,10 @@ def create_invoices_list_excel(invoices):
         cell.border = border
 
     # Write data
+    from app.utils.tax_rates import format_tax_rate, invoice_tax_rows
+
     for row_num, invoice in enumerate(invoices, 2):
+        rates = [row["rate"] for row in invoice_tax_rows(invoice) if row["kind"] == "first"]
         data = [
             invoice.invoice_number,
             invoice.display_client_name or "N/A",
@@ -481,7 +484,7 @@ def create_invoices_list_excel(invoices):
             invoice.status or "draft",
             invoice.payment_status or "unpaid",
             float(invoice.subtotal or 0),
-            float(invoice.tax_rate or 0),
+            float(rates[0]) if len(rates) == 1 else " / ".join(format_tax_rate(rate) for rate in rates),
             float(invoice.tax_amount or 0),
             float(invoice.tax2_rate) if invoice.tax2_rate is not None else "",
             float(invoice.tax2_amount or 0),

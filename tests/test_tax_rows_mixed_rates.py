@@ -274,7 +274,7 @@ def test_mixed_line_rates_show_each_rate_beside_its_own_amount(
     draw_tax_rows = re.search(r"function drawTaxRows\(.*?\n  \}", draft_html, re.S)
     assert draw_tax_rows, "The draft page must redraw every tax row"
     assert "replaceChildren" in draw_tax_rows.group(0)
-    assert "draftTax" in draw_tax_rows.group(0)
+    assert "amount.id = 'draftTax'" in draw_tax_rows.group(0)
 
 
 def test_all_lines_at_rate_different_from_invoice_rate_show_true_rate(

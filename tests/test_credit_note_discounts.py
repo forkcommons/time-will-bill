@@ -245,5 +245,6 @@ def test_full_credit_without_bill_discount_preserves_copied_line_discount(app, u
 
     cn = CreditNoteService.create_full_credit(inv, user.id)
     line = cn.items.one()
-    assert Decimal(str(line.discount_percent)) == Decimal("10")
+    # The fixed amount wins over the percent, on the bill and on the note.
     assert Decimal(str(line.discount_amount)) == Decimal("25.00")
+    assert line.total_amount == inv.subtotal == Decimal("175.00")
