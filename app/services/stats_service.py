@@ -6,12 +6,12 @@ from datetime import date, datetime, time, timedelta
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy import Integer, and_, case, func
-from sqlalchemy.orm import aliased
 
 from app import db
 from app.config import Config
-from app.models import Client, Project, TimeEntry
+from app.models import TimeEntry
 from app.models.time_entry import local_now
+from app.services.entry_money_service import billable_money
 from app.utils.cache_redis import cache_key, get_cache, set_cache
 from app.utils.overtime import get_week_start_for_date
 
@@ -192,23 +192,8 @@ class StatsService:
 
     @classmethod
     def _estimated_value_tracked(cls, base_filter) -> float:
-        """Sum (hours * effective rate) using project rate, else client defaults."""
-        ClientDirect = aliased(Client)
-        ClientProj = aliased(Client)
-        hours = func.coalesce(TimeEntry.duration_seconds, 0) / 3600.0
-        rate = func.coalesce(Project.hourly_rate, ClientDirect.default_hourly_rate, ClientProj.default_hourly_rate, 0)
-
-        total = (
-            db.session.query(func.coalesce(func.sum(hours * rate), 0))
-            .select_from(TimeEntry)
-            .outerjoin(Project, Project.id == TimeEntry.project_id)
-            .outerjoin(ClientDirect, ClientDirect.id == TimeEntry.client_id)
-            .outerjoin(ClientProj, ClientProj.id == Project.client_id)
-            .filter(base_filter)
-            .scalar()
-        )
-
-        return float(total or 0)
+        """Billable money of the entries, at the price each entry resolves to."""
+        return float(billable_money(TimeEntry.query.filter(base_filter)))
 
 
 # Expose for tests (bypass cache)

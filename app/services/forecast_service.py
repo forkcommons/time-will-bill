@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Optional
 
 from app import db
 from app.models import Project, Task, TimeEntry
+from app.services.entry_money_service import billable_money
 from app.services.llm_service import AIServiceError, LLMService
 from app.utils.error_handling import sanitize_log_value
 
@@ -112,15 +113,12 @@ class ForecastService:
         today = date.today()
 
         # ---------------------------------------------- velocity / time entries
+        entry_query = TimeEntry.query.filter(
+            TimeEntry.project_id == project.id,
+            TimeEntry.end_time.isnot(None),
+        )
         try:
-            rows = (
-                db.session.query(TimeEntry.start_time, TimeEntry.duration_seconds)
-                .filter(
-                    TimeEntry.project_id == project.id,
-                    TimeEntry.end_time.isnot(None),
-                )
-                .all()
-            )
+            rows = entry_query.with_entities(TimeEntry.start_time, TimeEntry.duration_seconds).all()
         except Exception:
             logger.exception("ForecastService: time entry query failed for project %s", sanitize_log_value(project_id))
             rows = []
@@ -198,7 +196,13 @@ class ForecastService:
 
         hours_remaining = max(0.0, budget_hours - total_logged_hours)
         budget_used_percent = _clamp_percent((total_logged_hours / budget_hours) * 100) if budget_hours > 0 else 0
-        budget_amount_used = round(total_logged_hours * hourly_rate, 2)
+        try:
+            budget_amount_used = round(float(billable_money(entry_query)), 2)
+        except Exception:
+            logger.exception(
+                "ForecastService: budget money query failed for project %s", sanitize_log_value(project_id)
+            )
+            budget_amount_used = 0.0
         budget_amount_remaining = max(0.0, budget_amount - budget_amount_used)
         at_risk = budget_used_percent >= 80 if budget_hours > 0 else False
 

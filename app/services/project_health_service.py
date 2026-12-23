@@ -7,6 +7,7 @@ from sqlalchemy import func
 
 from app import db
 from app.models import Expense, Milestone, Project, Task, TimeEntry, User
+from app.services.entry_money_service import billable_money
 
 
 class ProjectHealthService:
@@ -22,7 +23,14 @@ class ProjectHealthService:
         hours_budget = float(project.estimated_hours or 0)
         hours_remaining = round(hours_budget - hours_tracked, 2) if hours_budget else None
 
-        time_cost = float(project.budget_consumed_amount or 0)
+        time_cost = float(
+            billable_money(
+                TimeEntry.query.filter(
+                    TimeEntry.project_id == project.id,
+                    TimeEntry.end_time.isnot(None),
+                )
+            )
+        )
         extra_costs = float(project.total_costs or 0)
         expenses_total = float(
             db.session.query(func.coalesce(func.sum(Expense.amount + func.coalesce(Expense.tax_amount, 0)), 0))
@@ -113,21 +121,14 @@ class ProjectHealthService:
         end = date.today()
         start = end - timedelta(days=weeks * 7)
         start_dt = datetime.combine(start, datetime.min.time())
-        entries = (
-            TimeEntry.query.filter(
-                TimeEntry.project_id == project.id,
-                TimeEntry.end_time.isnot(None),
-                TimeEntry.start_time >= start_dt,
-            )
-            .with_entities(TimeEntry.start_time, TimeEntry.duration_seconds)
-            .all()
+        entries = TimeEntry.query.filter(
+            TimeEntry.project_id == project.id,
+            TimeEntry.end_time.isnot(None),
+            TimeEntry.start_time >= start_dt,
         )
         buckets = {}
-        for start_time, seconds in entries:
-            if not start_time:
-                continue
-            iso = start_time.isocalendar()
+        for day, money in billable_money(entries, "day").items():
+            iso = day.isocalendar()
             key = f"{iso[0]}-W{iso[1]:02d}"
-            buckets[key] = buckets.get(key, 0) + (seconds or 0)
-        rate = float(project.hourly_rate or 0)
-        return [{"week": week, "amount": round((secs / 3600) * rate, 2)} for week, secs in sorted(buckets.items())]
+            buckets[key] = buckets.get(key, 0) + float(money)
+        return [{"week": week, "amount": round(amount, 2)} for week, amount in sorted(buckets.items())]

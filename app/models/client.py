@@ -162,12 +162,17 @@ class Client(db.Model):
 
     @property
     def estimated_total_cost(self):
-        """Calculate estimated total cost based on billable hours and rates"""
-        total_cost = 0.0
-        for project in self.projects:
-            if project.billable and project.hourly_rate:
-                total_cost += project.estimated_cost
-        return total_cost
+        """Calculate billable value of this client's billable projects."""
+        from app.services.entry_money_service import billable_money
+        from .project import Project
+        from .time_entry import TimeEntry
+
+        query = TimeEntry.query.join(Project, TimeEntry.project_id == Project.id).filter(
+            Project.client_id == self.id,
+            Project.billable.is_(True),
+            TimeEntry.end_time.isnot(None),
+        )
+        return float(billable_money(query))
 
     @property
     def prepaid_plan_enabled(self):

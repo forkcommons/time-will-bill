@@ -2,6 +2,7 @@ import csv
 import io
 import time
 from datetime import datetime, timedelta
+from decimal import Decimal
 
 from flask import Blueprint, current_app, flash, jsonify, redirect, render_template, request, send_file, url_for
 from flask_babel import _
@@ -1214,55 +1215,23 @@ def export_project_excel():
         flash(_("Invalid date format"), "error")
         return redirect(url_for("reports.project_report"))
 
-    # Get time entries
+    # Build the same project aggregates as the on-screen report.
     can_view_all = current_user.is_admin or current_user.has_permission("view_all_time_entries")
-    query = TimeEntry.query.filter(
-        TimeEntry.end_time.isnot(None), TimeEntry.start_time >= start_dt, TimeEntry.start_time <= end_dt
+    if user_id and not can_view_all and user_id != current_user.id:
+        flash(_("You do not have permission to export other users' time entries"), "error")
+        return redirect(url_for("reports.project_report"))
+
+    from app.services import ReportingService
+
+    report_data = ReportingService().get_project_report_data(
+        start_dt=start_dt,
+        end_dt=end_dt,
+        project_id=project_id,
+        user_id_filter=user_id,
+        current_user_id=current_user.id,
+        can_view_all=can_view_all,
     )
-
-    # Filter by user if no permission to view all
-    if not can_view_all:
-        query = query.filter(TimeEntry.user_id == current_user.id)
-
-    if project_id:
-        query = query.filter(TimeEntry.project_id == project_id)
-
-    if user_id:
-        # Only allow filtering by other users if they have permission
-        if can_view_all:
-            query = query.filter(TimeEntry.user_id == user_id)
-        elif user_id != current_user.id:
-            flash(_("You do not have permission to export other users' time entries"), "error")
-            return redirect(url_for("reports.project_report"))
-
-    entries = query.all()
-
-    # Aggregate by project
-    projects_map = {}
-    for entry in entries:
-        project = entry.project
-        if not project:
-            continue
-        if project.id not in projects_map:
-            projects_map[project.id] = {
-                "name": project.name,
-                "client": project.client if project.client else "",
-                "total_hours": 0,
-                "billable_hours": 0,
-                "hourly_rate": float(project.hourly_rate) if project.hourly_rate else 0,
-                "billable_amount": 0,
-                "total_costs": 0,
-                "total_value": 0,
-            }
-        agg = projects_map[project.id]
-        hours = entry.duration_hours
-        agg["total_hours"] += hours
-        if entry.billable and project.billable:
-            agg["billable_hours"] += hours
-            if project.hourly_rate:
-                agg["billable_amount"] += hours * float(project.hourly_rate)
-
-    projects_data = list(projects_map.values())
+    projects_data = report_data["projects_data"]
 
     from app.telemetry.otel_setup import business_span, record_export_duration_seconds
 
@@ -1855,11 +1824,6 @@ def export_unpaid_hours_excel():
     # Only entries that are NOT on fully paid invoices are left
     unpaid_entries = all_entries
 
-    # Debug: Check if we have any entries
-    if not unpaid_entries:
-        # Still create a file with empty data to show the issue
-        pass
-
     # Group by project
     project_data = {}
     for entry in unpaid_entries:
@@ -1889,13 +1853,17 @@ def export_unpaid_hours_excel():
         project_data[project_id]["total_hours"] += hours
         project_data[project_id]["entries"].append(entry)
 
-        # Calculate estimated amount
-        rate = 0.0
-        if project.hourly_rate:
-            rate = float(project.hourly_rate)
-        elif client and client.default_hourly_rate:
-            rate = float(client.default_hourly_rate)
-        project_data[project_id]["estimated_amount"] += hours * rate
+    if project_data:
+        from app.services.entry_money_service import billable_money
+
+        money_query = query.filter(~TimeEntry.id.in_(on_fully_paid))
+        if client_id:
+            money_query = money_query.filter(
+                or_(TimeEntry.client_id == client_id, TimeEntry.project.has(Project.client_id == client_id))
+            )
+        money_by_project = billable_money(money_query, "project_id")
+        for project_id, data in project_data.items():
+            data["estimated_amount"] = float(money_by_project.get(project_id, Decimal("0")))
 
     # Create Excel file
     from openpyxl import Workbook

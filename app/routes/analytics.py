@@ -7,6 +7,7 @@ from sqlalchemy import case, extract, func
 
 from app import db
 from app.models import Invoice, Payment, Project, Settings, Task, TimeEntry, User
+from app.services.entry_money_service import billable_money
 from app.utils.module_helpers import module_enabled
 
 analytics_bp = Blueprint("analytics", __name__)
@@ -616,7 +617,7 @@ def project_efficiency():
     start_date = end_date - timedelta(days=days)
 
     query = (
-        db.session.query(Project.name, func.sum(TimeEntry.duration_seconds).label("total_seconds"), Project.hourly_rate)
+        db.session.query(Project.id, Project.name, func.sum(TimeEntry.duration_seconds).label("total_seconds"))
         .join(TimeEntry)
         .filter(
             TimeEntry.end_time.isnot(None),
@@ -624,7 +625,6 @@ def project_efficiency():
             TimeEntry.start_time <= end_date,
             Project.status == "active",
             Project.billable == True,
-            Project.hourly_rate.isnot(None),
         )
     )
 
@@ -632,15 +632,27 @@ def project_efficiency():
         query = query.filter(TimeEntry.user_id == current_user.id)
 
     results = (
-        query.group_by(Project.name, Project.hourly_rate)
-        .order_by(func.sum(TimeEntry.duration_seconds).desc())
-        .limit(8)
-        .all()
+        query.group_by(Project.id, Project.name).order_by(func.sum(TimeEntry.duration_seconds).desc()).limit(8).all()
     )
 
-    labels = [project for project, _, _ in results]
-    hours_data = [round(seconds / 3600, 2) for _, seconds, _ in results]
-    revenue_data = [round((seconds / 3600) * float(rate), 2) for _, seconds, rate in results]
+    labels = [name for _, name, _ in results]
+    hours_data = [round((seconds or 0) / 3600, 2) for _, _, seconds in results]
+    project_ids = [project_id for project_id, _, _ in results]
+    revenue_by_project = {}
+    if project_ids:
+        money_query = TimeEntry.query.join(Project).filter(
+            TimeEntry.project_id.in_(project_ids),
+            TimeEntry.end_time.isnot(None),
+            TimeEntry.start_time >= start_date,
+            TimeEntry.start_time <= end_date,
+            TimeEntry.billable == True,
+            Project.status == "active",
+            Project.billable == True,
+        )
+        if not current_user.is_admin:
+            money_query = money_query.filter(TimeEntry.user_id == current_user.id)
+        revenue_by_project = billable_money(money_query, "project_id")
+    revenue_data = [float(revenue_by_project.get(project_id, 0)) for project_id in project_ids]
 
     return jsonify(
         {
@@ -910,30 +922,19 @@ def revenue_metrics():
     settings = Settings.get_settings()
     currency = settings.currency
 
-    # Get billable hours with rates
-    query = (
-        db.session.query(func.sum(TimeEntry.duration_seconds).label("total_seconds"), Project.hourly_rate)
-        .join(Project)
-        .filter(
-            TimeEntry.end_time.isnot(None),
-            TimeEntry.start_time >= start_date,
-            TimeEntry.start_time <= end_date,
-            TimeEntry.billable == True,
-            Project.billable == True,
-            Project.hourly_rate.isnot(None),
-        )
+    # Billable revenue at the price each entry resolves to
+    revenue_query = TimeEntry.query.join(Project).filter(
+        TimeEntry.end_time.isnot(None),
+        TimeEntry.start_time >= start_date,
+        TimeEntry.start_time <= end_date,
+        TimeEntry.billable == True,
+        Project.billable == True,
     )
 
     if not current_user.is_admin:
-        query = query.filter(TimeEntry.user_id == current_user.id)
+        revenue_query = revenue_query.filter(TimeEntry.user_id == current_user.id)
 
-    results = query.group_by(Project.hourly_rate).all()
-
-    total_revenue = 0
-    for seconds, rate in results:
-        if seconds and rate:
-            hours = seconds / 3600
-            total_revenue += hours * float(rate)
+    total_revenue = billable_money(revenue_query)
 
     # Get billable hours
     billable_query = db.session.query(func.sum(TimeEntry.duration_seconds).label("total_seconds")).filter(
@@ -950,11 +951,11 @@ def revenue_metrics():
     billable_hours = round(billable_seconds / 3600, 1)
 
     # Calculate average hourly rate
-    avg_hourly_rate = (total_revenue / billable_hours) if billable_hours > 0 else 0
+    avg_hourly_rate = (float(total_revenue) / billable_hours) if billable_hours > 0 else 0
 
     # Get revenue by project
     project_query = (
-        db.session.query(Project.name, func.sum(TimeEntry.duration_seconds).label("total_seconds"), Project.hourly_rate)
+        db.session.query(Project.id, Project.name, func.sum(TimeEntry.duration_seconds).label("total_seconds"))
         .join(TimeEntry)
         .filter(
             TimeEntry.end_time.isnot(None),
@@ -962,7 +963,6 @@ def revenue_metrics():
             TimeEntry.start_time <= end_date,
             TimeEntry.billable == True,
             Project.billable == True,
-            Project.hourly_rate.isnot(None),
         )
     )
 
@@ -970,26 +970,32 @@ def revenue_metrics():
         project_query = project_query.filter(TimeEntry.user_id == current_user.id)
 
     project_results = (
-        project_query.group_by(Project.name, Project.hourly_rate)
+        project_query.group_by(Project.id, Project.name)
         .order_by(func.sum(TimeEntry.duration_seconds).desc())
         .limit(8)
         .all()
     )
 
-    project_labels = []
-    project_revenue = []
-
-    for project_name, seconds, rate in project_results:
-        project_labels.append(project_name)
-        if seconds and rate:
-            revenue = (seconds / 3600) * float(rate)
-            project_revenue.append(round(revenue, 2))
-        else:
-            project_revenue.append(0)
+    project_labels = [project_name for _, project_name, _ in project_results]
+    project_ids = [project_id for project_id, _, _ in project_results]
+    revenue_by_project = {}
+    if project_ids:
+        money_query = TimeEntry.query.join(Project).filter(
+            TimeEntry.project_id.in_(project_ids),
+            TimeEntry.end_time.isnot(None),
+            TimeEntry.start_time >= start_date,
+            TimeEntry.start_time <= end_date,
+            TimeEntry.billable == True,
+            Project.billable == True,
+        )
+        if not current_user.is_admin:
+            money_query = money_query.filter(TimeEntry.user_id == current_user.id)
+        revenue_by_project = billable_money(money_query, "project_id")
+    project_revenue = [float(revenue_by_project.get(project_id, 0)) for project_id in project_ids]
 
     return jsonify(
         {
-            "total_revenue": round(total_revenue, 2),
+            "total_revenue": round(float(total_revenue), 2),
             "billable_hours": billable_hours,
             "avg_hourly_rate": round(avg_hourly_rate, 2),
             "currency": currency,
@@ -1361,30 +1367,19 @@ def revenue_vs_payments():
     settings = Settings.get_settings()
     currency = settings.currency
 
-    # Get billable revenue (potential)
-    revenue_query = (
-        db.session.query(func.sum(TimeEntry.duration_seconds).label("total_seconds"), Project.hourly_rate)
-        .join(Project)
-        .filter(
-            TimeEntry.end_time.isnot(None),
-            TimeEntry.start_time >= start_date,
-            TimeEntry.start_time <= end_date,
-            TimeEntry.billable == True,
-            Project.billable == True,
-            Project.hourly_rate.isnot(None),
-        )
+    # Get billable revenue (potential) at the price each entry resolves to
+    revenue_query = TimeEntry.query.join(Project).filter(
+        TimeEntry.end_time.isnot(None),
+        TimeEntry.start_time >= start_date,
+        TimeEntry.start_time <= end_date,
+        TimeEntry.billable == True,
+        Project.billable == True,
     )
 
     if not current_user.is_admin:
         revenue_query = revenue_query.filter(TimeEntry.user_id == current_user.id)
 
-    revenue_results = revenue_query.group_by(Project.hourly_rate).all()
-
-    potential_revenue = 0
-    for seconds, rate in revenue_results:
-        if seconds and rate:
-            hours = seconds / 3600
-            potential_revenue += hours * float(rate)
+    potential_revenue = float(billable_money(revenue_query))
 
     # Get actual payments
     payment_query = db.session.query(func.sum(Payment.amount).label("total_amount")).filter(

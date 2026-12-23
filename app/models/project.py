@@ -172,10 +172,17 @@ class Project(db.Model):
 
     @property
     def estimated_cost(self):
-        """Calculate estimated cost based on billable hours and hourly rate"""
-        if not self.billable or not self.hourly_rate:
+        """Calculate billable value from each entry's resolved rate."""
+        if not self.billable:
             return 0.0
-        return float(self.total_billable_hours) * float(self.hourly_rate)
+        from app.services.entry_money_service import billable_money
+        from .time_entry import TimeEntry
+
+        query = TimeEntry.query.filter(
+            TimeEntry.project_id == self.id,
+            TimeEntry.end_time.isnot(None),
+        )
+        return float(billable_money(query))
 
     @property
     def total_costs(self):
@@ -212,17 +219,16 @@ class Project(db.Model):
 
     @property
     def budget_consumed_amount(self):
-        """Compute consumed budget using effective rate logic when available.
-
-        Falls back to project.hourly_rate if no overrides are present.
-        """
+        """Compute consumed budget from each entry's resolved billable rate."""
         try:
-            from .rate_override import RateOverride
+            from app.services.entry_money_service import billable_money
+            from .time_entry import TimeEntry
 
-            hours = self.total_billable_hours
-            # Use project-level override if present, else project rate
-            rate = RateOverride.resolve_rate(self, user_id=None)
-            return float(hours * float(rate))
+            query = TimeEntry.query.filter(
+                TimeEntry.project_id == self.id,
+                TimeEntry.end_time.isnot(None),
+            )
+            return float(billable_money(query))
         except Exception:
             if self.hourly_rate:
                 return float(self.total_billable_hours * float(self.hourly_rate))
@@ -382,6 +388,16 @@ class Project(db.Model):
 
     def to_dict(self, user=None):
         """Convert project to dictionary for API responses"""
+        budget_consumed = self.budget_consumed_amount
+        estimated_cost = budget_consumed if self.billable else 0.0
+        billable_costs = self.total_billable_costs
+        budget_threshold_exceeded = False
+        if self.budget_amount:
+            try:
+                threshold = (self.budget_threshold_percent or 0) / 100.0
+                budget_threshold_exceeded = budget_consumed >= float(self.budget_amount) * threshold
+            except Exception:
+                budget_threshold_exceeded = False
         data = {
             "id": self.id,
             "name": self.name,
@@ -402,12 +418,12 @@ class Project(db.Model):
             "last_used_at": self.last_used_at.isoformat() if self.last_used_at else None,
             "total_hours": self.total_hours,
             "total_billable_hours": self.total_billable_hours,
-            "estimated_cost": float(self.estimated_cost) if self.estimated_cost else None,
-            "budget_consumed_amount": self.budget_consumed_amount,
-            "budget_threshold_exceeded": self.budget_threshold_exceeded,
+            "estimated_cost": float(estimated_cost) if estimated_cost else None,
+            "budget_consumed_amount": budget_consumed,
+            "budget_threshold_exceeded": budget_threshold_exceeded,
             "total_costs": self.total_costs,
-            "total_billable_costs": self.total_billable_costs,
-            "total_project_value": self.total_project_value,
+            "total_billable_costs": billable_costs,
+            "total_project_value": estimated_cost + billable_costs,
             "custom_fields": self.custom_fields or {},
             # Archiving metadata
             "is_archived": self.is_archived,

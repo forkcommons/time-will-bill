@@ -26,6 +26,7 @@ from sqlalchemy.orm import joinedload
 from app import db
 from app.models import Expense, Invoice, Payment, Project, ProjectCost, TimeEntry, User
 from app.repositories import ExpenseRepository, InvoiceRepository, ProjectRepository, TimeEntryRepository
+from app.services.entry_money_service import billable_money
 
 
 class ReportingService:
@@ -226,10 +227,13 @@ class ReportingService:
         invoices = self.invoice_repo.get_by_project(project_id)
         total_invoiced = sum(inv.total_amount for inv in invoices)
 
-        # Calculate revenue
-        billable_hours = time_summary["billable_hours"]
-        hourly_rate = float(project.hourly_rate or Decimal("0"))
-        potential_revenue = billable_hours * hourly_rate
+        # Calculate revenue from each entry's resolved billable rate.
+        revenue_query = TimeEntry.query.filter(
+            TimeEntry.project_id == project_id,
+            TimeEntry.start_time >= datetime.fromisoformat(time_summary["start_date"]),
+            TimeEntry.start_time <= datetime.fromisoformat(time_summary["end_date"]),
+        )
+        potential_revenue = float(billable_money(revenue_query))
 
         return {
             "project_id": project_id,
@@ -437,6 +441,7 @@ class ReportingService:
             .order_by(TimeEntry.start_time.desc())
             .all()
         )
+        billable_by_project = billable_money(query, "project_id")
 
         projects_map = {}
         for entry in entries:
@@ -464,12 +469,12 @@ class ReportingService:
             agg["total_hours"] += hours
             if entry.billable and project.billable:
                 agg["billable_hours"] += hours
-                if project.hourly_rate:
-                    agg["billable_amount"] += hours * float(project.hourly_rate)
             username = entry.user.display_name if entry.user else "Unknown"
             agg["user_totals"][username] = agg["user_totals"].get(username, 0.0) + hours
 
         for pid, agg in projects_map.items():
+            if agg["billable"]:
+                agg["billable_amount"] = float(billable_by_project.get(pid, Decimal("0")))
             costs_query = ProjectCost.query.filter(
                 ProjectCost.project_id == pid,
                 ProjectCost.cost_date >= start_dt.date(),
@@ -553,9 +558,12 @@ class ReportingService:
 
         # Leave out entries billed by fully paid invoices
         on_fully_paid = InvoiceTimeService.active_entry_ids_query(Invoice.payment_status == "fully_paid")
-        unpaid_entries = query.filter(~TimeEntry.id.in_(on_fully_paid)).all()
+        unpaid_query = query.filter(~TimeEntry.id.in_(on_fully_paid))
+        unpaid_entries = unpaid_query.all()
+        money_by_target = billable_money(unpaid_query, ("project_id", "client_id")) if unpaid_entries else {}
 
         client_totals = {}
+        target_clients = {}
         for entry in unpaid_entries:
             client = None
             if entry.client_id:
@@ -578,6 +586,7 @@ class ReportingService:
             client_totals[cid]["total_hours"] += hours
             client_totals[cid]["billable_hours"] += hours
             client_totals[cid]["entries"].append(entry)
+            target_clients[(entry.project_id, entry.client_id)] = cid
             if entry.project:
                 pid = entry.project.id
                 if pid not in client_totals[cid]["projects"]:
@@ -587,12 +596,11 @@ class ReportingService:
                         "rate": float(entry.project.hourly_rate) if entry.project.hourly_rate else 0.0,
                     }
                 client_totals[cid]["projects"][pid]["hours"] += hours
-            rate = 0.0
-            if entry.project and entry.project.hourly_rate:
-                rate = float(entry.project.hourly_rate)
-            elif client and getattr(client, "default_hourly_rate", None):
-                rate = float(client.default_hourly_rate)
-            client_totals[cid]["estimated_amount"] += hours * rate
+
+        for target, amount in money_by_target.items():
+            cid = target_clients.get(target)
+            if cid in client_totals:
+                client_totals[cid]["estimated_amount"] += float(amount)
 
         client_data = []
         total_unpaid_hours = 0.0
