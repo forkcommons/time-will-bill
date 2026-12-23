@@ -7,18 +7,22 @@ payments and expenses. Time off is reported as not loaded yet.
 from __future__ import annotations
 
 import json
+import os
 import secrets
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
+from datetime import timezone as datetime_timezone
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Callable
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from sqlalchemy import event
 from sqlalchemy.orm import joinedload
 
 from app import db
-from app.models import Client, Contact, HarvestImportMap, Project, RateOverride, Task, TimeEntry, User
+from app.models import Client, Contact, HarvestImportMap, Project, RateOverride, Settings, Task, TimeEntry, User
 
 HANDLED_RESOURCES = frozenset(
     {
@@ -87,13 +91,14 @@ class HarvestLoadContext:
     raw: dict[str, list[Any]]
     map_lookup: dict[tuple[str, str], HarvestImportMap]
     warnings: list[str]
+    today: date
+    default_currency: str
     created: dict[str, int] = field(default_factory=lambda: {kind: 0 for kind in REPORT_KINDS})
     already_there: dict[str, int] = field(default_factory=lambda: {kind: 0 for kind in REPORT_KINDS})
     skipped: dict[str, int] = field(default_factory=lambda: {kind: 0 for kind in REPORT_KINDS})
     running_timers: list[dict[str, Any]] = field(default_factory=list)
     harvest_administrators: list[dict[str, Any]] = field(default_factory=list)
     approval_feature: bool = False
-    money_today: date | None = None
     money_files_index: dict[str, Any] = field(default_factory=dict)
     money_raw: dict[str, Any] = field(default_factory=dict)
     receipt_copy_tasks: list[Any] = field(default_factory=list)
@@ -119,6 +124,10 @@ def load_export(folder: Path, admin_user_id: int, *, dry_run: bool = False) -> d
         if admin_user is None:
             raise HarvestLoadError(f"Admin user {admin_user_id} was not found")
 
+        settings = Settings.get_settings()
+        today = _today_from_settings(settings)
+        default_currency = str(getattr(settings, "currency", "") or "").strip()[:3]
+
         context = HarvestLoadContext(
             folder=folder,
             account_id=account_id,
@@ -127,6 +136,8 @@ def load_export(folder: Path, admin_user_id: int, *, dry_run: bool = False) -> d
             raw=raw,
             map_lookup=_load_maps(account_id),
             warnings=warnings,
+            today=today,
+            default_currency=default_currency,
         )
 
         import_steps: tuple[LoadStep, ...] = (
@@ -138,17 +149,28 @@ def load_export(folder: Path, admin_user_id: int, *, dry_run: bool = False) -> d
             _load_rates,
             _load_time_entries,
         )
-        for step in import_steps:
-            step(context)
+        session = db.session()
 
-        from app.services.harvest_move import load_money
+        def fail_on_unexpected_commit(_session: Any) -> None:
+            raise HarvestLoadError(
+                "Something tried to save during the Harvest load steps or report, so the load was stopped."
+            )
 
-        load_money.run_money_steps(context)
+        event.listen(session, "before_commit", fail_on_unexpected_commit)
+        try:
+            for step in import_steps:
+                step(context)
 
-        db.session.flush()
-        local_ids = _plain_local_ids(context.map_lookup)
-        db.session.expire_all()
-        report = _build_report(context, local_ids=local_ids, dry_run=dry_run)
+            from app.services.harvest_move import load_money
+
+            load_money.run_money_steps(context)
+
+            db.session.flush()
+            local_ids = _plain_local_ids(context.map_lookup)
+            db.session.expire_all()
+            report = _build_report(context, local_ids=local_ids, dry_run=dry_run)
+        finally:
+            event.remove(session, "before_commit", fail_on_unexpected_commit)
 
         if not report["ok"]:
             db.session.rollback()
@@ -174,7 +196,10 @@ def load_export(folder: Path, admin_user_id: int, *, dry_run: bool = False) -> d
                 money.remove_receipts(context.receipt_copy_tasks)
             except Exception:
                 pass
-        db.session.rollback()
+        try:
+            db.session.rollback()
+        except Exception:
+            db.session.close()
         raise
 
 
@@ -215,27 +240,46 @@ def _load_users(context: HarvestLoadContext) -> None:
             context.skipped["users"] += 1
             context.warnings.append("Skipped a Harvest user without an id")
             continue
-        email = str(row.get("email") or "").strip()
-        full_name = _full_name(row)
+        raw_email = str(row.get("email") or "").strip()
+        email, email_too_long = _fit_text(
+            context,
+            User,
+            "email",
+            raw_email,
+            record=f"user {harvest_id}",
+            drop_if_too_long=True,
+        )
+        raw_full_name = _full_name(row)
+        full_name, full_name_too_long = _fit_text(
+            context,
+            User,
+            "full_name",
+            raw_full_name,
+            record=f"user {harvest_id}",
+        )
         user_data = {
             "weekly_capacity": row.get("weekly_capacity"),
             "access_roles": row.get("access_roles") or [],
             "cost_rates": cost_rates_by_user.get(harvest_id, []),
             "billable_rates": billable_rates_by_user.get(harvest_id, []),
         }
+        if email_too_long:
+            user_data["email"] = raw_email
+        if full_name_too_long:
+            user_data["full_name"] = raw_full_name
         existing_map = context.map_lookup.get(("user", harvest_id))
         local_user: User | None = None
         if existing_map is not None:
             local_user = users_by_id.get(existing_map.local_id)
             context.already_there["users"] += 1
         else:
-            matches = users_by_email.get(email.casefold(), []) if email else []
+            matches = users_by_email.get(raw_email.casefold(), []) if raw_email else []
             if len(matches) == 1:
                 local_user = matches[0]
                 pending.append((local_user, harvest_id, user_data))
                 context.already_there["users"] += 1
             else:
-                username = _unique_username(email, harvest_id, used_usernames)
+                username = _unique_username(raw_email, harvest_id, used_usernames)
                 local_user = User(
                     username=username,
                     role="user",
@@ -251,14 +295,14 @@ def _load_users(context: HarvestLoadContext) -> None:
                 context.created["users"] += 1
                 if len(matches) > 1:
                     context.warnings.append(
-                        f"Harvest user {harvest_id} has email '{email}', which matches multiple local users; "
+                        f"Harvest user {harvest_id} has email '{raw_email}', which matches multiple local users; "
                         "a new regular user was created instead."
                     )
         if _is_harvest_admin(row):
             context.harvest_administrators.append(
                 {
                     "id": row.get("id"),
-                    "email": email or None,
+                    "email": raw_email or None,
                     "name": full_name,
                     "username": local_user.username if local_user is not None else None,
                 }
@@ -323,18 +367,52 @@ def _load_contacts(context: HarvestLoadContext) -> None:
             context.skipped["contacts"] += 1
             context.warnings.append(f"Skipped Harvest contact {harvest_id}: its client is not in the import.")
             continue
+        first_name_source = str(row.get("first_name") or "").strip()
+        last_name_source = str(row.get("last_name") or "").strip()
+        email_source = str(row.get("email") or "").strip()
+        first_name, first_name_cut = _fit_text(
+            context, Contact, "first_name", first_name_source, record=f"contact {harvest_id}"
+        )
+        last_name, last_name_cut = _fit_text(
+            context, Contact, "last_name", last_name_source, record=f"contact {harvest_id}"
+        )
+        email, email_cut = _fit_text(
+            context,
+            Contact,
+            "email",
+            email_source,
+            record=f"contact {harvest_id}",
+            drop_if_too_long=True,
+        )
+        phone, phone_cut = _fit_text(context, Contact, "phone", row.get("phone_office"), record=f"contact {harvest_id}")
+        mobile, mobile_cut = _fit_text(
+            context, Contact, "mobile", row.get("phone_mobile"), record=f"contact {harvest_id}"
+        )
+        title, title_cut = _fit_text(context, Contact, "title", row.get("title"), record=f"contact {harvest_id}")
         contact = Contact(
             client_id=client_id,
-            first_name=str(row.get("first_name") or "").strip(),
-            last_name=str(row.get("last_name") or "").strip(),
+            first_name=first_name or "",
+            last_name=last_name or "",
             created_by=context.admin_user_id,
-            email=row.get("email"),
-            phone=row.get("phone_office"),
-            mobile=row.get("phone_mobile"),
-            title=row.get("title"),
+            email=email or None,
+            phone=phone,
+            mobile=mobile,
+            title=title,
         )
         db.session.add(contact)
         extras: dict[str, Any] = {}
+        if first_name_cut:
+            extras["first_name"] = first_name_source
+        if last_name_cut:
+            extras["last_name"] = last_name_source
+        if email_cut:
+            extras["email"] = email_source
+        if phone_cut:
+            extras["phone"] = str(row.get("phone_office")).strip()
+        if mobile_cut:
+            extras["mobile"] = str(row.get("phone_mobile")).strip()
+        if title_cut:
+            extras["title"] = str(row.get("title")).strip()
         if row.get("fax") not in (None, ""):
             extras["fax"] = row.get("fax")
         pending.append((contact, harvest_id, extras or None))
@@ -1025,6 +1103,42 @@ def _to_decimal(value: Any) -> Decimal | None:
         return None
 
 
+def _fit_text(
+    context: HarvestLoadContext,
+    model: Any,
+    field_name: str,
+    value: Any,
+    *,
+    record: str,
+    drop_if_too_long: bool = False,
+) -> tuple[str | None, bool]:
+    """Fit text into a model string column and warn when it cannot fit."""
+    if value is None:
+        return None, False
+    text = str(value).strip()
+    limit = model.__table__.c[field_name].type.length
+    if limit is None or len(text) <= limit:
+        return text, False
+    if drop_if_too_long:
+        context.warnings.append(
+            f"Harvest {record}: {field_name} is longer than the {limit}-character limit and was left empty."
+        )
+        return None, True
+    context.warnings.append(
+        f"Harvest {record}: {field_name} is longer than the {limit}-character limit and was shortened."
+    )
+    return text[:limit], True
+
+
+def _today_from_settings(settings: Any) -> date:
+    timezone_name = str(getattr(settings, "timezone", None) or os.getenv("TZ", "Europe/Rome")).strip()
+    try:
+        tzinfo = ZoneInfo(timezone_name)
+    except (ZoneInfoNotFoundError, KeyError, ValueError):
+        tzinfo = datetime_timezone.utc
+    return datetime.now(datetime_timezone.utc).astimezone(tzinfo).date()
+
+
 def _is_harvest_admin(row: dict[str, Any]) -> bool:
     access_roles = row.get("access_roles")
     return isinstance(access_roles, list) and "administrator" in access_roles
@@ -1191,10 +1305,12 @@ def _parse_clock(value: Any) -> time | None:
     if value is None or value == "":
         return None
     text = str(value).strip().lower().replace(" ", "")
-    try:
-        return datetime.strptime(text, "%I:%M%p").time()
-    except ValueError as exc:
-        raise ValueError(f"'{value}' is not a recognized time") from exc
+    for time_format in ("%I:%M%p", "%H:%M"):
+        try:
+            return datetime.strptime(text, time_format).time()
+        except ValueError:
+            continue
+    raise ValueError(f"'{value}' is not a recognized time")
 
 
 def _hours_have_more_than_two_decimals(hours: Decimal) -> bool:
@@ -1375,6 +1491,7 @@ def _build_report(
     rate_difference_count = 0
     rate_difference_money = Decimal("0")
     rate_difference_examples: list[dict[str, Any]] = []
+    unbilled_rate_projects: dict[int, dict[str, Any]] = {}
     for row in raw_time_entries:
         if bool(row.get("is_running")) or not bool(row.get("billable", False)):
             continue
@@ -1409,6 +1526,27 @@ def _build_report(
                     "money_difference": money_difference,
                 }
             )
+        if not bool(row.get("is_billed", False)) and entry.project_id is not None:
+            bucket = unbilled_rate_projects.get(entry.project_id)
+            if bucket is None:
+                bucket = {
+                    "name": entry.project.name if entry.project is not None else f"Project {entry.project_id}",
+                    "hours": Decimal("0"),
+                    "harvest_value": Decimal("0"),
+                    "local_value": Decimal("0"),
+                }
+                unbilled_rate_projects[entry.project_id] = bucket
+            bucket["hours"] += hours
+            bucket["harvest_value"] += hours * harvest_rate
+            bucket["local_value"] += hours * local_rate
+
+    unbilled_at_wrong_rate = [
+        unbilled_rate_projects[project_id]
+        for project_id in sorted(
+            unbilled_rate_projects,
+            key=lambda project_id: (unbilled_rate_projects[project_id]["name"].casefold(), project_id),
+        )
+    ]
 
     years = sorted(set(file_hours_by_year) | set(db_hours_by_year))
 
@@ -1456,6 +1594,7 @@ def _build_report(
         "hours_differing_years": hours_differing_years,
         "billable_amount_by_year": amount_side,
         "uninvoiced_billable_hours": uninvoiced_side,
+        "unbilled_at_wrong_rate": unbilled_at_wrong_rate,
         "rate_differences": {
             "count": rate_difference_count,
             "money_difference": rate_difference_money,
@@ -1465,8 +1604,9 @@ def _build_report(
         "running_timers": context.running_timers,
         "harvest_administrators": context.harvest_administrators,
         "not_loaded": _not_loaded_resources(context.folder, context.resources),
-        "created_users_notice": _created_users_notice(context.created["users"]),
     }
+    if context.created["users"]:
+        report["created_users_notice"] = _created_users_notice(context.created["users"])
     report.update(money_report)
     return report
 

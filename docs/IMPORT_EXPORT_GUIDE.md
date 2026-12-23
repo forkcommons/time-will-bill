@@ -126,7 +126,7 @@ Toggl has rate limits on their API. For large imports:
 
 ### Harvest Move-In
 
-You move a Harvest account with two commands, run where TimeTracker runs. The first command only reads from Harvest and saves files. The second command reads those files.
+You move a Harvest account with two commands, run where TimeTracker runs. The first command only reads from Harvest and saves the export files. The second command reads those files.
 
 You need your Harvest Account ID and a Personal Access Token from a Harvest administrator. Put them in the environment variables `HARVEST_ACCOUNT_ID` and `HARVEST_TOKEN`.
 
@@ -136,12 +136,17 @@ flask harvest-load --from harvest-export --admin your-admin-username --dry-run
 flask harvest-load --from harvest-export --admin your-admin-username --report harvest-report.json
 ```
 
+- **Moved:** people, clients, contacts, projects, tasks, rates, hours, bills, payments, expenses and receipts.
+- **Not moved:** time off, estimates, retainer balances, monthly and fixed fee settings and task prices.
 - `--dry-run` checks everything and saves nothing. Use it first.
 - The load saves everything or nothing. If the hours do not match Harvest, it saves nothing and says why.
-- You can run the load again. Records that are already there are not added twice.
+- You can run the load again. Records that are already there are not added twice. If an expense was loaded without a receipt, a later load copies the receipt when it is in the export.
 - Running timers are not moved. Stop them in Harvest first.
 - New people cannot sign in until they use "forgot password" or an admin gives them a password.
-- The export folder holds private data. Delete it when you are done.
+- Before billing, check `CHECK BEFORE YOU BILL:`. Projects billed by task in Harvest have no per-task prices here, so unbilled hours on those projects can show a different value.
+- Do not edit an old bill. Editing a bill works out its total and tax again, so it may no longer match the Harvest bill.
+- If a file download fails, run `harvest-fetch --files-only --out harvest-export` again to retry only the missing invoice PDFs and receipts.
+- Keep the export folder in a safe, private place. The old bill PDFs are only there; TimeTracker does not put them in the app. Do not delete the export folder.
 
 ---
 

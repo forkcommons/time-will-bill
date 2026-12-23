@@ -23,13 +23,13 @@ from app.models import (
     Payment,
     Project,
     ReminderPolicy,
-    Settings,
     User,
 )
 from app.services.harvest_move.load import (
     BATCH_SIZE,
     HarvestLoadContext,
     HarvestLoadError,
+    _fit_text,
     _flush_maps,
     _id_str,
     _json_facts,
@@ -41,12 +41,11 @@ from app.services.harvest_move.load import (
     _to_decimal,
 )
 from app.utils.paths import PathEscapeError, safe_path_under
-from app.utils.timezone import now_in_app_timezone
 
 NO_REMINDER_POLICY_NAME = "Harvest bills: no reminders"
 ZERO = Decimal("0")
 CENT = Decimal("0.01")
-RECEIPT_EXTENSIONS = frozenset({"png", "jpg", "jpeg", "gif", "pdf"})
+RECEIPT_EXTENSIONS = frozenset({"png", "jpg", "jpeg", "gif", "webp", "pdf"})
 RECEIPT_STORED_PREFIX = "uploads/receipts"
 INVOICE_DIFFERENCE_FIELDS = ("currency", "state", "total", "tax", "paid", "owed")
 EXPENSE_DIFFERENCE_FIELDS = ("currency", "amount", "uninvoiced_billable")
@@ -143,7 +142,7 @@ def remove_receipts(tasks: list[ReceiptCopyTask]) -> None:
 def build_money_report(context: HarvestLoadContext, *, local_ids: dict[str, dict[str, int]]) -> dict[str, Any]:
     """Compare Harvest money data with the rows read back from the database."""
 
-    today = context.money_today or now_in_app_timezone().date()
+    today = context.today
     raw_invoices = context.money_raw.get("invoices") or []
     raw_payments = context.money_raw.get("invoice_payments") or []
     raw_expenses = context.money_raw.get("expenses") or []
@@ -173,7 +172,7 @@ def build_money_report(context: HarvestLoadContext, *, local_ids: dict[str, dict
         else:
             due_amount = _to_decimal(row.get("due_amount"))
             owed = due_amount if due_amount is not None else total - paid
-        currency = _currency_code(row.get("currency"))
+        currency = _currency_code(row.get("currency"), context.default_currency)
         _add_invoice_totals(file_invoices, currency, state, total, tax, paid, owed)
         file_invoice_checks[invoice_harvest_id] = {
             "currency": currency,
@@ -219,7 +218,7 @@ def build_money_report(context: HarvestLoadContext, *, local_ids: dict[str, dict
         tax = _dec(invoice.tax_amount)
         paid = _dec(invoice.amount_paid)
         owed = total + _dec(invoice.late_fee_amount) - paid - credits_by_invoice.get(invoice.id, ZERO)
-        currency = _currency_code(invoice.currency_code)
+        currency = _currency_code(invoice.currency_code, context.default_currency)
         state = _report_invoice_state(invoice.status or "draft")
         _add_invoice_totals(database_invoices, currency, state, total, tax, paid, owed)
         database_invoice_checks[harvest_id] = {
@@ -244,7 +243,7 @@ def build_money_report(context: HarvestLoadContext, *, local_ids: dict[str, dict
         expense = db_expenses_by_id.get(local_id)
         if expense is None:
             continue
-        currency = _currency_code(expense.currency_code)
+        currency = _currency_code(expense.currency_code, context.default_currency)
         amount = _dec(expense.amount)
         uninvoiced_billable = bool(
             expense.billable and not expense.invoiced and expense.invoice_id is None and expense.status != "rejected"
@@ -481,7 +480,6 @@ def _read_money_resources(context: HarvestLoadContext) -> None:
     payments = _read_resource(context, "invoice_payments", expect_object=False)
 
     context.approval_feature = bool(company.get("approval_feature"))
-    context.money_today = now_in_app_timezone().date()
     expense_rows = [row for row in expenses if isinstance(row, dict)]
     context.money_raw = {
         "company": company,
@@ -611,7 +609,7 @@ def _load_invoices(context: HarvestLoadContext) -> list[_LoadedInvoice]:
     }
     loaded: list[_LoadedInvoice] = []
     no_reminder_policy_id: int | None = None
-    today = context.money_today or now_in_app_timezone().date()
+    today = context.today
 
     for row in context.money_raw.get("invoices") or []:
         harvest_id = _id_str(row.get("id"))
@@ -687,8 +685,17 @@ def _load_invoices(context: HarvestLoadContext) -> list[_LoadedInvoice]:
                 "amount; the Harvest tax rates and amounts were kept in the invoice notes."
             )
 
+        buyer_reference_source = _optional_text(row.get("purchase_order"))
+        buyer_reference, buyer_reference_too_long = _fit_text(
+            context,
+            Invoice,
+            "buyer_reference",
+            buyer_reference_source,
+            record=f"invoice {harvest_id}",
+        )
+
         raw_currency = row.get("currency")
-        currency = _currency_code(raw_currency)
+        currency = _currency_code(raw_currency, context.default_currency)
         if not str(raw_currency or "").strip():
             context.warnings.append(
                 f"Harvest invoice {harvest_id}: no currency was given; used the app currency {currency}."
@@ -701,7 +708,7 @@ def _load_invoices(context: HarvestLoadContext) -> list[_LoadedInvoice]:
             created_by=creator_id,
             client_id=client.id,
             client_address=client.address,
-            buyer_reference=_optional_text(row.get("purchase_order")),
+            buyer_reference=buyer_reference,
             issue_date=issue_date,
             notes=invoice_notes,
             tax_rate=invoice_tax_rate,
@@ -773,7 +780,10 @@ def _load_invoices(context: HarvestLoadContext) -> list[_LoadedInvoice]:
                 no_reminder_policy_id = _no_reminder_policy_id()
             invoice.reminder_policy_id = no_reminder_policy_id
 
-        _add_map(context, "invoice", harvest_id, invoice.id, _invoice_pdf_data(context, harvest_id))
+        invoice_map_data = _invoice_pdf_data(context, harvest_id) or {}
+        if buyer_reference_too_long:
+            invoice_map_data["buyer_reference"] = buyer_reference_source
+        _add_map(context, "invoice", harvest_id, invoice.id, invoice_map_data or None)
         context.created["invoices"] += 1
         loaded.append(
             _LoadedInvoice(
@@ -1002,29 +1012,58 @@ def _load_payments(context: HarvestLoadContext) -> dict[int, list[Payment]]:
             or _safe_date(row.get("paid_at"))
             or invoice.payment_date
             or invoice.issue_date
-            or context.money_today
+            or context.today
         )
         gateway = row.get("payment_gateway")
         gateway_name = ""
         if isinstance(gateway, dict):
             gateway_name = str(gateway.get("name") or "").strip().lower()
+        method_source = gateway_name or "other"
+        method, method_too_long = _fit_text(
+            context,
+            Payment,
+            "method",
+            method_source,
+            record=f"payment {harvest_id}",
+        )
         transaction_id = _optional_text(row.get("transaction_id"))
+        reference, reference_too_long = _fit_text(
+            context,
+            Payment,
+            "reference",
+            transaction_id,
+            record=f"payment {harvest_id}",
+        )
+        gateway_transaction_id, gateway_transaction_too_long = _fit_text(
+            context,
+            Payment,
+            "gateway_transaction_id",
+            transaction_id,
+            record=f"payment {harvest_id}",
+        )
+        payment_data: dict[str, Any] = {}
+        if method_too_long:
+            payment_data["method"] = method_source
+        if reference_too_long:
+            payment_data["reference"] = transaction_id
+        if gateway_transaction_too_long:
+            payment_data["gateway_transaction_id"] = transaction_id
         payment = Payment(
             invoice_id=invoice.id,
             amount=amount,
-            currency=_currency_code(row.get("currency") or invoice.currency_code),
+            currency=_currency_code(row.get("currency") or invoice.currency_code, context.default_currency),
             payment_date=payment_date,
-            method=gateway_name or "other",
-            reference=transaction_id,
+            method=method or "other",
+            reference=reference,
             notes=_optional_text(row.get("notes")),
             status="completed",
             received_by=None,
-            gateway_transaction_id=transaction_id,
+            gateway_transaction_id=gateway_transaction_id,
             net_amount=amount,
         )
         db.session.add(payment)
         payments_by_invoice[invoice.id].append(payment)
-        pending_maps.append((payment, harvest_id, None))
+        pending_maps.append((payment, harvest_id, payment_data or None))
         context.created["payments"] += 1
 
     _flush_maps(context, pending_maps, "invoice_payment")
@@ -1078,8 +1117,20 @@ def _load_expenses(
             context.skipped["expenses"] += 1
             context.warnings.append("Skipped a Harvest expense without an id.")
             continue
-        if ("expense", harvest_id) in context.map_lookup:
+        receipt_ref = row.get("receipt") if isinstance(row.get("receipt"), dict) else {}
+        receipt_file_name = receipt_ref.get("file_name")
+        has_receipt = any(
+            receipt_ref.get(key) not in (None, "") for key in ("url", "file_name", "file_size", "content_type")
+        )
+        existing_map = context.map_lookup.get(("expense", harvest_id))
+        if existing_map is not None:
             context.already_there["expenses"] += 1
+            existing_expense = db.session.get(Expense, existing_map.local_id)
+            if existing_expense is not None and not existing_expense.receipt_path:
+                receipt_path, receipt_task = _prepare_receipt(context, harvest_id, has_receipt)
+                if receipt_task is not None:
+                    existing_expense.receipt_path = receipt_path
+                    context.receipt_copy_tasks.append(receipt_task)
             continue
 
         expense_date = _safe_date(row.get("spent_date"))
@@ -1162,11 +1213,6 @@ def _load_expenses(
         else:
             status = "pending"
 
-        receipt_ref = row.get("receipt") if isinstance(row.get("receipt"), dict) else {}
-        receipt_file_name = receipt_ref.get("file_name")
-        has_receipt = any(
-            receipt_ref.get(key) not in (None, "") for key in ("url", "file_name", "file_size", "content_type")
-        )
         receipt_path, receipt_task = _prepare_receipt(context, harvest_id, has_receipt)
 
         expense = Expense(
@@ -1252,16 +1298,16 @@ def _raw_expense_currency(context: HarvestLoadContext, row: dict[str, Any], *, w
     if project_map is not None and isinstance(project_map.data, dict):
         project_currency = project_map.data.get("currency")
         if project_currency:
-            return _currency_code(project_currency)
+            return _currency_code(project_currency, context.default_currency)
 
     client_harvest_id = _linked_id(row, "client")
     client_map = context.map_lookup.get(("client", client_harvest_id)) if client_harvest_id else None
     if client_map is not None and isinstance(client_map.data, dict):
         client_currency = client_map.data.get("currency")
         if client_currency:
-            return _currency_code(client_currency)
+            return _currency_code(client_currency, context.default_currency)
 
-    currency = _currency_code(None)
+    currency = _currency_code(None, context.default_currency)
     if warn:
         harvest_id = _id_str(row.get("id")) or "unknown"
         context.warnings.append(
@@ -1318,10 +1364,10 @@ def _needs_rounding(value: Decimal) -> bool:
     return _round2(value) != value
 
 
-def _currency_code(value: Any) -> str:
+def _currency_code(value: Any, default_currency: str) -> str:
     text = str(value or "").strip()
     if not text:
-        text = str(Settings.get_settings().currency or "").strip()
+        text = default_currency
     return text[:3]
 
 

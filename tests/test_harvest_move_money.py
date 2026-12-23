@@ -12,11 +12,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from PIL import Image
+from sqlalchemy import String, inspect
 
 from app import db
 from app.models import (
     BudgetAlert,
     Client,
+    Contact,
     Expense,
     ExpenseCategory,
     HarvestImportMap,
@@ -27,9 +30,11 @@ from app.models import (
     InvoiceTimeLink,
     Payment,
     Project,
+    RateOverride,
     ReminderPolicy,
     ReminderPolicyLevel,
     Settings,
+    Task,
     TimeEntry,
     User,
 )
@@ -2636,3 +2641,247 @@ def test_harvest_fetch_files_only_needs_no_token(tmp_path, runner, monkeypatch):
     conflict = runner.invoke(args=["harvest-fetch", "--out", str(folder), "--files-only", "--no-files"])
     assert conflict.exit_code != 0
     assert "--no-files and --files-only cannot be used together" in conflict.output
+
+
+def _long_text_export(tmp_path: Path) -> tuple[Path, dict[str, str]]:
+    folder = _copy_fixture(tmp_path)
+    expected = {
+        "user_email": "u" * 240 + "@example.com",
+        "user_first_name": "F" * 180,
+        "user_last_name": "L" * 60,
+        "contact_first_name": "C" * 140,
+        "contact_last_name": "N" * 140,
+        "contact_email": "m" * 240 + "@example.com",
+        "contact_phone": "P" * 80,
+        "contact_mobile": "M" * 80,
+        "contact_title": "T" * 140,
+        "buyer_reference": "R" * 240,
+        "gateway_name": "G" * 80,
+        "transaction_id": "X" * 300,
+    }
+    expected["user_full_name"] = f"{expected['user_first_name']} {expected['user_last_name']}"
+    expected["gateway_method"] = expected["gateway_name"].lower()
+
+    users_path = folder / "users.json"
+    users = _edit_json(users_path)
+    user = next(row for row in users if row["id"] == 102)
+    user["email"] = expected["user_email"]
+    user["first_name"] = expected["user_first_name"]
+    user["last_name"] = expected["user_last_name"]
+    _write_json(users_path, users)
+
+    contacts_path = folder / "contacts.json"
+    contacts = _edit_json(contacts_path)
+    contact = next(row for row in contacts if row["id"] == 301)
+    contact["first_name"] = expected["contact_first_name"]
+    contact["last_name"] = expected["contact_last_name"]
+    contact["email"] = expected["contact_email"]
+    contact["phone_office"] = expected["contact_phone"]
+    contact["phone_mobile"] = expected["contact_mobile"]
+    contact["title"] = expected["contact_title"]
+    _write_json(contacts_path, contacts)
+
+    invoices_path = folder / "invoices.json"
+    invoices = _edit_json(invoices_path)
+    next(row for row in invoices if row["id"] == 901)["purchase_order"] = expected["buyer_reference"]
+    _write_json(invoices_path, invoices)
+
+    payments_path = folder / "invoice_payments.json"
+    payments = _edit_json(payments_path)
+    payment = next(row for row in payments if row["id"] == 1201)
+    payment["transaction_id"] = expected["transaction_id"]
+    payment["payment_gateway"] = {"id": 1, "name": expected["gateway_name"]}
+    _write_json(payments_path, payments)
+    return folder, expected
+
+
+def test_long_text_fields_fit_columns_and_keep_full_values_in_maps(app, admin_user, tmp_path):
+    folder, expected = _long_text_export(tmp_path)
+
+    report = load_export(folder, admin_user.id)
+
+    assert report["ok"] is True
+    assert report["saved"] is True
+
+    user = db.session.get(User, _local_id("user", 102))
+    assert user.email is None
+    assert user.full_name == expected["user_full_name"][:200]
+    user_map_data = _map("user", 102).data
+    assert user_map_data["email"] == expected["user_email"]
+    assert user_map_data["full_name"] == expected["user_full_name"]
+
+    contact = db.session.get(Contact, _local_id("contact", 301))
+    assert contact.first_name == expected["contact_first_name"][:100]
+    assert contact.last_name == expected["contact_last_name"][:100]
+    assert contact.email is None
+    assert contact.phone == expected["contact_phone"][:50]
+    assert contact.mobile == expected["contact_mobile"][:50]
+    assert contact.title == expected["contact_title"][:100]
+    contact_map_data = _map("contact", 301).data
+    assert contact_map_data["first_name"] == expected["contact_first_name"]
+    assert contact_map_data["last_name"] == expected["contact_last_name"]
+    assert contact_map_data["email"] == expected["contact_email"]
+    assert contact_map_data["phone"] == expected["contact_phone"]
+    assert contact_map_data["mobile"] == expected["contact_mobile"]
+    assert contact_map_data["title"] == expected["contact_title"]
+
+    invoice = _invoice_for(901)
+    assert invoice.buyer_reference == expected["buyer_reference"][:200]
+    assert _map("invoice", 901).data["buyer_reference"] == expected["buyer_reference"]
+
+    payment = db.session.get(Payment, _local_id("invoice_payment", 1201))
+    assert payment.method == expected["gateway_method"][:50]
+    assert payment.reference == expected["transaction_id"][:100]
+    assert payment.gateway_transaction_id == expected["transaction_id"][:255]
+    payment_map_data = _map("invoice_payment", 1201).data
+    assert payment_map_data["method"] == expected["gateway_method"]
+    assert payment_map_data["reference"] == expected["transaction_id"]
+    assert payment_map_data["gateway_transaction_id"] == expected["transaction_id"]
+
+    expected_warning_fields = (
+        ("user 102", "email"),
+        ("user 102", "full_name"),
+        ("contact 301", "first_name"),
+        ("contact 301", "last_name"),
+        ("contact 301", "email"),
+        ("contact 301", "phone"),
+        ("contact 301", "mobile"),
+        ("contact 301", "title"),
+        ("invoice 901", "buyer_reference"),
+        ("payment 1201", "method"),
+        ("payment 1201", "reference"),
+        ("payment 1201", "gateway_transaction_id"),
+    )
+    long_values = [value for value in expected.values() if len(value) > 30]
+    for record, field in expected_warning_fields:
+        matches = [warning for warning in report["warnings"] if record in warning and f": {field} " in warning]
+        assert matches, (record, field)
+        for warning in matches:
+            assert all(value not in warning for value in long_values)
+
+
+def test_created_rows_never_exceed_string_column_limits(app, admin_user, tmp_path):
+    folder, _ = _long_text_export(tmp_path)
+    report = load_export(folder, admin_user.id)
+    assert report["ok"] is True
+
+    models = (
+        User,
+        Client,
+        Contact,
+        Project,
+        Task,
+        RateOverride,
+        TimeEntry,
+        ExpenseCategory,
+        Expense,
+        Invoice,
+        InvoiceItem,
+        Payment,
+        ReminderPolicy,
+        HarvestImportMap,
+    )
+    checked = 0
+    for model in models:
+        string_columns = [
+            column
+            for column in inspect(model).columns
+            if isinstance(column.type, String) and column.type.length is not None
+        ]
+        for row in model.query.all():
+            for column in string_columns:
+                value = getattr(row, column.key)
+                if value is None:
+                    continue
+                assert len(value) <= column.type.length, f"{model.__name__}.{column.key}"
+                checked += 1
+    assert checked > 0
+
+
+def test_webp_receipt_is_copied_and_readable_by_invoice_receipts(app, admin_user, tmp_path):
+    folder = _copy_fixture(tmp_path)
+    app.config["UPLOAD_FOLDER"] = str(tmp_path / "uploads")
+    _set_expense_receipt_metadata(folder, 1101, file_name="receipt.webp")
+    source = folder / "files" / "receipts" / "1101.webp"
+    source.parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (8, 8), (20, 40, 60)).save(source, format="WEBP")
+    _write_json(
+        folder / "files.json",
+        {
+            "invoice_pdfs": {},
+            "receipts": {
+                "1101": {
+                    "path": "files/receipts/1101.webp",
+                    "error": None,
+                    "original_name": "receipt.webp",
+                }
+            },
+            "complete": True,
+        },
+    )
+
+    report = load_export(folder, admin_user.id)
+
+    assert report["ok"] is True
+    assert report["receipts"]["copied"] == 1
+    assert report["receipts"]["copied_ids"] == ["1101"]
+    expense = _expense_for(1101)
+    assert expense.receipt_path is not None
+    assert expense.receipt_path.endswith(".webp")
+    stored = tmp_path / "uploads" / "receipts" / Path(expense.receipt_path).name
+    assert stored.read_bytes() == source.read_bytes()
+
+    from app.utils.invoice_receipts import _file_as_pdf
+
+    pdf_source = _file_as_pdf(str(stored))
+    try:
+        assert len(pdf_source.pages) == 1
+    finally:
+        pdf_source.close()
+
+
+def test_receipt_missing_at_first_load_is_attached_on_a_later_run(app, admin_user, tmp_path):
+    folder = _copy_fixture(tmp_path)
+    app.config["UPLOAD_FOLDER"] = str(tmp_path / "uploads")
+    _set_expense_receipt_metadata(folder, 1101, file_name="late.png")
+    _write_json(
+        folder / "files.json",
+        {
+            "invoice_pdfs": {},
+            "receipts": {
+                "1101": {
+                    "path": None,
+                    "error": "Download failed",
+                    "original_name": "late.png",
+                }
+            },
+            "complete": False,
+        },
+    )
+
+    first = load_export(folder, admin_user.id)
+    assert first["ok"] is True
+    assert first["receipts"]["missing"] == 1
+    assert _expense_for(1101).receipt_path is None
+
+    saved_receipt = _save_receipt_file(folder, 1101, file_name="late.png", data=b"late-receipt")
+    assert saved_receipt is not None and saved_receipt.exists()
+
+    second = load_export(folder, admin_user.id)
+
+    assert second["ok"] is True
+    assert second["saved"] is True
+    assert second["receipts"]["copied"] == 1
+    assert second["receipts"]["copied_ids"] == ["1101"]
+    assert second["receipts"]["missing"] == 0
+    expense = _expense_for(1101)
+    assert expense.receipt_path is not None
+    assert re.fullmatch(r"uploads/receipts/[0-9a-f]{32}\.png", expense.receipt_path)
+    stored = tmp_path / "uploads" / "receipts" / Path(expense.receipt_path).name
+    assert stored.read_bytes() == b"late-receipt"
+    assert _map("expense", 1101).data["receipt_file_name"] == "late.png"
+
+    third = load_export(folder, admin_user.id)
+    assert third["ok"] is True
+    assert third["receipts"]["copied"] == 0
+    assert third["receipts"]["copied_ids"] == []

@@ -115,6 +115,12 @@ def register_harvest_commands(app):
         if report_path is not None:
             _write_report(report_path, report)
         _print_summary(report)
+        if report.get("ok"):
+            bill_pdf_count = _count_bill_pdfs(folder)
+            click.echo(
+                f"Bill PDFs in export folder: {bill_pdf_count}. Keep that folder in a safe, private place; "
+                "the old bill PDFs are only there."
+            )
         if not report.get("ok"):
             raise SystemExit(1)
 
@@ -143,18 +149,16 @@ def _print_summary(report: dict[str, Any]) -> None:
     mode = "dry run" if report.get("dry_run") else "load"
     status = "ok" if report.get("ok") else "not ok"
     click.echo(f"Harvest {mode}: {status}")
+    _print_unbilled_at_wrong_rate(report.get("unbilled_at_wrong_rate"))
     created = ", ".join(f"{kind} {count}" for kind, count in (report.get("created") or {}).items() if count)
     if created:
         click.echo(f"Created: {created}")
+    already_there = ", ".join(f"{kind} {count}" for kind, count in (report.get("already_there") or {}).items() if count)
+    if already_there:
+        click.echo(f"Already there: {already_there}")
     notice = report.get("created_users_notice")
-    if not notice:
-        created_users = (report.get("created") or {}).get("users", 0)
-        verb = "person was" if created_users == 1 else "people were"
-        notice = (
-            f'{created_users} {verb} created; each must use "forgot password" or get a password from an admin. '
-            "Email notices are off for new people until they turn them on."
-        )
-    click.echo(notice)
+    if notice:
+        click.echo(notice)
     skipped = ", ".join(f"{kind} {count}" for kind, count in (report.get("skipped") or {}).items() if count)
     if skipped:
         click.echo(f"Skipped: {skipped}")
@@ -189,6 +193,31 @@ def _print_summary(report: dict[str, Any]) -> None:
             click.echo(line)
     elif report.get("dry_run"):
         click.echo("Dry run: nothing was saved")
+
+
+def _print_unbilled_at_wrong_rate(projects: Any) -> None:
+    if not isinstance(projects, list) or not projects:
+        return
+    click.echo("CHECK BEFORE YOU BILL:")
+    total_difference = Decimal("0")
+    for project in projects:
+        if not isinstance(project, dict):
+            continue
+        harvest_value = _as_decimal(project.get("harvest_value"))
+        local_value = _as_decimal(project.get("local_value"))
+        total_difference += harvest_value - local_value
+        click.echo(
+            f"- {project.get('name')}: {_fmt(project.get('hours'))} hours, "
+            f"Harvest {_fmt_money(harvest_value)}, here {_fmt_money(local_value)}"
+        )
+    click.echo(f"Total difference: {_fmt_money(total_difference)}")
+
+
+def _count_bill_pdfs(folder: Path) -> int:
+    invoice_dir = Path(folder) / "files" / "invoices"
+    if not invoice_dir.is_dir():
+        return 0
+    return sum(1 for path in invoice_dir.iterdir() if path.is_file() and path.suffix.lower() == ".pdf")
 
 
 def _print_money_summary(report: dict[str, Any]) -> None:
@@ -353,3 +382,13 @@ def _fmt(value: Any) -> str:
     if isinstance(value, Decimal):
         return format(value, "f")
     return str(value)
+
+
+def _as_decimal(value: Any) -> Decimal:
+    if isinstance(value, Decimal):
+        return value
+    return Decimal(str(value or 0))
+
+
+def _fmt_money(value: Any) -> str:
+    return format(_as_decimal(value).quantize(Decimal("0.01")), "f")

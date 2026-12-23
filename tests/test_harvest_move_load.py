@@ -11,7 +11,23 @@ from typing import Any
 import pytest
 
 from app import db
-from app.models import Client, Contact, HarvestImportMap, Project, RateOverride, Settings, Task, TimeEntry, User
+from app.models import (
+    Client,
+    Contact,
+    Expense,
+    ExpenseCategory,
+    HarvestImportMap,
+    Invoice,
+    Payment,
+    Project,
+    RateOverride,
+    ReminderPolicy,
+    Settings,
+    Task,
+    TimeEntry,
+    User,
+)
+from app.services.harvest_move.cli import _print_summary
 from app.services.harvest_move.load import HarvestLoadError, load_export
 from app.services.invoice_time_service import InvoiceTimeService
 
@@ -1043,3 +1059,148 @@ def test_skipped_rates_and_contacts_are_warnings_only(app, admin_user, export_tm
     assert any("contact 302" in warning for warning in report["warnings"])
     assert any("project 402" in warning for warning in report["warnings"])
     assert TimeEntry.query.count() == 9
+
+
+def test_dry_run_without_settings_does_not_commit_imported_rows(app, admin_user):
+    Settings.query.delete()
+    db.session.commit()
+    assert Settings.query.count() == 0
+
+    report = load_export(FIXTURE_FOLDER, admin_user.id, dry_run=True)
+
+    assert report["ok"] is True
+    assert Settings.query.count() == 1
+    assert User.query.count() == 1
+    for model in (
+        Client,
+        Contact,
+        Project,
+        Task,
+        RateOverride,
+        TimeEntry,
+        ExpenseCategory,
+        Expense,
+        Invoice,
+        Payment,
+        ReminderPolicy,
+        HarvestImportMap,
+    ):
+        assert model.query.count() == 0
+
+
+def test_commit_inside_step_raises_harvest_load_error(app, admin_user, monkeypatch):
+    from app.services.harvest_move import load as load_module
+
+    def committing_step(context):
+        db.session.add(Client(name="Must not be saved"))
+        db.session.flush()
+        db.session.commit()
+
+    monkeypatch.setattr(load_module, "_load_users", committing_step)
+
+    with pytest.raises(HarvestLoadError, match="tried to save"):
+        load_export(FIXTURE_FOLDER, admin_user.id, dry_run=True)
+    assert Client.query.filter_by(name="Must not be saved").count() == 0
+
+
+def test_unbilled_task_rate_warning_is_reported_and_printed(app, admin_user, capsys):
+    report = load_export(FIXTURE_FOLDER, admin_user.id)
+
+    assert report["ok"] is True
+    assert report["unbilled_at_wrong_rate"] == [
+        {
+            "name": "Task Billing",
+            "hours": Decimal("1.0"),
+            "harvest_value": Decimal("150.00"),
+            "local_value": Decimal("0.00"),
+        }
+    ]
+
+    _print_summary(report)
+    lines = capsys.readouterr().out.splitlines()
+    assert "CHECK BEFORE YOU BILL:" in lines
+    start = lines.index("CHECK BEFORE YOU BILL:")
+    assert any("Task Billing" in line and "150.00" in line and "0.00" in line for line in lines[start + 1 :])
+    assert "Total difference: 150.00" in lines
+
+
+def test_started_time_accepts_24_hour_and_single_digit_hours(app, admin_user, export_tmp):
+    export_folder = _copy_export(export_tmp)
+    entries_path = export_folder / "time_entries.json"
+    entries = _read_json(entries_path)
+    next(row for row in entries if row["id"] == 1)["started_time"] = "13:00"
+    next(row for row in entries if row["id"] == 3)["started_time"] = "9:05"
+    _write_json(entries_path, entries)
+
+    report = load_export(export_folder, admin_user.id)
+
+    assert report["ok"] is True
+    assert _entry_for("1").start_time == datetime(2024, 3, 4, 13, 0)
+    assert _entry_for("3").start_time == datetime(2024, 9, 12, 9, 5)
+
+
+def test_cli_good_load_reports_bill_pdfs_and_keep_folder(app, admin_user, runner, export_tmp):
+    export_folder = _copy_export(export_tmp)
+    pdf_path = export_folder / "files" / "invoices" / "903.pdf"
+    pdf_path.parent.mkdir(parents=True, exist_ok=True)
+    pdf_path.write_bytes(b"%PDF-1.4")
+    _write_json(
+        export_folder / "files.json",
+        {
+            "invoice_pdfs": {"903": {"path": "files/invoices/903.pdf", "error": None}},
+            "receipts": {},
+            "complete": True,
+        },
+    )
+
+    result = runner.invoke(
+        args=[
+            "harvest-load",
+            "--from",
+            str(export_folder),
+            "--admin",
+            "admin",
+        ]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "Bill PDFs in export folder: 1." in result.output
+    assert "Keep that folder in a safe, private place" in result.output
+    assert "the old bill PDFs are only there" in result.output
+
+
+def test_later_run_omits_created_users_notice_and_cli_shows_already_there(app, admin_user, runner, export_tmp):
+    export_folder = _copy_export(export_tmp)
+    first = load_export(export_folder, admin_user.id)
+    assert first["created_users_notice"]
+
+    second = load_export(export_folder, admin_user.id)
+    assert "created_users_notice" not in second
+
+    result = runner.invoke(
+        args=[
+            "harvest-load",
+            "--from",
+            str(export_folder),
+            "--admin",
+            "admin",
+        ]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "Already there: users 3" in result.output
+    assert "people were created" not in result.output
+
+
+def test_harvest_move_guide_documents_scope_files_and_export_folder():
+    guide = (Path(__file__).parents[1] / "docs" / "IMPORT_EXPORT_GUIDE.md").read_text(encoding="utf-8")
+    section = guide.split("### Harvest Move-In", 1)[1].split("\n---", 1)[0]
+    for phrase in (
+        "Moved:** people, clients, contacts, projects, tasks, rates, hours, bills, payments, expenses and receipts",
+        "Not moved:** time off, estimates, retainer balances, monthly and fixed fee settings and task prices",
+        "harvest-fetch --files-only",
+        "Do not edit an old bill",
+        "Keep the export folder in a safe, private place",
+        "old bill PDFs are only there",
+    ):
+        assert phrase in section
