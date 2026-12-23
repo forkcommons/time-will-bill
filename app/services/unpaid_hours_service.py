@@ -63,7 +63,14 @@ class UnpaidHoursService:
         if project_id:
             query = query.filter(TimeEntry.project_id == project_id)
         if client_id:
-            query = query.filter(TimeEntry.client_id == client_id)
+            query = query.filter(
+                or_(
+                    TimeEntry.client_id == client_id,
+                    TimeEntry.project_id.in_(
+                        db.session.query(Project.id).filter(Project.client_id == client_id).scalar_subquery()
+                    ),
+                )
+            )
         if user_id:
             query = query.filter(TimeEntry.user_id == user_id)
 
@@ -147,9 +154,9 @@ class UnpaidHoursService:
 
         for entry in entries:
             client = None
-            if entry.project and entry.project.client:
-                client = entry.project.client
-            elif entry.client:
+            if entry.project:
+                client = getattr(entry.project, "client_obj", None)
+            if client is None:
                 client = entry.client
 
             if client:
@@ -159,12 +166,11 @@ class UnpaidHoursService:
                 by_client[client_name]["hours"] += entry.duration_hours or 0
                 by_client[client_name]["entries"].append(entry)
 
-            if entry.project:
-                project_name = entry.project.name
-                if project_name not in by_project:
-                    by_project[project_name] = {"hours": 0, "entries": []}
-                by_project[project_name]["hours"] += entry.duration_hours or 0
-                by_project[project_name]["entries"].append(entry)
+            project_name = entry.project.name if entry.project else "No project"
+            if project_name not in by_project:
+                by_project[project_name] = {"hours": 0, "entries": []}
+            by_project[project_name]["hours"] += entry.duration_hours or 0
+            by_project[project_name]["entries"].append(entry)
 
         return {
             "total_hours": round(total_hours, 2),

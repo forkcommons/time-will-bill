@@ -698,7 +698,7 @@ def _load_invoices(context: HarvestLoadContext) -> list[_LoadedInvoice]:
             )
         invoice = Invoice(
             invoice_number=invoice_number,
-            project_id=project.id,
+            project_id=project.id if project is not None else None,
             client_name=client.name,
             due_date=due_date,
             created_by=creator_id,
@@ -802,7 +802,7 @@ def _invoice_project(
     row: dict[str, Any],
     client: Client,
     client_harvest_id: str | None,
-) -> Project:
+) -> Project | None:
     for line in row.get("line_items") or []:
         if not isinstance(line, dict):
             continue
@@ -815,24 +815,7 @@ def _invoice_project(
         project = db.session.get(Project, project_map.local_id)
         if project is not None:
             return project
-
-    fallback_id = client_harvest_id or str(client.id)
-    fallback_map = context.map_lookup.get(("bill_project", fallback_id))
-    if fallback_map is not None and fallback_map.local_id is not None:
-        project = db.session.get(Project, fallback_map.local_id)
-        if project is not None:
-            return project
-
-    project = Project(
-        name="Imported from Harvest",
-        client_id=client.id,
-        created_by=context.admin_user_id,
-        billable=True,
-    )
-    db.session.add(project)
-    db.session.flush()
-    _add_map(context, "bill_project", fallback_id, project.id)
-    return project
+    return None
 
 
 def _choose_invoice_number(

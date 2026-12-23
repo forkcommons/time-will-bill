@@ -3815,13 +3815,15 @@ def pdf_layout_preview():
         except AttributeError:
             current_app.logger.debug("Invoice preview wrapper missing attribute %s", attr, exc_info=True)
 
-    # Copy relationship attributes (project, client)
+    # Copy relationship attributes (project, client). A no-project bill gets an empty
+    # project object so designer variables such as invoice.project.name render blank.
     _invoice_id = getattr(invoice, "id", None)
+    empty_project = SimpleNamespace(id=None, name="", code="", description="", billing_ref="")
     try:
-        invoice_wrapper.project = invoice.project
+        invoice_wrapper.project = invoice.project if invoice.project is not None else empty_project
     except (AttributeError, RuntimeError) as e:
         current_app.logger.debug(f"Could not access invoice.project for invoice {_invoice_id}: {e}")
-        invoice_wrapper.project = SimpleNamespace(name="Sample Project", description="")
+        invoice_wrapper.project = empty_project
 
     try:
         invoice_wrapper.client = getattr(invoice, "client", None)

@@ -411,7 +411,7 @@ def _time_entry_to_dict(entry):
         "user_id": entry.user_id,
         "user": entry.user.username if entry.user else None,
         "project_id": entry.project_id,
-        "project": entry.project.name if entry.project else None,
+        "project": entry.project.name if entry.project else "No project",
         "task_id": entry.task_id,
         "task": entry.task.name if entry.task else None,
         "start_time": entry.start_time.isoformat() if entry.start_time else None,

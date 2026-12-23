@@ -364,10 +364,15 @@ class InvoiceTimeService:
 
     @staticmethod
     def _scope(project_id: Optional[int], client_id: Optional[int]) -> Tuple[List[int], Optional[int]]:
-        """Projects and client whose time an invoice may bill: its project and its client's projects."""
+        """Projects and client whose time an invoice may bill.
+
+        A projectless invoice bills only hours logged directly on its client, never that client's projects.
+        """
         from app.models import Project
 
-        project_ids = [project_id] if project_id else []
+        if project_id is None:
+            return [], client_id
+        project_ids = [project_id]
         if client_id:
             project_ids += [row[0] for row in db.session.query(Project.id).filter(Project.client_id == client_id).all()]
         return sorted(set(project_ids)), client_id
@@ -399,9 +404,12 @@ class InvoiceTimeService:
             client_id = client_id or invoice.client_id
         project_ids, client_id = self._scope(project_id, client_id)
         eligible: set = set()
+        direct_only = project_id is None and client_id is not None
         for start in range(0, len(ids), 500):
             chunk = ids[start : start + 500]
             query = self.unbilled_query(project_ids, client_id=client_id).filter(TimeEntry.id.in_(chunk))
+            if direct_only:
+                query = query.filter(TimeEntry.project_id.is_(None))
             eligible.update(row[0] for row in query.with_entities(TimeEntry.id).all())
         if invoice is not None and invoice.id is not None:
             on_this_invoice = self.invoice_entry_ids(invoice, with_line_only=not include_prepaid_only)
@@ -1189,8 +1197,11 @@ class InvoiceTimeService:
         """Hourly rate a hand-added hours line starts with: the invoice project's rate (or its client's)."""
         from app.models import RateOverride
 
+        rate = RateOverride.resolve_rate(invoice.project) if invoice.project is not None else None
+        if not rate and invoice.client is not None:
+            rate = invoice.client.default_hourly_rate
         try:
-            return Decimal(str(RateOverride.resolve_rate(invoice.project) or 0)).quantize(MONEY_PLACES)
+            return Decimal(str(rate or 0)).quantize(MONEY_PLACES)
         except Exception:
             return Decimal("0.00")
 
@@ -1417,11 +1428,16 @@ class InvoiceTimeService:
         project_ids, client_id = self._scope(invoice.project_id, invoice.client_id)
         start = datetime.combine(invoice.period_start, dt_time.min)
         end = datetime.combine(invoice.period_end, dt_time.max)
-        scope = [TimeEntry.project_id.in_(project_ids)] if project_ids else []
-        if client_id is not None:
-            scope.append(TimeEntry.client_id == client_id)
-        if not scope:
-            return None
+        if invoice.project_id is None:
+            if client_id is None:
+                return None
+            scope = [and_(TimeEntry.project_id.is_(None), TimeEntry.client_id == client_id)]
+        else:
+            scope = [TimeEntry.project_id.in_(project_ids)] if project_ids else []
+            if client_id is not None:
+                scope.append(TimeEntry.client_id == client_id)
+            if not scope:
+                return None
         return TimeEntry.query.filter(or_(*scope), TimeEntry.start_time >= start, TimeEntry.start_time <= end)
 
     @staticmethod
@@ -1464,6 +1480,8 @@ class InvoiceTimeService:
             datetime.combine(invoice.period_end, dt_time.max),
             client_id=client_id,
         )
+        if invoice.project_id is None:
+            query = query.filter(TimeEntry.project_id.is_(None))
         created = self._draft_created_local(invoice)
         if created is not None:
             query = query.filter(TimeEntry.created_at > created)

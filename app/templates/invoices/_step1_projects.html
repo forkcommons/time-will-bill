@@ -1,10 +1,15 @@
 {# Step 1: the client's projects, each with its hours in the period. Rendered again by
    invoices.step_one_summary when the client, the period or the selection changes. #}
 <div id="stepOneProjectList" data-primary="{{ primary_id }}">
-    {% if summary.projects %}
     <fieldset>
         <legend class="form-label">{{ _('Projects') }}</legend>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <label class="flex items-center justify-between gap-3 rounded-lg border border-border-light dark:border-border-dark px-3 py-2 cursor-pointer text-sm">
+                <span class="flex items-center gap-2 min-w-0">
+                    <input type="checkbox" class="js-no-project" id="no_project" name="no_project" value="1"{% if selection.no_project %} checked{% endif %}>
+                    <span class="truncate">{{ _('No project') }}</span>
+                </span>
+            </label>
             {% for p in summary.projects %}
             <label class="flex items-center justify-between gap-3 rounded-lg border border-border-light dark:border-border-dark px-3 py-2 cursor-pointer text-sm">
                 <span class="flex items-center gap-2 min-w-0">
@@ -14,7 +19,7 @@
                 <span class="shrink-0 tabular-nums {% if p.hours > 0 %}font-medium{% else %}text-text-muted-light dark:text-text-muted-dark{% endif %}">{{ hours_label(p.hours) }} h</span>
             </label>
             {% endfor %}
-            {% if summary.client_entries or selection.client_entries %}
+            {% if not selection.no_project and (summary.client_entries or selection.client_entries) %}
             <label class="flex items-center justify-between gap-3 rounded-lg border border-border-light dark:border-border-dark px-3 py-2 cursor-pointer text-sm">
                 <span class="flex items-center gap-2 min-w-0">
                     <input type="checkbox" id="client_entries" name="client_entries" value="1"{% if selection.client_entries %} checked{% endif %}>
@@ -24,9 +29,9 @@
             </label>
             {% endif %}
         </div>
-        <p class="text-xs text-text-muted-light dark:text-text-muted-dark mt-2">{{ _('Hours in the period that are not on an invoice yet. The first selected project is the invoice\'s own project.') }}</p>
+        {% if not summary.projects %}
+        <p class="text-sm text-text-muted-light dark:text-text-muted-dark mt-2">{{ _('This client has no projects you can invoice.') }}</p>
+        {% endif %}
+        <p class="text-xs text-text-muted-light dark:text-text-muted-dark mt-2">{{ _('Hours in the period that are not on an invoice yet. The first selected project is the main project. Choose No project for a bill without a project.') }}</p>
     </fieldset>
-    {% else %}
-    <p class="text-sm text-text-muted-light dark:text-text-muted-dark">{{ _('This client has no projects you can invoice.') }}</p>
-    {% endif %}
 </div>

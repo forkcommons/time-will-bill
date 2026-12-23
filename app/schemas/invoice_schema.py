@@ -31,7 +31,7 @@ class InvoiceSchema(Schema):
 
     id = fields.Int(dump_only=True)
     invoice_number = fields.Str(required=True)
-    project_id = fields.Int(required=True)
+    project_id = fields.Int(allow_none=True)
     client_id = fields.Int(required=True)
     client_name = fields.Str(required=True)
     client_email = fields.Str(allow_none=True)
@@ -69,7 +69,8 @@ class InvoiceSchema(Schema):
 class InvoiceCreateSchema(Schema):
     """Schema for creating an invoice"""
 
-    project_id = fields.Int(required=True)
+    project_id = fields.Int(allow_none=True)
+    client_id = fields.Int(allow_none=True)
     issue_date = fields.Date(allow_none=True)
     due_date = fields.Date(allow_none=True)
     time_entry_ids = fields.List(fields.Int(), allow_none=True)

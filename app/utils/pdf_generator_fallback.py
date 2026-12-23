@@ -246,12 +246,13 @@ class InvoicePDFGeneratorFallback:
 
         story.append(Spacer(1, 12))
 
-        # Project information
-        story.append(Paragraph("Project:", self.styles["SectionHeader"]))
-        story.append(Paragraph(self.invoice.project.name, self.styles["NormalText"]))
-
-        if self.invoice.project.description:
-            story.append(Paragraph(self.invoice.project.description, self.styles["NormalText"]))
+        # Project information (omitted for a bill without a project)
+        project = getattr(self.invoice, "project", None)
+        if project is not None and getattr(project, "name", None):
+            story.append(Paragraph("Project:", self.styles["SectionHeader"]))
+            story.append(Paragraph(project.name, self.styles["NormalText"]))
+            if getattr(project, "description", None):
+                story.append(Paragraph(project.description, self.styles["NormalText"]))
 
         return story
 

@@ -80,20 +80,23 @@ def entity_view(entity):
     }
 
 
-def form_context(projects, invoice=None):
+def form_context(projects, invoice=None, client_id=None):
     """Data the invoice form needs for "Bill to" (empty when the module is off).
 
-    Create: ``projects`` are the selectable projects. Edit: ``invoice`` is the draft being edited;
-    its current entity is offered even if it was archived since.
+    Create: ``projects`` are the selectable projects, and ``client_id`` lets a no-project bill
+    still find the client's entities. Edit: ``invoice`` is the draft being edited; its current
+    entity is offered even if it was archived since.
     """
     from app.models import ClientEntity
 
     if not module_on():
         return {"client_entities_enabled": False}
     if invoice is not None:
-        project_clients = {str(invoice.project_id): invoice.client_id}
+        project_clients = {"" if invoice.project_id is None else str(invoice.project_id): invoice.client_id}
     else:
         project_clients = {str(p.id): p.client_id for p in projects or []}
+        if client_id is not None:
+            project_clients[""] = client_id
     client_ids = sorted({c for c in project_clients.values() if c})
     entities = (
         ClientEntity.query.filter(ClientEntity.client_id.in_(client_ids)).order_by(ClientEntity.legal_name).all()

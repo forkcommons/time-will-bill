@@ -46,7 +46,7 @@ ALLOWED_TIME_ENTRY_EXPORT_COLUMNS = {
     "id": ("ID", lambda e: e.id),
     "date": ("Date", lambda e: _safe_user_date_iso(getattr(e, "start_time", None))),
     "user": ("User", lambda e: e.user.display_name if getattr(e, "user", None) else "Unknown"),
-    "project": ("Project", lambda e: e.project.name if getattr(e, "project", None) else "N/A"),
+    "project": ("Project", lambda e: e.project.name if getattr(e, "project", None) else "No project"),
     "client": (
         "Client",
         lambda e: (
@@ -481,7 +481,7 @@ def create_invoices_list_excel(invoices):
         data = [
             invoice.invoice_number,
             invoice.display_client_name or "N/A",
-            invoice.project.name if invoice.project else "N/A",
+            invoice.project.name if invoice.project else "",
             invoice.issue_date.strftime("%Y-%m-%d") if invoice.issue_date else "",
             invoice.due_date.strftime("%Y-%m-%d") if invoice.due_date else "",
             invoice.status or "draft",

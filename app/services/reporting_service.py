@@ -18,15 +18,35 @@ Example:
 
 from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
+from types import SimpleNamespace
 from typing import Any, Dict, List, Optional
 
-from sqlalchemy import func
+from sqlalchemy import and_, exists, func, or_
 from sqlalchemy.orm import joinedload
 
 from app import db
 from app.models import Expense, Invoice, Payment, Project, ProjectCost, TimeEntry, User
 from app.repositories import ExpenseRepository, InvoiceRepository, ProjectRepository, TimeEntryRepository
 from app.services.entry_money_service import billable_money
+
+
+def apply_user_payment_scope(query, user_id: int):
+    """Payments visible to a non-admin: invoices they made or whose project has their hours.
+
+    Uses EXISTS instead of joining TimeEntry so a payment with several hour entries is counted once.
+    """
+    return query.join(Invoice, Payment.invoice_id == Invoice.id).filter(
+        or_(
+            Invoice.created_by == user_id,
+            exists().where(
+                and_(
+                    Invoice.project_id.isnot(None),
+                    TimeEntry.project_id == Invoice.project_id,
+                    TimeEntry.user_id == user_id,
+                )
+            ),
+        )
+    )
 
 
 class ReportingService:
@@ -135,9 +155,7 @@ class ReportingService:
         ).filter(Payment.payment_date >= datetime.utcnow() - timedelta(days=30), Payment.status == "completed")
 
         if not is_admin and user_id:
-            payment_query = (
-                payment_query.join(Invoice).join(Project).join(TimeEntry).filter(TimeEntry.user_id == user_id)
-            )
+            payment_query = apply_user_payment_scope(payment_query, user_id)
 
         payment_result = payment_query.first()
 
@@ -446,16 +464,15 @@ class ReportingService:
         projects_map = {}
         for entry in entries:
             project = entry.project
-            if not project:
-                continue
-            if project.id not in projects_map:
-                projects_map[project.id] = {
-                    "id": project.id,
-                    "name": project.name,
-                    "client": project.client,
-                    "description": project.description,
-                    "billable": project.billable,
-                    "hourly_rate": float(project.hourly_rate) if project.hourly_rate else None,
+            pid = project.id if project else None
+            if pid not in projects_map:
+                projects_map[pid] = {
+                    "id": pid,
+                    "name": project.name if project else "No project",
+                    "client": project.client if project else (entry.client.name if entry.client else None),
+                    "description": project.description if project else "",
+                    "billable": project.billable if project else True,
+                    "hourly_rate": float(project.hourly_rate) if project and project.hourly_rate else None,
                     "total_hours": 0.0,
                     "billable_hours": 0.0,
                     "billable_amount": 0.0,
@@ -464,10 +481,10 @@ class ReportingService:
                     "total_value": 0.0,
                     "user_totals": {},
                 }
-            agg = projects_map[project.id]
+            agg = projects_map[pid]
             hours = entry.duration_hours
             agg["total_hours"] += hours
-            if entry.billable and project.billable:
+            if entry.billable and (project is None or project.billable):
                 agg["billable_hours"] += hours
             username = entry.user.display_name if entry.user else "Unknown"
             agg["user_totals"][username] = agg["user_totals"].get(username, 0.0) + hours
@@ -475,6 +492,9 @@ class ReportingService:
         for pid, agg in projects_map.items():
             if agg["billable"]:
                 agg["billable_amount"] = float(billable_by_project.get(pid, Decimal("0")))
+            if pid is None:
+                agg["total_value"] = agg["billable_amount"]
+                continue
             costs_query = ProjectCost.query.filter(
                 ProjectCost.project_id == pid,
                 ProjectCost.cost_date >= start_dt.date(),
@@ -591,16 +611,21 @@ class ReportingService:
             client_totals[cid]["billable_hours"] += hours
             client_totals[cid]["entries"].append(entry)
             target_clients[(entry.project_id, entry.client_id)] = cid
-            if entry.project:
-                pid = entry.project.id
-                if pid not in client_totals[cid]["projects"]:
-                    client_totals[cid]["projects"][pid] = {
-                        "project": entry.project,
-                        "hours": 0.0,
-                        "amount": 0.0,
-                        "rate": float(entry.project.hourly_rate) if entry.project.hourly_rate else 0.0,
-                    }
-                client_totals[cid]["projects"][pid]["hours"] += hours
+            pid = entry.project.id if entry.project else None
+            if pid not in client_totals[cid]["projects"]:
+                rate = (
+                    entry.project.hourly_rate
+                    if entry.project and entry.project.hourly_rate
+                    else getattr(client, "default_hourly_rate", None)
+                )
+                client_totals[cid]["projects"][pid] = {
+                    "project": entry.project or SimpleNamespace(id=None, name="No project"),
+                    "project_name": entry.project.name if entry.project else "No project",
+                    "hours": 0.0,
+                    "amount": 0.0,
+                    "rate": float(rate) if rate else 0.0,
+                }
+            client_totals[cid]["projects"][pid]["hours"] += hours
 
         for target, amount in money_by_target.items():
             cid = target_clients.get(target)
@@ -609,10 +634,9 @@ class ReportingService:
             amount_value = float(amount)
             client_totals[cid]["estimated_amount"] += amount_value
             project_id = target[0]
-            if project_id is not None:
-                project_row = client_totals[cid]["projects"].get(project_id)
-                if project_row is not None:
-                    project_row["amount"] += amount_value
+            project_row = client_totals[cid]["projects"].get(project_id)
+            if project_row is not None:
+                project_row["amount"] += amount_value
 
         client_data = []
         total_unpaid_hours = 0.0
