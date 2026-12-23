@@ -317,3 +317,7 @@ def register_cli_commands(app):
         except RuntimeError as e:
             click.echo(f"✗ {e}")
             raise SystemExit(1)
+
+    from app.services.harvest_move.cli import register_harvest_commands
+
+    register_harvest_commands(app)

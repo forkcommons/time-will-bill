@@ -7,7 +7,7 @@ The TimeTracker Import/Export system enables seamless data migration, GDPR-compl
 ## Features
 
 - 📥 **CSV Import** - Bulk import time entries
-- 🔄 **Toggl/Harvest Import** - Direct integration with popular time trackers
+- 🔄 **Toggl Import and Harvest Move-In** - Bring your data from popular time trackers
 - 📤 **GDPR Export** - Complete data export for compliance
 - 🔍 **Filtered Export** - Export specific data with custom filters
 - 💾 **Backup/Restore** - Full database backup (admin only)

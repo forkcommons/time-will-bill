@@ -1,0 +1,4 @@
+[
+  {"id": 201, "name": "Example Client", "address": "1 Example Way\nExampletown", "currency": "USD", "is_active": true},
+  {"id": 202, "name": "Example Client", "address": "2 Example Way\nExampletown", "currency": "EUR", "is_active": false}
+]
