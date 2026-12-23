@@ -1,8 +1,10 @@
 from datetime import date as _date
 from datetime import datetime
 from decimal import Decimal, ROUND_HALF_UP
+from typing import Dict
 
 from app import db
+from app.utils.tax_rates import TaxRateType
 
 
 class Payment(db.Model):
@@ -87,8 +89,8 @@ class CreditNote(db.Model):
     tax_amount = db.Column(db.Numeric(10, 2), nullable=True, default=0)
     tax2_amount = db.Column(db.Numeric(10, 2), nullable=True, default=0)
     total_amount = db.Column(db.Numeric(10, 2), nullable=True, default=0)
-    tax_rate = db.Column(db.Numeric(7, 4), nullable=True, default=0)
-    tax2_rate = db.Column(db.Numeric(7, 4), nullable=True)
+    tax_rate = db.Column(TaxRateType(), nullable=True, default=0)
+    tax2_rate = db.Column(TaxRateType(), nullable=True)
     tax2_compound = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
     vat_category = db.Column(db.String(5), nullable=True)
     notes = db.Column(db.Text, nullable=True)
@@ -127,7 +129,6 @@ class CreditNote(db.Model):
             self.tax2_amount = second_tax
             self.tax_amount = first_tax + second_tax
             self.total_amount = subtotal + self.tax_amount
-            self.amount = self.total_amount
             return
 
         subtotal = Decimal("0")
@@ -155,6 +156,64 @@ class CreditNote(db.Model):
         self.tax_amount = first_tax + second_tax
         self.total_amount = subtotal + self.tax_amount
         self.amount = self.total_amount
+
+    def tax_lines(self):
+        """Return first-tax groups and the optional second tax, adding up to tax_amount."""
+        line_items = self.items.all() if hasattr(self.items, "all") else list(self.items or [])
+        if line_items:
+            first_groups: Dict[Decimal, Decimal] = {}
+            second_taxable = Decimal("0")
+            second_first_raw = Decimal("0")
+            for item in line_items:
+                line_subtotal = Decimal(str(item.total_amount or 0))
+                rate = Decimal(str(item.tax_rate if item.tax_rate is not None else (self.tax_rate or 0)))
+                first_groups[rate] = first_groups.get(rate, Decimal("0")) + line_subtotal
+                if getattr(item, "tax2_applies", True):
+                    second_taxable += line_subtotal
+                    second_first_raw += line_subtotal * (rate / 100)
+        else:
+            subtotal = Decimal(str(self.subtotal if self.subtotal is not None else self.amount or 0))
+            rate = Decimal(str(self.tax_rate or 0))
+            first_groups = {rate: subtotal}
+            second_taxable = subtotal
+            second_first_raw = subtotal * (rate / 100)
+
+        first_total = self.first_tax_amount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        lines = []
+        for rate, taxable in sorted(first_groups.items(), key=lambda pair: pair[0]):
+            raw_tax = taxable * (rate / 100)
+            lines.append(
+                {
+                    "kind": "first",
+                    "rate": rate,
+                    "compound": False,
+                    "taxable": taxable.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+                    "raw_tax": raw_tax,
+                    "amount": raw_tax.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+                }
+            )
+        if lines:
+            difference = first_total - sum((line["amount"] for line in lines), Decimal("0"))
+            if difference:
+                largest = max(range(len(lines)), key=lambda index: abs(lines[index]["raw_tax"]))
+                lines[largest]["amount"] += difference
+        result = [{key: value for key, value in line.items() if key != "raw_tax"} for line in lines]
+
+        second_amount = Decimal(str(self.tax2_amount or 0)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        second_rate = Decimal(str(self.tax2_rate)) if self.tax2_rate is not None else None
+        if second_rate is not None or second_amount:
+            compound = bool(self.tax2_compound)
+            second_base = second_taxable + (second_first_raw if compound else Decimal("0"))
+            result.append(
+                {
+                    "kind": "second",
+                    "rate": second_rate or Decimal("0"),
+                    "compound": compound,
+                    "taxable": second_base.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+                    "amount": second_amount,
+                }
+            )
+        return result
 
     # ------------------------------------------------------------------
     # Serialisation
@@ -200,7 +259,7 @@ class CreditNoteItem(db.Model):
     quantity = db.Column(db.Numeric(10, 2), nullable=False, default=1)
     unit_price = db.Column(db.Numeric(10, 2), nullable=False, default=0)
     total_amount = db.Column(db.Numeric(10, 2), nullable=False, default=0)
-    tax_rate = db.Column(db.Numeric(7, 4), nullable=True)
+    tax_rate = db.Column(TaxRateType(), nullable=True)
     tax2_applies = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
     vat_category = db.Column(db.String(5), nullable=True)
     discount_percent = db.Column(db.Numeric(5, 2), nullable=True, default=0)

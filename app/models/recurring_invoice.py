@@ -4,6 +4,7 @@ from decimal import Decimal
 from dateutil.relativedelta import relativedelta
 
 from app import db
+from app.utils.tax_rates import TaxRateType
 
 
 class RecurringInvoice(db.Model):
@@ -29,8 +30,8 @@ class RecurringInvoice(db.Model):
     client_email = db.Column(db.String(200), nullable=True)
     client_address = db.Column(db.Text, nullable=True)
     due_date_days = db.Column(db.Integer, nullable=False, default=30)  # Days from issue date to due date
-    tax_rate = db.Column(db.Numeric(7, 4), nullable=False, default=0)
-    tax2_rate = db.Column(db.Numeric(7, 4), nullable=True)
+    tax_rate = db.Column(TaxRateType(), nullable=False, default=0)
+    tax2_rate = db.Column(TaxRateType(), nullable=True)
     tax2_compound = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
     currency_code = db.Column(db.String(3), nullable=False, default="EUR")
     notes = db.Column(db.Text, nullable=True)

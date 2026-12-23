@@ -72,7 +72,7 @@ from app.utils.api_responses import (
 from app.utils.error_handling import DEFAULT_CLIENT_ERROR, client_error_payload, client_error_response, safe_log
 from app.utils.quote_access import quote_list_scope_user_id
 from app.utils.scope_filter import apply_client_scope, apply_project_scope
-from app.utils.tax_rates import parse_tax_rate
+from app.utils.tax_rates import parse_tax_bool, parse_tax_rate
 from app.utils.timezone import get_app_timezone, parse_local_datetime, utc_to_local
 
 api_v1_bp = Blueprint("api_v1", __name__, url_prefix="/api/v1")
@@ -2875,6 +2875,10 @@ def create_recurring_invoice():
         tax2_rate = parse_tax_rate(raw_tax2_rate) if raw_tax2_rate not in (None, "") else None
     except ValueError:
         return validation_error_response({"tax2_rate": ["Invalid tax2_rate"]}, message="Invalid tax2_rate")
+    try:
+        tax2_compound = parse_tax_bool(data.get("tax2_compound", False), "tax2_compound")
+    except ValueError as exc:
+        return validation_error_response({"tax2_compound": [str(exc)]}, message=str(exc))
     ri = RecurringInvoice(
         name=data["name"],
         project_id=data["project_id"],
@@ -2891,7 +2895,7 @@ def create_recurring_invoice():
         due_date_days=data.get("due_date_days", 30),
         tax_rate=tax_rate,
         tax2_rate=tax2_rate,
-        tax2_compound=bool(data.get("tax2_compound", False)),
+        tax2_compound=tax2_compound,
         currency_code=data.get("currency_code", "EUR"),
         notes=data.get("notes"),
         terms=data.get("terms"),
@@ -2964,7 +2968,10 @@ def update_recurring_invoice(ri_id):
         except ValueError:
             return validation_error_response({"tax2_rate": ["Invalid value."]}, message="Invalid tax2_rate")
     if "tax2_compound" in data:
-        ri.tax2_compound = bool(data["tax2_compound"])
+        try:
+            ri.tax2_compound = parse_tax_bool(data["tax2_compound"], "tax2_compound")
+        except ValueError as exc:
+            return validation_error_response({"tax2_compound": [str(exc)]}, message=str(exc))
     db.session.commit()
     return jsonify({"message": "Recurring invoice updated successfully", "recurring_invoice": ri.to_dict()})
 
@@ -3009,37 +3016,22 @@ def generate_from_recurring_invoice(ri_id):
 
 def _credit_note_tax_fields(cn):
     """Tax fields and the printed tax lines of a credit note for API responses."""
-    subtotal = Decimal(str(cn.subtotal or 0))
-    first_amount = cn.first_tax_amount
-    lines = [
-        {
-            "kind": "first",
-            "rate": float(cn.tax_rate or 0),
-            "compound": False,
-            "taxable": float(subtotal),
-            "amount": float(first_amount),
-        }
-    ]
-    second_amount = Decimal(str(cn.tax2_amount or 0))
-    if cn.tax2_rate is not None or second_amount:
-        compound = bool(cn.tax2_compound)
-        base = subtotal + (first_amount if compound else Decimal("0"))
-        lines.append(
-            {
-                "kind": "second",
-                "rate": float(cn.tax2_rate or 0),
-                "compound": compound,
-                "taxable": float(base),
-                "amount": float(second_amount),
-            }
-        )
     return {
         "tax_rate": float(cn.tax_rate or 0),
         "tax2_rate": float(cn.tax2_rate) if cn.tax2_rate is not None else None,
         "tax2_compound": bool(cn.tax2_compound),
         "tax_amount": float(cn.tax_amount or 0),
         "tax2_amount": float(cn.tax2_amount or 0),
-        "tax_lines": lines,
+        "tax_lines": [
+            {
+                "kind": line["kind"],
+                "rate": float(line["rate"]),
+                "compound": bool(line["compound"]),
+                "taxable": float(line["taxable"]),
+                "amount": float(line["amount"]),
+            }
+            for line in cn.tax_lines()
+        ],
     }
 
 
@@ -3224,7 +3216,10 @@ def update_credit_note(cn_id):
         except ValueError:
             return validation_error_response({"tax2_rate": ["Invalid value."]}, message="Invalid tax2_rate")
     if "tax2_compound" in data:
-        cn.tax2_compound = bool(data["tax2_compound"])
+        try:
+            cn.tax2_compound = parse_tax_bool(data["tax2_compound"], "tax2_compound")
+        except ValueError as exc:
+            return validation_error_response({"tax2_compound": [str(exc)]}, message=str(exc))
     if any(field in data for field in ("tax_rate", "tax2_rate", "tax2_compound")):
         cn.calculate_totals()
     db.session.commit()

@@ -3660,7 +3660,7 @@ def _wants_json():
 
 
 def _draft_totals(invoice):
-    return {
+    totals = {
         "subtotal": _money_text(invoice.subtotal),
         "tax": _money_text(invoice.tax_amount),
         "tax_first": _money_text(invoice.first_tax_amount),
@@ -3669,6 +3669,20 @@ def _draft_totals(invoice):
         "total": _money_text(invoice.total_amount),
         "currency": invoice.currency_code,
     }
+    if invoice.tax2_rate is not None:
+        totals["tax_lines"] = [
+            {
+                "label": (
+                    _("Second tax %(rate)s%%", rate=format_tax_rate(line["rate"]))
+                    if line["kind"] == "second"
+                    else _("VAT %(rate)s%%", rate=format_tax_rate(line["rate"]))
+                ),
+                "note": (_("on the price plus the first tax") if line["kind"] == "second" and line["compound"] else ""),
+                "amount": _money_text(line["amount"]),
+            }
+            for line in invoice.tax_lines()
+        ]
+    return totals
 
 
 def _prepaid_freed_warning():

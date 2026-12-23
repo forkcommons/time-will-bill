@@ -49,30 +49,7 @@ def _get_cn_or_404(cn_id):
 
 def _credit_note_tax_lines(cn):
     """Each tax of a credit note as printed: first tax plus the second when there is one."""
-    subtotal = Decimal(str(cn.subtotal or 0))
-    first_amount = cn.first_tax_amount
-    lines = [
-        {
-            "kind": "first",
-            "rate": Decimal(str(cn.tax_rate or 0)),
-            "compound": False,
-            "taxable": subtotal,
-            "amount": first_amount,
-        }
-    ]
-    second_amount = Decimal(str(cn.tax2_amount or 0))
-    if cn.tax2_rate is not None or second_amount:
-        compound = bool(cn.tax2_compound)
-        lines.append(
-            {
-                "kind": "second",
-                "rate": Decimal(str(cn.tax2_rate or 0)),
-                "compound": compound,
-                "taxable": subtotal + (first_amount if compound else Decimal("0")),
-                "amount": second_amount,
-            }
-        )
-    return lines
+    return cn.tax_lines()
 
 
 # ---------------------------------------------------------------------------

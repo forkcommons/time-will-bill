@@ -11,6 +11,7 @@ with no entity on an invoice, invoices fall back to ``Settings.company_*`` as be
 from datetime import datetime
 
 from app import db
+from app.utils.tax_rates import TaxRateType
 
 STATUSES = ("active", "archived")
 
@@ -39,7 +40,7 @@ class BillingEntity(db.Model):
     number_format = db.Column(db.String(120), nullable=True)  # e.g. "INV-{YYYY}-{SEQ}"
     number_counter = db.Column(db.Integer, nullable=False, default=0)  # used by {SEQ}
     default_vat_category = db.Column(db.String(5), nullable=True)
-    default_tax_rate = db.Column(db.Numeric(7, 4), nullable=True)
+    default_tax_rate = db.Column(TaxRateType(), nullable=True)
     default_vat_exemption_code = db.Column(db.String(50), nullable=True)
     default_vat_exemption_reason = db.Column(db.Text, nullable=True)
     default_terms = db.Column(db.Text, nullable=True)

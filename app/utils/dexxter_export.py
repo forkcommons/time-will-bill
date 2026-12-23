@@ -23,6 +23,29 @@ def _money(value: Any) -> str:
     return f"{d:.2f}"
 
 
+def _tax_rate_text(value: Any) -> str:
+    """Write a tax percentage with the decimals it needs, but at least two."""
+    try:
+        rate = Decimal(str(value if value is not None else 0))
+    except Exception:
+        rate = Decimal("0")
+    if not rate.is_finite():
+        rate = Decimal("0")
+    text = format(rate, "f")
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    if "." not in text:
+        return f"{text}.00"
+    decimals = len(text.split(".", 1)[1])
+    return text if decimals >= 2 else f"{text}{'0' * (2 - decimals)}"
+
+
+def _refuse_second_tax(invoice: Any) -> None:
+    amount = Decimal(str(getattr(invoice, "tax2_amount", 0) or 0))
+    if getattr(invoice, "tax2_rate", None) is not None or amount != 0:
+        raise ValueError("Electronic invoices cannot include a second tax. Remove the second tax before exporting.")
+
+
 def _safe_filename(text: Optional[str], fallback: str = "invoice") -> str:
     raw = (text or fallback).strip() or fallback
     cleaned = "".join(c if c.isalnum() or c in "-_." else "_" for c in raw)
@@ -54,6 +77,7 @@ def client_vat_for_invoice(invoice: Any) -> str:
 
 def manifest_row_for_invoice(invoice: Any) -> Dict[str, str]:
     """One CSV row summarizing an invoice for Dexxter re-entry."""
+    _refuse_second_tax(invoice)
     issue = getattr(invoice, "issue_date", None)
     if isinstance(issue, datetime):
         issue_s = issue.date().isoformat()
@@ -74,7 +98,7 @@ def manifest_row_for_invoice(invoice: Any) -> Dict[str, str]:
         "client_vat": client_vat_for_invoice(invoice),
         "currency": str(getattr(invoice, "currency_code", None) or "EUR"),
         "net": _money(getattr(invoice, "subtotal", 0)),
-        "tax_rate": _money(getattr(invoice, "tax_rate", 0)),
+        "tax_rate": _tax_rate_text(getattr(invoice, "tax_rate", 0)),
         "tax_amount": _money(getattr(invoice, "tax_amount", 0)),
         "gross": _money(getattr(invoice, "total_amount", 0)),
         "status": str(getattr(invoice, "status", "") or ""),

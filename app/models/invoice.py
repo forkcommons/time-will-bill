@@ -1,6 +1,7 @@
 from decimal import Decimal, ROUND_HALF_UP
 
 from app import db
+from app.utils.tax_rates import TaxRateType
 from app.utils.invoice_numbering import allocate_next_invoice_number, default_issue_date
 from app.utils.timezone import utc_now_naive
 
@@ -36,9 +37,9 @@ class Invoice(db.Model):
 
     # Billing information
     subtotal = db.Column(db.Numeric(10, 2), nullable=False, default=0)
-    tax_rate = db.Column(db.Numeric(7, 4), nullable=False, default=0)  # Percentage
+    tax_rate = db.Column(TaxRateType(), nullable=False, default=0)  # Percentage
     tax_amount = db.Column(db.Numeric(10, 2), nullable=False, default=0)  # Total of both taxes
-    tax2_rate = db.Column(db.Numeric(7, 4), nullable=True)  # Empty means no second tax
+    tax2_rate = db.Column(TaxRateType(), nullable=True)  # Empty means no second tax
     tax2_compound = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
     tax2_amount = db.Column(db.Numeric(10, 2), nullable=False, default=0)  # Part of tax_amount
     total_amount = db.Column(db.Numeric(10, 2), nullable=False, default=0)
@@ -659,7 +660,7 @@ class InvoiceItem(db.Model):
     total_amount = db.Column(db.Numeric(10, 2), nullable=False)
 
     # Per-line tax (nullable → falls back to invoice.tax_rate)
-    tax_rate = db.Column(db.Numeric(7, 4), nullable=True)
+    tax_rate = db.Column(TaxRateType(), nullable=True)
     tax2_applies = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
     vat_category = db.Column(db.String(5), nullable=True)
 

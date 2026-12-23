@@ -16,7 +16,7 @@ from app.constants import InvoiceStatus, PaymentStatus, WebhookEvent
 from app.models import Invoice, InvoiceItem, TimeEntry
 from app.repositories import InvoiceRepository, ProjectRepository
 from app.utils.db import safe_commit
-from app.utils.tax_rates import parse_tax_rate
+from app.utils.tax_rates import parse_tax_bool, parse_tax_rate
 from app.utils.event_bus import emit_event
 from app.utils.transactions import transactional
 
@@ -1712,6 +1712,30 @@ class InvoiceService:
         except InvoiceTimeError as exc:
             return self._invoice_time_error_payload(exc)
 
+        validated_tax = []
+        for index, row in enumerate(items):
+            raw_rate = row.get("tax_rate")
+            if raw_rate is not None and str(raw_rate).strip() != "":
+                try:
+                    tax_rate = parse_tax_rate(raw_rate)
+                except ValueError as exc:
+                    return {
+                        "success": False,
+                        "message": f"Invalid tax_rate on item {index + 1}: {exc}",
+                        "error": "validation",
+                    }
+            else:
+                tax_rate = None
+            try:
+                tax2_applies = parse_tax_bool(row.get("tax2_applies", True), "tax2_applies")
+            except ValueError as exc:
+                return {
+                    "success": False,
+                    "message": f"Invalid tax2_applies on item {index + 1}: {exc}",
+                    "error": "validation",
+                }
+            validated_tax.append((tax_rate, tax2_applies))
+
         # The lines are replaced: their links go, and come back for the time entries the new lines list.
         # A row may carry the id of the line it replaces; a time line whose description, quantity or
         # price changes is marked as edited by hand.
@@ -1734,13 +1758,7 @@ class InvoiceService:
                 return {"success": False, "message": "Invalid quantity or unit_price", "error": "validation"}
 
             # Optional per-line fields
-            _tax_rate = None
-            if row.get("tax_rate") is not None and str(row["tax_rate"]).strip() != "":
-                try:
-                    _tax_rate = parse_tax_rate(row["tax_rate"])
-                except (InvalidOperation, TypeError, ValueError):
-                    _tax_rate = None
-            _tax2_applies = self._parse_bool(row.get("tax2_applies", True), default=True)
+            _tax_rate, _tax2_applies = validated_tax[idx]
             _vat_category = row.get("vat_category") or None
             try:
                 _disc_pct = Decimal(str(row.get("discount_percent") or 0))

@@ -139,12 +139,37 @@
     return data;
   }
 
+  function drawTaxRows(taxLines, currency) {
+    const container = document.getElementById('draftTaxRows');
+    if (!container || !Array.isArray(taxLines)) return;
+    container.replaceChildren();
+    taxLines.forEach(function (line) {
+      const row = document.createElement('div');
+      row.className = 'flex justify-between py-2';
+      const term = document.createElement('dt');
+      term.textContent = line.label || '';
+      if (line.note) {
+        const note = document.createElement('span');
+        note.className = 'block text-xs text-text-muted-light dark:text-text-muted-dark';
+        note.textContent = line.note;
+        term.appendChild(note);
+      }
+      const amount = document.createElement('dd');
+      amount.setAttribute('data-live', '');
+      amount.textContent = (line.amount || '') + ' ' + (currency || '');
+      row.appendChild(term);
+      row.appendChild(amount);
+      container.appendChild(row);
+    });
+  }
+
   function showTotals(totals) {
     if (!totals) return;
     const put = function (id, value) {
       const el = document.getElementById(id);
       if (el && value !== undefined) el.textContent = value + ' ' + totals.currency;
     };
+    if (totals.tax_lines) drawTaxRows(totals.tax_lines, totals.currency);
     put('draftSubtotal', totals.subtotal);
     put('draftTaxFirst', totals.tax_first);
     put('draftTax2', totals.tax2);

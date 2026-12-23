@@ -4,6 +4,7 @@ Routes under /api/v1/invoices.
 """
 
 import io
+from decimal import Decimal
 
 from flask import Blueprint, Response, current_app, g, jsonify, request, send_file
 
@@ -11,7 +12,7 @@ from app import db
 from app.routes.api_v1_common import _parse_date
 from app.utils.api_auth import require_api_token
 from app.utils.api_responses import error_response, validation_error_response
-from app.utils.tax_rates import parse_tax_rate
+from app.utils.tax_rates import parse_tax_bool, parse_tax_rate
 
 api_v1_invoices_bp = Blueprint("api_v1_invoices", __name__, url_prefix="/api/v1")
 
@@ -181,8 +182,12 @@ def create_invoice():
         tax2_rate = parse_tax_rate(data["tax2_rate"]) if data.get("tax2_rate") not in (None, "") else None
     except ValueError:
         errors["tax2_rate"] = ["Invalid tax2_rate"]
+    try:
+        tax2_compound = parse_tax_bool(data.get("tax2_compound", False), "tax2_compound")
+    except ValueError as exc:
+        errors["tax2_compound"] = [str(exc)]
     if errors:
-        return validation_error_response(errors=errors, message="Invalid tax rate")
+        return validation_error_response(errors=errors, message="; ".join(values[0] for values in errors.values()))
     invoice_service = InvoiceService()
     result = invoice_service.create_invoice(
         project_id=data["project_id"],
@@ -197,7 +202,7 @@ def create_invoice():
         terms=data.get("terms"),
         tax_rate=tax_rate,
         tax2_rate=tax2_rate,
-        tax2_compound=bool(data.get("tax2_compound", False)),
+        tax2_compound=tax2_compound,
         currency_code=data.get("currency_code"),
         issue_date=issue_dt,
     )
@@ -237,19 +242,33 @@ def update_invoice(invoice_id):
         parsed = _parse_date(data["due_date"])
         if parsed:
             update_kwargs["due_date"] = parsed
+    tax_changed = False
     if "tax_rate" in data:
         try:
-            update_kwargs["tax_rate"] = parse_tax_rate(data["tax_rate"])
+            new_rate = parse_tax_rate(data["tax_rate"])
         except ValueError:
             return validation_error_response({"tax_rate": ["Invalid tax rate"]}, message="Invalid tax_rate")
+        if Decimal(str(invoice.tax_rate or 0)) != new_rate:
+            update_kwargs["tax_rate"] = new_rate
+            tax_changed = True
     if "tax2_rate" in data:
         value = data["tax2_rate"]
         try:
-            update_kwargs["tax2_rate"] = parse_tax_rate(value) if value not in (None, "") else None
+            new_rate = parse_tax_rate(value) if value not in (None, "") else None
         except ValueError:
             return validation_error_response({"tax2_rate": ["Invalid tax2_rate"]}, message="Invalid tax2_rate")
+        current_rate = Decimal(str(invoice.tax2_rate)) if invoice.tax2_rate is not None else None
+        if current_rate != new_rate:
+            update_kwargs["tax2_rate"] = new_rate
+            tax_changed = True
     if "tax2_compound" in data:
-        update_kwargs["tax2_compound"] = bool(data["tax2_compound"])
+        try:
+            new_compound = parse_tax_bool(data["tax2_compound"], "tax2_compound")
+        except ValueError as exc:
+            return validation_error_response({"tax2_compound": [str(exc)]}, message=str(exc))
+        if bool(invoice.tax2_compound) != new_compound:
+            update_kwargs["tax2_compound"] = new_compound
+            tax_changed = True
     invoice_service = InvoiceService()
     result = invoice_service.update_invoice(invoice_id=invoice.id, user_id=g.api_user.id, **update_kwargs)
     if not result.get("success"):
@@ -263,7 +282,7 @@ def update_invoice(invoice_id):
         if parsed_issue:
             result["invoice"].issue_date = parsed_issue
             direct_dirty = True
-    if any(field in update_kwargs for field in ("tax_rate", "tax2_rate", "tax2_compound")):
+    if tax_changed:
         result["invoice"].calculate_totals()
         direct_dirty = True
     if direct_dirty:
@@ -451,7 +470,9 @@ def set_invoice_items(invoice_id):
             "already_invoiced": "One or more time entries are already invoiced",
             "time_entries_not_billable": "One or more time entries are not billable",
         }
-        message = result.get("message") if err in ("already_invoiced", "time_entries_not_billable") else None
+        message = (
+            result.get("message") if err in ("already_invoiced", "time_entries_not_billable", "validation") else None
+        )
         if not isinstance(message, str) or not message.strip() or "\n" in message or "Traceback" in message:
             message = _item_messages.get(err, "Could not update items")
         return error_response(
