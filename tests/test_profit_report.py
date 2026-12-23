@@ -1,6 +1,7 @@
 """Profit report: real people costs, dated cost changes, unknown hours and admin-only access."""
 
 import io
+import re
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
@@ -39,6 +40,28 @@ def _add_entry(user, project, start, *, hours, billable=True, paid=False):
 
 def _non_empty_rows(ws):
     return [row for row in ws.iter_rows(values_only=True) if any(v not in (None, "") for v in row or [])]
+
+
+def _html_row(html, label):
+    pos = html.find(label)
+    assert pos >= 0, f"No table row found for {label}"
+    start = html.rfind("<tr", 0, pos)
+    end = html.find("</tr>", pos)
+    assert start >= 0 and end >= 0, f"No table row found for {label}"
+    return html[start : end + len("</tr>")]
+
+
+def _profit_cell(row_html):
+    match = re.search(r'<td class="([^"]*)" data-label="Profit">(.*?)</td>', row_html, re.S)
+    assert match, "No profit cell found"
+    return match.group(1), re.sub(r"<[^>]+>", "", match.group(2)).strip()
+
+
+def _workbook_row(ws, label):
+    for row_num in range(1, ws.max_row + 1):
+        if ws.cell(row=row_num, column=1).value == label:
+            return row_num
+    raise AssertionError(f"No worksheet row found for {label}")
 
 
 def test_profit_report_matches_hand_calculation_for_page_excel_and_api(
@@ -280,7 +303,8 @@ def test_profit_totals_do_not_add_different_currencies(app, admin_authenticated_
     assert excel_resp.status_code == 200
     workbook = load_workbook(io.BytesIO(excel_resp.data))
     totals_row = next(row for row in _non_empty_rows(workbook.active) if row[0] == "TOTALS")
-    assert totals_row[1] == "Mixed currencies"
+    assert float(totals_row[1]) == pytest.approx(100.0)
+    assert float(totals_row[4]) == pytest.approx(30.0)
     assert totals_row[6] == "Mixed currencies"
 
 
@@ -545,3 +569,376 @@ def test_profit_default_dates_use_local_app_date_for_page_and_api(app, admin_aut
     html = page_resp.get_data(as_text=True)
     assert 'name="end_date" id="end_date" value="2026-02-28"' in html
     assert 'name="start_date" id="start_date" value="2026-01-29"' in html
+
+
+def test_payment_currency_does_not_mix_profit_and_shows_own_currency(
+    app, admin_authenticated_client, admin_user, user, project, test_client
+):
+    today = utc_now_naive().date()
+    user_id, project_id, client_id, admin_id = user.id, project.id, test_client.id, admin_user.id
+    with app.app_context():
+        _enable_reports_module()
+        settings = Settings.get_settings()
+        settings.currency = "EUR"
+        db.session.commit()
+        user = db.session.get(User, user_id)
+        project = db.session.get(Project, project_id)
+        project.hourly_rate = Decimal("146.30")
+        db.session.commit()
+        set_cost_rate(user_id, Decimal("53.20"), None)
+        _add_entry(user, project, datetime.combine(today, time(9, 0)), hours=1, billable=True)
+        invoice = Invoice(
+            invoice_number="INV-PAY-USD",
+            project_id=project_id,
+            client_name="Test Client Corp",
+            due_date=today + timedelta(days=30),
+            created_by=admin_id,
+            client_id=client_id,
+            currency_code="EUR",
+        )
+        db.session.add(invoice)
+        db.session.flush()
+        db.session.add(
+            Payment(
+                invoice_id=invoice.id,
+                amount=Decimal("146.30"),
+                currency="USD",
+                payment_date=today,
+                method="bank_transfer",
+                status="completed",
+            )
+        )
+        db.session.commit()
+        project_name = project.name
+
+    start_date = (today - timedelta(days=1)).isoformat()
+    end_date = today.isoformat()
+
+    api_resp = admin_authenticated_client.get("/api/analytics/profitability?days=30")
+    assert api_resp.status_code == 200
+    row = next(r for r in api_resp.get_json()["projects"] if r["project_id"] == project_id)
+    assert row["work_value"] == pytest.approx(146.30)
+    assert row["labor_cost"] == pytest.approx(53.20)
+    assert row["revenue"] == pytest.approx(146.30)
+    assert row["margin"] == pytest.approx(93.10)
+    assert row["mixed_currencies"] is False
+    assert row["revenue_currency"] == "USD"
+    assert row["expenses_currency"] is None
+    assert row["project_costs_currency"] is None
+
+    page_resp = admin_authenticated_client.get(f"/reports/profit?start_date={start_date}&end_date={end_date}")
+    assert page_resp.status_code == 200
+    html = page_resp.get_data(as_text=True)
+    project_row = _html_row(html, project_name)
+    assert "€ 146.30" in project_row
+    assert "$ 146.30" in project_row
+    assert "€ 53.20" in project_row
+    assert "€ 93.10" in project_row
+    assert "Mixed currencies" not in project_row
+    assert "Amounts use different currencies" not in html
+
+    excel_resp = admin_authenticated_client.get(
+        f"/reports/profit/export/excel?start_date={start_date}&end_date={end_date}"
+    )
+    assert excel_resp.status_code == 200
+    ws = load_workbook(io.BytesIO(excel_resp.data)).active
+    row_num = _workbook_row(ws, project_name)
+    assert ws.cell(row=row_num, column=2).value == pytest.approx(146.30)
+    assert "EUR" not in ws.cell(row=row_num, column=2).number_format
+    assert ws.cell(row=row_num, column=3).value == pytest.approx(146.30)
+    assert "USD" in ws.cell(row=row_num, column=3).number_format
+    assert ws.cell(row=row_num, column=7).value == pytest.approx(93.10)
+    assert "USD" not in ws.cell(row=row_num, column=7).number_format
+    total_num = _workbook_row(ws, "TOTALS")
+    assert ws.cell(row=total_num, column=3).value == pytest.approx(146.30)
+    assert "USD" in ws.cell(row=total_num, column=3).number_format
+    assert ws.cell(row=total_num, column=7).value == pytest.approx(93.10)
+
+
+def test_profit_report_uses_column_totals_and_shows_each_money_cell_currency(
+    app, admin_authenticated_client, admin_user, user, project, test_client
+):
+    today = utc_now_naive().date()
+    user_id, project_id, client_id, admin_id = user.id, project.id, test_client.id, admin_user.id
+    with app.app_context():
+        _enable_reports_module()
+        settings = Settings.get_settings()
+        settings.currency = "EUR"
+        db.session.commit()
+        user = db.session.get(User, user_id)
+        project = db.session.get(Project, project_id)
+        project.hourly_rate = Decimal("100.00")
+        db.session.commit()
+        set_cost_rate(user_id, Decimal("40.00"), None)
+        _add_entry(user, project, datetime.combine(today, time(9, 0)), hours=1, billable=True)
+        db.session.add(
+            Expense(
+                user_id=user_id,
+                title="USD expense",
+                category="travel",
+                amount=Decimal("30.00"),
+                expense_date=today,
+                project_id=project_id,
+                currency_code="USD",
+            )
+        )
+        db.session.add(
+            Expense(
+                user_id=user_id,
+                title="EUR unassigned expense",
+                category="travel",
+                amount=Decimal("10.00"),
+                expense_date=today,
+                project_id=None,
+                currency_code="EUR",
+            )
+        )
+        db.session.add(
+            ProjectCost(
+                project_id=project_id,
+                user_id=user_id,
+                description="USD hosting",
+                category="software",
+                amount=Decimal("20.00"),
+                cost_date=today,
+                currency_code="USD",
+                billable=False,
+            )
+        )
+        invoice = Invoice(
+            invoice_number="INV-PROFIT-MIXED",
+            project_id=project_id,
+            client_name="Test Client Corp",
+            due_date=today + timedelta(days=30),
+            created_by=admin_id,
+            client_id=client_id,
+            currency_code="EUR",
+        )
+        db.session.add(invoice)
+        db.session.flush()
+        db.session.add(
+            Payment(
+                invoice_id=invoice.id,
+                amount=Decimal("50.00"),
+                currency="USD",
+                payment_date=today,
+                method="bank_transfer",
+                status="completed",
+            )
+        )
+        db.session.commit()
+        project_name = project.name
+
+    start_date = (today - timedelta(days=1)).isoformat()
+    end_date = today.isoformat()
+
+    api_resp = admin_authenticated_client.get("/api/analytics/profitability?days=30")
+    assert api_resp.status_code == 200
+    row = next(r for r in api_resp.get_json()["projects"] if r["project_id"] == project_id)
+    assert row["revenue_currency"] == "USD"
+    assert row["expenses_currency"] == "USD"
+    assert row["project_costs_currency"] == "USD"
+    assert row["mixed_currencies"] is True
+    assert row["margin"] is None
+
+    page_resp = admin_authenticated_client.get(f"/reports/profit?start_date={start_date}&end_date={end_date}")
+    assert page_resp.status_code == 200
+    html = page_resp.get_data(as_text=True)
+    project_row = _html_row(html, project_name)
+    assert "€ 100.00" in project_row
+    assert "$ 50.00" in project_row
+    assert "$ 30.00" in project_row
+    assert "$ 20.00" in project_row
+    assert "Mixed currencies" in project_row
+    tfoot = re.search(r"<tfoot.*?</tfoot>", html, re.S).group(0)
+    assert "€ 100.00" in tfoot
+    assert "$ 50.00" in tfoot
+    assert "$ 20.00" in tfoot
+    assert "Mixed currencies" in tfoot
+    assert "Amounts use different currencies" in html
+
+    excel_resp = admin_authenticated_client.get(
+        f"/reports/profit/export/excel?start_date={start_date}&end_date={end_date}"
+    )
+    assert excel_resp.status_code == 200
+    ws = load_workbook(io.BytesIO(excel_resp.data)).active
+    row_num = _workbook_row(ws, project_name)
+    assert "USD" in ws.cell(row=row_num, column=3).number_format
+    assert "USD" in ws.cell(row=row_num, column=5).number_format
+    assert "USD" in ws.cell(row=row_num, column=6).number_format
+    assert ws.cell(row=row_num, column=7).value == "Mixed currencies"
+    assert ws.cell(row=row_num, column=8).value == "—"
+
+    total_num = _workbook_row(ws, "TOTALS")
+    assert ws.cell(row=total_num, column=2).value == pytest.approx(100.0)
+    assert ws.cell(row=total_num, column=3).value == pytest.approx(50.0)
+    assert "USD" in ws.cell(row=total_num, column=3).number_format
+    assert ws.cell(row=total_num, column=5).value == "Mixed currencies"
+    assert ws.cell(row=total_num, column=6).value == pytest.approx(20.0)
+    assert "USD" in ws.cell(row=total_num, column=6).number_format
+    assert ws.cell(row=total_num, column=7).value == "Mixed currencies"
+    assert ws.cell(row=total_num, column=8).value == "—"
+
+
+def test_mixed_payment_cell_is_not_totaled_but_does_not_mix_profit(
+    app, admin_authenticated_client, admin_user, user, project, test_client
+):
+    today = utc_now_naive().date()
+    user_id, project_id, client_id, admin_id = user.id, project.id, test_client.id, admin_user.id
+    with app.app_context():
+        _enable_reports_module()
+        settings = Settings.get_settings()
+        settings.currency = "EUR"
+        db.session.commit()
+        user = db.session.get(User, user_id)
+        project = db.session.get(Project, project_id)
+        project.hourly_rate = Decimal("100.00")
+        db.session.commit()
+        set_cost_rate(user_id, Decimal("40.00"), None)
+        _add_entry(user, project, datetime.combine(today, time(9, 0)), hours=1, billable=True)
+        for number, currency, amount in (
+            ("INV-PAY-MIX-USD", "USD", "50.00"),
+            ("INV-PAY-MIX-EUR", "EUR", "25.00"),
+        ):
+            invoice = Invoice(
+                invoice_number=number,
+                project_id=project_id,
+                client_name="Test Client Corp",
+                due_date=today + timedelta(days=30),
+                created_by=admin_id,
+                client_id=client_id,
+                currency_code=currency,
+            )
+            db.session.add(invoice)
+            db.session.flush()
+            db.session.add(
+                Payment(
+                    invoice_id=invoice.id,
+                    amount=Decimal(amount),
+                    payment_date=today,
+                    method="bank_transfer",
+                    status="completed",
+                )
+            )
+        db.session.commit()
+        project_name = project.name
+
+    start_date = (today - timedelta(days=1)).isoformat()
+    end_date = today.isoformat()
+
+    api_resp = admin_authenticated_client.get("/api/analytics/profitability?days=30")
+    assert api_resp.status_code == 200
+    row = next(r for r in api_resp.get_json()["projects"] if r["project_id"] == project_id)
+    assert row["revenue_currency"] is None
+    assert row["revenue_mixed_currencies"] is True
+    assert row["mixed_currencies"] is False
+    assert row["margin"] == pytest.approx(60.0)
+    assert row["margin_currency"] == "EUR"
+
+    page_resp = admin_authenticated_client.get(f"/reports/profit?start_date={start_date}&end_date={end_date}")
+    assert page_resp.status_code == 200
+    html = page_resp.get_data(as_text=True)
+    project_row = _html_row(html, project_name)
+    revenue_cell = re.search(r'<td class="p-3" data-label="Payments Received">(.*?)</td>', project_row, re.S).group(1)
+    assert "Mixed currencies" in revenue_cell
+    profit_class, profit_text = _profit_cell(project_row)
+    assert profit_text == "€ 60.00"
+    assert "text-green" in profit_class
+    tfoot = re.search(r"<tfoot.*?</tfoot>", html, re.S).group(0)
+    assert "Mixed currencies" in tfoot
+    assert "€ 60.00" in tfoot
+    assert "Amounts use different currencies" in html
+
+    excel_resp = admin_authenticated_client.get(
+        f"/reports/profit/export/excel?start_date={start_date}&end_date={end_date}"
+    )
+    assert excel_resp.status_code == 200
+    ws = load_workbook(io.BytesIO(excel_resp.data)).active
+    row_num = _workbook_row(ws, project_name)
+    assert ws.cell(row=row_num, column=3).value == "Mixed currencies"
+    assert ws.cell(row=row_num, column=7).value == pytest.approx(60.0)
+    total_num = _workbook_row(ws, "TOTALS")
+    assert ws.cell(row=total_num, column=3).value == "Mixed currencies"
+    assert ws.cell(row=total_num, column=7).value == pytest.approx(60.0)
+
+
+def test_profit_report_colors_only_nonzero_margins(app, admin_authenticated_client, user, project):
+    today = utc_now_naive().date()
+    user_id, client_id = user.id, project.client_id
+    names = ("Profit Loss Project", "Profit Zero Project", "Profit Gain Project")
+    with app.app_context():
+        _enable_reports_module()
+        settings = Settings.get_settings()
+        settings.currency = "EUR"
+        db.session.commit()
+        user = db.session.get(User, user_id)
+        set_cost_rate(user_id, Decimal("10"), None)
+        for name, rate in zip(names, ("5.00", "10.00", "15.00")):
+            project_row = Project(name=name, client_id=client_id, hourly_rate=Decimal(rate))
+            db.session.add(project_row)
+            db.session.flush()
+            _add_entry(
+                user,
+                project_row,
+                datetime.combine(today, time(9, 0)),
+                hours=1,
+                billable=True,
+            )
+        db.session.commit()
+
+    start_date = (today - timedelta(days=1)).isoformat()
+    end_date = today.isoformat()
+    page_resp = admin_authenticated_client.get(f"/reports/profit?start_date={start_date}&end_date={end_date}")
+    assert page_resp.status_code == 200
+    html = page_resp.get_data(as_text=True)
+
+    loss_class, loss_text = _profit_cell(_html_row(html, names[0]))
+    zero_class, zero_text = _profit_cell(_html_row(html, names[1]))
+    gain_class, gain_text = _profit_cell(_html_row(html, names[2]))
+    assert loss_text == "€ -5.00"
+    assert "text-red-600 dark:text-red-400" in loss_class
+    assert zero_text == "€ 0.00"
+    assert "text-red-600" not in zero_class
+    assert "text-green-600" not in zero_class
+    assert gain_text == "€ 5.00"
+    assert "text-green-600 dark:text-green-400" in gain_class
+
+    tfoot = re.search(r"<tfoot.*?</tfoot>", html, re.S).group(0)
+    totals_match = re.search(r'<td class="([^"]*)" data-label="Profit">(.*?)</td>', tfoot, re.S)
+    assert totals_match.group(2).strip() == "€ 0.00"
+    assert "text-red-600" not in totals_match.group(1)
+    assert "text-green-600" not in totals_match.group(1)
+
+
+def test_user_cost_display_trims_extra_zeros_and_keeps_posted_value_exact(app, admin_authenticated_client, user):
+    with app.app_context():
+        db.session.add(UserCostRate(user_id=user.id, cost_rate=Decimal("40.0000"), start_date=date(2025, 1, 1)))
+        db.session.add(UserCostRate(user_id=user.id, cost_rate=Decimal("40.1250"), start_date=date(2026, 1, 1)))
+        db.session.commit()
+
+    page_resp = admin_authenticated_client.get(f"/admin/users/{user.id}/edit")
+    assert page_resp.status_code == 200
+    html = page_resp.get_data(as_text=True)
+    assert ">40.00<" in html
+    assert ">40.125<" in html
+    assert "40.0000" not in html
+    assert "40.1250" not in html
+
+    preview = admin_authenticated_client.post(
+        f"/admin/users/{user.id}/cost-rates/preview",
+        data={"action": "save", "cost_rate": "40.1250", "start_date": "2026-01-01"},
+    )
+    assert preview.status_code == 200
+    preview_html = preview.get_data(as_text=True)
+    assert 'value="40.1250"' in preview_html
+    assert "The new cost per hour is 40.125," in preview_html
+    assert 'class="btn btn-secondary">Cancel</a>' in preview_html
+
+    whole_preview = admin_authenticated_client.post(
+        f"/admin/users/{user.id}/cost-rates/preview",
+        data={"action": "save", "cost_rate": "40.0000", "start_date": "2026-01-01"},
+    )
+    assert whole_preview.status_code == 200
+    whole_html = whole_preview.get_data(as_text=True)
+    assert 'value="40.0000"' in whole_html
+    assert "The new cost per hour is 40.00," in whole_html

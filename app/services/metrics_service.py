@@ -90,10 +90,11 @@ class MetricsService:
             if amount != 0:
                 cost_currencies.setdefault(pid, set()).add(_currency_code(code))
 
+        payment_currency = func.coalesce(Payment.currency, Invoice.currency_code)
         payment_rows = (
             db.session.query(
                 Invoice.project_id,
-                Invoice.currency_code,
+                payment_currency,
                 func.sum(Payment.amount).label("total"),
             )
             .join(Payment, Payment.invoice_id == Invoice.id)
@@ -102,7 +103,7 @@ class MetricsService:
                 Payment.payment_date <= end_day,
                 Payment.status == "completed",
             )
-            .group_by(Invoice.project_id, Invoice.currency_code)
+            .group_by(Invoice.project_id, payment_currency)
             .all()
         )
         revenue_by_project: Dict[Optional[int], Decimal] = {}
@@ -121,6 +122,12 @@ class MetricsService:
             | set(costs_by_project)
             | set(revenue_by_project)
         )
+
+        def single_currency(amount: Decimal, codes: set[str]) -> Optional[str]:
+            if amount == 0 or len(codes) != 1:
+                return None
+            return next(iter(codes))
+
         rows: List[Dict[str, Any]] = []
         for pid in project_ids:
             project = projects.get(pid)
@@ -134,25 +141,40 @@ class MetricsService:
             total_cost = labor + expenses + costs
             profit = work_value - total_cost
 
-            row_currencies: set[str] = set()
+            expense_codes = expense_currencies.get(pid, set())
+            cost_codes = cost_currencies.get(pid, set())
+            revenue_codes = revenue_currencies.get(pid, set())
+
+            # Payments are shown beside profit but are not part of the profit calculation.
+            profit_currencies: set[str] = set()
             if work_value != 0 or labor != 0:
-                row_currencies.add(default_currency)
-            row_currencies.update(expense_currencies.get(pid, set()))
-            row_currencies.update(cost_currencies.get(pid, set()))
-            row_currencies.update(revenue_currencies.get(pid, set()))
-            mixed_currencies = len(row_currencies) > 1
+                profit_currencies.add(default_currency)
+            profit_currencies.update(expense_codes)
+            profit_currencies.update(cost_codes)
+            mixed_currencies = len(profit_currencies) > 1
 
             rows.append(
                 {
                     "project_id": pid,
                     "project_name": ("No project" if pid is None else (project.name if project else f"Project {pid}")),
                     "revenue": float(revenue),
+                    "revenue_currency": single_currency(revenue, revenue_codes),
+                    "revenue_mixed_currencies": len(revenue_codes) > 1,
                     "work_value": float(work_value),
                     "labor_cost": float(labor),
                     "expenses": float(expenses),
+                    "expenses_currency": single_currency(expenses, expense_codes),
+                    "expenses_mixed_currencies": len(expense_codes) > 1,
                     "project_costs": float(costs),
+                    "project_costs_currency": single_currency(costs, cost_codes),
+                    "project_costs_mixed_currencies": len(cost_codes) > 1,
                     "total_cost": None if mixed_currencies else float(total_cost),
                     "margin": None if mixed_currencies else float(profit),
+                    "margin_currency": (
+                        None
+                        if mixed_currencies
+                        else (next(iter(profit_currencies)) if len(profit_currencies) == 1 else default_currency)
+                    ),
                     "margin_percent": (
                         None if mixed_currencies else float((profit / work_value * 100) if work_value else 0)
                     ),
