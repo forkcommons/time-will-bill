@@ -647,6 +647,20 @@ def test_to_dict_and_api_v1_omit_billable_rate(app, client_with_token, user, pro
     assert "billable_rate" not in got.get_json()["time_entry"]
 
 
+def test_admin_backup_keeps_the_saved_rate_and_own_export_does_not(app, user, admin_user, project):
+    import json
+
+    from app.utils.data_export import create_backup, export_user_data_gdpr
+
+    _entry(user, project=project, billable_rate=Decimal("77.77"))
+    db.session.commit()
+
+    with open(create_backup(admin_user.id)["filepath"], encoding="utf-8") as handle:
+        assert Decimal(json.load(handle)["time_entries"][0]["billable_rate"]) == Decimal("77.77")
+    with open(export_user_data_gdpr(user.id)["filepath"], encoding="utf-8") as handle:
+        assert "billable_rate" not in handle.read()
+
+
 def test_new_project_and_client_in_same_flush_are_seen(app, user):
     with db.session.no_autoflush:
         client = Client(name="Same Flush Client", default_hourly_rate=Decimal("60.00"))
