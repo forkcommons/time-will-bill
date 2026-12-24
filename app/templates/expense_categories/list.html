@@ -75,7 +75,7 @@
                             <div class="flex items-center">
                                 {% if category.icon %}
                                 <div class="flex-shrink-0 h-10 w-10 flex items-center justify-center rounded-full" style="{% if category.color %}background-color: {{ category.color }}20;{% else %}background-color: #f3f4f6;{% endif %}">
-                                    <i class="{{ category.icon }} {% if category.color %}text-[{{ category.color }}]{% else %}text-gray-600{% endif %}"></i>
+                                    <i class="{{ category.icon }} {% if category.color %}text-[{{ category.color }}]{% else %}text-gray-600 dark:text-gray-600{% endif %}"></i>
                                 </div>
                                 {% endif %}
                                 <div class="ml-4">
@@ -101,7 +101,7 @@
                             {% if category.monthly_budget %}
                             €{{ '%.2f'|format(category.monthly_budget) }}
                             {% else %}
-                            <span class="text-gray-400 dark:text-gray-500">{{ _('No budget') }}</span>
+                            <span class="text-gray-400 dark:text-gray-400">{{ _('No budget') }}</span>
                             {% endif %}
                         </td>
                         <td class="px-6 py-4 whitespace-nowrap text-sm" data-label="Utilization">

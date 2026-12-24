@@ -30,7 +30,7 @@
                     <div class="flex items-center">
                         {% if category.icon %}
                         <div class="flex-shrink-0 h-10 w-10 flex items-center justify-center rounded-full mr-3" style="{% if category.color %}background-color: {{ category.color }}20;{% else %}background-color: #f3f4f6;{% endif %}">
-                            <i class="{{ category.icon }} {% if category.color %}text-[{{ category.color }}]{% else %}text-gray-600{% endif %}"></i>
+                            <i class="{{ category.icon }} {% if category.color %}text-[{{ category.color }}]{% else %}text-gray-600 dark:text-gray-600{% endif %}"></i>
                         </div>
                         {% endif %}
                         <p class="font-semibold">{{ category.name }}</p>

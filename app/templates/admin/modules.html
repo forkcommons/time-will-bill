@@ -262,7 +262,7 @@
                         {% for module in modules %}
                         {% set _module_enabled = module.id not in _d %}
                         {% set _has_deps = module.dependencies|length > 0 %}
-                        <div class="module-card border border-gray-200 dark:border-gray-700 rounded-lg p-3 hover:shadow-md transition-shadow {% if not _module_enabled %}opacity-60{% endif %}"
+                        <div class="module-card border border-gray-200 dark:border-gray-700 rounded-lg p-3 hover:shadow-md transition-shadow {% if not _module_enabled %}opacity-60 dark:opacity-80{% endif %}"
                             data-module-id="{{ module.id }}"
                             data-module-name="{{ module.name|lower }}"
                             data-category="{{ category.value }}"
@@ -285,7 +285,7 @@
                                         {% if _module_enabled %}
                                         <span class="text-xs px-2 py-0.5 bg-green-100 dark:bg-green-900 text-green-700 dark:text-green-400 rounded">{{ _('Enabled') }}</span>
                                         {% else %}
-                                        <span class="text-xs px-2 py-0.5 bg-red-100 dark:bg-red-900 text-red-700 dark:text-red-400 rounded">{{ _('Disabled') }}</span>
+                                        <span class="text-xs px-2 py-0.5 bg-red-100 dark:bg-red-900 text-red-700 dark:text-red-200 rounded">{{ _('Disabled') }}</span>
                                         {% endif %}
                                     </div>
                                     {% if module.description %}

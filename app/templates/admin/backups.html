@@ -111,7 +111,7 @@
         <div class="px-6 py-12 text-center">
             <i class="fas fa-folder-open text-gray-400 text-5xl mb-4"></i>
             <p class="text-gray-500 dark:text-gray-400">No backups found</p>
-            <p class="text-sm text-gray-400 dark:text-gray-500 mt-2">Create your first backup using the button above</p>
+            <p class="text-sm text-gray-400 dark:text-gray-400 mt-2">Create your first backup using the button above</p>
         </div>
         {% endif %}
     </div>
@@ -126,7 +126,7 @@
                     <li><strong>Backup Contents:</strong> Database data, uploaded files, and application settings</li>
                     <li><strong>Automatic Backups:</strong> Configured in Settings (retention: {{ config.get('BACKUP_RETENTION_DAYS', 30) }} days)</li>
                     <li><strong>Before Restore:</strong> Always create a backup before restoring to prevent data loss</li>
-                    <li><strong>Storage Location:</strong> Backups are stored in <code class="bg-yellow-100 dark:bg-yellow-800 px-1 rounded">{{ backups_dir }}</code></li>
+                    <li><strong>Storage Location:</strong> Backups are stored in <code class="bg-yellow-100 dark:bg-yellow-800 dark:text-yellow-100 px-1 rounded">{{ backups_dir }}</code></li>
                 </ul>
             </div>
         </div>
