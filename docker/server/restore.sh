@@ -193,6 +193,12 @@ if [[ "$RESTORED_MODE" != "public" && "$RESTORED_MODE" != "tunnel" ]]; then
 fi
 RESTORED_SITE="$(read_env_value SITE_ADDRESS "$tmp/.env" || true)"
 
+# Look for current data first: the check below makes an empty database volume.
+HAD_CURRENT_DATA=0
+if has_current_data; then
+    HAD_CURRENT_DATA=1
+fi
+
 printf '%s\n' "==> Checking the backup files"
 for name in app_data.tar app_files.tar app_static_uploads.tar; do
     if ! tar -tzf "$tmp/$name" >/dev/null 2>&1; then
@@ -222,7 +228,7 @@ fi
 
 if [[ "$SKIP_SAFETY_BACKUP" -eq 1 ]]; then
     printf '%s\n' "Skipping the safety backup."
-elif has_current_data; then
+elif [[ "$HAD_CURRENT_DATA" -eq 1 ]]; then
     if [[ ! -f "$ENV_FILE" ]]; then
         die "Current data exists, but .env is missing. Restore .env first or use --no-safety-backup."
     fi
