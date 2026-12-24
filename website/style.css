@@ -130,6 +130,7 @@ footer li a { display: inline-block; padding-block: .3rem; }
 @media (min-width: 44rem) { .two, .qa { grid-template-columns: 1fr 1fr; } .three, .four { grid-template-columns: 1fr 1fr; } }
 @media (min-width: 64rem) {
   .menu summary { display: none; }
+  .menu::details-content { content-visibility: visible; display: contents; } /* the menu also shows without JavaScript */
   .menu nav { position: static; display: flex; align-items: center; gap: 1.35rem; padding: 0; border: 0; background: none; font-size: .9rem; }
   .menu nav .btn + .btn { margin-left: -.75rem; }
   .hero-grid { grid-template-columns: .96fr 1.04fr; }
