@@ -1,4 +1,4 @@
-"""The legacy in-app Harvest import is retired in favor of harvest-fetch and harvest-load."""
+"""The legacy in-app Harvest import is retired in favor of the page Move in from Harvest."""
 
 import pytest
 
@@ -30,9 +30,7 @@ def test_harvest_import_route_returns_gone_without_creating_a_row(authenticated_
     assert response.status_code == 410
     payload = response.get_json()
     assert "error" in payload
-    assert "moved in" in payload["error"]
-    assert "harvest-fetch" in payload["error"]
-    assert "harvest-load" in payload["error"]
+    assert "Move in from Harvest" in payload["error"]
 
     with app.app_context():
         assert DataImport.query.count() == 0
@@ -54,8 +52,8 @@ def test_harvest_import_route_keeps_login_check(client, app):
         assert DataImport.query.count() == 0
 
 
-def test_import_export_page_shows_command_sentence_without_harvest_token_field(authenticated_client):
-    response = authenticated_client.get("/import-export")
+def test_import_export_page_shows_command_sentence_without_harvest_token_field(admin_authenticated_client):
+    response = admin_authenticated_client.get("/import-export")
 
     assert response.status_code == 200
     html = response.get_data(as_text=True)
