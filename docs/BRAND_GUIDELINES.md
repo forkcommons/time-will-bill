@@ -8,7 +8,7 @@ This document outlines the brand identity, visual guidelines, and usage rules fo
 
 ### Primary Logo
 
-The primary TimeTracker logo features a rounded square with a gradient background (blue to cyan), containing a stylized clock with a checkmark.
+The mark of Time Will Bill is a blue paper bill (`#1b4d89`) with a clock on it. A thin white edge keeps it clear on dark backgrounds. The file names still say `timetracker`, because the pages use them.
 
 **File:** `app/static/images/timetracker-logo.svg`
 

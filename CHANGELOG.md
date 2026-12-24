@@ -25,6 +25,7 @@ The first version of Time Will Bill, for small offices that bill their time: law
 
 ### Changed
 
+- The program has its own mark: a blue bill with a clock. It replaces the clock logo of TimeTracker.
 - New bills use a simple design on Letter paper for US and Canadian dollars, and on A4 for other money.
 - Bills in dollars say "Tax", not "VAT".
 - New forms start with the money and the day of the office.

@@ -3,10 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Time Will Bill: time tracking and billing on your own computer</title>
-<meta name="description" content="Time Will Bill turns the hours you write down into bills your clients can pay. Free software for small offices. It runs on your own computer.">
-<meta property="og:title" content="Time Will Bill">
-<meta property="og:description" content="Your hours go in. Your bill comes out. Free time tracking and billing for small offices.">
+<title>Time Will Bill | A free, open-source way out of Harvest</title>
+<meta name="description" content="Bring your clients, hours and bills home from Harvest. Time Will Bill is free, open-source time tracking and billing that runs on your own computer. No subscription and no price per person.">
+<meta property="og:title" content="Quit paying Harvest rent.">
+<meta property="og:description" content="Free, open-source time tracking and billing that you own. Bring your clients, hours and bills with you.">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#0b0f17">
 <link rel="icon" href="images/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -15,16 +17,17 @@
 
 <header class="top">
   <div class="wrap bar">
-    <a class="name" href="#top"><img src="images/icon.svg" alt="" width="28" height="28">Time Will Bill</a>
+    <a class="brand" href="#top"><img src="images/mark.svg" alt="" width="28" height="28">Time Will Bill</a>
     <details class="menu">
       <summary>Menu</summary>
       <nav aria-label="Main">
-        <a href="#how">How it works</a>
-        <a href="#yours">Your data</a>
-        <a href="#move">Moving in</a>
+        <a href="#why">Why leave</a>
+        <a href="#compare">Compare</a>
+        <a href="#move">Move in</a>
+        <a href="#screens">See it</a>
         <a href="#questions">Questions</a>
-        <a href="https://github.com/forkcommons/time-will-bill">GitHub</a>
-        <a class="button small" href="#install">Get it</a>
+        <a class="btn ghost small" href="https://github.com/forkcommons/time-will-bill">GitHub</a>
+        <a class="btn small" href="#install">Download</a>
       </nav>
     </details>
   </div>
@@ -34,208 +37,236 @@
 
 <section class="hero" id="top">
   <div class="wrap hero-grid">
-    <div class="hero-text">
-      <h1><span>Your hours go in.</span> <span>Your bill comes out.</span></h1>
-      <p class="lead">You did the work for your client. Time Will Bill keeps track of it and turns it into a bill you
-        can send. It is made for small offices that charge for their time, and it runs on your own computer.</p>
-      <p class="actions"><a class="button" href="#install">Get Time Will Bill</a>
-        <a class="quiet" href="#how">See how it works</a></p>
+    <div class="hero-copy">
+      <p class="pill"><span class="dot" aria-hidden="true"></span>v0.1.0 &middot; Free and open source (GPL-3.0)</p>
+      <h1>Quit paying Harvest rent.</h1>
+      <p class="sub">Own the software that sends your bills.</p>
+      <p class="lede">Bring your clients, your hours and your bills home. Time Will Bill does the everyday work you
+        do in Harvest: write down time, make the bill, see who has paid. It runs on your own computer. There is no
+        subscription, no price per person, and no new owner who can change the deal.</p>
+      <p class="actions"><a class="btn" href="#install">Get Time Will Bill</a>
+        <a class="btn plain" href="#move">See how you move</a></p>
+      <p class="tiny">The program is free. The computer or server it runs on, and looking after it, are yours.</p>
     </div>
-    <div class="proof">
-      <img class="week" src="images/week.webp" width="1500" height="640" alt="A week in Time Will Bill. Five rows of work, with the hours of Monday, Tuesday and Wednesday filled in.">
-      <img class="paper" src="images/bill.webp" width="1100" height="833" alt="A finished bill from Lee &amp; Park Law to Hill Family Trust, with two lines of work and a total of 3,525.00 US dollars.">
-    </div>
-    <p class="caption">Real screens from version 0.1.0. The office and its clients are made up.</p>
+    <figure class="frame">
+      <div class="chrome"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span>Time Will Bill 0.1.0 &middot; Bills</span><span class="tag good">GPL-3.0</span></div>
+      <img src="images/bills.webp" width="1770" height="1140" fetchpriority="high" alt="The list of bills in Time Will Bill, with totals for invoiced, paid, outstanding and overdue.">
+      <figcaption>A real screen. The office and its clients are made up.</figcaption>
+    </figure>
   </div>
 </section>
 
-<section class="problem">
-  <div class="wrap narrow">
-    <h2>The hour nobody wrote down is the hour nobody pays for.</h2>
-    <p>Ten minutes on the phone. A quick look at a contract. By Friday it is gone, and so is the money. The other half of
-      the problem comes at the end of the month, when somebody types all those notes into a bill by hand.</p>
-    <p>Time Will Bill keeps both jobs in one place. The people who do the work write down their time. The person who
-      sends the bills finds it all there, ready to check.</p>
-  </div>
-</section>
-
-<section class="how" id="how">
+<section class="alt" id="why">
   <div class="wrap">
-    <h2>From Monday morning to money in the bank</h2>
-
-    <div class="step">
-      <div>
-        <h3>Write down your time, your way</h3>
-        <p>Start a clock when the phone rings. Fill in a form after the meeting. Or type a whole week into one table on
-          Friday. All three end up in the same list.</p>
-        <p>On the road? Open it in the browser of your phone.</p>
-      </div>
-      <img class="phone" src="images/phone.webp" width="560" height="1135" loading="lazy" alt="The first page on a phone, with a large Start Timer button.">
+    <div class="head">
+      <h2>You picked Harvest. You did not pick its new owner.</h2>
+      <p>Bending Spoons, a company from Milan that buys well-known software, took over Harvest on July 31, 2025. This is
+        what has come out since then.</p>
     </div>
-
-    <div class="step wide">
-      <div>
-        <h3>Pick a client. The hours are already there.</h3>
-        <p>The program finds the hours you have not billed yet, with the right price for each. Change the words, group the
-          lines, add expenses or a discount. When you mark the bill as issued, those hours are locked, so you do not bill
-          them twice.</p>
-      </div>
-      <img src="images/draft.webp" width="1770" height="1140" loading="lazy" alt="A draft bill with the names, dates and lines of work, and a button Mark as issued.">
+    <div class="cards three">
+      <article class="card">
+        <p class="label">Price</p>
+        <p class="figure">$211 <span aria-hidden="true">&rarr;</span><span class="sr">to</span> $2,548 <small>a year</small></p>
+        <p>The renewal of a web designer who had been a customer for 13 years.</p>
+        <p class="source"><a href="https://news.bloomberglaw.com/ip-law/bending-spoons-customers-decry-outrageous-app-price-hikes">Bloomberg, August 13, 2026</a></p>
+      </article>
+      <article class="card">
+        <p class="label">Price</p>
+        <p class="figure">$130 <span aria-hidden="true">&rarr;</span><span class="sr">to</span> $2,110 <small>a month</small></p>
+        <p>The bill of a consultancy in the UK, as its head told the BBC.</p>
+        <p class="source"><a href="https://www.silicon.co.uk/e-enterprise/merger-acquisition/harvest-price-shock-631249">Silicon UK, August 31, 2026</a></p>
+      </article>
+      <article class="card">
+        <p class="label">People</p>
+        <p class="figure">Offers to leave</p>
+        <p>The new owner reports that it offered separation packages to people on the Harvest team. To staff Harvest, it moved over
+          about half of the Evernote team.</p>
+        <p class="source"><a href="https://www.sec.gov/Archives/edgar/data/2004711/000110465926079884/tm2613674-14_424b4.htm">Bending Spoons share prospectus, July 1, 2026</a></p>
+      </article>
     </div>
-
-    <div class="step wide flip">
+    <div class="panel pattern">
       <div>
-        <h3>See who has paid and who has not</h3>
-        <p>Write down a payment, all of it or a part. The list shows what is open and what is late. Made a mistake on a
-          bill? A credit note puts it right and keeps your books honest.</p>
+        <h3>Two other programs it bought got much smaller teams</h3>
+        <p>These are the company's own numbers, counted as full-time jobs, from the purchase to the end of 2024.</p>
       </div>
-      <img src="images/bills.webp" width="1770" height="1140" loading="lazy" alt="The list of bills, with totals for invoiced, paid, outstanding and overdue.">
+      <dl>
+        <div><dt>Evernote</dt><dd>341 <span aria-hidden="true">&rarr;</span><span class="sr">to</span> 60</dd></div>
+        <div><dt>StreamYard</dt><dd>154 <span aria-hidden="true">&rarr;</span><span class="sr">to</span> 44</dd></div>
+      </dl>
     </div>
+    <p class="punch">When you rent your software, somebody can buy it and change the price. When you own your copy, nobody can.</p>
+    <p class="tiny">The prices above are two reported cases. Prices differ from customer to customer. Bending Spoons says its
+      prices are in line with similar products. We found no public count of the people who left Harvest. The staff
+      numbers above are from the same prospectus.</p>
   </div>
 </section>
 
-<section class="ours">
+<section id="compare">
   <div class="wrap">
-    <div class="invoice">
-      <div class="invoice-head">
-        <h2>Our bill to you</h2>
-        <dl>
-          <dt>From</dt><dd>Fork Commons</dd>
-          <dt>Bill to</dt><dd>Your office</dd>
-          <dt>Due date</dt><dd>Never</dd>
-        </dl>
-      </div>
+    <div class="head">
+      <h2>Own it instead of renting it.</h2>
+      <p>Who sets the price, where your client list lives, and who decides what changes next.</p>
+    </div>
+    <div class="table">
       <table>
-        <thead><tr><th scope="col">What you get</th><th scope="col" class="n who">People</th><th scope="col" class="n">Amount, USD</th></tr></thead>
+        <caption class="sr">Time Will Bill and Harvest, side by side</caption>
+        <thead><tr><td></td><th scope="col" class="us">Time Will Bill 0.1.0</th><th scope="col">Harvest</th></tr></thead>
         <tbody>
-          <tr><td><b>Time</b> A clock, a form and a week table</td><td class="n who">Everyone</td><td class="n">0.00</td></tr>
-          <tr><td><b>Bills</b> By the hour or a fixed fee, with one or two taxes</td><td class="n who">Everyone</td><td class="n">0.00</td></tr>
-          <tr><td><b>Repeat bills</b> The same bill each month</td><td class="n who">Everyone</td><td class="n">0.00</td></tr>
-          <tr><td><b>Payments and credit notes</b></td><td class="n who">Everyone</td><td class="n">0.00</td></tr>
-          <tr><td><b>Expenses</b> With a photo of the receipt</td><td class="n who">Everyone</td><td class="n">0.00</td></tr>
-          <tr><td><b>Quotes</b> Tell the client the price before you start</td><td class="n who">Everyone</td><td class="n">0.00</td></tr>
-          <tr><td><b>Reports</b> Hours, open bills and profit for each project</td><td class="n who">Everyone</td><td class="n">0.00</td></tr>
+          <tr><th scope="row">Price</th><td class="us" data-name="Time Will Bill"><b>$0 for the program.</b> No subscription and no license key.</td>
+            <td data-name="Harvest">From $9 per person a month, paid yearly. More invoices, projects, clients and tasks are billed by use.</td></tr>
+          <tr><th scope="row">An office of five, one year</th><td class="us" data-name="Time Will Bill"><b>$0 for the program</b>, for five people or fifteen.</td>
+            <td data-name="Harvest">From $540, before the charges for use.</td></tr>
+          <tr><th scope="row">Who can change the deal</th><td class="us" data-name="Time Will Bill"><b>You.</b> Your copy keeps working on the terms you got it. You choose when to update.</td>
+            <td data-name="Harvest">The owner of the service.</td></tr>
+          <tr><th scope="row">Where your data lives</th><td class="us" data-name="Time Will Bill"><b>On a computer you choose:</b> a PC in your office or your own server.</td>
+            <td data-name="Harvest">On the servers of the vendor.</td></tr>
+          <tr><th scope="row">Who looks after it</th><td class="us" data-name="Time Will Bill">You do. Setup is one file on Windows, and the program makes a copy of your data each night.</td>
+            <td data-name="Harvest">The vendor.</td></tr>
+          <tr><th scope="row">Source code</th><td class="us" data-name="Time Will Bill"><b>Open.</b> Anyone may read it, change it and carry it on.</td>
+            <td data-name="Harvest">Closed.</td></tr>
         </tbody>
-        <tfoot><tr><th scope="row">Total due</th><td class="who"></td><td class="n">USD 0.00</td></tr></tfoot>
       </table>
-      <p class="terms"><b>Terms.</b> The program is free for every person in your office. You bring the computer it runs on.
-        If you rent a server, that company sends you a bill of its own.</p>
     </div>
+    <p class="tiny">Prices from the <a href="https://www.getharvest.com/pricing">Harvest price page</a>, read December 24, 2026.
+      Harvest also has a free plan for one person and two projects. If you want no part in looking after a computer, a
+      paid online service fits you better.</p>
   </div>
 </section>
 
-<section class="yours" id="yours">
+<section class="alt" id="move">
   <div class="wrap">
-    <h2>Your client list stays with you</h2>
-    <p class="lead">Who you work for, and what you do for them, is private. So the program and its data live on a computer
-      that you choose.</p>
-    <div class="ways">
-      <div>
-        <h3>On a Windows PC</h3>
-        <p>One PC in the office keeps the data. Everyone else opens it in a browser, on their own computer or phone, over
-          the office network. Best if you all work in one place.</p>
-      </div>
-      <div>
-        <h3>On a Linux server</h3>
-        <p>Rent a small server, or use a machine in the office behind a Cloudflare tunnel. People sign in from home over
-          HTTPS, the safe kind of web address. Best if you work from many places.</p>
-      </div>
+    <div class="head">
+      <h2>Bring your history with you.</h2>
+      <p>Bring in your clients, projects, tasks, people, hours, expenses, bills and payments from one page, in a few clicks.
+        Nothing changes in your Harvest account.</p>
     </div>
-    <p>The Windows version copies your data every night while the PC is on. You can also download a copy with one button.
-      The Linux version has a backup command. Usage statistics are off unless you switch them on.</p>
+    <ol class="cards four steps">
+      <li class="card"><span class="num" aria-hidden="true">1</span><h3>Copy</h3><p>Paste the account number and the token that Harvest gives you. The program reads your account and makes a copy.</p></li>
+      <li class="card"><span class="num" aria-hidden="true">2</span><h3>Check</h3><p>Read the report. It shows what will come over. Nothing is saved yet.</p></li>
+      <li class="card"><span class="num" aria-hidden="true">3</span><h3>Bring it in</h3><p>Press the button when the report looks right. Your old hours keep their old prices.</p></li>
+      <li class="card"><span class="num" aria-hidden="true">4</span><h3>Compare, then leave</h3><p>Put the totals side by side, and save your old bills as PDF files. Close the old account when you are sure.</p></li>
+    </ol>
+    <div class="notice"><p><b>Before you move:</b> we tested this with made-up data, not yet with a live Harvest account. Keep your
+      old account until you have compared the totals. Days off and estimates are not brought in. You type in retainer balances yourself.</p></div>
   </div>
 </section>
 
-<section class="move" id="move">
-  <div class="wrap move-grid">
-    <div>
-      <h2>Bring your Harvest history with you</h2>
-      <p>You do not have to start with an empty list. One page brings over your clients, projects, tasks, people, time,
-        expenses, bills and payments.</p>
-      <ol>
-        <li><b>Copy.</b> The program reads your account. It changes nothing there.</li>
-        <li><b>Check.</b> You get a report first. Nothing is saved yet.</li>
-        <li><b>Bring it in.</b> Press the button when the report looks right.</li>
-      </ol>
-      <p class="note">Tested with made-up data, not yet with a live account. Days off are listed in the report but are not
-        brought in. Keep your old account until you have compared the totals.</p>
-    </div>
-    <img src="images/move-in.webp" width="1770" height="1140" loading="lazy" alt="The page Move in from Harvest, with the steps Copy, Check and Bring it in.">
-  </div>
-</section>
-
-<section class="install" id="install">
+<section id="screens">
   <div class="wrap">
-    <h2>Set it up once</h2>
-    <div class="ways">
-      <div>
+    <div class="head">
+      <h2>From Monday morning to money in the bank.</h2>
+      <p>Real screens from version 0.1.0, with a made-up office.</p>
+    </div>
+    <div class="gallery">
+      <div data-tab="Write down time"><figure class="frame">
+        <div class="chrome"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span>The week</span></div>
+        <img src="images/week.webp" width="1500" height="640" loading="lazy" alt="A week in Time Will Bill. Five rows of work, with the hours of Monday, Tuesday and Wednesday filled in.">
+        <figcaption><b>Your time, your way.</b> Start a clock when the phone rings, fill in a form after the meeting, or type the whole week on Friday.</figcaption>
+      </figure></div>
+      <div data-tab="Make the bill"><figure class="frame">
+        <div class="chrome"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span>A draft bill</span></div>
+        <img src="images/draft.webp" width="1770" height="1140" loading="lazy" alt="A draft bill with the names, dates and lines of work, and a button Mark as issued.">
+        <figcaption><b>Pick a client. The hours are already there.</b> When you mark the bill as issued, those hours are locked, so you do not bill them twice.</figcaption>
+      </figure></div>
+      <div data-tab="Send it"><figure class="frame">
+        <div class="chrome"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span>The finished bill</span></div>
+        <img src="images/bill.webp" width="1100" height="833" loading="lazy" alt="A finished bill from Lee &amp; Park Law to Hill Family Trust, with two lines of work and a total of 3,525.00 US dollars.">
+        <figcaption><b>A clean bill with your name on it.</b> Print it, save it as a PDF, or send it by e-mail.</figcaption>
+      </figure></div>
+      <div data-tab="Move in"><figure class="frame">
+        <div class="chrome"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span>Move in from Harvest</span></div>
+        <img src="images/move-in.webp" width="1770" height="1140" loading="lazy" alt="The page Move in from Harvest, with the steps Copy, Check and Bring it in.">
+        <figcaption><b>One page, three buttons.</b> Copy, check, bring it in.</figcaption>
+      </figure></div>
+    </div>
+    <div class="cards three does">
+      <article class="card"><h3>Bill it your way</h3><p>By the hour or for a fixed fee, with one or two taxes, expenses and a discount. The same bill can go out each month.</p></article>
+      <article class="card"><h3>Know who still owes you</h3><p>Write down a payment, all of it or a part. The list shows what is open and what is late.</p></article>
+      <article class="card"><h3>See which work pays</h3><p>Reports show the hours, the hours you have not billed yet, and the profit of each project after the cost of your people.</p></article>
+      <article class="card"><h3>Tell the price first</h3><p>Send a quote before you start the work.</p></article>
+      <article class="card"><h3>Keep the receipts</h3><p>Add an expense with a photo, and put it on the bill of the client.</p></article>
+      <article class="card"><h3>Work from your phone</h3><p>Open it in the browser of your phone, on the office Wi-Fi or through your own server.</p></article>
+    </div>
+  </div>
+</section>
+
+<section class="alt" id="questions">
+  <div class="wrap">
+    <div class="head">
+      <h2>What people ask before they switch.</h2>
+      <p>Moving your bills feels risky. Here is how each part works.</p>
+    </div>
+    <div class="cards two">
+      <article class="card"><h3>Can I try it next to Harvest?</h3><p>Yes. Put it on one PC, copy your account in, and compare a month of numbers. Your Harvest account stays as it is.</p></article>
+      <article class="card"><h3>Is it ready for my office?</h3><p>This is version 0.1.0, our first. We tested it with made-up offices, not yet in a real business. So run both for a while before you switch.</p></article>
+      <article class="card"><h3>Who makes the backups?</h3><p>On Windows, the program makes a copy each night while the PC is on. Download one each week and keep it on another computer. The Linux version has a backup command.</p></article>
+      <article class="card"><h3>Who helps me when something breaks?</h3><p>The <a href="https://github.com/forkcommons/time-will-bill/blob/main/docs/USER-MANUAL.md#17-when-something-goes-wrong">user manual</a> has a list of common problems, and you can <a href="https://github.com/forkcommons/time-will-bill/issues">ask on GitHub</a>. We are a small group and do not promise an answer time.</p></article>
+    </div>
+    <div class="panel free">
+      <h3>Why is this free?</h3>
+      <p>Fork Commons makes open versions of programs that people depend on, so nobody is stuck when a company raises the price
+        or closes the doors. We call it: open source the world.</p>
+      <div class="qa">
+        <div><h4>What is the catch?</h4><p>There is no license key, no limit on people and no trial. You pay only for the computer it runs on. If you rent a server, that company sends you its own bill.</p></div>
+        <div><h4>Will it cost money later?</h4><p>The version you install stays free under the GPL-3.0 license. Nobody can take that back, and nobody can buy it away from you.</p></div>
+        <div><h4>Do you sell my data?</h4><p>We never get it. Your client data stays on the computer or server that you choose. Usage statistics are off.</p></div>
+        <div><h4>What if you stop?</h4><p>Your copy keeps working. The source code is open, so anyone may carry on. That is also how we began: Time Will Bill is a changed version of <a href="https://github.com/DRYTRIX/TimeTracker">TimeTracker</a> by Dries Peeters (DryTrix), who does not make or support it.</p></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="install">
+  <div class="wrap">
+    <div class="head">
+      <h2>Set it up once.</h2>
+      <p>One computer keeps the data. Everybody else opens it in a browser, also on a Mac or a phone.</p>
+    </div>
+    <div class="cards two">
+      <article class="card">
+        <p class="label">One office</p>
         <h3>Windows PC</h3>
-        <ol>
-          <li>Download the setup file and open it.</li>
-          <li>Choose a name, a password and your currency.</li>
-          <li>Setup opens the program in your browser.</li>
-        </ol>
-        <p><a class="button" href="https://github.com/forkcommons/time-will-bill/releases">Download for Windows</a></p>
-        <p class="note"><a href="https://github.com/forkcommons/time-will-bill/blob/main/docs/USER-MANUAL.md">Read the user manual</a>, with a picture for each step.</p>
-      </div>
-      <div>
+        <ol><li>Download the setup file and open it.</li><li>Choose a name, a password, your currency, and who may use it: only this PC, or your office network.</li><li>Setup opens the program in your browser.</li></ol>
+        <p class="actions"><a class="btn" href="https://github.com/forkcommons/time-will-bill/releases">Download for Windows</a>
+          <a class="btn plain" href="https://github.com/forkcommons/time-will-bill/blob/main/docs/USER-MANUAL.md">Read the manual</a></p>
+      </article>
+      <article class="card">
+        <p class="label">Many places</p>
         <h3>Linux server</h3>
-        <p>For the person who looks after your computers. You need Docker with the Compose plugin.</p>
+        <p>For the person who looks after your computers. Use a rented server, or a machine in the office behind a Cloudflare
+          tunnel. You need Docker with the Compose plugin.</p>
         <pre tabindex="0" aria-label="Commands for a Linux server"><code>git clone https://github.com/forkcommons/time-will-bill
 cd time-will-bill/docker/server
 ./setup.sh</code></pre>
-        <p class="note"><a href="https://github.com/forkcommons/time-will-bill/blob/main/docker/server/README.md">Read the server steps</a>
-          or the <a href="https://github.com/forkcommons/time-will-bill/blob/main/docs/TECHNICAL-GUIDE.md">technical guide</a>.</p>
-      </div>
+        <p><a href="https://github.com/forkcommons/time-will-bill/blob/main/docker/server/README.md">Server steps</a> &middot;
+          <a href="https://github.com/forkcommons/time-will-bill/blob/main/docs/TECHNICAL-GUIDE.md">Technical guide</a> &middot;
+          <a href="https://github.com/forkcommons/time-will-bill/blob/main/docs/ARCHITECTURE.md">How it is built</a></p>
+      </article>
     </div>
-  </div>
-</section>
-
-<section class="questions" id="questions">
-  <div class="wrap narrow">
-    <h2>Fair questions</h2>
-    <details open><summary>Why is this free?</summary>
-      <p>Fork Commons makes open versions of programs that people depend on, so nobody is stuck when a company raises the
-        price or closes the doors. The source code is public under the GPL-3.0 license. You need no license key. Your
-        client data never comes to us, so we cannot sell it. If we stop, your copy keeps working and anyone may carry on.</p></details>
-    <details><summary>Is it ready for my office?</summary>
-      <p>This is version 0.1.0, our first. We tested it with made-up offices, not yet in a real business. Try it next to
-        the program you use now, and compare a month of numbers before you switch.</p></details>
-    <details><summary>Does it work on a Mac?</summary>
-      <p>Yes, in the browser. The program itself must run on a Windows PC or a Linux server. There is no Mac setup file and
-        no phone app.</p></details>
-    <details><summary>Who helps me when something breaks?</summary>
-      <p>The <a href="https://github.com/forkcommons/time-will-bill/blob/main/docs/USER-MANUAL.md#17-when-something-goes-wrong">user manual</a>
-        has a list of common problems. You can also <a href="https://github.com/forkcommons/time-will-bill/issues">ask on GitHub</a>.
-        We are a small group and do not promise an answer time. If you want no part in looking after a computer, a paid
-        online service fits you better.</p></details>
-    <details><summary>Where does the program come from?</summary>
-      <p>It is a changed version of <a href="https://github.com/DRYTRIX/TimeTracker">TimeTracker</a> by Dries Peeters
-        (DryTrix). DryTrix does not make or support Time Will Bill. Programmers can read
-        <a href="https://github.com/forkcommons/time-will-bill/blob/main/docs/ARCHITECTURE.md">how it is built</a>.</p></details>
-  </div>
-</section>
-
-<section class="end">
-  <div class="wrap">
-    <h2>Send your next bill from your own computer.</h2>
-    <p class="actions"><a class="button light" href="#install">Get Time Will Bill</a>
-      <a class="quiet" href="https://github.com/forkcommons/time-will-bill/blob/main/docs/USER-MANUAL.md">Read the manual first</a></p>
+    <div class="band">
+      <div><h2>Make this your last Harvest renewal.</h2>
+        <p>Try it on one PC this week, next to the account you have now.</p></div>
+      <p class="actions"><a class="btn" href="https://github.com/forkcommons/time-will-bill/releases">Get Time Will Bill</a>
+        <a class="btn plain" href="#move">See how you move</a></p>
+    </div>
   </div>
 </section>
 </main>
 
 <footer>
-  <div class="wrap">
-    <p><b>Time Will Bill</b> 0.1.0 by <a href="https://github.com/forkcommons">Fork Commons</a></p>
-    <p><a href="https://github.com/forkcommons/time-will-bill">Source code</a>
-      <a href="https://github.com/forkcommons/time-will-bill/blob/main/docs/README.md">Documents</a>
-      <a href="https://github.com/forkcommons/time-will-bill/blob/main/CONTRIBUTING.md">Help us</a>
-      <a href="https://github.com/forkcommons/time-will-bill/blob/main/SECURITY.md">Security</a>
-      <a href="https://github.com/forkcommons/time-will-bill/blob/main/LICENSE">License (GPL-3.0)</a></p>
-    <p class="note">Harvest is a trademark of its owner. Time Will Bill is not made, checked or approved by the makers of Harvest.</p>
+  <div class="wrap foot">
+    <div><p><b>Time Will Bill</b> 0.1.0 by <a href="https://github.com/forkcommons">Fork Commons</a></p>
+      <p class="tiny">Harvest is a trademark of its owner. Time Will Bill is not made, checked or approved by the makers of
+        Harvest or by Bending Spoons.</p></div>
+    <ul>
+      <li><a href="https://github.com/forkcommons/time-will-bill">Source code</a></li>
+      <li><a href="https://github.com/forkcommons/time-will-bill/blob/main/docs/README.md">Documents</a></li>
+      <li><a href="https://github.com/forkcommons/time-will-bill/blob/main/CONTRIBUTING.md">Help us</a></li>
+      <li><a href="https://github.com/forkcommons/time-will-bill/blob/main/SECURITY.md">Security</a></li>
+      <li><a href="https://github.com/forkcommons/time-will-bill/blob/main/LICENSE">License (GPL-3.0)</a></li>
+    </ul>
   </div>
 </footer>
-<script src="menu.js"></script>
+<script src="page.js"></script>
 </body>
 </html>
