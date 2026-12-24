@@ -57,8 +57,8 @@ require_docker() {
         exit 1
     fi
     local compose_version
-    compose_version="$(docker compose version 2>/dev/null || true)"
-    if [[ ! "$compose_version" =~ (^|[[:space:]])v?2\. ]]; then
+    compose_version="$(docker compose version --short 2>/dev/null || true)"
+    if [[ ! "$compose_version" =~ ^v?([2-9]|[1-9][0-9]+)\. ]]; then
         printf '%s\n' "Docker Compose v2 is not available. Install the Docker Compose plugin, then run this again." >&2
         exit 1
     fi
