@@ -1,0 +1,141 @@
+name: ${PROJECT_NAME:-time-and-billing}
+
+x-app-image: &app-image
+  build:
+    context: ../..
+    dockerfile: Dockerfile
+  image: ${PROJECT_NAME:-time-and-billing}-app:local
+
+services:
+  init-data:
+    <<: *app-image
+    user: "0:0"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        mkdir -p /data /data/uploads /app/uploads /app/app/static/uploads /app/logs
+        chown -R 1000:1000 /data /app/uploads /app/app/static/uploads /app/logs
+    volumes:
+      - app_data:/data
+      - app_files:/app/uploads
+      - app_static_uploads:/app/app/static/uploads
+      - app_logs:/app/logs
+    restart: "no"
+
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-timetracker}
+      POSTGRES_USER: ${POSTGRES_USER:-timetracker}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      TZ: ${TZ:?Set TZ in .env}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    networks:
+      - db_internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    restart: unless-stopped
+
+  app:
+    <<: *app-image
+    environment:
+      DATABASE_URL: "postgresql+psycopg2://${POSTGRES_USER:-timetracker}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-timetracker}"
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env}
+      SETTINGS_ENCRYPTION_KEY: ${SETTINGS_ENCRYPTION_KEY:?Set SETTINGS_ENCRYPTION_KEY in .env}
+      DATA_DIR: /data
+      UPLOAD_FOLDER: /data/uploads
+      LOG_FILE: /app/logs/timetracker.log
+      TZ: ${TZ:?Set TZ in .env}
+      CURRENCY: ${CURRENCY:?Set CURRENCY in .env}
+      APP_BASE_URL: "https://${SITE_ADDRESS:?Set SITE_ADDRESS in .env}"
+      WTF_CSRF_TRUSTED_ORIGINS: "https://${SITE_ADDRESS:?Set SITE_ADDRESS in .env}"
+      PREFERRED_URL_SCHEME: https
+      SESSION_COOKIE_SECURE: "true"
+      REMEMBER_COOKIE_SECURE: "true"
+      CSRF_COOKIE_SECURE: "true"
+      WTF_CSRF_SSL_STRICT: "true"
+      ALLOW_SELF_REGISTER: "false"
+      CREATE_DEFAULT_ADMIN: "false"
+      ADMIN_USERNAMES: ""
+      ENABLE_TELEMETRY: "false"
+      VERSION_CHECK_GITHUB_REPO: ""
+      GUNICORN_MAX_REQUESTS: "0"
+      LOGIN_RATE_LIMIT: "20 per minute"
+      FLASK_ENV: production
+      REDIS_ENABLED: "false"
+      REDIS_URL: ""
+    volumes:
+      - app_data:/data
+      - app_files:/app/uploads
+      - app_static_uploads:/app/app/static/uploads
+      - app_logs:/app/logs
+    networks:
+      - edge
+      - db_internal
+    depends_on:
+      db:
+        condition: service_healthy
+      init-data:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "curl", "-f", "-s", "-o", "/dev/null", "http://localhost:8080/_ready"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 300s
+    restart: unless-stopped
+
+  caddy:
+    profiles: ["public"]
+    image: caddy:2-alpine
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?Set SITE_ADDRESS in .env}
+      CADDY_TLS: ${CADDY_TLS:-}
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - edge
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+
+  cloudflared:
+    profiles: ["tunnel"]
+    image: cloudflare/cloudflared:2025.6.1
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    networks:
+      - edge
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+
+networks:
+  edge:
+    driver: bridge
+  db_internal:
+    driver: bridge
+    internal: true
+
+volumes:
+  app_data:
+  app_files:
+  app_static_uploads:
+  app_logs:
+  db_data:
+  caddy_data:
+  caddy_config:

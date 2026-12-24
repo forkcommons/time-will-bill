@@ -1,0 +1,10 @@
+{$SITE_ADDRESS} {
+    encode zstd gzip
+    request_body {
+        max_size 20MB
+    }
+    tls {$CADDY_TLS} {
+        protocols tls1.2 tls1.3
+    }
+    reverse_proxy app:8080
+}
