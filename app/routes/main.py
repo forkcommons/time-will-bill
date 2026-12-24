@@ -609,6 +609,12 @@ def dashboard():
     template_data["dashboard_present_ids"] = [item["id"] for item in dashboard_grid]
     template_data["default_widget_order"] = list(DEFAULT_WIDGET_ORDER)
     template_data["default_dashboard_grid"] = [dict(i) for i in DEFAULT_GRID]
+    if not current_app.config.get("SUPPORT_UI_ENABLED"):
+        # Without this, the edit view offers a "Support" box that can never show anything.
+        for key in ("widget_ids", "widget_order", "default_widget_order"):
+            template_data[key] = [w for w in template_data[key] if w != "support"]
+        for key in ("dashboard_grid", "default_dashboard_grid"):
+            template_data[key] = [i for i in template_data[key] if i["id"] != "support"]
 
     return render_template("main/dashboard.html", **template_data)
 

@@ -47,3 +47,9 @@ def test_translations_follow_the_new_name():
             catalog = read_po(handle)
         assert "Help improve Time Will Bill" in catalog, po
         assert "Help improve TimeTracker" not in catalog, po
+
+
+def test_dashboard_has_no_empty_support_box(admin_authenticated_client):
+    page = admin_authenticated_client.get("/dashboard").get_data(as_text=True)
+    assert 'gs-id="workday"' in page
+    assert 'gs-id="support"' not in page

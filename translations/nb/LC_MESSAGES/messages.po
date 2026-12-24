@@ -37013,13 +37013,13 @@ msgstr ""
 
 #: app/templates/user/license.html:20
 msgid ""
-"Your contribution helps keep Time Will Bill free and actively maintained. "
+"Your contribution helps keep TimeTracker free and actively maintained. "
 "You will see your Supporter badge in the app, and support prompts are "
 "minimized for everyone on this instance."
 msgstr ""
 
 #: app/templates/user/license.html:23
-msgid "Removes the 'Generated with Time Will Bill' line from exported PDFs."
+msgid "Removes the 'Generated with TimeTracker' line from exported PDFs."
 msgstr ""
 
 #: app/templates/user/license.html:28

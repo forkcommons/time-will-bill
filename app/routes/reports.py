@@ -480,7 +480,7 @@ def export_csv():
         output.seek(0)
 
         # Create filename with filters indication
-        filename_parts = [f"timetracker_export_{start_date}_to_{end_date}"]
+        filename_parts = [f"timewillbill_export_{start_date}_to_{end_date}"]
         if project_id:
             filename_parts.append("project")
         if client_id:
@@ -1168,7 +1168,7 @@ def export_excel():
     )
 
     # Create Excel file
-    output, filename = create_time_entries_excel(entries, filename_prefix="timetracker_export")
+    output, filename = create_time_entries_excel(entries, filename_prefix="timewillbill_export")
 
     # Track Excel export event
     log_event(
