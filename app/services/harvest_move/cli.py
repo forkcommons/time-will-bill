@@ -124,6 +124,28 @@ def register_harvest_commands(app):
         if not report.get("ok"):
             raise SystemExit(1)
 
+    @app.cli.command("harvest-move-in-run", hidden=True)
+    @with_appcontext
+    @click.option("--step", "step", required=True, type=click.Choice(["fetch", "check", "load", "files"]))
+    @click.option("--folder", "folder", type=click.Path(file_okay=False, path_type=Path), default=None)
+    @click.option("--admin", "admin_username", default=None)
+    @click.option("--root", "root", type=click.Path(file_okay=False, path_type=Path), default=None)
+    @click.option("--job-id", "job_id", default=None)
+    @click.option("--export-id", "export_id", default=None)
+    def harvest_move_in_run(step, folder, admin_username, root, job_id, export_id):
+        from app.services.harvest_move import jobs
+
+        status = jobs.run_cli_job(
+            step,
+            folder=folder,
+            admin_username=admin_username,
+            root=root,
+            job_id=job_id,
+            export_id=export_id,
+        )
+        if status.get("status") != "ok":
+            raise SystemExit(1)
+
 
 def _write_report(path: Path, report: dict[str, Any]) -> None:
     destination = Path(path)

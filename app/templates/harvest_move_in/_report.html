@@ -1,0 +1,417 @@
+{% macro invoice_table(rows) %}
+    {% if rows %}
+    <div class="overflow-x-auto">
+        <table class="w-full text-sm text-left">
+            <thead>
+                <tr class="border-b border-border-light dark:border-border-dark">
+                    <th class="py-2 pr-3">{{ _('Currency') }}</th>
+                    <th class="py-2 pr-3">{{ _('State') }}</th>
+                    <th class="py-2 pr-3">{{ _('Count') }}</th>
+                    <th class="py-2 pr-3">{{ _('Total') }}</th>
+                    <th class="py-2 pr-3">{{ _('Tax') }}</th>
+                    <th class="py-2 pr-3">{{ _('Paid') }}</th>
+                    <th class="py-2 pr-3">{{ _('Owed') }}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in rows %}
+                <tr class="border-b border-border-light dark:border-border-dark">
+                    <td class="py-2 pr-3">{{ row.currency }}</td>
+                    <td class="py-2 pr-3">{{ row.state }}</td>
+                    <td class="py-2 pr-3">{{ row.count }}</td>
+                    <td class="py-2 pr-3">{{ display_money(row.total) }}</td>
+                    <td class="py-2 pr-3">{{ display_money(row.tax) }}</td>
+                    <td class="py-2 pr-3">{{ display_money(row.paid) }}</td>
+                    <td class="py-2 pr-3">{{ display_money(row.owed) }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <p class="text-sm text-gray-500 dark:text-gray-400">{{ _('None') }}</p>
+    {% endif %}
+{% endmacro %}
+
+{% macro expense_table(rows) %}
+    {% if rows %}
+    <div class="overflow-x-auto">
+        <table class="w-full text-sm text-left">
+            <thead>
+                <tr class="border-b border-border-light dark:border-border-dark">
+                    <th class="py-2 pr-3">{{ _('Currency') }}</th>
+                    <th class="py-2 pr-3">{{ _('Count') }}</th>
+                    <th class="py-2 pr-3">{{ _('Total') }}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in rows %}
+                <tr class="border-b border-border-light dark:border-border-dark">
+                    <td class="py-2 pr-3">{{ row.currency }}</td>
+                    <td class="py-2 pr-3">{{ row.count }}</td>
+                    <td class="py-2 pr-3">{{ display_money(row.total) }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <p class="text-sm text-gray-500 dark:text-gray-400">{{ _('None') }}</p>
+    {% endif %}
+{% endmacro %}
+
+{% macro report_panel(view, saved=False) %}
+{% set kind_names = {
+    'users': _('People'),
+    'clients': _('Clients'),
+    'contacts': _('Contacts'),
+    'projects': _('Projects'),
+    'tasks': _('Tasks'),
+    'rates': _('Rates'),
+    'time_entries': _('Hours'),
+    'expense_categories': _('Expense types'),
+    'expenses': _('Expenses'),
+    'invoices': _('Bills'),
+    'payments': _('Payments'),
+    'fees': _('Fees'),
+    'roles': _('Roles'),
+    'estimates': _('Estimates'),
+    'pto_types': _('Time off types'),
+    'pto_balances': _('Time off balances')
+} %}
+<div class="space-y-5">
+    <div class="rounded-lg border p-4 {% if view.ok %}border-green-300 bg-green-50 dark:border-green-800 dark:bg-green-950/30{% else %}border-amber-300 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/30{% endif %}">
+        {% if view.ok %}
+        <p class="font-medium text-green-900 dark:text-green-100">{{ _('All checks passed.') }}{% if not saved %} {{ _('Nothing is saved yet.') }}{% endif %}</p>
+        {% else %}
+        <p class="font-medium text-amber-900 dark:text-amber-100">{{ _('Some checks did not pass.') }}{% if not saved %} {{ _('Nothing is saved yet.') }}{% endif %}</p>
+        {% endif %}
+    </div>
+
+    {% if view.not_saved_lines %}
+    <div class="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100">
+        <p class="font-medium">{{ _('Fix these first:') }}</p>
+        <ul class="mt-2 list-disc space-y-1 pl-5">
+            {% for line in view.not_saved_lines %}
+            <li>{{ _(line) }}</li>
+            {% endfor %}
+        </ul>
+    </div>
+    {% endif %}
+
+    {% if view.created_users_notice %}
+    <div class="rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900 dark:border-blue-800 dark:bg-blue-950/30 dark:text-blue-100">
+        {{ view.created_users_notice }}
+    </div>
+    {% endif %}
+
+    {% if view.wrong_rates %}
+    <section class="rounded-lg border border-amber-300 p-4 dark:border-amber-800">
+        <h4 class="font-semibold text-gray-900 dark:text-white">{{ _('Check before you bill') }}</h4>
+        <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">{{ _('These unbilled hours use a different rate in Harvest and here.') }}</p>
+        <div class="mt-3 overflow-x-auto">
+            <table class="w-full text-sm text-left">
+                <thead>
+                    <tr class="border-b border-border-light dark:border-border-dark">
+                        <th class="py-2 pr-3">{{ _('Project') }}</th>
+                        <th class="py-2 pr-3">{{ _('Hours') }}</th>
+                        <th class="py-2 pr-3">{{ _('Harvest') }}</th>
+                        <th class="py-2 pr-3">{{ _('Here') }}</th>
+                        <th class="py-2 pr-3">{{ _('Difference') }}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in view.wrong_rates %}
+                    <tr class="border-b border-border-light dark:border-border-dark">
+                        <td class="py-2 pr-3">{{ row.name }}</td>
+                        <td class="py-2 pr-3">{{ display_number(row.hours) }}</td>
+                        <td class="py-2 pr-3">{{ display_money(row.harvest_value) }}</td>
+                        <td class="py-2 pr-3">{{ display_money(row.local_value) }}</td>
+                        <td class="py-2 pr-3">{{ display_money(row.difference) }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <p class="mt-2 text-sm font-medium">{{ _('Total difference') }}: {{ display_money(view.wrong_total) }}</p>
+    </section>
+    {% endif %}
+
+    <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <div>
+            <h4 class="font-semibold text-gray-900 dark:text-white">{{ _('Made new') }}</h4>
+            {% if view.created_rows %}
+            <ul class="mt-1 text-sm text-gray-700 dark:text-gray-300">
+                {% for row in view.created_rows %}
+                <li>{{ kind_names.get(row.kind, row.kind) }}: {{ row.count }}</li>
+                {% endfor %}
+            </ul>
+            {% else %}
+            <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ _('None') }}</p>
+            {% endif %}
+        </div>
+        <div>
+            <h4 class="font-semibold text-gray-900 dark:text-white">{{ _('Already here') }}</h4>
+            {% if view.already_there_rows %}
+            <ul class="mt-1 text-sm text-gray-700 dark:text-gray-300">
+                {% for row in view.already_there_rows %}
+                <li>{{ kind_names.get(row.kind, row.kind) }}: {{ row.count }}</li>
+                {% endfor %}
+            </ul>
+            {% else %}
+            <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ _('None') }}</p>
+            {% endif %}
+        </div>
+        <div>
+            <h4 class="font-semibold text-gray-900 dark:text-white">{{ _('Skipped') }}</h4>
+            {% if view.skipped_rows %}
+            <ul class="mt-1 text-sm text-gray-700 dark:text-gray-300">
+                {% for row in view.skipped_rows %}
+                <li>{{ kind_names.get(row.kind, row.kind) }}: {{ row.count }}</li>
+                {% endfor %}
+            </ul>
+            {% else %}
+            <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ _('None') }}</p>
+            {% endif %}
+        </div>
+    </div>
+
+    <section>
+        <h4 class="font-semibold text-gray-900 dark:text-white">{{ _('Hours by year') }}</h4>
+        {% if view.hours_rows %}
+        <div class="mt-2 overflow-x-auto">
+            <table class="w-full text-sm text-left">
+                <thead>
+                    <tr class="border-b border-border-light dark:border-border-dark">
+                        <th class="py-2 pr-3">{{ _('Year') }}</th>
+                        <th class="py-2 pr-3">{{ _('Harvest') }}</th>
+                        <th class="py-2 pr-3">{{ _('Here') }}</th>
+                        <th class="py-2 pr-3">{{ _('Difference') }}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in view.hours_rows %}
+                    <tr class="border-b border-border-light dark:border-border-dark">
+                        <td class="py-2 pr-3">{{ row.year }}</td>
+                        <td class="py-2 pr-3">{{ display_number(row.harvest) }}</td>
+                        <td class="py-2 pr-3">{{ display_number(row.here) }}</td>
+                        <td class="py-2 pr-3">{{ display_number(row.difference) }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ _('No hours.') }}</p>
+        {% endif %}
+        {% if not view.hours_ok %}
+        <p class="mt-2 text-sm font-medium text-amber-800 dark:text-amber-300">{{ _('Hours differ for') }}: {{ view.differing_years|join(', ') }}</p>
+        {% endif %}
+        <p class="mt-2 text-sm text-gray-700 dark:text-gray-300">
+            {{ _('Uninvoiced billable hours') }}:
+            {{ _('Harvest') }} {{ display_number(view.uninvoiced_hours.file) }},
+            {{ _('Here') }} {{ display_number(view.uninvoiced_hours.database) }}
+            {% if not view.uninvoiced_hours.ok %} — {{ _('These differ.') }}{% endif %}
+        </p>
+    </section>
+
+    {% if view.amount_rows %}
+    <section>
+        <h4 class="font-semibold text-gray-900 dark:text-white">{{ _('Billable amount by year') }}</h4>
+        <div class="mt-2 overflow-x-auto">
+            <table class="w-full text-sm text-left">
+                <thead>
+                    <tr class="border-b border-border-light dark:border-border-dark">
+                        <th class="py-2 pr-3">{{ _('Year') }}</th>
+                        <th class="py-2 pr-3">{{ _('Harvest') }}</th>
+                        <th class="py-2 pr-3">{{ _('Here') }}</th>
+                        <th class="py-2 pr-3">{{ _('Difference') }}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in view.amount_rows %}
+                    <tr class="border-b border-border-light dark:border-border-dark">
+                        <td class="py-2 pr-3">{{ row.year }}</td>
+                        <td class="py-2 pr-3">{{ display_money(row.harvest) }}</td>
+                        <td class="py-2 pr-3">{{ display_money(row.here) }}</td>
+                        <td class="py-2 pr-3">{{ display_money(row.difference) }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if not view.amount_ok %}
+        <p class="mt-2 text-sm font-medium text-amber-800 dark:text-amber-300">{{ _('The billable amounts differ.') }}</p>
+        {% endif %}
+    </section>
+    {% endif %}
+
+    <section>
+        <h4 class="font-semibold text-gray-900 dark:text-white">{{ _('Rate differences') }}</h4>
+        <p class="mt-1 text-sm text-gray-700 dark:text-gray-300">
+            {{ view.rate_difference_count }} ({{ _('Here minus Harvest') }}: {{ display_money(view.rate_difference_money) }})
+        </p>
+        {% if view.rate_examples %}
+        <details class="mt-2">
+            <summary class="cursor-pointer text-sm text-primary">{{ _('Show examples') }}</summary>
+            <div class="mt-2 overflow-x-auto">
+                <table class="w-full text-sm text-left">
+                    <thead>
+                        <tr class="border-b border-border-light dark:border-border-dark">
+                            <th class="py-2 pr-3">{{ _('Date') }}</th>
+                            <th class="py-2 pr-3">{{ _('Hours') }}</th>
+                            <th class="py-2 pr-3">{{ _('Harvest rate') }}</th>
+                            <th class="py-2 pr-3">{{ _('Here rate') }}</th>
+                            <th class="py-2 pr-3">{{ _('Difference') }}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in view.rate_examples %}
+                        <tr class="border-b border-border-light dark:border-border-dark">
+                            <td class="py-2 pr-3">{{ row.spent_date }}</td>
+                            <td class="py-2 pr-3">{{ display_number(row.hours) }}</td>
+                            <td class="py-2 pr-3">{{ display_money(row.harvest_rate) }}</td>
+                            <td class="py-2 pr-3">{{ display_money(row.local_rate) }}</td>
+                            <td class="py-2 pr-3">{{ display_money(row.money_difference) }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </details>
+        {% endif %}
+    </section>
+
+    <section>
+        <h4 class="font-semibold text-gray-900 dark:text-white">{{ _('Bills') }}</h4>
+        <div class="mt-2 grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <div>
+                <h5 class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ _('From Harvest') }}</h5>
+                {{ invoice_table(view.invoice_rows_harvest) }}
+            </div>
+            <div>
+                <h5 class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ _('Here') }}</h5>
+                {{ invoice_table(view.invoice_rows_here) }}
+            </div>
+        </div>
+        {% if not view.invoices_ok %}
+        <p class="mt-2 text-sm font-medium text-amber-800 dark:text-amber-300">{{ _('Bills differ.') }}</p>
+        {% endif %}
+    </section>
+
+    <section>
+        <h4 class="font-semibold text-gray-900 dark:text-white">{{ _('Closed bills') }}</h4>
+        <p class="mt-1 text-sm text-gray-700 dark:text-gray-300">
+            {{ _('From Harvest') }}: {{ view.closed_harvest.get('count', 0) }}, {{ _('owed') }} {{ display_money(view.closed_harvest.get('owed', 0)) }}.
+            {{ _('Here') }}: {{ view.closed_here.get('count', 0) }}, {{ _('owed') }} {{ display_money(view.closed_here.get('owed', 0)) }}.
+        </p>
+        {% if not view.closed_ok %}
+        <p class="mt-1 text-sm font-medium text-amber-800 dark:text-amber-300">{{ _('Closed bills differ.') }}</p>
+        {% endif %}
+    </section>
+
+    <section>
+        <h4 class="font-semibold text-gray-900 dark:text-white">{{ _('Expenses') }}</h4>
+        <div class="mt-2 grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <div>
+                <h5 class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ _('From Harvest') }}</h5>
+                {{ expense_table(view.expense_rows_harvest) }}
+            </div>
+            <div>
+                <h5 class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ _('Here') }}</h5>
+                {{ expense_table(view.expense_rows_here) }}
+            </div>
+        </div>
+        <p class="mt-2 text-sm text-gray-700 dark:text-gray-300">
+            {{ _('Uninvoiced billable expenses') }}:
+            {{ _('From Harvest') }} {{ view.expense_uninvoiced_file.get('count', 0) }} / {{ display_money(view.expense_uninvoiced_file.get('total', 0)) }},
+            {{ _('Here') }} {{ view.expense_uninvoiced_here.get('count', 0) }} / {{ display_money(view.expense_uninvoiced_here.get('total', 0)) }}
+            {% if not view.expense_uninvoiced_ok %} — {{ _('These differ.') }}{% endif %}
+        </p>
+        {% if not view.expenses_ok %}
+        <p class="mt-1 text-sm font-medium text-amber-800 dark:text-amber-300">{{ _('Expenses differ.') }}</p>
+        {% endif %}
+    </section>
+
+    <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <section>
+            <h4 class="font-semibold text-gray-900 dark:text-white">{{ _('Receipts') }}</h4>
+            <p class="mt-1 text-sm text-gray-700 dark:text-gray-300">{{ _('Copied') }}: {{ view.receipts_copied }}. {{ _('Missing') }}: {{ view.receipts_missing }}.</p>
+        </section>
+        <section>
+            <h4 class="font-semibold text-gray-900 dark:text-white">{{ _('Fees') }}</h4>
+            <p class="mt-1 text-sm text-gray-700 dark:text-gray-300">
+                {{ _('From Harvest') }}: {{ view.fee_file.get('count', 0) }} / {{ display_money(view.fee_file.get('total', 0)) }}.
+                {{ _('Here') }}: {{ view.fee_database.get('count', 0) }} / {{ display_money(view.fee_database.get('total', 0)) }},
+                {{ _('unbilled') }} {{ view.fee_database.get('unbilled', 0) }}.
+            </p>
+            {% if not view.fees_ok %}
+            <p class="mt-1 text-sm font-medium text-amber-800 dark:text-amber-300">{{ _('Fees differ.') }}</p>
+            {% endif %}
+        </section>
+    </div>
+
+    <section>
+        <h4 class="font-semibold text-gray-900 dark:text-white">{{ _('Retainers') }}</h4>
+        <p class="mt-1 text-sm text-gray-700 dark:text-gray-300">{{ view.retainers_count }} {{ _('bill(s) name a retainer.') }} {{ _('Retainer balances must be entered by hand.') }}</p>
+    </section>
+
+    {% if view.different_rows %}
+    <section>
+        <h4 class="font-semibold text-gray-900 dark:text-white">{{ _('Different') }}</h4>
+        <div class="mt-2 overflow-x-auto">
+            <table class="w-full text-sm text-left">
+                <thead>
+                    <tr class="border-b border-border-light dark:border-border-dark">
+                        <th class="py-2 pr-3">{{ _('Kind') }}</th>
+                        <th class="py-2 pr-3">{{ _('Harvest ID') }}</th>
+                        <th class="py-2 pr-3">{{ _('Bill') }}</th>
+                        <th class="py-2 pr-3">{{ _('Field') }}</th>
+                        <th class="py-2 pr-3">{{ _('Harvest') }}</th>
+                        <th class="py-2 pr-3">{{ _('Here') }}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in view.different_rows %}
+                    <tr class="border-b border-border-light dark:border-border-dark">
+                        <td class="py-2 pr-3">{{ row.kind }}</td>
+                        <td class="py-2 pr-3">{{ row.harvest_id }}</td>
+                        <td class="py-2 pr-3">{{ row.bill_number if row.bill_number not in (None, '') else _('None') }}</td>
+                        <td class="py-2 pr-3">{{ row.field }}</td>
+                        <td class="py-2 pr-3">{% if row.harvest_value is none %}{{ _('None') }}{% else %}{{ display_number(row.harvest_value) }}{% endif %}</td>
+                        <td class="py-2 pr-3">{% if row.stored_value is none %}{{ _('None') }}{% else %}{{ display_number(row.stored_value) }}{% endif %}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+    {% endif %}
+
+    {% if view.not_loaded_rows %}
+    <section>
+        <h4 class="font-semibold text-gray-900 dark:text-white">{{ _('Not brought in yet') }}</h4>
+        <ul class="mt-1 text-sm text-gray-700 dark:text-gray-300">
+            {% for row in view.not_loaded_rows %}
+            <li>{{ kind_names.get(row.kind, row.kind) }}: {{ row.count }}</li>
+            {% endfor %}
+        </ul>
+    </section>
+    {% endif %}
+
+    {% if view.running_timers_count %}
+    <p class="text-sm text-gray-700 dark:text-gray-300">{{ _('Running timers not copied') }}: {{ view.running_timers_count }}</p>
+    {% endif %}
+
+    {% if view.warnings %}
+    <section>
+        <h4 class="font-semibold text-gray-900 dark:text-white">{{ _('Warnings') }} ({{ view.warnings|length }})</h4>
+        <ul class="mt-1 list-disc space-y-1 pl-5 text-sm text-gray-700 dark:text-gray-300">
+            {% for warning in view.warnings %}
+            <li>{{ warning }}</li>
+            {% endfor %}
+        </ul>
+    </section>
+    {% endif %}
+</div>
+{% endmacro %}

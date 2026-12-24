@@ -96,6 +96,11 @@
                 <div class="mb-6">
                     <h3 class="text-lg font-medium text-gray-900 dark:text-white mb-2">{{ _('Import from Harvest') }}</h3>
                     <p class="text-sm text-gray-600 dark:text-gray-400">{{ _('Harvest is now moved in with the harvest-fetch and harvest-load commands.') }}</p>
+                    {% if current_user.is_admin and not config.get('DEMO_MODE') %}
+                    <a href="{{ url_for('harvest_move_in.index') }}" class="inline-flex items-center mt-3 bg-orange-600 text-white px-4 py-2 rounded hover:bg-orange-700 transition">
+                        <i class="fas fa-file-import mr-2" aria-hidden="true"></i>{{ _('Move in from Harvest') }}
+                    </a>
+                    {% endif %}
                 </div>
 
                 {% if current_user.is_admin %}
