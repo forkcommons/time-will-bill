@@ -11,12 +11,26 @@ def _normalize_username(username):
 
 
 def get_configured_admin_usernames(config=None):
-    """Return lowercased ADMIN_USERNAMES from config (or current app)."""
+    """Return lowercased ADMIN_USERNAMES from config (or current app).
+
+    An explicitly empty list stays empty; only a missing setting keeps the
+    historical ``admin`` default. This prevents an empty setting from reserving
+    or promoting ``admin``.
+    """
     if config is None:
         if not has_app_context():
             return ["admin"]
         config = current_app.config
-    return [u.strip().lower() for u in (config.get("ADMIN_USERNAMES") or ["admin"]) if u and str(u).strip()]
+    raw = config.get("ADMIN_USERNAMES", ["admin"])
+    if raw is None:
+        raw = ["admin"]
+    if isinstance(raw, str):
+        raw = raw.split(",")
+    try:
+        entries = list(raw)
+    except TypeError:
+        return []
+    return [str(u).strip().lower() for u in entries if u and str(u).strip()]
 
 
 def is_configured_admin_username(username, config=None):

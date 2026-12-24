@@ -1,5 +1,5 @@
 """
-Privacy-aware install census (opt-out for new installs) and local helpers.
+Privacy-aware install census (opt-in for new installs) and local helpers.
 
 - Census ping (first_seen / heartbeat / upgraded / goodbye): when sharing is enabled.
 - Detailed product event streaming: no-op in v1 (helpers retained for API stability).

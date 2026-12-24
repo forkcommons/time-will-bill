@@ -44,7 +44,7 @@ def is_telemetry_enabled() -> bool:
 
     When ``ENABLE_TELEMETRY`` is set in the environment (tests/ops override or
     kill-switch), that value wins. When unset, use the Admin/setup preference
-    from installation config (new installs default on; missing preference stays
+    from installation config (new installs default off; missing preference stays
     off until consent is answered).
     """
     # Environment variable takes precedence for tests/CI and explicit overrides

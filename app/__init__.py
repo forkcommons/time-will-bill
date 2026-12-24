@@ -163,6 +163,75 @@ def track_page_view(page_name, user_id=None, properties=None):
         logging.getLogger(__name__).debug("Telemetry track_page_view failed: %s", e)
 
 
+def _is_sqlite_file_database(db_uri) -> bool:
+    """True for an on-disk SQLite database URI (false for memory and other backends)."""
+    if not isinstance(db_uri, str) or not db_uri.startswith("sqlite"):
+        return False
+    try:
+        from sqlalchemy.engine import make_url
+
+        url = make_url(db_uri)
+    except Exception:
+        return False
+    if url.get_backend_name() != "sqlite":
+        return False
+    database = (url.database or "").strip()
+    if not database or database == ":memory:":
+        return False
+    database_lower = database.lower()
+    if database_lower == "file::memory:" or (
+        database_lower.startswith("file:") and "mode=memory" in database_lower
+    ):
+        return False
+    if str(url.query.get("mode", "")).lower() == "memory":
+        return False
+    return True
+
+
+def _apply_sqlite_file_pragmas(dbapi_connection) -> None:
+    """Apply durable SQLite file settings on a new DBAPI connection.
+
+    Test runs use the fastsqlite plugin, which deliberately switches
+    journal_mode/synchronous to memory/off. Leave that pair alone when present;
+    busy_timeout is safe either way. Never enable foreign_keys here.
+    """
+    if not dbapi_connection.__class__.__module__.startswith("sqlite3"):
+        return
+    cur = dbapi_connection.cursor()
+    try:
+        mode_row = cur.execute("PRAGMA journal_mode").fetchone()
+        sync_row = cur.execute("PRAGMA synchronous").fetchone()
+        mode = str(mode_row[0]).lower() if mode_row and mode_row[0] is not None else ""
+        try:
+            sync = int(sync_row[0]) if sync_row and sync_row[0] is not None else None
+        except (TypeError, ValueError):
+            sync = None
+        if not (mode == "memory" and sync == 0):
+            cur.execute("PRAGMA journal_mode=WAL")
+            cur.execute("PRAGMA synchronous=NORMAL")
+        cur.execute("PRAGMA busy_timeout=30000")
+    finally:
+        cur.close()
+
+
+def _configure_sqlite_file_pragmas(app, db_uri) -> None:
+    """Attach file-database pragmas to this app's SQLite engine only."""
+    if not _is_sqlite_file_database(db_uri):
+        return
+    try:
+        from sqlalchemy import event
+
+        with app.app_context():
+            engine = db.engine
+
+        def _on_connect(dbapi_connection, connection_record):
+            _apply_sqlite_file_pragmas(dbapi_connection)
+
+        event.listen(engine, "connect", _on_connect)
+    except Exception as exc:
+        app.logger.debug("Could not configure SQLite file pragmas: %s", exc)
+
+
 def create_app(config=None):
     """Application factory pattern"""
     app = Flask(__name__)
@@ -362,6 +431,7 @@ def create_app(config=None):
 
     # Initialize extensions
     db.init_app(app)
+    _configure_sqlite_file_pragmas(app, db_uri)
 
     # Clients of invoices issued from a DRAFT-… draft are notified once the issue is committed. Registered
     # after db.init_app: teardown runs in reverse, so the session is still there.
@@ -1693,8 +1763,11 @@ def create_app(config=None):
         try:
             from flask_login import current_user
 
+            from app.utils.database_bootstrap import create_default_admin_enabled
             from app.utils.deleted_usernames import is_configured_admin_username
 
+            if not create_default_admin_enabled(app):
+                return
             if not current_user or not getattr(current_user, "is_authenticated", False):
                 return
             if (

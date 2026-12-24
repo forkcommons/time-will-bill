@@ -1758,7 +1758,7 @@ def toggle_telemetry():
 def census_consent():
     """
     One-time re-consent when census_consent_version is behind the current policy
-    (e.g. after the switch to opt-out default).
+    (e.g. after a consent policy change).
 
     Expects form field ``decision`` = ``yes`` or ``no``.
     """

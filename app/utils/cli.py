@@ -1,14 +1,88 @@
+import json
 import os
-import shutil
+import re
 from datetime import datetime, timedelta
 
 import click
+from flask import current_app
 from flask.cli import with_appcontext
 
 from app import db
 from app.models import Client, Project, RecurringBlock, Settings, TimeEntry, User
 from app.utils.backup import create_backup, restore_backup
 from app.utils.permissions_seed import migrate_legacy_users, seed_all, seed_permissions, seed_roles
+
+_FIRST_SETUP_FIELDS = ("username", "password", "company_name", "timezone", "currency")
+
+
+def _read_first_setup_payload(from_file):
+    """Read and validate the first-setup JSON file."""
+    try:
+        with open(from_file, "r", encoding="utf-8-sig") as fh:
+            data = json.load(fh)
+    except FileNotFoundError:
+        raise ValueError("file not found")
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"not valid JSON: {exc.msg}")
+    except OSError as exc:
+        raise ValueError(f"could not read file: {exc.strerror or exc}")
+
+    if not isinstance(data, dict):
+        raise ValueError("expected a JSON object")
+
+    missing = [name for name in _FIRST_SETUP_FIELDS if name not in data]
+    if missing:
+        raise ValueError("missing " + ", ".join(missing))
+    bad_types = [name for name in _FIRST_SETUP_FIELDS if not isinstance(data.get(name), str)]
+    if bad_types:
+        raise ValueError("text expected for " + ", ".join(bad_types))
+
+    username = data["username"].strip().lower()
+    password = data["password"]
+    company_name = data["company_name"].strip()
+    timezone_name = data["timezone"].strip()
+    currency = data["currency"].strip()
+
+    if not username:
+        raise ValueError("username is required")
+    if not re.match(r"^[a-z0-9._-]{1,100}$", username):
+        raise ValueError("username must use letters, numbers, dots, dashes or underscores")
+    if not password.strip() or len(password) < 8:
+        raise ValueError("password must be at least 8 characters")
+    if not company_name:
+        raise ValueError("company name is required")
+    if len(company_name) > 200:
+        raise ValueError("company name is too long")
+    if not timezone_name:
+        raise ValueError("time zone is required")
+    try:
+        from zoneinfo import ZoneInfo
+
+        ZoneInfo(timezone_name)
+    except Exception:
+        raise ValueError("time zone is not valid")
+    if not currency:
+        raise ValueError("currency is required")
+    if not re.fullmatch(r"[A-Za-z]{3}", currency):
+        raise ValueError("currency must be a 3-letter code")
+
+    return {
+        "username": username,
+        "password": password,
+        "company_name": company_name,
+        "timezone": timezone_name,
+        "currency": currency,
+    }
+
+
+def _remove_first_setup_file(path):
+    """Delete the credential-bearing input file when it exists."""
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        return
+    except OSError as exc:
+        click.echo(f"Could not delete setup file: {exc}", err=True)
 
 
 def register_cli_commands(app):
@@ -30,27 +104,142 @@ def register_cli_commands(app):
             db.session.commit()
             click.echo("Database initialized with default settings")
 
-        # Ensure admin user exists and has role 'admin'
-        admin_username = os.getenv("ADMIN_USERNAMES", "admin").split(",")[0].strip().lower()
-        existing = User.query.filter_by(username=admin_username).first()
-        if not existing:
-            admin_user = User(username=admin_username, role="admin")
-            admin_user.is_active = True
-            db.session.add(admin_user)
-            db.session.commit()
-            click.echo(f"Created admin user: {admin_username}")
-        elif existing.role != "admin":
-            existing.role = "admin"
-            existing.is_active = True
-            db.session.commit()
-            click.echo(f"Promoted user '{admin_username}' to admin")
+        # Ensure admin user exists and has role 'admin' unless startup admin creation is disabled
+        from app.utils.database_bootstrap import create_default_admin_enabled
+        from app.utils.deleted_usernames import get_configured_admin_usernames
+
+        if create_default_admin_enabled(current_app):
+            admin_usernames = get_configured_admin_usernames(current_app.config)
+            if admin_usernames:
+                admin_username = admin_usernames[0]
+                existing = User.query.filter_by(username=admin_username).first()
+                if not existing:
+                    admin_user = User(username=admin_username, role="admin")
+                    admin_user.is_active = True
+                    db.session.add(admin_user)
+                    db.session.commit()
+                    click.echo(f"Created admin user: {admin_username}")
+                elif existing.role != "admin":
+                    existing.role = "admin"
+                    existing.is_active = True
+                    db.session.commit()
+                    click.echo(f"Promoted user '{admin_username}' to admin")
 
         click.echo("Database initialization complete!")
+
+    @app.cli.command("first-setup")
+    @with_appcontext
+    @click.option("--from-file", "from_file", required=True, type=str, help="JSON file with first setup details")
+    def first_setup(from_file):
+        """Create the first admin and finish setup from a JSON file."""
+        try:
+            payload = _read_first_setup_payload(from_file)
+        except ValueError as exc:
+            _remove_first_setup_file(from_file)
+            click.echo(f"Invalid setup file: {exc}", err=True)
+            raise SystemExit(2)
+
+        _remove_first_setup_file(from_file)
+
+        username = payload["username"]
+        password = payload["password"]
+        company_name = payload["company_name"]
+        timezone_name = payload["timezone"]
+        currency = payload["currency"]
+
+        from app.utils.installation import get_installation_config
+
+        installation_config = get_installation_config()
+
+        def setup_complete_on_disk():
+            try:
+                with open(installation_config.config_path, "r", encoding="utf-8") as fh:
+                    data = json.load(fh)
+            except (OSError, ValueError):
+                return False
+            return isinstance(data, dict) and data.get("setup_complete") is True
+
+        def mark_setup_complete():
+            installation_config.mark_setup_complete(telemetry_enabled=False)
+            if not setup_complete_on_disk():
+                click.echo(
+                    "Could not save that setup is complete. Check the data folder and try again.",
+                    err=True,
+                )
+                raise SystemExit(1)
+
+        try:
+            from app.models import Role
+
+            if any(user.is_admin and user.has_password for user in User.query.all()):
+                db.session.rollback()
+                if setup_complete_on_disk():
+                    click.echo("An administrator with a password already exists. Nothing was changed.", err=True)
+                else:
+                    mark_setup_complete()
+                    click.echo(
+                        "An administrator with a password already exists. "
+                        "Setup was marked complete. Nothing else was changed.",
+                        err=True,
+                    )
+                raise SystemExit(3)
+
+            user = User.query.filter_by(username=username).first()
+            if user is not None and not user.is_admin:
+                db.session.rollback()
+                click.echo(f"User '{username}' already exists and is not an administrator. Nothing was changed.", err=True)
+                raise SystemExit(2)
+
+            if user is None:
+                user = User(username=username, role="admin")
+                db.session.add(user)
+            else:
+                user.role = "admin"
+
+            user.is_active = True
+            user.set_password(password)
+            user.password_change_required = False
+
+            super_admin_role = Role.query.filter_by(name="super_admin").first()
+            admin_role = Role.query.filter_by(name="admin").first()
+            if super_admin_role:
+                if super_admin_role not in user.roles:
+                    user.roles.append(super_admin_role)
+            elif admin_role:
+                if admin_role not in user.roles:
+                    user.roles.append(admin_role)
+
+            settings = Settings.query.first()
+            if settings is None:
+                settings = Settings()
+                db.session.add(settings)
+            settings.company_name = company_name
+            settings.timezone = timezone_name
+            settings.currency = currency
+            settings.allow_analytics = False
+
+            db.session.commit()
+        except SystemExit:
+            db.session.rollback()
+            raise
+        except Exception as exc:
+            db.session.rollback()
+            click.echo(f"Could not finish setup: {exc}", err=True)
+            raise SystemExit(1)
+
+        mark_setup_complete()
+        click.echo("First setup is complete.")
 
     @app.cli.command()
     @with_appcontext
     def create_admin():
         """Create an admin user"""
+        from app.utils.database_bootstrap import create_default_admin_enabled
+
+        if not create_default_admin_enabled(current_app):
+            click.echo("Admin creation is disabled. Use first-setup instead.", err=True)
+            raise SystemExit(1)
+
         username = click.prompt("Enter admin username")
         if not username:
             click.echo("Username cannot be empty")
@@ -92,7 +281,10 @@ def register_cli_commands(app):
             os.makedirs(backup_dir, exist_ok=True)
             backup_filename = f"timetracker_backup_{timestamp}.db"
             backup_path = os.path.join(backup_dir, backup_filename)
-            shutil.copy2(db_path, backup_path)
+            # The newest changes can be in the -wal file, so do not copy the .db file alone.
+            from app.utils.backup import _sqlite_online_backup
+
+            _sqlite_online_backup(db_path, backup_path)
             click.echo(f"Database backed up to: {backup_path}")
         else:
             click.echo(

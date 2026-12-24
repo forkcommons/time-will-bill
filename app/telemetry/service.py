@@ -2,7 +2,7 @@
 Consent-aware install census client (Home Assistant–style).
 
 - Preference-gated: nothing is sent unless sharing is enabled (new installs
-  default on; Admin/setup can disable anytime).
+  default off; Admin/setup can enable anytime).
 - Fixed JSON schema posted to the first-party census receiver (no Grafana/OTLP).
 - Detailed product event streaming is a no-op (local consent helpers retained).
 """

@@ -4,8 +4,9 @@ Initial setup routes for TimeTracker
 Handles first-time setup and telemetry opt-in.
 """
 
-from flask import Blueprint, flash, redirect, render_template, request, url_for
+from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
 from flask_babel import _
+from flask_login import current_user
 
 from app import db, log_event
 from app.models import Settings
@@ -37,6 +38,11 @@ def initial_setup():
         return redirect(url_for("main.dashboard"))
 
     if request.method == "POST":
+        from app.utils.database_bootstrap import create_default_admin_enabled
+
+        if not create_default_admin_enabled(current_app):
+            if not (current_user.is_authenticated and getattr(current_user, "is_admin", False)):
+                abort(403)
         # Validation (use defaults when not provided for backwards compatibility)
         timezone = (request.form.get("timezone") or "").strip()
         if not timezone:
