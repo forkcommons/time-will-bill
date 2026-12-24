@@ -31,6 +31,9 @@ backups/
 *.sqlite3
 .env
 .env.*
+**/.env
+**/.env.*
+**/backups/
 
 # Docs and dev tooling (not needed in the app image)
 docs/
