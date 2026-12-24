@@ -664,3 +664,26 @@ def test_old_backup_without_app_uploads_still_restores(app, tmp_path, monkeypatc
     assert ok, message
     assert logo.read_text(encoding="utf-8") == "logo"
     assert receipt.read_bytes() == b"receipt"
+
+
+def test_backup_db_command_captures_uncheckpointed_wal_data(app, tmp_path, monkeypatch):
+    live = tmp_path / "live.sqlite"
+    writer = sqlite3.connect(live)
+    writer.execute("PRAGMA journal_mode=WAL")
+    writer.execute("PRAGMA wal_autocheckpoint=0")
+    writer.execute("CREATE TABLE wal_probe (value TEXT)")
+    writer.execute("INSERT INTO wal_probe VALUES ('in wal')")
+    writer.commit()
+    monkeypatch.setattr("app.config.Config.SQLALCHEMY_DATABASE_URI", f"sqlite:///{live.as_posix()}")
+    try:
+        result = app.test_cli_runner().invoke(args=["backup-db"])
+    finally:
+        writer.close()
+    assert result.exit_code == 0, result.output
+    copies = list((tmp_path / "backups").glob("*.db"))
+    assert len(copies) == 1
+    check = sqlite3.connect(copies[0])
+    try:
+        assert check.execute("SELECT value FROM wal_probe").fetchall() == [("in wal",)]
+    finally:
+        check.close()

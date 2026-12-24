@@ -1,7 +1,6 @@
 import json
 import os
 import re
-import shutil
 from datetime import datetime, timedelta
 
 import click
@@ -282,7 +281,10 @@ def register_cli_commands(app):
             os.makedirs(backup_dir, exist_ok=True)
             backup_filename = f"timetracker_backup_{timestamp}.db"
             backup_path = os.path.join(backup_dir, backup_filename)
-            shutil.copy2(db_path, backup_path)
+            # The newest changes can be in the -wal file, so do not copy the .db file alone.
+            from app.utils.backup import _sqlite_online_backup
+
+            _sqlite_online_backup(db_path, backup_path)
             click.echo(f"Database backed up to: {backup_path}")
         else:
             click.echo(

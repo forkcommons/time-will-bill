@@ -3,7 +3,6 @@ Service for backup operations.
 """
 
 import os
-import shutil
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -74,7 +73,9 @@ class BackupService:
             # SQLite backup
             elif "sqlite" in db_url:
                 db_path = db_url.replace("sqlite:///", "")
-                shutil.copy2(db_path, backup_path)
+                from app.utils.backup import _sqlite_online_backup
+
+                _sqlite_online_backup(db_path, backup_path)
 
             else:
                 return {"success": False, "message": "Unsupported database type", "error": "unsupported_db"}
