@@ -71,7 +71,13 @@ def test_compose_services_profiles_and_images(compose):
     assert image.startswith("cloudflare/cloudflared:")
     tag = image.rsplit(":", 1)[1]
     assert tuple(int(part) for part in tag.split(".")) >= (2025, 6, 1)
-    assert _command_text(cloudflared["command"]).split() == ["tunnel", "--no-autoupdate", "run"]
+    assert _command_text(cloudflared["command"]).split() == [
+        "tunnel",
+        "--no-autoupdate",
+        "--metrics",
+        "localhost:2000",
+        "run",
+    ]
 
     for name in ("app", "db", "caddy", "cloudflared"):
         assert services[name]["restart"] == "unless-stopped"
@@ -250,6 +256,94 @@ def test_caddyfile_configuration():
     match = re.search(r"max_size\s+(\d+)\s*MB", text)
     assert match
     assert 16 < int(match.group(1)) <= 24
+
+
+def test_dockerignore_excludes_nested_server_secrets_and_backups():
+    patterns = [
+        line.strip()
+        for line in (ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    ]
+
+    for pattern in ("**/.env", "**/.env.*", "**/backups/"):
+        assert pattern in patterns
+    assert "**/env.*" not in patterns
+
+
+def test_restore_sets_database_password_from_restored_env():
+    restore = (SERVER_DIR / "restore.sh").read_text(encoding="utf-8")
+
+    assert "ALTER USER" in restore
+    assert "\\getenv app_password POSTGRES_PASSWORD" in restore
+    assert "ALTER USER :\"app_user\" WITH PASSWORD :'app_password';" in restore
+    assert 'PGPASSWORD="$POSTGRES_PASSWORD"' not in restore
+
+
+def test_setup_checks_admin_rules_before_build():
+    setup = (SERVER_DIR / "setup.sh").read_text(encoding="utf-8")
+    build_step = setup.index("==> Building the app image")
+
+    assert "^[a-z0-9._-]{1,100}$" in setup
+    assert setup.index("^[a-z0-9._-]{1,100}$") < build_step
+    assert "^[a-z0-9._@-]+$" not in setup
+    assert "[^[:space:]] && ${#ADMIN_PASSWORD} -ge 8" in setup
+    assert setup.index("[^[:space:]] && ${#ADMIN_PASSWORD} -ge 8") < build_step
+    assert "The passwords did not match. Try again." in setup
+
+
+def test_cloudflared_healthcheck_detects_bad_token_and_setup_retries(compose):
+    cloudflared = compose["services"]["cloudflared"]
+    image = cloudflared["image"]
+    assert image.startswith("cloudflare/cloudflared:")
+    assert tuple(int(part) for part in image.rsplit(":", 1)[1].split(".")) >= (2025, 6, 1)
+    assert _command_text(cloudflared["command"]).split() == [
+        "tunnel",
+        "--no-autoupdate",
+        "--metrics",
+        "localhost:2000",
+        "run",
+    ]
+    assert _command_text(cloudflared["healthcheck"]["test"]).split() == [
+        "CMD",
+        "cloudflared",
+        "tunnel",
+        "--metrics",
+        "localhost:2000",
+        "ready",
+    ]
+
+    setup = (SERVER_DIR / "setup.sh").read_text(encoding="utf-8")
+    assert ".env.tunnel-token-retry" in setup
+    assert "The tunnel token is probably wrong. A new run will ask for the token again" in setup
+    assert "replace_env_value TUNNEL_TOKEN" in setup
+
+
+def test_restore_checks_backup_and_saves_before_replacing_data():
+    restore = (SERVER_DIR / "restore.sh").read_text(encoding="utf-8")
+
+    assert 'tar -tzf "$tmp/$name"' in restore
+    assert "--entrypoint pg_restore db --list /backup/pg_dump.custom" in restore
+    assert "check_free_space" in restore
+    assert "df -Pk" in restore
+    assert "--no-safety-backup" in restore
+    assert 'bash "$DIR/backup.sh"' in restore
+    assert restore.index('bash "$DIR/backup.sh"') < restore.index("==> Stopping the server")
+    assert "createdb -U" in restore
+    assert "ALTER DATABASE %I RENAME TO %I" in restore
+    assert restore.index("Switching to the restored database") < restore.index("==> Restoring files")
+
+
+def test_setup_remembers_created_admin_and_reports_reused_admin():
+    setup = (SERVER_DIR / "setup.sh").read_text(encoding="utf-8")
+
+    assert 'if [[ -f "$ENV_FILE" && -f "$ADMIN_MARKER_FILE" ]]; then' in setup
+    assert setup.index("ADMIN_MARKER_FILE") < setup.index("Admin name [admin]:")
+    assert "grep -qx 'admin=existing' \"$ADMIN_MARKER_FILE\"" in setup
+    assert 'printf \'admin=%s\\n\' "$ADMIN_USERNAME" > "$ADMIN_MARKER_FILE"' in setup
+    assert 'if [[ "$ADMIN_READY" -eq 0 ]]; then' in setup
+    assert "ADMIN_REUSED=1" in setup
+    assert "The admin from your first try is still the one to use." in setup
+    assert "sys.exit(3)" in setup
 
 
 def test_scripts_are_lf_with_shell_guards():

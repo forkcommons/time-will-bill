@@ -5,6 +5,8 @@ DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 CALLER_PWD="$PWD"
 ENV_FILE="$DIR/.env"
 MARKER_FILE="$DIR/.env.setup-complete"
+ADMIN_MARKER_FILE="$DIR/.env.admin-created"
+TOKEN_RETRY_MARKER="$DIR/.env.tunnel-token-retry"
 
 usage() {
     cat <<'EOF'
@@ -155,6 +157,40 @@ generate_fernet_key() {
     head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '\n'
 }
 
+replace_env_value() {
+    local key="$1"
+    local value="$2"
+    local tmp_env
+    tmp_env="$(mktemp "$DIR/.env.tmp.XXXXXX")" || return 1
+    chmod 600 "$tmp_env" 2>/dev/null || true
+    if ! ENV_KEY="$key" ENV_VALUE="$value" awk '
+        BEGIN {
+            key = ENVIRON["ENV_KEY"]
+            value = ENVIRON["ENV_VALUE"]
+            replaced = 0
+        }
+        index($0, key "=") == 1 {
+            print key "=" value
+            replaced = 1
+            next
+        }
+        { print }
+        END {
+            if (!replaced) {
+                print key "=" value
+            }
+        }
+    ' "$ENV_FILE" > "$tmp_env"; then
+        rm -f -- "$tmp_env"
+        return 1
+    fi
+    if ! mv -f -- "$tmp_env" "$ENV_FILE"; then
+        rm -f -- "$tmp_env"
+        return 1
+    fi
+    chmod 600 "$ENV_FILE" 2>/dev/null || true
+}
+
 SITE_ADDRESS="${SITE_ADDRESS:-}"
 MODE="${SETUP_MODE:-${MODE:-}}"
 COMPANY_NAME="${COMPANY_NAME:-}"
@@ -279,6 +315,18 @@ if [[ -t 0 ]]; then
 fi
 
 RESUME=0
+ADMIN_READY=0
+ADMIN_REUSED=0
+TOKEN_RETRY=0
+if [[ -f "$ENV_FILE" && -f "$ADMIN_MARKER_FILE" ]]; then
+    ADMIN_READY=1
+    if grep -qx 'admin=existing' "$ADMIN_MARKER_FILE" 2>/dev/null; then
+        ADMIN_REUSED=1
+    fi
+fi
+if [[ -f "$TOKEN_RETRY_MARKER" ]]; then
+    TOKEN_RETRY=1
+fi
 if [[ -f "$ENV_FILE" ]]; then
     RESUME=1
     printf '%s\n' "Found an unfinished setup. Keeping the existing .env."
@@ -287,7 +335,9 @@ if [[ -f "$ENV_FILE" ]]; then
     CADDY_TLS="$(read_env_value CADDY_TLS || true)"
     TIMEZONE="$(read_env_value TZ || true)"
     CURRENCY="$(read_env_value CURRENCY || true)"
-    TUNNEL_TOKEN="$(read_env_value TUNNEL_TOKEN || true)"
+    if [[ "$TOKEN_RETRY" -eq 0 ]]; then
+        TUNNEL_TOKEN="$(read_env_value TUNNEL_TOKEN || true)"
+    fi
     for key in SITE_ADDRESS COMPOSE_PROFILES TZ CURRENCY POSTGRES_DB POSTGRES_USER POSTGRES_PASSWORD SECRET_KEY SETTINGS_ENCRYPTION_KEY; do
         if ! value="$(read_env_value "$key" 2>/dev/null)" || [[ -z "$value" ]]; then
             die "The existing .env is missing $key. Fix it or remove it before running setup again."
@@ -336,38 +386,57 @@ case "$CADDY_TLS" in
     *) die "CADDY_TLS may only be empty or internal." ;;
 esac
 
-if [[ "$RESUME" -eq 0 ]]; then
-    if [[ "$MODE" == "tunnel" && -z "$TUNNEL_TOKEN" ]]; then
-        if [[ -n "$TUNNEL_TOKEN_FILE" ]]; then
-            TUNNEL_TOKEN_FILE="$(resolve_file "$TUNNEL_TOKEN_FILE")"
-            [[ -r "$TUNNEL_TOKEN_FILE" ]] || die "Cannot read the tunnel token file."
-            TUNNEL_TOKEN="$(cat "$TUNNEL_TOKEN_FILE")"
-        elif [[ "$is_tty" -eq 1 ]]; then
-            IFS= read -r -s -p "Cloudflare tunnel token: " TUNNEL_TOKEN
-            printf '\n'
-        else
-            die "TUNNEL_TOKEN is not set. Set TUNNEL_TOKEN or TUNNEL_TOKEN_FILE, or pass --tunnel-token-file."
+if [[ "$MODE" == "tunnel" ]]; then
+    if [[ "$RESUME" -eq 0 || "$TOKEN_RETRY" -eq 1 ]]; then
+        if [[ -z "$TUNNEL_TOKEN" ]]; then
+            if [[ -n "$TUNNEL_TOKEN_FILE" ]]; then
+                TUNNEL_TOKEN_FILE="$(resolve_file "$TUNNEL_TOKEN_FILE")"
+                [[ -r "$TUNNEL_TOKEN_FILE" ]] || die "Cannot read the tunnel token file."
+                TUNNEL_TOKEN="$(cat "$TUNNEL_TOKEN_FILE")"
+            elif [[ "$is_tty" -eq 1 ]]; then
+                IFS= read -r -s -p "Cloudflare tunnel token: " TUNNEL_TOKEN
+                printf '\n'
+            else
+                die "TUNNEL_TOKEN is not set. Set TUNNEL_TOKEN or TUNNEL_TOKEN_FILE, or pass --tunnel-token-file."
+            fi
         fi
-    fi
-    if [[ "$MODE" == "tunnel" ]]; then
         [[ -n "$TUNNEL_TOKEN" ]] || die "The tunnel token cannot be empty."
         [[ "$TUNNEL_TOKEN" =~ ^[A-Za-z0-9._~+/=-]+$ ]] || die "The tunnel token has characters that cannot be saved safely. Check that you copied it correctly."
+        if [[ "$TOKEN_RETRY" -eq 1 ]]; then
+            replace_env_value TUNNEL_TOKEN "$TUNNEL_TOKEN" || die "Could not update TUNNEL_TOKEN in .env."
+            rm -f -- "$TOKEN_RETRY_MARKER"
+        fi
     else
-        TUNNEL_TOKEN=""
+        [[ -n "$TUNNEL_TOKEN" ]] || die "The existing .env has no tunnel token for tunnel mode."
+        [[ "$TUNNEL_TOKEN" =~ ^[A-Za-z0-9._~+/=-]+$ ]] || die "The tunnel token in the existing .env has unsupported characters."
     fi
-elif [[ "$MODE" == "tunnel" ]]; then
-    [[ -n "$TUNNEL_TOKEN" ]] || die "The existing .env has no tunnel token for tunnel mode."
-    [[ "$TUNNEL_TOKEN" =~ ^[A-Za-z0-9._~+/=-]+$ ]] || die "The tunnel token in the existing .env has unsupported characters."
+else
+    TUNNEL_TOKEN=""
 fi
 
-if [[ -z "$COMPANY_NAME" ]]; then
-    if [[ "$is_tty" -eq 1 ]]; then
-        IFS= read -r -p "Company name: " COMPANY_NAME
-    else
-        die "COMPANY_NAME is not set. Pass --company-name or set COMPANY_NAME."
-    fi
+if [[ "$ADMIN_READY" -eq 0 ]]; then
+    while :; do
+        if [[ -z "$COMPANY_NAME" ]]; then
+            if [[ "$is_tty" -eq 1 ]]; then
+                IFS= read -r -p "Company name: " COMPANY_NAME
+            else
+                die "COMPANY_NAME is not set. Pass --company-name or set COMPANY_NAME."
+            fi
+        fi
+        if [[ "$COMPANY_NAME" =~ [^[:space:]] && ${#COMPANY_NAME} -le 200 ]]; then
+            break
+        fi
+        if [[ "$is_tty" -eq 1 ]]; then
+            printf '%s\n' "Use 1 to 200 characters." >&2
+            COMPANY_NAME=""
+            continue
+        fi
+        if [[ ! "$COMPANY_NAME" =~ [^[:space:]] ]]; then
+            die "Company name cannot be empty."
+        fi
+        die "Company name is too long."
+    done
 fi
-[[ "$COMPANY_NAME" =~ [^[:space:]] ]] || die "Company name cannot be empty."
 
 if [[ "$RESUME" -eq 0 ]]; then
     default_timezone="$(detect_timezone)"
@@ -402,37 +471,68 @@ else
     [[ "$CURRENCY" =~ ^[A-Z]{3}$ ]] || die "CURRENCY in the existing .env must be 3 letters, like USD."
 fi
 
-if [[ -z "$ADMIN_USERNAME" ]]; then
-    if [[ "$is_tty" -eq 1 ]]; then
-        IFS= read -r -p "Admin name [admin]: " ADMIN_USERNAME
+if [[ "$ADMIN_READY" -eq 0 ]]; then
+    while :; do
         if [[ -z "$ADMIN_USERNAME" ]]; then
-            ADMIN_USERNAME="admin"
+            if [[ "$is_tty" -eq 1 ]]; then
+                IFS= read -r -p "Admin name [admin]: " ADMIN_USERNAME
+                if [[ -z "$ADMIN_USERNAME" ]]; then
+                    ADMIN_USERNAME="admin"
+                fi
+            else
+                ADMIN_USERNAME="admin"
+            fi
         fi
-    else
-        ADMIN_USERNAME="admin"
-    fi
-fi
-ADMIN_USERNAME="$(printf '%s' "$ADMIN_USERNAME" | tr '[:upper:]' '[:lower:]')"
-[[ "$ADMIN_USERNAME" =~ ^[a-z0-9._@-]+$ ]] || die "Admin name can use letters, numbers, dots, dashes, underscores, and @."
-[[ ${#ADMIN_USERNAME} -le 80 ]] || die "Admin name is too long."
+        ADMIN_USERNAME="$(printf '%s' "$ADMIN_USERNAME" | tr '[:upper:]' '[:lower:]')"
+        if [[ "$ADMIN_USERNAME" =~ ^[a-z0-9._-]{1,100}$ ]]; then
+            break
+        fi
+        if [[ "$is_tty" -eq 1 ]]; then
+            printf '%s\n' "Use 1 to 100 letters, numbers, dots, dashes, or underscores." >&2
+            ADMIN_USERNAME=""
+            continue
+        fi
+        die "Admin name must use 1 to 100 letters, numbers, dots, dashes, or underscores."
+    done
 
-if [[ -z "$ADMIN_PASSWORD" ]]; then
-    if [[ -n "$ADMIN_PASSWORD_FILE" ]]; then
+    if [[ -z "$ADMIN_PASSWORD" && -n "$ADMIN_PASSWORD_FILE" ]]; then
         ADMIN_PASSWORD_FILE="$(resolve_file "$ADMIN_PASSWORD_FILE")"
         [[ -r "$ADMIN_PASSWORD_FILE" ]] || die "Cannot read the password file."
         ADMIN_PASSWORD="$(cat "$ADMIN_PASSWORD_FILE")"
-    elif [[ "$is_tty" -eq 1 ]]; then
-        IFS= read -r -s -p "Admin password: " ADMIN_PASSWORD
-        printf '\n'
-        IFS= read -r -s -p "Admin password again: " password_again
-        printf '\n'
-        [[ "$ADMIN_PASSWORD" == "$password_again" ]] || die "The passwords did not match."
-        unset password_again
-    else
-        die "ADMIN_PASSWORD is not set. Set ADMIN_PASSWORD or ADMIN_PASSWORD_FILE, or pass --password-file."
     fi
+
+    while :; do
+        if [[ -z "$ADMIN_PASSWORD" ]]; then
+            if [[ "$is_tty" -eq 1 ]]; then
+                IFS= read -r -s -p "Admin password (at least 8 characters): " ADMIN_PASSWORD
+                printf '\n'
+                IFS= read -r -s -p "Admin password again: " password_again
+                printf '\n'
+                if [[ "$ADMIN_PASSWORD" != "$password_again" ]]; then
+                    printf '%s\n' "The passwords did not match. Try again." >&2
+                    unset password_again ADMIN_PASSWORD
+                    continue
+                fi
+                unset password_again
+            else
+                die "ADMIN_PASSWORD is not set. Set ADMIN_PASSWORD or ADMIN_PASSWORD_FILE, or pass --password-file."
+            fi
+        fi
+        if [[ "$ADMIN_PASSWORD" =~ [^[:space:]] && ${#ADMIN_PASSWORD} -ge 8 ]]; then
+            break
+        fi
+        if [[ "$is_tty" -eq 1 ]]; then
+            printf '%s\n' "Use at least 8 characters." >&2
+            ADMIN_PASSWORD=""
+            continue
+        fi
+        die "Admin password must be at least 8 characters and not only spaces."
+    done
+else
+    ADMIN_USERNAME=""
+    ADMIN_PASSWORD=""
+    ADMIN_PASSWORD_FILE=""
 fi
-[[ -n "$ADMIN_PASSWORD" ]] || die "The admin password cannot be empty."
 
 if [[ -z "$TIMEZONE" ]]; then
     die "The time zone is missing."
@@ -530,8 +630,7 @@ try:
         print("First admin created.")
         sys.exit(0)
     if result.returncode == 3:
-        print("An admin already exists. Continuing.")
-        sys.exit(0)
+        sys.exit(3)
     print("The first admin could not be created.", file=sys.stderr)
     sys.exit(result.returncode or 1)
 finally:
@@ -559,11 +658,35 @@ if ! docker compose run --rm --no-deps init-data; then
     fail "Prepare data folders" "Check the output above."
 fi
 
-printf '%s\n' "==> Applying database migrations and creating the first admin"
-if ! printf '%s\0' "$ADMIN_USERNAME" "$ADMIN_PASSWORD" "$COMPANY_NAME" "$TIMEZONE" "$CURRENCY" | docker compose run --rm -T --no-deps app python -c "$BOOTSTRAP_PY"; then
-    fail "Apply database migrations and create the first admin" "Check the output above. The admin name, password, and company name must be valid."
+if [[ "$ADMIN_READY" -eq 0 ]]; then
+    printf '%s\n' "==> Applying database migrations and creating the first admin"
+    set +e
+    printf '%s\0' "$ADMIN_USERNAME" "$ADMIN_PASSWORD" "$COMPANY_NAME" "$TIMEZONE" "$CURRENCY" | docker compose run --rm -T --no-deps app python -c "$BOOTSTRAP_PY"
+    bootstrap_status="${PIPESTATUS[1]}"
+    set -e
+    unset ADMIN_PASSWORD
+    case "$bootstrap_status" in
+        0)
+            (
+                umask 077
+                printf 'admin=%s\n' "$ADMIN_USERNAME" > "$ADMIN_MARKER_FILE"
+            ) || die "Could not save the admin setup marker."
+            ;;
+        3)
+            ADMIN_REUSED=1
+            (
+                umask 077
+                printf 'admin=existing\n' > "$ADMIN_MARKER_FILE"
+            ) || die "Could not save the admin setup marker."
+            printf '%s\n' "An admin already exists. Continuing with that admin."
+            ;;
+        *)
+            fail "Apply database migrations and create the first admin" "Check the output above. The admin name, password, and company name must be valid."
+            ;;
+    esac
+else
+    unset ADMIN_PASSWORD
 fi
-unset ADMIN_PASSWORD
 
 if [[ "$MODE" == "public" ]]; then
     edge_service="caddy"
@@ -573,9 +696,19 @@ fi
 
 printf '==> Starting the app and %s\n' "$edge_service"
 if ! docker compose --profile "$MODE" up -d --wait app "$edge_service"; then
+    if [[ "$MODE" == "tunnel" ]]; then
+        (
+            umask 077
+            printf 'retry\n' > "$TOKEN_RETRY_MARKER"
+        ) || true
+        printf '\nSetup failed at: %s\n' "Start the app and cloudflared" >&2
+        printf '%s\n' "The tunnel token is probably wrong. A new run will ask for the token again and keep your other settings." >&2
+        exit 1
+    fi
     fail "Start the app and $edge_service" "Check the logs with: docker compose logs app $edge_service"
 fi
 
+rm -f -- "$TOKEN_RETRY_MARKER"
 (
     umask 077
     printf 'mode=%s\naddress=%s\n' "$MODE" "$SITE_ADDRESS" > "$MARKER_FILE"
@@ -586,6 +719,10 @@ printf 'Open: https://%s\n' "$SITE_ADDRESS"
 if [[ "$MODE" == "tunnel" ]]; then
     printf '%s\n' "In Cloudflare, point the public hostname to http://app:8080."
 fi
-printf '%s\n' "Sign in with the admin name and password you chose."
+if [[ "$ADMIN_REUSED" -eq 1 ]]; then
+    printf '%s\n' "The admin from your first try is still the one to use."
+else
+    printf '%s\n' "Sign in with the admin name and password you chose."
+fi
 printf '%s\n' "Next: run ./backup.sh and keep the backup somewhere safe."
 printf '%s\n' "To update later, run ./update.sh."

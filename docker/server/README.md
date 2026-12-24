@@ -60,12 +60,14 @@ The backup is one `.tar.gz` file in `backups/`. It contains the database dump, u
 
 ## Restore
 
-The restore script stops the server first.
+The restore script checks the backup, asks first, and saves a safety backup before stopping the server.
 
 - Same machine: `./restore.sh backups/time-and-billing-YYYYMMDD-HHMMSS.tar.gz`
 - New machine: install Docker and this folder, copy the backup file there, then run the same command.
 - It asks before replacing data. Use `--yes` for automation: `./restore.sh --yes <backup-file>`.
-- It replaces the database, files, and `.env`, then starts the server and waits for it to be healthy.
+- First it checks the backup files and free space, and saves a safety backup of the current data with `./backup.sh`. Use `--no-safety-backup` to skip that backup.
+- It restores the database into a new database, then switches to it by rename. It replaces files only after that works.
+- It replaces `.env`, then starts the server and waits for it to be healthy.
 - If the new machine has a different web address, change `SITE_ADDRESS` in `.env` (and update DNS or Cloudflare), then restart with `docker compose --profile public up -d` or `docker compose --profile tunnel up -d`.
 
 ## Remove
@@ -96,4 +98,6 @@ Passwords and tokens are never accepted as command-line values.
 
 For a test or a private network, set `CADDY_TLS=internal` to use Caddy's own certificate. `HTTP_PORT` and `HTTPS_PORT` change the public ports; the defaults are 80 and 443.
 
-If setup fails partway, fix the problem and run `./setup.sh` again. It keeps the existing `.env` and continues safely. If the first admin already exists, setup treats that as okay.
+If setup fails partway, fix the problem and run `./setup.sh` again. It keeps the existing `.env` and continues safely. If the first admin was already made, setup does not ask for it again, and the admin from your first try is still the one to use.
+
+If the tunnel token is wrong, setup fails instead of saying it is complete. A new run asks for the token again and keeps your other settings.

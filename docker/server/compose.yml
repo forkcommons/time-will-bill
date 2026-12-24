@@ -114,7 +114,7 @@ services:
   cloudflared:
     profiles: ["tunnel"]
     image: cloudflare/cloudflared:2025.6.1
-    command: ["tunnel", "--no-autoupdate", "run"]
+    command: ["tunnel", "--no-autoupdate", "--metrics", "localhost:2000", "run"]
     environment:
       TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
     networks:
@@ -122,6 +122,12 @@ services:
     depends_on:
       app:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "cloudflared", "tunnel", "--metrics", "localhost:2000", "ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
     restart: unless-stopped
 
 networks:
