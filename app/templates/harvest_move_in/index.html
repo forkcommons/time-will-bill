@@ -1,0 +1,332 @@
+{% extends "base.html" %}
+{% from "components/ui.html" import page_header %}
+{% from "harvest_move_in/_report.html" import report_panel with context %}
+
+{% block title %}{{ _('Move in from Harvest') }}{% endblock %}
+
+{% block content %}
+{% set breadcrumbs = [
+    {'text': _('Admin'), 'url': url_for('admin.admin_dashboard')},
+    {'text': _('Move in from Harvest')}
+] %}
+
+{{ page_header(
+    icon_class='fas fa-file-import',
+    title_text=_('Move in from Harvest'),
+    subtitle_text=_('Copy your Harvest data, check it, then bring it in.'),
+    breadcrumbs=breadcrumbs,
+    actions_html=None
+) }}
+
+<div id="harvest-move-in"
+     data-status="{{ status.status }}"
+     data-step="{{ status.step or '' }}"
+     data-export-id="{{ status.export_id or '' }}"
+     data-poll-url="{{ poll_url }}"
+     data-csrf="{{ csrf_token() }}"
+     class="space-y-6">
+
+    {% if running %}
+    <div id="job-banner" class="rounded-lg border border-blue-300 bg-blue-50 p-4 text-blue-900 dark:border-blue-800 dark:bg-blue-950/30 dark:text-blue-100">
+        <div class="flex items-center gap-3">
+            <i class="fas fa-spinner fa-spin" aria-hidden="true"></i>
+            <span id="job-message">{{ status_message or _('Working...') }}</span>
+        </div>
+    </div>
+    {% elif stopped %}
+    <div id="job-banner" class="rounded-lg border border-amber-300 bg-amber-50 p-4 text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100">
+        <p class="font-medium">{{ _('The job stopped before it finished.') }}</p>
+        <p class="mt-1 text-sm">{{ _('Try again or start over.') }}</p>
+        {% if can_start_over %}
+        <button type="button" id="start-over-button" class="mt-3 bg-gray-700 text-white px-4 py-2 rounded hover:bg-gray-800">{{ _('Start over') }}</button>
+        {% endif %}
+    </div>
+    {% elif failed %}
+    <div id="job-banner" class="rounded-lg border border-red-300 bg-red-50 p-4 text-red-900 dark:border-red-800 dark:bg-red-950/30 dark:text-red-100">
+        <p class="font-medium">{{ status_message or _('Could not finish. Try again.') }}</p>
+        {% if can_start_over %}
+        <button type="button" id="start-over-button" class="mt-3 bg-gray-700 text-white px-4 py-2 rounded hover:bg-gray-800">{{ _('Start over') }}</button>
+        {% endif %}
+    </div>
+    {% endif %}
+
+    <section class="bg-card-light dark:bg-card-dark shadow rounded-lg p-6">
+        <div class="flex items-start gap-4">
+            <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary text-white font-semibold">1</span>
+            <div class="min-w-0 flex-1">
+                <h2 class="text-xl font-semibold text-gray-900 dark:text-white">{{ _('Copy') }}</h2>
+                <p class="mt-2 text-sm text-gray-600 dark:text-gray-400">{{ _('In Harvest, open your ID page, then Developers > Personal access token. Copying only reads your data and changes nothing in Harvest.') }}</p>
+                <form id="copy-form" method="POST" action="{{ url_for('harvest_move_in.start_fetch') }}" class="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <div>
+                        <label for="account-id" class="form-label">{{ _('Account ID') }}</label>
+                        <input id="account-id" name="account_id" type="text" autocomplete="off" required class="form-input" value="">
+                    </div>
+                    <div>
+                        <label for="harvest-token" class="form-label">{{ _('Token') }}</label>
+                        <input id="harvest-token" name="token" type="password" autocomplete="off" required class="form-input" value="">
+                    </div>
+                    <div class="md:col-span-2 flex flex-wrap items-center gap-3">
+                        <button type="submit" id="copy-button" class="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700 transition" {% if running or load_ok %}disabled{% endif %}>
+                            <i class="fas fa-copy mr-2" aria-hidden="true"></i>{{ _('Copy my data') }}
+                        </button>
+                        <span id="copy-status" class="text-sm text-gray-600 dark:text-gray-400" role="status"></span>
+                    </div>
+                </form>
+                {% if load_ok %}
+                <p class="mt-2 text-sm text-gray-600 dark:text-gray-400">{{ _('Your Harvest data is already in. The old bill PDFs are kept here.') }}</p>
+                {% endif %}
+                {% if status.step == 'fetch' and status.status == 'ok' and status_message %}
+                <p class="mt-2 text-sm text-green-700 dark:text-green-300">{{ status_message }}</p>
+                {% endif %}
+                {% if can_retry_fetch %}
+                <p class="mt-2 text-sm text-gray-600 dark:text-gray-400">{{ _('An earlier copy did not finish. Copying again uses a new folder.') }}</p>
+                {% endif %}
+            </div>
+        </div>
+    </section>
+
+    <section class="bg-card-light dark:bg-card-dark shadow rounded-lg p-6">
+        <div class="flex items-start gap-4">
+            <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary text-white font-semibold">2</span>
+            <div class="min-w-0 flex-1">
+                <h2 class="text-xl font-semibold text-gray-900 dark:text-white">{{ _('Check') }}</h2>
+                <p class="mt-2 text-sm text-gray-600 dark:text-gray-400">{{ _('Compare the copied data with what is here. Nothing is saved yet.') }}</p>
+                <div class="mt-4">
+                    <button type="button" id="check-button" class="bg-indigo-600 text-white px-4 py-2 rounded hover:bg-indigo-700 transition" {% if not can_check %}disabled{% endif %}>
+                        <i class="fas fa-clipboard-check mr-2" aria-hidden="true"></i>{{ _('Check') }}
+                    </button>
+                    <span id="check-status" class="ml-2 text-sm text-gray-600 dark:text-gray-400" role="status"></span>
+                </div>
+                {% if status.step == 'check' and status.status == 'ok' and status_message %}
+                <p class="mt-2 text-sm text-green-700 dark:text-green-300">{{ status_message }}</p>
+                {% endif %}
+                {% if check_view %}
+                <div class="mt-5">
+                    {{ report_panel(check_view, saved=False) }}
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </section>
+
+    <section class="bg-card-light dark:bg-card-dark shadow rounded-lg p-6">
+        <div class="flex items-start gap-4">
+            <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary text-white font-semibold">3</span>
+            <div class="min-w-0 flex-1">
+                <h2 class="text-xl font-semibold text-gray-900 dark:text-white">{{ _('Bring it in') }}</h2>
+                <p class="mt-2 text-sm text-gray-600 dark:text-gray-400">{{ _('This changes your app data. Do it when nobody else is working in the app.') }}</p>
+                <p class="mt-2 text-sm text-gray-600 dark:text-gray-400">{{ _('Make a backup first.') }} <a href="{{ backup_url }}" class="text-primary hover:underline">{{ _('Open Backups') }}</a></p>
+                <div class="mt-4">
+                    <button type="button" id="load-button" class="bg-green-600 text-white px-4 py-2 rounded hover:bg-green-700 transition" {% if not can_load %}disabled{% endif %}>
+                        <i class="fas fa-download mr-2" aria-hidden="true"></i>{{ _('Bring it in') }}
+                    </button>
+                    <span id="load-status" class="ml-2 text-sm text-gray-600 dark:text-gray-400" role="status"></span>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section class="bg-card-light dark:bg-card-dark shadow rounded-lg p-6">
+        <div class="flex items-start gap-4">
+            <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary text-white font-semibold">4</span>
+            <div class="min-w-0 flex-1">
+                <h2 class="text-xl font-semibold text-gray-900 dark:text-white">{{ _('Done') }}</h2>
+                {% if load_ok %}
+                <p class="mt-2 text-sm text-gray-600 dark:text-gray-400">{{ _('Your Harvest data is in.') }}</p>
+                {% if done_view %}
+                <div class="mt-5">
+                    {{ report_panel(done_view, saved=True) }}
+                </div>
+                {% endif %}
+                {% if status.export_id %}
+                <div class="mt-5 flex flex-wrap items-center gap-3">
+                    <a id="download-bill-pdfs" href="{{ url_for('harvest_move_in.download_bill_pdfs') }}" class="bg-purple-600 text-white px-4 py-2 rounded hover:bg-purple-700 transition">
+                        <i class="fas fa-file-archive mr-2" aria-hidden="true"></i>{{ _('Download old bill PDFs (ZIP)') }}
+                    </a>
+                    <span class="text-sm text-gray-600 dark:text-gray-400">{{ _('The old bill PDFs are in one ZIP file.') }}</span>
+                </div>
+                {% endif %}
+                {% else %}
+                <p class="mt-2 text-sm text-gray-600 dark:text-gray-400">{{ _('The result will show here after the load.') }}</p>
+                {% endif %}
+            </div>
+        </div>
+    </section>
+</div>
+
+<script>
+(function () {
+    const page = document.getElementById('harvest-move-in');
+    if (!page) return;
+
+    const csrfToken = page.dataset.csrf || '';
+    const pollUrl = page.dataset.pollUrl || '';
+    const copyForm = document.getElementById('copy-form');
+    const copyButton = document.getElementById('copy-button');
+    const copyStatus = document.getElementById('copy-status');
+    const checkButton = document.getElementById('check-button');
+    const checkStatus = document.getElementById('check-status');
+    const loadButton = document.getElementById('load-button');
+    const loadStatus = document.getElementById('load-status');
+    const startOverButton = document.getElementById('start-over-button');
+    const jobMessage = document.getElementById('job-message');
+
+    async function postJson(url, body) {
+        const response = await fetch(url, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-CSRFToken': csrfToken
+            },
+            body: JSON.stringify(body || {})
+        });
+        let payload = {};
+        try {
+            payload = await response.json();
+        } catch (error) {
+            payload = {};
+        }
+        if (!response.ok && !payload.started && payload.status !== 'running') {
+            throw new Error(payload.error || {{ _('Could not start. Try again.')|tojson }});
+        }
+        return payload;
+    }
+
+    const actionButtons = [copyButton, checkButton, loadButton].filter(Boolean);
+    const initiallyDisabled = new Map(actionButtons.map(function (button) {
+        return [button, button.disabled];
+    }));
+
+    function disableActions() {
+        actionButtons.forEach(function (button) {
+            button.disabled = true;
+        });
+    }
+
+    function restoreActions() {
+        actionButtons.forEach(function (button) {
+            button.disabled = initiallyDisabled.get(button);
+        });
+    }
+
+    function showError(target, error) {
+        if (target) target.textContent = error.message || {{ _('Could not start. Try again.')|tojson }};
+    }
+
+    if (copyForm) {
+        copyForm.addEventListener('submit', async function (event) {
+            event.preventDefault();
+            if (copyButton && copyButton.disabled) return;
+            const accountId = (document.getElementById('account-id')?.value || '').trim();
+            const token = (document.getElementById('harvest-token')?.value || '').trim();
+            if (!accountId || !token) {
+                if (copyStatus) copyStatus.textContent = {{ _('Enter the Account ID and token.')|tojson }};
+                return;
+            }
+            disableActions();
+            if (copyStatus) copyStatus.textContent = {{ _('Copying...')|tojson }};
+            try {
+                await postJson({{ url_for('harvest_move_in.start_fetch')|tojson }}, {account_id: accountId, token: token});
+                window.location.reload();
+            } catch (error) {
+                restoreActions();
+                showError(copyStatus, error);
+            }
+        });
+    }
+
+    if (checkButton) {
+        checkButton.addEventListener('click', async function () {
+            disableActions();
+            if (checkStatus) checkStatus.textContent = {{ _('Checking...')|tojson }};
+            try {
+                await postJson({{ url_for('harvest_move_in.start_check')|tojson }}, {});
+                window.location.reload();
+            } catch (error) {
+                restoreActions();
+                showError(checkStatus, error);
+            }
+        });
+    }
+
+    if (loadButton) {
+        loadButton.addEventListener('click', async function () {
+            const message = {{ _('Bring in the Harvest data now? Make a backup first, and make sure nobody else is working in the app.')|tojson }};
+            let confirmed = true;
+            if (window.ttConfirm) {
+                confirmed = await window.ttConfirm(message, {
+                    title: {{ _('Bring it in?')|tojson }},
+                    confirmText: {{ _('Bring it in')|tojson }},
+                    variant: 'warning'
+                });
+            } else {
+                confirmed = window.confirm(message);
+            }
+            if (!confirmed) return;
+            disableActions();
+            if (loadStatus) loadStatus.textContent = {{ _('Bringing it in...')|tojson }};
+            try {
+                await postJson({{ url_for('harvest_move_in.start_load')|tojson }}, {});
+                window.location.reload();
+            } catch (error) {
+                restoreActions();
+                showError(loadStatus, error);
+            }
+        });
+    }
+
+    if (startOverButton) {
+        startOverButton.addEventListener('click', async function () {
+            startOverButton.disabled = true;
+            try {
+                await postJson({{ url_for('harvest_move_in.start_over')|tojson }}, {});
+                window.location.reload();
+            } catch (error) {
+                startOverButton.disabled = false;
+                if (jobMessage) jobMessage.textContent = error.message;
+            }
+        });
+    }
+
+    let lastStatus = page.dataset.status || '';
+    const lastStep = page.dataset.step || '';
+    const lastExport = page.dataset.exportId || '';
+
+    async function pollStatus() {
+        if (!pollUrl) return;
+        try {
+            const response = await fetch(pollUrl, {
+                credentials: 'same-origin',
+                cache: 'no-store',
+                headers: {'Accept': 'application/json'}
+            });
+            if (!response.ok) return;
+            const data = await response.json();
+            const currentStatus = data.status || '';
+            const currentStep = data.step || '';
+            const currentExport = data.export_id || '';
+            if (currentStatus === 'running') {
+                disableActions();
+                if (jobMessage) jobMessage.textContent = data.message || {{ _('Working...')|tojson }};
+                if (lastStatus !== 'running') window.location.reload();
+                return;
+            }
+            if (lastStatus === 'running' && currentStatus !== 'running') {
+                window.location.reload();
+                return;
+            }
+            if (currentStatus !== lastStatus || currentStep !== lastStep || currentExport !== lastExport) {
+                window.location.reload();
+            }
+        } catch (error) {
+            // Keep the page still while the server is unavailable.
+        }
+    }
+
+    window.setInterval(pollStatus, 3000);
+})();
+</script>
+{% endblock %}

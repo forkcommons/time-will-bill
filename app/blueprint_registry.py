@@ -102,6 +102,7 @@ def register_all_blueprints(app, logger=None):
     from app.routes.expense_categories import expense_categories_bp
     from app.routes.expenses import expenses_bp
     from app.routes.gamification import gamification_bp
+    from app.routes.harvest_move_in import harvest_move_in_bp
     from app.routes.import_export import import_export_bp
     from app.routes.inventory import inventory_bp
     from app.routes.invoice_templates import invoice_templates_bp
@@ -308,6 +309,7 @@ def register_all_blueprints(app, logger=None):
     app.register_blueprint(per_diem_bp)
     app.register_blueprint(budget_alerts_bp)
     app.register_blueprint(import_export_bp)
+    app.register_blueprint(harvest_move_in_bp)
     app.register_blueprint(webhooks_bp)
     app.register_blueprint(quotes_bp)
     app.register_blueprint(inventory_bp)
