@@ -40,8 +40,8 @@
                 <div>
                     <label for="currency_code" class="form-label">{{ _('Currency') }}</label>
                     <select id="currency_code" name="currency_code" class="form-input">
-                        {% for code in ['EUR', 'USD', 'GBP', 'CHF'] %}
-                        <option value="{{ code }}" {% if (recurring and recurring.currency_code == code) or (not recurring and code == 'EUR') %}selected{% endif %}>{{ code }}</option>
+                        {% for code in currency_choices((recurring.currency_code if recurring else none)) %}
+                        <option value="{{ code }}"{% if code == ((recurring.currency_code if recurring else none) or office_currency()) %} selected{% endif %}>{{ code }}</option>
                         {% endfor %}
                     </select>
                 </div>

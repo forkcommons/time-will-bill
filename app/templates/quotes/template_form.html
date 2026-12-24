@@ -40,7 +40,7 @@
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                     <label for="default_currency_code" class="form-label">{{ _('Currency') }}</label>
-                    <input type="text" name="default_currency_code" id="default_currency_code" value="EUR" maxlength="3" class="form-input">
+                    <input type="text" name="default_currency_code" id="default_currency_code" value="{{ office_currency() }}" maxlength="3" class="form-input">
                 </div>
                 <div>
                     <label for="default_tax_rate" class="form-label">{{ _('Tax Rate (%)') }}</label>

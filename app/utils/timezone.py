@@ -103,6 +103,18 @@ def get_resolved_week_start_day(user=None):
     return 1
 
 
+def document_date_format(template_format=None, factory="%d.%m.%Y"):
+    """The date style of a bill or an estimate.
+
+    A style chosen in the template wins. Else the office's own style from Settings, when the office
+    chose one. Else the factory style.
+    """
+    if template_format and template_format != factory:
+        return template_format
+    key = _get_system_date_format_key()
+    return factory if key == _DEFAULT_DATE_FORMAT_KEY else USER_DATE_FORMATS[key]
+
+
 def get_system_date_format():
     """Return the strftime date format string of the system setting (no user preference)."""
     return USER_DATE_FORMATS[_get_system_date_format_key()]
@@ -165,44 +177,26 @@ def _get_authenticated_user(user=None):
 
 
 def get_app_timezone():
-    """Get the application's configured timezone from database settings or environment."""
+    """The time zone of the office: from the settings, else from the TZ environment variable."""
+    from flask import current_app, has_app_context
+
+    fallback = os.getenv("TZ") or "Europe/Rome"
+    if not has_app_context():
+        return fallback
+
+    from app import db
+    from app.models import Settings
+
     try:
-        # Check if we have an application context before accessing database
-        from flask import has_app_context
-
-        if not has_app_context():
-            # No app context, skip database lookup
-            return os.getenv("TZ", "Europe/Rome")
-
-        # Try to get timezone from database settings first
-        from app import db
-        from app.models import Settings
-
-        # Check if we have a database connection
-        try:
-            if db.session.is_active and not getattr(db.session, "_flushing", False):
-                # Settings.get_settings() may commit/rollback. Never call it while
-                # the session has pending work (e.g. Lead.convert_* via local_now()).
-                has_pending = bool(db.session.new or db.session.dirty or db.session.deleted)
-                if not has_pending:
-                    try:
-                        with db.session.no_autoflush:
-                            settings = Settings.get_settings()
-                        if settings and getattr(settings, "timezone", None):
-                            return settings.timezone
-                    except Exception as e:
-                        # Log the error but continue with fallback
-                        print(f"Warning: Could not get timezone from database: {e}")
-        except RuntimeError as e:
-            # RuntimeError typically means "Working outside of application context"
-            # Fall back to environment variable
-            pass
+        if db.session.is_active:
+            # Only a read. Column defaults such as created_at ask for the zone in the middle of a flush,
+            # and Settings.get_settings() may commit while the caller has unsaved work.
+            with db.session.no_autoflush:
+                name = db.session.query(Settings.timezone).order_by(Settings.id).limit(1).scalar()
+            return name or fallback
     except Exception as e:
-        # If database is not available or settings don't exist, fall back to environment
-        print(f"Warning: Database not available for timezone: {e}")
-
-    # Fallback to environment variable
-    return os.getenv("TZ", "Europe/Rome")
+        current_app.logger.debug("Could not read the time zone from the settings: %s", e)
+    return fallback
 
 
 def get_timezone_obj():

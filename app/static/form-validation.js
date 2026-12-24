@@ -3,6 +3,28 @@
  * Provides real-time validation with inline errors, success feedback, and visual indicators
  */
 
+// Pressing a button first takes the focus from the field. A message that appears or goes away at that
+// moment moves the button away from the mouse, and the click is lost. So wait until the click is over.
+let pointerIsDown = false;
+const waitingForRelease = [];
+const releasePointer = () => {
+    setTimeout(() => {
+        pointerIsDown = false;
+        waitingForRelease.splice(0).forEach((run) => run());
+    }, 0);
+};
+document.addEventListener('pointerdown', () => { pointerIsDown = true; }, true);
+document.addEventListener('pointerup', releasePointer, true);
+document.addEventListener('pointercancel', releasePointer, true);
+
+function afterPointerRelease(run) {
+    if (pointerIsDown) {
+        waitingForRelease.push(run);
+    } else {
+        run();
+    }
+}
+
 class FormValidator {
     constructor(formElement, options = {}) {
         this.form = formElement;
@@ -10,7 +32,8 @@ class FormValidator {
             validateOnBlur: true,
             validateOnInput: true,
             validateOnSubmit: true,
-            showSuccessMessages: true,
+            // Off: a new line under a field moves the buttons below it
+            showSuccessMessages: false,
             showErrorMessages: true,
             debounceDelay: 300,
             ...options
@@ -99,7 +122,7 @@ class FormValidator {
         }
 
         if (this.options.validateOnBlur) {
-            input.addEventListener('blur', (e) => this.validateField(field, e));
+            input.addEventListener('blur', (e) => afterPointerRelease(() => this.validateField(field, e)));
         }
 
         // Add initial state

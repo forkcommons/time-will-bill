@@ -12,9 +12,17 @@ from app.utils.db import safe_commit
 from app.utils.error_handling import DEFAULT_CLIENT_ERROR, client_error_payload, client_error_response
 from app.utils.module_helpers import module_enabled
 from app.utils.permissions import check_permission
-from app.utils.timezone import now_in_app_timezone
+from app.utils.timezone import get_timezone_obj, now_in_app_timezone
 
 calendar_bp = Blueprint("calendar", __name__)
+
+
+def _office_time(value):
+    """Read a time from the browser. The database keeps the office's own time, without a time zone."""
+    moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if moment.tzinfo is not None:
+        moment = moment.astimezone(get_timezone_obj()).replace(tzinfo=None)
+    return moment
 
 
 VALID_CALENDAR_VIEWS = ("day", "week", "month")
@@ -54,7 +62,7 @@ def view_calendar():
     clients = Client.query.filter_by(is_active=True).order_by(Client.name).all()
 
     # Type colors for calendar (user preference or defaults)
-    defaults = {"event": "#3b82f6", "task": "#f59e0b", "time_entry": "#10b981"}
+    defaults = {"event": "#2563eb", "task": "#b45309", "time_entry": "#047857"}
     type_colors = {
         "event": current_user.calendar_color_events or defaults["event"],
         "task": current_user.calendar_color_tasks or defaults["task"],
@@ -90,8 +98,8 @@ def get_events():
         return jsonify({"error": "Start and end dates are required"}), 400
 
     try:
-        start_date = datetime.fromisoformat(start_str.replace("Z", "+00:00"))
-        end_date = datetime.fromisoformat(end_str.replace("Z", "+00:00"))
+        start_date = _office_time(start_str)
+        end_date = _office_time(end_str)
     except (ValueError, AttributeError):
         return jsonify({"error": "Invalid date format"}), 400
 
@@ -106,7 +114,7 @@ def get_events():
 
     # Effective type colors (user preference or defaults)
     def get_type_color(typ):
-        defaults = {"event": "#3b82f6", "task": "#f59e0b", "time_entry": "#10b981", "time_entry_running": "#06b6d4"}
+        defaults = {"event": "#2563eb", "task": "#b45309", "time_entry": "#047857", "time_entry_running": "#0e7490"}
         if typ == "event":
             return current_user.calendar_color_events or defaults["event"]
         if typ == "task":
@@ -176,8 +184,8 @@ def create_event():
 
     try:
         # Parse dates
-        start_time = datetime.fromisoformat(data["start"].replace("Z", "+00:00"))
-        end_time = datetime.fromisoformat(data["end"].replace("Z", "+00:00"))
+        start_time = _office_time(data["start"])
+        end_time = _office_time(data["end"])
 
         # Create event
         event = CalendarEvent(
@@ -195,7 +203,7 @@ def create_event():
             is_recurring=data.get("isRecurring", False),
             recurrence_rule=data.get("recurrenceRule"),
             recurrence_end_date=(
-                datetime.fromisoformat(data["recurrenceEndDate"].replace("Z", "+00:00"))
+                _office_time(data["recurrenceEndDate"])
                 if data.get("recurrenceEndDate")
                 else None
             ),
@@ -252,9 +260,9 @@ def update_event(event_id):
         if "description" in data:
             event.description = data["description"]
         if "start" in data:
-            event.start_time = datetime.fromisoformat(data["start"].replace("Z", "+00:00"))
+            event.start_time = _office_time(data["start"])
         if "end" in data:
-            event.end_time = datetime.fromisoformat(data["end"].replace("Z", "+00:00"))
+            event.end_time = _office_time(data["end"])
         if "allDay" in data:
             event.all_day = data["allDay"]
         if "location" in data:
@@ -273,7 +281,7 @@ def update_event(event_id):
             event.recurrence_rule = data["recurrenceRule"]
         if "recurrenceEndDate" in data:
             event.recurrence_end_date = (
-                datetime.fromisoformat(data["recurrenceEndDate"].replace("Z", "+00:00"))
+                _office_time(data["recurrenceEndDate"])
                 if data["recurrenceEndDate"]
                 else None
             )
@@ -348,8 +356,8 @@ def move_event(event_id):
         return jsonify({"error": "Start and end times are required"}), 400
 
     try:
-        event.start_time = datetime.fromisoformat(data["start"].replace("Z", "+00:00"))
-        event.end_time = datetime.fromisoformat(data["end"].replace("Z", "+00:00"))
+        event.start_time = _office_time(data["start"])
+        event.end_time = _office_time(data["end"])
         event.updated_at = now_in_app_timezone()
 
         if not safe_commit():
@@ -380,9 +388,9 @@ def resize_event(event_id):
 
     try:
         if "end" in data:
-            event.end_time = datetime.fromisoformat(data["end"].replace("Z", "+00:00"))
+            event.end_time = _office_time(data["end"])
         elif "start" in data:
-            event.start_time = datetime.fromisoformat(data["start"].replace("Z", "+00:00"))
+            event.start_time = _office_time(data["start"])
 
         event.updated_at = now_in_app_timezone()
 

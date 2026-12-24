@@ -88,10 +88,10 @@ def initial_setup():
             settings, "company_name", "Your Company Name"
         )
         settings.company_address = request.form.get("company_address", "").strip() or getattr(
-            settings, "company_address", "Your Company Address"
+            settings, "company_address", ""
         )
         settings.company_email = request.form.get("company_email", "").strip() or getattr(
-            settings, "company_email", "info@yourcompany.com"
+            settings, "company_email", ""
         )
         settings.company_phone = (request.form.get("company_phone") or "").strip() or getattr(
             settings, "company_phone", ""
@@ -175,6 +175,11 @@ def _module_preset_choices():
     total = len(ModuleRegistry.get_all())
     choices = [
         (
+            ModulePreset.OFFICE.value,
+            _("A small office"),
+            _("Time, clients, projects, estimates, invoices, expenses, approvals and reports. No warehouse or sales tools."),
+        ),
+        (
             ModulePreset.SOLO.value,
             _("Focus mode (just me)"),
             _(
@@ -219,7 +224,7 @@ def _render_setup(settings, timezones):
         settings=settings,
         timezones=timezones,
         module_presets=_module_preset_choices(),
-        default_module_preset=ModulePreset.SOLO.value,
+        default_module_preset=ModulePreset.OFFICE.value,
         rounding_methods=get_available_rounding_methods(),
         rounding_minimums=get_available_minimum_durations(),
     )

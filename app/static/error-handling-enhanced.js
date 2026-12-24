@@ -380,6 +380,20 @@ class EnhancedErrorHandler {
     }
 
     /**
+     * The server refuses a change without the page's CSRF token. Add it for calls to this site that forgot it.
+     */
+    addCsrfToken(url, options) {
+        const method = String((options && options.method) || 'GET').toUpperCase();
+        if (!options || ['GET', 'HEAD', 'OPTIONS'].includes(method)) return;
+        const token = document.querySelector('meta[name="csrf-token"]')?.content;
+        if (!token || new URL(String(url && url.url ? url.url : url), location.href).origin !== location.origin) return;
+        const headers = new Headers(options.headers || {});
+        if (headers.has('X-CSRFToken') || headers.has('X-CSRF-Token')) return;
+        headers.set('X-CSRFToken', token);
+        options.headers = headers;
+    }
+
+    /**
      * Fetch Interceptor for Error Handling
      */
     setupFetchInterceptor() {
@@ -395,6 +409,7 @@ class EnhancedErrorHandler {
                 if (fetchOptions && fetchOptions.__ttQuiet) {
                     delete fetchOptions.__ttQuiet;
                 }
+                this.addCsrfToken(url, fetchOptions);
                 const response = await originalFetch(url, fetchOptions);
 
                 // Handle non-ok responses (skip toast for health / quiet probes)

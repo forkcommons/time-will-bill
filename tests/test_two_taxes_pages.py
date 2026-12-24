@@ -457,9 +457,9 @@ def test_two_tax_draft_page_has_unique_tax_rows_and_json_draws_all_rows(
     assert "innerHTML" not in draw_tax_rows
 
 
-def test_recurring_second_tax_summary_is_openable_and_translated(authenticated_client, recurring_invoice):
-    create = authenticated_client.get("/recurring-invoices/create")
-    edit = authenticated_client.get(f"/recurring-invoices/{recurring_invoice.id}/edit")
+def test_recurring_second_tax_summary_is_openable_and_translated(admin_authenticated_client, recurring_invoice):
+    create = admin_authenticated_client.get("/recurring-invoices/create")
+    edit = admin_authenticated_client.get(f"/recurring-invoices/{recurring_invoice.id}/edit")
     assert create.status_code == 200
     assert edit.status_code == 200
     expected = '<summary class="cursor-pointer text-sm font-semibold select-none">Add a second tax</summary>'

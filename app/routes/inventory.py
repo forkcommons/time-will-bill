@@ -25,6 +25,7 @@ from app.models import (
     Warehouse,
     WarehouseStock,
 )
+from app.utils.office_money import office_currency
 from app.utils.db import safe_commit
 from app.utils.module_helpers import module_enabled
 from app.utils.permissions import admin_or_permission_required
@@ -264,7 +265,7 @@ def new_stock_item():
                 unit=request.form.get("unit", "pcs").strip(),
                 default_cost=request.form.get("default_cost") or None,
                 default_price=request.form.get("default_price") or None,
-                currency_code=request.form.get("currency_code", "EUR").upper(),
+                currency_code=request.form.get("currency_code", office_currency()).upper(),
                 barcode=request.form.get("barcode", "").strip() or None,
                 is_active=request.form.get("is_active") == "on",
                 is_trackable=request.form.get("is_trackable") != "off",
@@ -487,7 +488,7 @@ def edit_stock_item(item_id):
             item.default_price = (
                 Decimal(request.form.get("default_price")) if request.form.get("default_price") else None
             )
-            item.currency_code = request.form.get("currency_code", "EUR").upper()
+            item.currency_code = request.form.get("currency_code", office_currency()).upper()
             item.barcode = request.form.get("barcode", "").strip() or None
             item.is_active = request.form.get("is_active") == "on"
             item.is_trackable = request.form.get("is_trackable") != "off"
@@ -2047,7 +2048,7 @@ def new_supplier():
                 website=request.form.get("website", "").strip() or None,
                 tax_id=request.form.get("tax_id", "").strip() or None,
                 payment_terms=request.form.get("payment_terms", "").strip() or None,
-                currency_code=request.form.get("currency_code", "EUR"),
+                currency_code=request.form.get("currency_code", office_currency()),
                 is_active=request.form.get("is_active") == "on",
                 notes=request.form.get("notes", "").strip() or None,
             )
@@ -2118,7 +2119,7 @@ def edit_supplier(supplier_id):
             supplier.website = request.form.get("website", "").strip() or None
             supplier.tax_id = request.form.get("tax_id", "").strip() or None
             supplier.payment_terms = request.form.get("payment_terms", "").strip() or None
-            supplier.currency_code = request.form.get("currency_code", "EUR")
+            supplier.currency_code = request.form.get("currency_code", office_currency())
             supplier.is_active = request.form.get("is_active") == "on"
             supplier.notes = request.form.get("notes", "").strip() or None
             supplier.updated_at = datetime.utcnow()
@@ -2317,7 +2318,7 @@ def new_purchase_order():
                 ),
                 notes=request.form.get("notes", "").strip() or None,
                 internal_notes=request.form.get("internal_notes", "").strip() or None,
-                currency_code=request.form.get("currency_code", "EUR"),
+                currency_code=request.form.get("currency_code", office_currency()),
             )
             purchase_order.project_id = project_id
 
@@ -2606,7 +2607,7 @@ def edit_purchase_order(po_id):
             )
             purchase_order.notes = request.form.get("notes", "").strip() or None
             purchase_order.internal_notes = request.form.get("internal_notes", "").strip() or None
-            purchase_order.currency_code = request.form.get("currency_code", "EUR")
+            purchase_order.currency_code = request.form.get("currency_code", office_currency())
 
             # Handle items - remove existing and recreate
             PurchaseOrderItem.query.filter_by(purchase_order_id=purchase_order.id).delete()

@@ -729,7 +729,7 @@ class AnalyticsDashboard {
     exportAllChartsAsPng() {
         const chartIds = ['dailyHours', 'billable', 'project', 'weeklyTrends', 'forecast', 'hourly', 'efficiency', 'overtime'];
         {% if current_user.is_admin %}chartIds.push('user');{% endif %}
-        const prefix = 'analytics-' + new Date().toISOString().slice(0, 10) + '-';
+        const prefix = 'analytics-' + localIso(new Date(), 10) + '-';
         chartIds.forEach((key, i) => {
             const chart = this.charts[key];
             if (chart && chart.canvas) {

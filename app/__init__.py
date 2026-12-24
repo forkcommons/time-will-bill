@@ -740,7 +740,7 @@ def create_app(config=None):
             flash(_("Please log in to access the client portal."), "error")
             return redirect(url_for("client_portal.login", **next_kw))
 
-        flash(login_manager.login_message, login_manager.login_message_category)
+        # The sign-in page says what to do. A message here would cover its first field.
         return redirect(url_for(login_manager.login_view, **next_kw))
 
     # Internationalization selector handled via babel.init_app(locale_selector=...)
@@ -790,6 +790,15 @@ def create_app(config=None):
     # `{% from "..." import ... %}` (i.e. without context), which does not receive
     # context-processor values. A global is visible everywhere and still resolves the
     # nonce per request, because `g` is read at call time.
+    from app.utils.office_money import currency_choices, office_currency
+
+    from app.utils.tax_rates import TAX_WORD_CURRENCIES, paper_for, uses_vat
+
+    app.jinja_env.globals["office_currency"] = office_currency
+    app.jinja_env.globals["uses_vat"] = uses_vat
+    app.jinja_env.globals["paper_for"] = paper_for
+    app.jinja_env.globals["tax_word_currencies"] = sorted(TAX_WORD_CURRENCIES)
+    app.jinja_env.globals["currency_choices"] = currency_choices
     app.jinja_env.globals["csp_nonce"] = lambda: getattr(g, "csp_nonce", "")
 
     # Ensure compatibility with tests and different Flask-Login versions:
@@ -826,14 +835,9 @@ def create_app(config=None):
                 if not getattr(current_user, "is_authenticated", False):
                     uid = session.get("_user_id") or session.get("user_id")
                     if uid:
-                        from app.models import User
+                        from app.utils.session_user import user_for_session_id
 
-                        try:
-                            user_id_int = int(uid)
-                        except (ValueError, TypeError):
-                            user = None
-                        else:
-                            user = safe_query(lambda: User.query.get(user_id_int), default=None)
+                        user = safe_query(lambda: user_for_session_id(uid), default=None)
 
                         if user and getattr(user, "is_active", True):
                             login_user(user, remember=True)
@@ -845,15 +849,10 @@ def create_app(config=None):
     @login_manager.user_loader
     def load_user(user_id):
         """Load user for Flask-Login with proper transaction error handling"""
-        from app.models import User
         from app.utils.db import safe_query
+        from app.utils.session_user import user_for_session_id
 
-        try:
-            user_id_int = int(user_id)
-        except (ValueError, TypeError):
-            return None
-
-        return safe_query(lambda: User.query.get(user_id_int), default=None)
+        return safe_query(lambda: user_for_session_id(user_id), default=None)
 
     @app.before_request
     def restrict_portal_only_users():

@@ -254,6 +254,7 @@ class BottomNavMoreDrawer {
         requestAnimationFrame(() => {
             this.panel.classList.remove('pointer-events-none', 'translate-y-full');
             this.panel.setAttribute('aria-hidden', 'false');
+            this.panel.inert = false;
             this.btn.setAttribute('aria-expanded', 'true');
             document.body.classList.add('overflow-hidden');
         });
@@ -262,6 +263,7 @@ class BottomNavMoreDrawer {
     close() {
         this.panel.classList.add('translate-y-full', 'pointer-events-none');
         this.panel.setAttribute('aria-hidden', 'true');
+        this.panel.inert = true;
         this.btn.setAttribute('aria-expanded', 'false');
         document.body.classList.remove('overflow-hidden');
 

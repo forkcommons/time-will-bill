@@ -131,7 +131,7 @@ function getCsrfHeaders() {
 
 async function extendDueDates() {
     if (!overdueTaskIds.length) return;
-    const newDate = prompt(i18n_overdue.enter_new_due_date || 'Enter new due date (YYYY-MM-DD):', new Date().toISOString().split('T')[0]);
+    const newDate = prompt(i18n_overdue.enter_new_due_date || 'Enter new due date (YYYY-MM-DD):', localIso(new Date(), 10));
     if (!newDate) return;
     var p = i18n_overdue.confirm_extend_prefix || 'Are you sure you want to extend the due date to';
     var s = i18n_overdue.confirm_extend_suffix || 'for all overdue tasks?';

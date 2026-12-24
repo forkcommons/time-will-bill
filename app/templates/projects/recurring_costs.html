@@ -71,7 +71,7 @@
             <tr>
                 <td colspan="7" class="px-6 py-8 text-center text-text-muted-light dark:text-text-muted-dark">
                     {{ _('No recurring costs configured.') }}
-                    <a href="{{ url_for('projects.add_recurring_cost', project_id=project.id) }}" class="text-primary">{{ _('Add one') }}</a>
+                    <a href="{{ url_for('projects.add_recurring_cost', project_id=project.id) }}" class="text-primary underline">{{ _('Add one') }}</a>
                 </td>
             </tr>
             {% endfor %}

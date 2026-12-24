@@ -372,11 +372,11 @@ document.addEventListener('DOMContentLoaded', function() {
         const theme = document.documentElement.classList.contains('dark') ? 'dark' : 'light';
         mdEditor = new toastui.Editor({
             el: document.getElementById('description_editor'),
-            height: '380px',
+            height: '220px',
             initialEditType: 'wysiwyg',
+            hideModeSwitch: true,
             previewStyle: 'vertical',
             usageStatistics: false,
-            hideModeSwitch: false,
             placeholder: 'Provide detailed information about the task, requirements, and any specific instructions...',
             theme: theme,
             toolbarItems: [

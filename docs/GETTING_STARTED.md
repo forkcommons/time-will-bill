@@ -1,3 +1,5 @@
+> **This is an old TimeTracker page.** For Time Will Bill, read the [user manual](USER-MANUAL.md).
+
 # Getting Started with TimeTracker
 
 A complete guide to get you up and running with TimeTracker in minutes.

@@ -592,9 +592,9 @@ class QuotePDFTemplate(db.Model):
             # Create default template for this size with default JSON
             import json
 
-            from app.utils.pdf_template_schema import get_default_template
+            from app.utils.pdf_template_schema import get_default_quote_template
 
-            default_json = get_default_template(page_size)
+            default_json = get_default_quote_template(page_size)
             template = cls(
                 page_size=page_size,
                 template_json=json.dumps(default_json),
@@ -687,9 +687,9 @@ class QuotePDFTemplate(db.Model):
 
         import json
 
-        from app.utils.pdf_template_schema import get_default_template
+        from app.utils.pdf_template_schema import get_default_quote_template
 
-        default_json = get_default_template(self.page_size)
+        default_json = get_default_quote_template(self.page_size)
         self.template_json = json.dumps(default_json)
         try:
             db.session.commit()

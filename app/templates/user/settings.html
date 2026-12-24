@@ -183,7 +183,7 @@
                             {{ _('Enable smart notifications on this device') }}
                         </span>
                     </label>
-                    <div class="ml-2 mt-2 space-y-2 {% if not user.smart_notifications_enabled %}opacity-60{% endif %}" id="smart_notify_sub_wrap">
+                    <div class="ml-2 mt-2 space-y-2 " id="smart_notify_sub_wrap">
                         <label for="smart_notify_no_tracking" class="flex items-center min-h-[40px] cursor-pointer rounded-lg px-2 -mx-2 hover:bg-gray-50 dark:hover:bg-gray-700/50">
                             <input type="checkbox" id="smart_notify_no_tracking" name="smart_notify_no_tracking"
                                    {% if user.smart_notify_no_tracking %}checked{% endif %}

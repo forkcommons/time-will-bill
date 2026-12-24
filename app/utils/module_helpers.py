@@ -174,6 +174,11 @@ def init_module_helpers(app):
     # Initialize module registry
     ModuleRegistry.initialize_defaults()
 
+    def _peppol_on():
+        from app.integrations.peppol import peppol_enabled
+
+        return peppol_enabled()
+
     @app.context_processor
     def inject_module_helpers():
         """Make module helpers available in templates"""
@@ -181,6 +186,7 @@ def init_module_helpers(app):
 
         return {
             "is_module_enabled": is_module_enabled,
+            "peppol_on": _peppol_on,
             "has_endpoint": has_endpoint,
             "get_enabled_modules": get_enabled_modules,
             "has_enabled_modules": has_enabled_modules,

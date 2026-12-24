@@ -890,7 +890,7 @@ function applyUnpaidPreset() {
     var end = new Date();
     var start = new Date();
     start.setDate(start.getDate() - 30);
-    var fmt = function(d) { return d.toISOString().slice(0, 10); };
+    var fmt = function(d) { return localIso(d, 10); };
     var startEl = document.getElementById('filterStartDate');
     var endEl = document.getElementById('filterEndDate');
     if (startEl) startEl.value = fmt(start);

@@ -98,7 +98,7 @@
             <input type="date" name="end_date" value="{{ cap_end.isoformat() }}" class="form-input" required>
         </div>
         <button class="btn btn-primary" type="submit">{{ _('Push payroll') }}</button>
-        <a class="btn btn-secondary" href="{{ url_for('integrations.list_integrations') }}">{{ _('Configure') }}</a>
+        {% if is_module_enabled('integrations') %}<a class="btn btn-secondary" href="{{ url_for('integrations.list_integrations') }}">{{ _('Configure') }}</a>{% endif %}
     </form>
     {% if payroll_sync_logs %}
     <div class="overflow-x-auto">

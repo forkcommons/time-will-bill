@@ -72,7 +72,7 @@
         <!-- Amount Information -->
         <div class="mb-6">
             <h3 class="text-lg font-semibold mb-4 pb-2 border-b border-gray-200 dark:border-gray-700">
-                <i class="fas fa-euro-sign mr-2"></i>{{ _('Amount Details') }}
+                <i class="fas fa-receipt mr-2"></i>{{ _('Amount Details') }}
             </h3>
 
             <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -102,10 +102,9 @@
                     </label>
                     <select name="currency_code" id="currency_code"
                             class="form-input">
-                        <option value="EUR" {% if not expense or expense.currency_code == 'EUR' %}selected{% endif %}>EUR</option>
-                        <option value="USD" {% if expense and expense.currency_code == 'USD' %}selected{% endif %}>USD</option>
-                        <option value="GBP" {% if expense and expense.currency_code == 'GBP' %}selected{% endif %}>GBP</option>
-                        <option value="CHF" {% if expense and expense.currency_code == 'CHF' %}selected{% endif %}>CHF</option>
+                        {% for code in currency_choices((expense.currency_code if expense else none)) %}
+                        <option value="{{ code }}"{% if code == ((expense.currency_code if expense else none) or office_currency()) %} selected{% endif %}>{{ code }}</option>
+                        {% endfor %}
                     </select>
                 </div>
             </div>
@@ -113,7 +112,7 @@
             <div class="mt-4 p-3 bg-blue-50 dark:bg-blue-900/20 rounded-lg">
                 <p class="text-sm text-blue-800 dark:text-blue-200">
                     <i class="fas fa-info-circle mr-1"></i>
-                    <strong>Total Amount:</strong> <span id="total_display">{{ (expense.amount + (expense.tax_amount or 0)) if expense else '0.00' }}</span> {{ expense.currency_code if expense else 'EUR' }}
+                    <strong>Total Amount:</strong> <span id="total_display">{{ (expense.amount + (expense.tax_amount or 0)) if expense else '0.00' }} {{ expense.currency_code if expense else office_currency() }}</span>
                 </p>
             </div>
         </div>
@@ -329,7 +328,7 @@ document.getElementById('project_id').addEventListener('change', function() {
 
 // Set default expense date to today if creating new
 {% if not expense %}
-document.getElementById('expense_date').value = new Date().toISOString().split('T')[0];
+document.getElementById('expense_date').value = localIso(new Date(), 10);
 {% endif %}
 </script>
 

@@ -10,6 +10,7 @@ from flask_login import current_user, login_required
 from app import db, log_event, track_event
 from app.constants import SUPPORTED_CURRENCIES
 from app.models import Client, Expense, Mileage, Project, Settings
+from app.utils.office_money import office_currency
 from app.utils.db import safe_commit
 from app.utils.module_helpers import module_enabled
 
@@ -391,7 +392,7 @@ def create_mileage():
             vehicle_description=request.form.get("vehicle_description"),
             license_plate=request.form.get("license_plate"),
             is_round_trip=request.form.get("is_round_trip") == "on",
-            currency_code=request.form.get("currency_code", "EUR"),
+            currency_code=request.form.get("currency_code", office_currency()),
             notes=request.form.get("notes"),
         )
 
@@ -495,7 +496,7 @@ def edit_mileage(mileage_id):
         mileage.vehicle_description = request.form.get("vehicle_description")
         mileage.license_plate = request.form.get("license_plate")
         mileage.is_round_trip = request.form.get("is_round_trip") == "on"
-        mileage.currency_code = request.form.get("currency_code", "EUR")
+        mileage.currency_code = request.form.get("currency_code", office_currency())
         mileage.notes = request.form.get("notes")
         mileage.updated_at = datetime.utcnow()
 

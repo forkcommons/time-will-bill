@@ -221,8 +221,9 @@ document.addEventListener('DOMContentLoaded', function() {
         const theme = document.documentElement.classList.contains('dark') ? 'dark' : 'light';
         mdEditor = new toastui.Editor({
             el: document.getElementById('description_editor'),
-            height: '340px',
+            height: '180px',
             initialEditType: 'wysiwyg',
+            hideModeSwitch: true,
             previewStyle: 'vertical',
             usageStatistics: false,
             theme: theme,

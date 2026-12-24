@@ -1,7 +1,7 @@
 {
   "name": "Time Will Bill",
   "short_name": "TimeWillBill",
-  "version": "5.25.0",
+  "version": "0.1.0",
   "publisher": "Fork Commons",
   "default_port": 8080
 }

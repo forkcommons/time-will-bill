@@ -40,11 +40,13 @@
                                 </tr>
                             </thead>
                             <tbody>
+                                {# A worker may open only some projects: no link to a page that says Forbidden #}
+                                {% set may_open = current_user.get_allowed_project_ids() %}
                                 {% for entry in entries.items %}
                                 <tr>
                                     <td>
                                         {% if entry.project %}
-                                            <a href="{{ url_for('projects.view_project', project_id=entry.project.id) }}">{{ entry.project.name }}</a>
+                                            {% if may_open is none or entry.project.id in may_open %}<a href="{{ url_for('projects.view_project', project_id=entry.project.id) }}">{{ entry.project.name }}</a>{% else %}{{ entry.project.name }}{% endif %}
                                         {% elif entry.client %}
                                             {{ entry.client.name }} <span class="text-xs text-gray-500">({{ _('Direct') }})</span>
                                         {% else %}

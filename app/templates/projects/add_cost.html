@@ -58,10 +58,9 @@
                             <div>
                                 <label for="currency_code" class="form-label">{{ _('Currency') }}</label>
                                 <select class="form-input" id="currency_code" name="currency_code">
-                                    <option value="EUR" selected>EUR (€)</option>
-                                    <option value="USD">USD ($)</option>
-                                    <option value="GBP">GBP (£)</option>
-                                    <option value="CHF">CHF (Fr)</option>
+                                    {% for code in currency_choices(none) %}
+                                    <option value="{{ code }}"{% if code == (none or office_currency()) %} selected{% endif %}>{{ code }}</option>
+                                    {% endfor %}
                                 </select>
                             </div>
                         </div>
@@ -104,7 +103,7 @@ document.addEventListener('DOMContentLoaded', function() {
     // Set today's date as default
     const dateInput = document.getElementById('cost_date');
     if (!dateInput.value) {
-        const today = new Date().toISOString().split('T')[0];
+        const today = localIso(new Date(), 10);
         dateInput.value = today;
     }
 });

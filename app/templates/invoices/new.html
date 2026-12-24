@@ -121,20 +121,6 @@
                 <p class="text-xs text-text-muted-light dark:text-text-muted-dark mt-1 hidden" id="dueDateHint"></p>
             </div>
             <div class="min-w-0">
-                <label for="vat_category" class="form-label">{{ _('VAT category') }}</label>
-                {% set vc = values.vat_category %}
-                <select name="vat_category" id="vat_category" class="form-input text-base min-h-[44px]">
-                    <option value="">{{ _('Use default from settings') }}</option>
-                    <option value="S" {% if vc == 'S' %}selected{% endif %}>S — Standard</option>
-                    <option value="Z" {% if vc == 'Z' %}selected{% endif %}>Z — Zero rated</option>
-                    <option value="E" {% if vc == 'E' %}selected{% endif %}>E — Exempt</option>
-                    <option value="AE" {% if vc == 'AE' %}selected{% endif %}>AE — Reverse charge</option>
-                    <option value="K" {% if vc == 'K' %}selected{% endif %}>K — Intra-Community</option>
-                    <option value="G" {% if vc == 'G' %}selected{% endif %}>G — Export</option>
-                    <option value="O" {% if vc == 'O' %}selected{% endif %}>O — Not subject to VAT</option>
-                </select>
-            </div>
-            <div class="min-w-0">
                 <label for="tax_rate" class="form-label">{{ _('Tax Rate (%)') }}</label>
                 <input type="number" name="tax_rate" id="tax_rate" value="{{ values.tax_rate or (settings.tax_rate or 0) }}" step="0.0001" inputmode="decimal" class="form-input text-base min-h-[44px]">
             </div>
@@ -154,14 +140,10 @@
                     </div>
                 </div>
             </details>
-            <div class="md:col-span-2 min-w-0">
-                <label for="vat_exemption_reason" class="form-label">{{ _('VAT exemption reason') }}</label>
-                <input type="text" name="vat_exemption_reason" id="vat_exemption_reason" value="{{ values.vat_exemption_reason }}" class="form-input text-base min-h-[44px]">
-            </div>
         </div>
 
         {# More: the rest of the author's create form, as it is #}
-        <details class="mt-6 group/more" id="stepOneMore"{% if values.buyer_reference or values.cig or values.cup or values.vat_exemption_code or values.notes %} open{% endif %}>
+        <details class="mt-6 group/more" id="stepOneMore"{% if values.vat_category or values.vat_exemption_reason or values.buyer_reference or values.cig or values.cup or values.vat_exemption_code or values.notes %} open{% endif %}>
             <summary class="cursor-pointer text-sm font-semibold select-none">{{ _('More') }}</summary>
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
                 <div class="min-w-0">
@@ -177,7 +159,25 @@
                     <label for="client_address" class="form-label">{{ _('Client Address') }}</label>
                     <textarea name="client_address" id="client_address" rows="3" class="form-input text-base">{{ values.client_address }}</textarea>
                 </div>
-                <div class="min-w-0">
+                <div data-vat-field class="min-w-0">
+                    <label for="vat_category" class="form-label">{{ _('VAT category') }}</label>
+                    {% set vc = values.vat_category %}
+                    <select name="vat_category" id="vat_category" class="form-input text-base min-h-[44px]">
+                        <option value="">{{ _('Use default from settings') }}</option>
+                        <option value="S" {% if vc == 'S' %}selected{% endif %}>S — Standard</option>
+                        <option value="Z" {% if vc == 'Z' %}selected{% endif %}>Z — Zero rated</option>
+                        <option value="E" {% if vc == 'E' %}selected{% endif %}>E — Exempt</option>
+                        <option value="AE" {% if vc == 'AE' %}selected{% endif %}>AE — Reverse charge</option>
+                        <option value="K" {% if vc == 'K' %}selected{% endif %}>K — Intra-Community</option>
+                        <option value="G" {% if vc == 'G' %}selected{% endif %}>G — Export</option>
+                        <option value="O" {% if vc == 'O' %}selected{% endif %}>O — Not subject to VAT</option>
+                    </select>
+                </div>
+                <div data-vat-field class="md:col-span-2 min-w-0">
+                    <label for="vat_exemption_reason" class="form-label">{{ _('VAT exemption reason') }}</label>
+                    <input type="text" name="vat_exemption_reason" id="vat_exemption_reason" value="{{ values.vat_exemption_reason }}" class="form-input text-base min-h-[44px]">
+                </div>
+                <div data-vat-field class="min-w-0">
                     <label for="vat_exemption_code" class="form-label">{{ _('VAT exemption code') }}</label>
                     <input type="text" name="vat_exemption_code" id="vat_exemption_code" value="{{ values.vat_exemption_code }}" class="form-input text-base min-h-[44px]" placeholder="VATEX-EU-O">
                 </div>
@@ -208,6 +208,8 @@
     {# 2. Period to bill and the client's projects #}
     <section class="bg-card-light dark:bg-card-dark p-4 sm:p-6 rounded-xl border border-border-light dark:border-border-dark shadow-sm" id="stepOnePeriod">
         <h2 class="text-lg font-semibold mb-4">{{ _('Period to bill') }}</h2>
+        {# On until the user chooses a period: the server then takes the one that has unbilled hours #}
+        <input type="hidden" name="period_auto" id="period_auto" value="{{ '1' if period_auto else '' }}">
         <div class="flex flex-wrap gap-x-6 gap-y-2 mb-3" role="radiogroup" aria-label="{{ _('Period to bill') }}">
             {% for kind, label in [('last_month', _('Last month')), ('this_month', _('This month')), ('custom', _('Custom')), ('all', _('All unbilled'))] %}
             <label class="flex items-center gap-2 text-sm cursor-pointer">
@@ -251,6 +253,8 @@
                 {% endfor %}
             </div>
             <div class="mt-4" id="line-template-field">
+              <details>
+                <summary class="cursor-pointer text-sm font-semibold select-none mb-2">{{ _('Change the words on the lines') }}</summary>
                 <label for="line_template" class="block text-sm font-medium mb-1">{{ _('Line description') }}</label>
                 <div class="flex gap-2">
                     <textarea id="line_template" name="line_template" rows="2" maxlength="255" class="form-input flex-1 font-mono text-sm">{{ current_template }}</textarea>
@@ -259,6 +263,7 @@
                 <p class="text-xs text-text-muted-light dark:text-text-muted-dark mt-1">
                     {{ _('Placeholders: {date}, {project}, {task}, {person}, {note}. A line with several entries shows the period, the names comma-separated and each note on its own line. Lines that differ only by rate end with the rate.') }}
                 </p>
+              </details>
             </div>
         </div>
     </section>
@@ -326,11 +331,22 @@ document.addEventListener('DOMContentLoaded', function () {
     var touchedInput = document.getElementById('projects_touched');
     var startEl = document.getElementById('period_start');
     var endEl = document.getElementById('period_end');
+    var autoEl = document.getElementById('period_auto');
     var issueEl = document.getElementById('issue_date');
     var dueEl = document.getElementById('due_date');
     var dueHint = document.getElementById('dueDateHint');
     var termsEl = document.getElementById('terms');
     var currencySel = document.getElementById('currency_code');
+    // Dollar bills have no VAT category: show those fields only for VAT money, or when they hold something
+    var taxMoney = {{ tax_word_currencies|tojson }};
+    function showVatFields() {
+        document.querySelectorAll('[data-vat-field]').forEach(function (box) {
+            var field = box.querySelector('input, select');
+            box.hidden = !!currencySel && taxMoney.indexOf(currencySel.value) !== -1 && !field.value;
+        });
+    }
+    if (currencySel) currencySel.addEventListener('change', showVatFields);
+    showVatFields();
     var templateInput = document.getElementById('line_template');
     var templateField = document.getElementById('line-template-field');
     var templateReset = document.getElementById('line-template-reset');
@@ -507,6 +523,7 @@ document.addEventListener('DOMContentLoaded', function () {
     }
     form.querySelectorAll('.js-period').forEach(function (radio) {
         radio.addEventListener('change', function () {
+            if (autoEl) autoEl.value = '';
             syncPeriodFields();
             if (periodKind() === 'custom' && startEl && !startEl.value) startEl.focus();
             schedule();
@@ -558,6 +575,7 @@ document.addEventListener('DOMContentLoaded', function () {
         var btn = e.target.closest ? e.target.closest('[data-include-from]') : null;
         if (!btn) return;
         var end = endEl && endEl.value ? endEl.value : isoDay(parseDay((data.defaults || {}).today) || new Date());
+        if (autoEl) autoEl.value = '';
         form.querySelector('.js-period[value="custom"]').checked = true;
         setDate(startEl, btn.dataset.includeFrom);
         setDate(endEl, end);
@@ -597,6 +615,7 @@ document.addEventListener('DOMContentLoaded', function () {
             client_id: clientId(),
             invoice_id: form.dataset.invoiceId || '',
             period: periodKind(),
+            period_auto: autoEl ? autoEl.value : '',
             period_start: startEl ? startEl.value : '',
             period_end: endEl ? endEl.value : '',
             project_ids: Array.prototype.map.call(form.querySelectorAll('.js-project:checked'), function (cb) { return cb.value; }),
@@ -649,6 +668,10 @@ document.addEventListener('DOMContentLoaded', function () {
             setPart('stepOneWarnings', res.html.warnings);
             setPart('stepOneSummary', res.html.summary);
             setExamples(res.examples);
+            if (autoEl && autoEl.value) {
+                var kindEl = form.querySelector('.js-period[value="' + res.period.kind + '"]');
+                if (kindEl) kindEl.checked = true;
+            }
             if (periodKind() !== 'custom') {
                 setDate(startEl, res.period.start);
                 setDate(endEl, res.period.end);

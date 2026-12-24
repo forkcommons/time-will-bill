@@ -64,7 +64,7 @@
 
                 <div>
                     <label for="currency_code" class="form-label">{{ _('Currency') }}</label>
-                    <input type="text" name="currency_code" id="currency_code" value="EUR" maxlength="3" class="form-input">
+                    <input type="text" name="currency_code" id="currency_code" value="{{ office_currency() }}" maxlength="3" class="form-input">
                 </div>
 
                 <div>

@@ -89,10 +89,10 @@ class Settings(db.Model):
 
     # Company branding for invoices
     company_name = db.Column(db.String(200), default="Your Company Name", nullable=False)
-    company_address = db.Column(db.Text, default="Your Company Address", nullable=False)
-    company_email = db.Column(db.String(200), default="info@yourcompany.com", nullable=False)
-    company_phone = db.Column(db.String(50), default="+1 (555) 123-4567", nullable=False)
-    company_website = db.Column(db.String(200), default="www.yourcompany.com", nullable=False)
+    company_address = db.Column(db.Text, default="", nullable=False)
+    company_email = db.Column(db.String(200), default="", nullable=False)
+    company_phone = db.Column(db.String(50), default="", nullable=False)
+    company_website = db.Column(db.String(200), default="", nullable=False)
     company_logo_filename = db.Column(db.String(255), default="", nullable=True)  # Changed from company_logo_path
     company_tax_id = db.Column(db.String(100), default="", nullable=True)
     company_bank_info = db.Column(db.Text, default="", nullable=True)
@@ -324,10 +324,10 @@ class Settings(db.Model):
 
         # Set company branding defaults
         self.company_name = kwargs.get("company_name", "Your Company Name")
-        self.company_address = kwargs.get("company_address", "Your Company Address")
-        self.company_email = kwargs.get("company_email", "info@yourcompany.com")
-        self.company_phone = kwargs.get("company_phone", "+1 (555) 123-4567")
-        self.company_website = kwargs.get("company_website", "www.yourcompany.com")
+        self.company_address = kwargs.get("company_address", "")
+        self.company_email = kwargs.get("company_email", "")
+        self.company_phone = kwargs.get("company_phone", "")
+        self.company_website = kwargs.get("company_website", "")
         self.company_logo_filename = kwargs.get("company_logo_filename", "")
         self.company_tax_id = kwargs.get("company_tax_id", "")
         self.company_bank_info = kwargs.get("company_bank_info", "")
@@ -865,34 +865,6 @@ class Settings(db.Model):
         """
         try:
             settings = cls.query.first()
-            # #region agent log
-            try:
-                import json
-
-                log_data = {
-                    "location": "settings.py:422",
-                    "message": "Settings query result",
-                    "data": {
-                        "settings_is_none": settings is None,
-                        "settings_has_id": settings is not None and hasattr(settings, "id") and settings.id is not None,
-                        "invoice_prefix": getattr(settings, "invoice_prefix", "MISSING") if settings else "N/A",
-                        "invoice_start_number": (
-                            getattr(settings, "invoice_start_number", "MISSING") if settings else "N/A"
-                        ),
-                    },
-                    "timestamp": int(datetime.utcnow().timestamp() * 1000),
-                    "sessionId": "debug-session",
-                    "runId": "run1",
-                    "hypothesisId": "D",
-                }
-                log_path = os.path.join(
-                    os.path.dirname(os.path.dirname(os.path.dirname(__file__))), ".cursor", "debug.log"
-                )
-                with open(log_path, "a", encoding="utf-8") as f:
-                    f.write(json.dumps(log_data) + "\n")
-            except (OSError, IOError, TypeError, ValueError):
-                pass
-            # #endregion
             if settings:
                 return settings
         except Exception as e:

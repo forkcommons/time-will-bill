@@ -8,6 +8,7 @@ from sqlalchemy import and_, func, or_
 
 from app import db, log_event, track_event
 from app.models import Client, Invoice, Payment, User
+from app.utils.timezone import now_in_app_timezone
 from app.utils.db import safe_commit
 from app.utils.excel_export import create_payments_list_excel
 from app.utils.module_helpers import module_enabled
@@ -307,7 +308,7 @@ def create_payment():
         else:
             selected_invoice = None
 
-    today = date.today().strftime("%Y-%m-%d")
+    today = now_in_app_timezone().strftime("%Y-%m-%d")
 
     return render_template("payments/create.html", invoices=invoices, selected_invoice=selected_invoice, today=today)
 

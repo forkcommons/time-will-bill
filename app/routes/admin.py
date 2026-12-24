@@ -1192,6 +1192,15 @@ def create_user():
             all_roles = filter_assignable_roles(current_user, Role.query.order_by(Role.name).all())
             return render_template("admin/user_form.html", user=None, all_roles=all_roles)
 
+        # An account without a password cannot sign in, unless the office uses single sign-on
+        from app.utils.auth_method import normalize_auth_method
+
+        needs_password = normalize_auth_method(current_app.config.get("AUTH_METHOD")) == "local"
+        if (needs_password and not default_password) or (default_password and len(default_password) < 8):
+            flash(_("Type a first password of at least 8 characters for this person."), "error")
+            all_roles = filter_assignable_roles(current_user, Role.query.order_by(Role.name).all())
+            return render_template("admin/user_form.html", user=None, all_roles=all_roles)
+
         # Get the Role object from the database
         role_obj = Role.query.filter_by(name=role_name).first()
         if not role_obj:
@@ -1445,6 +1454,9 @@ def edit_user(user_id):
             )
 
         if new_password:
+            from app.utils.session_user import keep_signed_in
+
+            keep_signed_in(user)
             flash(_('Password reset successfully for user "%(username)s"', username=username), "success")
         else:
             flash(_('User "%(username)s" updated successfully', username=username), "success")
@@ -2067,10 +2079,10 @@ def settings():
 
         # Update company branding settings
         settings_obj.company_name = request.form.get("company_name", "Your Company Name")
-        settings_obj.company_address = request.form.get("company_address", "Your Company Address")
-        settings_obj.company_email = request.form.get("company_email", "info@yourcompany.com")
-        settings_obj.company_phone = request.form.get("company_phone", "+1 (555) 123-4567")
-        settings_obj.company_website = request.form.get("company_website", "www.yourcompany.com")
+        settings_obj.company_address = request.form.get("company_address", "")
+        settings_obj.company_email = request.form.get("company_email", "")
+        settings_obj.company_phone = request.form.get("company_phone", "")
+        settings_obj.company_website = request.form.get("company_website", "")
         settings_obj.company_tax_id = request.form.get("company_tax_id", "")
         settings_obj.company_bank_info = request.form.get("company_bank_info", "")
         try:
@@ -2108,30 +2120,6 @@ def settings():
                     system_instance_id,
                 ),
             )
-        # #region agent log
-        try:
-            import json
-
-            log_data = {
-                "location": "admin.py:952",
-                "message": "Saving invoice prefix and start number",
-                "data": {
-                    "invoice_prefix_form": str(invoice_prefix_form),
-                    "invoice_number_pattern_form": str(invoice_number_pattern_form),
-                    "invoice_start_number_form": str(invoice_start_number_form),
-                    "settings_obj_id": settings_obj.id if hasattr(settings_obj, "id") else "NO_ID",
-                },
-                "timestamp": int(datetime.utcnow().timestamp() * 1000),
-                "sessionId": "debug-session",
-                "runId": "run1",
-                "hypothesisId": "F",
-            }
-            log_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), ".cursor", "debug.log")
-            with open(log_path, "a", encoding="utf-8") as f:
-                f.write(json.dumps(log_data) + "\n")
-        except (OSError, IOError, TypeError, ValueError):
-            current_app.logger.debug("Debug agent log write failed (invoice settings)", exc_info=True)
-        # #endregion
         settings_obj.invoice_prefix = invoice_prefix_form
         settings_obj.invoice_number_pattern = invoice_number_pattern_form
         settings_obj.invoice_start_number = int(invoice_start_number_form)
@@ -2409,30 +2397,6 @@ def settings():
                     system_instance_id,
                 ),
             )
-        # #region agent log
-        try:
-            import json
-
-            log_data = {
-                "location": "admin.py:1027",
-                "message": "After commit - settings values",
-                "data": {
-                    "invoice_prefix": str(settings_obj.invoice_prefix),
-                    "invoice_number_pattern": str(getattr(settings_obj, "invoice_number_pattern", "")),
-                    "invoice_start_number": int(settings_obj.invoice_start_number),
-                    "settings_obj_id": settings_obj.id if hasattr(settings_obj, "id") else "NO_ID",
-                },
-                "timestamp": int(datetime.utcnow().timestamp() * 1000),
-                "sessionId": "debug-session",
-                "runId": "run1",
-                "hypothesisId": "G",
-            }
-            log_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), ".cursor", "debug.log")
-            with open(log_path, "a", encoding="utf-8") as f:
-                f.write(json.dumps(log_data) + "\n")
-        except (OSError, IOError, TypeError, ValueError):
-            current_app.logger.debug("Debug agent log write failed (after settings commit)", exc_info=True)
-        # #endregion
         flash(_("Settings updated successfully"), "success")
         return redirect(url_for("admin.settings"))
 
@@ -3128,9 +3092,9 @@ def quote_pdf_layout():
             current_app.logger.warning(
                 f"[PDF_TEMPLATE] No quote template_json provided, generating default - PageSize: '{page_size}', User: {current_user.username}"
             )
-            from app.utils.pdf_template_schema import get_default_template
+            from app.utils.pdf_template_schema import get_default_quote_template
 
-            template_json_dict = get_default_template(page_size)
+            template_json_dict = get_default_quote_template(page_size)
             template_json = json.dumps(template_json_dict)
             element_count = len(template_json_dict.get("elements", []))
             current_app.logger.info(
@@ -3305,7 +3269,7 @@ def quote_pdf_layout_reset():
     import json
 
     from app.models import QuotePDFTemplate
-    from app.utils.pdf_template_schema import get_default_template
+    from app.utils.pdf_template_schema import get_default_quote_template
 
     # Get page size from query parameter or form, default to A4
     page_size = request.args.get("size", request.form.get("page_size", "A4"))
@@ -3324,7 +3288,7 @@ def quote_pdf_layout_reset():
     template.design_json = ""
 
     # Regenerate default JSON template
-    default_json = get_default_template(page_size)
+    default_json = get_default_quote_template(page_size)
     template.template_json = json.dumps(default_json)
     template.updated_at = datetime.utcnow()
 

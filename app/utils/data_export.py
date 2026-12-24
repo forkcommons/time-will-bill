@@ -625,7 +625,7 @@ def _activity_to_dict(activity):
         "id": activity.id,
         "user_id": activity.user_id,
         "action": activity.action,
-        "details": activity.details,
+        "details": activity.description,
         "created_at": activity.created_at.isoformat() if activity.created_at else None,
     }
 

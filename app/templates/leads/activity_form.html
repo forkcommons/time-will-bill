@@ -69,6 +69,6 @@
 
 {% block scripts_extra %}
 <script nonce="{{ csp_nonce() }}">
-document.getElementById('activity_date').value = new Date().toISOString().slice(0, 16);
+document.getElementById('activity_date').value = localIso(new Date(), 16);
 </script>
 {% endblock %}

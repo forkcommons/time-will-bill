@@ -65,13 +65,18 @@ module.exports = {
           700: '#9a3412',
           DEFAULT: '#C2410C',
         },
+        // White words on these, and these words on white, must have a contrast of 4.5 or more (WCAG AA)
+        green: { 600: '#15803d', 700: '#166534' },
+        emerald: { 600: '#047857', 700: '#065f46' },
+        amber: { 600: '#b45309', 700: '#92400e' },
+        sky: { 600: '#0369a1', 700: '#075985' },
         // Semantic colors
         success: {
           50: '#ecfdf5',
           100: '#d1fae5',
           500: '#10b981',
-          600: '#059669',
-          700: '#047857',
+          600: '#047857',
+          700: '#065f46',
           DEFAULT: '#10b981',
         },
         warning: {
@@ -106,7 +111,7 @@ module.exports = {
         'card-dark': '#0f172a', // slate-900
         'text-light': '#0f172a', // slate-900
         'text-dark': '#e2e8f0', // slate-200
-        'text-muted-light': '#64748b', // slate-500
+        'text-muted-light': '#526077', // slate, dark enough to read on every light card (WCAG AA)
         'text-muted-dark': '#94a3b8', // slate-400
         'border-light': '#e2e8f0', // slate-200
         'border-dark': '#334155', // slate-700

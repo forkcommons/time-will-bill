@@ -45,6 +45,8 @@ from app.services.checkout_service import CheckoutService
 from app.services.client_approval_service import ClientApprovalService
 from app.services.client_notification_service import ClientNotificationService
 from app.services.payment_gateway_service import PaymentGatewayService
+from app.utils.office_money import office_currency
+from app.utils.session_user import session_user_id
 from app.utils.backup import is_database_restore_in_progress
 from app.utils.db import safe_commit
 from app.utils.safe_redirect import safe_redirect, safe_redirect_target
@@ -57,7 +59,7 @@ def _display_currency(invoices):
     for invoice in invoices or []:
         if getattr(invoice, "currency_code", None):
             return invoice.currency_code
-    return "EUR"
+    return office_currency()
 
 
 def _resolve_portal_contact(client):
@@ -185,7 +187,7 @@ def get_current_client():
         if client_id:
             return Client.query.get(client_id)
 
-        user_id = session.get("_user_id")
+        user_id = session_user_id()
         if user_id:
             user = User.query.get(user_id)
             if user and user.is_active and user.is_client_portal_user and user.client and user.client.is_active:
@@ -281,7 +283,7 @@ def check_client_portal_access():
         return client
 
     # Check for User portal authentication
-    user_id = session.get("_user_id")
+    user_id = session_user_id()
     if user_id:
         try:
             # Convert to int if it's a string (session stores it as string)
@@ -341,7 +343,7 @@ def check_client_portal_access():
 def get_portal_data(client):
     """Get portal data for a client, handling both Client and User authentication"""
     # Check if this is a User accessing via client portal
-    user_id = session.get("_user_id")
+    user_id = session_user_id()
     if user_id:
         try:
             # Convert to int if it's a string
@@ -572,7 +574,7 @@ def dashboard():
     unread_notifications_count = notification_service.get_unread_count(client.id)
 
     # Dashboard widget layout (customizable)
-    user_id = session.get("_user_id")
+    user_id = session_user_id()
     widget_ids, widget_order = get_effective_widget_layout(client.id, user_id)
 
     return render_template(
@@ -605,7 +607,7 @@ def dashboard_preferences_get():
     if not isinstance(result, Client):
         return result
     client = result
-    user_id = session.get("_user_id")
+    user_id = session_user_id()
     widget_ids, widget_order = get_effective_widget_layout(client.id, user_id)
     return jsonify({"widget_ids": widget_ids, "widget_order": widget_order})
 
@@ -617,7 +619,7 @@ def dashboard_preferences_post():
     if not isinstance(result, Client):
         return result
     client = result
-    user_id = session.get("_user_id")
+    user_id = session_user_id()
     try:
         uid = int(user_id) if (user_id is not None and isinstance(user_id, str)) else user_id
     except (TypeError, ValueError):

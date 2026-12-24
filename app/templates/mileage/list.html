@@ -358,6 +358,7 @@ document.addEventListener('DOMContentLoaded', function() {
 });
 
 {% if current_user.is_admin %}
+</script>
 <!-- Bulk Operations Forms (hidden) -->
 <form id="confirmBulkDelete-form" method="POST" action="{{ url_for('mileage.bulk_delete_mileage') }}" class="hidden">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -367,6 +368,7 @@ document.addEventListener('DOMContentLoaded', function() {
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="status" id="bulkStatusValue">
 </form>
+<script nonce="{{ csp_nonce() }}">
 
 // Bulk actions for mileage
 function toggleAllMileage() {

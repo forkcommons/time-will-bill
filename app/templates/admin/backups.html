@@ -1,17 +1,17 @@
 {% extends "base.html" %}
 {% from "components/ui.html" import page_header, breadcrumb_nav, button, filter_badge %}
 
-{% block title %}Backups Management - Admin{% endblock %}
+{% block title %}Backups - Admin{% endblock %}
 
 {% block content %}
 {% set breadcrumbs = [
     {'text': 'Admin', 'url': url_for('admin.admin_dashboard')},
-    {'text': 'Backups Management'}
+    {'text': 'Backups'}
 ] %}
 
 {{ page_header(
     icon_class='fas fa-database',
-    title_text='Backups Management',
+    title_text='Backups',
     subtitle_text='Create, download, and restore database backups',
     breadcrumbs=breadcrumbs,
     actions_html=None
@@ -28,7 +28,7 @@
                 <h2 class="text-xl font-semibold ml-4 text-gray-900 dark:text-white">{{ _('Create Backup') }}</h2>
             </div>
             <p class="text-gray-600 dark:text-gray-400 mb-4">
-                Create a new backup of your database. The backup will be downloaded immediately.
+                Create a new backup of your database. It downloads right away, and a copy stays in the list below. Refresh the page to see it there.
             </p>
             <form action="{{ url_for('admin.create_backup_manual') }}" method="POST">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

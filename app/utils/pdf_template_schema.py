@@ -126,12 +126,14 @@ def validate_template_json(template_json: Dict[str, Any]) -> tuple[bool, Optiona
     return True, None
 
 
-def get_default_template(page_size: str = "A4") -> Dict[str, Any]:
+def get_default_template(page_size: str = "A4", first_layout: bool = False) -> Dict[str, Any]:
     """
     Get a default clean and simple template structure for invoices/quotes.
 
     Args:
         page_size: Page size identifier (A4, A5, Letter, etc.)
+        first_layout: The layout up to version 5.25.0, whose addresses printed on top of each other.
+            Only migration 240 needs it, to find templates nobody changed.
 
     Returns:
         Dictionary containing default template structure with clean layout
@@ -150,9 +152,10 @@ def get_default_template(page_size: str = "A4") -> Dict[str, Any]:
 
     # Layout positions (relative to top-left, accounting for margins)
     header_y = margin_pt
-    client_y = header_y + 80
-    table_y = client_y + 60
-    totals_y = table_y + 200
+    client_y = header_y + (80 if first_layout else 145)  # room for a company address of five lines
+    table_y = client_y + (60 if first_layout else 110)  # room for a client address of five lines
+    # The renderer moves everything below the table down when the table needs the room
+    totals_y = table_y + (200 if first_layout else 120)
     footer_y = totals_y + 60
 
     # Build elements list
@@ -187,7 +190,7 @@ def get_default_template(page_size: str = "A4") -> Dict[str, Any]:
             "type": "text",
             "x": margin_pt,
             "y": header_y + 70,
-            "text": "{{ settings.company_address if settings.company_address else 'Company Address' }}",
+            "text": "{{ settings.company_address if settings.company_address else '%s' }}" % ("Company Address" if first_layout else ""),
             "width": 300,
             "style": {"font": "Helvetica", "size": 10, "color": "#000000", "align": "left"},
         }
@@ -253,7 +256,7 @@ def get_default_template(page_size: str = "A4") -> Dict[str, Any]:
             "type": "text",
             "x": margin_pt,
             "y": client_y + 40,
-            "text": "{{ invoice.client_address if invoice.client_address else 'Client Address' }}",
+            "text": "{{ invoice.client_address if invoice.client_address else '%s' }}" % ("Client Address" if first_layout else ""),
             "width": 300,
             "style": {"font": "Helvetica", "size": 10, "color": "#000000", "align": "left"},
         }
@@ -353,6 +356,44 @@ def get_default_template(page_size: str = "A4") -> Dict[str, Any]:
             "normal": {"font": "Helvetica", "size": 10, "color": "#000000"},
         },
     }
+
+
+def get_default_quote_template(page_size: str = "A4") -> Dict[str, Any]:
+    """The default layout for quotes: the invoice layout with the words and the dates of a quote."""
+    template = get_default_template(page_size)
+    texts = {
+        "INVOICE": "QUOTE",
+        "Invoice #:": "Quote #:",
+        "Bill To:": "Prepared for:",
+        "Due Date:": "Valid until:",
+        "{{ invoice.notes if invoice.notes else 'Thank you for your business!' }}": (
+            "{{ [quote.notes, quote.terms] | select | join('\n') }}"
+        ),
+    }
+    for element in template["elements"]:
+        text = element.get("text")
+        if text in texts:
+            element["text"] = texts[text]
+        elif text and "else 'N/A'" in text:
+            element["text"] = text.replace("else 'N/A'", "else '-'")
+
+    # The discount gets its own line, so that the amounts add up. Without a discount the first line stays empty.
+    elements = template["elements"]
+    first = next(i for i, element in enumerate(elements) if element.get("text") == "Subtotal:")
+    label, value = elements[first], elements[first + 1]
+    for element in elements[first + 2 : first + 6]:  # tax and total
+        element["y"] += 20
+    elements[first + 2 : first + 2] = [
+        {**label, "y": label["y"] + 20, "text": "{{ 'Discount:' if quote.discount_value else 'Subtotal:' }}"},
+        {
+            **value,
+            "y": value["y"] + 20,
+            "text": "{{ '-' ~ format_money(quote.discount_value) if quote.discount_value else format_money(quote.subtotal) }}",
+        },
+    ]
+    label["text"] = "{{ 'Subtotal:' if quote.discount_value else '' }}"
+    value["text"] = "{{ format_money(quote.subtotal) if quote.discount_value else '' }}"
+    return template
 
 
 def get_page_dimensions_mm(page_size: str) -> Dict[str, float]:

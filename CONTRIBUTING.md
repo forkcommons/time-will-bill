@@ -1,23 +1,22 @@
-# Contributing to TimeTracker
+# Help with Time Will Bill
 
-Thank you for your interest in contributing to TimeTracker. This page gives you a quick overview; full guidelines are in the developer documentation.
+Thank you for helping.
 
-## How to Contribute
+- **Something is wrong?** [Open an issue](https://github.com/forkcommons/time-will-bill/issues). Say what you did, what
+  you saw and which version you use. Do not put names of clients or other private data in it.
+- **A security problem?** Do not open an issue with details. Read [SECURITY.md](SECURITY.md).
+- **You want to change the code?** Read [Architecture](docs/ARCHITECTURE.md) first. Then make a branch, change one thing,
+  add a test for it, and open a pull request.
 
-- **Report bugs** — Use the [GitHub issue tracker](https://github.com/drytrix/TimeTracker/issues). Include steps to reproduce, expected vs actual behavior, and your environment (OS, deployment method, version).
-- **Improve translations (no Git)** — Use the **Translation improvement** issue template, translate on **[Crowdin (Drytrix TimeTracker)](https://crowdin.com/project/drytrix-timetracker)**, or read [docs/CONTRIBUTING_TRANSLATIONS.md](docs/CONTRIBUTING_TRANSLATIONS.md) for spreadsheet, maintainer workflow, and Crowdin setup ([`crowdin.yml`](crowdin.yml), **Actions → Crowdin sync**).
-- **Suggest features** — Open a [feature request](https://github.com/drytrix/TimeTracker/issues/new?template=feature_request.md) with a clear description and use case.
-- **Submit code** — Fork the repo, create a branch, make your changes, add tests, and open a pull request. Follow the [full contributing guidelines](docs/development/CONTRIBUTING.md) for setup, coding standards, and PR process.
+## Rules for the code
 
-## Full Guidelines
+- The program is for people who are not programmers. Use plain words on every page. Nobody must type a command or code.
+- Run the tests for the files that you changed. Run all tests one time before the pull request. See the
+  [technical guide](docs/TECHNICAL-GUIDE.md#132-run-the-tests).
+- Write each change that a user can see in [CHANGELOG.md](CHANGELOG.md).
+- Be kind. See the [code of conduct](CODE_OF_CONDUCT.md).
 
-For development setup, coding standards, testing, pull request process, and commit conventions, see:
+Your changes get the same license as the program, [GPL-3.0](LICENSE).
 
-- **[Contributor Guide](docs/development/CONTRIBUTOR_GUIDE.md)** — Architecture, local dev, testing, how to add routes/services/templates, versioning
-- **[Contributing guidelines (full)](docs/development/CONTRIBUTING.md)** — Development setup, coding standards, testing, PR process
-- **[Code of Conduct](docs/development/CODE_OF_CONDUCT.md)** — Community standards and expected behavior
-- **[CHANGELOG.md](CHANGELOG.md)** — How we track changes; update the *Unreleased* section for user-facing changes
-
-## License
-
-By contributing, you agree that your contributions will be licensed under the [GNU General Public License v3.0](LICENSE) used by this project.
+An idea that is good for every kind of team may belong in the original
+[TimeTracker](https://github.com/drytrix/TimeTracker). Please offer it there too.

@@ -6,15 +6,10 @@ from app import db
 
 
 def local_now():
-    """Get current time in local timezone"""
-    import os
-    from zoneinfo import ZoneInfo
+    """The time on the clock of the office, without a zone"""
+    from app.utils.timezone import now_in_app_timezone
 
-    # Get timezone from environment variable, default to Europe/Rome
-    timezone_name = os.getenv("TZ", "Europe/Rome")
-    tz = ZoneInfo(timezone_name)
-    now = datetime.now(tz)
-    return now.replace(tzinfo=None)
+    return now_in_app_timezone().replace(tzinfo=None)
 
 
 class WeeklyTimeGoal(db.Model):

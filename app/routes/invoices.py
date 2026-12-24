@@ -258,6 +258,10 @@ def _step_one_selection(data, client, projects, invoice=None):
     from_project_id = data.get_int("from_project_id")
     no_project = data.flag("no_project")
     allowed = _step_one_client_entries_allowed()
+    if invoice is None and (data.flag("period_auto") or not data.get("period")):
+        period = InvoiceStepOneService().period_with_hours(
+            client, [from_project_id] if from_project_id in offered else offered, allowed
+        )
     if no_project:
         project_ids = []
         client_entries = allowed
@@ -733,6 +737,7 @@ def _render_step_one(invoice=None, selection=None, form=None, number_error=None,
             selection = _step_one_selection(_StepOneInput(source), client, projects)
         except StepOneError:
             selection = _step_one_selection(_StepOneInput({}), client, projects)
+    period_auto = invoice is None and (data.flag("period_auto") or not data.get("period"))
     remove_line_ids = data.get_ids("remove_line_ids") if form is not None else []
     summary = service.summary(selection, projects, remove_line_ids) if selection else None
     parts = _step_one_parts(selection, projects, summary, remove_line_ids) if selection else None
@@ -770,6 +775,7 @@ def _render_step_one(invoice=None, selection=None, form=None, number_error=None,
         render_template(
             "invoices/new.html",
             invoice=invoice,
+            period_auto=period_auto,
             clients=clients,
             client=client,
             projects=projects,
@@ -944,7 +950,10 @@ def new_invoice():
     count = (
         (len(lines.items) if lines is not None else 0) + len(service.costs.cost_lines(invoice)) + len(extra.chosen_fees)
     )
-    flash(_("Draft %(number)s created with %(count)s lines", number=invoice.invoice_number, count=count), "success")
+    flash(
+        ngettext("Draft %(number)s created with %(num)s line", "Draft %(number)s created with %(num)s lines", count, number=invoice.invoice_number),
+        "success",
+    )
     return redirect(url_for("invoices.view_invoice", invoice_id=invoice.id))
 
 
@@ -1447,8 +1456,17 @@ def view_invoice(invoice_id):
         approval=approval,
         link_templates_by_field=link_templates_by_field,
         series_label=_series_label(invoice),
+        can_pay_online=_can_pay_online(),
         **_issue_and_correct_context(invoice),
     )
+
+
+def _can_pay_online():
+    """Whether the office has set up a card payment service."""
+    from app.services.checkout_service import CheckoutService
+    from app.utils.module_helpers import is_module_enabled
+
+    return is_module_enabled("payment_gateways") and bool(CheckoutService().get_checkout_gateway())
 
 
 def _series_label(invoice):

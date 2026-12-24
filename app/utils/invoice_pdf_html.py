@@ -124,7 +124,9 @@ def format_doc_date(value: Any, fmt: Optional[str] = None) -> str:
         value = value.date()
     if not isinstance(value, date):
         return str(value)
-    return value.strftime(fmt or DEFAULT_DATE_FORMAT)
+    from app.utils.timezone import document_date_format
+
+    return value.strftime(fmt or document_date_format(factory=DEFAULT_DATE_FORMAT))
 
 
 def text_lines(value: Any) -> Markup:
@@ -338,9 +340,12 @@ def build_context(invoice, settings=None) -> Dict[str, Any]:
             )
     has_second_tax = any(line.get("kind") == "second" for line in tax_lines)
 
-    from app.utils.tax_rates import format_tax_rate, merge_tax_lines
+    from app.utils.tax_rates import TAX_WORD_CURRENCIES, format_tax_rate, merge_tax_lines, paper_for, tax_word
 
     tax_rows = merge_tax_lines(tax_lines)
+
+    currency = getattr(invoice, "currency_code", None) or getattr(settings, "currency", None) or "EUR"
+    separator = "," if currency in TAX_WORD_CURRENCIES else "\u00a0"
 
     invoice_view = InvoicePdfView(invoice, settings)
     if getattr(invoice, "project", None) is None:
@@ -353,7 +358,9 @@ def build_context(invoice, settings=None) -> Dict[str, Any]:
         "payment_details": (payment_details or "").strip(),
         "rows": rows,
         "show_hours": any(r.is_hours for r in rows),
-        "currency": (getattr(invoice, "currency_code", None) or getattr(settings, "currency", None) or "EUR"),
+        "currency": currency,
+        "tax_word": tax_word(currency),
+        "page_size": getattr(settings, "invoice_pdf_page_size", None) or paper_for(currency),
         "subtotal": subtotal,
         "tax_rate": _to_decimal(getattr(invoice, "tax_rate", None)),
         "tax_amount": tax_amount,
@@ -367,7 +374,7 @@ def build_context(invoice, settings=None) -> Dict[str, Any]:
         "total": total,
         "payment_purpose": getattr(invoice, "notes", None) or "",
         "terms": terms,
-        "money": format_amount,
+        "money": lambda value, thousands=separator, decimals=2: format_amount(value, thousands, decimals),
         "format_tax_rate": format_tax_rate,
         "qty": format_quantity,
         "doc_date": format_doc_date,

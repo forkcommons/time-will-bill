@@ -65,7 +65,7 @@ class TestAdminUserCreation:
                 sess["_user_id"] = str(admin_user.id)
 
             response = client.post(
-                url_for("admin.create_user"), data={"username": "newuser", "role": "user"}, follow_redirects=True
+                url_for("admin.create_user"), data={"username": "newuser", "role": "user", "default_password": "first-pass-1"}, follow_redirects=True
             )
 
             assert response.status_code == 200

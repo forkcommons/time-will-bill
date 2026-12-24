@@ -88,8 +88,8 @@
                     </label>
                     <select name="currency_code" id="currency_code"
                             class="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-primary focus:border-primary dark:bg-gray-700">
-                        {% for code in supported_currencies|default(['USD', 'EUR', 'GBP']) %}
-                        <option value="{{ code }}" {% if (not rate and code == 'EUR') or (rate and rate.currency_code == code) %}selected{% endif %}>{{ code }}</option>
+                        {% for code in currency_choices((rate.currency_code if rate else none)) %}
+                        <option value="{{ code }}"{% if code == ((rate.currency_code if rate else none) or office_currency()) %} selected{% endif %}>{{ code }}</option>
                         {% endfor %}
                     </select>
                 </div>

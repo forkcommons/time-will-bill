@@ -155,6 +155,7 @@
                 <i class="fas fa-download mr-2"></i>{{ _('Export Report') }}
             </button>
         </div>
+        {% if is_module_enabled('scheduled_reports') %}
         <div class="p-4 border border-border-light dark:border-border-dark rounded-lg">
             <h3 class="font-medium mb-2">{{ _('Scheduled Reports') }}</h3>
             <p class="text-sm text-text-muted-light dark:text-text-muted-dark mb-3">Set up automatic report generation</p>
@@ -162,6 +163,7 @@
                 <i class="fas fa-clock mr-2"></i>{{ _('Manage Scheduled Reports') }}
             </button>
         </div>
+        {% endif %}
         <div class="p-4 border border-border-light dark:border-border-dark rounded-lg">
             <h3 class="font-medium mb-2">{{ _('Quick Actions') }}</h3>
             <div class="space-y-2">
@@ -205,25 +207,33 @@
             <i class="fas fa-chart-line mr-2"></i>{{ _('Profit Report') }}
         </a>
         {% endif %}
+        {% if is_module_enabled('custom_reports') %}
         <a href="{{ url_for('custom_reports.report_builder') }}" class="btn btn-secondary p-4 w-full justify-center">
             <i class="fas fa-magic mr-2"></i>{{ _('Report Builder') }}
         </a>
+        {% endif %}
     </div>
 </div>
 
+{% if is_module_enabled('custom_reports') or is_module_enabled('scheduled_reports') %}
 <div class="card p-6 mb-6">
     <h2 class="text-lg font-semibold mb-4">{{ _('Report Management') }}</h2>
     <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {% if is_module_enabled('custom_reports') %}
         <a href="{{ url_for('custom_reports.list_saved_views') }}" class="bg-gray-200 dark:bg-gray-700 text-gray-800 dark:text-gray-200 p-4 rounded-lg text-center hover:bg-gray-300 dark:hover:bg-gray-600 transition-colors">
             <i class="fas fa-save mr-2"></i>{{ _('Saved Report Views') }}
             <p class="text-sm mt-2 text-gray-600 dark:text-gray-400">{{ _('View and manage your saved report configurations') }}</p>
         </a>
+        {% endif %}
+        {% if is_module_enabled('scheduled_reports') %}
         <a href="{{ url_for('scheduled_reports.list_scheduled') }}" class="bg-gray-200 dark:bg-gray-700 text-gray-800 dark:text-gray-200 p-4 rounded-lg text-center hover:bg-gray-300 dark:hover:bg-gray-600 transition-colors">
             <i class="fas fa-clock mr-2"></i>{{ _('Scheduled Reports') }}
             <p class="text-sm mt-2 text-gray-600 dark:text-gray-400">{{ _('Manage automated report delivery via email') }}</p>
         </a>
+        {% endif %}
     </div>
 </div>
+{% endif %}
 
 <div class="bg-card-light dark:bg-card-dark p-6 rounded-xl border border-border-light dark:border-border-dark shadow-sm">
     <h2 class="text-lg font-semibold mb-4">{{ _('Recent Entries') }}</h2>
@@ -314,8 +324,8 @@ function setDateRange(preset) {
             break;
     }
 
-    document.getElementById('startDate').value = startDate.toISOString().split('T')[0];
-    document.getElementById('endDate').value = endDate.toISOString().split('T')[0];
+    document.getElementById('startDate').value = localIso(startDate, 10);
+    document.getElementById('endDate').value = localIso(endDate, 10);
 
     // Apply to current report
     applyCustomDateRange();
@@ -629,8 +639,8 @@ document.addEventListener('DOMContentLoaded', function() {
     const weekStart = new Date(today);
     weekStart.setDate(today.getDate() - today.getDay());
 
-    document.getElementById('startDate').value = weekStart.toISOString().split('T')[0];
-    document.getElementById('endDate').value = today.toISOString().split('T')[0];
+    document.getElementById('startDate').value = localIso(weekStart, 10);
+    document.getElementById('endDate').value = localIso(today, 10);
 });
 </script>
 {% endblock %}

@@ -12,6 +12,7 @@ from app import db
 from app.models import Client, Contact, Deal, DealActivity, Lead, Project, Quote
 from app.models.audit_log import AuditLog
 from app.models.deal import local_now
+from app.utils.office_money import office_currency
 from app.utils.db import safe_commit
 from app.utils.module_helpers import module_enabled
 from app.utils.timezone import parse_local_datetime_from_string
@@ -262,7 +263,7 @@ def create_deal():
                 description=request.form.get("description", "").strip() or None,
                 stage=request.form.get("stage", "prospecting").strip(),
                 value=value,
-                currency_code=request.form.get("currency_code", "EUR").strip(),
+                currency_code=request.form.get("currency_code", office_currency()).strip(),
                 probability=int(request.form.get("probability", 50)),
                 expected_close_date=expected_close_date,
                 related_quote_id=(
@@ -361,7 +362,7 @@ def edit_deal(deal_id):
             deal.description = request.form.get("description", "").strip() or None
             deal.stage = request.form.get("stage", "prospecting").strip()
             deal.value = value
-            deal.currency_code = request.form.get("currency_code", "EUR").strip()
+            deal.currency_code = request.form.get("currency_code", office_currency()).strip()
             deal.probability = int(request.form.get("probability", 50))
             deal.expected_close_date = expected_close_date
             deal.related_quote_id = (

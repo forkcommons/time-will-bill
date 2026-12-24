@@ -544,7 +544,7 @@ def test_old_import_removed_and_page_links_to_move_in(app, admin_authenticated_c
     response = admin_authenticated_client.get("/import-export")
     assert response.status_code == 200
     body = response.get_data(as_text=True)
-    assert "Harvest is now moved in with the harvest-fetch and harvest-load commands." in body
+    assert "Bring your clients, projects, hours and invoices over from Harvest, step by step." in body
     assert "Move in from Harvest" in body
     assert str(jobs.job_root(app.config.get("UPLOAD_FOLDER"))) is not None
 
