@@ -364,7 +364,7 @@ class Config:
     if not APP_VERSION:
         # If no tag provided, create a dev-build identifier if available
         github_run_number = os.getenv("GITHUB_RUN_NUMBER")
-        APP_VERSION = f"dev-{github_run_number}" if github_run_number else "3.1.0"
+        APP_VERSION = f"dev-{github_run_number}" if github_run_number else "0.1.0"
 
     # GitHub release check (admin update notification). GITHUB_RELEASES_TOKEN is optional; never log it.
     VERSION_CHECK_GITHUB_REPO = os.getenv("VERSION_CHECK_GITHUB_REPO", "").strip()

@@ -171,7 +171,7 @@
                            id="color"
                            name="color"
                            class="form-input w-20 h-10"
-                           value="{% if event and event.color %}{{ event.color }}{% else %}#3b82f6{% endif %}">
+                           value="{% if event and event.color %}{{ event.color }}{% else %}#2563eb{% endif %}">
                     <span class="text-sm text-muted">{{ _('Choose a color for this event') }}</span>
                 </div>
             </div>
@@ -280,7 +280,7 @@
         data.taskId = formData.get('taskId') ? parseInt(formData.get('taskId')) : null;
         data.clientId = formData.get('clientId') ? parseInt(formData.get('clientId')) : null;
         data.reminderMinutes = formData.get('reminderMinutes') ? parseInt(formData.get('reminderMinutes')) : null;
-        data.color = formData.get('color') || '#3b82f6';
+        data.color = formData.get('color') || '#2563eb';
         data.isPrivate = formData.get('isPrivate') === 'on';
         data.isRecurring = formData.get('isRecurring') === 'on';
         data.recurrenceRule = formData.get('recurrenceRule') || '';

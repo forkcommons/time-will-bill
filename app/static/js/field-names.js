@@ -67,6 +67,8 @@
             if (name) { el.setAttribute('aria-label', name); }
         });
         document.querySelectorAll('button, a[href]').forEach(function (el) {
+            var hidden = el.innerText !== undefined && !el.innerText.trim() ? words(el) : '';
+            if (hidden && !named(el)) { el.setAttribute('aria-label', hidden); return; } // words that a small screen hides
             if (named(el) || words(el) || el.querySelector('img[alt]:not([alt=""])')) { return; }
             var name = buttonName(el);
             if (name) { el.setAttribute('aria-label', name); }

@@ -59,6 +59,5 @@ Setup stops if the data folder is a junction or is owned by another account. A n
 ## Tests
 
 ```powershell
-$env:PYTHONPATH = 'C:/dev/time-and-billing-notes/test-helpers'
-C:/dev/time-and-billing/.venv/Scripts/python.exe -B -m pytest tests/test_windows_installer_files.py -q --no-cov --color=no -p no:cacheprovider -p fastsqlite -n 4
+python -m pytest tests/test_windows_installer_files.py -q --no-cov
 ```

@@ -1893,4 +1893,10 @@ html:not(.dark) .text-gray-400 { color: #5b6472; }
 /* A link inside a sentence needs more than a colour */
 main p a:not(.btn):not([class*="bg-"]), main li > a.text-primary { text-decoration: underline; }
 .btn-success { background-color: #047857 !important; color: #fff; }
-.time-entry-badge { color: #0b1220 !important; }
+.month-cell.today .date-number { background-color: #1d4ed8 !important; }
+.event-badge-more { color: #374151 !important; }
+/* Lines of a quote: narrow boxes must still show a full price */
+#quote-items .grid { gap: 0.5rem; }
+#quote-items input, #quote-items select { padding-left: 0.4rem; padding-right: 0.4rem; }
+#quote-items input[type="number"] { appearance: textfield; -moz-appearance: textfield; }
+#quote-items input[type="number"]::-webkit-inner-spin-button { appearance: none; margin: 0; }

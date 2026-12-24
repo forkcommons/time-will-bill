@@ -33,10 +33,10 @@
     {% set _optional_ok = (blueprint_load_status|selectattr('kind', 'equalto', 'optional')|selectattr('ok')|list)|length %}
     {% set _optional_total = (blueprint_load_status|selectattr('kind', 'equalto', 'optional')|list)|length %}
     {% set _special_failed = (blueprint_load_status|selectattr('kind', 'equalto', 'special')|rejectattr('ok')|list)|length %}
-    <div class="mb-6 bg-card-light dark:bg-card-dark p-4 rounded-xl border border-border-light dark:border-border-dark shadow-sm">
-        <div class="flex items-start justify-between gap-4">
+    <details class="mb-6 bg-card-light dark:bg-card-dark p-4 rounded-xl border border-border-light dark:border-border-dark shadow-sm"{% if _special_failed > 0 or _optional_ok != _optional_total %} open{% endif %}>
+        <summary class="cursor-pointer text-sm font-semibold text-gray-900 dark:text-gray-100">{{ _('Technical status') }}</summary>
+        <div class="mt-3 flex items-start justify-between gap-4">
             <div>
-                <h2 class="text-sm font-semibold text-gray-900 dark:text-gray-100">{{ _('Feature Module Load Status') }}</h2>
                 <p class="text-xs text-text-muted-light dark:text-text-muted-dark mt-1">
                     {{ _('This reflects which optional feature modules successfully loaded when the server started.') }}
                 </p>
@@ -87,7 +87,7 @@
                 </tbody>
             </table>
         </div>
-    </div>
+    </details>
 {% endif %}
 
 <div class="bg-card-light dark:bg-card-dark p-6 rounded-xl border border-border-light dark:border-border-dark shadow-sm mb-6">

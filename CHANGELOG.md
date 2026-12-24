@@ -1,11 +1,54 @@
 # Changelog
 
-All notable changes to TimeTracker will be documented in this file.
+What changed in Time Will Bill, newest first. The numbers follow [Semantic Versioning](https://semver.org/).
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+Time Will Bill started from [TimeTracker](https://github.com/DRYTRIX/TimeTracker) 5.25.0 by DryTrix. Our own
+numbers start at 0.1.0, because this is a new product. The history of TimeTracker is kept below ours.
 
-## [Unreleased]
+## [0.1.0] - not released yet
+
+The first version of Time Will Bill, for small offices that bill their time: law, accounting, design and advice.
+
+### Added
+
+- **A setup program for Windows.** It installs everything on one office PC. Other people use their browser. It asks
+  for the office name and the first sign-in, makes a copy of the data before each update, and opens the program.
+- **A setup for a Linux server.** One command starts the program, its database and a web address with a lock
+  (HTTPS). It also works on an office machine behind a Cloudflare tunnel.
+- **Move in from Harvest.** One page with three steps: copy, check, bring in. It brings people, clients, projects,
+  tasks, rates, time, expenses, bills and payments, and it checks the copy before anything is saved.
+  Not tested with a real Harvest account yet.
+- **A small-office set of screens.** A new office sees the parts for time and bills. The rest is off, and the owner
+  can turn it on under Admin > Modules.
+- **Two taxes on a bill**, also a second tax that is counted on top of the first.
+- **Names for every field and button** for people who use a screen reader, and stronger colors for text.
+
+### Changed
+
+- New bills use a simple design on Letter paper for US and Canadian dollars, and on A4 for other money.
+- Bills in dollars say "Tax", not "VAT".
+- New forms start with the money and the day of the office.
+- The bill page shows the main buttons. The other ones are under More.
+- Nothing is sent to DryTrix or to us. Usage statistics are off.
+
+### Fixed
+
+- A quote PDF said "INVOICE" and had no client and no lines.
+- A bill with many lines ran over the totals. It now goes on to the next page.
+- Two-line office addresses were printed on top of the client's name.
+- New records got the time in Rome when the office was in another time zone.
+- The first click on Save was lost in some forms: a "Looks good!" line pushed the button away during the click.
+
+### Security
+
+- A new password signs out every other browser of that person.
+- Nobody can take over an account that has no password yet.
+- A worker can no longer make bills from other people's time, or add clients through an import.
+- The unsafe old Harvest import is gone.
+
+---
+
+# History of TimeTracker, the program we started from
 
 ## [5.25.0] - 2026-12-18
 ### Added

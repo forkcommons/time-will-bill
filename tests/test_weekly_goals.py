@@ -542,9 +542,13 @@ def test_weekly_goal_exclude_weekends_creation(app, user):
 @pytest.mark.models
 def test_weekly_goal_days_remaining_exclude_weekends_monday(app, user):
     """Test days_remaining calculation with exclude_weekends=True starting on Monday."""
+    from app.models.weekly_time_goal import local_now
+
     with app.app_context():
+        # The day of the office, which can differ from the day of this computer
+        today = local_now().date()
         # Create a goal starting on Monday
-        week_start = date.today() - timedelta(days=date.today().weekday())
+        week_start = today - timedelta(days=today.weekday())
         goal = WeeklyTimeGoal(user_id=user.id, target_hours=30.0, week_start_date=week_start, exclude_weekends=True)
         db.session.add(goal)
         db.session.commit()
@@ -552,7 +556,6 @@ def test_weekly_goal_days_remaining_exclude_weekends_monday(app, user):
         # If today is Monday, there should be 5 days remaining (Mon-Fri)
         # If today is Tuesday, there should be 4 days remaining (Tue-Fri)
         # etc.
-        today = date.today()
         if today >= week_start and today <= goal.week_end_date:
             # Calculate expected days remaining (weekdays only)
             expected_days = 0

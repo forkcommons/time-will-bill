@@ -973,7 +973,10 @@
         var heading = document.querySelector('main h1');
         var name = {{ app_name|tojson }};
         var words = heading ? heading.textContent.replace(/\s+/g, ' ').trim() : '';
-        if (words && document.title.trim() === name) { document.title = words + ' - ' + name; }
+        var own = document.title.replace(/[\s·–-]+$/, '').trim();
+        if (words && (!own || own === name)) { own = words; }
+        if (own && own.indexOf(name) === -1) { own += ' - ' + name; }
+        document.title = own || name;
     })();
     </script>
 </body>

@@ -62,7 +62,7 @@ def view_calendar():
     clients = Client.query.filter_by(is_active=True).order_by(Client.name).all()
 
     # Type colors for calendar (user preference or defaults)
-    defaults = {"event": "#3b82f6", "task": "#f59e0b", "time_entry": "#10b981"}
+    defaults = {"event": "#2563eb", "task": "#b45309", "time_entry": "#047857"}
     type_colors = {
         "event": current_user.calendar_color_events or defaults["event"],
         "task": current_user.calendar_color_tasks or defaults["task"],
@@ -114,7 +114,7 @@ def get_events():
 
     # Effective type colors (user preference or defaults)
     def get_type_color(typ):
-        defaults = {"event": "#3b82f6", "task": "#f59e0b", "time_entry": "#10b981", "time_entry_running": "#06b6d4"}
+        defaults = {"event": "#2563eb", "task": "#b45309", "time_entry": "#047857", "time_entry_running": "#0e7490"}
         if typ == "event":
             return current_user.calendar_color_events or defaults["event"]
         if typ == "task":

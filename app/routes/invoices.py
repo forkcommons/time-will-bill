@@ -950,7 +950,10 @@ def new_invoice():
     count = (
         (len(lines.items) if lines is not None else 0) + len(service.costs.cost_lines(invoice)) + len(extra.chosen_fees)
     )
-    flash(_("Draft %(number)s created with %(count)s lines", number=invoice.invoice_number, count=count), "success")
+    flash(
+        ngettext("Draft %(number)s created with %(num)s line", "Draft %(number)s created with %(num)s lines", count, number=invoice.invoice_number),
+        "success",
+    )
     return redirect(url_for("invoices.view_invoice", invoice_id=invoice.id))
 
 
