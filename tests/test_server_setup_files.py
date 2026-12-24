@@ -159,7 +159,7 @@ def test_secrets_are_not_hard_coded(compose):
 
     for service_name in ("app", "db"):
         env = _env(services[service_name])
-        for key in ("SECRET_KEY", "SETTINGS_ENCRYPTION_KEY", "POSTGRES_PASSWORD"):
+        for key in ("SECRET_KEY", "METRICS_TOKEN", "SETTINGS_ENCRYPTION_KEY", "POSTGRES_PASSWORD"):
             if key in env:
                 assert env[key].startswith("${"), f"{service_name}.{key} must come from .env"
                 assert ":?" in env[key] or ":-" in env[key]
@@ -169,9 +169,11 @@ def test_secrets_are_not_hard_coded(compose):
     assert ":?" in cloudflared_env["TUNNEL_TOKEN"] or ":-" in cloudflared_env["TUNNEL_TOKEN"]
 
     app_env = _env(services["app"])
+    assert "METRICS_TOKEN" in app_env
     skip = {
         "DATABASE_URL",
         "SECRET_KEY",
+        "METRICS_TOKEN",
         "SETTINGS_ENCRYPTION_KEY",
         "TZ",
         "CURRENCY",
@@ -421,3 +423,15 @@ def test_shell_scripts_parse_with_bash():
             check=False,
         )
         assert result.returncode == 0, f"{name}: {result.stderr}"
+
+
+def test_scripts_are_marked_runnable_in_git():
+    git = shutil.which("git")
+    if git is None or not (ROOT / ".git").exists():
+        pytest.skip("not a git checkout")
+    listed = subprocess.run(
+        [git, "ls-files", "-s", "docker/server"], cwd=ROOT, capture_output=True, text=True, check=True, timeout=30
+    ).stdout.splitlines()
+    scripts = [line for line in listed if line.endswith(".sh")]
+    assert len(scripts) == 4
+    assert all(line.startswith("100755 ") for line in scripts)

@@ -543,6 +543,7 @@ if [[ "$RESUME" -eq 0 ]]; then
     command -v base64 >/dev/null 2>&1 || die "base64 is needed to make secrets. Install coreutils and try again."
     POSTGRES_PASSWORD="$(generate_hex 24)"
     SECRET_KEY="$(generate_hex 32)"
+    METRICS_TOKEN="$(generate_hex 32)"
     SETTINGS_ENCRYPTION_KEY="$(generate_fernet_key)"
     [[ ${#POSTGRES_PASSWORD} -ge 32 ]] || die "Could not make the database password."
     [[ ${#SECRET_KEY} -ge 64 ]] || die "Could not make the app secret."
@@ -563,6 +564,7 @@ if [[ "$RESUME" -eq 0 ]]; then
             "POSTGRES_USER=timetracker" \
             "POSTGRES_PASSWORD=$POSTGRES_PASSWORD" \
             "SECRET_KEY=$SECRET_KEY" \
+            "METRICS_TOKEN=$METRICS_TOKEN" \
             "SETTINGS_ENCRYPTION_KEY=$SETTINGS_ENCRYPTION_KEY" \
             "TUNNEL_TOKEN=$TUNNEL_TOKEN" \
             > "$ENV_FILE"
