@@ -1,39 +1,23 @@
-# Security Policy
+# Security
 
-## Supported Versions
+## Which version gets fixes
 
-| Version | Supported          |
-| ------- | ------------------ |
-| 5.11.x  | :white_check_mark: |
-| < 5.11  | :x:                |
+Only the newest version of Time Will Bill gets security fixes. Today that is 0.1.0.
 
-Security fixes are released on the latest stable line. Older major/minor versions are not backported unless a fix is specifically announced.
+## Tell us about a security problem
 
-## Reporting a Vulnerability
+Do **not** write it in a public issue. Everybody can read those.
 
-Please **do not** open a public GitHub issue for security vulnerabilities.
+1. Open the [Security page](https://github.com/forkcommons/time-will-bill/security) of this project on GitHub.
+2. Click **Report a vulnerability**. If you do not see this button, open an issue that only says "I have a security
+   report", without any detail. We then agree on a private way.
+3. Tell us what the problem is, which version you use, and the steps to see it. Use made-up data, never real client data.
 
-### Preferred: GitHub private reporting
+We are a small group. We answer as soon as we can, but we do not promise a time.
 
-1. Go to the repository **Security** tab → **Advisories** → **Report a vulnerability**, or use [GitHub’s private vulnerability reporting](https://github.com/drytrix/TimeTracker/security/advisories/new).
-2. Include:
-   - A clear description of the issue and impact
-   - Affected versions / commit if known
-   - Steps to reproduce (PoC welcome)
-   - Suggested fix if you have one
-3. We will acknowledge the report, coordinate a fix, and credit you in the advisory if you wish.
+Does the same problem exist in the original TimeTracker? Then please tell
+[its makers](https://github.com/drytrix/TimeTracker/security) too.
 
-### Coordinated disclosure
+## Keep your own copy safe
 
-- We aim to acknowledge reports within **7 days**.
-- We aim to release a fix (or mitigation guidance) within a reasonable window after confirmation, typically **30–90 days** depending on severity and complexity.
-- Please keep details confidential until a fix is released and an advisory is published.
-- After a fix ships, we may request a CVE via a GitHub Security Advisory and list the reporter as credit when appropriate.
-
-### Out of scope (examples)
-
-- Denial-of-service via resource exhaustion without a clear security boundary bypass
-- Issues that require physical access or already-compromised admin credentials (unless privilege escalation beyond that is demonstrated)
-- Reports against third-party dependencies without a clear exploitable path in TimeTracker (please report those upstream when possible)
-
-Thank you for helping keep TimeTracker and its users safe.
+See the security checklist in the [technical guide](docs/TECHNICAL-GUIDE.md#12-security-checklist).

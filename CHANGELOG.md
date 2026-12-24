@@ -1190,7 +1190,7 @@ The first version of Time Will Bill, for small offices that bill their time: law
 
 ### Documentation
 
-- **Backup and restore** — Added [docs/admin/BACKUP_AND_RESTORE.md](docs/admin/BACKUP_AND_RESTORE.md) and cross-links from the admin index, [DATABASE_RECOVERY.md](DATABASE_RECOVERY.md), and import/export guides for operational behaviour during restore.
+- **Backup and restore** — Added [docs/admin/BACKUP_AND_RESTORE.md](docs/admin/BACKUP_AND_RESTORE.md) and cross-links from the admin index, [DATABASE_RECOVERY.md](docs/DATABASE_RECOVERY.md), and import/export guides for operational behaviour during restore.
 
 ## [5.5.3] - 2026-05-06
 

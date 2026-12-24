@@ -768,7 +768,7 @@
                             <p class="mb-2">{{ _('This help page covers most common questions and features. For complete documentation:') }}</p>
                             <ul class="list-disc ml-6 space-y-1">
                                 <li><a class="text-primary hover:underline" href="https://github.com/forkcommons/time-will-bill/blob/main/docs/README.md" target="_blank">{{ _('Complete Documentation Index') }}</a></li>
-                                <li><a class="text-primary hover:underline" href="https://github.com/forkcommons/time-will-bill/blob/main/docs/GETTING_STARTED.md" target="_blank">{{ _('Getting Started Guide') }}</a></li>
+                                <li><a class="text-primary hover:underline" href="https://github.com/forkcommons/time-will-bill/blob/main/docs/USER-MANUAL.md" target="_blank">{{ _('User manual') }}</a></li>
                                 <li><a class="text-primary hover:underline" href="https://github.com/forkcommons/time-will-bill/blob/main/README.md" target="_blank">{{ _('Product Overview & Features') }}</a></li>
                                 <li><a class="text-primary hover:underline" href="https://github.com/forkcommons/time-will-bill/blob/main/CHANGELOG.md" target="_blank">{{ _('Changelog') }}</a></li>
                             </ul>
@@ -782,7 +782,7 @@
                     <div class="mt-3 p-3 rounded border border-sky-600/30 bg-sky-50 dark:bg-sky-900/20">
                         <i class="fas fa-info-circle mr-2"></i>{{ _('As an admin, you can access additional system information and diagnostics in the') }} <a class="text-primary hover:underline" href="{{ url_for('admin.system_info') }}">{{ _('System Info') }}</a> {{ _('section.') }}
                         <div class="mt-2 text-sm">
-                            {{ _('Admin documentation:') }} <a class="text-primary hover:underline" href="https://github.com/forkcommons/time-will-bill/blob/main/docs/admin/README.md" target="_blank">{{ _('Administrator Guide') }}</a>
+                            {{ _('Admin documentation:') }} <a class="text-primary hover:underline" href="https://github.com/forkcommons/time-will-bill/blob/main/docs/TECHNICAL-GUIDE.md" target="_blank">{{ _('Administrator Guide') }}</a>
                         </div>
                     </div>
                     {% endif %}
@@ -804,14 +804,14 @@
                     <a href="https://github.com/forkcommons/time-will-bill/blob/main/docs/README.md" target="_blank" rel="noopener" class="text-primary hover:underline flex items-center">
                         <i class="fas fa-list mr-1"></i>{{ _('Documentation Index') }}
                     </a>
-                    <a href="https://github.com/forkcommons/time-will-bill/blob/main/docs/GETTING_STARTED.md" target="_blank" rel="noopener" class="text-primary hover:underline flex items-center">
-                        <i class="fas fa-rocket mr-1"></i>{{ _('Getting Started') }}
+                    <a href="https://github.com/forkcommons/time-will-bill/blob/main/docs/USER-MANUAL.md" target="_blank" rel="noopener" class="text-primary hover:underline flex items-center">
+                        <i class="fas fa-rocket mr-1"></i>{{ _('User manual') }}
                     </a>
-                    <a href="https://github.com/forkcommons/time-will-bill/blob/main/docs/features/" target="_blank" rel="noopener" class="text-primary hover:underline flex items-center">
+                    <a href="https://github.com/forkcommons/time-will-bill/blob/main/docs/TECHNICAL-GUIDE.md" target="_blank" rel="noopener" class="text-primary hover:underline flex items-center">
                         <i class="fas fa-star mr-1"></i>{{ _('Feature Guides') }}
                     </a>
                     {% if current_user.is_admin %}
-                    <a href="https://github.com/forkcommons/time-will-bill/blob/main/docs/admin/README.md" target="_blank" rel="noopener" class="text-primary hover:underline flex items-center">
+                    <a href="https://github.com/forkcommons/time-will-bill/blob/main/docs/TECHNICAL-GUIDE.md" target="_blank" rel="noopener" class="text-primary hover:underline flex items-center">
                         <i class="fas fa-cog mr-1"></i>{{ _('Admin Documentation') }}
                     </a>
                     {% endif %}
