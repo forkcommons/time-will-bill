@@ -606,13 +606,13 @@ end;
 
 procedure InitializeWizard;
 begin
-  ProgramDir := ExpandConstant('{app}\program');
+  ProgramDir := AddBackslashIfNeeded(WizardDirValue) + 'program';
   PreviousProgramDir := ProgramDir + '.previous';
-  PythonDir := ExpandConstant('{app}\python');
+  PythonDir := AddBackslashIfNeeded(WizardDirValue) + 'python';
   PythonExe := PythonDir + '\python.exe';
   PreviousPythonDir := PythonDir + '.previous';
-  ServiceExe := ExpandConstant('{app}\service\{#ShortName}.exe');
-  ServiceXml := ExpandConstant('{app}\service\{#ShortName}.xml');
+  ServiceExe := AddBackslashIfNeeded(WizardDirValue) + 'service\{#ShortName}.exe';
+  ServiceXml := AddBackslashIfNeeded(WizardDirValue) + 'service\{#ShortName}.xml';
   ServerPy := ProgramDir + '\server.py';
   DbFile := AddBackslashIfNeeded(DataDir) + 'timeandbilling.db';
   SetAddresses;
