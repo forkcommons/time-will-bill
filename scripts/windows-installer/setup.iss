@@ -72,6 +72,8 @@ Type: filesandordirs; Name: "{app}\program.previous"
 Type: filesandordirs; Name: "{app}\python.previous"
 Type: filesandordirs; Name: "{app}\service"
 Type: filesandordirs; Name: "{app}\pango"
+Type: files; Name: "{commonprograms}\{#ProductName}.url"
+Type: files; Name: "{commondesktop}\{#ProductName}.url"
 Type: dirifempty; Name: "{app}"
 
 [Run]
@@ -1208,6 +1210,22 @@ begin
   SetAddresses;
 end;
 
+{ The port is known only after the install, so these links are made here and not in an Icons section. }
+procedure MakeShortcuts;
+var
+  Lines: TArrayOfString;
+begin
+  SetArrayLength(Lines, 4);
+  Lines[0] := '[InternetShortcut]';
+  Lines[1] := 'URL=' + LocalUrl;
+  Lines[2] := 'IconFile=' + ProgramDir + '\app\static\images\favicon.ico';
+  Lines[3] := 'IconIndex=0';
+  if not SaveStringsToUTF8FileWithoutBOM(ExpandConstant('{commonprograms}\{#ProductName}.url'), Lines, False) then
+    Log('The Start menu link could not be made.');
+  if not SaveStringsToUTF8FileWithoutBOM(ExpandConstant('{commondesktop}\{#ProductName}.url'), Lines, False) then
+    Log('The desktop link could not be made.');
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then
@@ -1218,6 +1236,8 @@ begin
       DoUpdate
     else
       DoReattach;
+    if (not InstallFailed) and (LocalUrl <> '') then
+      MakeShortcuts;
   end;
 end;
 

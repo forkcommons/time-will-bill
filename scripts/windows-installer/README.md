@@ -44,6 +44,8 @@ Two junctions point the app back to data:
 
 For an unattended test of a new install, pass `/ANSWERS=<json>` with `/VERYSILENT`. The JSON has `username`, `password`, `company_name`, `currency`, and `network`.
 
+Setup puts a link to the program in the Start menu and on the desktop.
+
 ## Setup modes
 
 The setup chooses one mode at startup:

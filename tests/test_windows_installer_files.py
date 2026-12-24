@@ -988,3 +988,10 @@ def test_half_written_update_backup_never_gets_the_real_name(tmp_path, monkeypat
     with pytest.raises(KeyboardInterrupt):
         server.backup_database(tmp_path)
     assert not list((tmp_path / "backups").glob("before-update-*.db"))
+
+
+def test_setup_makes_and_removes_the_links_to_the_program():
+    script = (INSTALLER_DIR / "setup.iss").read_text(encoding="utf-8-sig")
+    for place in ("commonprograms", "commondesktop"):
+        assert "SaveStringsToUTF8FileWithoutBOM(ExpandConstant('{%s}\\{#ProductName}.url')" % place in script
+        assert 'Type: files; Name: "{%s}\\{#ProductName}.url"' % place in script
