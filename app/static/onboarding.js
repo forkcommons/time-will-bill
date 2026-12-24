@@ -348,7 +348,7 @@ class OnboardingManager {
 
                 .dark .onboarding-btn-skip {
                     background: #374151;
-                    color: #9ca3af;
+                    color: #d1d5db;
                 }
 
                 .onboarding-btn-skip:hover {

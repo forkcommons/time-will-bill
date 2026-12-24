@@ -412,6 +412,8 @@ class ThemeService:
             )
             lines.append(
                 "#sidebar .sidebar-label, "
+                "#sidebar .sb-sub-hint, "
+                "#sidebar .sb-version, "
                 "#sidebar h1, "
                 "#sidebar .sidebar-header-title "
                 "{ color: var(--sidebar-text) !important; }"

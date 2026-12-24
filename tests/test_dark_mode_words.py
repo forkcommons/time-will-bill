@@ -42,3 +42,45 @@ def test_accent_words_are_readable_in_dark_mode(theme, accent):
     color = re.search(r"--color-accent-on-dark: (#[0-9a-f]{6});", css, re.I).group(1)
     for ground in DARK_GROUNDS:
         assert _contrast(color, ground) >= 4.5
+
+
+def test_no_weak_gray_in_dark_mode():
+    """The menu headings, the version number and gray words use the light gray (muted) color."""
+    css = (ROOT / "app/static/src/input.css").read_text(encoding="utf-8")
+    muted = re.search(r"--color-text-muted-dark: (#[0-9a-f]{6});", css).group(1)
+    for ground in DARK_GROUNDS[:3]:
+        assert _contrast(muted, ground) >= 4.5
+    for name in (
+        "#sidebar .sb-section-label",
+        "#sidebar .sb-sub-hint",
+        "#sidebar .sb-version",
+        "#sidebarFlyout .flyout-title",
+    ):
+        rule = re.search(r"\n\.dark %s(?:,[^{]*)? \{(.*?)\}" % re.escape(name), css, re.S)
+        assert "color: var(--color-text-muted-dark)" in rule.group(1), name
+    weak = [
+        path.name
+        for path in (ROOT / "app/templates").rglob("*.html")
+        if "dark:text-gray-500" in path.read_text(encoding="utf-8")
+    ]
+    assert not weak
+
+
+def test_dark_words_without_a_dark_class_are_readable():
+    """Words like text-red-600 get a light color in dark mode, also under the mouse."""
+    css = (ROOT / "app/static/src/input.css").read_text(encoding="utf-8")
+    rules = re.findall(r"^(?::where\(\.dark\)|\.dark) :is\((.*?)\):where.*?\{ color: (#[0-9a-f]{6}); \}", css, re.M)
+    names = " ".join(names for names, _ in rules)
+    for color in ("red", "green", "emerald", "amber", "sky", "blue", "indigo", "rose", "purple"):
+        assert ".text-%s-600" % color in names
+    for _, color in rules:
+        for ground in DARK_GROUNDS[:3]:
+            assert _contrast(color, ground) >= 4.5
+
+
+@pytest.mark.parametrize("theme", [name for name in BUILT_IN_THEMES if name != "default"])
+def test_small_menu_words_follow_the_theme(theme):
+    user = SimpleNamespace(is_authenticated=True, theme_name=theme, theme_accent_color=None)
+    css = ThemeService().get_theme_css_vars(user)
+    if "--sidebar-bg" in css:
+        assert "#sidebar .sb-sub-hint, #sidebar .sb-version, " in css
