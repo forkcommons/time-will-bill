@@ -195,6 +195,27 @@ def _lighten(hex_str: str, factor: float = 0.1) -> str:
     )
 
 
+def _luminance(hex_str: str) -> float:
+    """WCAG relative luminance of a ``#RRGGBB`` color."""
+    channels = [c / 255 for c in (_hex_to_rgb(hex_str) or (0, 0, 0))]
+    r, g, b = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+# The lightest ground that words stand on in dark mode (Tailwind gray-700).
+_DARK_GROUND = "#374151"
+
+
+def _readable_on_dark(hex_str: str) -> str:
+    """Lighten ``hex_str`` until words in it have a contrast of 4.5 or more in dark mode (WCAG AA)."""
+    needed = 4.5 * (_luminance(_DARK_GROUND) + 0.05) - 0.05
+    for step in range(21):
+        color = _lighten(hex_str, step / 20)
+        if _luminance(color) >= needed:
+            return color
+    return "#ffffff"
+
+
 def _rgba(hex_str: str, alpha: float) -> str:
     rgb = _hex_to_rgb(hex_str)
     if not rgb:
@@ -328,6 +349,7 @@ class ThemeService:
             "--color-accent": accent,
             "--color-accent-hover": accent_hover,
             "--color-accent-muted": accent_muted,
+            "--color-accent-on-dark": _readable_on_dark(accent),
         }
 
         # Built-in theme variables (already trusted, defined above).
@@ -441,6 +463,7 @@ class ThemeService:
             "border-color: var(--color-accent-hover) !important; }"
         )
         lines.append(".text-primary { color: var(--color-accent) !important; }")
+        lines.append(".dark .text-primary { color: var(--color-accent-on-dark) !important; }")
         lines.append(".border-primary { border-color: var(--color-accent) !important; }")
         lines.append(
             ".ring-primary, .focus\\:ring-primary:focus, "

@@ -116,6 +116,13 @@ module.exports = {
         'border-light': '#e2e8f0', // slate-200
         'border-dark': '#334155', // slate-700
       },
+      // Words and icons in the brand color. The value changes in dark mode (see input.css).
+      textColor: {
+        primary: {
+          DEFAULT: 'rgb(var(--brand-text-rgb) / <alpha-value>)',
+          dark: 'rgb(var(--brand-text-hover-rgb) / <alpha-value>)',
+        },
+      },
       borderRadius: {
         // Additive tokens (avoid overriding Tailwind defaults)
         tt: '0.75rem',
