@@ -516,7 +516,8 @@ if [[ "$ADMIN_READY" -eq 0 ]]; then
                 printf '\n'
                 if [[ "$ADMIN_PASSWORD" != "$password_again" ]]; then
                     printf '%s\n' "The passwords did not match. Try again." >&2
-                    unset password_again ADMIN_PASSWORD
+                    unset password_again
+                    ADMIN_PASSWORD=""
                     continue
                 fi
                 unset password_again
@@ -706,7 +707,13 @@ fi
 
 printf '==> Starting the app and %s\n' "$edge_service"
 if ! docker compose --profile "$MODE" up -d --wait app "$edge_service"; then
-    if [[ "$MODE" == "tunnel" ]]; then
+    app_cid="$(docker compose ps -q app 2>/dev/null || true)"
+    app_health=""
+    if [[ -n "$app_cid" ]]; then
+        app_health="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{end}}' "$app_cid" 2>/dev/null || true)"
+    fi
+    # Blame the token only when the app itself is fine.
+    if [[ "$MODE" == "tunnel" && "$app_health" == "healthy" ]]; then
         (
             umask 077
             printf 'retry\n' > "$TOKEN_RETRY_MARKER"

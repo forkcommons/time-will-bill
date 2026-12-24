@@ -435,3 +435,9 @@ def test_scripts_are_marked_runnable_in_git():
     scripts = [line for line in listed if line.endswith(".sh")]
     assert len(scripts) == 4
     assert all(line.startswith("100755 ") for line in scripts)
+
+
+def test_restore_builds_before_it_stops_and_looks_for_data_before_the_check():
+    text = (SERVER_DIR / "restore.sh").read_text(encoding="utf-8")
+    assert text.index("build app;") < text.index("--profile tunnel stop;")
+    assert text.index("HAD_CURRENT_DATA=1") < text.index("--entrypoint pg_restore")

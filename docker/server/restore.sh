@@ -252,16 +252,17 @@ else
     printf '%s\n' "No current data found. Skipping the safety backup."
 fi
 
+# Build first: when it fails, the current server keeps running.
+printf '%s\n' "==> Building the app image"
+if ! docker compose --env-file "$tmp/.env" --profile "$RESTORED_MODE" build app; then
+    die "Could not build the app image. The existing .env and data were not changed."
+fi
+
 if [[ -f "$ENV_FILE" ]]; then
     printf '%s\n' "==> Stopping the server"
     if ! docker compose --profile public --profile tunnel stop; then
         die "Could not stop the server. Nothing was replaced."
     fi
-fi
-
-printf '%s\n' "==> Building the app image"
-if ! docker compose --env-file "$tmp/.env" --profile "$RESTORED_MODE" build app; then
-    die "Could not build the app image. The existing .env and data were not changed."
 fi
 
 printf '%s\n' "==> Restoring settings"
