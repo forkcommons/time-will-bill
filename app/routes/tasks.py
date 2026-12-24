@@ -39,7 +39,7 @@ from app.utils.error_handling import sanitize_log_value
 from app.utils.pagination import get_pagination_params
 from app.utils.permissions import user_can_edit_project
 from app.utils.safe_redirect import safe_redirect, safe_redirect_target
-from app.utils.scope_filter import get_active_projects_for_user, user_can_access_project
+from app.utils.scope_filter import get_active_projects_to_log_time, user_can_log_time_on_project
 from app.utils.timezone import convert_app_datetime_to_user, now_in_app_timezone
 
 tasks_bp = Blueprint("tasks", __name__)
@@ -64,6 +64,13 @@ def _move_task_time_entries(task, project_id):
         moving.update({"project_id": project_id}, synchronize_session="fetch")
         reprice_moved_entries(moved_ids, project_id)
     return left
+
+
+def _may_move_task(task):
+    """A move takes all hours on the task along, so only an admin may move hours of other people."""
+    if current_user.is_admin:
+        return True
+    return TimeEntry.query.filter(TimeEntry.task_id == task.id, TimeEntry.user_id != current_user.id).first() is None
 
 
 def _task_custom_field_definitions():
@@ -279,7 +286,7 @@ def create_task():
         # Validate required fields
         if not project_id or not name:
             flash(_("Project and task name are required"), "error")
-            projects = get_active_projects_for_user(current_user)
+            projects = get_active_projects_to_log_time(current_user)
             users = User.query.order_by(User.username).all()
             return render_template(
                 "tasks/create.html",
@@ -294,7 +301,7 @@ def create_task():
             name = validate_string(sanitize_input(name), min_length=1, max_length=200)
         except Exception as e:
             flash(_("Invalid task name."), "error")
-            projects = get_active_projects_for_user(current_user)
+            projects = get_active_projects_to_log_time(current_user)
             users = User.query.order_by(User.username).all()
             return render_template(
                 "tasks/create.html",
@@ -308,7 +315,7 @@ def create_task():
         project = Project.query.get(project_id)
         if not project:
             flash(_("Selected project does not exist"), "error")
-            projects = get_active_projects_for_user(current_user)
+            projects = get_active_projects_to_log_time(current_user)
             users = User.query.order_by(User.username).all()
             return render_template(
                 "tasks/create.html",
@@ -319,9 +326,9 @@ def create_task():
             )
 
         # Scope check: deny if user cannot access the selected project
-        if not user_can_access_project(current_user, project_id):
+        if not user_can_log_time_on_project(current_user, project_id):
             flash(_("You do not have access to the selected project"), "error")
-            projects = get_active_projects_for_user(current_user)
+            projects = get_active_projects_to_log_time(current_user)
             users = User.query.order_by(User.username).all()
             return render_template(
                 "tasks/create.html",
@@ -337,7 +344,7 @@ def create_task():
             hourly_rate, invalid_hourly_rate = _parse_task_hourly_rate(request.form.get("hourly_rate"))
             if invalid_hourly_rate:
                 flash(_("Invalid hourly rate format"), "error")
-                projects = get_active_projects_for_user(current_user)
+                projects = get_active_projects_to_log_time(current_user)
                 users = User.query.order_by(User.username).all()
                 return render_template(
                     "tasks/create.html",
@@ -374,7 +381,7 @@ def create_task():
                 due_date = datetime.strptime(due_date_str, "%Y-%m-%d").date()
             except ValueError:
                 flash(_("Invalid due date format"), "error")
-                projects = get_active_projects_for_user(current_user)
+                projects = get_active_projects_to_log_time(current_user)
                 users = User.query.order_by(User.username).all()
                 return render_template(
                     "tasks/create.html",
@@ -416,7 +423,7 @@ def create_task():
 
         if not result["success"]:
             flash(_(result["message"]), "error")
-            projects = get_active_projects_for_user(current_user)
+            projects = get_active_projects_to_log_time(current_user)
             users = User.query.order_by(User.username).all()
             return render_template(
                 "tasks/create.html",
@@ -434,7 +441,7 @@ def create_task():
         missing_label = cf_service.apply_from_form(task, "task", request.form)
         if missing_label:
             flash(_("Custom field '%(field)s' is required", field=missing_label), "error")
-            projects = get_active_projects_for_user(current_user)
+            projects = get_active_projects_to_log_time(current_user)
             users = User.query.order_by(User.username).all()
             return render_template(
                 "tasks/create.html",
@@ -477,7 +484,7 @@ def create_task():
         )
 
     # Get available projects and users for form (scoped to current user's access)
-    projects = get_active_projects_for_user(current_user)
+    projects = get_active_projects_to_log_time(current_user)
     users = User.query.order_by(User.username).all()
 
     return render_template(
@@ -658,6 +665,16 @@ def edit_task(task_id):
                 can_edit_project_rates=can_edit_project_rates,
                 kanban_columns=KanbanColumn.get_columns_with_global_fallback(project_id=task.project_id),
             )
+
+        if project_id != task.project_id:
+            refused = None
+            if not user_can_log_time_on_project(current_user, project_id):
+                refused = _("You do not have access to the selected project")
+            elif not _may_move_task(task):
+                refused = _("Other people have time on this task. Ask an administrator to move it.")
+            if refused:
+                flash(refused, "error")
+                return redirect(url_for("tasks.edit_task", task_id=task.id))
 
         can_edit_project_rates = user_can_edit_project(current_user, new_project)
         hourly_rate = None
@@ -1610,6 +1627,9 @@ def bulk_move_project():
 
             # Check permissions
             if not current_user.is_admin and task.created_by != current_user.id:
+                skipped_count += 1
+                continue
+            if not user_can_log_time_on_project(current_user, new_project_id) or not _may_move_task(task):
                 skipped_count += 1
                 continue
 

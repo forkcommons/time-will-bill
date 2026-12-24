@@ -319,10 +319,18 @@ def _export_time_entries(user):
 
 def _export_user_projects(user):
     """Export projects user has worked on"""
+    from app.utils.scope_filter import user_can_access_project
+
     time_entry_repo = TimeEntryRepository()
     project_ids = time_entry_repo.get_distinct_project_ids_for_user(user.id)
     projects = Project.query.filter(Project.id.in_(project_ids)).all()
-    return [_project_to_dict(p) for p in projects]
+    data = []
+    for project in projects:
+        row = _project_to_dict(project)
+        if not user_can_access_project(user, project.id):
+            row["hourly_rate"] = row["budget_amount"] = None  # the money of the project is not theirs to see
+        data.append(row)
+    return data
 
 
 def _export_user_tasks(user):

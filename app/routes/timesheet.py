@@ -26,7 +26,7 @@ from app.services.timesheet_service import (
     week_start,
 )
 from app.utils.module_helpers import module_enabled
-from app.utils.scope_filter import get_active_projects_for_user, user_can_access_project
+from app.utils.scope_filter import get_active_projects_to_log_time, user_can_log_time_on_project
 
 MODULE_ID = "timesheet"
 
@@ -42,7 +42,7 @@ def _parse_day(raw) -> date:
 
 def _projects_for(user):
     """Projects the person may log to, grouped by client in the dialog."""
-    projects = get_active_projects_for_user(user)
+    projects = get_active_projects_to_log_time(user)
     return sorted(projects, key=lambda p: ((p.client or "").lower(), (p.name or "").lower()))
 
 
@@ -181,7 +181,7 @@ def week():
 @login_required
 @module_enabled(MODULE_ID)
 def project_tasks(project_id):
-    if not user_can_access_project(current_user, project_id):
+    if not user_can_log_time_on_project(current_user, project_id):
         return _error(_("You do not have access to this project"), 403)
     tasks = Task.query.filter_by(project_id=project_id).order_by(Task.name).all()
     closed = {"done", "cancelled"}
@@ -198,7 +198,7 @@ def create_entry():
     project_id = data.get("project_id")
     if not project_id:
         return _error(_("Choose a project"))
-    if not user_can_access_project(current_user, project_id):
+    if not user_can_log_time_on_project(current_user, project_id):
         return _error(_("You do not have access to this project"), 403)
     task_id = _task_id_from(data, project_id)
     if task_id is None:
@@ -260,7 +260,7 @@ def update_entry(entry_id):
     if not project_id:
         return _error(_("Choose a project"))
     if int(project_id) != entry.project_id:
-        if not user_can_access_project(current_user, project_id):
+        if not user_can_log_time_on_project(current_user, project_id):
             return _error(_("You do not have access to this project"), 403)
         kwargs["project_id"] = int(project_id)
     if "task_id" in data:

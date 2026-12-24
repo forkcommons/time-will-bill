@@ -21,7 +21,7 @@ from app.models.time_entry import local_now
 from app.services.ai_suggestion_service import AISuggestionService
 from app.services.task_service import task_assigned_to_user_clause
 from app.services.time_tracking_service import TimeTrackingService
-from app.utils.scope_filter import user_can_access_project
+from app.utils.scope_filter import user_can_log_time_on_project
 
 logger = logging.getLogger(__name__)
 
@@ -499,7 +499,7 @@ class LLMService:
         task_id = self._int_or_none(payload.get("task_id"))
         if not project_id:
             raise AIServiceError("Project is required to start a timer.", "validation_error", 400)
-        if not user_can_access_project(user, project_id):
+        if not user_can_log_time_on_project(user, project_id):
             raise AIServiceError("You cannot access that project.", "forbidden", 403)
         result = TimeTrackingService().start_timer(
             user_id=user.id, project_id=project_id, task_id=task_id, notes=payload.get("notes")
@@ -514,7 +514,7 @@ class LLMService:
     def _confirm_create_time_entry(self, user: User, payload: Dict[str, Any]) -> Dict[str, Any]:
         project_id = self._int_or_none(payload.get("project_id"))
         task_id = self._int_or_none(payload.get("task_id"))
-        if project_id and not user_can_access_project(user, project_id):
+        if project_id and not user_can_log_time_on_project(user, project_id):
             raise AIServiceError("You cannot access that project.", "forbidden", 403)
         start_time, end_time = self._resolve_entry_times(payload)
         result = TimeTrackingService().create_manual_entry(

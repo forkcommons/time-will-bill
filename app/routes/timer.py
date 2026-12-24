@@ -17,7 +17,7 @@ from app.services.time_tracking_service import TimeTrackingService
 from app.utils.db import safe_commit
 from app.utils.error_handling import safe_log
 from app.utils.posthog_funnels import track_onboarding_first_time_entry, track_onboarding_first_timer
-from app.utils.scope_filter import user_can_access_client, user_can_access_project
+from app.utils.scope_filter import user_can_access_client, user_can_log_time_on_project
 from app.utils.timezone import (
     parse_local_datetime,
     parse_user_local_datetime,
@@ -144,12 +144,12 @@ def _resolve_admin_booking_user_id(requested_user_id):
 
 def _edit_timer_form_projects_tasks(timer, can_edit_schedule):
     """Active projects/tasks for the edit form; scoped for subcontractors."""
-    from app.utils.scope_filter import apply_project_scope_to_model
+    from app.utils.scope_filter import time_project_scope
 
     projects = []
     tasks = []
     projects_query = Project.query.filter_by(status="active").order_by(Project.name)
-    scope_p = apply_project_scope_to_model(Project, current_user)
+    scope_p = time_project_scope(Project, current_user)
     if scope_p is not None:
         projects_query = projects_query.filter(scope_p)
     if current_user.is_admin or scope_p is not None or can_edit_schedule:
@@ -296,7 +296,7 @@ def start_timer():
             return redirect(url_for("main.dashboard"))
 
     # Subcontractor scope: only allow starting timer on assigned project/client
-    if project_id and not user_can_access_project(current_user, project_id):
+    if project_id and not user_can_log_time_on_project(current_user, project_id):
         flash(_("You do not have access to this project"), "error")
         current_app.logger.warning("Start timer denied: user has no access to project_id=%s", project_id)
         return redirect(url_for("main.dashboard"))
@@ -518,7 +518,7 @@ def start_timer_from_template(template_id):
         flash(_("Cannot start timer for this project"), "error")
         return redirect(url_for("time_entry_templates.list_templates"))
 
-    if not user_can_access_project(current_user, template.project_id):
+    if not user_can_log_time_on_project(current_user, template.project_id):
         flash(_("You do not have access to this project"), "error")
         current_app.logger.warning(
             "Start timer from template denied: user has no access to project_id=%s", template.project_id
@@ -615,7 +615,7 @@ def start_timer_for_project(project_id):
         current_app.logger.warning("Start timer (GET) failed: project_id=%s is not active", project_id)
         return redirect(url_for("main.dashboard"))
 
-    if not user_can_access_project(current_user, project_id):
+    if not user_can_log_time_on_project(current_user, project_id):
         flash(_("You do not have access to this project"), "error")
         current_app.logger.warning("Start timer (GET) denied: user has no access to project_id=%s", project_id)
         return redirect(url_for("main.dashboard"))
@@ -1098,9 +1098,9 @@ def switch_timer_project():
     if new_project_id == active_timer.project_id:
         return jsonify({"success": True, "timer": {"project_id": new_project_id}})
 
-    from app.utils.scope_filter import user_can_access_project
+    from app.utils.scope_filter import user_can_log_time_on_project
 
-    if not user_can_access_project(current_user, new_project_id):
+    if not user_can_log_time_on_project(current_user, new_project_id):
         return jsonify({"success": False, "error": "access_denied"}), 403
 
     new_project = Project.query.filter_by(id=new_project_id, status="active").first()
@@ -1143,10 +1143,10 @@ def switch_timer_project():
 @login_required
 def timer_projects():
     """Active projects for quick timer switch UI."""
-    from app.utils.scope_filter import apply_project_scope_to_model
+    from app.utils.scope_filter import time_project_scope
 
     projects_query = Project.query.filter_by(status="active").order_by(Project.name)
-    scope_p = apply_project_scope_to_model(Project, current_user)
+    scope_p = time_project_scope(Project, current_user)
     if scope_p is not None:
         projects_query = projects_query.filter(scope_p)
     projects = projects_query.all()
@@ -1695,10 +1695,10 @@ def manual_entry():
     from app.utils.client_lock import enforce_locked_client_id, get_locked_client_id
 
     # Get active projects and clients for dropdown (scoped for subcontractors)
-    from app.utils.scope_filter import apply_client_scope_to_model, apply_project_scope_to_model
+    from app.utils.scope_filter import apply_client_scope_to_model, time_project_scope
 
     projects_query = Project.query.filter_by(status="active").order_by(Project.name)
-    scope_p = apply_project_scope_to_model(Project, current_user)
+    scope_p = time_project_scope(Project, current_user)
     if scope_p is not None:
         projects_query = projects_query.filter(scope_p)
     active_projects = projects_query.all()

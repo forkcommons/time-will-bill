@@ -28,6 +28,7 @@ from app.utils.scope_filter import (
     apply_project_scope,
     get_active_projects_for_user,
     user_can_access_project,
+    user_can_log_time_on_project,
 )
 from app.utils.timezone import convert_app_datetime_to_user, parse_local_datetime, utc_to_local
 
@@ -203,7 +204,7 @@ def ai_suggest():
                 ai_items = _ai_parse_suggestion_array(result.get("reply") or "")
                 for item in ai_items:
                     pid = _ai_safe_int(item.get("project_id"))
-                    if pid is None or not user_can_access_project(current_user, pid):
+                    if pid is None or not user_can_log_time_on_project(current_user, pid):
                         continue
                     project = Project.query.get(pid)
                     if project is None:
@@ -643,7 +644,7 @@ def list_tasks_for_project():
     if not project:
         return jsonify({"error": "Invalid project"}), 400
 
-    if not user_can_access_project(current_user, project_id):
+    if not user_can_log_time_on_project(current_user, project_id):
         return jsonify({"error": "You do not have access to this project"}), 403
 
     query = Task.query.filter_by(project_id=project_id)
@@ -670,7 +671,7 @@ def api_start_timer():
     if not project_id:
         return jsonify({"error": "Project ID is required"}), 400
 
-    if not user_can_access_project(current_user, project_id):
+    if not user_can_log_time_on_project(current_user, project_id):
         return jsonify({"error": "You do not have access to this project"}), 403
 
     service = TimeTrackingService()
@@ -1839,7 +1840,7 @@ def get_project_tasks(project_id):
     if not project:
         return jsonify({"error": "Project not found or inactive"}), 404
 
-    if not user_can_access_project(current_user, project_id):
+    if not user_can_log_time_on_project(current_user, project_id):
         return jsonify({"error": "You do not have access to this project"}), 403
 
     # Return ALL tasks for the project (including done/cancelled).
@@ -1918,7 +1919,7 @@ def create_task_inline():
             return redirect(url_for("tasks.list_tasks"))
 
         # Scope check: deny if user cannot access the selected project
-        if not user_can_access_project(current_user, project_id):
+        if not user_can_log_time_on_project(current_user, project_id):
             if wants_json:
                 return jsonify({"error": "You do not have access to this project"}), 403
             from flask import flash, redirect, url_for

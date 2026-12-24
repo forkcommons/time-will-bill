@@ -33,6 +33,8 @@ The first version of Time Will Bill, for small offices that bill their time: law
 
 ### Fixed
 
+- A normal worker could not choose the projects of the office in the timer, the timesheet or a new task. Now they can.
+  The project pages and budgets stay closed to them.
 - A quote PDF said "INVOICE" and had no client and no lines.
 - A bill with many lines ran over the totals. It now goes on to the next page.
 - Two-line office addresses were printed on top of the client's name.
@@ -45,6 +47,7 @@ The first version of Time Will Bill, for small offices that bill their time: law
 - Nobody can take over an account that has no password yet. The owner gives a first password at Admin > Users.
 - After this update everybody must sign in one more time.
 - A worker can no longer make bills from other people's time, or add clients through an import.
+- Only an administrator can move a task that has hours of other people on it.
 - The unsafe old Harvest import is gone.
 
 ---

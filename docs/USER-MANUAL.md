@@ -221,7 +221,7 @@ minus the cost of people and expenses. Only the owner sees it. It needs the cost
 
 ![A new person](images/manual/user-new.png)
 
-A normal worker sees their own hours. They can write down time for every project. They also see the names of all clients.
+A normal worker sees their own hours. They can write down time for every active project. They also see the names of all clients.
 They can open the page of a project only if they made that project. The other project pages show prices, so the program
 keeps them closed.
 

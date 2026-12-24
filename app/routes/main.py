@@ -84,10 +84,10 @@ def dashboard():
     )
 
     # Get active projects and clients for timer dropdown (scoped for subcontractors)
-    from app.utils.scope_filter import apply_client_scope_to_model, apply_project_scope_to_model
+    from app.utils.scope_filter import apply_client_scope_to_model, time_project_scope
 
     projects_query = Project.query.filter_by(status="active").order_by(Project.name)
-    scope_p = apply_project_scope_to_model(Project, current_user)
+    scope_p = time_project_scope(Project, current_user)
     if scope_p is not None:
         projects_query = projects_query.filter(scope_p)
     active_projects = projects_query.all()
