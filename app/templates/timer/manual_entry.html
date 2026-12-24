@@ -106,8 +106,8 @@
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                         <div>
                             <label for="client_id" class="block text-sm font-medium text-text-light dark:text-text-dark">{{ _('Client') }}</label>
-                            {{ client_select('client_id', clients, selected_id=selected_client_id, required=False, only_one_client=only_one_client|default(false), single_client=single_client, searchable=True, can_create=can_create_clients|default(false)) }}
-                            <p class="text-xs text-text-muted-light dark:text-text-muted-dark mt-1">{{ _('Select a client first, then optionally a project. Type to search or create.') }}</p>
+                            {{ client_select('client_id', clients, selected_id=selected_client_id, required=False, only_one_client=only_one_client|default(false), single_client=single_client, searchable=True, can_create=can_create_clients|default(false), empty_text=_('Choose a client')) }}
+                            <p class="text-xs text-text-muted-light dark:text-text-muted-dark mt-1">{{ _('Type to search, or to add a new client.') }}</p>
                         </div>
                         <div>
                             <label for="project_id" class="block text-sm font-medium text-text-light dark:text-text-dark">{{ _('Project') }}</label>
@@ -277,6 +277,9 @@ document.addEventListener('DOMContentLoaded', async function(){
     const workedTime = document.getElementById('worked_time');
     const form = document.getElementById('manualEntryForm');
     // Only auto-fill start/end if user isn't trying to do duration-only.
+    // Start and end time that nobody chose are only a guess. When the user types hours they go away, and the
+    // server puts the hours on the chosen day, after the last entry of that day.
+    let clockChosen = !!((startTime && startTime.value) || (endTime && endTime.value));
     const hasWorkedPrefill = !!(workedTime && String(workedTime.value || '').trim());
     if (!hasWorkedPrefill) {
         if (startDate && !startDate.value) startDate.value = today;
@@ -365,6 +368,13 @@ document.addEventListener('DOMContentLoaded', async function(){
 
     function updateEndFromStartWorked() {
         if (!workedTime || suppressTimeSync) return;
+        if (!clockChosen) {
+            if (parseWorkedMinutes(workedTime.value) == null) return;
+            suppressTimeSync = true;
+            [startTime, endTime, endDate].forEach((el) => setFlatpickrValue(el, ''));
+            suppressTimeSync = false;
+            return;
+        }
         if (!startDate || !startTime) return;
         if (!startDate.value || !startTime.value) return;
         const minutes = parseWorkedMinutes(workedTime.value);
@@ -683,8 +693,8 @@ document.addEventListener('DOMContentLoaded', async function(){
         startDate.addEventListener('focus', () => { if (startDate.disabled) { setDurationOnlyMode(false); ensureStartEndDefaultsIfEmpty(); } });
     }
     if (startTime) {
-        startTime.addEventListener('change', () => { timeFieldsUserEdited = true; scheduleWorkedTimeUpdate(true); });
-        startTime.addEventListener('input', () => { timeFieldsUserEdited = true; scheduleWorkedTimeUpdate(true); });
+        startTime.addEventListener('change', () => { if (suppressTimeSync) return; clockChosen = true; timeFieldsUserEdited = true; scheduleWorkedTimeUpdate(true); });
+        startTime.addEventListener('input', () => { if (suppressTimeSync) return; clockChosen = true; timeFieldsUserEdited = true; scheduleWorkedTimeUpdate(true); });
         startTime.addEventListener('focus', () => { if (startTime.disabled) { setDurationOnlyMode(false); ensureStartEndDefaultsIfEmpty(); } });
     }
     if (endDate) {
@@ -693,8 +703,8 @@ document.addEventListener('DOMContentLoaded', async function(){
         endDate.addEventListener('focus', () => { if (endDate.disabled) { setDurationOnlyMode(false); ensureStartEndDefaultsIfEmpty(); } });
     }
     if (endTime) {
-        endTime.addEventListener('change', () => { timeFieldsUserEdited = true; scheduleWorkedTimeUpdate(false); });
-        endTime.addEventListener('input', () => { timeFieldsUserEdited = true; scheduleWorkedTimeUpdate(false); });
+        endTime.addEventListener('change', () => { if (suppressTimeSync) return; clockChosen = true; timeFieldsUserEdited = true; scheduleWorkedTimeUpdate(false); });
+        endTime.addEventListener('input', () => { if (suppressTimeSync) return; clockChosen = true; timeFieldsUserEdited = true; scheduleWorkedTimeUpdate(false); });
         endTime.addEventListener('focus', () => { if (endTime.disabled) { setDurationOnlyMode(false); ensureStartEndDefaultsIfEmpty(); } });
     }
 
@@ -1012,9 +1022,9 @@ document.addEventListener('DOMContentLoaded', function() {
             el: document.getElementById('notes_editor'),
             height: '300px',
             initialEditType: 'wysiwyg',
+            hideModeSwitch: true,
             previewStyle: 'vertical',
             usageStatistics: false,
-            hideModeSwitch: false,
             placeholder: {{ _("What did you work on?")|tojson }},
             theme: theme,
             toolbarItems: [

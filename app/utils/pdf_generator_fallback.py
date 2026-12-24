@@ -17,6 +17,7 @@ from reportlab.pdfgen import canvas
 from reportlab.platypus import Image, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from app.utils.pdf_paragraph import Paragraph
+from app.utils.timezone import document_date_format
 from app.models import Settings
 from app.utils.invoice_numbering import pdf_display_number
 from app.utils.pdf_fonts import ensure_pdf_fonts_registered, resolve_font
@@ -191,11 +192,11 @@ class InvoicePDFGeneratorFallback:
         )
         try:
             # Use DD.MM.YYYY format for invoices and quotes
-            issue_label = _("Issue Date: %(date)s", date=self.invoice.issue_date.strftime("%d.%m.%Y"))
-            due_label = _("Due Date: %(date)s", date=self.invoice.due_date.strftime("%d.%m.%Y"))
+            issue_label = _("Issue Date: %(date)s", date=self.invoice.issue_date.strftime(document_date_format()))
+            due_label = _("Due Date: %(date)s", date=self.invoice.due_date.strftime(document_date_format()))
         except Exception:
-            issue_label = _("Issue Date: %(date)s", date=self.invoice.issue_date.strftime("%d.%m.%Y"))
-            due_label = _("Due Date: %(date)s", date=self.invoice.due_date.strftime("%d.%m.%Y"))
+            issue_label = _("Issue Date: %(date)s", date=self.invoice.issue_date.strftime(document_date_format()))
+            due_label = _("Due Date: %(date)s", date=self.invoice.due_date.strftime(document_date_format()))
         invoice_info.append(Paragraph(issue_label, self.styles["NormalText"]))
         invoice_info.append(Paragraph(due_label, self.styles["NormalText"]))
         invoice_info.append(Paragraph(f"Status: {self.invoice.status.title()}", self.styles["NormalText"]))
@@ -315,7 +316,7 @@ class InvoicePDFGeneratorFallback:
             if expense.vendor:
                 description_parts.append(f"\n{_('Vendor')}: {expense.vendor}")
             if expense.expense_date:
-                description_parts.append(f"\n{_('Date')}: {expense.expense_date.strftime('%d.%m.%Y')}")
+                description_parts.append(f"\n{_('Date')}: {expense.expense_date.strftime(document_date_format())}")
 
             description = "\n".join(description_parts)
             total = getattr(expense, "total_amount", expense.amount)

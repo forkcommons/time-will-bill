@@ -170,6 +170,7 @@ def register_cli_commands(app):
 
         try:
             from app.models import Role
+            from app.utils.module_registry import ModulePreset, ModuleRegistry
 
             if any(user.is_admin and user.has_password for user in User.query.all()):
                 db.session.rollback()
@@ -217,6 +218,11 @@ def register_cli_commands(app):
             settings.timezone = timezone_name
             settings.currency = currency
             settings.allow_analytics = False
+            settings.disabled_module_ids = ModuleRegistry.get_disabled_ids_for_preset(ModulePreset.OFFICE.value)
+            settings.invoice_pdf_template = "builtin:simple"
+            if currency == "USD":
+                settings.date_format = "MM/DD/YYYY"
+                settings.time_format = "12h"
 
             db.session.commit()
         except SystemExit:

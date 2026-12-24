@@ -103,6 +103,18 @@ def get_resolved_week_start_day(user=None):
     return 1
 
 
+def document_date_format(template_format=None, factory="%d.%m.%Y"):
+    """The date style of a bill or an estimate.
+
+    A style chosen in the template wins. Else the office's own style from Settings, when the office
+    chose one. Else the factory style.
+    """
+    if template_format and template_format != factory:
+        return template_format
+    key = _get_system_date_format_key()
+    return factory if key == _DEFAULT_DATE_FORMAT_KEY else USER_DATE_FORMATS[key]
+
+
 def get_system_date_format():
     """Return the strftime date format string of the system setting (no user preference)."""
     return USER_DATE_FORMATS[_get_system_date_format_key()]

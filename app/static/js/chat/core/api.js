@@ -68,10 +68,7 @@ export class ChatApi {
   }
 
   listSidebar() {
-    return this.request('GET', '/api/chat/sidebar').catch((e) => {
-      if (e.status === 404) return this.listChannels();
-      throw e;
-    });
+    return this.listChannels();
   }
 
   browseChannels() {

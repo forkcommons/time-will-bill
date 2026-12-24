@@ -126,12 +126,14 @@ def validate_template_json(template_json: Dict[str, Any]) -> tuple[bool, Optiona
     return True, None
 
 
-def get_default_template(page_size: str = "A4") -> Dict[str, Any]:
+def get_default_template(page_size: str = "A4", first_layout: bool = False) -> Dict[str, Any]:
     """
     Get a default clean and simple template structure for invoices/quotes.
 
     Args:
         page_size: Page size identifier (A4, A5, Letter, etc.)
+        first_layout: The layout up to version 5.25.0, whose addresses printed on top of each other.
+            Only migration 240 needs it, to find templates nobody changed.
 
     Returns:
         Dictionary containing default template structure with clean layout
@@ -150,9 +152,10 @@ def get_default_template(page_size: str = "A4") -> Dict[str, Any]:
 
     # Layout positions (relative to top-left, accounting for margins)
     header_y = margin_pt
-    client_y = header_y + 80
-    table_y = client_y + 60
-    totals_y = table_y + 200
+    client_y = header_y + (80 if first_layout else 145)  # room for a company address of five lines
+    table_y = client_y + (60 if first_layout else 110)  # room for a client address of five lines
+    # The renderer moves everything below the table down when the table needs the room
+    totals_y = table_y + (200 if first_layout else 120)
     footer_y = totals_y + 60
 
     # Build elements list
@@ -187,7 +190,7 @@ def get_default_template(page_size: str = "A4") -> Dict[str, Any]:
             "type": "text",
             "x": margin_pt,
             "y": header_y + 70,
-            "text": "{{ settings.company_address if settings.company_address else 'Company Address' }}",
+            "text": "{{ settings.company_address if settings.company_address else '%s' }}" % ("Company Address" if first_layout else ""),
             "width": 300,
             "style": {"font": "Helvetica", "size": 10, "color": "#000000", "align": "left"},
         }
@@ -253,7 +256,7 @@ def get_default_template(page_size: str = "A4") -> Dict[str, Any]:
             "type": "text",
             "x": margin_pt,
             "y": client_y + 40,
-            "text": "{{ invoice.client_address if invoice.client_address else 'Client Address' }}",
+            "text": "{{ invoice.client_address if invoice.client_address else '%s' }}" % ("Client Address" if first_layout else ""),
             "width": 300,
             "style": {"font": "Helvetica", "size": 10, "color": "#000000", "align": "left"},
         }

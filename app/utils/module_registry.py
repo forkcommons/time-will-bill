@@ -23,6 +23,7 @@ class ModulePreset(str, Enum):
     as new modules are added.
     """
 
+    OFFICE = "office"
     SOLO = "solo"
     TEAM = "team"
     COMPLIANCE = "compliance"
@@ -908,6 +909,17 @@ class ModuleRegistry:
         "timesheet",
     }
 
+    #: A small office that bills its hours: time, clients, projects, bills, expenses and reports. The
+    #: Windows and Linux setups start with this set; Admin -> Modules turns on the rest.
+    _OFFICE_MODULES = (_SOLO_MODULES - {"weekly_goals"}) | {
+        "budget_alerts",
+        "calendar",
+        "contacts",
+        "quotes",
+        "recurring_invoices",
+        "time_approvals",
+    }
+
     #: Adds collaboration, scheduling and light process on top of SOLO.
     _TEAM_EXTRA_MODULES = {
         "calendar",
@@ -953,6 +965,8 @@ class ModuleRegistry:
                 presets.append(ModulePreset.TEAM.value)
             if module_id in solo:
                 presets.append(ModulePreset.SOLO.value)
+            if module_id in cls._OFFICE_MODULES:
+                presets.append(ModulePreset.OFFICE.value)
             module.presets = presets
 
     @classmethod

@@ -19,6 +19,7 @@ from app.services.ai_suggestion_service import AISuggestionService
 from app.services.global_search_service import run_global_search
 from app.services.llm_service import AIServiceError, LLMService
 from app.services.time_tracking_service import TimeTrackingService
+from app.utils.session_user import session_user_id
 from app.utils.api_deprecation import deprecated_session_api
 from app.utils.db import safe_commit
 from app.utils.error_handling import DEFAULT_CLIENT_ERROR, client_error_payload, client_error_response
@@ -2944,7 +2945,7 @@ def _get_client_id_from_session():
     client_id = session.get("client_portal_id")
     if client_id is not None:
         return int(client_id) if client_id else None
-    user_id = session.get("_user_id")
+    user_id = session_user_id()
     if user_id is not None:
         try:
             uid = int(user_id) if isinstance(user_id, str) else user_id

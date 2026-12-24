@@ -53,6 +53,10 @@ def test_first_setup_creates_first_admin_and_completes_setup(app, cli_setup, tmp
         assert settings.timezone == "America/Denver"
         assert settings.currency == "USD"
         assert settings.allow_analytics is False
+        assert "inventory" in settings.disabled_module_ids
+        assert "invoices" not in settings.disabled_module_ids
+        assert (settings.date_format, settings.time_format) == ("MM/DD/YYYY", "12h")
+        assert settings.invoice_pdf_template == "builtin:simple"
     assert installation_config.is_setup_complete() is True
     assert installation_config.get_telemetry_preference() is False
 

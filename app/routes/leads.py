@@ -11,6 +11,7 @@ from app import db
 from app.models import Client, Deal, Lead, LeadActivity
 from app.utils.db import safe_commit
 from app.utils.module_helpers import module_enabled
+from app.utils.permissions import admin_or_permission_required
 from app.utils.timezone import parse_local_datetime_from_string
 
 
@@ -240,6 +241,7 @@ def edit_lead(lead_id):
 @leads_bp.route("/leads/<int:lead_id>/convert-to-client", methods=["GET", "POST"])
 @login_required
 @module_enabled("leads")
+@admin_or_permission_required("create_clients")
 def convert_to_client(lead_id):
     """Convert a lead to a client"""
     lead = Lead.query.get_or_404(lead_id)

@@ -2780,6 +2780,17 @@ def delete_invoice_template(template_id):
 # ==================== Recurring Invoices ====================
 
 
+def _deny_recurring_invoice_write(project_id):
+    """A recurring invoice bills the hours of everybody, so it needs the right to make invoices."""
+    from app.utils.api_object_auth import api_user_is_admin, forbidden, require_project_access
+
+    if api_user_is_admin():
+        return None
+    if not g.api_user.has_permission("create_invoices"):
+        return forbidden("You do not have permission to create invoices")
+    return require_project_access(project_id) if project_id else None
+
+
 @api_v1_bp.route("/recurring-invoices", methods=["GET"])
 @require_api_token("read:recurring_invoices")
 def list_recurring_invoices():
@@ -2853,6 +2864,9 @@ def create_recurring_invoice():
     tags:
       - RecurringInvoices
     """
+    denied = _deny_recurring_invoice_write((request.get_json(silent=True) or {}).get("project_id"))
+    if denied:
+        return denied
     data = request.get_json() or {}
     required = ["name", "project_id", "client_id", "client_name", "frequency", "next_run_date"]
     missing = [f for f in required if not data.get(f)]
@@ -2924,6 +2938,9 @@ def update_recurring_invoice(ri_id):
     )
     if not ri or (not api_user_is_admin() and ri.created_by != g.api_user.id):
         return not_found("Recurring invoice not found")
+    denied = _deny_recurring_invoice_write(ri.project_id)
+    if denied:
+        return denied
 
     data = request.get_json() or {}
     for field in ("name", "client_name", "client_email", "client_address", "notes", "terms", "currency_code"):
@@ -3002,6 +3019,9 @@ def generate_from_recurring_invoice(ri_id):
     ri = RecurringInvoice.query.get(ri_id)
     if not ri or (not api_user_is_admin() and ri.created_by != g.api_user.id):
         return not_found("Recurring invoice not found")
+    denied = _deny_recurring_invoice_write(ri.project_id)
+    if denied:
+        return denied
     data = request.get_json(silent=True) or {}
     force = bool(data.get("force", False))
     invoice = ri.generate_invoice(force=force)

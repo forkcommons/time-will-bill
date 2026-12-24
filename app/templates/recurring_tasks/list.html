@@ -233,7 +233,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 if (lastCell && data.last_created_at) {
                     lastCell.textContent = window.formatUserDateTime
                         ? window.formatUserDateTime(new Date(data.last_created_at))
-                        : new Date(data.last_created_at).toLocaleString(
+                        : new Date(data.last_created_at).toLocaleString();
                 }
                 if (window.toastManager?.success) {
                     window.toastManager.success({{ _('Task created successfully')|tojson }}, '', 3000);

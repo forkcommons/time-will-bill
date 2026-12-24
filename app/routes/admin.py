@@ -1192,6 +1192,15 @@ def create_user():
             all_roles = filter_assignable_roles(current_user, Role.query.order_by(Role.name).all())
             return render_template("admin/user_form.html", user=None, all_roles=all_roles)
 
+        # An account without a password cannot sign in, unless the office uses single sign-on
+        from app.utils.auth_method import normalize_auth_method
+
+        needs_password = normalize_auth_method(current_app.config.get("AUTH_METHOD")) == "local"
+        if (needs_password and not default_password) or (default_password and len(default_password) < 8):
+            flash(_("Type a first password of at least 8 characters for this person."), "error")
+            all_roles = filter_assignable_roles(current_user, Role.query.order_by(Role.name).all())
+            return render_template("admin/user_form.html", user=None, all_roles=all_roles)
+
         # Get the Role object from the database
         role_obj = Role.query.filter_by(name=role_name).first()
         if not role_obj:
@@ -1445,6 +1454,9 @@ def edit_user(user_id):
             )
 
         if new_password:
+            from app.utils.session_user import keep_signed_in
+
+            keep_signed_in(user)
             flash(_('Password reset successfully for user "%(username)s"', username=username), "success")
         else:
             flash(_('User "%(username)s" updated successfully', username=username), "success")
@@ -2067,10 +2079,10 @@ def settings():
 
         # Update company branding settings
         settings_obj.company_name = request.form.get("company_name", "Your Company Name")
-        settings_obj.company_address = request.form.get("company_address", "Your Company Address")
-        settings_obj.company_email = request.form.get("company_email", "info@yourcompany.com")
-        settings_obj.company_phone = request.form.get("company_phone", "+1 (555) 123-4567")
-        settings_obj.company_website = request.form.get("company_website", "www.yourcompany.com")
+        settings_obj.company_address = request.form.get("company_address", "")
+        settings_obj.company_email = request.form.get("company_email", "")
+        settings_obj.company_phone = request.form.get("company_phone", "")
+        settings_obj.company_website = request.form.get("company_website", "")
         settings_obj.company_tax_id = request.form.get("company_tax_id", "")
         settings_obj.company_bank_info = request.form.get("company_bank_info", "")
         try:

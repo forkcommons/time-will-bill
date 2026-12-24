@@ -89,10 +89,10 @@ class Settings(db.Model):
 
     # Company branding for invoices
     company_name = db.Column(db.String(200), default="Your Company Name", nullable=False)
-    company_address = db.Column(db.Text, default="Your Company Address", nullable=False)
-    company_email = db.Column(db.String(200), default="info@yourcompany.com", nullable=False)
-    company_phone = db.Column(db.String(50), default="+1 (555) 123-4567", nullable=False)
-    company_website = db.Column(db.String(200), default="www.yourcompany.com", nullable=False)
+    company_address = db.Column(db.Text, default="", nullable=False)
+    company_email = db.Column(db.String(200), default="", nullable=False)
+    company_phone = db.Column(db.String(50), default="", nullable=False)
+    company_website = db.Column(db.String(200), default="", nullable=False)
     company_logo_filename = db.Column(db.String(255), default="", nullable=True)  # Changed from company_logo_path
     company_tax_id = db.Column(db.String(100), default="", nullable=True)
     company_bank_info = db.Column(db.Text, default="", nullable=True)
@@ -324,10 +324,10 @@ class Settings(db.Model):
 
         # Set company branding defaults
         self.company_name = kwargs.get("company_name", "Your Company Name")
-        self.company_address = kwargs.get("company_address", "Your Company Address")
-        self.company_email = kwargs.get("company_email", "info@yourcompany.com")
-        self.company_phone = kwargs.get("company_phone", "+1 (555) 123-4567")
-        self.company_website = kwargs.get("company_website", "www.yourcompany.com")
+        self.company_address = kwargs.get("company_address", "")
+        self.company_email = kwargs.get("company_email", "")
+        self.company_phone = kwargs.get("company_phone", "")
+        self.company_website = kwargs.get("company_website", "")
         self.company_logo_filename = kwargs.get("company_logo_filename", "")
         self.company_tax_id = kwargs.get("company_tax_id", "")
         self.company_bank_info = kwargs.get("company_bank_info", "")

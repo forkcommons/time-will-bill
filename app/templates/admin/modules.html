@@ -97,12 +97,13 @@
     </p>
     <div class="flex flex-wrap gap-2">
         {% set preset_labels = {
+            'office': _('Small office'),
             'solo': _('Focus (Solo)'),
             'team': _('Team'),
             'compliance': _('Compliance'),
             'everything': _('Everything')
         } %}
-        {% for preset in ['solo', 'team', 'compliance', 'everything'] %}
+        {% for preset in ['office', 'solo', 'team', 'compliance', 'everything'] %}
         <form method="POST" class="inline">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="apply_module_preset" value="{{ preset }}">

@@ -59,7 +59,7 @@ def test_import_export_page_shows_command_sentence_without_harvest_token_field(a
 
     assert response.status_code == 200
     html = response.get_data(as_text=True)
-    assert "Harvest is now moved in with the harvest-fetch and harvest-load commands." in html
+    assert "Bring your clients, projects, hours and invoices over from Harvest, step by step." in html
     assert 'id="harvest-modal"' not in html
     assert 'id="harvest-form"' not in html
     assert 'name="account_id"' not in html

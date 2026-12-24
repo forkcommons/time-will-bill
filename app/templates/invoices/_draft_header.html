@@ -55,9 +55,9 @@
             <dt class="text-text-muted-light dark:text-text-muted-dark">{{ _('Issued') }}</dt><dd>{{ invoice.issue_date|format_date }}</dd>
             <dt class="text-text-muted-light dark:text-text-muted-dark">{{ _('Due') }}</dt><dd>{{ invoice.due_date|format_date }}</dd>
             <dt class="text-text-muted-light dark:text-text-muted-dark">{{ _('Currency') }}</dt><dd>{{ invoice.currency_code }}</dd>
-            <dt class="text-text-muted-light dark:text-text-muted-dark">{{ _('VAT') }}</dt>
+            <dt class="text-text-muted-light dark:text-text-muted-dark">{{ invoice.currency_code|tax_word }}</dt>
             <dd>
-                {{ (invoice.vat_category or 'S')|upper }} · {{ (invoice.tax_rate or 0)|format_tax_rate }}%{% if invoice.tax2_rate is not none %} + {{ invoice.tax2_rate|format_tax_rate }}%{% endif %}
+                {% set vat_letter = invoice.vat_category or invoice.currency_code|default_vat_letter %}{% if vat_letter %}{{ vat_letter|upper }} · {% endif %}{{ (invoice.tax_rate or 0)|format_tax_rate }}%{% if invoice.tax2_rate is not none %} + {{ invoice.tax2_rate|format_tax_rate }}%{% endif %}
                 {% if invoice.vat_exemption_reason %}<span class="block text-xs text-text-muted-light dark:text-text-muted-dark">{{ _('reason printed: %(reason)s', reason=invoice.vat_exemption_reason) }}</span>{% endif %}
             </dd>
         </dl>

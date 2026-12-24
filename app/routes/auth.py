@@ -18,6 +18,7 @@ from flask_login import current_user, login_required, login_user, logout_user
 from app import db, limiter, log_event, oauth, track_event
 from app.config import Config
 from app.models import User
+from app.utils.session_user import keep_signed_in
 from app.utils.auth_method import (
     allows_passwordless_login,
     auth_includes_ldap,
@@ -648,6 +649,15 @@ def login():
                         )
                         return render_template("auth/login.html", **_login_template_vars())
 
+                    # Only the very first account of a new installation may choose its password here.
+                    # Later, an account without a password would belong to whoever types one first.
+                    if User.query.filter(User.password_hash.isnot(None), User.password_hash != "").first():
+                        log_event(
+                            "auth.login_failed", user_id=user.id, reason="no_password_set", auth_method=auth_method
+                        )
+                        flash(_("Invalid username or password"), "error")
+                        return render_template("auth/login.html", **_login_template_vars())
+
                     if not password:
                         # No password provided - prompt user to set one
                         log_event(
@@ -1075,6 +1085,7 @@ def edit_profile():
             current_user.avatar_filename = unique_name
         try:
             db.session.commit()
+            keep_signed_in(current_user._get_current_object())
             flash(_("Profile updated successfully"), "success")
         except Exception:
             db.session.rollback()
@@ -1127,6 +1138,7 @@ def change_password():
 
         try:
             db.session.commit()
+            keep_signed_in(current_user._get_current_object())
             current_app.logger.info("User '%s' changed password", current_user.username)
             flash(_("Password changed successfully. You can now continue."), "success")
             return redirect(url_for("main.dashboard"))

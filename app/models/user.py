@@ -271,6 +271,12 @@ class User(UserMixin, db.Model):
     def __repr__(self):
         return f"<User {self.username}>"
 
+    def get_id(self):
+        """What the session keeps: the number and a mark of the password (see app/utils/session_user.py)."""
+        from app.utils.session_user import session_id_for
+
+        return session_id_for(self)
+
     def set_password(self, password):
         """
         Set the user's password hash.

@@ -62,6 +62,8 @@
                     </div>
                 </div>
 
+                <details {% if request.form.get('prepaid_hours_monthly') %}open{% endif %}>
+                    <summary class="cursor-pointer text-sm font-semibold select-none mb-2">{{ _('Prepaid hours') }}</summary>
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
                         <label for="prepaid_hours_monthly" class="form-label">{{ _('Monthly Prepaid Hours') }}</label>
@@ -74,6 +76,7 @@
                         <p class="text-xs text-text-muted-light dark:text-text-muted-dark mt-1">{{ _('Day of the month when prepaid hours reset (1-28).') }}</p>
                     </div>
                 </div>
+                </details>
 
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
@@ -81,10 +84,12 @@
                         <input type="tel" id="phone" name="phone" value="{{ request.form.get('phone','') }}" placeholder="{{ _('+1 (555) 123-4567') }}" class="form-input">
                     </div>
                     <div>
-                        <label for="address" class="form-label">{{ _('Address (free text / fallback)') }}</label>
+                        <label for="address" class="form-label">{{ _('Address') }}</label>
                         <textarea id="address" name="address" rows="2" placeholder="{{ _('Client address') }}" class="form-input">{{ request.form.get('address','') }}</textarea>
                     </div>
                 </div>
+                <details class="mt-4" {% if request.form.get('street') or request.form.get('postcode') or request.form.get('city') or request.form.get('country') or request.form.get('vat_id') or request.form.get('leitweg_id') or request.form.get('sdi_codice_destinatario') or request.form.get('pec_email') or request.form.get('codice_fiscale') or request.form.get('provincia') %}open{% endif %}>
+                    <summary class="cursor-pointer text-sm font-semibold select-none">{{ _('Tax ID and electronic invoices (Europe)') }}</summary>
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
                     <div>
                         <label for="street" class="form-label">{{ _('Street') }}</label>
@@ -99,7 +104,7 @@
                         <input type="text" id="city" name="city" value="{{ request.form.get('city','') }}" class="form-input">
                     </div>
                     <div>
-                        <label for="country" class="form-label">{{ _('Country (ISO alpha-2)') }}</label>
+                        <label for="country" class="form-label">{{ _('Country (two letters)') }}</label>
                         <input type="text" id="country" name="country" value="{{ request.form.get('country','') }}" class="form-input" maxlength="2" placeholder="AT">
                     </div>
                     <div>
@@ -128,6 +133,7 @@
                         <input type="text" id="provincia" name="provincia" value="{{ request.form.get('provincia','') }}" class="form-input" maxlength="2" placeholder="MI">
                     </div>
                 </div>
+                </details>
 
                 {% if custom_field_definitions %}
                 <div class="mt-6 border-t border-border-light dark:border-border-dark pt-6">
@@ -215,6 +221,7 @@ document.addEventListener('DOMContentLoaded', function(){
       el: document.getElementById('description_editor'),
       height: '300px',
       initialEditType: 'wysiwyg',
+      hideModeSwitch: true,
       previewStyle: 'vertical',
       usageStatistics: false,
       theme: theme,

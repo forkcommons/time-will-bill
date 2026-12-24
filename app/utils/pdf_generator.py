@@ -777,8 +777,9 @@ class InvoicePDFGenerator:
 
         def format_date(value, format="medium"):
             try:
-                # Use DD.MM.YYYY format for invoices and quotes
-                return value.strftime("%d.%m.%Y") if value else ""
+                from app.utils.timezone import document_date_format
+
+                return value.strftime(document_date_format()) if value else ""
             except Exception:
                 return str(value) if value else ""
 
@@ -955,12 +956,9 @@ class InvoicePDFGenerator:
 
         from app.utils.template_filters import get_image_base64, get_logo_base64
 
-        # Get date format from template, default to %d.%m.%Y
-        date_format_str = (
-            getattr(self.template, "date_format", "%d.%m.%Y")
-            if hasattr(self, "template") and self.template
-            else "%d.%m.%Y"
-        )
+        from app.utils.timezone import document_date_format
+
+        date_format_str = document_date_format(getattr(getattr(self, "template", None), "date_format", None))
 
         def format_date(value, format="medium"):
             """Format date for template"""
@@ -2138,12 +2136,9 @@ class QuotePDFGenerator:
 
         from app.utils.template_filters import get_image_base64, get_logo_base64
 
-        # Get date format from template, default to %d.%m.%Y
-        date_format_str = (
-            getattr(self.template, "date_format", "%d.%m.%Y")
-            if hasattr(self, "template") and self.template
-            else "%d.%m.%Y"
-        )
+        from app.utils.timezone import document_date_format
+
+        date_format_str = document_date_format(getattr(getattr(self, "template", None), "date_format", None))
 
         def format_date(value, format="medium"):
             try:
@@ -2283,12 +2278,9 @@ class QuotePDFGenerator:
 
         from app.utils.template_filters import get_image_base64, get_logo_base64
 
-        # Get date format from template, default to %d.%m.%Y
-        date_format_str = (
-            getattr(self.template, "date_format", "%d.%m.%Y")
-            if hasattr(self, "template") and self.template
-            else "%d.%m.%Y"
-        )
+        from app.utils.timezone import document_date_format
+
+        date_format_str = document_date_format(getattr(getattr(self, "template", None), "date_format", None))
 
         def format_date(value, format="medium"):
             """Format date for template"""

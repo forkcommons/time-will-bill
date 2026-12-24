@@ -437,6 +437,14 @@ class InvoiceStepOneService:
             offered = sorted(offered + [invoice.project], key=lambda p: (p.name or "", p.id))
         return offered
 
+    def period_with_hours(self, client: Client, project_ids: Sequence[int], client_entries: bool) -> BillingPeriod:
+        """The period step 1 starts with: last month, else this month, else all, whichever has unbilled hours."""
+        for kind in (PERIOD_LAST_MONTH, PERIOD_THIS_MONTH, PERIOD_ALL):
+            period = resolve_period(kind)
+            if self.hours_by_project(client, project_ids, period, None, client_entries):
+                return period
+        return resolve_period(PERIOD_LAST_MONTH)
+
     def hours_by_project(
         self,
         client: Client,

@@ -876,10 +876,10 @@
                             <option value="openai_compatible" {% if ai_config.provider == 'openai_compatible' %}selected{% endif %}>{{ _('Custom OpenAI-compatible') }}</option>
                         </select>
                         <p id="ai_orcarouter_signup_wrap" class="mt-1 text-xs text-text-muted-light dark:text-text-muted-dark {% if ai_config.provider != 'orcarouter' %}hidden{% endif %}">
-                            <a href="https://www.orcarouter.ai/ref/ref_984e584cb4cd86485a8c" target="_blank" rel="noopener noreferrer" class="text-primary hover:underline">{{ _('Get an OrcaRouter API key') }}</a>
+                            <a href="https://www.orcarouter.ai/" target="_blank" rel="noopener noreferrer" class="text-primary hover:underline">{{ _('Get an OrcaRouter API key') }}</a>
                         </p>
                         <p id="ai_atlascloud_signup_wrap" class="mt-1 text-xs text-text-muted-light dark:text-text-muted-dark {% if ai_config.provider != 'atlascloud' %}hidden{% endif %}">
-                            <a href="https://console.atlascloud.ai/api-keys?utm_source=github&utm_medium=link&utm_campaign=TimeTracker" target="_blank" rel="noopener noreferrer" class="text-primary hover:underline">{{ _('Get an Atlas Cloud API key') }}</a>
+                            <a href="https://console.atlascloud.ai/api-keys" target="_blank" rel="noopener noreferrer" class="text-primary hover:underline">{{ _('Get an Atlas Cloud API key') }}</a>
                         </p>
                         <p id="ai_litellm_hint_wrap" class="mt-1 text-xs text-text-muted-light dark:text-text-muted-dark {% if ai_config.provider != 'litellm' %}hidden{% endif %}">
                             {{ _('Use a provider-prefixed model such as anthropic/claude-sonnet-4-5 or bedrock/... Leave the base URL blank to call the provider directly, or set it to a LiteLLM proxy. Without an API key, the provider environment variables on the server are used.') }}

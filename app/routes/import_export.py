@@ -18,6 +18,7 @@ from app.utils.data_import import ImportError as DataImportError
 from app.utils.data_import import import_csv_clients, import_csv_time_entries, import_from_toggl
 from app.utils.error_handling import DEFAULT_CLIENT_ERROR, client_error_payload, client_error_response
 from app.utils.module_helpers import module_enabled
+from app.utils.permissions import admin_or_permission_required
 
 import_export_bp = Blueprint("import_export", __name__)
 
@@ -38,6 +39,7 @@ def import_export_page():
 @import_export_bp.route("/api/import/csv", methods=["POST"])
 @login_required
 @module_enabled("import_export")
+@admin_or_permission_required("create_clients")
 def import_csv():
     """
     Import time entries from CSV file
@@ -82,6 +84,7 @@ def import_csv():
 @import_export_bp.route("/api/import/toggl", methods=["POST"])
 @login_required
 @module_enabled("import_export")
+@admin_or_permission_required("create_clients")
 def import_toggl():
     """
     Import time entries from Toggl Track
@@ -143,13 +146,12 @@ def import_toggl():
 @login_required
 @module_enabled("import_export")
 def import_harvest():
-    """Harvest accounts are moved in with the harvest-fetch and harvest-load commands."""
+    """Harvest accounts are moved in with the page Move in from Harvest."""
     return (
         jsonify(
             {
                 "error": (
-                    "Harvest is now moved in with the harvest-fetch and harvest-load commands. "
-                    "Use those commands instead of this import."
+                    "This old import is gone. An administrator can use the page Move in from Harvest instead."
                 )
             }
         ),
@@ -601,6 +603,7 @@ def execute_migration(wizard_id):
 @import_export_bp.route("/api/import/csv/clients", methods=["POST"])
 @login_required
 @module_enabled("import_export")
+@admin_or_permission_required("create_clients")
 def import_csv_clients_route():
     """
     Import clients from CSV file

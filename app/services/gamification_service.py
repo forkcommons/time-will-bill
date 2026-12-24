@@ -18,7 +18,10 @@ logger = logging.getLogger(__name__)
 
 def flash_awarded_badges(awarded: List[Dict]) -> None:
     """Flash success messages for newly awarded badges (picked up by existing toast UI)."""
-    if not awarded:
+    from app.models import Settings
+    from app.utils.module_registry import ModuleRegistry
+
+    if not awarded or not ModuleRegistry.is_enabled("gamification", Settings.get_settings()):
         return
     from flask import flash
 

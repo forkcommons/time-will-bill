@@ -17,7 +17,7 @@
   :root { --accent: #1B4D89; --muted: #6B7280; --line: #E5E7EB; }
 
   @page {
-    size: A4;
+    size: {{ page_size }};
     margin: 18mm 16mm 20mm 16mm;
     @bottom-right {
       content: "Page " counter(page) " of " counter(pages);
@@ -76,6 +76,7 @@
     <div class="seller-name">{{ seller.name }}</div>
     {% if seller.address %}<div class="muted">{{ lines(seller.address) }}</div>{% endif %}
     {% if seller.tax_id %}<div class="muted">Tax ID: {{ seller.tax_id }}</div>{% endif %}
+    {% if seller.phone %}<div class="muted">{{ seller.phone }}</div>{% endif %}
     {% if seller.email %}<div class="muted">{{ seller.email }}</div>{% endif %}
   </div>
   <div class="doc">
@@ -130,7 +131,7 @@
   <tr><td class="muted">Subtotal</td><td>{{ money(subtotal) }}</td></tr>
   {% if discount %}<tr><td class="muted">Discount</td><td>−{{ money(discount) }}</td></tr>{% endif %}
   {% if has_second_tax or tax_amount %}
-  {% for line in tax_rows %}<tr><td class="muted">{% if line.kind == 'second' %}Second tax {{ format_tax_rate(line.rate) }}%{% if line.compound %} (compound){% endif %}{% else %}VAT {{ format_tax_rate(line.rate) }}%{% endif %}</td><td>{{ money(line.amount) }}</td></tr>
+  {% for line in tax_rows %}<tr><td class="muted">{% if line.kind == 'second' %}Second tax {{ format_tax_rate(line.rate) }}%{% if line.compound %} (compound){% endif %}{% else %}{{ tax_word }} {{ format_tax_rate(line.rate) }}%{% endif %}</td><td>{{ money(line.amount) }}</td></tr>
   {% endfor %}
   {% endif %}
   {% endif %}

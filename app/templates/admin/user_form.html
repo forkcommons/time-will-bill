@@ -51,10 +51,10 @@
             </div>
             {% if not user %}
             <div>
-                <label for="default_password" class="form-label">Default Password</label>
-                <input type="password" name="default_password" id="default_password" class="form-input" placeholder="Leave empty for no password">
+                <label for="default_password" class="form-label">First password</label>
+                <input type="password" name="default_password" id="default_password" class="form-input" minlength="8" autocomplete="new-password"{% if config.get('AUTH_METHOD', 'local') == 'local' %} required{% endif %}>
                 <p class="text-xs text-text-muted-light dark:text-text-muted-dark mt-1">
-                    Set an initial password for this user. If set, you can require them to change it on first login.
+                    {{ _('At least 8 characters. Give it to the person. They can choose their own password later.') }}
                 </p>
             </div>
             <div class="flex items-center">

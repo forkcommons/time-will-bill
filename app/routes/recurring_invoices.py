@@ -11,6 +11,8 @@ from app.models import Client, Invoice, Project, RecurringInvoice, Settings
 from app.utils.db import safe_commit
 from app.utils.error_handling import DEFAULT_CLIENT_ERROR, client_error_payload, client_error_response
 from app.utils.module_helpers import module_enabled
+from app.utils.permissions import admin_or_permission_required
+from app.utils.scope_filter import user_can_access_client, user_can_access_project
 from app.utils.tax_rates import parse_tax_rate
 
 recurring_invoices_bp = Blueprint("recurring_invoices", __name__)
@@ -20,6 +22,7 @@ logger = logging.getLogger(__name__)
 @recurring_invoices_bp.route("/recurring-invoices")
 @login_required
 @module_enabled("recurring_invoices")
+@admin_or_permission_required("create_invoices")
 def list_recurring_invoices():
     """List all recurring invoices"""
     from app.services.recurring_invoice_service import RecurringInvoiceService
@@ -42,6 +45,7 @@ def list_recurring_invoices():
 @recurring_invoices_bp.route("/recurring-invoices/create", methods=["GET", "POST"])
 @login_required
 @module_enabled("recurring_invoices")
+@admin_or_permission_required("create_invoices")
 def create_recurring_invoice():
     """Create a new recurring invoice"""
     if request.method == "POST":
@@ -96,7 +100,12 @@ def create_recurring_invoice():
         # Get project and client
         project = Project.query.get(project_id)
         client = Client.query.get(client_id)
-        if not project or not client:
+        if (
+            not project
+            or not client
+            or not user_can_access_project(current_user, project.id)
+            or not user_can_access_client(current_user, client.id)
+        ):
             flash(_("Selected project or client not found"), "error")
             return render_template("recurring_invoices/create.html")
 
@@ -172,6 +181,7 @@ def create_recurring_invoice():
 @recurring_invoices_bp.route("/recurring-invoices/<int:recurring_id>")
 @login_required
 @module_enabled("recurring_invoices")
+@admin_or_permission_required("create_invoices")
 def view_recurring_invoice(recurring_id):
     """View recurring invoice details"""
     recurring = RecurringInvoice.query.get_or_404(recurring_id)
@@ -190,6 +200,7 @@ def view_recurring_invoice(recurring_id):
 @recurring_invoices_bp.route("/recurring-invoices/<int:recurring_id>/edit", methods=["GET", "POST"])
 @login_required
 @module_enabled("recurring_invoices")
+@admin_or_permission_required("create_invoices")
 def edit_recurring_invoice(recurring_id):
     """Edit recurring invoice"""
     recurring = RecurringInvoice.query.get_or_404(recurring_id)
@@ -269,6 +280,7 @@ def edit_recurring_invoice(recurring_id):
 @recurring_invoices_bp.route("/recurring-invoices/<int:recurring_id>/delete", methods=["POST"])
 @login_required
 @module_enabled("recurring_invoices")
+@admin_or_permission_required("create_invoices")
 def delete_recurring_invoice(recurring_id):
     """Delete recurring invoice"""
     recurring = RecurringInvoice.query.get_or_404(recurring_id)
@@ -291,12 +303,15 @@ def delete_recurring_invoice(recurring_id):
 @recurring_invoices_bp.route("/recurring-invoices/<int:recurring_id>/generate", methods=["POST"])
 @login_required
 @module_enabled("recurring_invoices")
+@admin_or_permission_required("create_invoices")
 def generate_invoice_now(recurring_id):
     """Manually generate an invoice from a recurring template"""
     recurring = RecurringInvoice.query.get_or_404(recurring_id)
 
     # Check access permissions
-    if not current_user.is_admin and recurring.created_by != current_user.id:
+    if not current_user.is_admin and (
+        recurring.created_by != current_user.id or not user_can_access_project(current_user, recurring.project_id)
+    ):
         return jsonify({"error": "Permission denied"}), 403
 
     try:

@@ -97,3 +97,14 @@ def invoice_tax_rows(invoice):
         amount = Decimal(str(getattr(invoice, "tax_amount", None) or 0))
         lines = [{"kind": "first", "rate": rate, "amount": amount}]
     return merge_tax_lines(lines)
+
+
+#: Money of countries where people say "tax", not "VAT", on a bill.
+TAX_WORD_CURRENCIES = ("USD", "CAD", "AUD", "NZD")
+
+
+def tax_word(currency_code):
+    """The word for the tax on a bill in this currency."""
+    from flask_babel import gettext as _
+
+    return _("Tax") if (currency_code or "").upper() in TAX_WORD_CURRENCIES else _("VAT")

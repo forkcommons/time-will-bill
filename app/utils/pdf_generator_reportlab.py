@@ -27,7 +27,7 @@ from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_JUSTIFY, TA_LEFT, TA_RIGHT
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
-from reportlab.platypus import Flowable, Image, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import Flowable, Image, PageBreak, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from app.utils.pdf_paragraph import Paragraph
 from app.models import Settings
@@ -295,8 +295,14 @@ class ReportLabTemplateRenderer:
                 bottomMargin=margins.get("bottom", 20) * mm,
             )
 
+            # Page dimensions for boundary checking and for the layout of a long table
+            self.page_width = page_dimensions["width"]
+            self.page_height = page_dimensions["height"]
+
             # Build story (flowables)
             story = self._build_story()
+            for _page in range(self._lay_out_long_table() - 1):
+                story.extend([PageBreak(), Spacer(1, 1)])
             story_length = len(story)
 
             try:
@@ -308,10 +314,6 @@ class ReportLabTemplateRenderer:
 
             # Store reference to renderer in doc for access in callbacks
             self._doc = doc
-            # Store page dimensions for boundary checking
-            self.page_width = page_dimensions["width"]
-            self.page_height = page_dimensions["height"]
-
             # Build PDF with custom page callbacks for absolute positioning
             try:
                 current_app.logger.info(
@@ -1121,6 +1123,69 @@ class ReportLabTemplateRenderer:
                 print(f"Error processing row template: {e}")
             return str(getattr(item, field, ""))
 
+    def _lay_out_long_table(self) -> int:
+        """Give a table that is longer than its place in the design the room it needs. Returns the number of pages.
+
+        Elements have fixed places on the page. Without this, a bill with many lines covers its own total
+        and runs off the page. Only a design with one table is changed, and only when the table reaches
+        the element below it or the bottom of the page.
+        """
+        self._table_parts: List[tuple] = []  # (page, y from the top, part of the table)
+        tables = [t for t in self.table_elements if not t.get("hidden")]
+        if len(tables) != 1:
+            return 1
+        element = tables[0]
+        try:
+            x, y = float(element.get("x", 0) or 0), float(element.get("y", 0) or 0)
+        except (TypeError, ValueError):
+            return 1
+        if x < 0 or y < 0 or x >= self.page_width or y >= self.page_height:
+            return 1
+
+        def top(data):
+            try:
+                return float(data["element"].get("y", 0) or 0)
+            except (TypeError, ValueError):
+                return 0.0
+
+        margins = self._page_margins_pt()
+        page_top, page_bottom = margins["top"], self.page_height - margins["bottom"]
+        below = [d for d in self.absolute_elements if not d["element"].get("hidden") and y < top(d) < self.page_height]
+        first_below = min((top(d) for d in below), default=self.page_height)
+
+        width = self._table_max_width(element, self.page_width)
+        table = self._build_table({**element, "width": width}, max_width=width)
+        height = table.wrap(width, page_bottom - y)[1]
+        if y + height <= min(first_below, page_bottom):
+            return 1
+
+        page, part_y, rest = 1, y, table
+        while rest is not None:
+            room = page_bottom - part_y
+            parts = rest.split(width, room)
+            if not parts and part_y > page_top:  # nothing fits here: start on the next page
+                page, part_y = page + 1, page_top
+                continue
+            part = parts[0] if parts else rest
+            part_height = part.wrap(width, room)[1]
+            self._table_parts.append((page, part_y, part, x, part_height))
+            rest = parts[1] if len(parts) > 1 else None
+            if rest is None:
+                part_y += part_height
+            else:
+                page, part_y = page + 1, page_top
+
+        if below:
+            gap = 15
+            shift = part_y + gap - first_below
+            last_below = max(top(d) + max(float(d["element"].get("height", 0) or 0), 14) for d in below)
+            if last_below + shift > page_bottom and part_y > page_top:
+                page, shift = page + 1, page_top - first_below
+            for data in below:
+                data["element"] = {**data["element"], "y": top(data) + shift}
+                data["page"] = page
+        return page
+
     def _draw_table_on_canvas(
         self,
         canv: canvas.Canvas,
@@ -1166,9 +1231,10 @@ class ReportLabTemplateRenderer:
         page_width = getattr(self, "page_width", doc.pagesize[0])
         page_height = getattr(self, "page_height", doc.pagesize[1])
 
+        page_num = canv.getPageNumber()
         for element_data in getattr(self, "absolute_elements", []):
             element = element_data["element"]
-            if element.get("hidden"):
+            if element.get("hidden") or element_data.get("page", 1) != page_num:
                 continue
             element_type = element.get("type")
 
@@ -1244,8 +1310,12 @@ class ReportLabTemplateRenderer:
                     print(f"Error drawing element {element_type} on canvas: {e}")
 
         # Tables: page-absolute (x, y) — same coordinate model as text (Issue #622)
+        long_table = getattr(self, "_table_parts", [])
+        for page, part_y, part, part_x, part_height in long_table:
+            if page == page_num:
+                part.drawOn(canv, part_x, page_height - part_y - part_height)
         for element in getattr(self, "table_elements", []):
-            if element.get("hidden"):
+            if element.get("hidden") or long_table or page_num > 1:
                 continue
             try:
                 self._draw_table_on_canvas(canv, element, page_width, page_height)
@@ -1256,7 +1326,6 @@ class ReportLabTemplateRenderer:
                     print(f"Error drawing table on canvas: {e}")
 
         # Add page number (within page boundaries)
-        page_num = canv.getPageNumber()
         text = f"Page {page_num}"
         canv.saveState()
         canv.setFont(resolve_font("Helvetica"), 9)

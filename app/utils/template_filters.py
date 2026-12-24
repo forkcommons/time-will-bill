@@ -73,6 +73,20 @@ def register_template_filters(app):
         except Exception:
             return ""
 
+    @app.template_filter("tax_word")
+    def tax_word_filter(currency_code):
+        """"Tax" or "VAT", as people say it for bills in this currency."""
+        from app.utils.tax_rates import tax_word
+
+        return tax_word(currency_code)
+
+    @app.template_filter("default_vat_letter")
+    def default_vat_letter_filter(currency_code):
+        """The VAT letter of a bill without one: S (standard). Offices that say "Tax" have no such letters."""
+        from app.utils.tax_rates import TAX_WORD_CURRENCIES
+
+        return "" if (currency_code or "").upper() in TAX_WORD_CURRENCIES else "S"
+
     @app.template_filter("local_datetime")
     def local_datetime_filter(utc_dt, format_str=None):
         """Convert UTC datetime to local timezone for display.

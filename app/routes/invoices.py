@@ -258,6 +258,10 @@ def _step_one_selection(data, client, projects, invoice=None):
     from_project_id = data.get_int("from_project_id")
     no_project = data.flag("no_project")
     allowed = _step_one_client_entries_allowed()
+    if invoice is None and (data.flag("period_auto") or not data.get("period")):
+        period = InvoiceStepOneService().period_with_hours(
+            client, [from_project_id] if from_project_id in offered else offered, allowed
+        )
     if no_project:
         project_ids = []
         client_entries = allowed
@@ -733,6 +737,7 @@ def _render_step_one(invoice=None, selection=None, form=None, number_error=None,
             selection = _step_one_selection(_StepOneInput(source), client, projects)
         except StepOneError:
             selection = _step_one_selection(_StepOneInput({}), client, projects)
+    period_auto = invoice is None and (data.flag("period_auto") or not data.get("period"))
     remove_line_ids = data.get_ids("remove_line_ids") if form is not None else []
     summary = service.summary(selection, projects, remove_line_ids) if selection else None
     parts = _step_one_parts(selection, projects, summary, remove_line_ids) if selection else None
@@ -770,6 +775,7 @@ def _render_step_one(invoice=None, selection=None, form=None, number_error=None,
         render_template(
             "invoices/new.html",
             invoice=invoice,
+            period_auto=period_auto,
             clients=clients,
             client=client,
             projects=projects,

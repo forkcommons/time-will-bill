@@ -60,6 +60,8 @@
                 {% endif %}
                 <div class="flex justify-between py-2 font-semibold"><dt>{{ _('Subtotal') }}</dt><dd id="draftSubtotal" data-live>{{ money(invoice.subtotal) }} {{ invoice.currency_code }}</dd></div>
                 <div class="py-2">
+                    <dt class="sr-only">{{ _('Discount') }}</dt>
+                    <dd>
                     <div class="flex justify-between">
                         <button type="button" class="text-primary underline" data-toggle="discountForm" aria-controls="discountForm">{{ _('Change discount') if discount_value else '+ ' ~ _('Add discount') }}</button>
                     </div>
@@ -73,19 +75,20 @@
                                value="{{ money(invoice.discount_amount) if invoice.discount_amount else (money(invoice.discount_percent) if invoice.discount_percent else '') }}">
                         <button type="submit" class="btn btn-secondary btn-sm">{{ _('Save') }}</button>
                     </form>
+                    </dd>
                 </div>
                 {% set tax_rows = invoice.tax_rows() %}
-                <div id="draftTaxRows" class="divide-y divide-border-light dark:divide-border-dark">
+            </dl>
+            <dl id="draftTaxRows" class="divide-y divide-border-light dark:divide-border-dark">
                 {% for tax_line in tax_rows %}
                     <div class="flex justify-between py-2">
-                        <dt>{% if tax_line.kind == 'second' %}{{ _('Second tax %(rate)s%%', rate=tax_line.rate|format_tax_rate) }}{% else %}{{ _('VAT %(rate)s%%', rate=tax_line.rate|format_tax_rate) }}{% endif %}
+                        <dt>{% if tax_line.kind == 'second' %}{{ _('Second tax %(rate)s%%', rate=tax_line.rate|format_tax_rate) }}{% else %}{{ invoice.currency_code|tax_word }} {{ tax_line.rate|format_tax_rate }}%{% endif %}
                             {% if tax_line.kind == 'second' and tax_line.compound %}<span class="block text-xs text-text-muted-light dark:text-text-muted-dark">{{ _('on the price plus the first tax') }}</span>
-                            {% elif tax_rows|length == 1 and tax_line.kind == 'first' %}<span class="block text-xs text-text-muted-light dark:text-text-muted-dark">{{ (invoice.vat_category or 'S')|upper }}{% if invoice.vat_exemption_reason %} · {{ invoice.vat_exemption_reason }}{% endif %}</span>{% endif %}
+                            {% elif tax_rows|length == 1 and tax_line.kind == 'first' %}<span class="block text-xs text-text-muted-light dark:text-text-muted-dark">{{ (invoice.vat_category or invoice.currency_code|default_vat_letter)|upper }}{% if invoice.vat_exemption_reason %} · {{ invoice.vat_exemption_reason }}{% endif %}</span>{% endif %}
                         </dt>
                         <dd{% if tax_rows|length == 1 %} id="draftTax"{% endif %} data-live>{{ money(tax_line.amount) }} {{ invoice.currency_code }}</dd>
                     </div>
                 {% endfor %}
-                </div>
             </dl>
             <div class="mt-3 rounded-lg bg-indigo-50 dark:bg-indigo-900/30 p-4 flex justify-between items-center">
                 <span class="font-semibold">{{ _('Amount Due') }}</span>
