@@ -129,6 +129,8 @@ class Settings(db.Model):
     invoice_notes = db.Column(db.Text, default="Thank you for your business!", nullable=False)
     # When True (default), time entries on invoices are grouped by task/project; False = one line per entry
     invoice_group_time_entries = db.Column(db.Boolean, default=True, nullable=False)
+    # Small "Generated with Time Will Bill" line at the bottom of PDFs; off unless an admin turns it on
+    pdf_credit_line = db.Column(db.Boolean, default=False, nullable=False)
 
     # Quote defaults
     quote_prefix = db.Column(db.String(50), default="QUO", nullable=False)
@@ -357,6 +359,7 @@ class Settings(db.Model):
         self.invoice_pdf_template = kwargs.get("invoice_pdf_template", "visual")
         self.invoice_notes = kwargs.get("invoice_notes", "Thank you for your business!")
         self.invoice_group_time_entries = kwargs.get("invoice_group_time_entries", True)
+        self.pdf_credit_line = kwargs.get("pdf_credit_line", False)
 
         # Set quote defaults
         self.quote_prefix = kwargs.get("quote_prefix", "QUO")
@@ -720,6 +723,7 @@ class Settings(db.Model):
             "invoice_pdf_template": getattr(self, "invoice_pdf_template", "visual") or "visual",
             "invoice_notes": self.invoice_notes,
             "invoice_group_time_entries": getattr(self, "invoice_group_time_entries", True),
+            "pdf_credit_line": getattr(self, "pdf_credit_line", False),
             "quote_prefix": self.quote_prefix,
             "quote_number_pattern": self.quote_number_pattern,
             "quote_start_number": self.quote_start_number,

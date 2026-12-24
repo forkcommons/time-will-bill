@@ -494,6 +494,15 @@
                             </span>
                         </label>
                     </div>
+                    <div class="md:col-span-2">
+                        <label class="flex items-start gap-3 cursor-pointer">
+                            <input type="checkbox" name="pdf_credit_line" id="pdf_credit_line" {% if settings.pdf_credit_line %}checked{% endif %} class="h-4 w-4 rounded border-gray-300 text-indigo-600 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 mt-1">
+                            <span>
+                                <span class="form-label mb-0">{{ _('Show "Generated with Time Will Bill" on PDFs') }}</span>
+                                <span class="block text-xs text-text-muted-light dark:text-text-muted-dark mt-1">{{ _('A small line at the bottom of invoices, quotes and reports. It helps other people find this free program.') }}</span>
+                            </span>
+                        </label>
+                    </div>
                 </div>
             </div>
 

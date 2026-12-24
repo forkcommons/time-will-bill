@@ -1,5 +1,5 @@
 import re
-from datetime import datetime
+from datetime import date, datetime
 
 DEFAULT_INVOICE_PATTERN = "{PREFIX}-{YYYY}{MM}{DD}-{SEQ}"
 DEFAULT_QUOTE_PATTERN = "{PREFIX}-{YYYY}{MM}{DD}-{SEQ}"
@@ -7,8 +7,11 @@ _ALLOWED_TOKENS = {"SEQ", "YYYY", "YY", "MM", "DD", "PREFIX"}
 
 
 def default_issue_date():
-    """Issue date of a new invoice when none is given: today (UTC), the same for the model and the column."""
-    return datetime.utcnow().date()
+    """Issue date of a new invoice when none is given: today on this computer's clock, as on the new invoice page.
+
+    Not the UTC day: in the evening in America that is already tomorrow.
+    """
+    return date.today()
 
 
 def sanitize_invoice_prefix(prefix_value):
@@ -156,7 +159,7 @@ def generate_next_document_number(
     if lock_settings:
         _lock_settings_for_numbering()
 
-    now = now or datetime.utcnow()
+    now = now or datetime.now()
     prefix = sanitize_invoice_prefix(prefix)
     start_number = _normalize_start_number(start_number)
     pattern = resolve_pattern(pattern)
@@ -211,7 +214,7 @@ def generate_next_invoice_number(invoice_model, invoice_query=None, settings=Non
     if settings is None:
         settings = locked_settings
 
-    now = now or datetime.utcnow()
+    now = now or datetime.now()
     prefix = sanitize_invoice_prefix(getattr(settings, "invoice_prefix", ""))
     start_number = _normalize_start_number(getattr(settings, "invoice_start_number", 1))
     pattern = resolve_invoice_pattern(settings)
@@ -308,7 +311,7 @@ def allocate_next_credit_note_number(credit_note_model=None, credit_note_query=N
     if settings is None:
         settings = locked_settings
 
-    now = now or datetime.utcnow()
+    now = now or datetime.now()
 
     # Allow settings override for prefix; fall back to 'CN'
     raw_prefix = getattr(settings, "credit_note_prefix", None) or "CN"

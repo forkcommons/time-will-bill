@@ -212,6 +212,9 @@ def sanitize_input(value: str, max_length: Optional[int] = None) -> str:
 
     # Remove HTML tags and dangerous characters
     sanitized = bleach.clean(value, tags=[], strip=True)
+    # bleach writes "&" as "&amp;", but this is saved as plain text and escaped again when shown.
+    # "&lt;" and "&gt;" stay as they are, so no tag can come back.
+    sanitized = sanitized.replace("&amp;", "&")
 
     # Truncate if needed
     if max_length and len(sanitized) > max_length:

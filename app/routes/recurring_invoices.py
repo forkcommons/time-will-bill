@@ -156,7 +156,7 @@ def create_recurring_invoice():
     settings = Settings.get_settings()
 
     # Set default next run date to tomorrow
-    default_next_run_date = (datetime.utcnow() + timedelta(days=1)).strftime("%Y-%m-%d")
+    default_next_run_date = (datetime.now() + timedelta(days=1)).strftime("%Y-%m-%d")
 
     return render_template(
         "recurring_invoices/create.html",

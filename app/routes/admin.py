@@ -2138,6 +2138,7 @@ def settings():
         settings_obj.invoice_terms = request.form.get("invoice_terms", "Payment is due within 30 days of invoice date.")
         settings_obj.invoice_notes = request.form.get("invoice_notes", "Thank you for your business!")
         settings_obj.invoice_group_time_entries = request.form.get("invoice_group_time_entries") == "on"
+        settings_obj.pdf_credit_line = request.form.get("pdf_credit_line") == "on"
         if "invoice_pdf_template" in request.form:
             from app.utils.invoice_templates import VISUAL, ref_exists
 

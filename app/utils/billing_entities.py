@@ -438,7 +438,7 @@ _NOT_ISSUED = ("draft", "cancelled")
 
 
 def default_issue_date():
-    """Issue date of a new invoice when none is given: today (UTC)."""
+    """Issue date of a new invoice when none is given: today on this computer's clock."""
     from app.utils.invoice_numbering import default_issue_date as _default
 
     return _default()

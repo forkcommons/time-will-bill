@@ -16,7 +16,7 @@ class Payment(db.Model):
     invoice_id = db.Column(db.Integer, db.ForeignKey("invoices.id"), nullable=False, index=True)
     amount = db.Column(db.Numeric(10, 2), nullable=False)
     currency = db.Column(db.String(3), nullable=True)  # If multi-currency per payment
-    payment_date = db.Column(db.Date, nullable=False, default=datetime.utcnow)
+    payment_date = db.Column(db.Date, nullable=False, default=lambda: _date.today())
     method = db.Column(db.String(50), nullable=True)  # bank_transfer, cash, check, credit_card, paypal, stripe, etc.
     reference = db.Column(db.String(100), nullable=True)  # Transaction ID, check number, etc.
     notes = db.Column(db.Text, nullable=True)

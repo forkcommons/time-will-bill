@@ -14,8 +14,9 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import cm
 from reportlab.pdfgen import canvas
-from reportlab.platypus import Image, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import Image, SimpleDocTemplate, Spacer, Table, TableStyle
 
+from app.utils.pdf_paragraph import Paragraph
 from app.models import Settings
 from app.utils.invoice_numbering import pdf_display_number
 from app.utils.pdf_fonts import ensure_pdf_fonts_registered, resolve_font
