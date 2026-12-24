@@ -87,6 +87,42 @@ def user_can_access_project(user, project_id):
     return project_id in allowed
 
 
+def get_time_project_ids(user):
+    """Return the project IDs this person may log time on, or None for every project.
+
+    A worker logs time on the projects of the office, but may still open only the project pages (with budgets and
+    rates) that get_allowed_project_ids() gives. People limited to some clients stay limited to them.
+    """
+    if not user:
+        return []
+    if user.is_admin:
+        return None
+    if not (user.is_client_portal_user or user.is_scope_restricted) and user.has_permission("create_time_entries"):
+        return None
+    return user.get_allowed_project_ids()
+
+
+def user_can_log_time_on_project(user, project_id):
+    """Return True if this person may log time on the project."""
+    allowed = get_time_project_ids(user)
+    return allowed is None or str(project_id) in {str(i) for i in allowed}
+
+
+def time_project_scope(Project, user):
+    """Return the filter for a list of projects to log time on, or None for no filter."""
+    allowed = get_time_project_ids(user)
+    return None if allowed is None else Project.id.in_(allowed)
+
+
+def get_active_projects_to_log_time(user):
+    """Return the active projects this person may log time on."""
+    from app.models import Project
+
+    query = Project.query.filter_by(status="active").order_by(Project.last_used_at.desc().nullslast(), Project.name)
+    scope = time_project_scope(Project, user)
+    return query.all() if scope is None else query.filter(scope).all()
+
+
 def get_active_clients_for_user(user, *, status="active"):
     """Return clients visible to user (respects scope)."""
     from app.models import Client

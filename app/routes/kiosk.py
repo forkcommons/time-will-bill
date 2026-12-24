@@ -475,9 +475,9 @@ def kiosk_start_timer():
     if not project or project.status != "active":
         return jsonify({"error": "Invalid or inactive project"}), 400
 
-    from app.utils.scope_filter import user_can_access_project
+    from app.utils.scope_filter import user_can_log_time_on_project
 
-    if not user_can_access_project(current_user, project_id):
+    if not user_can_log_time_on_project(current_user, project_id):
         return jsonify({"error": "You do not have access to this project"}), 403
 
     can_start, _ = TimeTrackingService().can_start_timer(current_user.id)

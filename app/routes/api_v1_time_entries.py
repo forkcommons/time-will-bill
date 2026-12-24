@@ -309,11 +309,11 @@ def create_time_entry():
     if err_resp:
         return err_resp
 
-    from app.utils.scope_filter import user_can_access_client, user_can_access_project
+    from app.utils.scope_filter import user_can_access_client, user_can_log_time_on_project
 
     project_id = validated.get("project_id")
     client_id = validated.get("client_id")
-    if project_id and not user_can_access_project(g.api_user, project_id):
+    if project_id and not user_can_log_time_on_project(g.api_user, project_id):
         return forbidden_response("You do not have access to this project")
     if client_id and not project_id and not user_can_access_client(g.api_user, client_id):
         return forbidden_response("You do not have access to this client")
@@ -695,7 +695,7 @@ def timer_idle_response():
 def start_timer():
     """Start a new timer (project-based or client-only)."""
     from app.services import TimeTrackingService
-    from app.utils.scope_filter import user_can_access_client, user_can_access_project
+    from app.utils.scope_filter import user_can_access_client, user_can_log_time_on_project
 
     data = request.get_json() or {}
     schema = TimerStartSchema()
@@ -707,7 +707,7 @@ def start_timer():
     project_id = validated.get("project_id")
     client_id = validated.get("client_id")
 
-    if project_id and not user_can_access_project(g.api_user, project_id):
+    if project_id and not user_can_log_time_on_project(g.api_user, project_id):
         return forbidden_response("You do not have access to this project")
     if client_id and not project_id and not user_can_access_client(g.api_user, client_id):
         return forbidden_response("You do not have access to this client")

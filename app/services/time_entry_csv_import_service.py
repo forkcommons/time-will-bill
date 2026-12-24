@@ -8,7 +8,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Tuple
 
 from app.services import TimeTrackingService
-from app.utils.scope_filter import user_can_access_project
+from app.utils.scope_filter import user_can_log_time_on_project
 
 
 def _parse_dt(val: Any):
@@ -131,4 +131,4 @@ def user_can_access_project_by_id(user_id: int, project_id: int, is_admin: bool)
     u = User.query.get(user_id)
     if not u:
         return False
-    return user_can_access_project(u, project_id)
+    return user_can_log_time_on_project(u, project_id)

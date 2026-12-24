@@ -23,8 +23,15 @@ from app.utils.budget_forecasting import (
     get_budget_status,
 )
 from app.utils.module_helpers import module_enabled
+from app.utils.scope_filter import user_can_access_project
 
 budget_alerts_bp = Blueprint("budget_alerts", __name__)
+
+
+def _own_budget_project_ids():
+    """The projects a person has worked on and may open. Logging time alone does not show the budget."""
+    worked_on = TimeEntryRepository().get_distinct_project_ids_for_user(current_user.id)
+    return [i for i in worked_on if user_can_access_project(current_user, i)]
 
 
 @budget_alerts_bp.route("/budget/dashboard")
@@ -42,8 +49,7 @@ def budget_dashboard():
         )
     else:
         # For non-admin users, show only projects they've worked on
-        time_entry_repo = TimeEntryRepository()
-        user_project_ids = time_entry_repo.get_distinct_project_ids_for_user(current_user.id)
+        user_project_ids = _own_budget_project_ids()
 
         projects = (
             Project.query.filter(
@@ -101,10 +107,7 @@ def get_burn_rate(project_id):
 
     # Check permissions
     if not current_user.is_admin:
-        # Check if user has worked on this project
-        from app.models import TimeEntry
-
-        has_access = TimeEntry.query.filter_by(project_id=project_id, user_id=current_user.id).first() is not None
+        has_access = project_id in _own_budget_project_ids()
 
         if not has_access:
             return jsonify({"error": "Access denied"}), 403
@@ -129,9 +132,7 @@ def get_completion_estimate(project_id):
 
     # Check permissions
     if not current_user.is_admin:
-        from app.models import TimeEntry
-
-        has_access = TimeEntry.query.filter_by(project_id=project_id, user_id=current_user.id).first() is not None
+        has_access = project_id in _own_budget_project_ids()
 
         if not has_access:
             return jsonify({"error": "Access denied"}), 403
@@ -156,9 +157,7 @@ def get_resource_allocation(project_id):
 
     # Check permissions
     if not current_user.is_admin:
-        from app.models import TimeEntry
-
-        has_access = TimeEntry.query.filter_by(project_id=project_id, user_id=current_user.id).first() is not None
+        has_access = project_id in _own_budget_project_ids()
 
         if not has_access:
             return jsonify({"error": "Access denied"}), 403
@@ -183,9 +182,7 @@ def get_cost_trends(project_id):
 
     # Check permissions
     if not current_user.is_admin:
-        from app.models import TimeEntry
-
-        has_access = TimeEntry.query.filter_by(project_id=project_id, user_id=current_user.id).first() is not None
+        has_access = project_id in _own_budget_project_ids()
 
         if not has_access:
             return jsonify({"error": "Access denied"}), 403
@@ -215,9 +212,7 @@ def get_project_budget_status(project_id):
 
     # Check permissions
     if not current_user.is_admin:
-        from app.models import TimeEntry
-
-        has_access = TimeEntry.query.filter_by(project_id=project_id, user_id=current_user.id).first() is not None
+        has_access = project_id in _own_budget_project_ids()
 
         if not has_access:
             return jsonify({"error": "Access denied"}), 403
@@ -242,8 +237,7 @@ def get_alerts():
         alerts = BudgetAlert.get_active_alerts(project_id=project_id, acknowledged=acknowledged)
     else:
         # For non-admin, get alerts for their projects
-        time_entry_repo = TimeEntryRepository()
-        user_project_ids = time_entry_repo.get_distinct_project_ids_for_user(current_user.id)
+        user_project_ids = _own_budget_project_ids()
 
         query = BudgetAlert.query.filter(
             BudgetAlert.is_acknowledged == acknowledged, BudgetAlert.project_id.in_(user_project_ids)
@@ -266,9 +260,7 @@ def acknowledge_alert(alert_id):
 
     # Check permissions
     if not current_user.is_admin:
-        from app.models import TimeEntry
-
-        has_access = TimeEntry.query.filter_by(project_id=alert.project_id, user_id=current_user.id).first() is not None
+        has_access = alert.project_id in _own_budget_project_ids()
 
         if not has_access:
             return jsonify({"error": "Access denied"}), 403
@@ -326,9 +318,7 @@ def project_budget_detail(project_id):
 
     # Check permissions
     if not current_user.is_admin:
-        from app.models import TimeEntry
-
-        has_access = TimeEntry.query.filter_by(project_id=project_id, user_id=current_user.id).first() is not None
+        has_access = project_id in _own_budget_project_ids()
 
         if not has_access:
             flash(_("You do not have access to this project."), "error")
@@ -383,8 +373,7 @@ def get_budget_summary():
         projects = Project.query.filter(Project.budget_amount.isnot(None), Project.status == "active").all()
     else:
         # For non-admin, get projects they've worked on
-        time_entry_repo = TimeEntryRepository()
-        user_project_ids = time_entry_repo.get_distinct_project_ids_for_user(current_user.id)
+        user_project_ids = _own_budget_project_ids()
 
         projects = Project.query.filter(
             Project.id.in_(user_project_ids), Project.budget_amount.isnot(None), Project.status == "active"
@@ -415,8 +404,7 @@ def get_budget_summary():
     if current_user.is_admin:
         alert_stats = BudgetAlert.get_alert_summary()
     else:
-        time_entry_repo = TimeEntryRepository()
-        user_project_ids = time_entry_repo.get_distinct_project_ids_for_user(current_user.id)
+        user_project_ids = _own_budget_project_ids()
 
         total_alerts = BudgetAlert.query.filter(BudgetAlert.project_id.in_(user_project_ids)).count()
 
