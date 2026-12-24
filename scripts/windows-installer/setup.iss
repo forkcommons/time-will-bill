@@ -41,7 +41,11 @@ MinVersion=10.0.17763
 WizardStyle=modern
 OutputDir={#OutputDir}
 OutputBaseFilename={#ShortName}-Setup-{#Version}
+#ifdef Fast
+Compression=lzma2/fast
+#else
 Compression=lzma2
+#endif
 SolidCompression=yes
 SetupLogging=yes
 UninstallDisplayName={#ProductName}
@@ -74,7 +78,11 @@ Filename: "{code:GetLocalUrl}"; Description: "Open {#ProductName}"; Flags: shell
 [Code]
 const
   ReparsePointFlag = $400;
+  DirectoryFlag = $10;
   ReadyWaitSeconds = 90;
+  ModeNew = 0;
+  ModeUpdate = 1;
+  ModeReattach = 2;
 
 var
   DataDir: String;
@@ -92,10 +100,18 @@ var
   LocalUrl: String;
   RemoteUrl: String;
   BackupBeforeUpdate: String;
-  IsUpdate: Boolean;
+  FailureMessage: String;
+  InstallMode: Integer;
   SettingsReadOK: Boolean;
+  SettingsSetupDone: Boolean;
   SettingsPort: Integer;
   NetworkEnabled: Boolean;
+  SettingsExistedBefore: Boolean;
+  DbExistedBefore: Boolean;
+  InstallFailed: Boolean;
+  UpdatePrepared: Boolean;
+  UpdateFinished: Boolean;
+  UpgradeStarted: Boolean;
   SignInPage: TInputQueryWizardPage;
   BusinessPage: TInputQueryWizardPage;
   NetworkPage: TInputOptionWizardPage;
@@ -115,9 +131,25 @@ begin
   Result := AddBackslashIfNeeded(DataDir) + 'logs\setup.log';
 end;
 
+procedure RecordFailure(const Message: String);
+var
+  Lines: TArrayOfString;
+begin
+  if FailureMessage = '' then
+    FailureMessage := Message;
+  Log(Message);
+  try
+    ForceDirectories(AddBackslashIfNeeded(DataDir) + 'logs');
+    SetArrayLength(Lines, 1);
+    Lines[0] := Message;
+    SaveStringsToUTF8FileWithoutBOM(SetupLogPath, Lines, True);
+  except
+  end;
+end;
+
 procedure ShowError(const Message: String);
 begin
-  MsgBox(Message + #13#10 + 'Log: ' + SetupLogPath, mbError, MB_OK);
+  SuppressibleMsgBox(Message + #13#10 + 'Log: ' + SetupLogPath, mbError, MB_OK, IDOK);
 end;
 
 function ExecChecked(const FileName, Params, WorkingDir, What: String): Boolean;
@@ -127,12 +159,12 @@ begin
   Result := False;
   if not Exec(FileName, Params, WorkingDir, SW_HIDE, ewWaitUntilTerminated, ResultCode) then
   begin
-    ShowError(What + ' failed.');
+    RecordFailure(What + ' failed.');
     Exit;
   end;
   if ResultCode <> 0 then
   begin
-    ShowError(What + ' failed.');
+    RecordFailure(What + ' failed.');
     Exit;
   end;
   Result := True;
@@ -205,41 +237,101 @@ end;
 
 function SaveAnswers(const Path: String): Boolean;
 var
-  Body: String;
+  Lines: TArrayOfString;
   NetworkText: String;
 begin
   if NetworkPage.SelectedValueIndex = 1 then
     NetworkText := 'true'
   else
     NetworkText := 'false';
-  Body := '{' + #13#10 +
-    '  "username": "' + JsonEscape(Trim(SignInPage.Values[0])) + '",' + #13#10 +
-    '  "password": "' + JsonEscape(SignInPage.Values[1]) + '",' + #13#10 +
-    '  "company_name": "' + JsonEscape(Trim(BusinessPage.Values[0])) + '",' + #13#10 +
-    '  "currency": "' + JsonEscape(Uppercase(Trim(BusinessPage.Values[1]))) + '",' + #13#10 +
-    '  "network": ' + NetworkText + #13#10 +
-    '}' + #13#10;
-  Result := SaveStringToFile(Path, Body, False);
+  SetArrayLength(Lines, 8);
+  Lines[0] := '{';
+  Lines[1] := '  "username": "' + JsonEscape(Trim(SignInPage.Values[0])) + '",';
+  Lines[2] := '  "password": "' + JsonEscape(SignInPage.Values[1]) + '",';
+  Lines[3] := '  "company_name": "' + JsonEscape(Trim(BusinessPage.Values[0])) + '",';
+  Lines[4] := '  "currency": "' + JsonEscape(Uppercase(Trim(BusinessPage.Values[1]))) + '",';
+  Lines[5] := '  "network": ' + NetworkText;
+  Lines[6] := '}';
+  Lines[7] := '';
+  Result := SaveStringsToUTF8FileWithoutBOM(Path, Lines, False);
   if not Result then
-    ShowError('Could not write the answers file.');
+    RecordFailure('Could not write the answers file.');
 end;
 
 function RunServer(const Params, What: String): Boolean;
 begin
-  Result := ExecChecked(PythonExe, '"' + ServerPy + '" ' + Params, ProgramDir, What);
+  Result := ExecChecked(PythonExe, '-X utf8 "' + ServerPy + '" ' + Params, ProgramDir, What);
 end;
 
-procedure RemoveInstallLinks;
+function PathIsReparse(const Path: String): Boolean;
+var
+  FindRec: TFindRec;
 begin
-  if FileExists(PythonExe) and FileExists(ServerPy) then
-    RunServer('unlink', 'Remove the upload links');
+  Result := False;
+  if FindFirst(Path, FindRec) then
+  try
+    Result := (FindRec.Attributes and ReparsePointFlag) <> 0;
+  finally
+    FindClose(FindRec);
+  end;
 end;
 
+function RemoveLinksWithCmd: Boolean;
+var
+  Cmd, Params, Link: String;
+  ResultCode: Integer;
+begin
+  Result := True;
+  Cmd := ExpandConstant('{sys}\cmd.exe');
+  Link := ProgramDir + '\uploads';
+  if PathIsReparse(Link) then
+  begin
+    Params := '/c rmdir "' + Link + '"';
+    if (not ExecQuiet(Cmd, Params, ResultCode)) or (ResultCode <> 0) or PathIsReparse(Link) then
+    begin
+      RecordFailure('The upload links could not be removed.');
+      Result := False;
+      Exit;
+    end;
+  end;
+  Link := ProgramDir + '\app\static\uploads';
+  if PathIsReparse(Link) then
+  begin
+    Params := '/c rmdir "' + Link + '"';
+    if (not ExecQuiet(Cmd, Params, ResultCode)) or (ResultCode <> 0) or PathIsReparse(Link) then
+    begin
+      RecordFailure('The upload links could not be removed.');
+      Result := False;
+      Exit;
+    end;
+  end;
+end;
+
+function LinksAreGone: Boolean;
+begin
+  Result := (not PathIsReparse(ProgramDir + '\uploads')) and
+            (not PathIsReparse(ProgramDir + '\app\static\uploads'));
+end;
 function SkipJsonSpace(const Contents: AnsiString; var P: Integer): Boolean;
 begin
   while (P <= Length(Contents)) and ((Contents[P] = ' ') or (Contents[P] = #9) or (Contents[P] = #13) or (Contents[P] = #10)) do
     Inc(P);
   Result := P <= Length(Contents);
+end;
+
+function ReadJsonBool(const Contents: AnsiString; const Key: String; Default: Boolean): Boolean;
+var
+  P: Integer;
+  Tail: AnsiString;
+begin
+  Result := Default;
+  P := Pos('"' + Key + '"', Contents);
+  if P = 0 then Exit;
+  while (P <= Length(Contents)) and (Contents[P] <> ':') do Inc(P);
+  Inc(P);
+  if not SkipJsonSpace(Contents, P) then Exit;
+  Tail := Lowercase(Copy(Contents, P, 4));
+  Result := Tail = 'true';
 end;
 
 function ReadSettingsValues: Boolean;
@@ -250,6 +342,7 @@ var
 begin
   Result := False;
   SettingsReadOK := False;
+  SettingsSetupDone := False;
   SettingsPort := StrToInt('{#DefaultPort}');
   NetworkEnabled := False;
   if not LoadStringFromFile(SettingsFile, Contents) then Exit;
@@ -269,17 +362,104 @@ begin
     if Value > 0 then SettingsPort := Value;
   end;
 
-  P := Pos('"network"', Contents);
-  if P > 0 then
-  begin
-    while (P <= Length(Contents)) and (Contents[P] <> ':') do Inc(P);
-    Inc(P);
-    SkipJsonSpace(Contents, P);
-    NetworkEnabled := Lowercase(Copy(Contents, P, 4)) = 'true';
-  end;
-
+  NetworkEnabled := ReadJsonBool(Contents, 'network', False);
+  SettingsSetupDone := ReadJsonBool(Contents, 'setup_done', False);
   SettingsReadOK := SettingsPort > 0;
   Result := SettingsReadOK;
+end;
+
+function GetInstallMode: Integer;
+begin
+  ReadSettingsValues;
+  if (not SettingsReadOK) or (not SettingsSetupDone) or (not FileExists(DbFile)) then
+    Result := ModeNew
+  else if FileExists(ServerPy) then
+    Result := ModeUpdate
+  else
+    Result := ModeReattach;
+end;
+
+function FolderHasAnyEntry(const Folder: String): Boolean;
+var
+  FindRec: TFindRec;
+begin
+  Result := False;
+  if FindFirst(AddBackslashIfNeeded(Folder) + '*', FindRec) then
+  try
+    repeat
+      if (FindRec.Name <> '.') and (FindRec.Name <> '..') then
+      begin
+        Result := True;
+        Exit;
+      end;
+    until not FindNext(FindRec);
+  finally
+    FindClose(FindRec);
+  end;
+end;
+
+function LogsOnlyHaveLogFiles(const Folder: String): Boolean;
+var
+  FindRec: TFindRec;
+  LowerName: String;
+begin
+  Result := True;
+  if FindFirst(AddBackslashIfNeeded(Folder) + '*', FindRec) then
+  try
+    repeat
+      LowerName := Lowercase(FindRec.Name);
+      if (LowerName <> '.') and (LowerName <> '..') then
+      begin
+        if ((FindRec.Attributes and DirectoryFlag) <> 0) or
+           (Length(LowerName) < 4) or
+           (Copy(LowerName, Length(LowerName) - 3, 4) <> '.log') then
+        begin
+          Result := False;
+          Exit;
+        end;
+      end;
+    until not FindNext(FindRec);
+  finally
+    FindClose(FindRec);
+  end;
+end;
+
+function NewDataHasForeignFiles(const Root: String): Boolean;
+var
+  FindRec: TFindRec;
+  FullPath, LowerName: String;
+begin
+  Result := False;
+  if not DirExists(Root) then Exit;
+  if FindFirst(AddBackslashIfNeeded(Root) + '*', FindRec) then
+  try
+    repeat
+      LowerName := Lowercase(FindRec.Name);
+      if (LowerName <> '.') and (LowerName <> '..') then
+      begin
+        FullPath := AddBackslashIfNeeded(Root) + FindRec.Name;
+        if (FindRec.Attributes and DirectoryFlag) <> 0 then
+        begin
+          if LowerName = 'logs' then
+            Result := not LogsOnlyHaveLogFiles(FullPath)
+          else if (LowerName = 'uploads') or (LowerName = 'files') or
+                  (LowerName = 'static_uploads') or (LowerName = 'backups') then
+            Result := FolderHasAnyEntry(FullPath)
+          else
+            Result := True;
+        end
+        else if not ((LowerName = 'settings.json') or
+                     (LowerName = 'timeandbilling.db') or
+                     (LowerName = 'timeandbilling.db-wal') or
+                     (LowerName = 'timeandbilling.db-shm') or
+                     (LowerName = 'timeandbilling.db-journal')) then
+          Result := True;
+        if Result then Exit;
+      end;
+    until not FindNext(FindRec);
+  finally
+    FindClose(FindRec);
+  end;
 end;
 
 function GetComputerAddressName: String;
@@ -298,25 +478,6 @@ end;
 function GetLocalUrl(Param: String): String;
 begin
   Result := LocalUrl;
-end;
-
-function PathIsReparse(const Path: String): Boolean;
-var
-  FindRec: TFindRec;
-begin
-  Result := False;
-  if FindFirst(Path, FindRec) then
-  try
-    Result := (FindRec.Attributes and ReparsePointFlag) <> 0;
-  finally
-    FindClose(FindRec);
-  end;
-end;
-
-function LinksAreGone: Boolean;
-begin
-  Result := (not PathIsReparse(ProgramDir + '\uploads')) and
-            (not PathIsReparse(ProgramDir + '\app\static\uploads'));
 end;
 
 function ServiceExists: Boolean;
@@ -357,7 +518,10 @@ begin
     Result := True;
     Exit;
   end;
-  Launched := ExecQuiet(ServiceExe, 'stop', ResultCode);
+  if FileExists(ServiceExe) then
+    Launched := ExecQuiet(ServiceExe, 'stop', ResultCode)
+  else
+    Launched := ExecQuiet(ExpandConstant('{sys}\sc.exe'), 'stop "{#ShortName}"', ResultCode);
   Result := WaitForServiceStopped(60);
   if not Result then
   begin
@@ -365,6 +529,7 @@ begin
       Log('The service stop command did not run.')
     else
       Log('The service stop command returned ' + IntToStr(ResultCode) + '.');
+    RecordFailure('The service could not be stopped.');
   end;
 end;
 
@@ -389,7 +554,6 @@ begin
   end;
   Result := False;
 end;
-
 function StartServiceAndWait: Boolean;
 begin
   if not ExecChecked(ServiceExe, 'start', '', 'Start the service') then
@@ -399,7 +563,7 @@ begin
   end;
   if not WaitForReady(SettingsPort, ReadyWaitSeconds) then
   begin
-    ShowError('The app did not start.');
+    RecordFailure('The app did not start.');
     Result := False;
     Exit;
   end;
@@ -449,37 +613,39 @@ end;
 
 function WriteServiceXml: Boolean;
 var
-  Xml, Logs: String;
-  EscapedName, EscapedLogs: String;
+  Lines: TArrayOfString;
+  EscapedName, EscapedLogs, Logs: String;
 begin
   EscapedName := XmlEscape('{#ProductName}');
   Logs := AddBackslashIfNeeded(DataDir) + 'logs';
   EscapedLogs := XmlEscape(Logs);
-  Xml := '<?xml version="1.0" encoding="UTF-8"?>' + #13#10 +
-    '<service>' + #13#10 +
-    '  <id>{#ShortName}</id>' + #13#10 +
-    '  <name>' + EscapedName + '</name>' + #13#10 +
-    '  <description>' + EscapedName + '</description>' + #13#10 +
-    '  <executable>%BASE%\..\python\python.exe</executable>' + #13#10 +
-    '  <arguments>"%BASE%\..\program\server.py" run</arguments>' + #13#10 +
-    '  <workingdirectory>%BASE%\..\program</workingdirectory>' + #13#10 +
-    '  <startmode>Automatic</startmode>' + #13#10 +
-    '  <stoptimeout>15 sec</stoptimeout>' + #13#10 +
-    '  <serviceaccount>' + #13#10 +
-    '    <username>NT AUTHORITY\LocalService</username>' + #13#10 +
-    '  </serviceaccount>' + #13#10 +
-    '  <onfailure action="restart" delay="10 sec"/>' + #13#10 +
-    '  <onfailure action="restart" delay="30 sec"/>' + #13#10 +
-    '  <onfailure action="restart" delay="60 sec"/>' + #13#10 +
-    '  <logpath>' + EscapedLogs + '</logpath>' + #13#10 +
-    '  <log mode="roll-by-size">' + #13#10 +
-    '    <sizeThreshold>10240</sizeThreshold>' + #13#10 +
-    '    <keepFiles>5</keepFiles>' + #13#10 +
-    '  </log>' + #13#10 +
-    '</service>' + #13#10;
-  Result := SaveStringToFile(ServiceXml, Xml, False);
+  SetArrayLength(Lines, 23);
+  Lines[0] := '<?xml version="1.0" encoding="UTF-8"?>';
+  Lines[1] := '<service>';
+  Lines[2] := '  <id>{#ShortName}</id>';
+  Lines[3] := '  <name>' + EscapedName + '</name>';
+  Lines[4] := '  <description>' + EscapedName + '</description>';
+  Lines[5] := '  <executable>%BASE%\..\python\python.exe</executable>';
+  Lines[6] := '  <arguments>-X utf8 "%BASE%\..\program\server.py" run</arguments>';
+  Lines[7] := '  <workingdirectory>%BASE%\..\program</workingdirectory>';
+  Lines[8] := '  <startmode>Automatic</startmode>';
+  Lines[9] := '  <stoptimeout>15 sec</stoptimeout>';
+  Lines[10] := '  <serviceaccount>';
+  Lines[11] := '    <domain>NT AUTHORITY</domain>';
+  Lines[12] := '    <user>LocalService</user>';
+  Lines[13] := '  </serviceaccount>';
+  Lines[14] := '  <onfailure action="restart" delay="10 sec"/>';
+  Lines[15] := '  <onfailure action="restart" delay="30 sec"/>';
+  Lines[16] := '  <onfailure action="restart" delay="60 sec"/>';
+  Lines[17] := '  <logpath>' + EscapedLogs + '</logpath>';
+  Lines[18] := '  <log mode="roll-by-size">';
+  Lines[19] := '    <sizeThreshold>10240</sizeThreshold>';
+  Lines[20] := '    <keepFiles>5</keepFiles>';
+  Lines[21] := '  </log>';
+  Lines[22] := '</service>';
+  Result := SaveStringsToUTF8FileWithoutBOM(ServiceXml, Lines, False);
   if not Result then
-    ShowError('Could not write the service file.');
+    RecordFailure('Could not write the service file.');
 end;
 
 function LockDataFolder: Boolean;
@@ -487,6 +653,24 @@ var
   Params: String;
 begin
   ForceDirectories(DataDir);
+  ForceDirectories(AddBackslashIfNeeded(DataDir) + 'uploads');
+  ForceDirectories(AddBackslashIfNeeded(DataDir) + 'files');
+  ForceDirectories(AddBackslashIfNeeded(DataDir) + 'static_uploads');
+  ForceDirectories(AddBackslashIfNeeded(DataDir) + 'backups');
+  ForceDirectories(AddBackslashIfNeeded(DataDir) + 'logs');
+
+  Params := '"' + DataDir + '" /setowner *S-1-5-32-544 /T /Q';
+  if not ExecChecked(ExpandConstant('{sys}\icacls.exe'), Params, '', 'Set the data folder owner') then
+  begin
+    Result := False;
+    Exit;
+  end;
+  Params := '"' + DataDir + '" /reset /T /Q';
+  if not ExecChecked(ExpandConstant('{sys}\icacls.exe'), Params, '', 'Reset data folder permissions') then
+  begin
+    Result := False;
+    Exit;
+  end;
   Params := '"' + DataDir + '" /inheritance:r /grant:r ' +
     '*S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F *S-1-5-19:(OI)(CI)M';
   Result := ExecChecked(ExpandConstant('{sys}\icacls.exe'), Params, '', 'Secure the data folder');
@@ -511,27 +695,41 @@ begin
 end;
 
 function RemoveFirewallRule: Boolean;
+var
+  ResultCode: Integer;
+  Params: String;
 begin
-  if FirewallRuleExists then
-    Result := ExecChecked(ExpandConstant('{sys}\netsh.exe'),
-      'advfirewall firewall delete rule name="{#ProductName}"', '', 'Remove the firewall rule')
-  else
-    Result := True;
+  Result := True;
+  if not FirewallRuleExists then Exit;
+  Params := 'advfirewall firewall delete rule name="{#ProductName}"';
+  if (not ExecQuiet(ExpandConstant('{sys}\netsh.exe'), Params, ResultCode)) or (ResultCode <> 0) then
+  begin
+    RecordFailure('The firewall rule could not be removed.');
+    Result := False;
+  end;
 end;
 
-function InstallAndStartService: Boolean;
+function EnsureService: Boolean;
 begin
-  if not WriteServiceXml then
+  Result := False;
+  if not ReadSettingsValues then
   begin
-    Result := False;
+    RecordFailure('The settings could not be read.');
     Exit;
   end;
-  if not ExecChecked(ServiceExe, 'install', '', 'Install the service') then
+  SetAddresses;
+  if not WriteServiceXml then Exit;
+  if not ServiceExists then
   begin
-    Result := False;
-    Exit;
+    if not ExecChecked(ServiceExe, 'install', '', 'Install the service') then Exit;
   end;
-  Result := ExecChecked(ServiceExe, 'start', '', 'Start the service');
+  if not RemoveFirewallRule then Exit;
+  if NetworkEnabled then
+  begin
+    if not AddFirewallRule then Exit;
+  end;
+  if not ExecChecked(ServiceExe, 'start', '', 'Start the service') then Exit;
+  Result := True;
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
@@ -541,19 +739,19 @@ begin
   begin
     if not ValidUserName(Trim(SignInPage.Values[0])) then
     begin
-      MsgBox('Your name: use letters, numbers, dot, or dash. No spaces.', mbError, MB_OK);
+      SuppressibleMsgBox('Your name: use letters, numbers, dot, or dash. No spaces.', mbError, MB_OK, IDOK);
       Result := False;
       Exit;
     end;
-    if Length(SignInPage.Values[1]) < 8 then
+    if (Trim(SignInPage.Values[1]) = '') or (Length(SignInPage.Values[1]) < 8) then
     begin
-      MsgBox('Password must be at least 8 characters.', mbError, MB_OK);
+      SuppressibleMsgBox('Password must be at least 8 characters.', mbError, MB_OK, IDOK);
       Result := False;
       Exit;
     end;
     if SignInPage.Values[1] <> SignInPage.Values[2] then
     begin
-      MsgBox('The passwords do not match.', mbError, MB_OK);
+      SuppressibleMsgBox('The passwords do not match.', mbError, MB_OK, IDOK);
       Result := False;
       Exit;
     end;
@@ -562,42 +760,56 @@ begin
   begin
     if Trim(BusinessPage.Values[0]) = '' then
     begin
-      MsgBox('Enter your company name.', mbError, MB_OK);
+      SuppressibleMsgBox('Enter your company name.', mbError, MB_OK, IDOK);
       Result := False;
       Exit;
     end;
     BusinessPage.Values[1] := Uppercase(Trim(BusinessPage.Values[1]));
     if not ValidCurrency(BusinessPage.Values[1]) then
     begin
-      MsgBox('Currency must be 3 letters, for example USD.', mbError, MB_OK);
+      SuppressibleMsgBox('Currency must be 3 letters, for example USD.', mbError, MB_OK, IDOK);
       Result := False;
       Exit;
     end;
   end;
 end;
-
 function InitializeSetup: Boolean;
 begin
   DataDir := AddBackslashIfNeeded(ExpandConstant('{commonappdata}')) + '{#ProductName}';
   SettingsFile := DataDir + '\settings.json';
-  IsUpdate := FileExists(SettingsFile);
+  DbFile := AddBackslashIfNeeded(DataDir) + 'timeandbilling.db';
   AnswersFile := ExpandConstant('{param:ANSWERS|}');
   SettingsReadOK := False;
+  SettingsSetupDone := False;
   SettingsPort := StrToInt('{#DefaultPort}');
   NetworkEnabled := False;
+  SettingsExistedBefore := FileExists(SettingsFile);
+  DbExistedBefore := FileExists(DbFile);
+  FailureMessage := '';
+  InstallFailed := False;
+  UpdatePrepared := False;
+  UpdateFinished := False;
+  UpgradeStarted := False;
   Result := True;
 
-  if not IsUpdate then
+  ReadSettingsValues;
+  if (not SettingsReadOK) or (not SettingsSetupDone) or (not FileExists(DbFile)) then
   begin
     if (AnswersFile = '') and WizardSilent then
     begin
-      MsgBox('Use /ANSWERS=<file> with /VERYSILENT.', mbError, MB_OK);
+      SuppressibleMsgBox('Use /ANSWERS=<file> with /VERYSILENT.', mbError, MB_OK, IDOK);
+      Result := False;
+      Exit;
+    end;
+    if DirExists(DataDir) and NewDataHasForeignFiles(DataDir) then
+    begin
+      SuppressibleMsgBox('The data folder already has files in it. Move them first.', mbError, MB_OK, IDOK);
       Result := False;
       Exit;
     end;
     if (AnswersFile <> '') and (not FileExists(AnswersFile)) then
     begin
-      MsgBox('The answers file was not found.', mbError, MB_OK);
+      SuppressibleMsgBox('The answers file was not found.', mbError, MB_OK, IDOK);
       Result := False;
       Exit;
     end;
@@ -614,10 +826,10 @@ begin
   ServiceExe := AddBackslashIfNeeded(WizardDirValue) + 'service\{#ShortName}.exe';
   ServiceXml := AddBackslashIfNeeded(WizardDirValue) + 'service\{#ShortName}.xml';
   ServerPy := ProgramDir + '\server.py';
-  DbFile := AddBackslashIfNeeded(DataDir) + 'timeandbilling.db';
   SetAddresses;
 
-  if IsUpdate then
+  InstallMode := GetInstallMode;
+  if InstallMode <> ModeNew then
   begin
     ReadSettingsValues;
     SetAddresses;
@@ -649,50 +861,6 @@ begin
   NetworkPage.SelectedValueIndex := 0;
 end;
 
-function PrepareToInstall(var NeedsRestart: Boolean): String;
-begin
-  Result := '';
-  if not IsUpdate then
-    Exit;
-  if not SettingsReadOK then
-  begin
-    Result := 'The data settings could not be read. Log: ' + SetupLogPath;
-    Exit;
-  end;
-  if not StopService then
-  begin
-    Result := 'The service could not be stopped. Log: ' + SetupLogPath;
-    Exit;
-  end;
-  if not RunServer('unlink', 'Remove the upload links') then
-  begin
-    Result := 'The upload links could not be removed. Log: ' + SetupLogPath;
-    Exit;
-  end;
-  if DirExists(PreviousProgramDir) or DirExists(PreviousPythonDir) then
-  begin
-    MakeJunctionsForProgram(ProgramDir);
-    StartServiceAndWait;
-    Result := 'Old update files are in the way. Log: ' + SetupLogPath;
-    Exit;
-  end;
-  if not RenameFile(ProgramDir, PreviousProgramDir) then
-  begin
-    MakeJunctionsForProgram(ProgramDir);
-    StartServiceAndWait;
-    Result := 'The old program could not be moved. Log: ' + SetupLogPath;
-    Exit;
-  end;
-  if not RenameFile(PythonDir, PreviousPythonDir) then
-  begin
-    RenameFile(PreviousProgramDir, ProgramDir);
-    MakeJunctionsForProgram(ProgramDir);
-    StartServiceAndWait;
-    Result := 'The old Python could not be moved. Log: ' + SetupLogPath;
-    Exit;
-  end;
-end;
-
 function NewestBackupName: String;
 var
   FindRec: TFindRec;
@@ -718,50 +886,157 @@ var
 begin
   Result := True;
   BackupFile := NewestBackupName;
-  if BackupFile = '' then
-    Exit;
-  if (BackupBeforeUpdate <> '') and (BackupFile <= BackupBeforeUpdate) then
-    Exit;
+  if BackupFile = '' then Exit;
+  if (BackupBeforeUpdate <> '') and (BackupFile <= BackupBeforeUpdate) then Exit;
   DeleteFile(DbFile + '-wal');
   DeleteFile(DbFile + '-shm');
   DeleteFile(DbFile + '-journal');
-  Result := FileCopy(AddBackslashIfNeeded(DataDir) + 'backups\' + BackupFile, DbFile, False);
+  Result := CopyFile(AddBackslashIfNeeded(DataDir) + 'backups\' + BackupFile, DbFile, False);
   if not Result then
-    Log('Could not restore the database copy.');
+    RecordFailure('The database copy could not be restored.');
 end;
 
-function RollbackUpdate: Boolean;
+function RollbackPreviousFolders: Boolean;
 begin
   Result := False;
   if not StopService then Exit;
-  if not RunServer('unlink', 'Remove the new upload links') then Exit;
-  if not LinksAreGone then Exit;
-  if not DelTree(ProgramDir, True, True, True) then Exit;
-  if not DelTree(PythonDir, True, True, True) then Exit;
-  if not RenameFile(PreviousProgramDir, ProgramDir) then Exit;
-  if not RenameFile(PreviousPythonDir, PythonDir) then Exit;
-  if not RestoreLatestBackup then Exit;
+  if not RemoveLinksWithCmd then Exit;
+  if DirExists(PreviousProgramDir) then
+  begin
+    if DirExists(ProgramDir) and (not DelTree(ProgramDir, True, True, True)) then Exit;
+    if not RenameFile(PreviousProgramDir, ProgramDir) then Exit;
+  end;
+  if DirExists(PreviousPythonDir) then
+  begin
+    if DirExists(PythonDir) and (not DelTree(PythonDir, True, True, True)) then Exit;
+    if not RenameFile(PreviousPythonDir, PythonDir) then Exit;
+  end;
+  if UpgradeStarted then
+  begin
+    if not RestoreLatestBackup then Exit;
+  end;
   if not MakeJunctionsForProgram(ProgramDir) then Exit;
   if not StartServiceAndWait then Exit;
   Result := True;
 end;
 
-procedure TellRollbackResult;
+function RecoverPreviousFolders: Boolean;
 begin
-  if RollbackUpdate then
-    MsgBox('The update failed. The old version is running again.' + #13#10 + 'Log: ' + SetupLogPath, mbError, MB_OK)
+  Result := True;
+  if (not DirExists(PreviousProgramDir)) and (not DirExists(PreviousPythonDir)) then Exit;
+  if FileExists(ServerPy) and FileExists(PythonExe) and ServiceExists and WaitForReady(SettingsPort, 4) then
+  begin
+    if DirExists(PreviousProgramDir) and (not DelTree(PreviousProgramDir, True, True, True)) then
+    begin
+      Result := False;
+      Exit;
+    end;
+    if DirExists(PreviousPythonDir) and (not DelTree(PreviousPythonDir, True, True, True)) then
+    begin
+      Result := False;
+      Exit;
+    end;
+    Exit;
+  end;
+  Result := RollbackPreviousFolders;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  NeedsRestart := False;
+  if DirExists(PreviousProgramDir) or DirExists(PreviousPythonDir) then
+  begin
+    ReadSettingsValues;
+    if not RecoverPreviousFolders then
+    begin
+      RecordFailure('The old version could not be restored.');
+      Result := 'The old version could not be restored. Log: ' + SetupLogPath;
+      Exit;
+    end;
+    InstallMode := GetInstallMode;
+  end;
+  if InstallMode = ModeNew then Exit;
+
+  if not StopService then
+  begin
+    Result := 'The service could not be stopped. Log: ' + SetupLogPath;
+    Exit;
+  end;
+  if not RemoveLinksWithCmd then
+  begin
+    Result := 'The upload links could not be removed. Log: ' + SetupLogPath;
+    Exit;
+  end;
+  if InstallMode = ModeReattach then Exit;
+
+  if not SettingsReadOK then
+  begin
+    Result := 'The data settings could not be read. Log: ' + SetupLogPath;
+    Exit;
+  end;
+  if not RenameFile(ProgramDir, PreviousProgramDir) then
+  begin
+    MakeJunctionsForProgram(ProgramDir);
+    StartServiceAndWait;
+    RecordFailure('The old program could not be moved.');
+    Result := 'The old program could not be moved. Log: ' + SetupLogPath;
+    Exit;
+  end;
+  if DirExists(PythonDir) and (not RenameFile(PythonDir, PreviousPythonDir)) then
+  begin
+    RenameFile(PreviousProgramDir, ProgramDir);
+    MakeJunctionsForProgram(ProgramDir);
+    StartServiceAndWait;
+    RecordFailure('The old Python could not be moved.');
+    Result := 'The old Python could not be moved. Log: ' + SetupLogPath;
+    Exit;
+  end;
+  UpdatePrepared := True;
+end;
+procedure FailSetup(const Message: String);
+begin
+  InstallFailed := True;
+  if FailureMessage = '' then
+    RecordFailure(Message)
   else
-    MsgBox('The update failed and could not be undone.' + #13#10 + 'Log: ' + SetupLogPath, mbError, MB_OK);
+    Log(Message);
+end;
+
+procedure CleanupFailedNew;
+var
+  ResultCode: Integer;
+begin
+  if ServiceExists then
+  begin
+    StopService;
+    if FileExists(ServiceExe) then
+      ExecQuiet(ServiceExe, 'uninstall', ResultCode)
+    else
+      ExecQuiet(ExpandConstant('{sys}\sc.exe'), 'delete "{#ShortName}"', ResultCode);
+  end;
+  RemoveFirewallRule;
+  RemoveLinksWithCmd;
+  if (not SettingsExistedBefore) and FileExists(SettingsFile) then
+    DeleteFile(SettingsFile);
+  if (not DbExistedBefore) and FileExists(DbFile) then
+  begin
+    DeleteFile(DbFile);
+    DeleteFile(DbFile + '-wal');
+    DeleteFile(DbFile + '-shm');
+    DeleteFile(DbFile + '-journal');
+  end;
 end;
 
 procedure DoFirstInstall;
 var
   TempAnswers: String;
-  ResultCode: Integer;
 begin
   if not LockDataFolder then
   begin
-    Abort;
+    FailSetup('The data folder could not be secured.');
+    CleanupFailedNew;
+    Exit;
   end;
 
   if AnswersFile = '' then
@@ -769,86 +1044,98 @@ begin
     TempAnswers := AddBackslashIfNeeded(ExpandConstant('{tmp}')) + 'answers.json';
     if not SaveAnswers(TempAnswers) then
     begin
-      Abort;
+      FailSetup('Could not write the answers file.');
+      CleanupFailedNew;
+      Exit;
     end;
     AnswersFile := TempAnswers;
   end;
 
   if not RunServer('setup --answers "' + AnswersFile + '"', 'Set up the app') then
   begin
-    RemoveInstallLinks;
-    DeleteFile(AnswersFile);
-    Abort;
+    FailSetup('First setup failed.');
+    CleanupFailedNew;
+    Exit;
   end;
   DeleteFile(AnswersFile);
 
   if not ReadSettingsValues then
   begin
-    ShowError('The setup settings could not be read.');
-    RemoveInstallLinks;
-    Abort;
+    FailSetup('The setup settings could not be read.');
+    CleanupFailedNew;
+    Exit;
   end;
   SetAddresses;
 
-  if not InstallAndStartService then
+  if not EnsureService then
   begin
-    if ServiceExists then
-    begin
-      StopService;
-      ExecQuiet(ServiceExe, 'uninstall', ResultCode);
-    end;
-    DeleteFile(ServiceXml);
-    RemoveInstallLinks;
-    Abort;
+    FailSetup('The service could not be set up.');
+    CleanupFailedNew;
+    Exit;
   end;
-
-  if NetworkEnabled then
-  begin
-    if not AddFirewallRule then
-    begin
-      StopService;
-      ExecQuiet(ServiceExe, 'uninstall', ResultCode);
-      DeleteFile(ServiceXml);
-      RemoveInstallLinks;
-      Abort;
-    end;
-  end;
-
   if not WaitForReady(SettingsPort, ReadyWaitSeconds) then
   begin
-    ShowError('The app did not start.');
-    StopService;
-    ExecQuiet(ServiceExe, 'uninstall', ResultCode);
-    DeleteFile(ServiceXml);
-    if NetworkEnabled then
-      RemoveFirewallRule;
-    RemoveInstallLinks;
-    Abort;
+    RecordFailure('The app did not start.');
+    FailSetup('The app did not start.');
+    CleanupFailedNew;
+    Exit;
   end;
 end;
 
 procedure DoUpdate;
 begin
-  if not SettingsReadOK then
-  begin
-    ShowError('The data settings could not be read.');
-    Abort;
-  end;
+  ReadSettingsValues;
   BackupBeforeUpdate := NewestBackupName;
+  UpgradeStarted := True;
   if not RunServer('upgrade', 'Update the database') then
   begin
-    TellRollbackResult;
-    Abort;
+    FailSetup('The database update failed.');
+    if RollbackPreviousFolders then
+      UpdatePrepared := False;
+    Exit;
   end;
-  if not StartServiceAndWait then
+  if not EnsureService then
   begin
-    TellRollbackResult;
-    Abort;
+    FailSetup('The service could not be set up.');
+    if RollbackPreviousFolders then
+      UpdatePrepared := False;
+    Exit;
+  end;
+  if not WaitForReady(SettingsPort, ReadyWaitSeconds) then
+  begin
+    RecordFailure('The app did not start.');
+    FailSetup('The app did not start.');
+    if RollbackPreviousFolders then
+      UpdatePrepared := False;
+    Exit;
   end;
   if DirExists(PreviousProgramDir) then
     DelTree(PreviousProgramDir, True, True, True);
   if DirExists(PreviousPythonDir) then
     DelTree(PreviousPythonDir, True, True, True);
+  UpdatePrepared := False;
+  UpdateFinished := True;
+  SetAddresses;
+end;
+
+procedure DoReattach;
+begin
+  if not RunServer('upgrade', 'Update the database') then
+  begin
+    FailSetup('The database update failed.');
+    Exit;
+  end;
+  if not EnsureService then
+  begin
+    FailSetup('The service could not be set up.');
+    Exit;
+  end;
+  if not WaitForReady(SettingsPort, ReadyWaitSeconds) then
+  begin
+    RecordFailure('The app did not start.');
+    FailSetup('The app did not start.');
+    Exit;
+  end;
   SetAddresses;
 end;
 
@@ -856,10 +1143,12 @@ procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then
   begin
-    if IsUpdate then
+    if InstallMode = ModeNew then
+      DoFirstInstall
+    else if InstallMode = ModeUpdate then
       DoUpdate
     else
-      DoFirstInstall;
+      DoReattach;
   end;
 end;
 
@@ -867,11 +1156,54 @@ procedure CurPageChanged(CurPageID: Integer);
 begin
   if CurPageID = wpFinished then
   begin
-    if (LocalUrl <> '') and (RemoteUrl <> '') then
+    if InstallFailed then
+    begin
+      WizardForm.RunList.Visible := False;
+      if WizardForm.RunList.Items.Count > 0 then
+      begin
+        WizardForm.RunList.Checked[0] := False;
+        WizardForm.RunList.ItemEnabled[0] := False;
+      end;
       WizardForm.FinishedLabel.Caption :=
-        'Open it on this computer:' + #13#10 + LocalUrl + #13#10#13#10 +
-        'Open it on other computers and phones:' + #13#10 + RemoteUrl;
+        'Setup did not finish.' + #13#10 + FailureMessage + #13#10#13#10 +
+        'Log: ' + SetupLogPath;
+      SuppressibleMsgBox(
+        'Setup did not finish.' + #13#10 + FailureMessage + #13#10 + 'Log: ' + SetupLogPath,
+        mbError, MB_OK, IDOK);
+    end
+    else if LocalUrl <> '' then
+    begin
+      WizardForm.FinishedLabel.Caption :=
+        'Open it on this computer:' + #13#10 + LocalUrl;
+      if NetworkEnabled then
+        WizardForm.FinishedLabel.Caption := WizardForm.FinishedLabel.Caption + #13#10#13#10 +
+          'Open it on other computers and phones:' + #13#10 + RemoteUrl;
+    end;
   end;
+end;
+
+function GetCustomSetupExitCode: Integer;
+begin
+  if InstallFailed then
+    Result := 1
+  else
+    Result := 0;
+end;
+
+procedure DeinitializeSetup;
+begin
+  if UpdatePrepared and (not UpdateFinished) then
+  begin
+    if RollbackPreviousFolders then
+      UpdatePrepared := False
+    else
+    begin
+      InstallFailed := True;
+      RecordFailure('The update could not be undone.');
+    end;
+  end;
+  if InstallFailed and (InstallMode = ModeNew) then
+    CleanupFailedNew;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
@@ -893,18 +1225,21 @@ begin
         Abort;
       end;
       if not ExecChecked(ServiceExe, 'uninstall', '', 'Remove the service') then
-        Abort;
-    end;
-    if not RemoveFirewallRule then
-      Abort;
-
-    if FileExists(PythonExe) and FileExists(ServerPy) then
-    begin
-      if not RunServer('unlink', 'Remove the upload links') then
       begin
-        ShowError('The upload links could not be removed.');
+        ShowError('The service could not be removed.');
         Abort;
       end;
+    end;
+    if not RemoveFirewallRule then
+    begin
+      ShowError('The firewall rule could not be removed.');
+      Abort;
+    end;
+
+    if not RemoveLinksWithCmd then
+    begin
+      ShowError('The upload links could not be removed.');
+      Abort;
     end;
     if not LinksAreGone then
     begin
@@ -914,7 +1249,8 @@ begin
   end
   else if CurUninstallStep = usPostUninstall then
   begin
-    if not UninstallSilent then
-      MsgBox('Your data was kept in:' + #13#10 + DataDir, mbInformation, MB_OK);
+    SuppressibleMsgBox(
+      'Your data was kept in:' + #13#10 + DataDir,
+      mbInformation, MB_OK, IDOK);
   end;
 end;

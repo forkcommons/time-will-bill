@@ -4,7 +4,7 @@ This folder builds the Windows setup file.
 
 ## Build
 
-You need Python 3.11, `uv`, Node.js with npm, and Inno Setup 6.3 or newer (`iscc` on PATH).
+You need Python 3.11, `uv`, Node.js with npm, and Inno Setup 7.1 or newer (`iscc` on PATH). The default build also downloads Pango `.tar.zst` packages, which need Python 3.14 or newer for built-in zstd support.
 
 1. Put the WinSW v2.12.0 SHA-256 in `WINSW_SHA256` in `build.py`. The build stops if it is empty.
 2. Run from the repo root:
@@ -13,7 +13,9 @@ You need Python 3.11, `uv`, Node.js with npm, and Inno Setup 6.3 or newer (`iscc
    python scripts/windows-installer/build.py
    ```
 
-   Add `--pango C:\path\to\dlls` to include Pango DLLs for PDFs.
+   The build downloads the pinned packages in `pango-packages.json`, checks every SHA-256, caches them in `build/pango-cache/`, and includes their `ucrt64/bin/*.dll` files.
+
+   Add `--pango C:\path\to\dlls` to use your own Pango DLLs, `--no-pango` to leave them out, or `--fast` for quicker test builds.
 
 The build uses `git archive HEAD` for the app, so commit the app changes first. It writes a clean stage in `build/windows-installer/` (ignored by Git) and prints the installer path, size, and SHA-256. The installer is `build/windows-installer/<short_name>-Setup-<version>.exe`.
 
@@ -26,8 +28,8 @@ The installer copies to `%ProgramFiles%\<name>`:
 - `program\` - the app, `server.py`, `product.json`, migrations, translations, and licenses
 - `python\` - the standalone Python 3.11 runtime and installed packages
 - `service\<short_name>.exe` - WinSW, plus a generated service XML
-- `pango\` - optional PDF DLLs
-- `THIRD-PARTY-NOTICES` - notices for WinSW and Python
+- `pango\` - PDF DLLs (left out with `--no-pango`)
+- `THIRD-PARTY-NOTICES` - notices for WinSW, Python, and the Pango packages
 
 It keeps data in `%ProgramData%\<name>`:
 
@@ -39,6 +41,16 @@ Two junctions point the app back to data:
 - `program\app\static\uploads` -> `%ProgramData%\<name>\static_uploads`
 
 For an unattended test of a new install, pass `/ANSWERS=<json>` with `/VERYSILENT`. The JSON has `username`, `password`, `company_name`, `currency`, and `network`.
+
+## Setup modes
+
+The setup chooses one mode at startup:
+
+- **New:** no finished first setup. It asks for the first sign-in and business details.
+- **Update:** settings, database, and `program\server.py` are present. It stops the app, saves the old folders, copies the new files, and updates the database.
+- **Reattach:** settings and database are present but `program\server.py` is missing. It skips the questions, installs the program files, and updates the database.
+
+If an update fails or is cancelled during file copy, the old folders are put back and the old service is started. All modes use the same service and firewall step.
 
 ## Tests
 

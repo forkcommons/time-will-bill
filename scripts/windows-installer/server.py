@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import base64
 import datetime as dt
+import hashlib
 import json
 import os
 import re
@@ -29,6 +30,7 @@ from typing import Any, Callable, Mapping, MutableMapping, Sequence
 PROGRAM_ROOT = Path(__file__).resolve().parent
 DATABASE_NAME = "timeandbilling.db"
 SETTINGS_NAME = "settings.json"
+SQLITE_BACKUP_TIMEOUT_SECONDS = 60
 
 
 class SetupError(RuntimeError):
@@ -157,12 +159,19 @@ def choose_port(default_port: int, host: str = "127.0.0.1", attempts: int = 20) 
         raise ValueError("Default port is out of range.")
     if attempts < 1:
         raise ValueError("At least one port try is needed.")
+    hosts = ("127.0.0.1", "0.0.0.0") if os.name == "nt" else (host,)
     for port in range(default_port, min(65536, default_port + attempts)):
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-            try:
-                sock.bind((host, port))
-            except OSError:
-                continue
+        free = True
+        for bind_host in hosts:
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+                if os.name == "nt" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+                    sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+                try:
+                    sock.bind((bind_host, port))
+                except OSError:
+                    free = False
+                    break
+        if free:
             return port
     last_port = min(65535, default_port + attempts - 1)
     raise SetupError(f"No free port was found from {default_port} to {last_port}.")
@@ -235,6 +244,9 @@ def build_environment(
             "DATABASE_URL": f"sqlite:///{(data / DATABASE_NAME).as_posix()}",
             "SECRET_KEY": str(settings["SECRET_KEY"]),
             "SETTINGS_ENCRYPTION_KEY": str(settings["SETTINGS_ENCRYPTION_KEY"]),
+            # Without a token, anyone on the network can read /metrics.
+            "METRICS_TOKEN": hashlib.sha256(f"metrics:{settings['SECRET_KEY']}".encode("utf-8")).hexdigest(),
+            "REDIS_ENABLED": "false",
             "DATA_DIR": str(data),
             "UPLOAD_FOLDER": str(data / "uploads"),
             "BACKUP_FOLDER": str(data / "backups"),
@@ -419,7 +431,7 @@ def validate_answers(answers: Any) -> dict[str, Any]:
 
     if not isinstance(username, str) or not re.fullmatch(r"[A-Za-z0-9.-]+", username.strip()):
         raise SetupError("User name must use only letters, numbers, dot, or dash.")
-    if not isinstance(password, str) or len(password) < 8:
+    if not isinstance(password, str) or not password.strip() or len(password) < 8:
         raise SetupError("Password must be at least 8 characters.")
     if not isinstance(company_name, str) or not company_name.strip():
         raise SetupError("Company name is required.")
@@ -443,7 +455,7 @@ def _migration_environment(env: Mapping[str, str]) -> dict[str, str]:
 
 
 def run_flask_command(args: Sequence[str], env: Mapping[str, str], program_root: Path) -> None:
-    command = [sys.executable, "-m", "flask", *args]
+    command = [sys.executable, "-X", "utf8", "-m", "flask", *args]
     completed = subprocess.run(
         command,
         cwd=str(program_root),
@@ -463,11 +475,19 @@ def run_flask_command(args: Sequence[str], env: Mapping[str, str], program_root:
 
 def _sqlite_copy(source: Path, target: Path) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
-    source_conn = sqlite3.connect(str(source))
+    timeout_seconds = float(SQLITE_BACKUP_TIMEOUT_SECONDS)
+    connect_timeout = max(0.0, min(1.0, timeout_seconds))
+    deadline = time.monotonic() + timeout_seconds
+
+    def _check_deadline(status, remaining, total):
+        if status != sqlite3.SQLITE_DONE and time.monotonic() >= deadline:
+            raise TimeoutError("The database is busy. Try again later.")
+
+    source_conn = sqlite3.connect(str(source), timeout=connect_timeout)
     try:
-        target_conn = sqlite3.connect(str(target))
+        target_conn = sqlite3.connect(str(target), timeout=connect_timeout)
         try:
-            source_conn.backup(target_conn)
+            source_conn.backup(target_conn, pages=256, progress=_check_deadline)
         finally:
             target_conn.close()
     finally:
@@ -524,6 +544,10 @@ def run_setup(
     data = Path(data_dir).resolve() if data_dir is not None else default_data_dir(resolved_product).resolve()
     runner = runner or run_flask_command
     contract_file: Path | None = None
+    settings_file = settings_path(data)
+    db_file = database_path(data)
+    settings_existed = settings_file.exists()
+    db_existed = db_file.exists()
     try:
         try:
             raw_answers = _read_json(answers_file)
@@ -539,7 +563,7 @@ def run_setup(
             "port": port,
             "network": answers["network"],
         }
-        _write_json(settings_path(data), settings)
+        _write_json(settings_file, settings)
         make_links(program, data)
         env = build_environment(data, program, settings, resolved_product)
 
@@ -557,6 +581,21 @@ def run_setup(
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             json.dump(payload, handle)
         runner(["first-setup", "--from-file", str(contract_file)], env, program)
+        _write_json(settings_file, {**settings, "setup_done": True})
+    except Exception:
+        if not settings_existed:
+            try:
+                settings_file.unlink(missing_ok=True)
+            except OSError:
+                pass
+        if not db_existed:
+            try:
+                db_file.unlink(missing_ok=True)
+                for suffix in ("-wal", "-shm", "-journal"):
+                    Path(f"{db_file}{suffix}").unlink(missing_ok=True)
+            except OSError:
+                pass
+        raise
     finally:
         try:
             answers_file.unlink(missing_ok=True)

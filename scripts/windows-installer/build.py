@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Build the Windows installer.
 
-Run this from any folder with Python 3.11.  It writes into
-build/windows-installer/ by default.  The stage must stay inside the repo so the
+Run this with Python 3.11 for the app files, or Python 3.14 or newer to unpack
+the default Pango packages.  It writes into build/windows-installer/ by default.  The stage must stay inside the repo so the
 existing build/ rule in .gitignore keeps it out of commits.
 """
 
@@ -19,7 +19,7 @@ import sys
 import tarfile
 import tempfile
 import urllib.request
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Mapping, Sequence
 
 
@@ -28,6 +28,9 @@ REPO_ROOT = INSTALLER_DIR.parents[1]
 DEFAULT_STAGE = REPO_ROOT / "build" / "windows-installer"
 PRODUCT_FILE = INSTALLER_DIR / "product.json"
 SETUP_ISS = INSTALLER_DIR / "setup.iss"
+PANGO_PACKAGES_FILE = INSTALLER_DIR / "pango-packages.json"
+PANGO_URL_BASE = "https://repo.msys2.org/mingw/ucrt64/"
+DEFAULT_PANGO_CACHE = REPO_ROOT / "build" / "pango-cache"
 
 WINSW_VERSION = "v2.12.0"
 WINSW_URL = f"https://github.com/winsw/winsw/releases/download/{WINSW_VERSION}/WinSW.NET461.exe"
@@ -134,7 +137,7 @@ def _uv_command() -> str:
 def _iscc_command() -> str:
     iscc = shutil.which("iscc")
     if not iscc:
-        raise BuildError("iscc was not found. Install Inno Setup 6.3 or newer.")
+        raise BuildError("iscc was not found. Install Inno Setup 7.1 or newer.")
     return iscc
 
 
@@ -314,7 +317,7 @@ def compile_translations(stage: Path | str = DEFAULT_STAGE) -> None:
     if pybabel.is_file():
         command = [str(pybabel), "compile", "-d", str(translations)]
     else:
-        command = [str(stage / "python" / "python.exe"), "-m", "babel.messages.frontend", "compile", "-d", str(translations)]
+        command = [str(stage / "python" / "python.exe"), "-X", "utf8", "-m", "babel.messages.frontend", "compile", "-d", str(translations)]
     # Match the Dockerfile: compile what is valid and do not fail on catalog warnings.
     result = subprocess.run(command, cwd=str(REPO_ROOT), check=False, capture_output=True, text=True)
     if result.returncode != 0:
@@ -352,9 +355,118 @@ def download_winsw(stage: Path | str = DEFAULT_STAGE, product: Mapping[str, Any]
     return output
 
 
+def load_pango_packages(path: Path | str = PANGO_PACKAGES_FILE) -> list[dict[str, str]]:
+    path = Path(path)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except OSError as exc:
+        raise BuildError(f"Could not read {path}.") from exc
+    except json.JSONDecodeError as exc:
+        raise BuildError(f"{path.name} is not valid JSON.") from exc
+    if not isinstance(data, list) or not data:
+        raise BuildError(f"{path.name} must be a non-empty JSON list.")
+    packages: list[dict[str, str]] = []
+    for index, item in enumerate(data, start=1):
+        if not isinstance(item, dict):
+            raise BuildError(f"{path.name} item {index} must be a JSON object.")
+        required = ("NAME", "VERSION", "FILENAME", "SHA256SUM", "license")
+        for key in required:
+            if not isinstance(item.get(key), str) or not item[key].strip():
+                raise BuildError(f"{path.name} item {index} is missing {key}.")
+        filename = item["FILENAME"].strip()
+        if Path(filename).name != filename or not filename.lower().endswith(".tar.zst"):
+            raise BuildError(f"{path.name} item {index} has an invalid FILENAME.")
+        checksum = item["SHA256SUM"].strip().lower()
+        if len(checksum) != 64 or any(char not in "0123456789abcdef" for char in checksum):
+            raise BuildError(f"{path.name} item {index} has an invalid SHA256SUM.")
+        packages.append({key: item[key].strip() for key in required})
+    return packages
+
+
+def _require_pango_zstd() -> None:
+    if sys.version_info < (3, 14) or "zst" not in getattr(tarfile.TarFile, "OPEN_METH", {}):
+        raise BuildError("Pango packages need Python 3.14 or newer for .tar.zst support.")
+
+
+def _open_pango_archive(path: Path):
+    _require_pango_zstd()
+    return tarfile.open(path, mode="r:zst")
+
+
+def download_pango_package(
+    package: Mapping[str, Any], cache_dir: Path | str = DEFAULT_PANGO_CACHE
+) -> Path:
+    cache = Path(cache_dir)
+    cache.mkdir(parents=True, exist_ok=True)
+    filename = str(package["FILENAME"])
+    output = cache / filename
+    expected = str(package["SHA256SUM"]).lower()
+    if output.is_file() and file_sha256(output).lower() == expected:
+        return output
+    url = PANGO_URL_BASE + filename.replace("~", "%7E")
+    request = urllib.request.Request(url, headers={"User-Agent": "time-and-billing-installer-build"})
+    temporary = output.with_name(output.name + ".part")
+    digest = hashlib.sha256()
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response, temporary.open("wb") as handle:
+            while True:
+                block = response.read(1024 * 1024)
+                if not block:
+                    break
+                digest.update(block)
+                handle.write(block)
+    except Exception as exc:
+        temporary.unlink(missing_ok=True)
+        raise BuildError(f"Could not download {package['NAME']}: {exc}") from exc
+    actual = digest.hexdigest().lower()
+    if actual != expected:
+        temporary.unlink(missing_ok=True)
+        raise BuildError(f"{package['NAME']} SHA-256 did not match. Expected {expected}, got {actual}.")
+    os.replace(temporary, output)
+    return output
+
+
+def extract_pango_dlls(archives: Sequence[Path], destination: Path | str) -> list[Path]:
+    destination = Path(destination)
+    if destination.exists():
+        shutil.rmtree(destination)
+    destination.mkdir(parents=True)
+    extracted: list[Path] = []
+    for archive_path in archives:
+        with _open_pango_archive(Path(archive_path)) as archive:
+            for member in archive:
+                name = PurePosixPath(member.name)
+                if not member.isfile() or len(name.parts) != 3:
+                    continue
+                if name.parts[0] != "ucrt64" or name.parts[1] != "bin" or name.suffix.lower() != ".dll":
+                    continue
+                stream = archive.extractfile(member)
+                if stream is None:
+                    continue
+                target = destination / name.name
+                with stream, target.open("wb") as handle:
+                    shutil.copyfileobj(stream, handle)
+                extracted.append(target)
+    if not extracted:
+        raise BuildError("No Pango DLL files were found in the pinned packages.")
+    return extracted
+
+
+def fetch_pango(
+    stage: Path | str = DEFAULT_STAGE, cache_dir: Path | str = DEFAULT_PANGO_CACHE
+) -> list[Path]:
+    _require_pango_zstd()
+    packages = load_pango_packages()
+    archives = [download_pango_package(package, cache_dir) for package in packages]
+    return extract_pango_dlls(archives, Path(stage) / "pango")
+
+
 def write_notices(stage: Path | str = DEFAULT_STAGE) -> Path:
     path = Path(stage) / "THIRD-PARTY-NOTICES"
-    path.write_text(THIRD_PARTY_NOTICES, encoding="utf-8")
+    lines = [THIRD_PARTY_NOTICES.rstrip(), "", "Pango DLLs (MSYS2 UCRT64 packages):"]
+    for package in load_pango_packages():
+        lines.append(f"{package['NAME']} {package['VERSION']} - {package['license']}")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return path
 
 
@@ -385,6 +497,7 @@ def compile_installer(
     product: Mapping[str, Any] | None = None,
     setup_iss: Path | str = SETUP_ISS,
     repo_root: Path | str = REPO_ROOT,
+    fast: bool = False,
 ) -> Path:
     stage = Path(stage).resolve()
     product = product or load_product()
@@ -400,8 +513,10 @@ def compile_installer(
         _inno_define("DefaultPort", int(product["default_port"])),
         _inno_define("StageDir", str(stage)),
         _inno_define("OutputDir", str(stage)),
-        str(setup_iss),
     ]
+    if fast:
+        command.append(_inno_define("Fast", 1))
+    command.append(str(setup_iss))
     _run(command, cwd=Path(repo_root))
     if not output.is_file():
         raise BuildError(f"iscc finished but did not write {output}.")
@@ -423,7 +538,14 @@ def print_result(path: Path | str) -> None:
     print(f"SHA-256: {file_sha256(path)}")
 
 
-def build(stage: Path | str = DEFAULT_STAGE, pango: Path | str | None = None) -> Path:
+def build(
+    stage: Path | str = DEFAULT_STAGE,
+    pango: Path | str | None = None,
+    no_pango: bool = False,
+    fast: bool = False,
+) -> Path:
+    if pango and no_pango:
+        raise BuildError("Use either --pango or --no-pango, not both.")
     if not WINSW_SHA256.strip():
         raise BuildError(
             "WINSW_SHA256 is empty. Set it in scripts/windows-installer/build.py before building."
@@ -439,17 +561,22 @@ def build(stage: Path | str = DEFAULT_STAGE, pango: Path | str | None = None) ->
     write_notices(stage)
     if pango:
         copy_pango(stage, pango)
-    output = compile_installer(stage, product)
+    elif not no_pango:
+        fetch_pango(stage)
+    output = compile_installer(stage, product, fast=fast)
     print_result(output)
     return output
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Build the Windows installer")
-    parser.add_argument("--pango", metavar="DIR", help="folder with Pango DLLs to include for PDFs")
+    pango_group = parser.add_mutually_exclusive_group()
+    pango_group.add_argument("--pango", metavar="DIR", help="folder with Pango DLLs to include for PDFs")
+    pango_group.add_argument("--no-pango", action="store_true", help="build without Pango DLLs")
+    parser.add_argument("--fast", action="store_true", help="use fast compression for test builds")
     args = parser.parse_args(argv)
     try:
-        build(pango=args.pango)
+        build(pango=args.pango, no_pango=args.no_pango, fast=args.fast)
     except BuildError as exc:
         print(f"Build failed: {exc}", file=sys.stderr)
         return 1

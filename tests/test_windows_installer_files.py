@@ -1,5 +1,7 @@
 import base64
+import hashlib
 import importlib.util
+import io
 import json
 import os
 import shutil
@@ -87,6 +89,8 @@ def test_choose_port_returns_first_free_and_tries_twenty(monkeypatch):
     attempts = []
     occupied = {8200, 8201}
 
+    options = []
+
     class FakeSocket:
         def __init__(self, *args, **kwargs):
             pass
@@ -97,6 +101,9 @@ def test_choose_port_returns_first_free_and_tries_twenty(monkeypatch):
         def __exit__(self, *args):
             return False
 
+        def setsockopt(self, *args):
+            options.append(args)
+
         def bind(self, address):
             attempts.append(address[1])
             if address[1] in occupied:
@@ -105,7 +112,12 @@ def test_choose_port_returns_first_free_and_tries_twenty(monkeypatch):
     monkeypatch.setattr(server.socket, "socket", FakeSocket)
 
     assert server.choose_port(8200) == 8202
-    assert attempts == [8200, 8201, 8202]
+    if os.name == "nt":
+        assert attempts == [8200, 8201, 8202, 8202]
+        assert options
+        assert all(option[1] == server.socket.SO_EXCLUSIVEADDRUSE for option in options)
+    else:
+        assert attempts == [8200, 8201, 8202]
 
     attempts.clear()
     occupied.update(range(8300, 8320))
@@ -278,9 +290,9 @@ def test_setup_runs_migrations_first_setup_and_deletes_answers(tmp_path, monkeyp
     def fake_run(command, **kwargs):
         command = list(command)
         commands.append((command, dict(kwargs["env"]), Path(kwargs["cwd"])))
-        assert command[:3] == [sys.executable, "-m", "flask"]
-        if command[3] == "first-setup":
-            contract_file = Path(command[5])
+        assert command[:5] == [sys.executable, "-X", "utf8", "-m", "flask"]
+        if command[5] == "first-setup":
+            contract_file = Path(command[7])
             contract_files.append(contract_file)
             assert contract_file.is_file()
             contract_payload.update(json.loads(contract_file.read_text(encoding="utf-8")))
@@ -291,10 +303,9 @@ def test_setup_runs_migrations_first_setup_and_deletes_answers(tmp_path, monkeyp
 
     assert not answers.exists()
     assert len(commands) == 2
-    assert commands[0][0] == [sys.executable, "-m", "flask", "db", "upgrade"]
-    assert commands[1][0][:4] == [sys.executable, "-m", "flask", "first-setup"]
-    assert commands[1][0][4] == "--from-file"
-    assert commands[1][0][5] == str(contract_files[0])
+    assert commands[0][0] == [sys.executable, "-X", "utf8", "-m", "flask", "db", "upgrade"]
+    assert commands[1][0][:7] == [sys.executable, "-X", "utf8", "-m", "flask", "first-setup", "--from-file"]
+    assert commands[1][0][7] == str(contract_files[0])
     assert len(contract_files) == 1 and not contract_files[0].exists()
     assert links == [(program.resolve(), data.resolve())]
     assert commands[0][2] == program.resolve()
@@ -312,6 +323,7 @@ def test_setup_runs_migrations_first_setup_and_deletes_answers(tmp_path, monkeyp
     settings = json.loads((data / "settings.json").read_text(encoding="utf-8"))
     assert settings["port"] == 8123
     assert settings["network"] is True
+    assert settings["setup_done"] is True
     assert len(settings["SECRET_KEY"]) >= 32
     assert len(base64.urlsafe_b64decode(settings["SETTINGS_ENCRYPTION_KEY"])) == 32
     for name in ("uploads", "files", "static_uploads", "backups", "logs"):
@@ -362,10 +374,10 @@ def test_setup_deletes_answers_when_flask_fails(tmp_path, monkeypatch, fail_on):
 
     def fake_run(command, **kwargs):
         command = list(command)
-        calls.append(("flask", command[3:]))
-        if command[3] == "first-setup":
-            contract_files.append(Path(command[5]))
-        if command[3] == fail_on:
+        calls.append(("flask", command[5:]))
+        if command[5] == "first-setup":
+            contract_files.append(Path(command[7]))
+        if command[5] == fail_on:
             return SimpleNamespace(returncode=1, stdout="", stderr="Error: boom\n")
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
@@ -384,6 +396,8 @@ def test_setup_deletes_answers_when_flask_fails(tmp_path, monkeypatch, fail_on):
         assert not contract_files[0].exists()
     else:
         assert len(calls) == 2
+    assert not (data / "settings.json").exists()
+    assert not (data / "timeandbilling.db").exists()
     expected = "Database update failed: Error: boom" if fail_on == "db" else "First setup failed: Error: boom"
     log_text = (data / "logs" / "setup.log").read_text(encoding="utf-8")
     assert log_text.strip() == expected
@@ -415,8 +429,8 @@ def test_failed_upgrade_restores_the_database_backup(tmp_path, monkeypatch):
     def fake_run(command, **kwargs):
         command = list(command)
         commands.append(command)
-        assert command[:3] == [sys.executable, "-m", "flask"]
-        assert command[3:] == ["db", "upgrade"]
+        assert command[:5] == [sys.executable, "-X", "utf8", "-m", "flask"]
+        assert command[5:] == ["db", "upgrade"]
         with sqlite3.connect(db_path) as conn:
             conn.execute("UPDATE records SET value = 'after failed update'")
             conn.commit()
@@ -469,3 +483,253 @@ def test_setup_iss_compiles_with_fake_stage(tmp_path):
             output.unlink()
 
     assert output is not None and not output.exists()
+
+
+def _setup_text() -> str:
+    return (INSTALLER_DIR / "setup.iss").read_text(encoding="utf-8")
+
+
+def test_service_account_is_localservice():
+    text = _setup_text()
+    assert "<domain>NT AUTHORITY</domain>" in text
+    assert "<user>LocalService</user>" in text
+    assert "<username>NT AUTHORITY\\LocalService</username>" not in text
+
+
+def test_three_install_modes_reattach_and_setup_done_cleanup(tmp_path, monkeypatch):
+    text = _setup_text()
+    assert "function GetInstallMode: Integer;" in text
+    assert "ModeNew = 0" in text and "ModeUpdate = 1" in text and "ModeReattach = 2" in text
+    assert "if FileExists(ServerPy) then\n    Result := ModeUpdate\n  else\n    Result := ModeReattach" in text
+    assert "procedure DoReattach;" in text
+    assert "if InstallMode <> ModeNew then" in text
+    assert "function EnsureService: Boolean;" in text
+    assert "EnsureService" in text[text.index("procedure DoReattach;"):]
+
+    data = tmp_path / "data"
+    program = tmp_path / "program"
+    program.mkdir()
+    data.mkdir()
+    old_settings = data / "settings.json"
+    old_db = data / "timeandbilling.db"
+    old_settings.write_text('{"old": true}', encoding="utf-8")
+    old_db.write_bytes(b"old database")
+    answers = tmp_path / "answers.json"
+    _write_answers(answers)
+
+    monkeypatch.setattr(server, "make_links", lambda *args: None)
+    monkeypatch.setattr(server, "choose_port", lambda *args, **kwargs: 8123)
+
+    def fail(*args, **kwargs):
+        raise server.SetupError("boom")
+
+    with pytest.raises(server.SetupError, match="boom"):
+        server.run_setup(answers, data, program, PRODUCT, runner=fail)
+
+    assert old_settings.exists()
+    assert old_db.read_bytes() == b"old database"
+
+
+def test_failed_setup_has_nonzero_exit_and_finished_page_warning():
+    text = _setup_text()
+    assert "function GetCustomSetupExitCode: Integer;" in text
+    assert "if InstallFailed then\n    Result := 1" in text
+    assert "WizardForm.RunList.Visible := False;" in text
+    assert "WizardForm.RunList.Checked[0] := False;" in text
+    assert "'Setup did not finish.'" in text
+    assert "procedure CleanupFailedNew;" in text
+    assert "procedure DeinitializeSetup;" in text
+    start = text.index("procedure DoFirstInstall;")
+    end = text.index("procedure DoUpdate;", start)
+    assert "Abort;" not in text[start:end]
+
+
+def test_update_cancel_rolls_back_and_stale_previous_folders_recover():
+    text = _setup_text()
+    assert "procedure DeinitializeSetup;" in text
+    assert "UpdatePrepared and (not UpdateFinished)" in text
+    assert "RollbackPreviousFolders" in text
+    assert "function RecoverPreviousFolders: Boolean;" in text
+    assert "DirExists(PreviousProgramDir) or DirExists(PreviousPythonDir)" in text
+    assert "Old update files are in the way" not in text
+
+
+def test_rollback_and_uninstall_remove_junctions_without_new_python():
+    text = _setup_text()
+    assert "function RemoveLinksWithCmd: Boolean;" in text
+    assert "Params := '/c rmdir \"' + Link + '\"';" in text
+    assert "/c rmdir /s" not in text
+    assert "RunServer('unlink'" not in text
+    assert "if not RemoveLinksWithCmd then" in text
+
+
+def test_user_text_files_are_written_utf8_without_bom():
+    text = _setup_text()
+    assert "SaveStringsToUTF8FileWithoutBOM(Path, Lines, False)" in text
+    assert "SaveStringsToUTF8FileWithoutBOM(ServiceXml, Lines, False)" in text
+    assert "SaveStringToFile(" not in text
+
+
+def test_new_data_folder_permissions_and_foreign_file_guard():
+    text = _setup_text()
+    assert "/setowner *S-1-5-32-544 /T" in text
+    assert "/reset /T" in text
+    assert "/inheritance:r /grant:r" in text
+    assert "*S-1-5-18:(OI)(CI)F" in text
+    assert "*S-1-5-32-544:(OI)(CI)F" in text
+    assert "*S-1-5-19:(OI)(CI)M" in text
+    assert "function NewDataHasForeignFiles" in text
+    assert "The data folder already has files in it. Move them first." in text
+
+
+def test_all_installer_messages_are_suppressible():
+    text = _setup_text()
+    assert "SuppressibleMsgBox(" in text
+    assert "MsgBox(" not in text.replace("SuppressibleMsgBox(", "")
+
+
+def test_utf8_flag_is_passed_to_every_python_run():
+    text = _setup_text()
+    assert "'-X utf8 \"' + ServerPy" in text
+    assert "<arguments>-X utf8" in text
+    source = (INSTALLER_DIR / "server.py").read_text(encoding="utf-8")
+    assert 'command = [sys.executable, "-X", "utf8", "-m", "flask", *args]' in source
+
+
+def test_wizard_and_server_refuse_blank_password():
+    text = _setup_text()
+    assert "(Trim(SignInPage.Values[1]) = '') or (Length(SignInPage.Values[1]) < 8)" in text
+    with pytest.raises(server.SetupError, match="Password"):
+        server.validate_answers(
+            {
+                "username": "lawyer.one",
+                "password": "        ",
+                "company_name": "Example Law Office",
+                "currency": "USD",
+                "network": False,
+            }
+        )
+
+
+def test_sqlite_copy_stops_after_sixty_seconds(tmp_path, monkeypatch):
+    class FakeConnection:
+        def backup(self, target, *, pages=-1, progress=None, **kwargs):
+            assert pages > 0
+            assert progress is not None
+            progress(0, 1, 2)
+
+        def close(self):
+            pass
+
+    connections = iter([FakeConnection(), FakeConnection()])
+    times = iter([0.0, 60.1])
+    monkeypatch.setattr(server.sqlite3, "connect", lambda *args, **kwargs: next(connections))
+    monkeypatch.setattr(server.time, "monotonic", lambda: next(times))
+
+    with pytest.raises(TimeoutError, match="database is busy"):
+        server._sqlite_copy(tmp_path / "source.db", tmp_path / "target.db")
+
+
+def test_build_fetches_pinned_pango_dlls_and_lists_licenses(tmp_path, monkeypatch):
+    packages = build.load_pango_packages()
+    assert len(packages) == 27
+    licenses = {item["NAME"].removeprefix("mingw-w64-ucrt-x86_64-"): item["license"] for item in packages}
+    assert licenses["pango"] == "LGPL-2.1"
+    assert licenses["glib2"] == "LGPL-2.1-or-later"
+    assert licenses["libdatrie"] == "LGPL"
+    assert licenses["cairo"] == "LGPL-2.1 or MPL-1.1"
+    assert licenses["harfbuzz"] == "MIT"
+    assert licenses["freetype"] == "FTL or GPL-2.0-or-later"
+    assert licenses["zlib"] == "Zlib"
+    assert licenses["libpng"] == "libpng"
+    assert licenses["bzip2"] == "bzip2"
+    assert licenses["fontconfig"] == "MIT-style"
+    assert licenses["pcre2"] == "BSD-3-Clause"
+    assert licenses["lzo2"] == "GPL-2.0-or-later"
+    assert licenses["gettext-runtime"] == "LGPL-2.1-or-later and GPL-3.0-or-later"
+    assert licenses["libwinpthread"] == "MIT and BSD-3-Clause"
+    assert licenses["cc-libs"] == "GPL-3.0-or-later with GCC exception"
+    assert licenses["tzdata"] == "public domain"
+
+    notices_dir = tmp_path / "notices"
+    notices_dir.mkdir()
+    notice = build.write_notices(notices_dir).read_text(encoding="utf-8")
+    assert "mingw-w64-ucrt-x86_64-pango 1.59.0-1 - LGPL-2.1" in notice
+    assert "mingw-w64-ucrt-x86_64-gettext-runtime 1.0-1 - LGPL-2.1-or-later and GPL-3.0-or-later" in notice
+
+    payload = b"fake zstd archive"
+    package = {
+        "NAME": "mingw-w64-ucrt-x86_64-pango",
+        "VERSION": "1.0-1",
+        "FILENAME": "pango-test.tar.zst",
+        "SHA256SUM": hashlib.sha256(payload).hexdigest(),
+        "license": "LGPL-2.1",
+    }
+
+    class FakeMember:
+        def __init__(self, name):
+            self.name = name
+
+        def isfile(self):
+            return True
+
+    class FakeArchive:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def __iter__(self):
+            return iter(
+                [
+                    FakeMember("ucrt64/bin/pango-1.dll"),
+                    FakeMember("ucrt64/bin/pango-2.dll"),
+                    FakeMember("ucrt64/bin/tool.exe"),
+                    FakeMember("ucrt64/share/ignore.dll"),
+                ]
+            )
+
+        def extractfile(self, member):
+            return io.BytesIO(b"dll:" + member.name.encode("ascii"))
+
+    requested = []
+
+    def fake_urlopen(request, timeout=60):
+        requested.append(request.full_url)
+        return io.BytesIO(payload)
+
+    monkeypatch.setattr(build, "load_pango_packages", lambda: [package])
+    monkeypatch.setattr(build, "_require_pango_zstd", lambda: None)
+    monkeypatch.setattr(build.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(build, "_open_pango_archive", lambda path: FakeArchive())
+
+    dlls = build.fetch_pango(tmp_path / "stage", tmp_path / "cache")
+    assert requested == ["https://repo.msys2.org/mingw/ucrt64/pango-test.tar.zst"]
+    assert (tmp_path / "cache" / "pango-test.tar.zst").read_bytes() == payload
+    assert {path.name for path in dlls} == {"pango-1.dll", "pango-2.dll"}
+    assert (tmp_path / "stage" / "pango" / "pango-1.dll").read_bytes() == b"dll:ucrt64/bin/pango-1.dll"
+
+    calls = {}
+    monkeypatch.setattr(build, "build", lambda **kwargs: calls.update(kwargs))
+    assert build.main(["--no-pango", "--fast"]) == 0
+    assert calls == {"pango": None, "no_pango": True, "fast": True}
+    assert (INSTALLER_DIR / "fetch_pango.py").is_file()
+
+
+def test_build_fast_uses_fast_compression(tmp_path, monkeypatch):
+    stage = tmp_path / "stage"
+    stage.mkdir()
+    captured = {}
+
+    def fake_run(command, cwd=None, check=True):
+        captured["command"] = list(command)
+        output = stage / f"{PRODUCT['short_name']}-Setup-{PRODUCT['version']}.exe"
+        output.write_bytes(b"fake installer")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(build, "_iscc_command", lambda: "iscc")
+    monkeypatch.setattr(build, "_run", fake_run)
+    build.compile_installer(stage=stage, product=PRODUCT, fast=True)
+    assert "/DFast=1" in captured["command"]
+    assert "#ifdef Fast\nCompression=lzma2/fast" in _setup_text()
