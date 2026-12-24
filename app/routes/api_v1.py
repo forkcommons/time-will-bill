@@ -2780,15 +2780,21 @@ def delete_invoice_template(template_id):
 # ==================== Recurring Invoices ====================
 
 
-def _deny_recurring_invoice_write(project_id):
+def _deny_recurring_invoice_write(project_id, client_id):
     """A recurring invoice bills the hours of everybody, so it needs the right to make invoices."""
-    from app.utils.api_object_auth import api_user_is_admin, forbidden, require_project_access
+    from app.utils.api_object_auth import (
+        api_user_is_admin,
+        forbidden,
+        require_client_access,
+        require_project_access,
+    )
 
     if api_user_is_admin():
         return None
     if not g.api_user.has_permission("create_invoices"):
         return forbidden("You do not have permission to create invoices")
-    return require_project_access(project_id) if project_id else None
+    denied = require_project_access(project_id) if project_id else None
+    return denied or (require_client_access(client_id) if client_id else None)
 
 
 @api_v1_bp.route("/recurring-invoices", methods=["GET"])
@@ -2864,7 +2870,8 @@ def create_recurring_invoice():
     tags:
       - RecurringInvoices
     """
-    denied = _deny_recurring_invoice_write((request.get_json(silent=True) or {}).get("project_id"))
+    posted = request.get_json(silent=True) or {}
+    denied = _deny_recurring_invoice_write(posted.get("project_id"), posted.get("client_id"))
     if denied:
         return denied
     data = request.get_json() or {}
@@ -2938,7 +2945,7 @@ def update_recurring_invoice(ri_id):
     )
     if not ri or (not api_user_is_admin() and ri.created_by != g.api_user.id):
         return not_found("Recurring invoice not found")
-    denied = _deny_recurring_invoice_write(ri.project_id)
+    denied = _deny_recurring_invoice_write(ri.project_id, ri.client_id)
     if denied:
         return denied
 
@@ -3019,7 +3026,7 @@ def generate_from_recurring_invoice(ri_id):
     ri = RecurringInvoice.query.get(ri_id)
     if not ri or (not api_user_is_admin() and ri.created_by != g.api_user.id):
         return not_found("Recurring invoice not found")
-    denied = _deny_recurring_invoice_write(ri.project_id)
+    denied = _deny_recurring_invoice_write(ri.project_id, ri.client_id)
     if denied:
         return denied
     data = request.get_json(silent=True) or {}

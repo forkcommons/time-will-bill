@@ -3,6 +3,7 @@
 import io
 import json
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -299,6 +300,22 @@ def test_a_quote_pdf_is_a_quote_with_client_and_lines(app, user):
         assert word not in text
 
 
+def test_a_quote_pdf_with_a_discount_adds_up(app, user):
+    from pypdf import PdfReader
+
+    from app.utils.pdf_generator import QuotePDFGenerator
+
+    with app.test_request_context():
+        quote = _quote(user)
+        quote.discount_type, quote.discount_amount = "percentage", Decimal("10")
+        quote.calculate_totals()
+        db.session.commit()
+        pdf = QuotePDFGenerator(quote, settings=Settings.get_settings(), page_size="Letter").generate_pdf()
+    text = "\n".join(page.extract_text() for page in PdfReader(io.BytesIO(pdf)).pages)
+    for word in ("Subtotal:", "1,250.00 USD", "Discount:", "-125.00 USD", "1,125.00 USD"):
+        assert word in text
+
+
 def test_a_dollar_bill_has_no_buttons_for_other_countries(admin_authenticated_client, app, user):
     from app.models import Invoice
 
@@ -353,3 +370,26 @@ def test_the_socket_can_read_the_office_address_outside_a_request(app):
     thread.join()
     assert seen[0][0] is False
     assert seen[0][1]
+
+
+@pytest.mark.parametrize("page", ["/dashboard", "/time-entries"])
+def test_a_worker_gets_no_link_to_a_project_page_that_is_forbidden(authenticated_client, app, user, admin_user, page):
+    client = Client(name="Worker Link Client")
+    db.session.add(client)
+    db.session.flush()
+    project = Project(name="Worker Link Project", client_id=client.id, billable=True)
+    project.created_by = admin_user.id
+    db.session.add(project)
+    db.session.flush()
+    start = datetime.now().replace(microsecond=0) - timedelta(hours=2)
+    db.session.add(
+        TimeEntry(user_id=user.id, project_id=project.id, start_time=start, end_time=start + timedelta(hours=1))
+    )
+    db.session.commit()
+
+    forbidden = authenticated_client.get(f"/projects/{project.id}").status_code == 403
+    text = authenticated_client.get(page).get_data(as_text=True)
+
+    assert forbidden, "the test needs a worker who may not open this project"
+    assert "Worker Link Project" in text
+    assert f'href="/projects/{project.id}"' not in text

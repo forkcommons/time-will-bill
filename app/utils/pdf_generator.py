@@ -2077,6 +2077,7 @@ class QuotePDFGenerator:
             "discount_type",
             "discount_amount",
             "discount_reason",
+            "discount_value",
             "coupon_code",
             "currency_code",
             "notes",

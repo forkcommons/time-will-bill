@@ -50,6 +50,8 @@
             </thead>
             <tbody class="bg-card-light dark:bg-card-dark divide-y divide-border-light dark:divide-border-dark">
                 {% if time_entries %}
+                    {# A worker may open only some projects: no link to a page that says Forbidden #}
+                    {% set may_open = current_user.get_allowed_project_ids() %}
                     {% for entry in time_entries %}
                     {% set can_edit_entry = current_user.is_admin or (entry.user_id == current_user.id) %}
                     {% set can_row_schedule = current_user.is_admin or (entry.user_id == current_user.id and current_user.has_permission('edit_own_time_entries')) %}
@@ -69,9 +71,9 @@
                         {% endif %}
                         <td class="px-4 py-3 whitespace-nowrap text-sm text-gray-900 dark:text-gray-100" data-label="{{ _('Project/Client') }}">
                             {% if entry.project %}
-                                <a href="{{ url_for('projects.view_project', project_id=entry.project.id) }}" class="text-primary hover:underline">
+                                {% if may_open is none or entry.project.id in may_open %}<a href="{{ url_for('projects.view_project', project_id=entry.project.id) }}" class="text-primary hover:underline">
                                     {{ entry.project.name }}
-                                </a>
+                                </a>{% else %}{{ entry.project.name }}{% endif %}
                             {% elif entry.client %}
                                 <a href="{{ url_for('clients.view_client', client_id=entry.client.id) }}" class="text-primary hover:underline">
                                     {{ entry.client.name }}

@@ -45,7 +45,10 @@ def session_user_id() -> Optional[int]:
 
 def keep_signed_in(user) -> None:
     """After a person changed the own password: this browser stays signed in, the others do not."""
-    from flask_login import current_user, login_user
+    from flask import current_app, request
+    from flask_login import COOKIE_NAME, current_user, login_user
 
     if current_user.is_authenticated and current_user.id == user.id:
-        login_user(user, remember=True)
+        # A kiosk screen signs in without the long cookie, and must stay without it.
+        cookie = current_app.config.get("REMEMBER_COOKIE_NAME", COOKIE_NAME)
+        login_user(user, remember=cookie in request.cookies)

@@ -162,3 +162,17 @@ def test_a_worker_cannot_make_clients_with_an_import(authenticated_client, addre
     data = {"file": (io.BytesIO(b"name,email\nEvil,evil@example.com\n"), "c.csv")}
     assert authenticated_client.post(address, data=data, content_type="multipart/form-data").status_code == 403
     assert Client.query.filter_by(name="Evil").first() is None
+
+
+@pytest.mark.parametrize("remembered", [True, False])
+def test_a_new_password_keeps_the_long_cookie_only_where_it_was(app, user, remembered):
+    from flask import session
+    from flask_login import login_user
+
+    from app.utils.session_user import keep_signed_in
+
+    headers = {"Cookie": "remember_token=x"} if remembered else {}
+    with app.test_request_context("/", headers=headers):
+        login_user(user, remember=False)
+        keep_signed_in(user)
+        assert (session.get("_remember") == "set") is remembered

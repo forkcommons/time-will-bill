@@ -226,7 +226,7 @@
                     <form id="refundPaymentForm" method="POST" action="{{ url_for('payments.refund_payment', payment_id=payment.id) }}">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <input type="hidden" name="reason" id="refundReason" value="">
-                        <button type="button" onclick="confirmRefundPayment()" class="block w-full text-center bg-yellow-600 hover:bg-yellow-700 text-white px-4 py-2 rounded-lg transition-colors">
+                        <button type="button" onclick="confirmRefundPayment()" class="block w-full text-center bg-yellow-700 hover:bg-yellow-800 text-white px-4 py-2 rounded-lg transition-colors">
                             <i class="fas fa-undo mr-2"></i>Refund Payment
                         </button>
                     </form>

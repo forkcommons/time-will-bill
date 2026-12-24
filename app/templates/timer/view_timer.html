@@ -66,13 +66,15 @@
         <div class="bg-card-light dark:bg-card-dark p-6 rounded-xl border border-border-light dark:border-border-dark shadow-sm">
             <h2 class="text-lg font-semibold mb-4">{{ _('Project & Client') }}</h2>
             <div class="space-y-4">
+                {# A worker may open only some projects: no link to a page that says Forbidden #}
+                {% set may_open = current_user.get_allowed_project_ids() %}
                 {% if timer.project %}
                 <div>
                     <h3 class="text-sm font-medium text-text-muted-light dark:text-text-muted-dark mb-1">{{ _('Project') }}</h3>
                     <p class="text-text-light dark:text-text-dark">
-                        <a href="{{ url_for('projects.view_project', project_id=timer.project.id) }}" class="text-primary hover:underline">
+                        {% if may_open is none or timer.project.id in may_open %}<a href="{{ url_for('projects.view_project', project_id=timer.project.id) }}" class="text-primary hover:underline">
                             {{ timer.project.name }}
-                        </a>
+                        </a>{% else %}{{ timer.project.name }}{% endif %}
                     </p>
                 </div>
                 {% endif %}

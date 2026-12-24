@@ -221,7 +221,9 @@ minus the cost of people and expenses. Only the owner sees it. It needs the cost
 
 ![A new person](images/manual/user-new.png)
 
-A normal worker sees their own hours. They also see the names of all clients.
+A normal worker sees their own hours. They can write down time for every project. They also see the names of all clients.
+They can open the page of a project only if they made that project. The other project pages show prices, so the program
+keeps them closed.
 
 ## 13. Send bills by e-mail
 
@@ -265,7 +267,9 @@ Harvest account. It changes nothing there.
 3. Here, open **Admin > Move in from Harvest**. Paste both. Click **Copy my data**. This can take some time.
 4. Click **Check**. Read the report. Nothing is saved yet.
 5. If the report is good, click **Bring it in**. Do it when nobody else is working in the program.
-6. Compare some totals with Harvest before you close your account there. You can also download your old bill PDFs.
+6. The people from Harvest cannot sign in yet. Open **Admin > Users**, click **Edit** next to each name, and type a first
+   password.
+7. Compare some totals with Harvest before you close your account there. You can also download your old bill PDFs.
 
 Days off are shown in the report, but they are not brought in.
 

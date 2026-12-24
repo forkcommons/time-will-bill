@@ -40,13 +40,15 @@
             </tr>
         </thead>
         <tbody>
+            {# A worker may open only some projects: no link to a page that says Forbidden #}
+            {% set may_open = current_user.get_allowed_project_ids() %}
             {% for task in tasks %}
             <tr class="border-b border-border-light dark:border-border-dark hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors" data-context-menu='[{"label": "View", "icon": "fas fa-eye", "action": {"type": "view", "url": "{{ url_for('tasks.view_task', task_id=task.id) }}"}}, {"label": "Edit", "icon": "fas fa-edit", "action": {"type": "edit", "url": "{{ url_for('tasks.edit_task', task_id=task.id) }}"}}, {"separator": true}, {"label": "Delete", "icon": "fas fa-trash", "danger": true, "action": {"type": "delete", "url": "{{ url_for('tasks.delete_task', task_id=task.id) }}", "confirm": "Are you sure you want to delete this task?"}}]'>
                 <td class="p-4">
                     <input type="checkbox" class="task-checkbox h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary transition-all" value="{{ task.id }}" onchange="updateBulkDeleteButton()">
                 </td>
                 <td class="p-4 mobile-card-header" data-label="{{ _('Name') }}"><a href="{{ url_for('tasks.view_task', task_id=task.id) }}" class="text-primary hover:underline">{{ task.name }}</a></td>
-                <td class="p-4" data-label="{{ _('Project') }}"><a href="{{ url_for('projects.view_project', project_id=task.project_id) }}" class="text-primary hover:underline">{{ task.project.name }}</a></td>
+                <td class="p-4" data-label="{{ _('Project') }}">{% if may_open is none or task.project_id in may_open %}<a href="{{ url_for('projects.view_project', project_id=task.project_id) }}" class="text-primary hover:underline">{{ task.project.name }}</a>{% else %}{{ task.project.name }}{% endif %}</td>
                 <td class="p-4" data-label="{{ _('Tags') }}">
                     {% if task.tag_list %}
                     <div class="flex flex-wrap gap-1">

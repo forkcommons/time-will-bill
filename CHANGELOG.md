@@ -42,7 +42,8 @@ The first version of Time Will Bill, for small offices that bill their time: law
 ### Security
 
 - A new password signs out every other browser of that person.
-- Nobody can take over an account that has no password yet.
+- Nobody can take over an account that has no password yet. The owner gives a first password at Admin > Users.
+- After this update everybody must sign in one more time.
 - A worker can no longer make bills from other people's time, or add clients through an import.
 - The unsafe old Harvest import is gone.
 

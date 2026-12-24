@@ -108,3 +108,35 @@ def test_recurring_invoices_crud_and_generate(client, api_token, user, setup_pro
     # deactivate
     r = client.delete(f"/api/v1/recurring-invoices/{ri_id}", headers=_auth(api_token))
     assert r.status_code == 200
+
+
+def test_a_worker_cannot_make_a_recurring_invoice_for_a_client_of_somebody_else(client, app, setup_project_client):
+    from app.models import Permission, Role
+
+    project, own = setup_project_client
+    other = Client(name="Other Client")
+    permission = Permission(name="create_invoices", category="invoices")
+    role = Role(name="subcontractor", description="Only the assigned clients")
+    role.permissions.append(permission)
+    worker = User(username="riworker", email="rw@example.com", role="subcontractor")
+    worker.is_active = True
+    db.session.add_all([other, permission, role, worker])
+    db.session.commit()
+    worker.roles.append(role)
+    worker.assigned_clients.append(own)
+    token, plain = ApiToken.create_token(user_id=worker.id, name="RW", scopes="write:recurring_invoices")
+    db.session.add(token)
+    db.session.commit()
+    body = {
+        "name": "Monthly",
+        "project_id": project.id,
+        "client_name": "X",
+        "frequency": "monthly",
+        "next_run_date": date.today().isoformat(),
+    }
+
+    refused = client.post("/api/v1/recurring-invoices", headers=_auth(plain), json={**body, "client_id": other.id})
+    allowed = client.post("/api/v1/recurring-invoices", headers=_auth(plain), json={**body, "client_id": own.id})
+
+    assert refused.status_code == 404
+    assert allowed.status_code == 201

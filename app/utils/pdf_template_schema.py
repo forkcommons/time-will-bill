@@ -376,6 +376,23 @@ def get_default_quote_template(page_size: str = "A4") -> Dict[str, Any]:
             element["text"] = texts[text]
         elif text and "else 'N/A'" in text:
             element["text"] = text.replace("else 'N/A'", "else '-'")
+
+    # The discount gets its own line, so that the amounts add up. Without a discount the first line stays empty.
+    elements = template["elements"]
+    first = next(i for i, element in enumerate(elements) if element.get("text") == "Subtotal:")
+    label, value = elements[first], elements[first + 1]
+    for element in elements[first + 2 : first + 6]:  # tax and total
+        element["y"] += 20
+    elements[first + 2 : first + 2] = [
+        {**label, "y": label["y"] + 20, "text": "{{ 'Discount:' if quote.discount_value else 'Subtotal:' }}"},
+        {
+            **value,
+            "y": value["y"] + 20,
+            "text": "{{ '-' ~ format_money(quote.discount_value) if quote.discount_value else format_money(quote.subtotal) }}",
+        },
+    ]
+    label["text"] = "{{ 'Subtotal:' if quote.discount_value else '' }}"
+    value["text"] = "{{ format_money(quote.subtotal) if quote.discount_value else '' }}"
     return template
 
 

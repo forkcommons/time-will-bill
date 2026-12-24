@@ -340,7 +340,7 @@ def build_context(invoice, settings=None) -> Dict[str, Any]:
             )
     has_second_tax = any(line.get("kind") == "second" for line in tax_lines)
 
-    from app.utils.tax_rates import TAX_WORD_CURRENCIES, format_tax_rate, merge_tax_lines, tax_word
+    from app.utils.tax_rates import TAX_WORD_CURRENCIES, format_tax_rate, merge_tax_lines, paper_for, tax_word
 
     tax_rows = merge_tax_lines(tax_lines)
 
@@ -360,7 +360,7 @@ def build_context(invoice, settings=None) -> Dict[str, Any]:
         "show_hours": any(r.is_hours for r in rows),
         "currency": currency,
         "tax_word": tax_word(currency),
-        "page_size": getattr(settings, "invoice_pdf_page_size", None) or ("Letter" if currency == "USD" else "A4"),
+        "page_size": getattr(settings, "invoice_pdf_page_size", None) or paper_for(currency),
         "subtotal": subtotal,
         "tax_rate": _to_decimal(getattr(invoice, "tax_rate", None)),
         "tax_amount": tax_amount,

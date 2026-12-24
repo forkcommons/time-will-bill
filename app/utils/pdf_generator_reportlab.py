@@ -1150,10 +1150,21 @@ class ReportLabTemplateRenderer:
 
         margins = self._page_margins_pt()
         page_top, page_bottom = margins["top"], self.page_height - margins["bottom"]
-        below = [d for d in self.absolute_elements if not d["element"].get("hidden") and y < top(d) < self.page_height]
-        first_below = min((top(d) for d in below), default=self.page_height)
-
         width = self._table_max_width(element, self.page_width)
+
+        def beside(data):  # next to the table, so a longer table does not touch it
+            try:
+                left = float(data["element"].get("x", 0) or 0)
+                return left >= x + width or left + float(data["element"].get("width") or 0) <= x
+            except (TypeError, ValueError):
+                return False
+
+        below = [
+            d
+            for d in self.absolute_elements
+            if not d["element"].get("hidden") and y < top(d) < self.page_height and not beside(d)
+        ]
+        first_below = min((top(d) for d in below), default=self.page_height)
         table = self._build_table({**element, "width": width}, max_width=width)
         height = table.wrap(width, page_bottom - y)[1]
         if y + height <= min(first_below, page_bottom):
