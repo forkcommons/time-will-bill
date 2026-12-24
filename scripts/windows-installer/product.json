@@ -1,0 +1,7 @@
+{
+  "name": "Time and Billing",
+  "short_name": "TimeAndBilling",
+  "version": "5.25.0",
+  "publisher": "Fork Commons",
+  "default_port": 8080
+}
