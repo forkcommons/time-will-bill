@@ -31,7 +31,7 @@ SETUP_ISS = INSTALLER_DIR / "setup.iss"
 
 WINSW_VERSION = "v2.12.0"
 WINSW_URL = f"https://github.com/winsw/winsw/releases/download/{WINSW_VERSION}/WinSW.NET461.exe"
-WINSW_SHA256 = ""
+WINSW_SHA256 = "b5066b7bbdfba1293e5d15cda3caaea88fbeab35bd5b38c41c913d492aadfc4f"
 
 PROGRAM_ARCHIVE_PATHS = (
     "app",
