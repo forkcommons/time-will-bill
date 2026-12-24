@@ -6,11 +6,15 @@ import shutil
 import sqlite3
 import subprocess
 import tempfile
+import time
 from datetime import datetime
 from urllib.parse import urlparse
 from zipfile import ZIP_DEFLATED, ZipFile
 
 logger = logging.getLogger(__name__)
+
+_SQLITE_BACKUP_TIMEOUT_SECONDS = 60
+_SQLITE_RESTORE_TIMEOUT_SECONDS = 30
 
 
 def is_database_restore_in_progress(app) -> bool:
@@ -124,12 +128,22 @@ def _same_real_path(path_a: str | None, path_b: str | None) -> bool:
         return os.path.normcase(os.path.realpath(path_a)) == os.path.normcase(os.path.realpath(path_b))
 
 
-def _sqlite_online_backup(source_path: str, dest_path: str) -> None:
+def _sqlite_online_backup(source_path: str, dest_path: str, timeout_seconds: float | None = None) -> None:
     """Copy a SQLite database through SQLite's online backup API."""
-    src = sqlite3.connect(source_path, timeout=30)
-    dst = sqlite3.connect(dest_path, timeout=30)
+    if timeout_seconds is None:
+        timeout_seconds = _SQLITE_BACKUP_TIMEOUT_SECONDS
+    timeout_seconds = float(timeout_seconds)
+    connect_timeout = max(0.0, min(1.0, timeout_seconds))
+    src = sqlite3.connect(source_path, timeout=connect_timeout)
+    dst = sqlite3.connect(dest_path, timeout=connect_timeout)
+    deadline = time.monotonic() + timeout_seconds
+
+    def _check_deadline(status, remaining, total):
+        if status != sqlite3.SQLITE_DONE and time.monotonic() >= deadline:
+            raise TimeoutError("The database is busy. Try again later.")
+
     try:
-        src.backup(dst)
+        src.backup(dst, progress=_check_deadline)
         try:
             cur = dst.execute("PRAGMA wal_checkpoint(TRUNCATE)")
             cur.fetchall()
@@ -217,7 +231,11 @@ def create_backup(app) -> str:
         # Create DB artifact
         if db_type == "sqlite" and sqlite_path and os.path.exists(sqlite_path):
             tmp_db_artifact = os.path.join(tmp_dir, "db.sqlite")
-            _sqlite_online_backup(sqlite_path, tmp_db_artifact)
+            _sqlite_online_backup(
+                sqlite_path,
+                tmp_db_artifact,
+                timeout_seconds=_SQLITE_BACKUP_TIMEOUT_SECONDS,
+            )
         elif db_type == "postgresql":
             # Use parsed connection parameters (avoid SQLAlchemy driver suffix in URI)
             database_url = os.getenv("DATABASE_URL", db_uri)
@@ -397,10 +415,7 @@ def restore_backup(app, archive_path: str, progress_callback=None) -> tuple[bool
                     _ = json.load(f)
             except Exception as e:
                 # Log but continue - manifest reading failure is not critical
-                import logging
-
-                logger = logging.getLogger(__name__)
-                logger.debug(f"Failed to read backup manifest: {e}")
+                logger.debug("Failed to read backup manifest: %s", e)
 
         # Proactively close any open DB connections before modifying files
         try:
@@ -427,7 +442,15 @@ def restore_backup(app, archive_path: str, progress_callback=None) -> tuple[bool
             # Safety copy of current DB if exists (online backup API)
             if os.path.exists(sqlite_path):
                 safety_copy = sqlite_path + f".bak_{_now_timestamp()}"
-                _sqlite_online_backup(sqlite_path, safety_copy)
+                try:
+                    _sqlite_online_backup(
+                        sqlite_path,
+                        safety_copy,
+                        timeout_seconds=_SQLITE_RESTORE_TIMEOUT_SECONDS,
+                    )
+                except Exception as e:
+                    logger.error("Failed to copy SQLite database before restore: %s", type(e).__name__)
+                    return False, "Failed to write SQLite database file"
 
             # Write into the live DB through SQLite's online backup API
             dest_dir = os.path.dirname(sqlite_path)
@@ -437,7 +460,11 @@ def restore_backup(app, archive_path: str, progress_callback=None) -> tuple[bool
             last_err = None
             for _ in range(3):
                 try:
-                    _sqlite_online_backup(src_sqlite, sqlite_path)
+                    _sqlite_online_backup(
+                        src_sqlite,
+                        sqlite_path,
+                        timeout_seconds=_SQLITE_RESTORE_TIMEOUT_SECONDS,
+                    )
                     last_err = None
                     break
                 except Exception as e:

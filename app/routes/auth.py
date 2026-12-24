@@ -481,7 +481,13 @@ def login():
             # Normalize admin usernames from the live app config. An explicitly
             # empty list must stay empty (no implicit "admin" account).
             try:
-                admin_usernames = get_configured_admin_usernames(current_app.config)
+                from app.utils.database_bootstrap import create_default_admin_enabled
+
+                admin_usernames = (
+                    get_configured_admin_usernames(current_app.config)
+                    if create_default_admin_enabled(current_app)
+                    else []
+                )
             except Exception:
                 current_app.logger.warning("Failed to parse ADMIN_USERNAMES; no admin names promoted", exc_info=True)
                 admin_usernames = []

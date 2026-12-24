@@ -1763,8 +1763,11 @@ def create_app(config=None):
         try:
             from flask_login import current_user
 
+            from app.utils.database_bootstrap import create_default_admin_enabled
             from app.utils.deleted_usernames import is_configured_admin_username
 
+            if not create_default_admin_enabled(app):
+                return
             if not current_user or not getattr(current_user, "is_authenticated", False):
                 return
             if (

@@ -5,6 +5,8 @@ import logging
 import os
 import sqlite3
 import subprocess
+import sys
+import time
 from pathlib import Path
 from unittest.mock import patch
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -135,6 +137,88 @@ def test_empty_admin_usernames_does_not_make_self_registered_admin(app, client, 
         assert not user.is_admin
 
 
+@pytest.mark.parametrize("path", ["self-register-local", "self-register-none", "existing-login"])
+def test_create_default_admin_false_blocks_configured_username_admin_role(app, monkeypatch, path):
+    app.config["ADMIN_USERNAMES"] = ["admin"]
+    app.config["AUTH_METHOD"] = "none" if path == "self-register-none" else "local"
+    monkeypatch.setenv("CREATE_DEFAULT_ADMIN", "false")
+    monkeypatch.setenv("ALLOW_SELF_REGISTER", "true")
+
+    with app.app_context():
+        settings = Settings.get_settings()
+        settings.allow_self_register = True
+        if path == "existing-login":
+            existing = User(username="admin", role="user")
+            existing.is_active = True
+            existing.set_password("password123")
+            db.session.add(existing)
+        db.session.commit()
+
+    client = app.test_client()
+    response = client.post(
+        "/login",
+        data={
+            "username": "admin",
+            "password": "" if path == "self-register-none" else "password123",
+        },
+        follow_redirects=True,
+    )
+    assert response.status_code in (200, 302)
+    client.get("/timesheet")
+
+    with app.app_context():
+        user = User.query.filter_by(username="admin").first()
+        assert user is not None
+        assert user.role == "user"
+        assert not user.is_admin
+        assert not user.is_super_admin
+
+
+def test_root_app_cli_honors_create_default_admin_false(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    db_path = tmp_path / "root-app.sqlite"
+    env = os.environ.copy()
+    env.update(
+        {
+            "FLASK_ENV": "testing",
+            "CREATE_DEFAULT_ADMIN": "false",
+            "ADMIN_USERNAMES": "admin",
+            "DATABASE_URL": f"sqlite:///{db_path.as_posix()}",
+            "UPLOAD_FOLDER": str(tmp_path / "uploads"),
+            "INSTALLATION_CONFIG_DIR": str(tmp_path / "config"),
+            "SECRET_KEY": "test-secret-key",
+        }
+    )
+
+    init_result = subprocess.run(
+        [sys.executable, "-B", "-m", "flask", "--app", "app.py", "init-db"],
+        cwd=root,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert init_result.returncode == 0, init_result.stdout + init_result.stderr
+
+    check = sqlite3.connect(db_path)
+    try:
+        assert check.execute("SELECT username FROM users WHERE username = 'admin'").fetchall() == []
+    finally:
+        check.close()
+
+    create_result = subprocess.run(
+        [sys.executable, "-B", "-m", "flask", "--app", "app.py", "create-admin"],
+        cwd=root,
+        env=env,
+        input="another-admin\n",
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert create_result.returncode != 0
+    assert "first-setup" in (create_result.stdout + create_result.stderr)
+
+
 # --- Setup POST guard ----------------------------------------------------------------------------
 
 
@@ -249,6 +333,26 @@ def test_timesheet_day_and_week_render_without_platform_strftime(app, authentica
     week_html = week_response.get_data(as_text=True)
     assert "16 Nov" in week_html
     assert "22 Nov 2026" in week_html
+
+
+def test_timesheet_week_days_one_to_nine_have_no_leading_zero(app, authenticated_client):
+    cases = [
+        ("2026-01-04", "4 Jan 2026", "04 Jan 2026"),
+        ("2026-01-05", "5 Jan –", "05 Jan –"),
+        ("2026-02-01", "1 Feb 2026", "01 Feb 2026"),
+        ("2026-02-02", "2 Feb –", "02 Feb –"),
+        ("2026-02-02", "8 Feb 2026", "08 Feb 2026"),
+        ("2026-02-09", "9 Feb –", "09 Feb –"),
+        ("2026-04-06", "6 Apr –", "06 Apr –"),
+        ("2026-05-03", "3 May 2026", "03 May 2026"),
+        ("2026-06-07", "7 Jun 2026", "07 Jun 2026"),
+    ]
+    for query_date, expected, padded in cases:
+        response = authenticated_client.get(f"/timesheet/week?date={query_date}")
+        assert response.status_code == 200
+        html = response.get_data(as_text=True)
+        assert expected in html
+        assert padded not in html
 
 
 # --- Logging -------------------------------------------------------------------------------------
@@ -371,6 +475,57 @@ def test_sqlite_restore_can_write_into_existing_wal_file(tmp_path):
         assert check.execute("SELECT value FROM restored").fetchall() == [("new",)]
     finally:
         check.close()
+
+
+def test_sqlite_backup_and_restore_stop_when_database_is_locked(app, tmp_path, monkeypatch):
+    source = tmp_path / "source.sqlite"
+    src = sqlite3.connect(source)
+    src.execute("CREATE TABLE probe (value TEXT)")
+    src.execute("INSERT INTO probe VALUES ('new')")
+    src.commit()
+    src.close()
+
+    dest = tmp_path / "dest.sqlite"
+    locker = sqlite3.connect(dest)
+    locker.execute("CREATE TABLE probe (value TEXT)")
+    locker.commit()
+    locker.execute("BEGIN IMMEDIATE")
+    locker.execute("INSERT INTO probe VALUES ('held')")
+    started = time.monotonic()
+    try:
+        with pytest.raises(TimeoutError, match="busy"):
+            _sqlite_online_backup(source, dest, timeout_seconds=0.2)
+    finally:
+        locker.rollback()
+        locker.close()
+    assert time.monotonic() - started < 2
+
+    live = tmp_path / "live.sqlite"
+    live_db = sqlite3.connect(live)
+    live_db.execute("CREATE TABLE probe (value TEXT)")
+    live_db.execute("INSERT INTO probe VALUES ('old')")
+    live_db.commit()
+    live_db.close()
+
+    archive = tmp_path / "backup.zip"
+    with ZipFile(archive, "w", compression=ZIP_DEFLATED) as zf:
+        zf.write(source, "db.sqlite")
+
+    monkeypatch.setitem(app.config, "SQLALCHEMY_DATABASE_URI", f"sqlite:///{live.as_posix()}")
+    monkeypatch.setattr("app.utils.backup._SQLITE_RESTORE_TIMEOUT_SECONDS", 0.2)
+    monkeypatch.setattr("flask_migrate.upgrade", lambda *args, **kwargs: None)
+
+    locker = sqlite3.connect(live)
+    locker.execute("BEGIN IMMEDIATE")
+    locker.execute("INSERT INTO probe VALUES ('held')")
+    try:
+        ok, message = restore_backup(app, str(archive))
+    finally:
+        locker.rollback()
+        locker.close()
+
+    assert ok is False
+    assert message == "Failed to write SQLite database file"
 
 
 def test_backup_restores_program_uploads_and_static_uploads(app, tmp_path, monkeypatch):

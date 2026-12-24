@@ -19,7 +19,7 @@ _FIRST_SETUP_FIELDS = ("username", "password", "company_name", "timezone", "curr
 def _read_first_setup_payload(from_file):
     """Read and validate the first-setup JSON file."""
     try:
-        with open(from_file, "r", encoding="utf-8") as fh:
+        with open(from_file, "r", encoding="utf-8-sig") as fh:
             data = json.load(fh)
     except FileNotFoundError:
         raise ValueError("file not found")
@@ -148,12 +148,41 @@ def register_cli_commands(app):
         timezone_name = payload["timezone"]
         currency = payload["currency"]
 
+        from app.utils.installation import get_installation_config
+
+        installation_config = get_installation_config()
+
+        def setup_complete_on_disk():
+            try:
+                with open(installation_config.config_path, "r", encoding="utf-8") as fh:
+                    data = json.load(fh)
+            except (OSError, ValueError):
+                return False
+            return isinstance(data, dict) and data.get("setup_complete") is True
+
+        def mark_setup_complete():
+            installation_config.mark_setup_complete(telemetry_enabled=False)
+            if not setup_complete_on_disk():
+                click.echo(
+                    "Could not save that setup is complete. Check the data folder and try again.",
+                    err=True,
+                )
+                raise SystemExit(1)
+
         try:
             from app.models import Role
 
             if any(user.is_admin and user.has_password for user in User.query.all()):
                 db.session.rollback()
-                click.echo("An administrator with a password already exists. Nothing was changed.", err=True)
+                if setup_complete_on_disk():
+                    click.echo("An administrator with a password already exists. Nothing was changed.", err=True)
+                else:
+                    mark_setup_complete()
+                    click.echo(
+                        "An administrator with a password already exists. "
+                        "Setup was marked complete. Nothing else was changed.",
+                        err=True,
+                    )
                 raise SystemExit(3)
 
             user = User.query.filter_by(username=username).first()
@@ -199,15 +228,19 @@ def register_cli_commands(app):
             click.echo(f"Could not finish setup: {exc}", err=True)
             raise SystemExit(1)
 
-        from app.utils.installation import get_installation_config
-
-        get_installation_config().mark_setup_complete(telemetry_enabled=False)
+        mark_setup_complete()
         click.echo("First setup is complete.")
 
     @app.cli.command()
     @with_appcontext
     def create_admin():
         """Create an admin user"""
+        from app.utils.database_bootstrap import create_default_admin_enabled
+
+        if not create_default_admin_enabled(current_app):
+            click.echo("Admin creation is disabled. Use first-setup instead.", err=True)
+            raise SystemExit(1)
+
         username = click.prompt("Enter admin username")
         if not username:
             click.echo("Username cannot be empty")

@@ -85,7 +85,8 @@ def test_first_setup_refuses_when_admin_with_password_exists(app, cli_setup, tmp
         assert settings.company_name == "Original Co"
         assert settings.timezone == "UTC"
         assert settings.currency == "EUR"
-    assert installation_config.is_setup_complete() is False
+    assert installation_config.is_setup_complete() is True
+    assert installation_config._load_config().get("setup_complete") is True
 
 
 def test_first_setup_can_give_existing_passwordless_admin_a_password(app, cli_setup, tmp_path):
@@ -172,6 +173,41 @@ def test_first_setup_invalid_utf8_exits_2_and_deletes_file(app, cli_setup, tmp_p
     assert installation_config.is_setup_complete() is False
 
 
+def test_first_setup_accepts_utf8_bom(app, cli_setup, tmp_path):
+    runner, installation_config = cli_setup
+    input_path = tmp_path / "bom-first-setup.json"
+    input_path.write_bytes(b"\xef\xbb\xbf" + json.dumps(_payload()).encode("utf-8"))
+
+    result = runner.invoke(args=["first-setup", "--from-file", str(input_path)])
+
+    assert result.exit_code == 0, result.output
+    assert not input_path.exists()
+    with app.app_context():
+        user = User.query.filter_by(username="boss.user").first()
+        assert user is not None
+        assert user.is_admin
+        assert user.check_password("goodpass123")
+    assert installation_config.is_setup_complete() is True
+
+
+def test_first_setup_exits_nonzero_when_completion_cannot_be_saved(app, cli_setup, tmp_path, monkeypatch):
+    runner, installation_config = cli_setup
+
+    def fail_dump(*args, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr("app.utils.installation.json.dump", fail_dump)
+    input_path = _write_json(tmp_path / "first-setup.json", _payload())
+
+    result = runner.invoke(args=["first-setup", "--from-file", str(input_path)])
+
+    assert result.exit_code not in (0, 3), result.output
+    assert "Could not save that setup is complete." in result.output
+    assert "First setup is complete." not in result.output
+    assert not input_path.exists()
+    assert installation_config._load_config().get("setup_complete") is not True
+
+
 def test_first_setup_with_empty_admin_usernames_stays_closed_afterward(
     app, client, cli_setup, tmp_path, monkeypatch
 ):
@@ -213,6 +249,16 @@ def test_first_setup_with_empty_admin_usernames_stays_closed_afterward(
     assert response.status_code in (302, 303)
     with app.app_context():
         assert Settings.get_settings().company_name == original_company
+
+    client.get("/logout", follow_redirects=True)
+    login_response = client.post(
+        "/login",
+        data={"username": "boss.user", "password": "goodpass123"},
+        follow_redirects=False,
+    )
+    assert login_response.status_code in (302, 303)
+    assert "/login" not in login_response.headers.get("Location", "")
+    assert client.get("/timesheet").status_code == 200
 
 
 def test_first_setup_rejects_non_admin_username_conflict(app, cli_setup, tmp_path):

@@ -43,12 +43,15 @@ def init_db():
         print("Database initialized with default settings")
 
     # Create admin user if it doesn't exist (first username, stripped)
-    admin_username = os.getenv("ADMIN_USERNAMES", "admin").split(",")[0].strip()
-    if not User.query.filter_by(username=admin_username).first():
-        admin_user = User(username=admin_username, role="admin")
-        db.session.add(admin_user)
-        db.session.commit()
-        print(f"Created admin user: {admin_username}")
+    from app.utils.database_bootstrap import create_default_admin_enabled
+
+    if create_default_admin_enabled(app):
+        admin_username = os.getenv("ADMIN_USERNAMES", "admin").split(",")[0].strip()
+        if not User.query.filter_by(username=admin_username).first():
+            admin_user = User(username=admin_username, role="admin")
+            db.session.add(admin_user)
+            db.session.commit()
+            print(f"Created admin user: {admin_username}")
 
     print("Database initialization complete!")
 
@@ -56,6 +59,12 @@ def init_db():
 @app.cli.command()
 def create_admin():
     """Create an admin user"""
+    from app.utils.database_bootstrap import create_default_admin_enabled
+
+    if not create_default_admin_enabled(app):
+        print("Admin creation is disabled. Use first-setup instead.")
+        raise SystemExit(1)
+
     username = input("Enter admin username: ").strip()
     if not username:
         print("Username cannot be empty")
