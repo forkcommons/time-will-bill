@@ -782,6 +782,17 @@ def test_dead_lock_takeover_has_one_winner(app, tmp_path):
         assert jobs.release_lock(root, winners[0]) is True
 
 
+def test_new_lock_is_kept_when_a_dead_job_left_running_status(app, tmp_path):
+    root = _job_root(app, tmp_path)
+    old = "2000-01-01T00:00:00Z"
+    jobs.write_status(
+        root,
+        {"status": "running", "state": "running", "step": "load", "pid": 99999999, "heartbeat": old, "job_id": "dead"},
+    )
+    assert jobs.acquire_lock(root, "first") is True
+    assert jobs.acquire_lock(root, "second") is False
+
+
 def test_load_rechecks_loaded_and_ok_check_inside_lock(
     app, runner, admin_user, tmp_path, monkeypatch
 ):

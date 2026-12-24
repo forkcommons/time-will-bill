@@ -223,8 +223,9 @@ def _status_is_active(status: dict[str, Any] | None, root: Path, now: datetime |
 
 def is_job_active(root: Path) -> bool:
     status = read_status(root)
-    if isinstance(status, dict) and status.get("status") == "running":
-        return _status_is_active(status, root)
+    if _status_is_active(status, root):
+        return True
+    # A new lock counts even when an old, dead job left "running" in the status.
     path = lock_path(root)
     if not path.exists():
         return False
