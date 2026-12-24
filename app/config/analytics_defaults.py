@@ -7,9 +7,9 @@ be overridden via environment for the baked-in URL (operators who want zero
 egress disable sharing in Admin or set ENABLE_TELEMETRY=false).
 
 Key Privacy Protections:
-- Telemetry / census is OPT-OUT for new installs (on by default; disable anytime)
+- Telemetry / census is OPT-IN for new installs (off by default; enable anytime)
 - No personally identifiable information is ever collected
-- Users can disable anytime via admin dashboard
+- Users can turn it on or off anytime via the admin dashboard
 - Payload schema is fixed and documented
 
 DO NOT commit a production census URL unless intentional for official builds —
@@ -26,7 +26,7 @@ SENTRY_DSN_DEFAULT = "%%SENTRY_DSN_PLACEHOLDER%%"
 SENTRY_TRACES_RATE_DEFAULT = "0.1"
 
 # Telemetry Configuration (new installs; Admin/setup preference still gates sends)
-TELE_ENABLED_DEFAULT = "true"
+TELE_ENABLED_DEFAULT = "false"
 
 # Dockerfile default ARG APP_VERSION=dev-0; treat as unset so setup.py is used in generic images.
 _DOCKER_DEFAULT_APP_VERSION_PLACEHOLDER = "dev-0"
@@ -109,8 +109,8 @@ def get_analytics_config():
     Get analytics / census configuration.
 
     Census URL is embedded at build time for official images. Users control
-    whether anything is sent via the Admin/setup preference (on by default for
-    new installs; disable anytime).
+    whether anything is sent via the Admin/setup preference (off by default for
+    new installs; enable anytime).
     """
     census_url = CENSUS_URL_DEFAULT if not _is_placeholder(CENSUS_URL_DEFAULT) else ""
     census_url = (census_url or "").rstrip("/")
@@ -123,7 +123,7 @@ def get_analytics_config():
         "sentry_dsn": sentry_dsn,
         "sentry_traces_rate": float(SENTRY_TRACES_RATE_DEFAULT),
         "app_version": app_version,
-        "telemetry_enabled_default": True,
+        "telemetry_enabled_default": False,
         # Legacy keys kept empty so old callers do not see baked-in Grafana OTLP
         "otel_exporter_otlp_endpoint": "",
         "otel_exporter_otlp_token": "",

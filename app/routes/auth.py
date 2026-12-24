@@ -31,7 +31,7 @@ from app.utils.auth_method import (
 from app.utils.cache import get_cache
 from app.utils.config_manager import ConfigManager
 from app.utils.db import safe_commit
-from app.utils.deleted_usernames import is_username_reserved
+from app.utils.deleted_usernames import get_configured_admin_usernames, is_username_reserved
 from app.utils.posthog_funnels import track_onboarding_started
 from app.utils.safe_redirect import is_safe_next_url, safe_redirect, safe_redirect_target
 
@@ -478,12 +478,13 @@ def login():
                 flash(_("Invalid username or password"), "error")
                 return render_template("auth/login.html", **_login_template_vars())
 
-            # Normalize admin usernames from config
+            # Normalize admin usernames from the live app config. An explicitly
+            # empty list must stay empty (no implicit "admin" account).
             try:
-                admin_usernames = [u.strip().lower() for u in (Config.ADMIN_USERNAMES or [])]
+                admin_usernames = get_configured_admin_usernames(current_app.config)
             except Exception:
-                current_app.logger.warning("Failed to parse ADMIN_USERNAMES; defaulting to ['admin']", exc_info=True)
-                admin_usernames = ["admin"]
+                current_app.logger.warning("Failed to parse ADMIN_USERNAMES; no admin names promoted", exc_info=True)
+                admin_usernames = []
 
             # Check if user exists
             user = User.query.filter_by(username=username).first()

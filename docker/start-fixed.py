@@ -18,6 +18,20 @@ def _truthy(v: str) -> bool:
     return str(v or "").strip().lower() in ("1", "true", "yes", "y", "on")
 
 
+def _create_default_admin_enabled(app) -> bool:
+    config = getattr(app, "config", None) or {}
+    if "CREATE_DEFAULT_ADMIN" in config:
+        raw = config.get("CREATE_DEFAULT_ADMIN")
+    else:
+        raw = os.getenv("CREATE_DEFAULT_ADMIN", "true")
+    if raw is None:
+        return True
+    if isinstance(raw, bool):
+        return raw
+    text = str(raw).strip().lower()
+    return text not in ("0", "false", "no", "off")
+
+
 def resolve_gunicorn_max_requests(environ=None) -> int:
     """Resolve GUNICORN_MAX_REQUESTS for worker recycling.
 
@@ -687,29 +701,37 @@ def ensure_default_data(app):
                 except Exception as seed_err:
                     log(f"Demo sample data seed skipped: {seed_err}", "WARNING")
             else:
-                admin_usernames = [
-                    u.strip().lower() for u in os.getenv("ADMIN_USERNAMES", "admin").split(",") if u.strip()
-                ]
-                for username in admin_usernames[:5]:  # safety cap
-                    existing = User.query.filter_by(username=username).first()
-                    if not existing:
-                        u = User(username=username, role="admin")
-                        try:
-                            u.is_active = True
-                        except Exception:
-                            pass
-                        db.session.add(u)
-                    else:
-                        changed = False
-                        if getattr(existing, "role", None) != "admin":
-                            existing.role = "admin"
-                            changed = True
-                        if hasattr(existing, "is_active") and not getattr(existing, "is_active", True):
-                            existing.is_active = True
-                            changed = True
-                        if changed:
-                            db.session.add(existing)
-                db.session.commit()
+                if _create_default_admin_enabled(app):
+                    raw_admins = (
+                        app.config.get("ADMIN_USERNAMES")
+                        if "ADMIN_USERNAMES" in getattr(app, "config", {})
+                        else os.getenv("ADMIN_USERNAMES", "admin")
+                    )
+                    if isinstance(raw_admins, str):
+                        raw_admins = raw_admins.split(",")
+                    admin_usernames = [
+                        str(u).strip().lower() for u in (raw_admins or []) if u and str(u).strip()
+                    ]
+                    for username in admin_usernames[:5]:  # safety cap
+                        existing = User.query.filter_by(username=username).first()
+                        if not existing:
+                            u = User(username=username, role="admin")
+                            try:
+                                u.is_active = True
+                            except Exception:
+                                pass
+                            db.session.add(u)
+                        else:
+                            changed = False
+                            if getattr(existing, "role", None) != "admin":
+                                existing.role = "admin"
+                                changed = True
+                            if hasattr(existing, "is_active") and not getattr(existing, "is_active", True):
+                                existing.is_active = True
+                                changed = True
+                            if changed:
+                                db.session.add(existing)
+                    db.session.commit()
 
         log("Default data ensured", "SUCCESS")
         return True

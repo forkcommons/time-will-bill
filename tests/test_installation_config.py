@@ -81,17 +81,17 @@ class TestInstallationConfig:
         # Initially not complete
         assert not installation_config.is_setup_complete()
 
-        # Mark as complete (default telemetry_enabled=True for opt-out)
+        # Mark as complete (default telemetry_enabled=False for opt-in)
         installation_config.mark_setup_complete()
         assert installation_config.is_setup_complete()
-        assert installation_config.get_telemetry_preference() is True
+        assert installation_config.get_telemetry_preference() is False
         assert installation_config.get_census_consent_version() == 3
         assert not installation_config.needs_census_consent()
 
         # Verify persistence
         config2 = InstallationConfig()
         assert config2.is_setup_complete()
-        assert config2.get_telemetry_preference() is True
+        assert config2.get_telemetry_preference() is False
         assert config2.get_census_consent_version() == 3
 
     def test_telemetry_preference(self, installation_config):

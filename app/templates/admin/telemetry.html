@@ -6,7 +6,7 @@
 <div class="container mx-auto px-4 py-8 max-w-3xl">
     <div class="mb-6">
         <h1 class="text-3xl font-bold text-gray-900 dark:text-gray-100 mb-2">{{ _('Usage statistics') }}</h1>
-        <p class="text-gray-600 dark:text-gray-400">{{ _('Anonymous install statistics help us improve TimeTracker. New installs share by default; you can disable anytime. Your projects and time data stay on this server.') }}</p>
+        <p class="text-gray-600 dark:text-gray-400">{{ _('Anonymous install statistics help us improve TimeTracker. Sharing is off by default for new installs. You can turn it on or off anytime. Your projects and time data stay on this server.') }}</p>
     </div>
 
     {% if not telemetry.enabled %}
@@ -21,7 +21,7 @@
                     {{ _('A daily anonymous ping (app version and platform) tells us which releases are in the field. No emails, no project names, no time entries — ever.') }}
                 </p>
                 <ul class="mt-3 text-sm text-gray-600 dark:text-gray-400 list-disc list-inside space-y-1">
-                    <li>{{ _('On by default for new installs — disable here anytime to stop sharing') }}</li>
+                    <li>{{ _('Off by default for new installs — turn on here anytime to share') }}</li>
                     <li>{{ _('Nothing is sent while sharing is off') }}</li>
                     <li>{{ _('Same choice as during initial setup') }}</li>
                 </ul>

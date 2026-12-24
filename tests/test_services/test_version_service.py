@@ -99,6 +99,7 @@ class TestVersionServiceCache:
         fake.set = MagicMock()
 
         with app.app_context():
+            app.config["VERSION_CHECK_GITHUB_REPO"] = "owner/repo"
             with patch("app.services.version_service.get_cache", return_value=fake):
                 with patch.object(VersionService, "_fetch_from_github_api", return_value=None) as fetch:
                     r1 = VersionService.get_latest_release()
@@ -126,6 +127,7 @@ def test_github_fetch_uses_stale_on_failure(app):
     fake.set = MagicMock()
 
     with app.app_context():
+        app.config["VERSION_CHECK_GITHUB_REPO"] = "owner/repo"
         with patch("app.services.version_service.get_cache", return_value=fake):
             with patch.object(VersionService, "_fetch_from_github_api", return_value=None):
                 r = VersionService.get_latest_release()

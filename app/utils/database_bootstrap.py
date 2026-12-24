@@ -14,6 +14,25 @@ if TYPE_CHECKING:
     from flask import Flask
 
 
+def create_default_admin_enabled(app=None) -> bool:
+    """Return whether startup may create a default administrator account.
+
+    ``CREATE_DEFAULT_ADMIN`` defaults to true (the existing behaviour). When set
+    to false, no startup path creates an administrator account.
+    """
+    config = getattr(app, "config", None) or {}
+    if "CREATE_DEFAULT_ADMIN" in config:
+        raw = config.get("CREATE_DEFAULT_ADMIN")
+    else:
+        raw = os.getenv("CREATE_DEFAULT_ADMIN", "true")
+    if raw is None:
+        return True
+    if isinstance(raw, bool):
+        return raw
+    text = str(raw).strip().lower()
+    return text not in ("0", "false", "no", "off")
+
+
 def should_run_create_all(app: Flask | None = None) -> bool:
     """Return True when SQLAlchemy create_all is allowed for this process."""
     if os.getenv("SKIP_CREATE_ALL", "").strip().lower() in ("1", "true", "yes"):
@@ -114,36 +133,43 @@ def ensure_bootstrap_users(app: Flask) -> None:
         except Exception as seed_err:
             print(f"Demo sample data seed skipped: {seed_err}")
     else:
-        admin_username = app.config.get("ADMIN_USERNAMES", ["admin"])[0]
-        if not User.query.filter_by(username=admin_username).first():
-            from app.models import Role
+        if not create_default_admin_enabled(app):
+            return
 
-            bootstrap_password = (app.config.get("ADMIN_BOOTSTRAP_PASSWORD") or "").strip()
-            if not bootstrap_password:
-                print(
-                    f"Skipped creating default admin user '{admin_username}': "
-                    "set ADMIN_BOOTSTRAP_PASSWORD and restart to bootstrap."
-                )
-            else:
-                admin_user = User(username=admin_username, role="admin")
-                admin_user.is_active = True
-                admin_user.set_password(bootstrap_password)
-                admin_user.password_change_required = True
+        from app.utils.deleted_usernames import get_configured_admin_usernames
 
-                # Bootstrap as super_admin so they can promote other full admins in the UI.
-                super_admin_role = Role.query.filter_by(name="super_admin").first()
-                admin_role = Role.query.filter_by(name="admin").first()
-                if super_admin_role:
-                    admin_user.roles.append(super_admin_role)
-                elif admin_role:
-                    admin_user.roles.append(admin_role)
+        admin_usernames = get_configured_admin_usernames(app.config)
+        if admin_usernames:
+            admin_username = admin_usernames[0]
+            if not User.query.filter_by(username=admin_username).first():
+                from app.models import Role
 
-                db.session.add(admin_user)
-                db.session.commit()
-                print(
-                    f"Created default admin user: {admin_username} "
-                    "(password set from ADMIN_BOOTSTRAP_PASSWORD; change on first login)"
-                )
+                bootstrap_password = (app.config.get("ADMIN_BOOTSTRAP_PASSWORD") or "").strip()
+                if not bootstrap_password:
+                    print(
+                        f"Skipped creating default admin user '{admin_username}': "
+                        "set ADMIN_BOOTSTRAP_PASSWORD and restart to bootstrap."
+                    )
+                else:
+                    admin_user = User(username=admin_username, role="admin")
+                    admin_user.is_active = True
+                    admin_user.set_password(bootstrap_password)
+                    admin_user.password_change_required = True
+
+                    # Bootstrap as super_admin so they can promote other full admins in the UI.
+                    super_admin_role = Role.query.filter_by(name="super_admin").first()
+                    admin_role = Role.query.filter_by(name="admin").first()
+                    if super_admin_role:
+                        admin_user.roles.append(super_admin_role)
+                    elif admin_role:
+                        admin_user.roles.append(admin_role)
+
+                    db.session.add(admin_user)
+                    db.session.commit()
+                    print(
+                        f"Created default admin user: {admin_username} "
+                        "(password set from ADMIN_BOOTSTRAP_PASSWORD; change on first login)"
+                    )
 
         ensure_super_admin_exists(app)
 
@@ -155,6 +181,8 @@ def ensure_super_admin_exists(app: Flask) -> None:
 
     if app.config.get("DEMO_MODE"):
         return
+    if not create_default_admin_enabled(app):
+        return
 
     super_admin_role = Role.query.filter_by(name="super_admin").first()
     if not super_admin_role:
@@ -165,7 +193,9 @@ def ensure_super_admin_exists(app: Flask) -> None:
     if existing:
         return
 
-    admin_usernames = [u.strip().lower() for u in (app.config.get("ADMIN_USERNAMES") or ["admin"]) if u.strip()]
+    from app.utils.deleted_usernames import get_configured_admin_usernames
+
+    admin_usernames = get_configured_admin_usernames(app.config)
     candidate = None
     for username in admin_usernames:
         candidate = User.query.filter_by(username=username, is_active=True).first()

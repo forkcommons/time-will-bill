@@ -16,7 +16,7 @@ from typing import Dict, Optional
 
 # Bump when the meaning of census/telemetry consent changes and existing
 # installs should be asked again (e.g. always-on base telemetry -> opt-in census,
-# opt-in -> opt-out default, or a deliberate re-ask of installs that previously declined).
+# opt-out -> opt-in default, or a deliberate re-ask of installs that previously declined).
 CENSUS_CONSENT_VERSION = 3
 
 
@@ -108,11 +108,11 @@ class InstallationConfig:
         """Check if initial setup is complete"""
         return self._config.get("setup_complete", False)
 
-    def mark_setup_complete(self, telemetry_enabled: bool = True):
+    def mark_setup_complete(self, telemetry_enabled: bool = False):
         """Mark initial setup as complete and stamp current census consent version.
 
-        New installs default to sharing on (opt-out); pass False when the admin
-        unchecks the setup wizard box.
+        New installs default to sharing off (opt-in); pass True when the admin
+        checks the setup wizard box.
         """
         self._config["setup_complete"] = True
         self._config["telemetry_enabled"] = telemetry_enabled

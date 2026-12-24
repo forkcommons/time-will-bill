@@ -31,11 +31,15 @@ def setup_logging(app: Flask) -> None:
     default_log_path = os.path.abspath(
         os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "logs", "timetracker.log")
     )
-    log_file = os.getenv("LOG_FILE", default_log_path)
+    configured_log_file = os.getenv("LOG_FILE")
+    log_file = configured_log_file or default_log_path
 
-    json_log_path = os.path.abspath(
-        os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "logs", "app.jsonl")
-    )
+    if configured_log_file:
+        json_log_path = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(log_file)), "app.jsonl"))
+    else:
+        json_log_path = os.path.abspath(
+            os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "logs", "app.jsonl")
+        )
 
     request_id_filter = RequestIdFilter()
     handlers = [logging.StreamHandler()]

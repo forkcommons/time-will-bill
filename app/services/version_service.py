@@ -118,7 +118,9 @@ class VersionService:
 
     @classmethod
     def _fetch_from_github_api(cls) -> GithubReleaseData | None:
-        repo = (current_app.config.get("VERSION_CHECK_GITHUB_REPO") or "DRYTRIX/TimeTracker").strip()
+        repo = (current_app.config.get("VERSION_CHECK_GITHUB_REPO") or "").strip()
+        if not repo:
+            return None
         timeout = int(current_app.config.get("VERSION_CHECK_HTTP_TIMEOUT") or 10)
         include_prerelease = bool(current_app.config.get("ENABLE_PRE_RELEASE_NOTIFICATIONS"))
 
@@ -183,7 +185,9 @@ class VersionService:
     @classmethod
     def get_latest_release(cls) -> GithubReleaseData | None:
         """Return latest release metadata, using hot cache, then network, then stale cache."""
-        repo = (current_app.config.get("VERSION_CHECK_GITHUB_REPO") or "DRYTRIX/TimeTracker").strip()
+        repo = (current_app.config.get("VERSION_CHECK_GITHUB_REPO") or "").strip()
+        if not repo:
+            return None
         hot_key, stale_key = cls._cache_keys(repo)
         hot_ttl = int(current_app.config.get("VERSION_CHECK_GITHUB_CACHE_TTL") or 43200)
         stale_ttl = int(current_app.config.get("VERSION_CHECK_GITHUB_STALE_TTL") or 604800)
