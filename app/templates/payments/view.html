@@ -26,7 +26,7 @@
                 <div>
                     <label class="block text-sm font-medium text-gray-500 dark:text-gray-400 mb-1">Amount</label>
                     <p class="text-2xl font-bold text-green-600 dark:text-green-400">
-                        {{ payment.amount }} {{ payment.currency or 'EUR' }}
+                        {{ payment.amount }} {{ payment.currency or office_currency() }}
                     </p>
                 </div>
 
@@ -67,7 +67,7 @@
                     <label class="block text-sm font-medium text-gray-500 dark:text-gray-400 mb-1">Payment Method</label>
                     <p class="text-lg text-gray-900 dark:text-gray-100">
                         {% if payment.method %}
-                        <i class="fas fa-credit-card mr-2 text-gray-500"></i>{{ payment.method }}
+                        <i class="fas fa-credit-card mr-2 text-gray-500"></i>{{ payment.method|replace('_', ' ')|capitalize }}
                         {% else %}
                         N/A
                         {% endif %}
@@ -95,7 +95,7 @@
                 <div>
                     <label class="block text-sm font-medium text-gray-500 dark:text-gray-400 mb-1">Gateway Fee</label>
                     <p class="text-lg text-red-600 dark:text-red-400">
-                        {{ payment.gateway_fee }} {{ payment.currency or 'EUR' }}
+                        {{ payment.gateway_fee }} {{ payment.currency or office_currency() }}
                     </p>
                 </div>
 
@@ -103,7 +103,7 @@
                 <div>
                     <label class="block text-sm font-medium text-gray-500 dark:text-gray-400 mb-1">Net Amount</label>
                     <p class="text-lg text-green-600 dark:text-green-400">
-                        {{ payment.net_amount or payment.amount }} {{ payment.currency or 'EUR' }}
+                        {{ payment.net_amount or payment.amount }} {{ payment.currency or office_currency() }}
                     </p>
                 </div>
                 {% endif %}

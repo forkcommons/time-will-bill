@@ -7,6 +7,8 @@ from flask_login import current_user, login_required
 
 from app import db, log_event, track_event
 from app.models import Client, Invoice, Project, Quote, QuoteAttachment, QuoteImage, QuoteItem, QuoteTemplate
+from app.utils.office_money import office_currency
+from app.utils.tax_rates import paper_for
 from app.utils.config_manager import ConfigManager
 from app.utils.db import safe_commit
 from app.utils.error_handling import DEFAULT_CLIENT_ERROR, client_error_payload, client_error_response
@@ -139,7 +141,7 @@ def create_quote():
             hourly_rate = request.form.get("hourly_rate", "").strip()
             estimated_hours = request.form.get("estimated_hours", "").strip()
             tax_rate = request.form.get("tax_rate", "0").strip()
-            currency_code = request.form.get("currency_code", "EUR").strip()
+            currency_code = request.form.get("currency_code", office_currency()).strip()
             valid_until = request.form.get("valid_until", "").strip()
             notes = request.form.get("notes", "").strip()
             terms = request.form.get("terms", "").strip()
@@ -586,7 +588,7 @@ def edit_quote(quote_id):
         title = request.form.get("title", "").strip()
         description = request.form.get("description", "").strip()
         tax_rate = request.form.get("tax_rate", "0").strip()
-        currency_code = request.form.get("currency_code", "EUR").strip()
+        currency_code = request.form.get("currency_code", office_currency()).strip()
         valid_until = request.form.get("valid_until", "").strip()
         notes = request.form.get("notes", "").strip()
         terms = request.form.get("terms", "").strip()
@@ -1543,7 +1545,7 @@ def create_template():
 
         # Get template settings
         default_tax_rate = request.form.get("default_tax_rate", "0").strip()
-        default_currency_code = request.form.get("default_currency_code", "EUR").strip()
+        default_currency_code = request.form.get("default_currency_code", office_currency()).strip()
         default_payment_terms = request.form.get("default_payment_terms", "").strip() or None
         default_terms = request.form.get("default_terms", "").strip() or None
         default_valid_until_days = request.form.get("default_valid_until_days", type=int) or 30
@@ -1688,7 +1690,7 @@ def export_quote_pdf(quote_id):
         return safe_redirect(request.referrer, allow_absolute_same_host=True, fallback=url_for("quotes.list_quotes"))
 
     # Get page size from query parameter, default to A4
-    page_size_raw = request.args.get("size", "A4")
+    page_size_raw = request.args.get("size") or paper_for(quote.currency_code)
     current_app.logger.info(f"[PDF_EXPORT] PageSize from query param: '{page_size_raw}', QuoteID: {quote_id}")
 
     # Validate page size

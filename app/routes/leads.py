@@ -9,6 +9,7 @@ from flask_login import current_user, login_required
 
 from app import db
 from app.models import Client, Deal, Lead, LeadActivity
+from app.utils.office_money import office_currency
 from app.utils.db import safe_commit
 from app.utils.module_helpers import module_enabled
 from app.utils.permissions import admin_or_permission_required
@@ -134,7 +135,7 @@ def create_lead():
                 status=request.form.get("status", "new").strip(),
                 score=int(request.form.get("score", 0)),
                 estimated_value=estimated_value,
-                currency_code=request.form.get("currency_code", "EUR").strip(),
+                currency_code=request.form.get("currency_code", office_currency()).strip(),
                 notes=request.form.get("notes", "").strip() or None,
                 tags=request.form.get("tags", "").strip() or None,
                 owner_id=_resolve_lead_owner_id(request.form.get("owner_id")),
@@ -222,7 +223,7 @@ def edit_lead(lead_id):
             else:
                 lead.score = new_score
             lead.estimated_value = estimated_value
-            lead.currency_code = request.form.get("currency_code", "EUR").strip()
+            lead.currency_code = request.form.get("currency_code", office_currency()).strip()
             lead.notes = request.form.get("notes", "").strip() or None
             lead.tags = request.form.get("tags", "").strip() or None
             lead.owner_id = _resolve_lead_owner_id(request.form.get("owner_id"))

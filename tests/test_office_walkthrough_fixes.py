@@ -217,3 +217,139 @@ def test_page_scripts_are_not_broken():
         if "</script>" in line:
             script_open = False
         assert not (script_open and "<form" in line), line
+
+
+def _office(**values):
+    settings = Settings.get_settings()
+    for name, value in values.items():
+        setattr(settings, name, value)
+    db.session.commit()
+    return settings
+
+
+def test_new_records_get_the_time_of_the_office(app, user, monkeypatch):
+    """created_at was the time in Rome: the settings could not be read while something was being saved."""
+    from app.utils.timezone import now_in_app_timezone
+
+    monkeypatch.delenv("TZ", raising=False)
+    _office(timezone="America/Denver")
+    quote = _quote(user)
+    now = now_in_app_timezone().replace(tzinfo=None)
+    assert now_in_app_timezone().tzinfo.key == "America/Denver"
+    assert abs(quote.created_at - now) < timedelta(minutes=2)
+
+
+def test_reading_the_time_zone_saves_nothing(app, user):
+    from app.utils.timezone import get_app_timezone
+
+    _office(timezone="America/Denver")
+    client = Client(name="Not saved yet")
+    db.session.add(client)
+    assert get_app_timezone() == "America/Denver"
+    assert client in db.session.new
+    db.session.rollback()
+
+
+@pytest.mark.parametrize(
+    "path", ["/expenses/create", "/payments/create", "/quotes/create", "/quote-templates/create", "/mileage/create"]
+)
+def test_new_forms_start_with_the_money_of_the_office(admin_authenticated_client, app, path):
+    import re
+
+    _office(currency="USD")
+    page = admin_authenticated_client.get(path)
+    if page.status_code == 404:
+        pytest.skip("no such page")
+    html = page.get_data(as_text=True)
+    name = r'[^>]*name="(?:default_)?currency(?:_code)?"'
+    field = re.search(rf"<select{name}.*?</select>|<input{name}[^>]*>", html, re.S).group()
+    chosen = re.findall(r'value="([A-Z]{3})"\s*selected', field) or re.findall(r'value="([A-Z]{3})"', field)
+    assert chosen == ["USD"]
+
+
+def _quote(user):
+    from app.models import Quote, QuoteItem
+
+    client = Client(name="Smith & Jones", address="12 Main St")
+    db.session.add(client)
+    db.session.flush()
+    quote = Quote(
+        quote_number="Q-1", client_id=client.id, title="Estate plan", created_by=user.id, currency_code="USD"
+    )
+    db.session.add(quote)
+    db.session.flush()
+    db.session.add(QuoteItem(quote_id=quote.id, description="Will and trust", quantity=5, unit_price=250))
+    db.session.commit()
+    quote.calculate_totals()
+    db.session.commit()
+    return quote
+
+
+def test_a_quote_pdf_is_a_quote_with_client_and_lines(app, user):
+    from pypdf import PdfReader
+
+    from app.utils.pdf_generator import QuotePDFGenerator
+
+    with app.test_request_context():
+        pdf = QuotePDFGenerator(_quote(user), settings=Settings.get_settings(), page_size="Letter").generate_pdf()
+    text = "\n".join(page.extract_text() for page in PdfReader(io.BytesIO(pdf)).pages)
+    for word in ("QUOTE", "Q-1", "Smith & Jones", "12 Main St", "Will and trust", "1,250.00 USD"):
+        assert word in text
+    for word in ("INVOICE", "No data", "Client Name", "Due Date"):
+        assert word not in text
+
+
+def test_a_dollar_bill_has_no_buttons_for_other_countries(admin_authenticated_client, app, user):
+    from app.models import Invoice
+
+    client = Client(name="Buttons Inc")
+    db.session.add(client)
+    db.session.flush()
+    bills = {}
+    for number, currency in (("B-1", "USD"), ("B-2", "EUR")):
+        bill = Invoice(
+            invoice_number=number,
+            project_id=None,
+            client_id=client.id,
+            client_name=client.name,
+            due_date=date.today(),
+            created_by=user.id,
+            currency_code=currency,
+        )
+        bill.status = "sent"
+        db.session.add(bill)
+        db.session.commit()
+        bills[currency] = admin_authenticated_client.get(f"/invoices/{bill.id}").get_data(as_text=True)
+    assert "Download XRechnung" not in bills["USD"] and "Download FatturaPA" not in bills["USD"]
+    assert "Download XRechnung" in bills["EUR"]
+    assert "Pay Online" not in bills["USD"]
+    for word in ("Record Payment", "Export PDF", "Duplicate", "Export CSV"):
+        assert word in bills["USD"]
+
+
+def test_pages_do_not_link_to_parts_that_are_off(admin_authenticated_client, app):
+    settings = Settings.get_settings()
+    settings.disabled_module_ids = ["mileage", "per_diem", "custom_reports", "scheduled_reports", "integrations"]
+    db.session.commit()
+    expenses = admin_authenticated_client.get("/expenses").get_data(as_text=True)
+    assert "/mileage/create" not in expenses and "/per-diem/create" not in expenses
+    reports = admin_authenticated_client.get("/reports").get_data(as_text=True)
+    for address in ("/reports/builder", "/reports/scheduled", "/calendar/integrations"):
+        assert f'href="{address}' not in reports
+
+
+def test_the_socket_can_read_the_office_address_outside_a_request(app):
+    import threading
+
+    import flask
+
+    from app.utils.urls import get_configured_app_base_url
+
+    _office(app_base_url="http://office.test:8080")
+    seen = []
+
+    thread = threading.Thread(target=lambda: seen.append((flask.has_app_context(), get_configured_app_base_url(app))))
+    thread.start()
+    thread.join()
+    assert seen[0][0] is False
+    assert seen[0][1]

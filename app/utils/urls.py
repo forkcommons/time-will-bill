@@ -15,7 +15,7 @@ from contextlib import contextmanager
 from typing import Iterator, Optional
 from urllib.parse import urlparse
 
-from flask import current_app, has_request_context, request, url_for
+from flask import current_app, has_app_context, has_request_context, request, url_for
 from werkzeug.routing import BuildError
 
 logger = logging.getLogger(__name__)
@@ -75,6 +75,10 @@ def get_configured_app_base_url(app=None) -> Optional[str]:
     """
     if app is None:
         app = current_app._get_current_object()
+    elif not has_app_context():
+        # The live-update socket checks its address outside a request
+        with app.app_context():
+            return get_configured_app_base_url(app)
 
     try:
         from app.models import Settings

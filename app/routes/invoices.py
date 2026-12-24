@@ -1453,8 +1453,17 @@ def view_invoice(invoice_id):
         approval=approval,
         link_templates_by_field=link_templates_by_field,
         series_label=_series_label(invoice),
+        can_pay_online=_can_pay_online(),
         **_issue_and_correct_context(invoice),
     )
+
+
+def _can_pay_online():
+    """Whether the office has set up a card payment service."""
+    from app.services.checkout_service import CheckoutService
+    from app.utils.module_helpers import is_module_enabled
+
+    return is_module_enabled("payment_gateways") and bool(CheckoutService().get_checkout_gateway())
 
 
 def _series_label(invoice):

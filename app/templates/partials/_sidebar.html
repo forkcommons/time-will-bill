@@ -130,7 +130,9 @@
                         {% set nav_active_calendar = ep.startswith('calendar.view_calendar') %}
                         {% set nav_active_calendar_integrations = ep.startswith('calendar.list_integrations') or ep.startswith('calendar.connect') or ep.startswith('calendar.disconnect') %}
                         <li>{{ nav_sub(url_for('calendar.view_calendar'), _('Calendar View'), nav_active_calendar) }}</li>
+                        {% if is_module_enabled('integrations') %}
                         <li>{{ nav_sub(url_for('calendar.list_integrations'), _('Integrations'), nav_active_calendar_integrations) }}</li>
+                        {% endif %}
                     </ul>
                 </div>
             </li>

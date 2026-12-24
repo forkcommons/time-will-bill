@@ -97,7 +97,7 @@
 
 {% block scripts_extra %}
 <script nonce="{{ csp_nonce() }}">
-document.getElementById('communication_date').value = new Date().toISOString().slice(0, 16);
+document.getElementById('communication_date').value = localIso(new Date(), 16);
 (async function () {
   const select = document.getElementById('template_id');
   if (!select) return;

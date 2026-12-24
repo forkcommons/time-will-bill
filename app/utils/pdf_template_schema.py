@@ -358,6 +358,27 @@ def get_default_template(page_size: str = "A4", first_layout: bool = False) -> D
     }
 
 
+def get_default_quote_template(page_size: str = "A4") -> Dict[str, Any]:
+    """The default layout for quotes: the invoice layout with the words and the dates of a quote."""
+    template = get_default_template(page_size)
+    texts = {
+        "INVOICE": "QUOTE",
+        "Invoice #:": "Quote #:",
+        "Bill To:": "Prepared for:",
+        "Due Date:": "Valid until:",
+        "{{ invoice.notes if invoice.notes else 'Thank you for your business!' }}": (
+            "{{ [quote.notes, quote.terms] | select | join('\n') }}"
+        ),
+    }
+    for element in template["elements"]:
+        text = element.get("text")
+        if text in texts:
+            element["text"] = texts[text]
+        elif text and "else 'N/A'" in text:
+            element["text"] = text.replace("else 'N/A'", "else '-'")
+    return template
+
+
 def get_page_dimensions_mm(page_size: str) -> Dict[str, float]:
     """
     Get page dimensions in millimeters for a given page size.

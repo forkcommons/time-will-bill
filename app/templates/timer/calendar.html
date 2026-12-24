@@ -501,9 +501,9 @@ document.addEventListener('DOMContentLoaded', function() {
       const startDate = new Date(selection.start);
       const endDate = new Date(selection.end);
 
-      document.getElementById('createStartDate').value = startDate.toISOString().split('T')[0];
+      document.getElementById('createStartDate').value = localIso(startDate, 10);
       document.getElementById('createStartTime').value = startDate.toTimeString().slice(0, 5);
-      document.getElementById('createEndDate').value = endDate.toISOString().split('T')[0];
+      document.getElementById('createEndDate').value = localIso(endDate, 10);
       document.getElementById('createEndTime').value = endDate.toTimeString().slice(0, 5);
 
       openModal('eventCreateModal');
@@ -602,9 +602,9 @@ document.addEventListener('DOMContentLoaded', function() {
 
     document.getElementById('createProject').value = pid;
     loadTasksForProject(pid, 'create');
-    document.getElementById('createStartDate').value = now.toISOString().split('T')[0];
+    document.getElementById('createStartDate').value = localIso(now, 10);
     document.getElementById('createStartTime').value = now.toTimeString().slice(0, 5);
-    document.getElementById('createEndDate').value = later.toISOString().split('T')[0];
+    document.getElementById('createEndDate').value = localIso(later, 10);
     document.getElementById('createEndTime').value = later.toTimeString().slice(0, 5);
 
     openModal('eventCreateModal');
@@ -1256,8 +1256,8 @@ document.addEventListener('DOMContentLoaded', function() {
       const data = {
         project_id: props.project_id,
         task_id: props.task_id,
-        start_time: newStart.toISOString().slice(0, 16),
-        end_time: newEnd.toISOString().slice(0, 16),
+        start_time: localIso(newStart, 16),
+        end_time: localIso(newEnd, 16),
         notes: props.notes,
         tags: props.tags,
         billable: props.billable

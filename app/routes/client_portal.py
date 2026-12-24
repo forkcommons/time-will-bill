@@ -45,6 +45,7 @@ from app.services.checkout_service import CheckoutService
 from app.services.client_approval_service import ClientApprovalService
 from app.services.client_notification_service import ClientNotificationService
 from app.services.payment_gateway_service import PaymentGatewayService
+from app.utils.office_money import office_currency
 from app.utils.session_user import session_user_id
 from app.utils.backup import is_database_restore_in_progress
 from app.utils.db import safe_commit
@@ -58,7 +59,7 @@ def _display_currency(invoices):
     for invoice in invoices or []:
         if getattr(invoice, "currency_code", None):
             return invoice.currency_code
-    return "EUR"
+    return office_currency()
 
 
 def _resolve_portal_contact(client):

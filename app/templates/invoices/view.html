@@ -12,26 +12,23 @@
 <div class="flex flex-wrap gap-2 items-center">
     {% if invoice_uses_visual_layout(invoice) %}
     <select id="pdf-size-selector" class="bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 border border-gray-300 dark:border-gray-600 rounded-lg px-3 py-2 text-sm font-medium hover:bg-gray-50 dark:hover:bg-gray-600 focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent">
-        <option value="A4">A4</option>
-        <option value="Letter">Letter</option>
+        <option value="A4"{% if paper_for(invoice.currency_code) == 'A4' %} selected{% endif %}>A4</option>
+        <option value="Letter"{% if paper_for(invoice.currency_code) == 'Letter' %} selected{% endif %}>Letter</option>
         <option value="Legal">Legal</option>
         <option value="A3">A3</option>
         <option value="A5">A5</option>
         <option value="Tabloid">Tabloid</option>
     </select>
     {% endif %}
-    <a id="export-pdf-link" href="{{ url_for('invoices.export_invoice_pdf', invoice_id=invoice.id) }}" class="btn bg-secondary text-white hover:bg-secondary-dark">{{ _('Export PDF') }}</a>
-    <a id="export-csv-link" href="{{ url_for('invoices.export_invoice_csv', invoice_id=invoice.id) }}" class="btn btn-secondary">{{ _('Export CSV') }}</a>
+    <a id="export-pdf-link" href="{{ url_for('invoices.export_invoice_pdf', invoice_id=invoice.id) }}" class="btn btn-secondary">{{ _('Export PDF') }}</a>
 </div>
-<a id="duplicate-link" href="{{ url_for('invoices.duplicate_invoice', invoice_id=invoice.id) }}" class="btn btn-secondary"
-   title="{{ _('A new draft with the same lines') }}">{{ _('Duplicate') }}</a>
 {% if invoice.status == 'draft' %}
 <button type="button" id="markIssuedButton" onclick="markInvoiceIssued()" class="btn btn-success"
         title="{{ _('The invoice is ready: lines and amounts are locked, its time entries are billed') }}">
     <i class="fas fa-lock mr-1"></i>{{ _('Mark as issued') }}
 </button>
 {% endif %}
-<button type="button" onclick="showSendEmailModal()" class="btn bg-blue-500 text-white hover:bg-blue-600">
+<button type="button" onclick="showSendEmailModal()" class="btn btn-primary">
     <i class="fas fa-envelope mr-1"></i>Send Email
 </button>
 {% if peppol_enabled %}
@@ -47,12 +44,6 @@
     <i class="fas fa-file-code mr-1"></i>{{ _('Download UBL') }}
 </a>
 {% endif %}
-<a href="{{ url_for('invoices.export_invoice_xrechnung', invoice_id=invoice.id) }}" class="btn bg-amber-700 text-white hover:bg-amber-800">
-    <i class="fas fa-file-export mr-1"></i>{{ _('Download XRechnung') }}
-</a>
-<a href="{{ url_for('invoices.export_invoice_fatturapa', invoice_id=invoice.id) }}" class="btn bg-green-700 text-white hover:bg-green-800">
-    <i class="fas fa-file-code mr-1"></i>{{ _('Download FatturaPA') }}
-</a>
 {% if sdi_enabled %}
 <button type="button"
         onclick="sendInvoiceSdi()"
@@ -61,14 +52,15 @@
     <i class="fas fa-paper-plane mr-1"></i>{{ _('Send via SDI') }}
 </button>
 {% endif %}
-{% if invoice.status != 'paid' and invoice.status != 'cancelled' %}
-<a href="{{ url_for('payment_gateways.pay_invoice', invoice_id=invoice.id) }}" class="btn bg-blue-500 text-white hover:bg-blue-600">
+<a href="{{ url_for('payments.create_payment', invoice_id=invoice.id) }}" class="btn btn-success">{{ _('Record Payment') }}</a>
+{% if invoice.status != 'paid' and invoice.status != 'cancelled' and can_pay_online %}
+<a href="{{ url_for('payment_gateways.pay_invoice', invoice_id=invoice.id) }}" class="btn btn-secondary">
     <i class="fas fa-credit-card mr-1"></i>{{ _('Pay Online') }}
 </a>
 {% endif %}
 {% if can_correct %}
 <details class="relative" id="correctMenu">
-    <summary class="btn bg-amber-600 text-white hover:bg-amber-700 cursor-pointer list-none">
+    <summary class="btn btn-secondary cursor-pointer list-none">
         <i class="fas fa-undo mr-1"></i>{{ _('Correct') }} <i class="fas fa-chevron-down ml-1 text-xs"></i>
     </summary>
     <div class="absolute right-0 mt-2 w-64 z-30 bg-card-light dark:bg-card-dark border border-border-light dark:border-border-dark rounded-lg shadow-lg py-1">
@@ -103,10 +95,25 @@
     <i class="fas fa-ban mr-1"></i>{{ _('Cancel invoice') }}
 </button>
 {% endif %}
-<a href="{{ url_for('payments.create_payment', invoice_id=invoice.id) }}" class="btn bg-green-500 text-white hover:bg-green-600">{{ _('Record Payment') }}</a>
-<button type="button" onclick="showDeleteModal('{{ invoice.id }}', '{{ invoice.invoice_number }}')" class="btn btn-danger">
-    <i class="fas fa-trash mr-1"></i>Delete
+<details class="relative" id="moreMenu">
+    <summary class="btn btn-secondary cursor-pointer list-none">{{ _('More') }} <i class="fas fa-chevron-down ml-1 text-xs"></i></summary>
+    <div class="absolute right-0 mt-2 w-64 z-30 bg-card-light dark:bg-card-dark border border-border-light dark:border-border-dark rounded-lg shadow-lg py-1">
+        <a id="duplicate-link" href="{{ url_for('invoices.duplicate_invoice', invoice_id=invoice.id) }}" class="block w-full text-left px-4 py-2 hover:bg-background-light dark:hover:bg-background-dark"
+   title="{{ _('A new draft with the same lines') }}">{{ _('Duplicate') }}</a>
+        <a id="export-csv-link" href="{{ url_for('invoices.export_invoice_csv', invoice_id=invoice.id) }}" class="block w-full text-left px-4 py-2 hover:bg-background-light dark:hover:bg-background-dark">{{ _('Export CSV') }}</a>
+        {% if uses_vat(invoice.currency_code) %}
+        <a href="{{ url_for('invoices.export_invoice_xrechnung', invoice_id=invoice.id) }}" class="block w-full text-left px-4 py-2 hover:bg-background-light dark:hover:bg-background-dark">
+    <i class="fas fa-file-export mr-2"></i>{{ _('Download XRechnung') }}
+</a>
+        <a href="{{ url_for('invoices.export_invoice_fatturapa', invoice_id=invoice.id) }}" class="block w-full text-left px-4 py-2 hover:bg-background-light dark:hover:bg-background-dark">
+    <i class="fas fa-file-code mr-2"></i>{{ _('Download FatturaPA') }}
+</a>
+        {% endif %}
+        <button type="button" onclick="showDeleteModal('{{ invoice.id }}', '{{ invoice.invoice_number }}')" class="block w-full text-left text-rose-700 dark:text-rose-400 px-4 py-2 hover:bg-background-light dark:hover:bg-background-dark">
+    <i class="fas fa-trash mr-2"></i>{{ _('Delete') }}
 </button>
+    </div>
+</details>
 </div>
 {% endset %}
 {% set number_subtitle = None %}
@@ -403,7 +410,7 @@
                         <span class="text-xs text-gray-500 dark:text-gray-400">(Fee: {{ "%.2f"|format(payment.gateway_fee) }})</span>
                         {% endif %}
                     </td>
-                    <td class="p-2">{{ payment.method or 'N/A' }}</td>
+                    <td class="p-2">{{ (payment.method or '—')|replace('_', ' ')|capitalize }}</td>
                     <td class="p-2 text-sm">
                         {% if payment.reference %}
                             {% set link_template = link_templates_by_field.get('payment_reference') if link_templates_by_field else None %}

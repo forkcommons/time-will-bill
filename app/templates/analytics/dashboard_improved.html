@@ -788,7 +788,7 @@ class EnhancedAnalyticsDashboard {
         ].map(r => r.join(',')).join('\n');
         const blob = new Blob([csvContent], { type: 'text/csv' });
         const url = window.URL.createObjectURL(blob);
-        const a = document.createElement('a'); a.href = url; a.download = `analytics-${new Date().toISOString().split('T')[0]}.csv`; a.click(); window.URL.revokeObjectURL(url);
+        const a = document.createElement('a'); a.href = url; a.download = `analytics-${localIso(new Date(), 10)}.csv`; a.click(); window.URL.revokeObjectURL(url);
     }
 
     formatNumber(num) { return new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(num); }

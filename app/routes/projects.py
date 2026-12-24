@@ -41,6 +41,7 @@ from app.models import (
     UserFavoriteProject,
 )
 from app.services import ProjectService
+from app.utils.office_money import office_currency
 from app.utils.db import safe_commit
 from app.utils.error_handling import DEFAULT_CLIENT_ERROR, client_error_payload, client_error_response, safe_log
 from app.utils.permissions import admin_or_permission_required, permission_required
@@ -1832,7 +1833,7 @@ def add_cost(project_id):
         cost_date_str = request.form.get("cost_date", "").strip()
         billable = request.form.get("billable") == "on"
         notes = request.form.get("notes", "").strip()
-        currency_code = request.form.get("currency_code", "EUR").strip()
+        currency_code = request.form.get("currency_code", office_currency()).strip()
 
         # Validate required fields
         if not description or not _has_cost_category() or not amount or not cost_date_str:
@@ -1908,7 +1909,7 @@ def edit_cost(project_id, cost_id):
         cost_date_str = request.form.get("cost_date", "").strip()
         billable = request.form.get("billable") == "on"
         notes = request.form.get("notes", "").strip()
-        currency_code = request.form.get("currency_code", "EUR").strip()
+        currency_code = request.form.get("currency_code", office_currency()).strip()
 
         # Validate required fields
         if not description or not _has_cost_category() or not amount or not cost_date_str:
@@ -2298,7 +2299,7 @@ def _parse_recurring_cost_form(project_id):
     next_run_date_str = request.form.get("next_run_date", "").strip()
     end_date_str = request.form.get("end_date", "").strip()
     billable = request.form.get("billable") == "on"
-    currency_code = request.form.get("currency_code", "EUR").strip()
+    currency_code = request.form.get("currency_code", office_currency()).strip()
     is_active = request.form.get("is_active") == "on" if "is_active" in request.form else True
 
     if not description or not _has_cost_category() or not amount or not frequency or not next_run_date_str:
@@ -2560,7 +2561,7 @@ def add_good(project_id):
         unit_price = request.form.get("unit_price", "").strip()
         sku = request.form.get("sku", "").strip()
         billable = request.form.get("billable") == "on"
-        currency_code = request.form.get("currency_code", "EUR").strip()
+        currency_code = request.form.get("currency_code", office_currency()).strip()
         stock_item_id = request.form.get("stock_item_id", type=int) or None
 
         # Validate required fields
@@ -2649,7 +2650,7 @@ def edit_good(project_id, good_id):
         unit_price = request.form.get("unit_price", "").strip()
         sku = request.form.get("sku", "").strip()
         billable = request.form.get("billable") == "on"
-        currency_code = request.form.get("currency_code", "EUR").strip()
+        currency_code = request.form.get("currency_code", office_currency()).strip()
 
         # Validate required fields
         if not name or not unit_price:

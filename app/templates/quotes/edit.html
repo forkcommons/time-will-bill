@@ -258,9 +258,9 @@
                 <div class="min-w-0">
                     <label for="currency_code" class="form-label">{{ _('Currency') }}</label>
                     <select id="currency_code" name="currency_code" class="form-input">
-                        <option value="EUR" {% if quote.currency_code == 'EUR' %}selected{% endif %}>EUR</option>
-                        <option value="USD" {% if quote.currency_code == 'USD' %}selected{% endif %}>USD</option>
-                        <option value="GBP" {% if quote.currency_code == 'GBP' %}selected{% endif %}>GBP</option>
+                        {% for code in currency_choices(quote.currency_code) %}
+                        <option value="{{ code }}"{% if code == (quote.currency_code or office_currency()) %} selected{% endif %}>{{ code }}</option>
+                        {% endfor %}
                     </select>
                 </div>
                 <div class="min-w-0">

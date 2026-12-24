@@ -69,8 +69,8 @@ document.addEventListener('DOMContentLoaded', function() {
     const startDate = new Date(today);
     startDate.setMonth(startDate.getMonth() - 3);
 
-    document.getElementById('startDate').value = startDate.toISOString().split('T')[0];
-    document.getElementById('endDate').value = new Date(today.getTime() + 90 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+    document.getElementById('startDate').value = localIso(startDate, 10);
+    document.getElementById('endDate').value = localIso(new Date(today.getTime() + 90 * 24 * 60 * 60 * 1000), 10);
 
     loadGanttChart();
 });

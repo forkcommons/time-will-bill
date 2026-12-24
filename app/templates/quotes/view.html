@@ -26,8 +26,8 @@
     {% endif %}
     <div class="flex gap-2 items-center">
         <select id="pdf-size-selector" class="bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 border border-gray-300 dark:border-gray-600 rounded-lg px-3 py-2 text-sm font-medium hover:bg-gray-50 dark:hover:bg-gray-600 focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent">
-            <option value="A4">A4</option>
-            <option value="Letter">Letter</option>
+            <option value="A4"{% if paper_for(quote.currency_code) == 'A4' %} selected{% endif %}>A4</option>
+            <option value="Letter"{% if paper_for(quote.currency_code) == 'Letter' %} selected{% endif %}>Letter</option>
             <option value="Legal">Legal</option>
             <option value="A3">A3</option>
             <option value="A5">A5</option>

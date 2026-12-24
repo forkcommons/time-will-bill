@@ -2,7 +2,7 @@
 
 A new database had texts such as "Your Company Address" in the settings. They were printed on bills.
 The first standard design printed a company address of two lines on top of "Bill To". A design that
-somebody changed is left as it is.
+somebody changed is left as it is. The standard design of a quote said "INVOICE" and had no lines.
 
 Revision ID: 240_office_defaults
 Revises: 239_pdf_credit_line
@@ -42,9 +42,12 @@ def upgrade():
         if column in columns:
             bind.execute(sa.text(f"UPDATE settings SET {column} = '' WHERE {column} = :example"), {"example": example})
 
-    from app.utils.pdf_template_schema import get_default_template
+    from app.utils.pdf_template_schema import get_default_quote_template, get_default_template
 
-    for table in ("invoice_pdf_templates", "quote_pdf_templates"):
+    for table, new_layout in (
+        ("invoice_pdf_templates", get_default_template),
+        ("quote_pdf_templates", get_default_quote_template),
+    ):
         if not {"id", "page_size", "template_json"} <= _columns(table):
             continue
         for row in bind.execute(sa.text(f"SELECT id, page_size, template_json FROM {table}")).fetchall():
@@ -55,7 +58,7 @@ def upgrade():
             if unchanged:
                 bind.execute(
                     sa.text(f"UPDATE {table} SET template_json = :design WHERE id = :id"),
-                    {"design": json.dumps(get_default_template(row.page_size)), "id": row.id},
+                    {"design": json.dumps(new_layout(row.page_size)), "id": row.id},
                 )
 
 

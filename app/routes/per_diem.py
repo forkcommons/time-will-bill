@@ -10,6 +10,7 @@ from flask_login import current_user, login_required
 from app import db, log_event, track_event
 from app.constants import SUPPORTED_CURRENCIES
 from app.models import Client, PerDiem, PerDiemRate, Project, Settings
+from app.utils.office_money import office_currency
 from app.utils.db import safe_commit
 from app.utils.error_handling import DEFAULT_CLIENT_ERROR, client_error_payload, client_error_response
 from app.utils.module_helpers import module_enabled
@@ -774,7 +775,7 @@ def create_rate():
             lunch_rate=request.form.get("lunch_rate") or None,
             dinner_rate=request.form.get("dinner_rate") or None,
             incidental_rate=request.form.get("incidental_rate") or None,
-            currency_code=request.form.get("currency_code", "EUR"),
+            currency_code=request.form.get("currency_code", office_currency()),
             effective_from=datetime.strptime(effective_from, "%Y-%m-%d").date(),
             effective_to=(
                 datetime.strptime(request.form.get("effective_to"), "%Y-%m-%d").date()
@@ -834,7 +835,7 @@ def edit_rate(rate_id):
         rate.incidental_rate = (
             Decimal(request.form.get("incidental_rate")) if request.form.get("incidental_rate") else None
         )
-        rate.currency_code = request.form.get("currency_code", "EUR")
+        rate.currency_code = request.form.get("currency_code", office_currency())
         rate.effective_from = datetime.strptime(effective_from, "%Y-%m-%d").date()
         rate.effective_to = (
             datetime.strptime(request.form.get("effective_to"), "%Y-%m-%d").date()

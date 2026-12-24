@@ -1892,3 +1892,5 @@ html:not(.dark) .text-gray-400 { color: #5b6472; }
 .toastui-editor-contents .placeholder, .ProseMirror .placeholder { color: #5b6472 !important; }
 /* A link inside a sentence needs more than a colour */
 main p a:not(.btn):not([class*="bg-"]), main li > a.text-primary { text-decoration: underline; }
+.btn-success { background-color: #047857 !important; color: #fff; }
+.time-entry-badge { color: #0b1220 !important; }

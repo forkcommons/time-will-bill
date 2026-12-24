@@ -108,3 +108,13 @@ def tax_word(currency_code):
     from flask_babel import gettext as _
 
     return _("Tax") if (currency_code or "").upper() in TAX_WORD_CURRENCIES else _("VAT")
+
+
+def uses_vat(currency_code):
+    """Whether bills in this currency can need a VAT category (S, Z, AE ...)."""
+    return (currency_code or "").upper() not in TAX_WORD_CURRENCIES
+
+
+def paper_for(currency_code):
+    """Paper that offices with this money use."""
+    return "Letter" if (currency_code or "").upper() in ("USD", "CAD") else "A4"

@@ -102,10 +102,9 @@
                     </label>
                     <select name="currency_code" id="currency_code"
                             class="form-input">
-                        <option value="EUR" {% if not expense or expense.currency_code == 'EUR' %}selected{% endif %}>EUR</option>
-                        <option value="USD" {% if expense and expense.currency_code == 'USD' %}selected{% endif %}>USD</option>
-                        <option value="GBP" {% if expense and expense.currency_code == 'GBP' %}selected{% endif %}>GBP</option>
-                        <option value="CHF" {% if expense and expense.currency_code == 'CHF' %}selected{% endif %}>CHF</option>
+                        {% for code in currency_choices((expense.currency_code if expense else none)) %}
+                        <option value="{{ code }}"{% if code == ((expense.currency_code if expense else none) or office_currency()) %} selected{% endif %}>{{ code }}</option>
+                        {% endfor %}
                     </select>
                 </div>
             </div>
@@ -329,7 +328,7 @@ document.getElementById('project_id').addEventListener('change', function() {
 
 // Set default expense date to today if creating new
 {% if not expense %}
-document.getElementById('expense_date').value = new Date().toISOString().split('T')[0];
+document.getElementById('expense_date').value = localIso(new Date(), 10);
 {% endif %}
 </script>
 

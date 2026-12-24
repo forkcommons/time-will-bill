@@ -1987,17 +1987,17 @@ class QuotePDFGenerator:
                         exc_info=True,
                     )
                     # Fall back to generating default in memory if parsing fails
-                    from app.utils.pdf_template_schema import get_default_template
+                    from app.utils.pdf_template_schema import get_default_quote_template
 
-                    template_json_dict = get_default_template(self.page_size)
+                    template_json_dict = get_default_quote_template(self.page_size)
             else:
                 # Fallback: generate default in memory if ensure_template_json() didn't work
                 current_app.logger.warning(
                     f"[PDF_EXPORT] ensure_template_json() didn't populate quote template_json, using in-memory default - PageSize: '{self.page_size}', TemplateID: {template.id}, QuoteID: {quote_id}"
                 )
-                from app.utils.pdf_template_schema import get_default_template
+                from app.utils.pdf_template_schema import get_default_quote_template
 
-                template_json_dict = get_default_template(self.page_size)
+                template_json_dict = get_default_quote_template(self.page_size)
 
         # Always use ReportLab template renderer with JSON
         debug_print(f"[DEBUG] Using ReportLab template renderer for page size {self.page_size}")
@@ -2057,6 +2057,8 @@ class QuotePDFGenerator:
 
     def _prepare_quote_template_context(self):
         """Prepare data context for quote template rendering"""
+        from app.utils.pdf_generator_fallback import format_quote_item_description_for_pdf
+
         # Convert SQLAlchemy objects to simple structures for template
         from types import SimpleNamespace
 
@@ -2105,6 +2107,24 @@ class QuotePDFGenerator:
 
         # Project
         quote_wrapper.project = self.quote.project if hasattr(self.quote, "project") else None
+
+        # The layouts use the names of an invoice
+        client = quote_wrapper.client
+        quote_wrapper.display_number = self.quote.quote_number
+        quote_wrapper.issue_date = self.quote.created_at
+        quote_wrapper.due_date = self.quote.valid_until
+        quote_wrapper.client_name = client.name if client else ""
+        quote_wrapper.client_address = (client.address or "") if client else ""
+        quote_wrapper.client_email = (client.email or "") if client else ""
+        quote_wrapper.all_line_items = [
+            SimpleNamespace(
+                description=format_quote_item_description_for_pdf(item),
+                quantity=item.quantity,
+                unit_price=item.unit_price,
+                total_amount=item.total_amount,
+            )
+            for item in quote_wrapper.items
+        ]
 
         # Settings
         settings_wrapper = SimpleNamespace()

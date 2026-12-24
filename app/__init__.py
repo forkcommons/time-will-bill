@@ -790,6 +790,15 @@ def create_app(config=None):
     # `{% from "..." import ... %}` (i.e. without context), which does not receive
     # context-processor values. A global is visible everywhere and still resolves the
     # nonce per request, because `g` is read at call time.
+    from app.utils.office_money import currency_choices, office_currency
+
+    from app.utils.tax_rates import TAX_WORD_CURRENCIES, paper_for, uses_vat
+
+    app.jinja_env.globals["office_currency"] = office_currency
+    app.jinja_env.globals["uses_vat"] = uses_vat
+    app.jinja_env.globals["paper_for"] = paper_for
+    app.jinja_env.globals["tax_word_currencies"] = sorted(TAX_WORD_CURRENCIES)
+    app.jinja_env.globals["currency_choices"] = currency_choices
     app.jinja_env.globals["csp_nonce"] = lambda: getattr(g, "csp_nonce", "")
 
     # Ensure compatibility with tests and different Flask-Login versions:
