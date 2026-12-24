@@ -534,7 +534,7 @@ class InvoiceService:
             invoice.amount_paid = invoice.total_amount
             invoice.payment_status = "fully_paid"
             if not invoice.payment_date:
-                invoice.payment_date = datetime.utcnow().date()
+                invoice.payment_date = date.today()
             if payment_reference:
                 invoice.payment_reference = payment_reference
 

@@ -1,3 +1,4 @@
+from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
 
 from app import db
@@ -231,14 +232,14 @@ class Invoice(db.Model):
     @property
     def is_overdue(self):
         """Check if invoice is overdue"""
-        return self.status in ["sent", "issued", "overdue"] and utc_now_naive().date() > self.due_date
+        return self.status in ["sent", "issued", "overdue"] and date.today() > self.due_date
 
     @property
     def days_overdue(self):
         """Calculate days overdue"""
         if not self.is_overdue:
             return 0
-        return (utc_now_naive().date() - self.due_date).days
+        return (date.today() - self.due_date).days
 
     @property
     def is_paid(self):
@@ -305,7 +306,7 @@ class Invoice(db.Model):
         )
 
         self.amount_paid = (self.amount_paid or 0) + Decimal(str(amount))
-        self.payment_date = payment_date or utc_now_naive().date()
+        self.payment_date = payment_date or date.today()
         if payment_method:
             self.payment_method = payment_method
         if payment_reference:
@@ -562,7 +563,7 @@ class Invoice(db.Model):
         try:
             from .tax_rule import TaxRule  # local import to avoid circular
 
-            today = self.issue_date or utc_now_naive().date()
+            today = self.issue_date or date.today()
             query = TaxRule.query.filter(TaxRule.active == True)
             # constrain by date range
             query = query.filter(

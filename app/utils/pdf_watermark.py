@@ -1,8 +1,7 @@
 """
 Optional "Generated with Time Will Bill" footer watermark for exported PDFs.
 
-Drawn on every page unless the instance has an activated supporter / license key
-(Settings.donate_ui_hidden via is_license_activated).
+Drawn on every page only when an admin turned it on (Settings.pdf_credit_line, off by default).
 """
 
 from __future__ import annotations
@@ -11,8 +10,6 @@ from typing import Callable, Optional
 
 from reportlab.lib import colors
 from reportlab.lib.units import cm
-
-from app.utils.license_utils import is_license_activated
 
 WATERMARK_TEXT = "Generated with Time Will Bill"
 WATERMARK_URL = "https://github.com/forkcommons/time-will-bill"
@@ -23,16 +20,16 @@ WATERMARK_X = 1.5 * cm
 
 
 def should_draw_watermark(settings=None) -> bool:
-    """Return True when the PDF watermark should be drawn (unlicensed instance)."""
+    """Return True when the PDF watermark should be drawn (turned on in the settings)."""
     if settings is None:
         try:
             from app.models import Settings
 
             settings = Settings.get_settings()
         except Exception:
-            # No app/DB context: default to showing the watermark.
-            return True
-    return not is_license_activated(settings)
+            # No app/DB context: the default is off.
+            return False
+    return bool(getattr(settings, "pdf_credit_line", False))
 
 
 def draw_watermark(canv, doc) -> None:
