@@ -365,7 +365,7 @@ class GitHubConnector(BaseConnector):
         if not user:
             return {
                 "status": 200,
-                "body": {"ok": True, "skipped": f"no TimeTracker user mapped to '{github_login}'"},
+                "body": {"ok": True, "skipped": f"no Time Will Bill user mapped to '{github_login}'"},
             }
 
         project_id = cfg.get("default_project_id")

@@ -665,12 +665,12 @@ class QuickBooksConnector(BaseConnector):
                     "type": "select",
                     "label": "Sync Direction",
                     "options": [
-                        {"value": "quickbooks_to_timetracker", "label": "QuickBooks → TimeTracker (Import only)"},
-                        {"value": "timetracker_to_quickbooks", "label": "TimeTracker → QuickBooks (Export only)"},
+                        {"value": "quickbooks_to_timetracker", "label": "QuickBooks → Time Will Bill (Import only)"},
+                        {"value": "timetracker_to_quickbooks", "label": "Time Will Bill → QuickBooks (Export only)"},
                         {"value": "bidirectional", "label": "Bidirectional (Two-way sync)"},
                     ],
                     "default": "timetracker_to_quickbooks",
-                    "description": "Choose how data flows between QuickBooks and TimeTracker",
+                    "description": "Choose how data flows between QuickBooks and Time Will Bill",
                 },
                 {
                     "name": "sync_items",
@@ -733,8 +733,8 @@ class QuickBooksConnector(BaseConnector):
                     "label": "Customer Mappings",
                     "required": False,
                     "placeholder": '{"1": "qb_customer_id_123", "2": "qb_customer_id_456"}',
-                    "description": "JSON mapping of TimeTracker client IDs to QuickBooks customer IDs",
-                    "help": 'Map your TimeTracker clients to QuickBooks customers. Format: {"timetracker_client_id": "quickbooks_customer_id"}',
+                    "description": "JSON mapping of Time Will Bill client IDs to QuickBooks customer IDs",
+                    "help": 'Map your Time Will Bill clients to QuickBooks customers. Format: {"timetracker_client_id": "quickbooks_customer_id"}',
                 },
                 {
                     "name": "item_mappings",
@@ -742,8 +742,8 @@ class QuickBooksConnector(BaseConnector):
                     "label": "Item Mappings",
                     "required": False,
                     "placeholder": '{"service_1": "qb_item_id_123"}',
-                    "description": "JSON mapping of TimeTracker invoice items to QuickBooks items",
-                    "help": "Map your TimeTracker services/products to QuickBooks items",
+                    "description": "JSON mapping of Time Will Bill invoice items to QuickBooks items",
+                    "help": "Map your Time Will Bill services/products to QuickBooks items",
                 },
                 {
                     "name": "account_mappings",
@@ -751,8 +751,8 @@ class QuickBooksConnector(BaseConnector):
                     "label": "Account Mappings",
                     "required": False,
                     "placeholder": '{"expense_category_1": "qb_account_id_123"}',
-                    "description": "JSON mapping of TimeTracker expense category IDs to QuickBooks account IDs",
-                    "help": "Map your TimeTracker expense categories to QuickBooks accounts",
+                    "description": "JSON mapping of Time Will Bill expense category IDs to QuickBooks account IDs",
+                    "help": "Map your Time Will Bill expense categories to QuickBooks accounts",
                 },
             ],
             "required": ["realm_id"],
@@ -776,7 +776,7 @@ class QuickBooksConnector(BaseConnector):
                 },
                 {
                     "title": "Data Mapping",
-                    "description": "Map TimeTracker data to QuickBooks",
+                    "description": "Map Time Will Bill data to QuickBooks",
                     "fields": ["default_expense_account_id", "customer_mappings", "item_mappings", "account_mappings"],
                 },
             ],
@@ -893,7 +893,7 @@ class QuickBooksConnector(BaseConnector):
                     "TxnDate": entry.start_time.strftime("%Y-%m-%d"),
                     "Hours": int(hours),
                     "Minutes": int(round((hours - int(hours)) * 60)),
-                    "Description": (entry.notes or "")[:4000] or f"TimeTracker entry {entry.id}",
+                    "Description": (entry.notes or "")[:4000] or f"Time Will Bill entry {entry.id}",
                 }
                 if item_id:
                     payload["ItemRef"] = {"value": str(item_id)}

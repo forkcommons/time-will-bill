@@ -10,7 +10,7 @@ TOKEN_RETRY_MARKER="$DIR/.env.tunnel-token-retry"
 
 usage() {
     cat <<'EOF'
-Set up Time and Billing on a Linux server.
+Set up Time Will Bill on a Linux server.
 
 Usage:
   ./setup.sh [options]
@@ -560,8 +560,8 @@ if [[ "$RESUME" -eq 0 ]]; then
         umask 077
         set -o noclobber
         printf '%s\n' \
-            "# Time and Billing server settings. Keep this file private." \
-            "PROJECT_NAME=time-and-billing" \
+            "# Time Will Bill server settings. Keep this file private." \
+            "PROJECT_NAME=time-will-bill" \
             "COMPOSE_PROFILES=$MODE" \
             "SITE_ADDRESS=$SITE_ADDRESS" \
             "CADDY_TLS=$CADDY_TLS" \

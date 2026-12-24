@@ -136,10 +136,10 @@
                             <li><a href="{{ url_for('user.settings') }}" class="tt-chrome-menu-item"><i class="fas fa-cog w-4"></i> {{ _('My Settings') }}</a></li>
                             <li class="sm:hidden border-t border-border-light dark:border-border-dark"><button type="button" class="tt-chrome-menu-item w-full text-left" onclick="document.getElementById('theme-toggle')?.click()"><i class="fas fa-moon w-4" aria-hidden="true"></i> {{ _('Theme') }}</button></li>
                             <li class="sm:hidden"><a href="{{ url_for('user.settings') }}#language" class="tt-chrome-menu-item"><i class="fas fa-globe w-4" aria-hidden="true"></i> {{ _('Language') }}</a></li>
-                            {% if current_user.is_authenticated %}
+                            {% if current_user.is_authenticated and support_ui_enabled %}
                             <li><a href="{{ url_for('user.license') }}" class="tt-chrome-menu-item"><i class="fas fa-key w-4"></i> {{ _('License') }}</a></li>
                             {% endif %}
-                            {% if current_user.is_authenticated and not is_license_activated %}
+                            {% if current_user.is_authenticated and support_ui_enabled and not is_license_activated %}
                             <li><button type="button" class="js-open-support-modal w-full text-left flex flex-col gap-0.5 px-4 py-2 text-sm text-amber-600 dark:text-amber-400 hover:bg-background-light dark:hover:bg-background-dark"><span class="font-medium"><i class="fas fa-heart w-4" aria-hidden="true"></i> {{ _('Support TimeTracker') }}</span><span class="text-xs text-text-muted-light dark:text-text-muted-dark">{{ _('Donate or get a supporter license') }}</span></button></li>
                             {% endif %}
                             <li class="border-t border-border-light dark:border-border-dark"><a href="{{ url_for('auth.logout') }}" class="tt-chrome-menu-item text-rose-600 dark:text-rose-400"><i class="fas fa-sign-out-alt w-4"></i> {{ _('Logout') }}</a></li>

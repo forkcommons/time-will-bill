@@ -8,6 +8,7 @@
         <p class="text-gray-600 dark:text-gray-400 mt-2">{{ _('Manage your account settings and preferences') }}</p>
     </div>
 
+    {% if support_ui_enabled %}
     <details class="bg-card-light dark:bg-card-dark rounded-lg shadow-md group mb-6" open>
         <summary class="flex items-center justify-between p-6 cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden">
             <h2 class="text-xl font-semibold text-gray-900 dark:text-white flex items-center flex-wrap gap-2">
@@ -34,6 +35,7 @@
             </div>
         </div>
     </details>
+    {% endif %}
 
     <form method="POST" class="space-y-8">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
@@ -663,11 +665,13 @@
             </div>
         </details>
 
+        {% if support_ui_enabled %}
         <p class="text-sm text-text-muted-light dark:text-text-muted-dark">
             {{ _('Supporter status is configured instance-wide by administrators in Admin → Settings.') }}
             {{ _('Anyone can become a Supporter:') }}
             <a href="{{ support_purchase_url }}" target="_blank" rel="noopener noreferrer" class="text-blue-600 dark:text-blue-400 hover:underline">{{ _('Support TimeTracker') }}</a>.
         </p>
+        {% endif %}
 
         <!-- Save Button - Sticky on mobile -->
         <div class="sticky bottom-0 z-10 bg-background-light/95 dark:bg-background-dark/95 backdrop-blur-sm border-t border-border-light dark:border-border-dark -mx-4 px-4 py-3 sm:static sm:bg-transparent sm:dark:bg-transparent sm:backdrop-blur-none sm:border-0 sm:mx-0 sm:px-0 sm:py-0">

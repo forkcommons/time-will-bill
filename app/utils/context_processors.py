@@ -210,7 +210,7 @@ def register_context_processors(app):
         support_ui_json = None
         layout_support_prompt = None
         support_usage_stats_modal = None
-        if getattr(current_user, "is_authenticated", False):
+        if current_app.config.get("SUPPORT_UI_ENABLED") and getattr(current_user, "is_authenticated", False):
             try:
                 from app.config.support_ui import (
                     build_support_checkout_urls,
@@ -297,7 +297,8 @@ def register_context_processors(app):
                 support_usage_stats_modal = None
 
         return {
-            "app_name": "Time Tracker",
+            "app_name": "Time Will Bill",
+            "support_ui_enabled": bool(current_app.config.get("SUPPORT_UI_ENABLED")),
             "app_version": version_value,
             "is_admin_user": is_admin_user,
             "show_census_consent": show_census_consent,

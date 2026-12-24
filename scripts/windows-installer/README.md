@@ -33,9 +33,9 @@ The installer copies to `%ProgramFiles%\<name>`:
 
 It keeps data in `%ProgramData%\<name>`:
 
-- `timeandbilling.db`, `settings.json`, `uploads\`, `files\`, `static_uploads\`, `backups\`, `logs\`
+- `timewillbill.db`, `settings.json`, `uploads\`, `files\`, `static_uploads\`, `backups\`, `logs\`
 - After first setup, `backups\settings-copy.json` is a copy of `settings.json`
-- An unfinished first setup moves an old database aside as `timeandbilling.unfinished-<time>.db`
+- An unfinished first setup moves an old database aside as `timewillbill.unfinished-<time>.db`
 
 Two junctions point the app back to data:
 

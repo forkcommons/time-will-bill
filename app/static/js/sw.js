@@ -137,10 +137,10 @@ self.addEventListener('push', (event) => {
   try {
     data = event.data ? event.data.json() : {};
   } catch (e) {
-    data = { title: 'TimeTracker', message: event.data ? event.data.text() : '' };
+    data = { title: 'Time Will Bill', message: event.data ? event.data.text() : '' };
   }
   const isIdle = data.kind === 'idle_timeout' || data.kind === 'idle_needs_review';
-  const title = data.title || 'TimeTracker';
+  const title = data.title || 'Time Will Bill';
   const options = {
     body: data.message || '',
     tag: 'tt-' + (data.kind || 'note'),

@@ -31,7 +31,7 @@ class BackupService:
             # Generate backup filename
             if not backup_name:
                 timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-                backup_name = f"timetracker_backup_{timestamp}.sql"
+                backup_name = f"timewillbill_backup_{timestamp}.sql"
 
             backup_path = os.path.join(self.backup_dir, backup_name)
 

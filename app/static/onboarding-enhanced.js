@@ -526,7 +526,7 @@ class EnhancedOnboardingManager {
         return [
             {
                 target: '#sidebar',
-                title: 'Welcome to TimeTracker! 👋',
+                title: 'Welcome to Time Will Bill! 👋',
                 content: 'Let\'s take a quick tour to help you get started. This is your main navigation where you can access all features. <strong>Tip:</strong> Click the arrow icon to collapse the sidebar and maximize your workspace.',
                 position: 'right'
             },

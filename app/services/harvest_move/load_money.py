@@ -1016,7 +1016,7 @@ def _load_invoices(context: HarvestLoadContext) -> list[_LoadedInvoice]:
                 description = f"{description} ({format(quantity, 'f')} x {format(unit_price, 'f')})"
                 context.warnings.append(
                     f"Harvest invoice {harvest_id} line {position + 1}: quantity/unit_price was rounded "
-                    f"in TimeTracker ({format(quantity, 'f')} x {format(unit_price, 'f')})."
+                    f"in Time Will Bill ({format(quantity, 'f')} x {format(unit_price, 'f')})."
                 )
             item = InvoiceItem(
                 invoice_id=invoice.id,

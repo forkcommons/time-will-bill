@@ -218,7 +218,7 @@ def create_backup(app) -> str:
 
     backups_dir = _get_backup_root_dir(app)
     timestamp = _now_timestamp()
-    archive_name = f"timetracker_backup_{timestamp}.zip"
+    archive_name = f"timewillbill_backup_{timestamp}.zip"
     archive_path = os.path.join(backups_dir, archive_name)
 
     db_type, db_uri, sqlite_path = _detect_db_type_and_path(app)
@@ -325,7 +325,7 @@ def create_backup(app) -> str:
 def prune_old_backups(app, retention_days: int | None = None) -> int:
     """Delete backup archives older than ``retention_days``.
 
-    Only removes ``timetracker_backup_*.zip`` files under the backup root
+    Only removes ``timewillbill_backup_*.zip`` files under the backup root
     (skips restore_* temporary archives). Returns the number of files removed.
     """
     if retention_days is None:
@@ -349,7 +349,7 @@ def prune_old_backups(app, retention_days: int | None = None) -> int:
         for name in os.listdir(backups_dir):
             if not name.endswith(".zip") or name.startswith("restore_"):
                 continue
-            if not name.startswith("timetracker_backup_"):
+            if not name.startswith("timewillbill_backup_"):
                 continue
             path = os.path.join(backups_dir, name)
             if not os.path.isfile(path):

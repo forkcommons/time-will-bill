@@ -1771,7 +1771,7 @@ def calendar_export():
         ical_lines = [
             "BEGIN:VCALENDAR",
             "VERSION:2.0",
-            "PRODID:-//TimeTracker//Calendar Export//EN",
+            "PRODID:-//Time Will Bill//Calendar Export//EN",
             "CALSCALE:GREGORIAN",
             "METHOD:PUBLISH",
         ]

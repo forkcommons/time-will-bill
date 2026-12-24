@@ -74,7 +74,7 @@ ALLOWED_TIME_ENTRY_EXPORT_COLUMNS = {
 }
 
 
-def create_time_entries_excel(entries, filename_prefix="timetracker_export", columns=None):
+def create_time_entries_excel(entries, filename_prefix="timewillbill_export", columns=None):
     """Create Excel file from time entries
 
     Args:

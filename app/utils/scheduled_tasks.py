@@ -1449,7 +1449,7 @@ def _send_idle_push(entry, unanswered_action="review"):
         "title": "Still working?",
         "message": message,
         "type": "warning",
-        "action": {"url": "/", "label": "Open TimeTracker"},
+        "action": {"url": "/", "label": "Open Time Will Bill"},
         "timer_id": entry.id,
         "idle_notified_at": entry.idle_notified_at.isoformat() if entry.idle_notified_at else None,
         "idle_unanswered_action": unanswered_action,
@@ -1608,7 +1608,7 @@ def _deliver_push_to_subscriptions(user, subscriptions, note) -> int:
 
     body = {
         "kind": note.get("kind"),
-        "title": note.get("title") or "TimeTracker",
+        "title": note.get("title") or "Time Will Bill",
         "message": note.get("message") or "",
         "type": note.get("type") or "info",
         "action": note.get("action") or None,

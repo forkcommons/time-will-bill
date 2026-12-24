@@ -279,7 +279,7 @@ def register_cli_commands(app):
                 return
             backup_dir = os.path.join(os.path.dirname(db_path), "backups")
             os.makedirs(backup_dir, exist_ok=True)
-            backup_filename = f"timetracker_backup_{timestamp}.db"
+            backup_filename = f"timewillbill_backup_{timestamp}.db"
             backup_path = os.path.join(backup_dir, backup_filename)
             # The newest changes can be in the -wal file, so do not copy the .db file alone.
             from app.utils.backup import _sqlite_online_backup

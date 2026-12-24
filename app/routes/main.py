@@ -480,7 +480,7 @@ def dashboard():
 
     usage_support_stats = UsageStatsService.get_for_user(current_user.id, month_hours=float(month_hours or 0))
     is_supporter = is_license_activated(settings_obj)
-    ui_show_donate = getattr(current_user, "ui_show_donate", True)
+    ui_show_donate = current_app.config.get("SUPPORT_UI_ENABLED") and getattr(current_user, "ui_show_donate", True)
     support_dashboard_prompt = SupportPromptService.pick_dashboard_prompt(
         session,
         user_stats,
@@ -609,6 +609,12 @@ def dashboard():
     template_data["dashboard_present_ids"] = [item["id"] for item in dashboard_grid]
     template_data["default_widget_order"] = list(DEFAULT_WIDGET_ORDER)
     template_data["default_dashboard_grid"] = [dict(i) for i in DEFAULT_GRID]
+    if not current_app.config.get("SUPPORT_UI_ENABLED"):
+        # Without this, the edit view offers a "Support" box that can never show anything.
+        for key in ("widget_ids", "widget_order", "default_widget_order"):
+            template_data[key] = [w for w in template_data[key] if w != "support"]
+        for key in ("dashboard_grid", "default_dashboard_grid"):
+            template_data[key] = [i for i in template_data[key] if i["id"] != "support"]
 
     return render_template("main/dashboard.html", **template_data)
 
@@ -787,6 +793,8 @@ def help():
 @login_required
 def donate():
     """Donation page explaining why donations are important"""
+    if not current_app.config.get("SUPPORT_UI_ENABLED"):
+        return redirect(url_for("main.about"))
     from app.models import TimeEntry
 
     # Get user engagement metrics
@@ -915,7 +923,7 @@ def request_soft_support_prompt():
 
     settings_obj = Settings.get_settings()
     is_supporter = is_license_activated(settings_obj)
-    ui_show = getattr(current_user, "ui_show_donate", True)
+    ui_show = current_app.config.get("SUPPORT_UI_ENABLED") and getattr(current_user, "ui_show_donate", True)
     try:
         suppressed = DonationInteraction.has_recent_key_checkout_click(current_user.id, days=7)
     except Exception:

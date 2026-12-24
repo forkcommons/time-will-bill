@@ -177,9 +177,9 @@ class SlackAttendanceConnector(BaseConnector):
         user = self.resolve_user(slack_user_id)
         if not user:
             return self._ephemeral(
-                "Your Slack account is not linked to TimeTracker. "
+                "Your Slack account is not linked to Time Will Bill. "
                 "Add your Slack user ID in User Settings, or ensure your Slack "
-                "profile email matches your TimeTracker email."
+                "profile email matches your Time Will Bill email."
             )
 
         return self._dispatch_action(action, user)
@@ -294,7 +294,7 @@ class SlackAttendanceConnector(BaseConnector):
         channel = self._cfg().get("attendance_channel_id")
         if not channel:
             return {"ok": False, "error": "Attendance channel ID is required for test messages"}
-        ok = self._post(channel, ":wave: TimeTracker Slack attendance test message.")
+        ok = self._post(channel, ":wave: Time Will Bill Slack attendance test message.")
         return {"ok": bool(ok)}
 
     def _post(self, channel: Optional[str], text: str) -> bool:

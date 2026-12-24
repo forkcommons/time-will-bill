@@ -8,7 +8,7 @@ MARKER_FILE="$DIR/.env.setup-complete"
 
 usage() {
     cat <<'EOF'
-Restore a Time and Billing backup on this machine or a new machine.
+Restore a Time Will Bill backup on this machine or a new machine.
 
 Usage:
   ./restore.sh [--yes] [--no-safety-backup] <backup-file.tar.gz>
@@ -73,7 +73,7 @@ fail_restore() {
 has_current_data() {
     local project volume
     project="$(read_env_value PROJECT_NAME 2>/dev/null || true)"
-    project="${project:-time-and-billing}"
+    project="${project:-time-will-bill}"
     for volume in db_data app_data app_files app_static_uploads; do
         if docker volume inspect "${project}_${volume}" >/dev/null 2>&1; then
             return 0

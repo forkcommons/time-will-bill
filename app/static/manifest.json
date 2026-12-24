@@ -1,6 +1,6 @@
 {
-  "name": "TimeTracker",
-  "short_name": "Tracker",
+  "name": "Time Will Bill",
+  "short_name": "Time Will Bill",
   "start_url": "/",
   "display": "standalone",
   "theme_color": "#4F46E5",

@@ -766,7 +766,7 @@ function InitializeSetup: Boolean;
 begin
   DataDir := AddBackslashIfNeeded(ExpandConstant('{commonappdata}')) + '{#ProductName}';
   SettingsFile := DataDir + '\settings.json';
-  DbFile := AddBackslashIfNeeded(DataDir) + 'timeandbilling.db';
+  DbFile := AddBackslashIfNeeded(DataDir) + 'timewillbill.db';
   UpdateMarker := AddBackslashIfNeeded(DataDir) + 'update-in-progress.txt';
   AnswersFile := ExpandConstant('{param:ANSWERS|}');
   SettingsReadOK := False;

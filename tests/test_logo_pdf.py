@@ -152,7 +152,7 @@ def run_pdf_generation():
 
 def main():
     """Run all tests"""
-    print("\n🔍 TimeTracker PDF Logo Diagnostic Tool\n")
+    print("\n🔍 Time Will Bill PDF Logo Diagnostic Tool\n")
 
     logo_ok = run_logo_setup()
 

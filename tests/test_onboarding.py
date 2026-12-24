@@ -92,7 +92,7 @@ def test_enhanced_tour_steps():
         with open(onboarding_file, "r", encoding="utf-8") as f:
             content = f.read()
             assert "getEnhancedTourSteps" in content, "Enhanced tour steps should be defined"
-            assert "Welcome to TimeTracker" in content, "Welcome message should exist"
+            assert "Welcome to Time Will Bill" in content, "Welcome message should exist"
 
 
 @pytest.mark.unit

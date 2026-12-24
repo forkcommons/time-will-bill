@@ -50,7 +50,7 @@ def build_datev_buchungsstapel(
         f"{now.strftime('%Y%m%d%H%M%S')};"
         f"{fy_start.strftime('%Y%m%d')};"
         f'4;"{_safe(consultant_number, 7)}";"{_safe(client_number, 5)}";'
-        f'"";"";"TimeTracker";1;0\n'
+        f'"";"";"Time Will Bill";1;0\n'
     )
     # Column headers (subset of DATEV fields)
     columns = (

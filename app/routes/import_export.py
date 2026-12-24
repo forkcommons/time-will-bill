@@ -721,7 +721,7 @@ Another Project,Another Client,,2024-01-01 14:00:00,2024-01-01 16:00:00,2.0,Deve
     buffer.write(template_content.encode("utf-8"))
     buffer.seek(0)
 
-    return send_file(buffer, mimetype="text/csv", as_attachment=True, download_name="timetracker_import_template.csv")
+    return send_file(buffer, mimetype="text/csv", as_attachment=True, download_name="timewillbill_import_template.csv")
 
 
 @import_export_bp.route("/api/import/template/csv/clients")
@@ -741,5 +741,5 @@ Another Client,Another description,,info@another.com,+0987654321,456 Oak Ave,150
     buffer.seek(0)
 
     return send_file(
-        buffer, mimetype="text/csv", as_attachment=True, download_name="timetracker_clients_import_template.csv"
+        buffer, mimetype="text/csv", as_attachment=True, download_name="timewillbill_clients_import_template.csv"
     )

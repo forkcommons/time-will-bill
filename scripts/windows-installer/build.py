@@ -334,7 +334,7 @@ def download_winsw(stage: Path | str = DEFAULT_STAGE, product: Mapping[str, Any]
     service = stage / "service"
     service.mkdir(parents=True, exist_ok=True)
     output = service / f"{product['short_name']}.exe"
-    request = urllib.request.Request(WINSW_URL, headers={"User-Agent": "time-and-billing-installer-build"})
+    request = urllib.request.Request(WINSW_URL, headers={"User-Agent": "time-will-bill-installer-build"})
     digest = hashlib.sha256()
     try:
         with urllib.request.urlopen(request, timeout=60) as response, output.open("wb") as handle:
@@ -404,7 +404,7 @@ def download_pango_package(
     if output.is_file() and file_sha256(output).lower() == expected:
         return output
     url = PANGO_URL_BASE + filename.replace("~", "%7E")
-    request = urllib.request.Request(url, headers={"User-Agent": "time-and-billing-installer-build"})
+    request = urllib.request.Request(url, headers={"User-Agent": "time-will-bill-installer-build"})
     temporary = output.with_name(output.name + ".part")
     digest = hashlib.sha256()
     try:

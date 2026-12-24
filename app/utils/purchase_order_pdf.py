@@ -104,7 +104,7 @@ class PurchaseOrderPDFGenerator:
         settings = self.settings
         story = []
 
-        company = getattr(settings, "company_name", None) or "TimeTracker"
+        company = getattr(settings, "company_name", None) or "Time Will Bill"
         story.append(Paragraph(self._escape(company), self.styles["POTitle"]))
         story.append(Paragraph(f"Purchase Order {self._escape(po.po_number)}", self.styles["POSection"]))
         story.append(Spacer(1, 0.3 * cm))

@@ -1745,7 +1745,7 @@ def toggle_telemetry():
     app_module.track_event(current_user.id, "admin.telemetry_toggled", {"enabled": new_state})
 
     if new_state:
-        flash(_("Anonymous usage statistics enabled. Thank you for helping improve TimeTracker!"), "success")
+        flash(_("Anonymous usage statistics enabled. Thank you for helping improve Time Will Bill!"), "success")
     else:
         flash(_("Anonymous usage statistics disabled. Nothing further will be sent from this install."), "info")
 
@@ -1796,7 +1796,7 @@ def census_consent():
             send_census_on_opt_in()
         except Exception as e:
             safe_log(current_app.logger, "debug", "Census enable send failed: %s", e)
-        flash(_("Anonymous usage statistics enabled. Thank you for helping improve TimeTracker!"), "success")
+        flash(_("Anonymous usage statistics enabled. Thank you for helping improve Time Will Bill!"), "success")
     else:
         flash(
             _("Anonymous usage statistics remain off. You can enable them later under Admin → Usage statistics."),
@@ -6036,7 +6036,7 @@ def test_email():
     current_app.logger.info(f"[EMAIL TEST API] Test email request from user {current_user.username} to {recipient}")
 
     # Send test email
-    sender_name = current_user.username or "TimeTracker Admin"
+    sender_name = current_user.username or "Time Will Bill Admin"
     success, message = send_test_email(recipient, sender_name)
 
     # Log the test

@@ -588,7 +588,7 @@ def test_no_auth_header_account_header_or_cookie_is_sent(work_dir: Path) -> None
     for call in fake.calls:
         kwargs = call["kwargs"]
         headers = kwargs["headers"]
-        assert headers == {"User-Agent": "time-and-billing-move-in"}
+        assert headers == {"User-Agent": "time-will-bill-move-in"}
         assert "Authorization" not in headers
         assert "Harvest-Account-Id" not in headers
         assert "Cookie" not in headers
@@ -635,7 +635,7 @@ def test_real_session_cookies_and_auth_are_not_forwarded(work_dir: Path) -> None
     assert "Cookie" not in headers
     assert "Authorization" not in headers
     assert "Harvest-Account-Id" not in headers
-    assert headers == {"User-Agent": "time-and-billing-move-in"}
+    assert headers == {"User-Agent": "time-will-bill-move-in"}
 
 
 def test_private_links_never_appear_in_index_or_progress(work_dir: Path) -> None:
