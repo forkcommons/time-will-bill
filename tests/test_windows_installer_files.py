@@ -110,6 +110,8 @@ def test_choose_port_returns_first_free_and_tries_twenty(monkeypatch):
                 raise OSError("Address already in use")
 
     monkeypatch.setattr(server.socket, "socket", FakeSocket)
+    if os.name == "nt":
+        monkeypatch.setattr(server, "_ipv6_available", lambda: False)
 
     assert server.choose_port(8200) == 8202
     if os.name == "nt":
@@ -124,6 +126,51 @@ def test_choose_port_returns_first_free_and_tries_twenty(monkeypatch):
     with pytest.raises(server.SetupError, match="No free port was found from 8300 to 8319"):
         server.choose_port(8300)
     assert attempts == list(range(8300, 8320))
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows port checks include IPv6")
+def test_choose_port_checks_ipv6_only_sockets_on_windows(monkeypatch):
+    attempts = []
+
+    class FakeSocket:
+        def __init__(self, family, *args, **kwargs):
+            self.family = family
+            self.options = []
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def setsockopt(self, level, option, value):
+            self.options.append((level, option, value))
+
+        def bind(self, address):
+            attempts.append((self.family, address[0], address[1], tuple(self.options)))
+
+    monkeypatch.setattr(server.socket, "socket", FakeSocket)
+    monkeypatch.setattr(server, "_ipv6_available", lambda: True)
+
+    assert server.choose_port(8500) == 8500
+    assert [(family, host, port) for family, host, port, _ in attempts] == [
+        (server.socket.AF_INET, "127.0.0.1", 8500),
+        (server.socket.AF_INET, "0.0.0.0", 8500),
+        (server.socket.AF_INET6, "::1", 8500),
+        (server.socket.AF_INET6, "::", 8500),
+    ]
+    for family, _, _, options in attempts:
+        assert (server.socket.SOL_SOCKET, server.socket.SO_EXCLUSIVEADDRUSE, 1) in options
+        if family == server.socket.AF_INET6:
+            assert (server.socket.IPPROTO_IPV6, server.socket.IPV6_V6ONLY, 1) in options
+
+    attempts.clear()
+    monkeypatch.setattr(server, "_ipv6_available", lambda: False)
+    assert server.choose_port(8500) == 8500
+    assert [(family, host, port) for family, host, port, _ in attempts] == [
+        (server.socket.AF_INET, "127.0.0.1", 8500),
+        (server.socket.AF_INET, "0.0.0.0", 8500),
+    ]
 
 
 def test_build_environment_has_required_settings_and_pango(tmp_path, monkeypatch):
@@ -296,6 +343,9 @@ def test_setup_runs_migrations_first_setup_and_deletes_answers(tmp_path, monkeyp
             contract_files.append(contract_file)
             assert contract_file.is_file()
             contract_payload.update(json.loads(contract_file.read_text(encoding="utf-8")))
+        elif command[5] == "db":
+            before_db = json.loads((data / "settings.json").read_text(encoding="utf-8"))
+            assert before_db.get("setup_done") is not True
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
     monkeypatch.setattr(server.subprocess, "run", fake_run)
@@ -326,6 +376,8 @@ def test_setup_runs_migrations_first_setup_and_deletes_answers(tmp_path, monkeyp
     assert settings["setup_done"] is True
     assert len(settings["SECRET_KEY"]) >= 32
     assert len(base64.urlsafe_b64decode(settings["SETTINGS_ENCRYPTION_KEY"])) == 32
+    settings_copy = json.loads((data / "backups" / "settings-copy.json").read_text(encoding="utf-8"))
+    assert settings_copy == settings
     for name in ("uploads", "files", "static_uploads", "backups", "logs"):
         assert (data / name).is_dir()
 
@@ -451,6 +503,85 @@ def test_failed_upgrade_restores_the_database_backup(tmp_path, monkeypatch):
     assert len(log_text.splitlines()) == 1
 
 
+def test_write_json_flushes_syncs_and_keeps_settings_copy(tmp_path, monkeypatch):
+    data = tmp_path / "data"
+    program = tmp_path / "program"
+    program.mkdir()
+    answers = tmp_path / "answers.json"
+    _write_answers(answers)
+    fsync_calls = []
+    replacements = []
+    real_fsync = server.os.fsync
+    real_replace = server.os.replace
+
+    def record_fsync(handle):
+        fsync_calls.append(handle)
+        return real_fsync(handle)
+
+    def record_replace(source, target):
+        replacements.append((Path(source), Path(target)))
+        return real_replace(source, target)
+
+    monkeypatch.setattr(server.os, "fsync", record_fsync)
+    monkeypatch.setattr(server.os, "replace", record_replace)
+    monkeypatch.setattr(server, "choose_port", lambda *args, **kwargs: 8123)
+    monkeypatch.setattr(server, "make_links", lambda *args: None)
+
+    server.run_setup(answers, data, program, PRODUCT, runner=lambda *args: None)
+
+    settings = json.loads((data / "settings.json").read_text(encoding="utf-8"))
+    settings_copy = json.loads((data / "backups" / "settings-copy.json").read_text(encoding="utf-8"))
+    assert settings_copy == settings
+    assert len(fsync_calls) == 3
+    assert len(replacements) == 3
+    assert all(source.parent == target.parent for source, target in replacements)
+    assert not list(data.glob(".settings.json.*.tmp"))
+    assert not list((data / "backups").glob(".settings-copy.json.*.tmp"))
+
+
+def test_setup_renames_unfinished_database_and_cleans_database_first(tmp_path, monkeypatch):
+    data = tmp_path / "data"
+    program = tmp_path / "program"
+    program.mkdir()
+    data.mkdir()
+    old_db = data / "timeandbilling.db"
+    old_db.write_bytes(b"old database")
+    sidecars = {"-wal": b"old wal", "-shm": b"old shm", "-journal": b"old journal"}
+    for suffix, payload in sidecars.items():
+        (data / f"timeandbilling.db{suffix}").write_bytes(payload)
+    answers = tmp_path / "answers.json"
+    _write_answers(answers)
+    unlinks = []
+    real_unlink = Path.unlink
+
+    def record_unlink(path, *args, **kwargs):
+        unlinks.append(path.name)
+        return real_unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", record_unlink)
+    monkeypatch.setattr(server, "choose_port", lambda *args, **kwargs: 8123)
+    monkeypatch.setattr(server, "make_links", lambda *args: None)
+
+    def fail_after_new_database(args, env, root):
+        assert list(args[:2]) == ["db", "upgrade"]
+        assert json.loads((data / "settings.json").read_text(encoding="utf-8")).get("setup_done") is not True
+        (data / "timeandbilling.db").write_bytes(b"new database")
+        raise server.SetupError("Database update failed: boom")
+
+    with pytest.raises(server.SetupError, match="Database update failed: boom"):
+        server.run_setup(answers, data, program, PRODUCT, runner=fail_after_new_database)
+
+    unfinished = sorted(data.glob("timeandbilling.unfinished-*.db"))
+    assert len(unfinished) == 1
+    assert unfinished[0].read_bytes() == b"old database"
+    for suffix, payload in sidecars.items():
+        assert Path(f"{unfinished[0]}{suffix}").read_bytes() == payload
+    assert not old_db.exists()
+    assert not (data / "settings.json").exists()
+    assert "timeandbilling.db" in unlinks and "settings.json" in unlinks
+    assert unlinks.index("timeandbilling.db") < unlinks.index("settings.json")
+
+
 def test_winsw_hash_is_checked_before_any_download(tmp_path, monkeypatch):
     monkeypatch.setattr(build, "WINSW_SHA256", "")
 
@@ -527,7 +658,10 @@ def test_three_install_modes_reattach_and_setup_done_cleanup(tmp_path, monkeypat
         server.run_setup(answers, data, program, PRODUCT, runner=fail)
 
     assert old_settings.exists()
-    assert old_db.read_bytes() == b"old database"
+    assert not old_db.exists()
+    unfinished = sorted(data.glob("timeandbilling.unfinished-*.db"))
+    assert len(unfinished) == 1
+    assert unfinished[0].read_bytes() == b"old database"
 
 
 def test_failed_setup_has_nonzero_exit_and_finished_page_warning():
@@ -550,17 +684,61 @@ def test_update_cancel_rolls_back_and_stale_previous_folders_recover():
     assert "UpdatePrepared and (not UpdateFinished)" in text
     assert "RollbackPreviousFolders" in text
     assert "function RecoverPreviousFolders: Boolean;" in text
-    assert "DirExists(PreviousProgramDir) or DirExists(PreviousPythonDir)" in text
+    assert "DirExists(PreviousProgramDir) or DirExists(PreviousPythonDir) or FileExists(UpdateMarker)" in text
     assert "Old update files are in the way" not in text
+
+
+def test_update_marker_controls_power_loss_recovery():
+    text = _setup_text()
+    marker = "UpdateMarker := AddBackslashIfNeeded(DataDir) + 'update-in-progress.txt';"
+    assert marker in text
+    assert "function WriteUpdateMarker: Boolean;" in text
+    assert "Lines[0] := NewestBackupName;" in text
+    assert "if not WriteUpdateMarker then" in text
+
+    prepare = text[text.index("function PrepareToInstall"):text.index("procedure FailSetup")]
+    assert prepare.index("WriteUpdateMarker") < prepare.index("RenameFile(ProgramDir, PreviousProgramDir)")
+
+    recover_start = text.index("function RecoverPreviousFolders")
+    recover_end = text.index("function PrepareToInstall", recover_start)
+    recover = text[recover_start:recover_end]
+    assert "if FileExists(UpdateMarker) then" in recover
+    assert "BackupBeforeUpdate := ReadUpdateMarker;" in recover
+    assert "UpgradeStarted := True;" in recover
+    assert "Result := RollbackPreviousFolders;" in recover
+    assert "WaitForReady" not in recover
+    assert "DelTree(PreviousProgramDir" in recover
+
+    update_start = text.index("procedure DoUpdate;")
+    update_end = text.index("procedure DoReattach;", update_start)
+    update = text[update_start:update_end]
+    assert update.index("DeleteUpdateMarker") < update.index("DelTree(PreviousProgramDir")
+    rollback_start = text.index("function RollbackPreviousFolders")
+    rollback_end = text.index("function RecoverPreviousFolders", rollback_start)
+    assert "DeleteUpdateMarker" in text[rollback_start:rollback_end]
 
 
 def test_rollback_and_uninstall_remove_junctions_without_new_python():
     text = _setup_text()
+    assert "function RemoveLinksIn(const Root: String): Boolean;" in text
     assert "function RemoveLinksWithCmd: Boolean;" in text
     assert "Params := '/c rmdir \"' + Link + '\"';" in text
     assert "/c rmdir /s" not in text
     assert "RunServer('unlink'" not in text
     assert "if not RemoveLinksWithCmd then" in text
+
+
+def test_previous_folders_after_uninstall_are_cleaned_safely():
+    text = _setup_text()
+    assert 'Type: filesandordirs; Name: "{app}\\program.previous"' in text
+    assert 'Type: filesandordirs; Name: "{app}\\python.previous"' in text
+    uninstall_start = text.index("procedure CurUninstallStepChanged")
+    uninstall = text[uninstall_start:]
+    assert "PreviousProgramDir := ExpandConstant('{app}\\program.previous');" in uninstall
+    assert uninstall.index("RemoveLinksIn(PreviousProgramDir)") < uninstall.index("if ServiceExists then")
+    rollback_start = text.index("function RollbackPreviousFolders")
+    rollback = text[rollback_start:text.index("function RecoverPreviousFolders", rollback_start)]
+    assert "if ServiceExists and (not StartServiceAndWait) then Exit;" in rollback
 
 
 def test_user_text_files_are_written_utf8_without_bom():
@@ -570,7 +748,7 @@ def test_user_text_files_are_written_utf8_without_bom():
     assert "SaveStringToFile(" not in text
 
 
-def test_new_data_folder_permissions_and_foreign_file_guard():
+def test_new_data_folder_permissions_and_trust_checks():
     text = _setup_text()
     assert "/setowner *S-1-5-32-544 /T" in text
     assert "/reset /T" in text
@@ -578,8 +756,72 @@ def test_new_data_folder_permissions_and_foreign_file_guard():
     assert "*S-1-5-18:(OI)(CI)F" in text
     assert "*S-1-5-32-544:(OI)(CI)F" in text
     assert "*S-1-5-19:(OI)(CI)M" in text
-    assert "function NewDataHasForeignFiles" in text
-    assert "The data folder already has files in it. Move them first." in text
+    assert "function DataFolderTrusted(const Folder: String): Boolean;" in text
+    assert "PathIsReparse(Folder)" in text
+    assert "GetOwner([Security.Principal.SecurityIdentifier]).Value" in text
+    assert "S-1-5-32-544" in text and "S-1-5-18" in text
+    assert "PowerShellQuote(Folder)" in text
+    assert "The data folder was not made by this setup. Move it or delete it, then run setup again." in text
+    init = text[text.index("function InitializeSetup"):text.index("procedure InitializeWizard")]
+    assert "DataExistedBefore := DirExists(DataDir) or PathIsReparse(DataDir);" in init
+    assert "if DataExistedBefore and (not DataFolderTrusted(DataDir)) then" in init
+    assert init.index("DataFolderTrusted(DataDir)") < init.index("ReadSettingsValues")
+    assert "NewDataHasForeignFiles" not in text
+    assert "FolderHasAnyEntry" not in text
+    assert "LogsOnlyHaveLogFiles" not in text
+    assert "The data folder already has files in it. Move them first." not in text
+
+
+def test_new_setup_locks_data_folder_before_files_are_copied():
+    text = _setup_text()
+    prepare = text[text.index("function PrepareToInstall"):text.index("procedure FailSetup")]
+    new_start = prepare.index("if InstallMode = ModeNew then")
+    new_block = prepare[new_start:prepare.index("if not StopService then", new_start)]
+    assert "if (not DataExistedBefore) and (DirExists(DataDir) or PathIsReparse(DataDir)) and (not DataFolderTrusted(DataDir)) then" in new_block
+    assert "if not LockDataFolder then" in new_block
+    assert "The data folder could not be secured." in new_block
+    do_first = text[text.index("procedure DoFirstInstall;"):text.index("procedure DoUpdate;")]
+    do_update = text[text.index("procedure DoUpdate;"):text.index("procedure DoReattach;")]
+    do_reattach = text[text.index("procedure DoReattach;"):text.index("procedure CurStepChanged(")]
+    assert "LockDataFolder" not in do_first
+    assert "LockDataFolder" not in do_update
+    assert "LockDataFolder" not in do_reattach
+
+
+def test_initialize_setup_stops_for_missing_or_damaged_settings():
+    text = _setup_text()
+    init = text[text.index("function InitializeSetup"):text.index("procedure InitializeWizard")]
+    assert "if FileExists(DbFile) then" in init
+    assert "if not FileExists(SettingsFile) then" in init
+    assert "if not SettingsFileHasRequiredKeys then" in init
+    assert "The settings file is missing. Put back a copy of settings.json from a backup, then run setup again." in init
+    assert "The settings file is damaged. Put back a copy of settings.json from a backup, then run setup again." in init
+    assert "backups\settings-copy.json" in init
+    assert "ConvertFrom-Json" in text
+    assert "SECRET_KEY" in text and "SETTINGS_ENCRYPTION_KEY" in text
+    cleanup = text[text.index("procedure CleanupFailedNew;"):text.index("procedure DoFirstInstall;")]
+    assert cleanup.index("DeleteFile(DbFile);") < cleanup.index("DeleteFile(SettingsFile);")
+
+
+def test_prepare_restores_links_and_service_on_early_exits():
+    text = _setup_text()
+    helper_start = text.index("function RestoreLinksAndService: Boolean;")
+    helper = text[helper_start:text.index("function XmlEscape", helper_start)]
+    assert "MakeJunctionsForProgram(ProgramDir)" in helper
+    assert "ServiceExists" in helper
+    assert "StartServiceAndWait" in helper
+    prepare = text[text.index("function PrepareToInstall"):text.index("procedure FailSetup")]
+    assert prepare.count("RestoreLinksAndService;") >= 5
+    for marker in (
+        "if not RemoveLinksWithCmd then",
+        "if not SettingsReadOK then",
+        "if not WriteUpdateMarker then",
+        "if not RenameFile(ProgramDir, PreviousProgramDir) then",
+        "if DirExists(PythonDir) and (not RenameFile(PythonDir, PreviousPythonDir)) then",
+    ):
+        start = prepare.index(marker)
+        block = prepare[start:prepare.find("Exit;", start)]
+        assert "RestoreLinksAndService;" in block
 
 
 def test_all_installer_messages_are_suppressible():
@@ -733,3 +975,16 @@ def test_build_fast_uses_fast_compression(tmp_path, monkeypatch):
     build.compile_installer(stage=stage, product=PRODUCT, fast=True)
     assert "/DFast=1" in captured["command"]
     assert "#ifdef Fast\nCompression=lzma2/fast" in _setup_text()
+
+
+def test_half_written_update_backup_never_gets_the_real_name(tmp_path, monkeypatch):
+    server.database_path(tmp_path).write_bytes(b"x")
+
+    def power_cut(source, target):
+        target.write_bytes(b"half")
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(server, "_sqlite_copy", power_cut)
+    with pytest.raises(KeyboardInterrupt):
+        server.backup_database(tmp_path)
+    assert not list((tmp_path / "backups").glob("before-update-*.db"))

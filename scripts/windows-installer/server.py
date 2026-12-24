@@ -85,7 +85,10 @@ def _write_json(path: Path, data: Mapping[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     try:
-        temp.write_text(json.dumps(dict(data), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        with temp.open("w", encoding="utf-8") as handle:
+            handle.write(json.dumps(dict(data), indent=2, ensure_ascii=False) + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())
         os.replace(temp, path)
     finally:
         try:
@@ -127,6 +130,29 @@ def read_settings(data_dir: Path | str) -> dict[str, Any]:
     return data
 
 
+def _setup_is_finished(data_dir: Path | str) -> bool:
+    try:
+        settings = _read_json(settings_path(data_dir))
+    except (OSError, UnicodeError, SetupError):
+        return False
+    return isinstance(settings, dict) and settings.get("setup_done") is True
+
+
+def _archive_unfinished_database(data_dir: Path | str) -> Path | None:
+    data = Path(data_dir)
+    source = database_path(data)
+    if not source.exists():
+        return None
+    stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    destination = data / f"timeandbilling.unfinished-{stamp}.db"
+    source.replace(destination)
+    for suffix in ("-wal", "-shm", "-journal"):
+        sidecar = Path(f"{source}{suffix}")
+        if sidecar.exists():
+            sidecar.replace(Path(f"{destination}{suffix}"))
+    return destination
+
+
 def create_data_tree(data_dir: Path | str) -> dict[str, Path]:
     data = Path(data_dir)
     paths = {
@@ -151,6 +177,18 @@ def generate_settings_encryption_key() -> str:
     return base64.urlsafe_b64encode(secrets.token_bytes(32)).decode("ascii")
 
 
+def _ipv6_available() -> bool:
+    required = ("AF_INET6", "IPPROTO_IPV6", "IPV6_V6ONLY")
+    if not all(hasattr(socket, name) for name in required):
+        return False
+    try:
+        with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as probe:
+            probe.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+        return True
+    except OSError:
+        return False
+
+
 def choose_port(default_port: int, host: str = "127.0.0.1", attempts: int = 20) -> int:
     """Return the first free TCP port from default_port upwards."""
     if isinstance(default_port, bool) or not isinstance(default_port, int):
@@ -159,13 +197,20 @@ def choose_port(default_port: int, host: str = "127.0.0.1", attempts: int = 20) 
         raise ValueError("Default port is out of range.")
     if attempts < 1:
         raise ValueError("At least one port try is needed.")
-    hosts = ("127.0.0.1", "0.0.0.0") if os.name == "nt" else (host,)
+    if os.name == "nt":
+        bind_hosts = [(socket.AF_INET, "127.0.0.1"), (socket.AF_INET, "0.0.0.0")]
+        if _ipv6_available():
+            bind_hosts.extend([(socket.AF_INET6, "::1"), (socket.AF_INET6, "::")])
+    else:
+        bind_hosts = [(socket.AF_INET, host)]
     for port in range(default_port, min(65536, default_port + attempts)):
         free = True
-        for bind_host in hosts:
-            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        for family, bind_host in bind_hosts:
+            with socket.socket(family, socket.SOCK_STREAM) as sock:
                 if os.name == "nt" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
                     sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+                if family == socket.AF_INET6:
+                    sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
                 try:
                     sock.bind((bind_host, port))
                 except OSError:
@@ -503,10 +548,15 @@ def backup_database(data_dir: Path | str, when: dt.datetime | None = None) -> Pa
     backups.mkdir(parents=True, exist_ok=True)
     stamp = (when or dt.datetime.now()).strftime("%Y%m%d-%H%M%S-%f")
     destination = backups / f"before-update-{stamp}.db"
+    # A power cut must not leave a half copy under a name that setup would restore.
+    partial = destination.with_suffix(".partial")
     try:
-        _sqlite_copy(source, destination)
+        _sqlite_copy(source, partial)
+        with partial.open("rb+") as handle:
+            os.fsync(handle.fileno())
+        os.replace(partial, destination)
     except Exception:
-        destination.unlink(missing_ok=True)
+        partial.unlink(missing_ok=True)
         raise
     return destination
 
@@ -554,6 +604,9 @@ def run_setup(
         except (OSError, UnicodeError) as exc:
             raise SetupError("Could not read the answers file.") from exc
         answers = validate_answers(raw_answers)
+        if not _setup_is_finished(data):
+            _archive_unfinished_database(data)
+            db_existed = db_file.exists()
         host = "0.0.0.0" if answers["network"] else "127.0.0.1"
         port = choose_port(int(resolved_product["default_port"]), host=host, attempts=20)
         create_data_tree(data)
@@ -581,18 +634,20 @@ def run_setup(
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             json.dump(payload, handle)
         runner(["first-setup", "--from-file", str(contract_file)], env, program)
-        _write_json(settings_file, {**settings, "setup_done": True})
+        finished_settings = {**settings, "setup_done": True}
+        _write_json(settings_file, finished_settings)
+        _write_json(data / "backups" / "settings-copy.json", finished_settings)
     except Exception:
-        if not settings_existed:
-            try:
-                settings_file.unlink(missing_ok=True)
-            except OSError:
-                pass
         if not db_existed:
             try:
                 db_file.unlink(missing_ok=True)
                 for suffix in ("-wal", "-shm", "-journal"):
                     Path(f"{db_file}{suffix}").unlink(missing_ok=True)
+            except OSError:
+                pass
+        if not settings_existed:
+            try:
+                settings_file.unlink(missing_ok=True)
             except OSError:
                 pass
         raise

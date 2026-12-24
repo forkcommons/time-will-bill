@@ -68,6 +68,8 @@ Source: "{#StageDir}\THIRD-PARTY-NOTICES"; DestDir: "{app}"; Flags: ignoreversio
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\program"
 Type: filesandordirs; Name: "{app}\python"
+Type: filesandordirs; Name: "{app}\program.previous"
+Type: filesandordirs; Name: "{app}\python.previous"
 Type: filesandordirs; Name: "{app}\service"
 Type: filesandordirs; Name: "{app}\pango"
 Type: dirifempty; Name: "{app}"
@@ -78,7 +80,6 @@ Filename: "{code:GetLocalUrl}"; Description: "Open {#ProductName}"; Flags: shell
 [Code]
 const
   ReparsePointFlag = $400;
-  DirectoryFlag = $10;
   ReadyWaitSeconds = 90;
   ModeNew = 0;
   ModeUpdate = 1;
@@ -100,6 +101,7 @@ var
   LocalUrl: String;
   RemoteUrl: String;
   BackupBeforeUpdate: String;
+  UpdateMarker: String;
   FailureMessage: String;
   InstallMode: Integer;
   SettingsReadOK: Boolean;
@@ -108,6 +110,7 @@ var
   NetworkEnabled: Boolean;
   SettingsExistedBefore: Boolean;
   DbExistedBefore: Boolean;
+  DataExistedBefore: Boolean;
   InstallFailed: Boolean;
   UpdatePrepared: Boolean;
   UpdateFinished: Boolean;
@@ -276,14 +279,58 @@ begin
   end;
 end;
 
-function RemoveLinksWithCmd: Boolean;
+function PowerShellQuote(const Value: String): String;
+var
+  I: Integer;
+begin
+  Result := '''';
+  for I := 1 to Length(Value) do
+  begin
+    Result := Result + Value[I];
+    if Value[I] = '''' then
+      Result := Result + '''';
+  end;
+  Result := Result + '''';
+end;
+
+function DataFolderTrusted(const Folder: String): Boolean;
+var
+  Params: String;
+  ResultCode: Integer;
+begin
+  Result := False;
+  if (not DirExists(Folder)) or PathIsReparse(Folder) then Exit;
+  Params := '-NoProfile -NonInteractive -Command "$p=' + PowerShellQuote(Folder) +
+    '; $i=Get-Item -LiteralPath $p -Force; ' +
+    '$o=$i.GetAccessControl().GetOwner([Security.Principal.SecurityIdentifier]).Value; ' +
+    'if ($o -eq ''S-1-5-32-544'' -or $o -eq ''S-1-5-18'') { exit 0 }; exit 1"';
+  Result := ExecQuiet(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), Params, ResultCode) and
+            (ResultCode = 0);
+end;
+
+function SettingsFileHasRequiredKeys: Boolean;
+var
+  Params: String;
+  ResultCode: Integer;
+begin
+  Params := '-NoProfile -NonInteractive -Command "$p=' + PowerShellQuote(SettingsFile) +
+    '; try { $s=Get-Content -LiteralPath $p -Raw -Encoding UTF8 -ErrorAction Stop | ' +
+    'ConvertFrom-Json -ErrorAction Stop; ' +
+    'if (($s.SECRET_KEY -is [string]) -and ($s.SECRET_KEY.Trim().Length -gt 0) -and ' +
+    '($s.SETTINGS_ENCRYPTION_KEY -is [string]) -and ($s.SETTINGS_ENCRYPTION_KEY.Trim().Length -gt 0)) ' +
+    '{ exit 0 } } catch {}; exit 1"';
+  Result := ExecQuiet(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), Params, ResultCode) and
+            (ResultCode = 0);
+end;
+
+function RemoveLinksIn(const Root: String): Boolean;
 var
   Cmd, Params, Link: String;
   ResultCode: Integer;
 begin
   Result := True;
   Cmd := ExpandConstant('{sys}\cmd.exe');
-  Link := ProgramDir + '\uploads';
+  Link := Root + '\uploads';
   if PathIsReparse(Link) then
   begin
     Params := '/c rmdir "' + Link + '"';
@@ -294,7 +341,7 @@ begin
       Exit;
     end;
   end;
-  Link := ProgramDir + '\app\static\uploads';
+  Link := Root + '\app\static\uploads';
   if PathIsReparse(Link) then
   begin
     Params := '/c rmdir "' + Link + '"';
@@ -305,6 +352,11 @@ begin
       Exit;
     end;
   end;
+end;
+
+function RemoveLinksWithCmd: Boolean;
+begin
+  Result := RemoveLinksIn(ProgramDir);
 end;
 
 function LinksAreGone: Boolean;
@@ -377,89 +429,6 @@ begin
     Result := ModeUpdate
   else
     Result := ModeReattach;
-end;
-
-function FolderHasAnyEntry(const Folder: String): Boolean;
-var
-  FindRec: TFindRec;
-begin
-  Result := False;
-  if FindFirst(AddBackslashIfNeeded(Folder) + '*', FindRec) then
-  try
-    repeat
-      if (FindRec.Name <> '.') and (FindRec.Name <> '..') then
-      begin
-        Result := True;
-        Exit;
-      end;
-    until not FindNext(FindRec);
-  finally
-    FindClose(FindRec);
-  end;
-end;
-
-function LogsOnlyHaveLogFiles(const Folder: String): Boolean;
-var
-  FindRec: TFindRec;
-  LowerName: String;
-begin
-  Result := True;
-  if FindFirst(AddBackslashIfNeeded(Folder) + '*', FindRec) then
-  try
-    repeat
-      LowerName := Lowercase(FindRec.Name);
-      if (LowerName <> '.') and (LowerName <> '..') then
-      begin
-        if ((FindRec.Attributes and DirectoryFlag) <> 0) or
-           (Length(LowerName) < 4) or
-           (Copy(LowerName, Length(LowerName) - 3, 4) <> '.log') then
-        begin
-          Result := False;
-          Exit;
-        end;
-      end;
-    until not FindNext(FindRec);
-  finally
-    FindClose(FindRec);
-  end;
-end;
-
-function NewDataHasForeignFiles(const Root: String): Boolean;
-var
-  FindRec: TFindRec;
-  FullPath, LowerName: String;
-begin
-  Result := False;
-  if not DirExists(Root) then Exit;
-  if FindFirst(AddBackslashIfNeeded(Root) + '*', FindRec) then
-  try
-    repeat
-      LowerName := Lowercase(FindRec.Name);
-      if (LowerName <> '.') and (LowerName <> '..') then
-      begin
-        FullPath := AddBackslashIfNeeded(Root) + FindRec.Name;
-        if (FindRec.Attributes and DirectoryFlag) <> 0 then
-        begin
-          if LowerName = 'logs' then
-            Result := not LogsOnlyHaveLogFiles(FullPath)
-          else if (LowerName = 'uploads') or (LowerName = 'files') or
-                  (LowerName = 'static_uploads') or (LowerName = 'backups') then
-            Result := FolderHasAnyEntry(FullPath)
-          else
-            Result := True;
-        end
-        else if not ((LowerName = 'settings.json') or
-                     (LowerName = 'timeandbilling.db') or
-                     (LowerName = 'timeandbilling.db-wal') or
-                     (LowerName = 'timeandbilling.db-shm') or
-                     (LowerName = 'timeandbilling.db-journal')) then
-          Result := True;
-        if Result then Exit;
-      end;
-    until not FindNext(FindRec);
-  finally
-    FindClose(FindRec);
-  end;
 end;
 
 function GetComputerAddressName: String;
@@ -575,19 +544,39 @@ var
   Cmd, Params: String;
 begin
   Cmd := ExpandConstant('{sys}\cmd.exe');
-  Params := '/c mklink /J "' + Root + '\uploads" "' + AddBackslashIfNeeded(DataDir) + 'files"';
-  if not ExecChecked(Cmd, Params, '', 'Link upload files') then
+  if not PathIsReparse(Root + '\uploads') then
   begin
-    Result := False;
-    Exit;
+    Params := '/c mklink /J "' + Root + '\uploads" "' + AddBackslashIfNeeded(DataDir) + 'files"';
+    if not ExecChecked(Cmd, Params, '', 'Link upload files') then
+    begin
+      Result := False;
+      Exit;
+    end;
   end;
-  Params := '/c mklink /J "' + Root + '\app\static\uploads" "' + AddBackslashIfNeeded(DataDir) + 'static_uploads"';
-  if not ExecChecked(Cmd, Params, '', 'Link uploaded pages') then
+  if not PathIsReparse(Root + '\app\static\uploads') then
   begin
-    Result := False;
-    Exit;
+    Params := '/c mklink /J "' + Root + '\app\static\uploads" "' + AddBackslashIfNeeded(DataDir) + 'static_uploads"';
+    if not ExecChecked(Cmd, Params, '', 'Link uploaded pages') then
+    begin
+      Result := False;
+      Exit;
+    end;
   end;
   Result := True;
+end;
+
+function RestoreLinksAndService: Boolean;
+begin
+  Result := MakeJunctionsForProgram(ProgramDir);
+  if (not Result) or (not ServiceExists) then
+  begin
+    if FileExists(UpdateMarker) then
+      DeleteFile(UpdateMarker);
+    Exit;
+  end;
+  Result := StartServiceAndWait;
+  if FileExists(UpdateMarker) then
+    DeleteFile(UpdateMarker);
 end;
 
 function XmlEscape(const Value: String): String;
@@ -778,11 +767,13 @@ begin
   DataDir := AddBackslashIfNeeded(ExpandConstant('{commonappdata}')) + '{#ProductName}';
   SettingsFile := DataDir + '\settings.json';
   DbFile := AddBackslashIfNeeded(DataDir) + 'timeandbilling.db';
+  UpdateMarker := AddBackslashIfNeeded(DataDir) + 'update-in-progress.txt';
   AnswersFile := ExpandConstant('{param:ANSWERS|}');
   SettingsReadOK := False;
   SettingsSetupDone := False;
   SettingsPort := StrToInt('{#DefaultPort}');
   NetworkEnabled := False;
+  DataExistedBefore := DirExists(DataDir) or PathIsReparse(DataDir);
   SettingsExistedBefore := FileExists(SettingsFile);
   DbExistedBefore := FileExists(DbFile);
   FailureMessage := '';
@@ -792,18 +783,43 @@ begin
   UpgradeStarted := False;
   Result := True;
 
+  if DataExistedBefore and (not DataFolderTrusted(DataDir)) then
+  begin
+    SuppressibleMsgBox(
+      'The data folder was not made by this setup. Move it or delete it, then run setup again.' + #13#10 + DataDir,
+      mbError, MB_OK, IDOK);
+    Result := False;
+    Exit;
+  end;
+
+  if FileExists(DbFile) then
+  begin
+    if not FileExists(SettingsFile) then
+    begin
+      SuppressibleMsgBox(
+        'The settings file is missing. Put back a copy of settings.json from a backup, then run setup again. ' +
+        'A copy is in backups\settings-copy.json.' + #13#10 + SettingsFile,
+        mbError, MB_OK, IDOK);
+      Result := False;
+      Exit;
+    end;
+    if not SettingsFileHasRequiredKeys then
+    begin
+      SuppressibleMsgBox(
+        'The settings file is damaged. Put back a copy of settings.json from a backup, then run setup again. ' +
+        'A copy is in backups\settings-copy.json.' + #13#10 + SettingsFile,
+        mbError, MB_OK, IDOK);
+      Result := False;
+      Exit;
+    end;
+  end;
+
   ReadSettingsValues;
   if (not SettingsReadOK) or (not SettingsSetupDone) or (not FileExists(DbFile)) then
   begin
     if (AnswersFile = '') and WizardSilent then
     begin
       SuppressibleMsgBox('Use /ANSWERS=<file> with /VERYSILENT.', mbError, MB_OK, IDOK);
-      Result := False;
-      Exit;
-    end;
-    if DirExists(DataDir) and NewDataHasForeignFiles(DataDir) then
-    begin
-      SuppressibleMsgBox('The data folder already has files in it. Move them first.', mbError, MB_OK, IDOK);
       Result := False;
       Exit;
     end;
@@ -880,6 +896,31 @@ begin
   Result := Best;
 end;
 
+function WriteUpdateMarker: Boolean;
+var
+  Lines: TArrayOfString;
+begin
+  SetArrayLength(Lines, 1);
+  Lines[0] := NewestBackupName;
+  Result := SaveStringsToUTF8FileWithoutBOM(UpdateMarker, Lines, False);
+end;
+
+function ReadUpdateMarker: String;
+var
+  Lines: TArrayOfString;
+begin
+  Result := '';
+  if FileExists(UpdateMarker) and LoadStringsFromFile(UpdateMarker, Lines) and
+     (GetArrayLength(Lines) > 0) then
+    Result := Trim(Lines[0]);
+end;
+
+procedure DeleteUpdateMarker;
+begin
+  if FileExists(UpdateMarker) then
+    DeleteFile(UpdateMarker);
+end;
+
 function RestoreLatestBackup: Boolean;
 var
   BackupFile: String;
@@ -916,36 +957,45 @@ begin
     if not RestoreLatestBackup then Exit;
   end;
   if not MakeJunctionsForProgram(ProgramDir) then Exit;
-  if not StartServiceAndWait then Exit;
+  if ServiceExists and (not StartServiceAndWait) then Exit;
+  DeleteUpdateMarker;
   Result := True;
 end;
 
 function RecoverPreviousFolders: Boolean;
 begin
   Result := True;
-  if (not DirExists(PreviousProgramDir)) and (not DirExists(PreviousPythonDir)) then Exit;
-  if FileExists(ServerPy) and FileExists(PythonExe) and ServiceExists and WaitForReady(SettingsPort, 4) then
+  if (not DirExists(PreviousProgramDir)) and (not DirExists(PreviousPythonDir)) then
   begin
-    if DirExists(PreviousProgramDir) and (not DelTree(PreviousProgramDir, True, True, True)) then
-    begin
-      Result := False;
-      Exit;
-    end;
-    if DirExists(PreviousPythonDir) and (not DelTree(PreviousPythonDir, True, True, True)) then
-    begin
-      Result := False;
-      Exit;
-    end;
+    DeleteUpdateMarker;
     Exit;
   end;
-  Result := RollbackPreviousFolders;
+  if FileExists(UpdateMarker) then
+  begin
+    BackupBeforeUpdate := ReadUpdateMarker;
+    UpgradeStarted := True;
+    Result := RollbackPreviousFolders;
+    Exit;
+  end;
+  if DirExists(PreviousProgramDir) and (not DelTree(PreviousProgramDir, True, True, True)) then
+  begin
+    RecordFailure('The old program files could not be removed.');
+    Result := False;
+    Exit;
+  end;
+  if DirExists(PreviousPythonDir) and (not DelTree(PreviousPythonDir, True, True, True)) then
+  begin
+    RecordFailure('The old Python files could not be removed.');
+    Result := False;
+    Exit;
+  end;
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
   NeedsRestart := False;
-  if DirExists(PreviousProgramDir) or DirExists(PreviousPythonDir) then
+  if DirExists(PreviousProgramDir) or DirExists(PreviousPythonDir) or FileExists(UpdateMarker) then
   begin
     ReadSettingsValues;
     if not RecoverPreviousFolders then
@@ -956,7 +1006,21 @@ begin
     end;
     InstallMode := GetInstallMode;
   end;
-  if InstallMode = ModeNew then Exit;
+  if InstallMode = ModeNew then
+  begin
+    if (not DataExistedBefore) and (DirExists(DataDir) or PathIsReparse(DataDir)) and (not DataFolderTrusted(DataDir)) then
+    begin
+      Result := 'The data folder was not made by this setup. Move it or delete it, then run setup again.' + #13#10 + DataDir;
+      Exit;
+    end;
+    if not LockDataFolder then
+    begin
+      RecordFailure('The data folder could not be secured.');
+      Result := 'The data folder could not be secured. Log: ' + SetupLogPath;
+      Exit;
+    end;
+    Exit;
+  end;
 
   if not StopService then
   begin
@@ -965,6 +1029,7 @@ begin
   end;
   if not RemoveLinksWithCmd then
   begin
+    RestoreLinksAndService;
     Result := 'The upload links could not be removed. Log: ' + SetupLogPath;
     Exit;
   end;
@@ -972,23 +1037,30 @@ begin
 
   if not SettingsReadOK then
   begin
+    RecordFailure('The data settings could not be read.');
+    RestoreLinksAndService;
     Result := 'The data settings could not be read. Log: ' + SetupLogPath;
+    Exit;
+  end;
+  if not WriteUpdateMarker then
+  begin
+    RecordFailure('The update marker could not be written.');
+    RestoreLinksAndService;
+    Result := 'The update marker could not be written. Log: ' + SetupLogPath;
     Exit;
   end;
   if not RenameFile(ProgramDir, PreviousProgramDir) then
   begin
-    MakeJunctionsForProgram(ProgramDir);
-    StartServiceAndWait;
     RecordFailure('The old program could not be moved.');
+    RestoreLinksAndService;
     Result := 'The old program could not be moved. Log: ' + SetupLogPath;
     Exit;
   end;
   if DirExists(PythonDir) and (not RenameFile(PythonDir, PreviousPythonDir)) then
   begin
     RenameFile(PreviousProgramDir, ProgramDir);
-    MakeJunctionsForProgram(ProgramDir);
-    StartServiceAndWait;
     RecordFailure('The old Python could not be moved.');
+    RestoreLinksAndService;
     Result := 'The old Python could not be moved. Log: ' + SetupLogPath;
     Exit;
   end;
@@ -1017,8 +1089,6 @@ begin
   end;
   RemoveFirewallRule;
   RemoveLinksWithCmd;
-  if (not SettingsExistedBefore) and FileExists(SettingsFile) then
-    DeleteFile(SettingsFile);
   if (not DbExistedBefore) and FileExists(DbFile) then
   begin
     DeleteFile(DbFile);
@@ -1026,19 +1096,14 @@ begin
     DeleteFile(DbFile + '-shm');
     DeleteFile(DbFile + '-journal');
   end;
+  if (not SettingsExistedBefore) and FileExists(SettingsFile) then
+    DeleteFile(SettingsFile);
 end;
 
 procedure DoFirstInstall;
 var
   TempAnswers: String;
 begin
-  if not LockDataFolder then
-  begin
-    FailSetup('The data folder could not be secured.');
-    CleanupFailedNew;
-    Exit;
-  end;
-
   if AnswersFile = '' then
   begin
     TempAnswers := AddBackslashIfNeeded(ExpandConstant('{tmp}')) + 'answers.json';
@@ -1085,7 +1150,10 @@ end;
 procedure DoUpdate;
 begin
   ReadSettingsValues;
-  BackupBeforeUpdate := NewestBackupName;
+  if FileExists(UpdateMarker) then
+    BackupBeforeUpdate := ReadUpdateMarker
+  else
+    BackupBeforeUpdate := NewestBackupName;
   UpgradeStarted := True;
   if not RunServer('upgrade', 'Update the database') then
   begin
@@ -1109,6 +1177,7 @@ begin
       UpdatePrepared := False;
     Exit;
   end;
+  DeleteUpdateMarker;
   if DirExists(PreviousProgramDir) then
     DelTree(PreviousProgramDir, True, True, True);
   if DirExists(PreviousPythonDir) then
@@ -1212,10 +1281,17 @@ begin
   begin
     DataDir := AddBackslashIfNeeded(ExpandConstant('{commonappdata}')) + '{#ProductName}';
     ProgramDir := ExpandConstant('{app}\program');
+    PreviousProgramDir := ExpandConstant('{app}\program.previous');
     PythonDir := ExpandConstant('{app}\python');
     PythonExe := PythonDir + '\python.exe';
     ServiceExe := ExpandConstant('{app}\service\{#ShortName}.exe');
     ServerPy := ProgramDir + '\server.py';
+
+    if not RemoveLinksIn(PreviousProgramDir) then
+    begin
+      ShowError('The upload links could not be removed.');
+      Abort;
+    end;
 
     if ServiceExists then
     begin

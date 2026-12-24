@@ -34,6 +34,8 @@ The installer copies to `%ProgramFiles%\<name>`:
 It keeps data in `%ProgramData%\<name>`:
 
 - `timeandbilling.db`, `settings.json`, `uploads\`, `files\`, `static_uploads\`, `backups\`, `logs\`
+- After first setup, `backups\settings-copy.json` is a copy of `settings.json`
+- An unfinished first setup moves an old database aside as `timeandbilling.unfinished-<time>.db`
 
 Two junctions point the app back to data:
 
@@ -50,7 +52,7 @@ The setup chooses one mode at startup:
 - **Update:** settings, database, and `program\server.py` are present. It stops the app, saves the old folders, copies the new files, and updates the database.
 - **Reattach:** settings and database are present but `program\server.py` is missing. It skips the questions, installs the program files, and updates the database.
 
-If an update fails or is cancelled during file copy, the old folders are put back and the old service is started. All modes use the same service and firewall step.
+Setup stops if the data folder is a junction or is owned by another account. A new setup secures the data folder before it copies files. If an update fails or is cancelled during file copy, the old folders are put back and the old service is started. A power loss during an update also rolls back. All modes use the same service and firewall step.
 
 ## Tests
 
