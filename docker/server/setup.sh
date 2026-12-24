@@ -201,6 +201,8 @@ ADMIN_PASSWORD="${ADMIN_PASSWORD:-}"
 ADMIN_PASSWORD_FILE="${ADMIN_PASSWORD_FILE:-}"
 TUNNEL_TOKEN="${TUNNEL_TOKEN:-}"
 TUNNEL_TOKEN_FILE="${TUNNEL_TOKEN_FILE:-}"
+HTTP_PORT="${HTTP_PORT:-80}"
+HTTPS_PORT="${HTTPS_PORT:-443}"
 CADDY_TLS="${CADDY_TLS:-}"
 
 while [[ $# -gt 0 ]]; do
@@ -381,6 +383,10 @@ case "$MODE" in
 esac
 validate_site_address "$SITE_ADDRESS" || die "SITE_ADDRESS in the existing .env is not a plain web address like time.example.com."
 CADDY_TLS="$(printf '%s' "$CADDY_TLS" | tr '[:upper:]' '[:lower:]')"
+for port_value in "$HTTP_PORT" "$HTTPS_PORT"; do
+    [[ "$port_value" =~ ^[0-9]{1,5}$ ]] && (( 10#$port_value >= 1 && 10#$port_value <= 65535 )) || die "HTTP_PORT and HTTPS_PORT must be numbers from 1 to 65535."
+done
+
 case "$CADDY_TLS" in
     ""|internal) ;;
     *) die "CADDY_TLS may only be empty or internal." ;;
@@ -558,6 +564,8 @@ if [[ "$RESUME" -eq 0 ]]; then
             "COMPOSE_PROFILES=$MODE" \
             "SITE_ADDRESS=$SITE_ADDRESS" \
             "CADDY_TLS=$CADDY_TLS" \
+            "HTTP_PORT=$HTTP_PORT" \
+            "HTTPS_PORT=$HTTPS_PORT" \
             "TZ=$TIMEZONE" \
             "CURRENCY=$CURRENCY" \
             "POSTGRES_DB=timetracker" \
