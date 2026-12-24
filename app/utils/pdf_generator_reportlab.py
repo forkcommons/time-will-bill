@@ -27,8 +27,9 @@ from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_JUSTIFY, TA_LEFT, TA_RIGHT
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
-from reportlab.platypus import Flowable, Image, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import Flowable, Image, SimpleDocTemplate, Spacer, Table, TableStyle
 
+from app.utils.pdf_paragraph import Paragraph
 from app.models import Settings
 from app.utils.pdf_fonts import ensure_pdf_fonts_registered, resolve_font
 from app.utils.pdf_template_schema import (

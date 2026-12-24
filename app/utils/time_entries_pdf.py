@@ -13,8 +13,9 @@ from reportlab.lib.enums import TA_LEFT
 from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import cm
-from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import KeepTogether, SimpleDocTemplate, Spacer, Table, TableStyle
 
+from app.utils.pdf_paragraph import Paragraph
 from app.utils.pdf_watermark import make_page_callback, should_draw_watermark
 
 # ---------------------------------------------------------------------------

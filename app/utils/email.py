@@ -1,7 +1,7 @@
 """Email utilities for sending notifications and reports"""
 
 import os
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from threading import Thread
 
 from flask import current_app, render_template
@@ -270,7 +270,7 @@ def send_overdue_invoice_notification(invoice, user):
     if not user.email or not user.email_notifications or not user.notification_overdue_invoices:
         return
 
-    days_overdue = (datetime.utcnow().date() - invoice.due_date).days
+    days_overdue = (date.today() - invoice.due_date).days
 
     subject = f"Invoice {invoice.invoice_number} is {days_overdue} days overdue"
 

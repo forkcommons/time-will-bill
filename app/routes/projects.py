@@ -2380,7 +2380,7 @@ def add_recurring_cost(project_id):
         flash(_("Recurring cost created successfully"), "success")
         return redirect(url_for("projects.list_recurring_costs", project_id=project.id))
 
-    default_next_run_date = (datetime.now() + timedelta(days=1)).strftime("%Y-%m-%d")
+    default_next_run_date = (datetime.utcnow() + timedelta(days=1)).strftime("%Y-%m-%d")
     return render_template(
         "projects/add_recurring_cost.html",
         project=project,

@@ -96,21 +96,40 @@ def _pdf_text(data):
     return " ".join(words)
 
 
-def test_client_name_with_and_sign_on_page_and_bills(app, admin_authenticated_client):
+@pytest.mark.parametrize("name, on_page", [("Smith & Jones", "Smith &amp; Jones"), ("AT&T", "AT&amp;T")])
+def test_client_name_with_and_sign_on_page_and_bills(app, admin_authenticated_client, name, on_page):
     from app.utils.pdf_generator import InvoicePDFGenerator
     from app.utils.pdf_generator_fallback import InvoicePDFGeneratorFallback
 
-    admin_authenticated_client.post("/clients/create", data={"name": "Smith & Jones"})
+    admin_authenticated_client.post("/clients/create", data={"name": name})
     with app.app_context():
-        client = Client.query.filter(Client.name.like("Smith%")).one()
-        assert client.name == "Smith & Jones"
+        client = Client.query.filter(Client.name == name).one()
         page = admin_authenticated_client.get(f"/clients/{client.id}").get_data(as_text=True)
-        assert "Smith &amp; Jones" in page
+        assert on_page in page
         assert "&amp;amp;" not in page
         invoice = InvoiceFactory(client_id=client.id, client_name=client.name)
         db.session.commit()
         for maker in (InvoicePDFGenerator, InvoicePDFGeneratorFallback):
             pdf = maker(invoice).generate_pdf()
-            text = _pdf_text(pdf)
-            assert "Smith & Jones" in text, maker.__name__
+            text = _pdf_text(pdf).replace(" ", "")  # one name can be stored in pieces
+            printed = name.replace(" ", "")
+            assert printed in text, maker.__name__
+            assert printed + ";" not in text
             assert "&amp;" not in text
+
+
+def test_pdf_paragraph_prints_and_signs_as_typed_and_keeps_markup():
+    from reportlab.lib.styles import getSampleStyleSheet
+
+    from app.utils.pdf_paragraph import Paragraph
+
+    style = getSampleStyleSheet()["Normal"]
+    for text, printed in (
+        ("AT&T", "AT&T"),
+        ("A&copy B", "A&copy B"),
+        ("a&#abc; b&#c", "a&#abc; b&#c"),
+        ("x&#38;y", "x&y"),
+        ("<b>R&amp;D</b> & Sons", "R&D & Sons"),
+        ("a<br/>b &lt;c&gt;", "ab <c>"),
+    ):
+        assert Paragraph(text, style).getPlainText(identify=True) == printed
