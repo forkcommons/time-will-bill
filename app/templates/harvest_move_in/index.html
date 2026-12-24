@@ -33,6 +33,10 @@
             <span id="job-message">{{ status_message or _('Working...') }}</span>
         </div>
     </div>
+    {% elif load_unknown %}
+    <div id="job-banner" class="rounded-lg border border-amber-300 bg-amber-50 p-4 text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100">
+        <p class="font-medium">{{ _('We do not know if the data was saved. Click Check to see.') }}</p>
+    </div>
     {% elif stopped %}
     <div id="job-banner" class="rounded-lg border border-amber-300 bg-amber-50 p-4 text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100">
         <p class="font-medium">{{ _('The job stopped before it finished.') }}</p>
@@ -47,6 +51,26 @@
         {% if can_start_over %}
         <button type="button" id="start-over-button" class="mt-3 bg-gray-700 text-white px-4 py-2 rounded hover:bg-gray-800">{{ _('Start over') }}</button>
         {% endif %}
+    </div>
+    {% endif %}
+
+    {% if missing_files %}
+    <div id="missing-files-banner" class="rounded-lg border border-amber-300 bg-amber-50 p-4 text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100">
+        <p class="font-medium">{{ _('Some files could not be downloaded.') }}</p>
+        {% if missing_files.invoice_pdfs.count %}
+        <p class="mt-1 text-sm">{{ _('Bill PDFs missing') }}: {{ missing_files.invoice_pdfs.count }}</p>
+        {% endif %}
+        {% if missing_files.receipts.count %}
+        <p class="mt-1 text-sm">{{ _('Receipts missing') }}: {{ missing_files.receipts.count }}</p>
+        {% endif %}
+        {% set missing_names = (missing_files.invoice_pdfs.names or []) + (missing_files.receipts.names or []) %}
+        {% if missing_names %}
+        <p class="mt-1 text-sm break-words">{{ _('Missing files') }}: {{ missing_names|join(', ') }}</p>
+        {% endif %}
+        <div class="mt-3 flex flex-wrap items-center gap-3">
+            <button type="button" id="retry-files-button" class="bg-amber-600 text-white px-4 py-2 rounded hover:bg-amber-700" {% if not can_retry_files %}disabled{% endif %}>{{ _('Try the missing files again') }}</button>
+            <span id="retry-files-status" class="text-sm" role="status"></span>
+        </div>
     </div>
     {% endif %}
 
@@ -144,7 +168,13 @@
                     <a id="download-bill-pdfs" href="{{ url_for('harvest_move_in.download_bill_pdfs') }}" class="bg-purple-600 text-white px-4 py-2 rounded hover:bg-purple-700 transition">
                         <i class="fas fa-file-archive mr-2" aria-hidden="true"></i>{{ _('Download old bill PDFs (ZIP)') }}
                     </a>
-                    <span class="text-sm text-gray-600 dark:text-gray-400">{{ _('The old bill PDFs are in one ZIP file.') }}</span>
+                    <span class="text-sm text-gray-600 dark:text-gray-400">
+                        {{ _('The old bill PDFs are in one ZIP file.') }}
+                        {% if missing_files %}
+                        {% if missing_files.invoice_pdfs.count %}{{ _('Bill PDFs missing') }}: {{ missing_files.invoice_pdfs.count }}.{% endif %}
+                        {% if missing_files.receipts.count %}{{ _('Receipts missing') }}: {{ missing_files.receipts.count }}.{% endif %}
+                        {% endif %}
+                    </span>
                 </div>
                 {% endif %}
                 {% else %}
@@ -155,7 +185,7 @@
     </section>
 </div>
 
-<script>
+<script nonce="{{ csp_nonce() }}">
 (function () {
     const page = document.getElementById('harvest-move-in');
     if (!page) return;
@@ -169,6 +199,8 @@
     const checkStatus = document.getElementById('check-status');
     const loadButton = document.getElementById('load-button');
     const loadStatus = document.getElementById('load-status');
+    const retryFilesButton = document.getElementById('retry-files-button');
+    const retryFilesStatus = document.getElementById('retry-files-status');
     const startOverButton = document.getElementById('start-over-button');
     const jobMessage = document.getElementById('job-message');
 
@@ -195,7 +227,7 @@
         return payload;
     }
 
-    const actionButtons = [copyButton, checkButton, loadButton].filter(Boolean);
+    const actionButtons = [copyButton, checkButton, loadButton, retryFilesButton].filter(Boolean);
     const initiallyDisabled = new Map(actionButtons.map(function (button) {
         return [button, button.disabled];
     }));
@@ -274,6 +306,20 @@
             } catch (error) {
                 restoreActions();
                 showError(loadStatus, error);
+            }
+        });
+    }
+
+    if (retryFilesButton) {
+        retryFilesButton.addEventListener('click', async function () {
+            disableActions();
+            if (retryFilesStatus) retryFilesStatus.textContent = {{ _('Trying again...')|tojson }};
+            try {
+                await postJson({{ url_for('harvest_move_in.retry_files')|tojson }}, {});
+                window.location.reload();
+            } catch (error) {
+                restoreActions();
+                showError(retryFilesStatus, error);
             }
         });
     }

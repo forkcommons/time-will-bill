@@ -232,21 +232,12 @@ def is_job_active(root: Path) -> bool:
     return age is not None and age < 30
 
 
-def acquire_lock(root: Path, job_id: str) -> bool:
-    """Create the job lock atomically. A stale lock is replaced."""
-    ensure_root(root)
-    destination = lock_path(root)
-    for _attempt in range(2):
-        try:
-            descriptor = os.open(destination, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-        except FileExistsError:
-            if is_job_active(root):
-                return False
-            with contextlib.suppress(OSError):
-                destination.unlink()
-            continue
-        except OSError:
-            return False
+def _create_lock_file(destination: Path, job_id: str) -> bool:
+    try:
+        descriptor = os.open(destination, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    except OSError:
+        return False
+    try:
         with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as handle:
             json.dump({"job_id": job_id, "acquired": utc_now()}, handle)
             handle.write("\n")
@@ -255,7 +246,54 @@ def acquire_lock(root: Path, job_id: str) -> bool:
         with contextlib.suppress(OSError):
             os.chmod(destination, 0o600)
         return True
-    return False
+    except OSError:
+        with contextlib.suppress(OSError):
+            destination.unlink(missing_ok=True)
+        return False
+
+
+def acquire_lock(root: Path, job_id: str) -> bool:
+    """Create the job lock atomically. Only one caller takes over a dead lock."""
+    ensure_root(root)
+    destination = lock_path(root)
+    if _create_lock_file(destination, job_id):
+        return True
+    if is_job_active(root):
+        return False
+
+    # One caller owns the takeover slot. Inside it the dead lock is renamed
+    # aside before a new lock is made, and the status is checked again.
+    guard = Path(root) / ".lock.takeover"
+    try:
+        guard_descriptor = os.open(guard, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    except FileExistsError:
+        with contextlib.suppress(OSError):
+            if time.time() - guard.stat().st_mtime > 30:
+                guard.unlink()
+        return False
+    except OSError:
+        return False
+    try:
+        os.close(guard_descriptor)
+        with contextlib.suppress(OSError):
+            os.chmod(guard, 0o600)
+        if is_job_active(root):
+            return False
+        claim = Path(root) / f".lock.stale-{uuid.uuid4().hex}"
+        try:
+            os.rename(destination, claim)
+        except FileNotFoundError:
+            pass
+        except OSError:
+            return False
+        try:
+            return _create_lock_file(destination, job_id)
+        finally:
+            with contextlib.suppress(OSError):
+                claim.unlink(missing_ok=True)
+    finally:
+        with contextlib.suppress(OSError):
+            guard.unlink(missing_ok=True)
 
 
 def release_lock(root: Path, job_id: str | None = None) -> bool:
@@ -371,6 +409,102 @@ def read_load_result(root: Path, export_id: str | None) -> dict[str, Any] | None
     return payload if isinstance(payload, dict) else None
 
 
+def missing_files_path(root: Path, export_id: str) -> Path:
+    return Path(root) / f"missing-files-{export_id}.json"
+
+
+def read_missing_files(root: Path, export_id: str | None) -> dict[str, Any] | None:
+    if not export_id or not _SAFE_NAME_RE.match(export_id):
+        return None
+    payload = _read_json(missing_files_path(root, export_id))
+    if not isinstance(payload, dict) or payload.get("export_id") != export_id:
+        return None
+    return payload
+
+
+def _invoice_labels(folder: Path) -> dict[str, str]:
+    rows = _read_json(Path(folder) / "invoices.json")
+    labels: dict[str, str] = {}
+    if not isinstance(rows, list):
+        return labels
+    for row in rows:
+        if not isinstance(row, dict) or row.get("id") is None:
+            continue
+        number = row.get("number")
+        label = number.strip() if isinstance(number, str) and number.strip() else str(row.get("id"))
+        labels[str(row.get("id"))] = label
+    return labels
+
+
+def _missing_names(
+    index: Any,
+    *,
+    receipts: bool,
+    labels: dict[str, str] | None = None,
+) -> list[str]:
+    if not isinstance(index, dict):
+        return []
+    names: list[str] = []
+    for file_id in sorted(index):
+        entry = index.get(file_id)
+        if not isinstance(entry, dict):
+            continue
+        if entry.get("path") and entry.get("error") is None:
+            continue
+        original_name = entry.get("original_name")
+        if receipts and isinstance(original_name, str) and original_name.strip():
+            names.append(original_name.strip())
+        elif labels and str(file_id) in labels:
+            names.append(labels[str(file_id)])
+        else:
+            names.append(str(file_id))
+    return names
+
+
+def record_missing_files(
+    root: Path,
+    export_id: str,
+    folder: Path,
+    counts: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    """Save failed download counts and names in the job record, or clear them."""
+    index = _read_json(Path(folder) / "files.json")
+    index = index if isinstance(index, dict) else {}
+    invoice_names = _missing_names(
+        index.get("invoice_pdfs"),
+        receipts=False,
+        labels=_invoice_labels(folder),
+    )
+    receipt_names = _missing_names(index.get("receipts"), receipts=True)
+    invoice_count = len(invoice_names)
+    receipt_count = len(receipt_names)
+    if isinstance(counts, dict):
+        for key, current in (("invoice_pdfs", invoice_count), ("receipts", receipt_count)):
+            bucket = counts.get(key)
+            if not isinstance(bucket, dict):
+                continue
+            try:
+                failed = int(bucket.get("failed") or 0)
+            except (TypeError, ValueError):
+                failed = current
+            if key == "invoice_pdfs":
+                invoice_count = max(invoice_count, failed)
+            else:
+                receipt_count = max(receipt_count, failed)
+    if invoice_count == 0 and receipt_count == 0:
+        with contextlib.suppress(OSError):
+            missing_files_path(root, export_id).unlink(missing_ok=True)
+        return None
+    payload = {
+        "export_id": export_id,
+        "invoice_pdfs": {"count": invoice_count, "names": invoice_names},
+        "receipts": {"count": receipt_count, "names": receipt_names},
+        "updated": utc_now(),
+    }
+    atomic_write_json(missing_files_path(root, export_id), payload)
+    return payload
+
+
 def scrub_text(text: Any, secrets: list[str] | tuple[str, ...] = ()) -> str:
     value = str(text if text is not None else "")
     for secret in sorted({str(item) for item in secrets if item}, key=len, reverse=True):
@@ -441,6 +575,22 @@ def write_load_result(
     return payload
 
 
+def write_load_started(root: Path, export_id: str, folder: Path | None = None) -> dict[str, Any]:
+    """Mark that a load may have touched the database. Keep the export."""
+    payload = {
+        "export_id": export_id,
+        "folder_hash": _folder_hash(folder),
+        "ok": False,
+        "saved": False,
+        "dry_run": False,
+        "load_started": True,
+        "started": utc_now(),
+        "report": {},
+    }
+    atomic_write_json(load_result_path(root, export_id), payload)
+    return payload
+
+
 def _is_under(root: Path, target: Path) -> bool:
     try:
         Path(target).resolve().relative_to(Path(root).resolve())
@@ -481,6 +631,7 @@ def _remove_marker_files(root: Path, export_id: str) -> None:
     for path in (
         check_result_path(root, export_id),
         load_result_path(root, export_id),
+        missing_files_path(root, export_id),
         Path(root) / f"bill-pdfs-{export_id}.zip",
     ):
         with contextlib.suppress(OSError):
@@ -503,6 +654,18 @@ def has_successful_load(root: Path, export_id: str | None) -> bool:
         return False
     report = payload.get("report") if isinstance(payload.get("report"), dict) else {}
     return bool(payload.get("saved") is True or report.get("saved") is True)
+
+
+def has_load_started(root: Path, export_id: str | None) -> bool:
+    """True when a load was started or finished, so the export must be kept."""
+    if not export_id:
+        return False
+    payload = read_load_result(root, export_id)
+    if not isinstance(payload, dict):
+        return False
+    if payload.get("load_started") is True:
+        return True
+    return has_successful_load(root, export_id)
 
 
 def loaded_export_folder(root: Path) -> Path | None:
@@ -528,7 +691,7 @@ def cleanup_unloaded_exports(root: Path, *, keep: Path | None = None) -> None:
         if keep_resolved is not None and child.resolve() == keep_resolved:
             continue
         export_id = child.name
-        if has_successful_load(root, export_id):
+        if has_load_started(root, export_id):
             continue
         try:
             _safe_rmtree(root, child)
@@ -594,7 +757,7 @@ def delete_unloaded_export(root: Path, folder: Path | None) -> bool:
     if not _is_under(root, target) or target == root:
         return False
     export_id = _safe_export_id(target)
-    if has_successful_load(root, export_id):
+    if has_load_started(root, export_id):
         return False
     try:
         _safe_rmtree(root, target)
@@ -644,28 +807,35 @@ def friendly_error(exc: BaseException | str, *, step: str | None = None, secrets
         return _("The server could not save the file. Check folder permissions.")
     if "could not write" in low or "could not create" in low:
         return _("The server could not save the file. Check free space and folder permissions.")
-    if "did not accept the account number or token" in low:
-        return _("Harvest did not accept the Account ID or token.")
-    if (
-        "administrator token is needed" in low
-        or "http 403" in low
-        or "http 404" in low
-        or "forbidden" in low
-        or "not allowed" in low
-        or "does not have permission" in low
-    ):
-        return _("Harvest did not allow this copy. Use an administrator token.")
-    if "rate limit" in low or "http 429" in low or "http 5" in low or "harvest is busy" in low or "busy" in low:
-        return _("Harvest is busy. Wait a few minutes and try again.")
-    if (
-        "request failed" in low
-        or "connection" in low
-        or "timeout" in low
-        or "timed out" in low
-        or "name or service" in low
-        or "network" in low
-    ):
-        return _("Could not reach Harvest. Check your internet connection.")
+    if step in ("fetch", "files"):
+        if "did not accept the account number or token" in low:
+            return _("Harvest did not accept the Account ID or token.")
+        if (
+            "administrator token is needed" in low
+            or "http 403" in low
+            or "http 404" in low
+            or "forbidden" in low
+            or "not allowed" in low
+            or "does not have permission" in low
+        ):
+            return _("Harvest did not allow this copy. Use an administrator token.")
+        if (
+            "rate limit" in low
+            or "http 429" in low
+            or "http 5" in low
+            or "harvest is busy" in low
+            or "busy" in low
+        ):
+            return _("Harvest is busy. Wait a few minutes and try again.")
+        if (
+            "request failed" in low
+            or "connection" in low
+            or "timeout" in low
+            or "timed out" in low
+            or "name or service" in low
+            or "network" in low
+        ):
+            return _("Could not reach Harvest. Check your internet connection.")
     if step in ("check", "load") and (
         "manifest" in low
         or "resource file" in low
@@ -765,7 +935,7 @@ def run_cli_job(
     export_id: str | None = None,
 ) -> dict[str, Any]:
     """Run one move-in step inside the internal child command and save its status."""
-    if step not in ("fetch", "check", "load"):
+    if step not in ("fetch", "check", "load", "files"):
         raise ValueError("Unknown move-in step")
 
     account_id = (os.environ.pop("HARVEST_ACCOUNT_ID", "") or "").strip()
@@ -786,7 +956,9 @@ def run_cli_job(
         elif step == "fetch":
             _created_id, export_folder = create_export_folder(job_root_path)
         else:
-            export_folder = find_export_folder(job_root_path, read_status(job_root_path))
+            export_folder = loaded_export_folder(job_root_path) or find_export_folder(
+                job_root_path, read_status(job_root_path)
+            )
             if export_folder is None:
                 raise ValueError("Copy your Harvest data first.")
 
@@ -826,6 +998,7 @@ def run_cli_job(
         check_ok = False
         saved = False
         ok = False
+        committed_saved = False
 
         if step == "fetch":
             if not account_id or not token:
@@ -836,6 +1009,8 @@ def run_cli_job(
             manifest = fetch.fetch_all(account_id, token, export_folder)
             _update_running(job_root_path, job_id, message=_("Downloading bill PDFs and receipts..."))
             file_result = files.fetch_files(export_folder)
+            with contextlib.suppress(OSError):
+                record_missing_files(job_root_path, resolved_export_id, export_folder, file_result)
             failed_files = 0
             for key in ("invoice_pdfs", "receipts"):
                 bucket = file_result.get(key) if isinstance(file_result, dict) else {}
@@ -848,6 +1023,36 @@ def run_cli_job(
             ok = bool(isinstance(manifest, dict) and manifest.get("complete") is True)
             if not ok:
                 message = _("The copy is not complete. Try again.")
+            final_status = {
+                **status,
+                "status": "ok" if ok else "failed",
+                "state": "ok" if ok else "failed",
+                "message": message,
+                "finished": utc_now(),
+                "heartbeat": utc_now(),
+                "pid": os.getpid(),
+                "check_ok": False,
+                "saved": False,
+                "result_available": False,
+            }
+            heartbeat.stop()
+            write_status(job_root_path, final_status)
+            return final_status
+
+        if step == "files":
+            _update_running(job_root_path, job_id, message=_("Trying the missing files again..."))
+            from app.services.harvest_move import files
+
+            file_result = files.fetch_files(export_folder)
+            try:
+                missing = record_missing_files(job_root_path, resolved_export_id, export_folder, file_result)
+            except OSError:
+                missing = None
+            ok = True
+            if missing:
+                message = _("Tried again. Some files are still missing.")
+            else:
+                message = _("All files are here.")
             final_status = {
                 **status,
                 "status": "ok" if ok else "failed",
@@ -890,25 +1095,60 @@ def run_cli_job(
             _update_running(job_root_path, job_id, message=_("Bringing your data in..."))
             if not has_ok_check(job_root_path, export_folder):
                 raise ValueError("Run Check first. Nothing was saved.")
-            from app.services.harvest_move.load import load_export
-
-            admin = _resolve_admin(admin_username)
-            report = load_export(export_folder, admin.id, dry_run=False)
-            payload = write_load_result(
-                job_root_path,
-                resolved_export_id,
-                report,
-                folder=export_folder,
-                secrets=secrets,
-            )
-            result_available = True
-            check_ok = True
-            saved = bool(payload.get("saved"))
-            ok = bool(payload.get("ok") and saved)
-            if ok:
+            if has_successful_load(job_root_path, resolved_export_id):
+                result_available = True
+                check_ok = True
+                saved = True
+                ok = True
                 message = _("Moved in. Check the result below.")
             else:
-                message = _("The load could not finish. Nothing was saved.")
+                from app.services.harvest_move.load import load_export
+
+                admin = _resolve_admin(admin_username)
+                write_load_started(job_root_path, resolved_export_id, export_folder)
+                report = load_export(export_folder, admin.id, dry_run=False)
+                committed_saved = bool(report.get("saved"))
+                try:
+                    payload = write_load_result(
+                        job_root_path,
+                        resolved_export_id,
+                        report,
+                        folder=export_folder,
+                        secrets=secrets,
+                    )
+                except Exception:
+                    if committed_saved:
+                        with contextlib.suppress(OSError):
+                            atomic_write_json(
+                                load_result_path(job_root_path, resolved_export_id),
+                                {
+                                    "export_id": resolved_export_id,
+                                    "folder_hash": _folder_hash(export_folder),
+                                    "ok": True,
+                                    "saved": True,
+                                    "dry_run": False,
+                                    "load_started": False,
+                                    "report": clean_report(report, secrets),
+                                },
+                            )
+                        result_available = True
+                        check_ok = True
+                        saved = True
+                        ok = True
+                        message = _("Moved in. The result could not be saved.")
+                    else:
+                        with contextlib.suppress(OSError):
+                            load_result_path(job_root_path, resolved_export_id).unlink(missing_ok=True)
+                        raise
+                else:
+                    result_available = True
+                    check_ok = True
+                    saved = bool(payload.get("saved"))
+                    ok = bool(payload.get("ok") and saved)
+                    if ok:
+                        message = _("Moved in. Check the result below.")
+                    else:
+                        message = _("The load could not finish. Nothing was saved.")
 
         final_status = {
             **status,
@@ -927,7 +1167,12 @@ def run_cli_job(
         return final_status
     except Exception as exc:
         heartbeat.stop()
-        message = friendly_error(exc, step=step, secrets=secrets)
+        committed = bool(locals().get("committed_saved"))
+        message = (
+            _("Moved in. The result could not be saved.")
+            if committed
+            else friendly_error(exc, step=step, secrets=secrets)
+        )
         existing = read_status(job_root_path) or {}
         current_folder = export_folder if "export_folder" in locals() else None
         current_id = (
@@ -936,8 +1181,8 @@ def run_cli_job(
             or (_safe_export_id(current_folder) if current_folder is not None else None)
         )
         failed_status = {
-            "status": "failed",
-            "state": "failed",
+            "status": "ok" if committed else "failed",
+            "state": "ok" if committed else "failed",
             "step": step,
             "message": message,
             "started": existing.get("started") or utc_now(),
@@ -947,9 +1192,9 @@ def run_cli_job(
             "export_id": current_id,
             "export_folder": existing.get("export_folder") or (current_folder.name if current_folder is not None else None),
             "job_id": job_id,
-            "check_ok": bool(existing.get("check_ok")),
-            "saved": False,
-            "result_available": bool(existing.get("result_available")),
+            "check_ok": bool(committed or existing.get("check_ok")),
+            "saved": committed,
+            "result_available": bool(committed or existing.get("result_available")),
         }
         if step == "load" and has_ok_check(job_root_path, current_folder):
             failed_status["check_ok"] = True
@@ -1015,6 +1260,12 @@ def start_job(
     export_folder: Path | None = Path(folder).expanduser().resolve() if folder else None
     export_id: str | None = None
     try:
+        current = read_status(root)
+        if isinstance(current, dict) and current.get("status") == "running" and _status_is_active(current, root):
+            release_lock(root, job_id)
+            result = public_status(root)
+            result["started"] = False
+            return result
         if step == "fetch":
             if loaded_export_folder(root) is not None:
                 release_lock(root, job_id)
@@ -1024,10 +1275,22 @@ def start_job(
                 return current
             export_id, export_folder = create_export_folder(root)
         else:
-            if export_folder is None:
-                export_folder = find_export_folder(root, read_status(root))
+            if step == "files":
+                if export_folder is None:
+                    export_folder = loaded_export_folder(root) or find_export_folder(root, current)
+            else:
+                if loaded_export_folder(root) is not None:
+                    release_lock(root, job_id)
+                    result = public_status(root)
+                    result["started"] = False
+                    result["error"] = _("Your Harvest data is already in. The old bill PDFs are kept here.")
+                    return result
+                if export_folder is None:
+                    export_folder = find_export_folder(root, current)
             if export_folder is None:
                 raise ValueError("Copy your Harvest data first.")
+            if step == "load" and not has_ok_check(root, export_folder):
+                raise ValueError("Run Check first. Nothing was saved.")
             export_id = _safe_export_id(export_folder)
 
         started = utc_now()
@@ -1132,6 +1395,7 @@ def start_job(
         if result.get("status") != "failed":
             result = dict(failed)
         result["started"] = False
+        result["error"] = message
         return result
 
 

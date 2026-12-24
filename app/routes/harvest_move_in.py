@@ -12,6 +12,7 @@ from flask_babel import gettext as _
 from flask_login import current_user, login_required
 
 from app.services.harvest_move import jobs
+from app.services.harvest_move.cli import _not_saved_lines
 from app.utils.decorators import admin_required
 
 harvest_move_in_bp = Blueprint("harvest_move_in", __name__)
@@ -77,6 +78,10 @@ def _status_payload(root: Path) -> dict[str, Any]:
             )
     check_ok = jobs.has_ok_check(root, folder)
     copy_ready = jobs.can_check(root, folder)
+    load_unknown = bool(not active and not load_ok and jobs.has_load_started(root, export_id))
+    if load_unknown and public.get("status") in ("stopped", "failed"):
+        public["message"] = _("We do not know if the data was saved. Click Check to see.")
+    missing_files = jobs.read_missing_files(root, export_id)
     can_check_now = bool(not active and folder is not None and copy_ready and not load_ok)
     can_load_now = bool(not active and folder is not None and check_ok and not load_ok)
     public.update(
@@ -85,10 +90,13 @@ def _status_payload(root: Path) -> dict[str, Any]:
             "export_folder": folder.name if folder is not None else public.get("export_folder"),
             "check_ok": check_ok,
             "load_ok": load_ok,
+            "load_unknown": load_unknown,
             "done": load_ok,
             "copy_ready": copy_ready,
             "can_check": can_check_now,
             "can_load": can_load_now,
+            "can_retry_files": bool(not active and missing_files and folder is not None and copy_ready),
+            "missing_files": missing_files,
             "has_bill_pdfs": jobs.has_bill_pdfs(folder),
         }
     )
@@ -123,13 +131,21 @@ def index():
     stopped = status.get("status") == "stopped"
     failed = status.get("status") == "failed"
     running = status.get("status") == "running"
+    load_unknown = bool(status.get("load_unknown"))
     can_retry_fetch = bool(stopped or (failed and status.get("step") == "fetch"))
-    can_start_over = bool(not load_ok and (stopped or failed or (folder is not None and check_result and not status.get("check_ok"))))
+    can_start_over = bool(
+        not load_ok
+        and not load_unknown
+        and (stopped or failed or (folder is not None and check_result and not status.get("check_ok")))
+    )
     context = {
         "status": status,
         "running": running,
         "stopped": stopped,
         "failed": failed,
+        "load_unknown": load_unknown,
+        "missing_files": status.get("missing_files"),
+        "can_retry_files": status.get("can_retry_files", False),
         "can_check": status.get("can_check", False),
         "can_load": status.get("can_load", False),
         "can_retry_fetch": can_retry_fetch,
@@ -246,6 +262,28 @@ def start_load():
         return _error(_("Run Check first. Nothing was saved."))
     result = jobs.start_job(
         "load",
+        upload_folder=current_app.config.get("UPLOAD_FOLDER"),
+        admin_username=_admin_username(),
+        folder=folder,
+    )
+    return _job_response(result)
+
+
+@harvest_move_in_bp.route("/admin/harvest-move-in/retry-files", methods=["POST"])
+@login_required
+@admin_required
+def retry_files():
+    root = _root()
+    status = jobs.read_status(root)
+    folder = jobs.find_export_folder(root, status)
+    if folder is None:
+        folder = jobs.loaded_export_folder(root)
+    if folder is None:
+        return _error(_("Copy your Harvest data first."))
+    if not jobs.can_check(root, folder):
+        return _error(_("The copied data is not complete. Start over and copy it again."))
+    result = jobs.start_job(
+        "files",
         upload_folder=current_app.config.get("UPLOAD_FOLDER"),
         admin_username=_admin_username(),
         folder=folder,
@@ -575,6 +613,7 @@ def _report_view(report: dict[str, Any]) -> dict[str, Any]:
         "different_rows": _difference_rows(report),
         "warnings": [str(item) for item in (report.get("warnings") or []) if item],
         "not_loaded_rows": _kind_rows(report.get("not_loaded")),
+        "not_saved_lines": _not_saved_lines(report) if not report.get("ok") else [],
         "running_timers_count": len(report.get("running_timers") or []),
         "harvest_admin_count": len(report.get("harvest_administrators") or []),
     }

@@ -126,7 +126,7 @@ def register_harvest_commands(app):
 
     @app.cli.command("harvest-move-in-run", hidden=True)
     @with_appcontext
-    @click.option("--step", "step", required=True, type=click.Choice(["fetch", "check", "load"]))
+    @click.option("--step", "step", required=True, type=click.Choice(["fetch", "check", "load", "files"]))
     @click.option("--folder", "folder", type=click.Path(file_okay=False, path_type=Path), default=None)
     @click.option("--admin", "admin_username", default=None)
     @click.option("--root", "root", type=click.Path(file_okay=False, path_type=Path), default=None)

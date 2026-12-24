@@ -88,6 +88,17 @@
         {% endif %}
     </div>
 
+    {% if view.not_saved_lines %}
+    <div class="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100">
+        <p class="font-medium">{{ _('Fix these first:') }}</p>
+        <ul class="mt-2 list-disc space-y-1 pl-5">
+            {% for line in view.not_saved_lines %}
+            <li>{{ _(line) }}</li>
+            {% endfor %}
+        </ul>
+    </div>
+    {% endif %}
+
     {% if view.created_users_notice %}
     <div class="rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900 dark:border-blue-800 dark:bg-blue-950/30 dark:text-blue-100">
         {{ view.created_users_notice }}

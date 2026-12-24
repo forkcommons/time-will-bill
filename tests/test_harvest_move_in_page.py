@@ -7,6 +7,8 @@ import json
 import os
 import re
 import shutil
+import threading
+import time
 import zipfile
 from decimal import Decimal
 from io import BytesIO
@@ -545,3 +547,365 @@ def test_old_import_removed_and_page_links_to_move_in(app, admin_authenticated_c
     assert "Harvest is now moved in with the harvest-fetch and harvest-load commands." in body
     assert "Move in from Harvest" in body
     assert str(jobs.job_root(app.config.get("UPLOAD_FOLDER"))) is not None
+
+def _write_files_index(folder: Path, *, invoice_error: str | None = None, receipt_error: str | None = None) -> None:
+    index = {
+        "invoice_pdfs": {
+            "901": (
+                {"path": None, "error": invoice_error}
+                if invoice_error is not None
+                else {"path": "files/invoices/901.pdf", "error": None}
+            )
+        },
+        "receipts": {
+            "201": (
+                {"path": None, "error": receipt_error, "original_name": "receipt.pdf"}
+                if receipt_error is not None
+                else {"path": "files/receipts/201.pdf", "error": None, "original_name": "receipt.pdf"}
+            )
+        },
+        "complete": invoice_error is None and receipt_error is None,
+    }
+    jobs.atomic_write_json(folder / "files.json", index)
+
+
+def test_load_started_export_is_kept_and_page_says_saved_is_unknown(
+    app, admin_authenticated_client, tmp_path
+):
+    root = _job_root(app, tmp_path)
+    folder = _fixture_export(root)
+    jobs.write_load_started(root, folder.name, folder)
+    now = jobs.utc_now()
+    jobs.write_status(
+        root,
+        {
+            "status": "running",
+            "state": "running",
+            "step": "load",
+            "message": "Bringing your data in...",
+            "started": now,
+            "finished": None,
+            "pid": 99999999,
+            "heartbeat": now,
+            "export_id": folder.name,
+            "export_folder": folder.name,
+            "job_id": "dead-load",
+            "check_ok": True,
+            "saved": False,
+            "result_available": False,
+        },
+    )
+
+    page = admin_authenticated_client.get("/admin/harvest-move-in")
+    body = page.get_data(as_text=True)
+    assert "We do not know if the data was saved. Click Check to see." in body
+
+    jobs.cleanup_unloaded_exports(root)
+    assert folder.is_dir()
+    response = admin_authenticated_client.post("/admin/harvest-move-in/start-over", json={})
+    assert response.status_code == 200
+    assert folder.is_dir()
+    assert jobs.has_load_started(root, folder.name) is True
+
+    # A clean failure that saved nothing clears the started marker.
+    jobs.write_load_result(root, folder.name, {"ok": False, "saved": False}, folder=folder)
+    assert jobs.has_load_started(root, folder.name) is False
+    jobs.cleanup_unloaded_exports(root)
+    assert not folder.exists()
+
+
+def test_load_result_write_failure_after_commit_does_not_say_nothing_was_saved(
+    app, runner, admin_user, tmp_path, monkeypatch
+):
+    root = _job_root(app, tmp_path)
+    folder = _fixture_export(root)
+    _write_fetch_status(root, folder)
+    check = runner.invoke(
+        args=[
+            "harvest-move-in-run",
+            "--step",
+            "check",
+            "--folder",
+            str(folder),
+            "--admin",
+            admin_user.username,
+            "--root",
+            str(root),
+        ]
+    )
+    assert check.exit_code == 0, check.output
+
+    def fail_write(*args, **kwargs):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(jobs, "write_load_result", fail_write)
+    load = runner.invoke(
+        args=[
+            "harvest-move-in-run",
+            "--step",
+            "load",
+            "--folder",
+            str(folder),
+            "--admin",
+            admin_user.username,
+            "--root",
+            str(root),
+        ]
+    )
+    assert load.exit_code == 0, load.output
+    load_status = jobs.read_status(root)
+    assert load_status["saved"] is True
+    assert "Nothing was saved" not in load_status["message"]
+    assert jobs.has_successful_load(root, folder.name) is True
+
+
+def test_missing_files_are_saved_shown_and_retried_as_a_job(
+    app, admin_authenticated_client, runner, tmp_path, monkeypatch
+):
+    root = _job_root(app, tmp_path)
+    folder = _fixture_export(root)
+    invoices = folder / "files" / "invoices"
+    invoices.mkdir(parents=True, exist_ok=True)
+    (invoices / "1.pdf").write_bytes(b"%PDF-1.7 one")
+    _write_loaded_status(root, folder)
+    _write_files_index(folder, invoice_error="File download failed", receipt_error="File download failed")
+    counts = {
+        "invoice_pdfs": {"saved": 0, "failed": 1, "skipped": 0},
+        "receipts": {"saved": 0, "failed": 1, "skipped": 0},
+    }
+    jobs.record_missing_files(root, folder.name, folder, counts)
+    recorded = jobs.read_missing_files(root, folder.name)
+    assert recorded["export_id"] == folder.name
+    assert recorded["invoice_pdfs"] == {"count": 1, "names": ["INV-100"]}
+    assert recorded["receipts"] == {"count": 1, "names": ["receipt.pdf"]}
+    assert "missing_files" not in (jobs.read_status(root) or {})
+
+    page = admin_authenticated_client.get("/admin/harvest-move-in")
+    body = page.get_data(as_text=True)
+    assert "Some files could not be downloaded." in body
+    assert "Try the missing files again" in body
+    assert "receipt.pdf" in body
+    assert "The old bill PDFs are in one ZIP file." in body
+    assert "Bill PDFs missing: 1." in body
+
+    from app.services.harvest_move import files as files_module
+
+    def fake_fetch_files(export_dir, **kwargs):
+        _write_files_index(Path(export_dir))
+        return {
+            "invoice_pdfs": {"saved": 1, "failed": 0, "skipped": 0},
+            "receipts": {"saved": 1, "failed": 0, "skipped": 0},
+        }
+
+    monkeypatch.setattr(files_module, "fetch_files", fake_fetch_files)
+    child = runner.invoke(
+        args=[
+            "harvest-move-in-run",
+            "--step",
+            "files",
+            "--folder",
+            str(folder),
+            "--root",
+            str(root),
+        ]
+    )
+    assert child.exit_code == 0, child.output
+    assert jobs.read_missing_files(root, folder.name) is None
+
+    jobs.record_missing_files(root, folder.name, folder, counts)
+    assert jobs.read_missing_files(root, folder.name) is not None
+    calls = []
+
+    class FakeProcess:
+        pid = os.getpid()
+
+    def fake_popen(command, **kwargs):
+        calls.append((list(command), dict(kwargs)))
+        return FakeProcess()
+
+    monkeypatch.setattr(jobs.subprocess, "Popen", fake_popen)
+    response = admin_authenticated_client.post("/admin/harvest-move-in/retry-files", json={})
+    assert response.status_code == 200
+    assert response.get_json()["started"] is True
+    assert len(calls) == 1
+    command, kwargs = calls[0]
+    assert "files" in command
+    assert folder.name in command
+    assert "HARVEST_TOKEN" not in kwargs["env"]
+
+
+def test_dead_lock_takeover_has_one_winner(app, tmp_path):
+    root = _job_root(app, tmp_path)
+    now = jobs.utc_now()
+    jobs.write_status(
+        root,
+        {
+            "status": "failed",
+            "state": "failed",
+            "step": "fetch",
+            "message": "The copy is not complete. Try again.",
+            "started": now,
+            "finished": now,
+            "pid": 99999999,
+            "heartbeat": now,
+            "export_id": None,
+            "export_folder": None,
+            "job_id": "dead",
+            "check_ok": False,
+            "saved": False,
+            "result_available": False,
+        },
+    )
+    for round_index in range(5):
+        lock = jobs.lock_path(root)
+        lock.write_text(json.dumps({"job_id": "dead", "acquired": "2000-01-01T00:00:00Z"}), encoding="utf-8")
+        old = time.time() - 3600
+        os.utime(lock, (old, old))
+        barrier = threading.Barrier(2)
+        results = []
+
+        def attempt(name):
+            barrier.wait()
+            results.append((name, jobs.acquire_lock(root, name)))
+
+        threads = [
+            threading.Thread(target=attempt, args=(f"job-{round_index}-{index}",))
+            for index in range(2)
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        winners = [name for name, won in results if won]
+        assert len(winners) == 1
+        assert jobs.acquire_lock(root, "third") is False
+        assert jobs.release_lock(root, winners[0]) is True
+
+
+def test_load_rechecks_loaded_and_ok_check_inside_lock(
+    app, runner, admin_user, tmp_path, monkeypatch
+):
+    root = _job_root(app, tmp_path)
+    folder = _fixture_export(root)
+    _write_fetch_status(root, folder)
+
+    def fake_popen(*args, **kwargs):
+        raise AssertionError("Load must not start")
+
+    monkeypatch.setattr(jobs.subprocess, "Popen", fake_popen)
+    with app.app_context():
+        result = jobs.start_job(
+            "load",
+            upload_folder=app.config["UPLOAD_FOLDER"],
+            admin_username=admin_user.username,
+            folder=folder,
+        )
+    assert result["started"] is False
+    assert "Run Check first" in (result.get("error") or result.get("message", ""))
+
+    jobs.write_check_result(root, folder.name, {"ok": True, "saved": False}, folder=folder)
+    _write_loaded_status(root, folder)
+    with app.app_context():
+        result = jobs.start_job(
+            "load",
+            upload_folder=app.config["UPLOAD_FOLDER"],
+            admin_username=admin_user.username,
+            folder=folder,
+        )
+    assert result["started"] is False
+    assert "already in" in (result.get("error") or result.get("message", ""))
+
+    from app.services.harvest_move import load as load_module
+
+    def fail_load(*args, **kwargs):
+        raise AssertionError("Load must not run twice")
+
+    monkeypatch.setattr(load_module, "load_export", fail_load)
+    child = runner.invoke(
+        args=[
+            "harvest-move-in-run",
+            "--step",
+            "load",
+            "--folder",
+            str(folder),
+            "--admin",
+            admin_user.username,
+            "--root",
+            str(root),
+        ]
+    )
+    assert child.exit_code == 0, child.output
+    assert jobs.read_status(root)["saved"] is True
+
+
+def test_check_page_shows_the_same_not_saved_lines_as_the_command(
+    app, admin_authenticated_client, tmp_path
+):
+    root = _job_root(app, tmp_path)
+    folder = _fixture_export(root)
+    _write_fetch_status(root, folder)
+    report = {
+        "ok": False,
+        "saved": False,
+        "dry_run": True,
+        "created": {},
+        "already_there": {},
+        "skipped": {},
+        "warnings": [],
+        "hours_by_year": {"file": {"2024": "10"}, "database": {"2024": "8"}, "ok": False},
+        "uninvoiced_billable_hours": {"file": 0, "database": 0, "ok": True},
+        "invoices": {"ok": True},
+        "expenses": {"ok": True},
+        "closed": {"ok": True},
+        "fees": {"ok": True},
+    }
+    jobs.write_check_result(root, folder.name, report, folder=folder)
+    now = jobs.utc_now()
+    jobs.write_status(
+        root,
+        {
+            "status": "ok",
+            "state": "ok",
+            "step": "check",
+            "message": "Check found problems. Nothing is saved yet.",
+            "started": now,
+            "finished": now,
+            "pid": os.getpid(),
+            "heartbeat": now,
+            "export_id": folder.name,
+            "export_folder": folder.name,
+            "job_id": "test-check",
+            "check_ok": False,
+            "saved": False,
+            "result_available": True,
+        },
+    )
+    page = admin_authenticated_client.get("/admin/harvest-move-in")
+    body = page.get_data(as_text=True)
+    assert "Fix these first:" in body
+    assert "Hours differ for 2024." in body
+    assert (
+        "Hours were billed or changed in Harvest after an earlier load, so load into an empty copy."
+        in body
+    )
+
+
+def test_harvest_error_text_is_only_for_copy_and_missing_files(app):
+    from app.services.harvest_move.fetch import HarvestFetchError
+
+    with app.app_context():
+        local_error = TimeoutError("database timeout")
+        assert jobs.friendly_error(local_error, step="check") == "The check could not finish. Nothing was saved."
+        assert jobs.friendly_error(local_error, step="load") == "The load could not finish. Nothing was saved."
+        harvest_error = HarvestFetchError("Harvest request failed for invoices")
+        assert jobs.friendly_error(harvest_error, step="fetch") == "Could not reach Harvest. Check your internet connection."
+        assert jobs.friendly_error(harvest_error, step="files") == "Could not reach Harvest. Check your internet connection."
+
+
+def test_move_in_inline_script_uses_csp_nonce(admin_authenticated_client):
+    page = admin_authenticated_client.get("/admin/harvest-move-in")
+    body = page.get_data(as_text=True)
+    assert re.search(
+        r'<script nonce="[^"]+">\s*\(function \(\) \{\s*const page = document\.getElementById\(\'harvest-move-in\'\)',
+        body,
+    )
