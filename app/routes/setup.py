@@ -152,7 +152,7 @@ def initial_setup():
                 send_census_on_opt_in()
             except Exception:
                 pass
-            flash(_("Setup complete! Thank you for helping us improve TimeTracker."), "success")
+            flash(_("Setup complete! Thank you for helping us improve Time Will Bill."), "success")
         else:
             flash(
                 _("Setup complete! Anonymous usage statistics are off. You can enable them later under Admin."),

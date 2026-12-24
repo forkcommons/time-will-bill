@@ -151,7 +151,7 @@ msgstr ""
 #: app/routes/admin.py:1562 app/routes/admin.py:1612
 msgid ""
 "Anonymous usage statistics enabled. Thank you for helping improve "
-"TimeTracker!"
+"Time Will Bill!"
 msgstr ""
 
 #: app/routes/admin.py:1564
@@ -743,8 +743,8 @@ msgstr ""
 "configurado, você receberá um link de reset em breve."
 
 #: app/routes/auth.py:299
-msgid "Reset your TimeTracker password"
-msgstr "Reinicie sua senha do TimeTracker"
+msgid "Reset your Time Will Bill password"
+msgstr "Reinicie sua senha do Time Will Bill"
 
 #: app/routes/auth.py:301
 #, python-format
@@ -7503,8 +7503,8 @@ msgstr ""
 "registos do servidor."
 
 #: app/routes/setup.py:149
-msgid "Setup complete! Thank you for helping us improve TimeTracker."
-msgstr "Configuração completa! Obrigado por nos ajudar a melhorar o TimeTracker."
+msgid "Setup complete! Thank you for helping us improve Time Will Bill."
+msgstr "Configuração completa! Obrigado por nos ajudar a melhorar o Time Will Bill."
 
 #: app/routes/setup.py:152
 msgid ""
@@ -9138,7 +9138,7 @@ msgstr "Linha"
 
 #: app/templates/offline.html:41
 #, fuzzy
-msgid "TimeTracker logo"
+msgid "Time Will Bill logo"
 msgstr "Seguimento do tempo"
 
 #: app/templates/offline.html:42
@@ -14299,7 +14299,7 @@ msgstr ""
 
 #: app/templates/admin/settings.html:948 app/templates/admin/telemetry.html:19
 #: app/templates/setup/initial_setup.html:308
-msgid "Help improve TimeTracker"
+msgid "Help improve Time Will Bill"
 msgstr ""
 
 #: app/templates/admin/settings.html:949
@@ -14393,7 +14393,7 @@ msgstr "A ligação IA falhou."
 #: app/templates/admin/telemetry.html:9
 msgid ""
 "Optionally share anonymous install statistics so we can improve "
-"TimeTracker. Your projects and time data stay on this server."
+"Time Will Bill. Your projects and time data stay on this server."
 msgstr ""
 
 #: app/templates/admin/telemetry.html:21
@@ -14555,7 +14555,7 @@ msgstr ""
 msgid ""
 "Important: Enabling Client Portal alone does not restrict main app "
 "access. You must also check \"Portal only\" so the user cannot use the "
-"normal TimeTracker UI."
+"normal Time Will Bill UI."
 msgstr ""
 
 #: app/templates/admin/user_form.html:109
@@ -17109,8 +17109,8 @@ msgid "Enable 2FA"
 msgstr "Activar 2FA"
 
 #: app/templates/auth/emails/password_reset.html:9
-msgid "A password reset was requested for your TimeTracker account."
-msgstr "Foi solicitada uma redefinição de senha para a sua conta TimeTracker."
+msgid "A password reset was requested for your Time Will Bill account."
+msgstr "Foi solicitada uma redefinição de senha para a sua conta Time Will Bill."
 
 #: app/templates/auth/emails/password_reset.html:16
 msgid "If the button does not work, copy and paste this link into your browser:"
@@ -19444,7 +19444,7 @@ msgid "Enter your password"
 msgstr "Digite sua senha"
 
 #: app/templates/client_portal/login.html:74
-msgid "If you have a TimeTracker user account with portal access,"
+msgid "If you have a Time Will Bill user account with portal access,"
 msgstr ""
 
 #: app/templates/client_portal/login.html:75
@@ -21269,7 +21269,7 @@ msgstr ""
 
 #: app/templates/components/theme_picker.html:23
 msgid ""
-"Personalise TimeTracker with a built-in theme, or fine-tune the accent "
+"Personalise Time Will Bill with a built-in theme, or fine-tune the accent "
 "colour, sidebar, text size and corners."
 msgstr ""
 
@@ -22728,11 +22728,11 @@ msgid "Sync direction"
 msgstr ""
 
 #: app/templates/integrations/_connector_cards.html:192
-msgid "Import (Calendar → TimeTracker)"
+msgid "Import (Calendar → Time Will Bill)"
 msgstr ""
 
 #: app/templates/integrations/_connector_cards.html:193
-msgid "Export (TimeTracker → Calendar)"
+msgid "Export (Time Will Bill → Calendar)"
 msgstr ""
 
 #: app/templates/integrations/_connector_cards.html:194
@@ -22985,8 +22985,8 @@ msgstr ""
 "deve estar em execução e acessível a partir deste servidor."
 
 #: app/templates/integrations/activitywatch_setup.html:40
-msgid "Use http://localhost:5600 if TimeTracker runs on the same machine."
-msgstr "Use http://localhost:5600 se TimeTracker for executado na mesma máquina."
+msgid "Use http://localhost:5600 if Time Will Bill runs on the same machine."
+msgstr "Use http://localhost:5600 se Time Will Bill for executado na mesma máquina."
 
 #: app/templates/integrations/activitywatch_setup.html:47
 #: app/templates/integrations/caldav_setup.html:126
@@ -23198,7 +23198,7 @@ msgid "Uncheck only if using a self-signed certificate."
 msgstr "Desmarcar apenas se usar um certificado auto- assinado."
 
 #: app/templates/integrations/caldav_setup.html:145
-msgid "Calendar events are imported as calendar events in TimeTracker."
+msgid "Calendar events are imported as calendar events in Time Will Bill."
 msgstr ""
 
 #: app/templates/integrations/caldav_setup.html:173
@@ -23222,11 +23222,11 @@ msgid "Sync Direction"
 msgstr "Direção de Sincronização"
 
 #: app/templates/integrations/caldav_setup.html:182
-msgid "Import only (Calendar → TimeTracker)"
+msgid "Import only (Calendar → Time Will Bill)"
 msgstr ""
 
 #: app/templates/integrations/caldav_setup.html:183
-msgid "Export only (TimeTracker → Calendar)"
+msgid "Export only (Time Will Bill → Calendar)"
 msgstr ""
 
 #: app/templates/integrations/caldav_setup.html:184
@@ -23298,10 +23298,10 @@ msgstr "Reiniciar esta integração? Isto remove os tokens de OAuth armazenados.
 
 #: app/templates/integrations/list.html:20
 msgid ""
-"Connect your Time Tracker with external services. Configure integrations "
+"Connect your Time Will Bill with external services. Configure integrations "
 "below to sync data, automate workflows, and enhance productivity."
 msgstr ""
-"Conecte seu Time Tracker com serviços externos. Configure integrações "
+"Conecte seu Time Will Bill com serviços externos. Configure integrações "
 "abaixo para sincronizar dados, automatizar fluxos de trabalho e aumentar "
 "a produtividade."
 
@@ -23704,12 +23704,12 @@ msgid "Step 4: Sync Configuration"
 msgstr "Passo 4: Configuração de sincronização"
 
 #: app/templates/integrations/wizard_asana.html:91
-msgid "Asana → TimeTracker (Import only)"
-msgstr "Asana → TimeTracker (apenas importação)"
+msgid "Asana → Time Will Bill (Import only)"
+msgstr "Asana → Time Will Bill (apenas importação)"
 
 #: app/templates/integrations/wizard_asana.html:94
-msgid "TimeTracker → Asana (Export only)"
-msgstr "TimeTracker → Asana (apenas exportação)"
+msgid "Time Will Bill → Asana (Export only)"
+msgstr "Time Will Bill → Asana (apenas exportação)"
 
 #: app/templates/integrations/wizard_asana.html:97
 #: app/templates/integrations/wizard_github.html:87
@@ -23862,12 +23862,12 @@ msgid "Step 3: Sync Configuration"
 msgstr "Passo 3: Configuração de sincronização"
 
 #: app/templates/integrations/wizard_github.html:81
-msgid "GitHub → TimeTracker (Import only)"
-msgstr "GitHub → TimeTracker (apenas importação)"
+msgid "GitHub → Time Will Bill (Import only)"
+msgstr "GitHub → Time Will Bill (apenas importação)"
 
 #: app/templates/integrations/wizard_github.html:84
-msgid "TimeTracker → GitHub (Export only)"
-msgstr "TimeTracker → GitHub (apenas exportação)"
+msgid "Time Will Bill → GitHub (Export only)"
+msgstr "Time Will Bill → GitHub (apenas exportação)"
 
 #: app/templates/integrations/wizard_github.html:106
 msgid "Pull Requests"
@@ -23993,20 +23993,20 @@ msgstr ""
 "Deixe vazio para sincronizar todos os projetos acessíveis."
 
 #: app/templates/integrations/wizard_gitlab.html:101
-msgid "Automatically create projects in TimeTracker from GitLab projects"
-msgstr "Crie projetos automaticamente no TimeTracker a partir de projetos GitLab"
+msgid "Automatically create projects in Time Will Bill from GitLab projects"
+msgstr "Crie projetos automaticamente no Time Will Bill a partir de projetos GitLab"
 
 #: app/templates/integrations/wizard_gitlab.html:108
 msgid "Step 4: Sync Settings"
 msgstr "Passo 4: Configurações de sincronização"
 
 #: app/templates/integrations/wizard_gitlab.html:117
-msgid "GitLab → TimeTracker (Import only)"
-msgstr "GitLab → TimeTracker (apenas importação)"
+msgid "GitLab → Time Will Bill (Import only)"
+msgstr "GitLab → Time Will Bill (apenas importação)"
 
 #: app/templates/integrations/wizard_gitlab.html:120
-msgid "TimeTracker → GitLab (Export only)"
-msgstr "TimeTracker → GitLab (apenas para exportação)"
+msgid "Time Will Bill → GitLab (Export only)"
+msgstr "Time Will Bill → GitLab (apenas para exportação)"
 
 #: app/templates/integrations/wizard_gitlab.html:142
 msgid "Merge Requests"
@@ -24132,16 +24132,16 @@ msgstr ""
 "Deixe vazio para sincronizar todos os problemas atribuídos."
 
 #: app/templates/integrations/wizard_jira.html:103
-msgid "Jira → TimeTracker (Import only)"
-msgstr "Jira → TimeTracker (apenas importação)"
+msgid "Jira → Time Will Bill (Import only)"
+msgstr "Jira → Time Will Bill (apenas importação)"
 
 #: app/templates/integrations/wizard_jira.html:106
-msgid "TimeTracker → Jira (Export only)"
-msgstr "TimeTracker → Jira (apenas exportação)"
+msgid "Time Will Bill → Jira (Export only)"
+msgstr "Time Will Bill → Jira (apenas exportação)"
 
 #: app/templates/integrations/wizard_jira.html:113
-msgid "Choose how data flows between Jira and TimeTracker"
-msgstr "Escolha como os fluxos de dados entre Jira e TimeTracker"
+msgid "Choose how data flows between Jira and Time Will Bill"
+msgstr "Escolha como os fluxos de dados entre Jira e Time Will Bill"
 
 #: app/templates/integrations/wizard_jira.html:126
 msgid "Issues (Tasks)"
@@ -24152,8 +24152,8 @@ msgid "Automatically sync when webhooks are received from Jira"
 msgstr "Sincronizar automaticamente quando os webhooks são recebidos de Jira"
 
 #: app/templates/integrations/wizard_jira.html:196
-msgid "Automatically create projects in TimeTracker from Jira projects"
-msgstr "Crie projetos automaticamente no TimeTracker a partir de projetos Jira"
+msgid "Automatically create projects in Time Will Bill from Jira projects"
+msgstr "Crie projetos automaticamente no Time Will Bill a partir de projetos Jira"
 
 #: app/templates/integrations/wizard_jira.html:208
 msgid ""
@@ -24371,12 +24371,12 @@ msgid "Use QuickBooks sandbox environment for testing"
 msgstr "Usar o ambiente da caixa de areia do QuickBooks para testar"
 
 #: app/templates/integrations/wizard_quickbooks.html:82
-msgid "QuickBooks → TimeTracker (Import only)"
-msgstr "QuickBooks → TimeTracker (apenas importação)"
+msgid "QuickBooks → Time Will Bill (Import only)"
+msgstr "QuickBooks → Time Will Bill (apenas importação)"
 
 #: app/templates/integrations/wizard_quickbooks.html:85
-msgid "TimeTracker → QuickBooks (Export only)"
-msgstr "TimeTracker → QuickBooks (apenas exportação)"
+msgid "Time Will Bill → QuickBooks (Export only)"
+msgstr "Time Will Bill → QuickBooks (apenas exportação)"
 
 #: app/templates/integrations/wizard_quickbooks.html:113
 #: app/templates/integrations/wizard_xero.html:96
@@ -24417,9 +24417,9 @@ msgid "JSON"
 msgstr "JSON"
 
 #: app/templates/integrations/wizard_quickbooks.html:168
-msgid "Map TimeTracker client IDs to QuickBooks customer IDs (JSON format)"
+msgid "Map Time Will Bill client IDs to QuickBooks customer IDs (JSON format)"
 msgstr ""
-"Map TimeTracker IDs do cliente para QuickBooks IDs do cliente (formato "
+"Map Time Will Bill IDs do cliente para QuickBooks IDs do cliente (formato "
 "JSON)"
 
 #: app/templates/integrations/wizard_quickbooks.html:174
@@ -24429,10 +24429,10 @@ msgstr "Mapeamentos de Contas"
 
 #: app/templates/integrations/wizard_quickbooks.html:180
 msgid ""
-"Map TimeTracker expense category IDs to QuickBooks account IDs (JSON "
+"Map Time Will Bill expense category IDs to QuickBooks account IDs (JSON "
 "format)"
 msgstr ""
-"Map TimeTracker IDs de categoria de despesa para IDs de conta do "
+"Map Time Will Bill IDs de categoria de despesa para IDs de conta do "
 "QuickBooks (formato JSON)"
 
 #: app/templates/integrations/wizard_quickbooks.html:196
@@ -24510,12 +24510,12 @@ msgstr ""
 "conexão via OAuth."
 
 #: app/templates/integrations/wizard_xero.html:65
-msgid "Xero → TimeTracker (Import only)"
-msgstr "Xero → TimeTracker (apenas importação)"
+msgid "Xero → Time Will Bill (Import only)"
+msgstr "Xero → Time Will Bill (apenas importação)"
 
 #: app/templates/integrations/wizard_xero.html:68
-msgid "TimeTracker → Xero (Export only)"
-msgstr "TimeTracker → Xero (apenas exportação)"
+msgid "Time Will Bill → Xero (Export only)"
+msgstr "Time Will Bill → Xero (apenas exportação)"
 
 #: app/templates/integrations/wizard_xero.html:102
 #: app/templates/partials/_sidebar.html:245
@@ -24537,13 +24537,13 @@ msgid "Contact Mappings"
 msgstr "Mapeamentos de Contato"
 
 #: app/templates/integrations/wizard_xero.html:151
-msgid "Map TimeTracker client IDs to Xero Contact IDs (JSON format)"
-msgstr "Map TimeTracker IDs do cliente para Xero Contact IDs (formato JSON)"
+msgid "Map Time Will Bill client IDs to Xero Contact IDs (JSON format)"
+msgstr "Map Time Will Bill IDs do cliente para Xero Contact IDs (formato JSON)"
 
 #: app/templates/integrations/wizard_xero.html:163
-msgid "Map TimeTracker expense category IDs to Xero account codes (JSON format)"
+msgid "Map Time Will Bill expense category IDs to Xero account codes (JSON format)"
 msgstr ""
-"Map TimeTracker IDs de categoria de despesa para códigos de conta Xero "
+"Map Time Will Bill IDs de categoria de despesa para códigos de conta Xero "
 "(formato JSON)"
 
 #: app/templates/inventory/adjustments/form.html:23
@@ -29751,12 +29751,12 @@ msgid "Troubleshooting"
 msgstr "Resolução de Problemas"
 
 #: app/templates/main/help.html:50
-msgid "TimeTracker Help Center"
-msgstr "Centro de Ajuda do TimeTracker"
+msgid "Time Will Bill Help Center"
+msgstr "Centro de Ajuda do Time Will Bill"
 
 #: app/templates/main/help.html:51
-msgid "Everything you need to know to get the most out of TimeTracker"
-msgstr "Tudo o que você precisa saber para tirar o máximo proveito do TimeTracker"
+msgid "Everything you need to know to get the most out of Time Will Bill"
+msgstr "Tudo o que você precisa saber para tirar o máximo proveito do Time Will Bill"
 
 #: app/templates/main/help.html:55
 msgid "Start Tracking Time"
@@ -30915,8 +30915,8 @@ msgid "Installation"
 msgstr "Instalação"
 
 #: app/templates/main/help.html:678
-msgid "Open TimeTracker in your mobile browser"
-msgstr "Abra o TimeTracker no seu navegador móvel"
+msgid "Open Time Will Bill in your mobile browser"
+msgstr "Abra o Time Will Bill no seu navegador móvel"
 
 #: app/templates/main/help.html:679
 msgid "Look for \"Add to Home Screen\" option"
@@ -30952,10 +30952,10 @@ msgstr "Notificações de envio (quando suportadas)"
 
 #: app/templates/main/help.html:699
 msgid ""
-"TimeTracker provides a REST API for integration with other tools, mobile "
+"Time Will Bill provides a REST API for integration with other tools, mobile "
 "apps, and custom workflows."
 msgstr ""
-"O TimeTracker fornece uma API REST para integração com outras "
+"O Time Will Bill fornece uma API REST para integração com outras "
 "ferramentas, aplicativos móveis e fluxos de trabalho personalizados."
 
 #: app/templates/main/help.html:701
@@ -31092,17 +31092,17 @@ msgstr ""
 " como um PDF profissional."
 
 #: app/templates/main/help.html:740
-msgid "Can I use TimeTracker on my mobile device?"
-msgstr "Posso usar o TimeTracker no meu dispositivo móvel?"
+msgid "Can I use Time Will Bill on my mobile device?"
+msgstr "Posso usar o Time Will Bill no meu dispositivo móvel?"
 
 #: app/templates/main/help.html:741
 msgid ""
-"Yes! TimeTracker is fully responsive and works great on mobile devices. "
+"Yes! Time Will Bill is fully responsive and works great on mobile devices. "
 "You can install it as a Progressive Web App (PWA) for a native-like "
 "experience. The mobile interface includes a bottom tab bar for easy "
 "navigation and touch-optimized controls for time tracking on the go."
 msgstr ""
-"Sim! TimeTracker é totalmente responsivo e funciona muito bem em "
+"Sim! Time Will Bill é totalmente responsivo e funciona muito bem em "
 "dispositivos móveis. Você pode instalá-lo como um aplicativo web "
 "progressivo (PWA) para uma experiência nativa. A interface móvel inclui "
 "uma barra de tabulação inferior para fácil navegação e controles "
@@ -31689,7 +31689,7 @@ msgstr ""
 
 #: app/templates/oauth/authorize.html:17
 msgid ""
-"This application is requesting access to your TimeTracker account with "
+"This application is requesting access to your Time Will Bill account with "
 "the following scopes:"
 msgstr ""
 
@@ -31738,7 +31738,7 @@ msgstr "Estatísticas de Uso"
 
 #: app/templates/partials/_census_consent.html:16
 msgid ""
-"TimeTracker now uses an opt-in install census. A tiny daily ping "
+"Time Will Bill now uses an opt-in install census. A tiny daily ping "
 "(version, platform, and coarse stack/scale buckets only) helps us know "
 "which releases are in the field. No personal or business data."
 msgstr ""
@@ -35443,23 +35443,23 @@ msgid "Step 1 of 7"
 msgstr ""
 
 #: app/templates/setup/initial_setup.html:98
-msgid "Welcome to TimeTracker"
-msgstr "Bem- vindo ao TimeTracker"
+msgid "Welcome to Time Will Bill"
+msgstr "Bem- vindo ao Time Will Bill"
 
 #: app/templates/setup/initial_setup.html:99
 msgid "Let's get you set up in just a moment"
 msgstr "Vamos preparar-te num instante."
 
 #: app/templates/setup/initial_setup.html:101
-msgid "Thank you for choosing TimeTracker!"
-msgstr "Obrigado por escolher TimeTracker!"
+msgid "Thank you for choosing Time Will Bill!"
+msgstr "Obrigado por escolher Time Will Bill!"
 
 #: app/templates/setup/initial_setup.html:103
 msgid "Your data stays on your server, and you have complete control."
 msgstr "Seus dados permanecem em seu servidor, e você tem controle completo."
 
 #: app/templates/setup/initial_setup.html:110
-msgid "What will you use TimeTracker for?"
+msgid "What will you use Time Will Bill for?"
 msgstr ""
 
 #: app/templates/setup/initial_setup.html:112
@@ -35644,7 +35644,7 @@ msgstr "& Finalização da privacidade"
 
 #: app/templates/setup/initial_setup.html:301
 msgid ""
-"Almost done. You can optionally help improve TimeTracker — completely "
+"Almost done. You can optionally help improve Time Will Bill — completely "
 "anonymous, and off unless you choose it."
 msgstr ""
 
@@ -35714,8 +35714,8 @@ msgid "You can turn this on or off anytime under"
 msgstr ""
 
 #: app/templates/setup/initial_setup.html:345
-msgid "By continuing, you agree to use TimeTracker under the"
-msgstr "Ao continuar, você concorda em usar o TimeTracker sob o"
+msgid "By continuing, you agree to use Time Will Bill under the"
+msgstr "Ao continuar, você concorda em usar o Time Will Bill sob o"
 
 #: app/templates/setup/initial_setup.html:345
 msgid "GPL-3.0 License"
@@ -37601,13 +37601,13 @@ msgstr ""
 
 #: app/templates/user/license.html:20
 msgid ""
-"Your contribution helps keep TimeTracker free and actively maintained. "
+"Your contribution helps keep Time Will Bill free and actively maintained. "
 "You will see your Supporter badge in the app, and support prompts are "
 "minimized for everyone on this instance."
 msgstr ""
 
 #: app/templates/user/license.html:23
-msgid "Removes the 'Generated with TimeTracker' line from exported PDFs."
+msgid "Removes the 'Generated with Time Will Bill' line from exported PDFs."
 msgstr ""
 
 #: app/templates/user/license.html:28

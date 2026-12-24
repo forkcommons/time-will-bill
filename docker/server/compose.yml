@@ -1,10 +1,10 @@
-name: ${PROJECT_NAME:-time-and-billing}
+name: ${PROJECT_NAME:-time-will-bill}
 
 x-app-image: &app-image
   build:
     context: ../..
     dockerfile: Dockerfile
-  image: ${PROJECT_NAME:-time-and-billing}-app:local
+  image: ${PROJECT_NAME:-time-will-bill}-app:local
 
 services:
   init-data:

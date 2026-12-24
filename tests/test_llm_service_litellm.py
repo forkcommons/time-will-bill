@@ -38,7 +38,7 @@ def _config(**overrides):
     return AIProviderConfig(**values)
 
 
-def _model_response(content="TimeTracker AI helper is connected."):
+def _model_response(content="Time Will Bill AI helper is connected."):
     return litellm.ModelResponse(
         model="claude-sonnet-4-5",
         choices=[{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": content}}],
@@ -77,7 +77,7 @@ def test_test_connection_dispatches_through_litellm(completion, no_http):
     result = LLMService(_config()).test_connection()
 
     assert result["ok"] is True
-    assert result["reply"] == "TimeTracker AI helper is connected."
+    assert result["reply"] == "Time Will Bill AI helper is connected."
     assert result["provider"]["provider"] == "litellm"
     assert len(completion) == 1
     call = completion[0]
@@ -110,7 +110,7 @@ def test_key_and_proxy_base_url_are_forwarded(completion, no_http):
 def test_raw_response_is_a_plain_dict_with_usage(completion):
     response = LLMService(_config())._chat_completion([{"role": "user", "content": "hi"}])
 
-    assert response["content"] == "TimeTracker AI helper is connected."
+    assert response["content"] == "Time Will Bill AI helper is connected."
     assert isinstance(response["raw"], dict)
     assert response["raw"]["usage"]["total_tokens"] == 19
 

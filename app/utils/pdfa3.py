@@ -274,9 +274,9 @@ def apply_pdfa3_metadata(
     try:
         with pdf.open_metadata(set_pikepdf_as_editor=False, update_docinfo=True) as meta:
             if not meta.get("pdf:Producer"):
-                meta["pdf:Producer"] = "TimeTracker"
+                meta["pdf:Producer"] = "Time Will Bill"
             if not meta.get("xmp:CreatorTool"):
-                meta["xmp:CreatorTool"] = "TimeTracker"
+                meta["xmp:CreatorTool"] = "Time Will Bill"
     except Exception:
         pass
 

@@ -212,11 +212,11 @@ class SlackConnector(BaseConnector):
         slack_user_id = (form.get("user_id") or "").strip()
         linked = (self._cfg().get("linked_slack_user_id") or "").strip()
         if linked and slack_user_id and slack_user_id != linked:
-            return self._ephemeral("This Slack user is not linked to your TimeTracker account.")
+            return self._ephemeral("This Slack user is not linked to your Time Will Bill account.")
 
         owner = self._owner()
         if not owner:
-            return self._ephemeral("No TimeTracker user is linked to this integration.")
+            return self._ephemeral("No Time Will Bill user is linked to this integration.")
 
         from app.services.chat_command_service import handle_timer_command
 
@@ -310,7 +310,7 @@ class SlackConnector(BaseConnector):
     def send_test_message(self) -> Dict[str, Any]:
         if not self._is_ready():
             return {"ok": False, "error": "Integration not configured"}
-        ok = self._post(self._cfg().get("channel_id"), ":wave: TimeTracker test message.")
+        ok = self._post(self._cfg().get("channel_id"), ":wave: Time Will Bill test message.")
         return {"ok": bool(ok)}
 
     # ------------------------------------------------------------------

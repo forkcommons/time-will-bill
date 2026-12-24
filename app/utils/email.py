@@ -146,7 +146,7 @@ def send_client_portal_password_setup_email(client, token):
         text_body = f"""
 Hello {client.name or client.contact_person or 'Client'},
 
-You have been granted access to the TimeTracker Client Portal.
+You have been granted access to the Time Will Bill Client Portal.
 
 To set your password and access the portal, please click the following link:
 {setup_url}
@@ -156,7 +156,7 @@ This link will expire in 24 hours.
 If you did not request this access, please contact your administrator.
 
 Best regards,
-TimeTracker Team
+Time Will Bill Team
 """
 
         subject = f"Set Your Client Portal Password - {client.name}"
@@ -292,7 +292,7 @@ Invoice Details:
 Please follow up with the client or update the invoice status.
 {view_line}
 ---
-TimeTracker - Time Tracking & Project Management
+Time Will Bill - Time Tracking & Project Management
     """
 
     html_body = render_template(
@@ -338,7 +338,7 @@ Description:
 {task.description or 'No description provided'}
 {view_line}
 ---
-TimeTracker - Time Tracking & Project Management
+Time Will Bill - Time Tracking & Project Management
     """
 
     html_body = render_template(
@@ -382,7 +382,7 @@ Hours by Project:
 Keep up the great work!
 {reports_line}
 ---
-TimeTracker - Time Tracking & Project Management
+Time Will Bill - Time Tracking & Project Management
     """
 
     html_body = render_template(
@@ -409,9 +409,9 @@ def send_working_time_limit_exceeded_email(user, violation):
     subject = f"Working time limit exceeded ({period_label})"
     justify_url = safe_external_url_for("workday.violation_justify", violation_id=violation.id)
     justify_block = (
-        f"\nPlease provide a brief justification in TimeTracker:\n{justify_url}\n"
+        f"\nPlease provide a brief justification in Time Will Bill:\n{justify_url}\n"
         if justify_url
-        else "\nPlease provide a brief justification in TimeTracker.\n"
+        else "\nPlease provide a brief justification in Time Will Bill.\n"
     )
 
     text_body = f"""Hello {user.display_name},
@@ -424,7 +424,7 @@ Actual: {violation.actual_hours:.1f} hours
 Over by: {violation.hours_over:.1f} hours
 {justify_block}
 ---
-TimeTracker
+Time Will Bill
 """
 
     template_name = (
@@ -456,15 +456,15 @@ def send_remind_to_log_email(user):
     dashboard_html = f'<p><a href="{dashboard_url}">Open Dashboard</a></p>' if dashboard_url else ""
     text_body = f"""Hello {getattr(user, 'full_name', None) or user.username},
 
-You haven't logged any time today yet. Don't forget to log your work in TimeTracker.
+You haven't logged any time today yet. Don't forget to log your work in Time Will Bill.
 {dashboard_text}
 ---
-TimeTracker
+Time Will Bill
 """
     html_body = f"""<p>Hello {getattr(user, 'full_name', None) or user.username},</p>
-<p>You haven't logged any time today yet. Don't forget to log your work in TimeTracker.</p>
+<p>You haven't logged any time today yet. Don't forget to log your work in Time Will Bill.</p>
 {dashboard_html}
-<p style="color:#64748b;font-size:0.875rem;">— TimeTracker</p>"""
+<p style="color:#64748b;font-size:0.875rem;">— Time Will Bill</p>"""
     send_email(subject, user.email, text_body, html_body)
 
 
@@ -493,12 +493,12 @@ def send_missed_clock_in_email(user):
 You have not started your workday yet. Press Start Workday when you begin working.
 {links_text}
 ---
-TimeTracker
+Time Will Bill
 """
     html_body = f"""<p>Hello {display},</p>
 <p>You have not started your workday yet. Press <strong>Start Workday</strong> when you begin working.</p>
 {html_links_block}
-<p style="color:#64748b;font-size:0.875rem;">— TimeTracker</p>"""
+<p style="color:#64748b;font-size:0.875rem;">— Time Will Bill</p>"""
     send_email(subject, user.email, text_body, html_body)
 
 
@@ -531,7 +531,7 @@ Task: {task.name}
 Project: {task.project.name if task.project else 'N/A'}
 {view_line}
 ---
-TimeTracker - Time Tracking & Project Management
+Time Will Bill - Time Tracking & Project Management
         """
 
         html_body = render_template(
@@ -620,7 +620,7 @@ def check_email_configuration():
     return status
 
 
-def send_test_email(recipient_email, sender_name="TimeTracker Admin"):
+def send_test_email(recipient_email, sender_name="Time Will Bill Admin"):
     """Send a test email to verify email configuration
 
     Args:
@@ -652,12 +652,12 @@ def send_test_email(recipient_email, sender_name="TimeTracker Admin"):
         current_app.logger.info(f"  - Username: {current_app.config.get('MAIL_USERNAME')}")
         current_app.logger.info(f"  - Sender: {current_app.config.get('MAIL_DEFAULT_SENDER')}")
 
-        subject = "TimeTracker Email Test"
+        subject = "Time Will Bill Email Test"
 
         text_body = f"""
 Hello,
 
-This is a test email from TimeTracker to verify your email configuration is working correctly.
+This is a test email from Time Will Bill to verify your email configuration is working correctly.
 
 If you received this email, your email settings are properly configured!
 
@@ -669,7 +669,7 @@ Test Details:
 - SSL Enabled: {current_app.config.get('MAIL_USE_SSL')}
 
 ---
-TimeTracker - Time Tracking & Project Management
+Time Will Bill - Time Tracking & Project Management
         """
 
         try:
@@ -1124,7 +1124,7 @@ Quote Details:
 - Sent At: {quote.sent_at.strftime('%Y-%m-%d %H:%M') if quote.sent_at else 'N/A'}
 {view_line}
 ---
-TimeTracker - Time Tracking & Project Management
+Time Will Bill - Time Tracking & Project Management
     """
 
     html_body = render_template("email/quote_sent.html", user=user, quote=quote, quote_url=quote_url)
@@ -1161,7 +1161,7 @@ Quote Details:
 - Project: {'Created' if quote.has_project else 'Not yet created'}
 {view_line}
 ---
-TimeTracker - Time Tracking & Project Management
+Time Will Bill - Time Tracking & Project Management
     """
 
     html_body = render_template("email/quote_accepted.html", user=user, quote=quote, quote_url=quote_url)
@@ -1197,7 +1197,7 @@ Quote Details:
 - Rejected At: {quote.rejected_at.strftime('%Y-%m-%d %H:%M') if quote.rejected_at else 'N/A'}
 {view_line}
 ---
-TimeTracker - Time Tracking & Project Management
+Time Will Bill - Time Tracking & Project Management
     """
 
     html_body = render_template("email/quote_rejected.html", user=user, quote=quote, quote_url=quote_url)
@@ -1235,7 +1235,7 @@ Quote Details:
 You may want to follow up with the client or create a new quote.
 {view_line}
 ---
-TimeTracker - Time Tracking & Project Management
+Time Will Bill - Time Tracking & Project Management
     """
 
     html_body = render_template("email/quote_expired.html", user=user, quote=quote, quote_url=quote_url)
@@ -1276,7 +1276,7 @@ Quote Details:
 You may want to follow up with the client before the quote expires.
 {view_line}
 ---
-TimeTracker - Time Tracking & Project Management
+Time Will Bill - Time Tracking & Project Management
     """
 
     html_body = render_template(
@@ -1318,7 +1318,7 @@ Quote Details:
 - Requested By: {requester}
 {view_line}
 ---
-TimeTracker - Time Tracking & Project Management
+Time Will Bill - Time Tracking & Project Management
     """
 
     html_body = render_template(
@@ -1358,7 +1358,7 @@ Quote Details:
 - Approved By: {approver}
 {view_line}
 ---
-TimeTracker - Time Tracking & Project Management
+Time Will Bill - Time Tracking & Project Management
     """
 
     html_body = render_template(
@@ -1400,7 +1400,7 @@ Quote Details:
 - Reason: {reason}
 {view_line}
 ---
-TimeTracker - Time Tracking & Project Management
+Time Will Bill - Time Tracking & Project Management
     """
 
     html_body = render_template(

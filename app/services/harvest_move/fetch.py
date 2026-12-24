@@ -16,7 +16,7 @@ from urllib.parse import quote, urljoin, urlsplit
 
 import requests
 
-USER_AGENT = "time-and-billing-move-in"
+USER_AGENT = "time-will-bill-move-in"
 PER_PAGE = 2000
 REQUEST_TIMEOUT = 30
 MAX_ATTEMPTS = 5

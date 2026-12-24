@@ -358,7 +358,7 @@ class XeroConnector(BaseConnector):
                     "userId": user_ref,
                     "dateUtc": entry.start_time.strftime("%Y-%m-%dT%H:%M:%SZ"),
                     "duration": minutes,
-                    "description": (entry.notes or f"TimeTracker #{entry.id}")[:3000],
+                    "description": (entry.notes or f"Time Will Bill #{entry.id}")[:3000],
                 }
                 endpoint = f"/projects.xro/2.0/Projects/{xero_project_id}/Time"
                 result = self._api_request("POST", endpoint, access_token, tenant_id, json_body=payload)
@@ -488,12 +488,12 @@ class XeroConnector(BaseConnector):
                     "type": "select",
                     "label": "Sync Direction",
                     "options": [
-                        {"value": "xero_to_timetracker", "label": "Xero → TimeTracker (Import only)"},
-                        {"value": "timetracker_to_xero", "label": "TimeTracker → Xero (Export only)"},
+                        {"value": "xero_to_timetracker", "label": "Xero → Time Will Bill (Import only)"},
+                        {"value": "timetracker_to_xero", "label": "Time Will Bill → Xero (Export only)"},
                         {"value": "bidirectional", "label": "Bidirectional (Two-way sync)"},
                     ],
                     "default": "timetracker_to_xero",
-                    "description": "Choose how data flows between Xero and TimeTracker",
+                    "description": "Choose how data flows between Xero and Time Will Bill",
                 },
                 {
                     "name": "sync_items",
@@ -556,8 +556,8 @@ class XeroConnector(BaseConnector):
                     "label": "Contact Mappings",
                     "required": False,
                     "placeholder": '{"1": "contact-uuid-123", "2": "contact-uuid-456"}',
-                    "description": "JSON mapping of TimeTracker client IDs to Xero Contact IDs",
-                    "help": 'Map your TimeTracker clients to Xero contacts. Format: {"timetracker_client_id": "xero_contact_id"}',
+                    "description": "JSON mapping of Time Will Bill client IDs to Xero Contact IDs",
+                    "help": 'Map your Time Will Bill clients to Xero contacts. Format: {"timetracker_client_id": "xero_contact_id"}',
                 },
                 {
                     "name": "item_mappings",
@@ -565,8 +565,8 @@ class XeroConnector(BaseConnector):
                     "label": "Item Mappings",
                     "required": False,
                     "placeholder": '{"service_1": "item_code_123"}',
-                    "description": "JSON mapping of TimeTracker invoice items to Xero item codes",
-                    "help": "Map your TimeTracker services/products to Xero items",
+                    "description": "JSON mapping of Time Will Bill invoice items to Xero item codes",
+                    "help": "Map your Time Will Bill services/products to Xero items",
                 },
                 {
                     "name": "account_mappings",
@@ -574,8 +574,8 @@ class XeroConnector(BaseConnector):
                     "label": "Account Mappings",
                     "required": False,
                     "placeholder": '{"expense_category_1": "account_code_200"}',
-                    "description": "JSON mapping of TimeTracker expense category IDs to Xero account codes",
-                    "help": "Map your TimeTracker expense categories to Xero accounts",
+                    "description": "JSON mapping of Time Will Bill expense category IDs to Xero account codes",
+                    "help": "Map your Time Will Bill expense categories to Xero accounts",
                 },
             ],
             "required": ["tenant_id"],
@@ -599,7 +599,7 @@ class XeroConnector(BaseConnector):
                 },
                 {
                     "title": "Data Mapping",
-                    "description": "Map TimeTracker data to Xero",
+                    "description": "Map Time Will Bill data to Xero",
                     "fields": ["default_expense_account_code", "contact_mappings", "item_mappings", "account_mappings"],
                 },
             ],

@@ -275,7 +275,7 @@ class GoogleCalendarConnector(BaseConnector):
                     start_date = datetime.utcnow() - timedelta(days=90)
 
                 logger.info(
-                    f"TimeTracker→Calendar sync starting: sync_direction='{sync_direction}', sync_type='{sync_type}'"
+                    f"Time Will Bill→Calendar sync starting: sync_direction='{sync_direction}', sync_type='{sync_type}'"
                 )
                 logger.info(f"  Calendar ID: {calendar_id}")
                 logger.info(f"  Time range: from {start_date}")
@@ -349,7 +349,7 @@ class GoogleCalendarConnector(BaseConnector):
 
                         # Check if already synced by querying Google Calendar for events with our marker
                         # Note: IntegrationExternalEventLink requires time_entry_id, so we can't use it for CalendarEvent
-                        marker = f"TimeTracker: Created from calendar event [CalendarEvent: {calendar_event.id}]"
+                        marker = f"Time Will Bill: Created from calendar event [CalendarEvent: {calendar_event.id}]"
 
                         # Query Google Calendar to find existing events with this marker
                         # Use a time range around the calendar event to find it
@@ -407,7 +407,7 @@ class GoogleCalendarConnector(BaseConnector):
                         logger.warning(f"{error_msg}", exc_info=True)
 
                 logger.info(
-                    f"TimeTracker→Calendar sync completed: synced {time_tracker_to_calendar_count} items ({len(time_entries)} time entries + {len(calendar_events)} calendar events)"
+                    f"Time Will Bill→Calendar sync completed: synced {time_tracker_to_calendar_count} items ({len(time_entries)} time entries + {len(calendar_events)} calendar events)"
                 )
 
             # Sync Google Calendar → TimeTracker
@@ -459,8 +459,8 @@ class GoogleCalendarConnector(BaseConnector):
 
                         # Skip events we created (check description for marker)
                         description = event.get("description") or ""
-                        if description.startswith("TimeTracker:"):
-                            logger.debug(f"Skipping event {event_id} - created by TimeTracker")
+                        if description.startswith("Time Will Bill:"):
+                            logger.debug(f"Skipping event {event_id} - created by Time Will Bill")
                             skipped += 1
                             skipped_reasons["time_tracker_created"] += 1
                             continue
@@ -594,7 +594,7 @@ class GoogleCalendarConnector(BaseConnector):
 
                 # Log detailed summary
                 logger.info(
-                    f"Calendar→TimeTracker sync completed: "
+                    f"Calendar→Time Will Bill sync completed: "
                     f"total_events={len(events)}, imported={imported}, skipped={skipped} "
                     f"(reasons: {dict(skipped_reasons)})"
                 )
@@ -615,7 +615,7 @@ class GoogleCalendarConnector(BaseConnector):
             try:
                 db.session.commit()
                 logger.info(
-                    f"Committed sync results: TimeTracker→Calendar={time_tracker_to_calendar_count}, Calendar→TimeTracker imported={imported}"
+                    f"Committed sync results: Time Will Bill→Calendar={time_tracker_to_calendar_count}, Calendar→Time Will Bill imported={imported}"
                 )
             except Exception as commit_error:
                 db.session.rollback()
@@ -631,10 +631,10 @@ class GoogleCalendarConnector(BaseConnector):
             message_parts = []
             if sync_direction in ["time_tracker_to_calendar", "bidirectional"]:
                 if time_tracker_to_calendar_count > 0:
-                    message_parts.append(f"TimeTracker→Calendar: synced {time_tracker_to_calendar_count} items")
+                    message_parts.append(f"Time Will Bill→Calendar: synced {time_tracker_to_calendar_count} items")
             if sync_direction in ["calendar_to_time_tracker", "bidirectional"]:
                 if imported > 0:
-                    message_parts.append(f"Calendar→TimeTracker: imported {imported} events")
+                    message_parts.append(f"Calendar→Time Will Bill: imported {imported} events")
                 if skipped > 0:
                     skipped_summary = ", ".join([f"{k}={v}" for k, v in skipped_reasons.items() if v > 0])
                     message_parts.append(f"({skipped} skipped: {skipped_summary})")
@@ -678,12 +678,12 @@ class GoogleCalendarConnector(BaseConnector):
         # Build description
         description_parts = []
         # Add marker to identify TimeTracker-created events
-        description_parts.append("TimeTracker: Created from time entry")
+        description_parts.append("Time Will Bill: Created from time entry")
         if time_entry.notes:
             description_parts.append(time_entry.notes)
         if time_entry.tags:
             description_parts.append(f"Tags: {time_entry.tags}")
-        description = "\n\n".join(description_parts) if description_parts else "TimeTracker: Created from time entry"
+        description = "\n\n".join(description_parts) if description_parts else "Time Will Bill: Created from time entry"
 
         # Convert local naive datetimes to UTC for Google Calendar API
         from app.utils.timezone import local_to_utc
@@ -730,12 +730,12 @@ class GoogleCalendarConnector(BaseConnector):
         # Build description
         description_parts = []
         # Add marker to identify TimeTracker-created events
-        description_parts.append("TimeTracker: Created from time entry")
+        description_parts.append("Time Will Bill: Created from time entry")
         if time_entry.notes:
             description_parts.append(time_entry.notes)
         if time_entry.tags:
             description_parts.append(f"Tags: {time_entry.tags}")
-        description = "\n\n".join(description_parts) if description_parts else "TimeTracker: Created from time entry"
+        description = "\n\n".join(description_parts) if description_parts else "Time Will Bill: Created from time entry"
 
         # Get existing event
         event = service.events().get(calendarId=calendar_id, eventId=event_id).execute()
@@ -770,7 +770,7 @@ class GoogleCalendarConnector(BaseConnector):
 
         # Build description - remove import markers if present
         description_parts = []
-        description_parts.append(f"TimeTracker: Created from calendar event [CalendarEvent: {calendar_event.id}]")
+        description_parts.append(f"Time Will Bill: Created from calendar event [CalendarEvent: {calendar_event.id}]")
 
         if calendar_event.description:
             # Remove the [Google Calendar: event_id] marker if present (it's only for tracking imports)
@@ -788,7 +788,7 @@ class GoogleCalendarConnector(BaseConnector):
         description = (
             "\n\n".join(description_parts)
             if description_parts
-            else f"TimeTracker: Created from calendar event [CalendarEvent: {calendar_event.id}]"
+            else f"Time Will Bill: Created from calendar event [CalendarEvent: {calendar_event.id}]"
         )
 
         # Convert local naive datetimes to UTC for Google Calendar API
@@ -823,7 +823,7 @@ class GoogleCalendarConnector(BaseConnector):
 
         # Build description - remove import markers if present
         description_parts = []
-        description_parts.append(f"TimeTracker: Created from calendar event [CalendarEvent: {calendar_event.id}]")
+        description_parts.append(f"Time Will Bill: Created from calendar event [CalendarEvent: {calendar_event.id}]")
 
         if calendar_event.description:
             # Remove the [Google Calendar: event_id] marker if present (it's only for tracking imports)
@@ -841,7 +841,7 @@ class GoogleCalendarConnector(BaseConnector):
         description = (
             "\n\n".join(description_parts)
             if description_parts
-            else f"TimeTracker: Created from calendar event [CalendarEvent: {calendar_event.id}]"
+            else f"Time Will Bill: Created from calendar event [CalendarEvent: {calendar_event.id}]"
         )
 
         # Get existing event
@@ -886,12 +886,12 @@ class GoogleCalendarConnector(BaseConnector):
                     "type": "select",
                     "label": "Sync Direction",
                     "options": [
-                        {"value": "time_tracker_to_calendar", "label": "TimeTracker → Calendar (Export only)"},
-                        {"value": "calendar_to_time_tracker", "label": "Calendar → TimeTracker (Import only)"},
+                        {"value": "time_tracker_to_calendar", "label": "Time Will Bill → Calendar (Export only)"},
+                        {"value": "calendar_to_time_tracker", "label": "Calendar → Time Will Bill (Import only)"},
                         {"value": "bidirectional", "label": "Bidirectional (Two-way sync)"},
                     ],
                     "default": "time_tracker_to_calendar",
-                    "description": "Choose how data flows between Google Calendar and TimeTracker",
+                    "description": "Choose how data flows between Google Calendar and Time Will Bill",
                 },
                 {
                     "name": "sync_items",

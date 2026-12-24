@@ -28,7 +28,7 @@ from typing import Any, Callable, Mapping, MutableMapping, Sequence
 
 
 PROGRAM_ROOT = Path(__file__).resolve().parent
-DATABASE_NAME = "timeandbilling.db"
+DATABASE_NAME = "timewillbill.db"
 SETTINGS_NAME = "settings.json"
 SQLITE_BACKUP_TIMEOUT_SECONDS = 60
 
@@ -144,7 +144,7 @@ def _archive_unfinished_database(data_dir: Path | str) -> Path | None:
     if not source.exists():
         return None
     stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
-    destination = data / f"timeandbilling.unfinished-{stamp}.db"
+    destination = data / f"timewillbill.unfinished-{stamp}.db"
     source.replace(destination)
     for suffix in ("-wal", "-shm", "-journal"):
         sidecar = Path(f"{source}{suffix}")

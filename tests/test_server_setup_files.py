@@ -55,7 +55,7 @@ def _depends_condition(service, dependency):
 
 
 def test_compose_services_profiles_and_images(compose):
-    assert compose["name"] == "${PROJECT_NAME:-time-and-billing}"
+    assert compose["name"] == "${PROJECT_NAME:-time-will-bill}"
 
     services = compose["services"]
     assert {"app", "db", "caddy", "cloudflared", "init-data"} <= set(services)

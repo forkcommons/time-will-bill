@@ -337,6 +337,8 @@ def settings():
 @login_required
 def license():
     """License management: supporter key validation (sets donate_ui_hidden / supporter instance flag)."""
+    if not current_app.config.get("SUPPORT_UI_ENABLED"):
+        return redirect(url_for("main.about"))
     settings_obj = Settings.get_settings()
     if request.method == "POST":
         if is_license_activated(settings_obj):

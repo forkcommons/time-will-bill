@@ -296,7 +296,7 @@ def forgot_password():
 
                 from app.utils.email import send_email
 
-                subject = _("Reset your TimeTracker password")
+                subject = _("Reset your Time Will Bill password")
                 text_body = _(
                     "A password reset was requested for your account.\n\n"
                     "Use this link to set a new password:\n"
@@ -856,7 +856,7 @@ def two_factor_setup():
             import pyotp
 
             provisioning_uri = pyotp.totp.TOTP(secret).provisioning_uri(
-                name=current_user.username, issuer_name="TimeTracker"
+                name=current_user.username, issuer_name="Time Will Bill"
             )
         except Exception:
             current_app.logger.warning("Failed to build 2FA provisioning URI", exc_info=True)

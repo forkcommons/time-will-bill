@@ -49,7 +49,7 @@ class EmailService:
 
         # Generate subject if not provided
         if not subject:
-            subject = f"Invoice {invoice.display_number} from {current_app.config.get('COMPANY_NAME', 'TimeTracker')}"
+            subject = f"Invoice {invoice.display_number} from {current_app.config.get('COMPANY_NAME', 'Time Will Bill')}"
 
         # Render email template
         try:

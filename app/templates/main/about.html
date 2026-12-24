@@ -17,8 +17,8 @@
     <div class="absolute top-0 right-0 w-64 h-64 bg-primary/5 rounded-full blur-3xl -mr-32 -mt-32"></div>
     <div class="absolute bottom-0 left-0 w-64 h-64 bg-secondary/5 rounded-full blur-3xl -ml-32 -mb-32"></div>
     <div class="relative z-10">
-        <img src="{{ url_for('static', filename='images/timetracker-logo.svg') }}" alt="TimeTracker Logo" class="w-20 h-20 sm:w-32 sm:h-32 mx-auto mb-4 sm:mb-6 drop-shadow-lg">
-        <h2 class="font-display text-2xl sm:text-3xl font-bold mb-3 bg-gradient-to-r from-primary to-secondary bg-clip-text text-transparent">TimeTracker</h2>
+        <img src="{{ url_for('static', filename='images/timetracker-logo.svg') }}" alt="Time Will Bill Logo" class="w-20 h-20 sm:w-32 sm:h-32 mx-auto mb-4 sm:mb-6 drop-shadow-lg">
+        <h2 class="font-display text-2xl sm:text-3xl font-bold mb-3 bg-gradient-to-r from-primary to-secondary bg-clip-text text-transparent">Time Will Bill</h2>
         <p class="text-text-muted-light dark:text-text-muted-dark max-w-2xl mx-auto text-sm sm:text-lg">
             {{ _('A comprehensive web-based time tracking application built with Flask, featuring project management, client organization, task management, invoicing, and advanced analytics.') }}
         </p>
@@ -31,7 +31,7 @@
     </div>
 </div>
 
-{% if current_user.is_authenticated and current_user.ui_show_donate and not is_license_activated %}
+{% if current_user.is_authenticated and support_ui_enabled and current_user.ui_show_donate and not is_license_activated %}
 <div class="mb-6 sm:mb-8 p-4 sm:p-5 rounded-xl border border-border-light dark:border-border-dark bg-card-light dark:bg-card-dark flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
     <p class="text-sm text-text-light dark:text-text-dark">{{ _('TimeTracker is free and open source. You can donate or buy a supporter license — features are never locked.') }}</p>
     <button type="button" class="btn btn-primary flex-shrink-0 w-full sm:w-auto text-center js-open-support-modal">{{ _('Support TimeTracker') }}</button>
@@ -174,20 +174,22 @@
         </div>
     </div>
     <div class="mt-4 flex flex-wrap gap-3">
-        <a href="https://github.com/drytrix/TimeTracker" target="_blank" rel="noopener" class="px-4 py-2 rounded-lg border border-border-light dark:border-border-dark hover:bg-background-light dark:hover:bg-background-dark">
+        <a href="https://github.com/forkcommons/time-will-bill" target="_blank" rel="noopener" class="px-4 py-2 rounded-lg border border-border-light dark:border-border-dark hover:bg-background-light dark:hover:bg-background-dark">
             <i class="fas fa-star mr-2 text-amber-500"></i>{{ _('Star us on GitHub') }}
         </a>
-        {% if current_user.is_authenticated and (not settings or not getattr(settings, 'donate_ui_hidden', false)) and current_user.ui_show_donate %}
+        {% if current_user.is_authenticated and support_ui_enabled and (not settings or not getattr(settings, 'donate_ui_hidden', false)) and current_user.ui_show_donate %}
         <a href="{{ url_for('main.donate') }}" class="btn btn-primary">
             <i class="fas fa-heart" aria-hidden="true"></i>{{ _('Support updates') }}
         </a>
         {% endif %}
     </div>
-    <p class="mt-2 text-sm text-text-muted-light dark:text-text-muted-dark">
-        {{ _('If TimeTracker saves you money, a star helps others find it.') }}
+    <p class="mt-4 text-sm text-text-muted-light dark:text-text-muted-dark">
+        {{ _('Time Will Bill is a changed version of TimeTracker by Dries Peeters (DryTrix).') }}
+        <a href="https://github.com/drytrix/TimeTracker" target="_blank" rel="noopener" class="text-primary hover:underline">{{ _('See the original project') }}</a>.
+        {{ _('Both are free software under the GPL-3.0 licence, without any warranty.') }}
     </p>
 
-    {% if current_user.is_authenticated and (not settings or not getattr(settings, 'donate_ui_hidden', false)) and current_user.ui_show_donate %}
+    {% if current_user.is_authenticated and support_ui_enabled and (not settings or not getattr(settings, 'donate_ui_hidden', false)) and current_user.ui_show_donate %}
     <!-- Support Section -->
     <div class="card p-6 mt-6 border-l-4 border-l-primary">
         <div class="flex items-start gap-4">
@@ -255,7 +257,7 @@
             </div>
             <h4 class="font-semibold mb-1">{{ _('Community Support') }}</h4>
             <p class="text-sm text-text-muted-light dark:text-text-muted-dark mb-3">{{ _('Report issues, request features, contribute.') }}</p>
-            <a href="https://github.com/drytrix/TimeTracker/issues" target="_blank" rel="noopener" class="px-3 py-2 text-sm rounded-lg border border-amber-600 text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-900/20">
+            <a href="https://github.com/forkcommons/time-will-bill/issues" target="_blank" rel="noopener" class="px-3 py-2 text-sm rounded-lg border border-amber-600 text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-900/20">
                 <i class="fab fa-github mr-1"></i>{{ _('GitHub Issues') }}
             </a>
         </div>

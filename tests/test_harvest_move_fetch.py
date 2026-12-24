@@ -187,7 +187,7 @@ def test_paging_headers_dedupe_and_manifest(work_dir: Path) -> None:
         assert call["headers"] == {
             "Authorization": f"Bearer {TOKEN}",
             "Harvest-Account-Id": ACCOUNT_ID,
-            "User-Agent": "time-and-billing-move-in",
+            "User-Agent": "time-will-bill-move-in",
         }
 
     urls = [call["url"] for call in fake.calls]

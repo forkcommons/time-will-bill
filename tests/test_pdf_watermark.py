@@ -1,4 +1,4 @@
-"""Tests for the optional 'Generated with TimeTracker' PDF watermark."""
+"""Tests for the optional 'Generated with Time Will Bill' PDF watermark."""
 
 from datetime import date, timedelta
 from decimal import Decimal
@@ -15,7 +15,7 @@ from app.utils.time_entries_pdf import build_time_entries_pdf
 
 # ReportLab compresses page content streams; the clickable link URL is stored
 # uncompressed and is a reliable presence marker for the watermark.
-WATERMARK_MARKER = b"timetracker.drytrix.com"
+WATERMARK_MARKER = b"github.com/forkcommons/time-will-bill"
 
 
 @pytest.mark.unit

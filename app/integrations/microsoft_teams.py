@@ -327,7 +327,7 @@ class MicrosoftTeamsConnector(BaseConnector):
                 "status": 200,
                 "body": {
                     "type": "message",
-                    "text": "No TimeTracker user matched your Teams identity. Link your email in TimeTracker settings.",
+                    "text": "No Time Will Bill user matched your Teams identity. Link your email in Time Will Bill settings.",
                 },
             }
 
@@ -458,12 +458,12 @@ class MicrosoftTeamsConnector(BaseConnector):
                     "type": "select",
                     "label": "Sync Direction",
                     "options": [
-                        {"value": "teams_to_timetracker", "label": "Teams → TimeTracker (Import only)"},
-                        {"value": "timetracker_to_teams", "label": "TimeTracker → Teams (Export only)"},
+                        {"value": "teams_to_timetracker", "label": "Teams → Time Will Bill (Import only)"},
+                        {"value": "timetracker_to_teams", "label": "Time Will Bill → Teams (Export only)"},
                         {"value": "bidirectional", "label": "Bidirectional (Two-way sync)"},
                     ],
                     "default": "timetracker_to_teams",
-                    "description": "Choose how data flows between Microsoft Teams and TimeTracker",
+                    "description": "Choose how data flows between Microsoft Teams and Time Will Bill",
                 },
                 {
                     "name": "sync_items",

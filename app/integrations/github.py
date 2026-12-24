@@ -440,7 +440,7 @@ class GitHubConnector(BaseConnector):
                 )
                 return {
                     "success": False,
-                    "message": "Webhook signature required; configure webhook_secret on GitHub and in TimeTracker.",
+                    "message": "Webhook signature required; configure webhook_secret on GitHub and in Time Will Bill.",
                 }
 
             # Process webhook event
@@ -496,12 +496,12 @@ class GitHubConnector(BaseConnector):
                     "type": "select",
                     "label": "Sync Direction",
                     "options": [
-                        {"value": "github_to_timetracker", "label": "GitHub → TimeTracker (Import only)"},
-                        {"value": "timetracker_to_github", "label": "TimeTracker → GitHub (Export only)"},
+                        {"value": "github_to_timetracker", "label": "GitHub → Time Will Bill (Import only)"},
+                        {"value": "timetracker_to_github", "label": "Time Will Bill → GitHub (Export only)"},
                         {"value": "bidirectional", "label": "Bidirectional (Two-way sync)"},
                     ],
                     "default": "github_to_timetracker",
-                    "description": "Choose how data flows between GitHub and TimeTracker",
+                    "description": "Choose how data flows between GitHub and Time Will Bill",
                 },
                 {
                     "name": "sync_items",
@@ -552,7 +552,7 @@ class GitHubConnector(BaseConnector):
                     "type": "boolean",
                     "label": "Create Projects",
                     "default": True,
-                    "description": "Automatically create projects in TimeTracker from GitHub repositories",
+                    "description": "Automatically create projects in Time Will Bill from GitHub repositories",
                 },
                 {
                     "name": "webhook_secret",

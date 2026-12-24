@@ -43,7 +43,7 @@ class TrelloConnector(BaseConnector):
 
         params = {
             "key": api_key,
-            "name": "TimeTracker Integration",
+            "name": "Time Will Bill Integration",
             "response_type": "token",
             "scope": "read,write",
             "expiration": "never",
@@ -162,7 +162,7 @@ class TrelloConnector(BaseConnector):
                             "synced_count": trello_result.get("synced_count", 0)
                             + tracker_result.get("synced_count", 0),
                             "errors": trello_result.get("errors", []) + tracker_result.get("errors", []),
-                            "message": f"Bidirectional sync: Trello→TimeTracker: {trello_result.get('synced_count', 0)} items | TimeTracker→Trello: {tracker_result.get('synced_count', 0)} items",
+                            "message": f"Bidirectional sync: Trello→Time Will Bill: {trello_result.get('synced_count', 0)} items | Time Will Bill→Trello: {tracker_result.get('synced_count', 0)} items",
                         }
                     elif trello_result.get("success"):
                         return trello_result
@@ -171,7 +171,7 @@ class TrelloConnector(BaseConnector):
                     else:
                         return {
                             "success": False,
-                            "message": f"Both sync directions failed. Trello→TimeTracker: {trello_result.get('message')}, TimeTracker→Trello: {tracker_result.get('message')}",
+                            "message": f"Both sync directions failed. Trello→Time Will Bill: {trello_result.get('message')}, Time Will Bill→Trello: {tracker_result.get('message')}",
                         }
                 return trello_result
 
@@ -498,12 +498,12 @@ class TrelloConnector(BaseConnector):
                     "type": "select",
                     "label": "Sync Direction",
                     "options": [
-                        {"value": "trello_to_timetracker", "label": "Trello → TimeTracker (Import only)"},
-                        {"value": "timetracker_to_trello", "label": "TimeTracker → Trello (Export only)"},
+                        {"value": "trello_to_timetracker", "label": "Trello → Time Will Bill (Import only)"},
+                        {"value": "timetracker_to_trello", "label": "Time Will Bill → Trello (Export only)"},
                         {"value": "bidirectional", "label": "Bidirectional (Two-way sync)"},
                     ],
                     "default": "trello_to_timetracker",
-                    "description": "Choose how data flows between Trello and TimeTracker",
+                    "description": "Choose how data flows between Trello and Time Will Bill",
                 },
                 {
                     "name": "sync_items",
@@ -541,8 +541,8 @@ class TrelloConnector(BaseConnector):
                     "type": "json",
                     "label": "List to Status Mapping",
                     "placeholder": '{"To Do": "todo", "In Progress": "in_progress", "Done": "completed"}',
-                    "description": "Map Trello list names to TimeTracker task statuses (JSON format)",
-                    "help": "Customize how Trello list names map to TimeTracker task statuses",
+                    "description": "Map Trello list names to Time Will Bill task statuses (JSON format)",
+                    "help": "Customize how Trello list names map to Time Will Bill task statuses",
                 },
                 {
                     "name": "sync_archived",
@@ -566,7 +566,7 @@ class TrelloConnector(BaseConnector):
                 },
                 {
                     "title": "Data Mapping",
-                    "description": "Customize how data translates between Trello and TimeTracker",
+                    "description": "Customize how data translates between Trello and Time Will Bill",
                     "fields": ["list_status_mapping"],
                 },
             ],

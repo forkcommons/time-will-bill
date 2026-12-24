@@ -244,6 +244,9 @@ class Config:
                 _donate_secret = ""
     DONATE_HIDE_UNLOCK_SECRET = _donate_secret
 
+    # Pages and prompts that ask for money for the original TimeTracker project. Off here: the
+    # money does not go to this program. The About page credits and links the original project.
+    SUPPORT_UI_ENABLED = os.getenv("SUPPORT_UI_ENABLED", "false").strip().lower() in ("1", "true", "yes", "on")
     # Support & Purchase Key page URL (for links to purchase a key to hide donate UI)
     SUPPORT_PURCHASE_URL = os.getenv("SUPPORT_PURCHASE_URL", "https://timetracker.drytrix.com/support").strip()
     SUPPORT_PORTAL_BASE = os.getenv("SUPPORT_PORTAL_BASE", "https://timetracker.drytrix.com").strip()
@@ -402,7 +405,7 @@ class Config:
     AI_CONTEXT_LIMIT = max(5, int(os.getenv("AI_CONTEXT_LIMIT", "40")))
     AI_SYSTEM_PROMPT = os.getenv(
         "AI_SYSTEM_PROMPT",
-        "You are TimeTracker's AI helper. Be concise, explain assumptions, and return suggested actions only when the user asks for changes.",
+        "You are Time Will Bill's AI helper. Be concise, explain assumptions, and return suggested actions only when the user asks for changes.",
     ).strip()
 
     # SCIM 2.0 user provisioning (see docs/design/SAML_SCIM.md)

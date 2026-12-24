@@ -22,5 +22,5 @@
   <path d="M 75 105 L 100 130 L 145 85" fill="none" stroke="white" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
 
   <!-- Text -->
-  <text x="200" y="120" font-family="Arial, sans-serif" font-size="72" font-weight="bold" fill="url(#grad-horizontal)">TimeTracker</text>
+  <text x="200" y="120" font-family="Arial, sans-serif" font-size="72" font-weight="bold" fill="url(#grad-horizontal)">Time Will Bill</text>
 </svg>

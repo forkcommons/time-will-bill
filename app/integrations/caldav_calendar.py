@@ -787,13 +787,13 @@ class CalDAVCalendarConnector(BaseConnector):
             logger.info(f"  Lookback days: {lookback_days}")
 
             if sync_direction in ("calendar_to_time_tracker", "bidirectional"):
-                logger.info(f"Executing Calendar→TimeTracker sync (sync_direction: {sync_direction})")
+                logger.info(f"Executing Calendar→Time Will Bill sync (sync_direction: {sync_direction})")
                 calendar_result = self._sync_calendar_to_time_tracker(
                     cfg, calendar_url, sync_type, default_project_id, lookback_days
                 )
                 # If bidirectional, also do TimeTracker to Calendar sync
                 if sync_direction == "bidirectional":
-                    logger.info(f"Executing TimeTracker→Calendar sync (bidirectional mode)")
+                    logger.info(f"Executing Time Will Bill→Calendar sync (bidirectional mode)")
                     tracker_result = self._sync_time_tracker_to_calendar(cfg, calendar_url, sync_type)
                     # Merge results
                     if calendar_result.get("success") and tracker_result.get("success"):
@@ -804,7 +804,7 @@ class CalDAVCalendarConnector(BaseConnector):
                             "imported": calendar_result.get("imported", 0),
                             "skipped": calendar_result.get("skipped", 0),
                             "errors": calendar_result.get("errors", []) + tracker_result.get("errors", []),
-                            "message": f"Bidirectional sync: Calendar→TimeTracker: {calendar_result.get('message', '')} | TimeTracker→Calendar: {tracker_result.get('message', '')}",
+                            "message": f"Bidirectional sync: Calendar→Time Will Bill: {calendar_result.get('message', '')} | Time Will Bill→Calendar: {tracker_result.get('message', '')}",
                         }
                     elif calendar_result.get("success"):
                         return calendar_result
@@ -813,14 +813,14 @@ class CalDAVCalendarConnector(BaseConnector):
                     else:
                         return {
                             "success": False,
-                            "message": f"Both sync directions failed. Calendar→TimeTracker: {calendar_result.get('message')}, TimeTracker→Calendar: {tracker_result.get('message')}",
+                            "message": f"Both sync directions failed. Calendar→Time Will Bill: {calendar_result.get('message')}, Time Will Bill→Calendar: {tracker_result.get('message')}",
                         }
-                logger.info(f"Calendar→TimeTracker sync completed, returning result")
+                logger.info(f"Calendar→Time Will Bill sync completed, returning result")
                 return calendar_result
 
             # Handle TimeTracker to Calendar sync
             if sync_direction == "time_tracker_to_calendar":
-                logger.info(f"Executing TimeTracker→Calendar sync only (sync_direction: {sync_direction})")
+                logger.info(f"Executing Time Will Bill→Calendar sync only (sync_direction: {sync_direction})")
                 return self._sync_time_tracker_to_calendar(cfg, calendar_url, sync_type)
 
             logger.warning(f"Unknown sync direction: {sync_direction}")
@@ -1127,7 +1127,7 @@ class CalDAVCalendarConnector(BaseConnector):
             logger.info(f"Full sync: using lookback_days={lookback_days}, calculated time_min={time_min}")
         time_max = now_utc + timedelta(days=lookahead_days)
 
-        logger.info(f"Time range calculation for TimeTracker→Calendar sync:")
+        logger.info(f"Time range calculation for Time Will Bill→Calendar sync:")
         logger.info(f"  now_utc: {now_utc}")
         logger.info(f"  time_min (UTC): {time_min} (lookback: {lookback_days} days)")
         logger.info(f"  time_max (UTC): {time_max} (lookahead: {lookahead_days} days)")
@@ -1281,7 +1281,7 @@ class CalDAVCalendarConnector(BaseConnector):
                 if time_entry.tags:
                     description_parts.append(f"Tags: {time_entry.tags}")
                 description = (
-                    "\n\n".join(description_parts) if description_parts else "TimeTracker: Created from time entry"
+                    "\n\n".join(description_parts) if description_parts else "Time Will Bill: Created from time entry"
                 )
 
                 start_utc = local_to_utc(time_entry.start_time)
@@ -1424,7 +1424,7 @@ class CalDAVCalendarConnector(BaseConnector):
                     description_parts.append(f"Location: {calendar_event.location}")
                 if calendar_event.event_type:
                     description_parts.append(f"Type: {calendar_event.event_type}")
-                description = "\n\n".join(description_parts) if description_parts else "TimeTracker: Calendar event"
+                description = "\n\n".join(description_parts) if description_parts else "Time Will Bill: Calendar event"
 
                 # Convert to UTC
                 start_utc = local_to_utc(calendar_event.start_time)
@@ -1525,7 +1525,7 @@ class CalDAVCalendarConnector(BaseConnector):
 
         total_processed = len(time_entries) + len(calendar_events)
         message = f"Synced {synced} new events, updated {updated} events to CalDAV calendar."
-        logger.info(f"CalDAV TimeTracker→Calendar sync completed: {message}")
+        logger.info(f"CalDAV Time Will Bill→Calendar sync completed: {message}")
         logger.info(
             f"  Summary: {total_processed} items processed ({len(time_entries)} time entries, {len(calendar_events)} calendar events), {synced} created, {updated} updated, {skipped_count} skipped, {len(errors)} errors"
         )
@@ -1570,7 +1570,7 @@ class CalDAVCalendarConnector(BaseConnector):
         event.add("transp", "OPAQUE")
 
         cal = Calendar()
-        cal.add("prodid", "-//TimeTracker//CalDAV Integration//EN")
+        cal.add("prodid", "-//Time Will Bill//CalDAV Integration//EN")
         cal.add("version", "2.0")
         cal.add("calscale", "GREGORIAN")
         cal.add("method", "PUBLISH")
@@ -1613,12 +1613,12 @@ class CalDAVCalendarConnector(BaseConnector):
                     "type": "select",
                     "label": "Sync Direction",
                     "options": [
-                        {"value": "calendar_to_time_tracker", "label": "Calendar → TimeTracker (Import only)"},
-                        {"value": "time_tracker_to_calendar", "label": "TimeTracker → Calendar (Export only)"},
+                        {"value": "calendar_to_time_tracker", "label": "Calendar → Time Will Bill (Import only)"},
+                        {"value": "time_tracker_to_calendar", "label": "Time Will Bill → Calendar (Export only)"},
                         {"value": "bidirectional", "label": "Bidirectional (Two-way sync)"},
                     ],
                     "default": "calendar_to_time_tracker",
-                    "description": "Choose how data flows between CalDAV calendar and TimeTracker",
+                    "description": "Choose how data flows between CalDAV calendar and Time Will Bill",
                 },
                 {
                     "name": "sync_items",

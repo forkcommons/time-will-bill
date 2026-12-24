@@ -1,5 +1,5 @@
 """
-Optional "Generated with TimeTracker" footer watermark for exported PDFs.
+Optional "Generated with Time Will Bill" footer watermark for exported PDFs.
 
 Drawn on every page unless the instance has an activated supporter / license key
 (Settings.donate_ui_hidden via is_license_activated).
@@ -14,8 +14,8 @@ from reportlab.lib.units import cm
 
 from app.utils.license_utils import is_license_activated
 
-WATERMARK_TEXT = "Generated with TimeTracker - timetracker.drytrix.com"
-WATERMARK_URL = "https://timetracker.drytrix.com"
+WATERMARK_TEXT = "Generated with Time Will Bill"
+WATERMARK_URL = "https://github.com/forkcommons/time-will-bill"
 WATERMARK_COLOR = colors.HexColor("#9ca3af")
 WATERMARK_FONT_SIZE = 6
 WATERMARK_Y = 0.35 * cm

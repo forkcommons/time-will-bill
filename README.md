@@ -1,3 +1,18 @@
+# Time Will Bill
+
+Time tracking and billing for small teams: lawyers, accountants and other people who bill for their time.
+Made by Fork Commons. Free software under the [GPL-3.0](LICENSE).
+
+- **Windows office PC:** [scripts/windows-installer](scripts/windows-installer/README.md)
+- **Linux server, rented or in the office:** [docker/server](docker/server/README.md)
+- **Move from Harvest:** sign in as an admin and open `/admin/harvest-move-in`
+
+Time Will Bill is a changed version of [TimeTracker](https://github.com/drytrix/TimeTracker) by Dries Peeters (DryTrix).
+Fork Commons started changing it in December 2026. The changes are in the git history.
+The rest of this page, and most of [docs](docs/README.md), is the original TimeTracker text.
+
+---
+
 # TimeTracker
 
 

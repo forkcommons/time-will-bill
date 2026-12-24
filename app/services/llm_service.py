@@ -191,7 +191,7 @@ class LLMService:
         response = self._chat_completion(
             [
                 {"role": "system", "content": "Reply with a short confirmation only."},
-                {"role": "user", "content": "Say TimeTracker AI helper is connected."},
+                {"role": "user", "content": "Say Time Will Bill AI helper is connected."},
             ],
             max_tokens=40,
         )
@@ -461,7 +461,7 @@ class LLMService:
     ) -> List[Dict[str, str]]:
         instructions = (
             f"{self.config.system_prompt}\n\n"
-            "Use only the TimeTracker context provided. If suggesting a write action, include a short explanation and "
+            "Use only the Time Will Bill context provided. If suggesting a write action, include a short explanation and "
             'a JSON block like {"actions":[{"type":"create_time_entry","label":"...","payload":{...}}]}. '
             "Supported action types are create_time_entry, start_timer, and summary. Never claim an action was executed."
         )
@@ -469,7 +469,7 @@ class LLMService:
             {"role": "system", "content": instructions},
             {
                 "role": "system",
-                "content": "TimeTracker context:\n" + json.dumps(context, default=str, ensure_ascii=False),
+                "content": "Time Will Bill context:\n" + json.dumps(context, default=str, ensure_ascii=False),
             },
         ]
         for item in history[-8:]:

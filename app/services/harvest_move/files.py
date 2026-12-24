@@ -18,7 +18,7 @@ import requests
 
 from .fetch import HarvestFetchError, _atomic_write_json
 
-USER_AGENT = "time-and-billing-move-in"
+USER_AGENT = "time-will-bill-move-in"
 REQUEST_TIMEOUT = 30
 MAX_ATTEMPTS = 3
 MAX_REDIRECTS = 3

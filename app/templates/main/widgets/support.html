@@ -1,5 +1,5 @@
 {# Main dashboard widget: support #}
-    {% if current_user.ui_show_donate and not is_license_activated %}
+    {% if support_ui_enabled and current_user.ui_show_donate and not is_license_activated %}
     {% set _tracked_hours = (usage_support_stats.total_hours or 0)|float %}
     {% set _hourly_rate = 30 %}
     {% set _estimated_value = (_tracked_hours * _hourly_rate)|round(0, 'common')|int %}

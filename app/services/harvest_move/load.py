@@ -1036,7 +1036,7 @@ def _load_time_entries(context: HarvestLoadContext) -> None:
         context.warnings.append(
             f"Harvest rounded hours differ from exact hours for {rounded_hours_count} billable, unbilled time "
             f"{entry_word}: exact total {_format_plain_decimal(exact_hours_total)} hours, rounded total "
-            f"{_format_plain_decimal(rounded_hours_total)} hours. TimeTracker loaded the exact hours; a new bill here "
+            f"{_format_plain_decimal(rounded_hours_total)} hours. Time Will Bill loaded the exact hours; a new bill here "
             "uses the unrounded hours."
         )
 
@@ -1320,13 +1320,13 @@ def _project_extra_data(
     if bool(row.get("budget_is_monthly")):
         warnings.append(
             f"Project '{name}' has budget_is_monthly in Harvest: the budget starts again each month. "
-            "That does not mean monthly fees; TimeTracker does not reset budgets monthly, so the setting "
+            "That does not mean monthly fees; Time Will Bill does not reset budgets monthly, so the setting "
             "is kept in the import map."
         )
 
     if unsupported:
         warnings.append(
-            f"Project '{name}' has Harvest budget settings that TimeTracker did not apply: "
+            f"Project '{name}' has Harvest budget settings that Time Will Bill did not apply: "
             + ", ".join(unsupported)
             + "."
         )

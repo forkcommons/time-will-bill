@@ -190,7 +190,7 @@ def test_build_environment_has_required_settings_and_pango(tmp_path, monkeypatch
 
     env = server.build_environment(data, program, settings, PRODUCT)
 
-    assert env["DATABASE_URL"] == f"sqlite:///{data.as_posix()}/timeandbilling.db"
+    assert env["DATABASE_URL"] == f"sqlite:///{data.as_posix()}/timewillbill.db"
     assert "/" in env["DATABASE_URL"]
     assert "\\" not in env["DATABASE_URL"].split("sqlite:///", 1)[1]
     assert env["SECRET_KEY"] == settings["SECRET_KEY"]
@@ -360,7 +360,7 @@ def test_setup_runs_migrations_first_setup_and_deletes_answers(tmp_path, monkeyp
     assert links == [(program.resolve(), data.resolve())]
     assert commands[0][2] == program.resolve()
     assert commands[1][2] == program.resolve()
-    assert commands[0][1]["DATABASE_URL"] == f"sqlite:///{data.resolve().as_posix()}/timeandbilling.db"
+    assert commands[0][1]["DATABASE_URL"] == f"sqlite:///{data.resolve().as_posix()}/timewillbill.db"
     assert commands[0][1]["CREATE_DEFAULT_ADMIN"] == "false"
     assert contract_payload == {
         "username": "lawyer.one",
@@ -405,7 +405,7 @@ def test_setup_deletes_answers_on_bad_input_and_logs_message(tmp_path, monkeypat
     assert not answers.exists()
     assert calls == []
     assert not (data / "settings.json").exists()
-    assert not (data / "timeandbilling.db").exists()
+    assert not (data / "timewillbill.db").exists()
     log_text = (data / "logs" / "setup.log").read_text(encoding="utf-8")
     assert log_text.strip() == "User name must use only letters, numbers, dot, or dash."
     assert len(log_text.splitlines()) == 1
@@ -449,7 +449,7 @@ def test_setup_deletes_answers_when_flask_fails(tmp_path, monkeypatch, fail_on):
     else:
         assert len(calls) == 2
     assert not (data / "settings.json").exists()
-    assert not (data / "timeandbilling.db").exists()
+    assert not (data / "timewillbill.db").exists()
     expected = "Database update failed: Error: boom" if fail_on == "db" else "First setup failed: Error: boom"
     log_text = (data / "logs" / "setup.log").read_text(encoding="utf-8")
     assert log_text.strip() == expected
@@ -544,11 +544,11 @@ def test_setup_renames_unfinished_database_and_cleans_database_first(tmp_path, m
     program = tmp_path / "program"
     program.mkdir()
     data.mkdir()
-    old_db = data / "timeandbilling.db"
+    old_db = data / "timewillbill.db"
     old_db.write_bytes(b"old database")
     sidecars = {"-wal": b"old wal", "-shm": b"old shm", "-journal": b"old journal"}
     for suffix, payload in sidecars.items():
-        (data / f"timeandbilling.db{suffix}").write_bytes(payload)
+        (data / f"timewillbill.db{suffix}").write_bytes(payload)
     answers = tmp_path / "answers.json"
     _write_answers(answers)
     unlinks = []
@@ -565,21 +565,21 @@ def test_setup_renames_unfinished_database_and_cleans_database_first(tmp_path, m
     def fail_after_new_database(args, env, root):
         assert list(args[:2]) == ["db", "upgrade"]
         assert json.loads((data / "settings.json").read_text(encoding="utf-8")).get("setup_done") is not True
-        (data / "timeandbilling.db").write_bytes(b"new database")
+        (data / "timewillbill.db").write_bytes(b"new database")
         raise server.SetupError("Database update failed: boom")
 
     with pytest.raises(server.SetupError, match="Database update failed: boom"):
         server.run_setup(answers, data, program, PRODUCT, runner=fail_after_new_database)
 
-    unfinished = sorted(data.glob("timeandbilling.unfinished-*.db"))
+    unfinished = sorted(data.glob("timewillbill.unfinished-*.db"))
     assert len(unfinished) == 1
     assert unfinished[0].read_bytes() == b"old database"
     for suffix, payload in sidecars.items():
         assert Path(f"{unfinished[0]}{suffix}").read_bytes() == payload
     assert not old_db.exists()
     assert not (data / "settings.json").exists()
-    assert "timeandbilling.db" in unlinks and "settings.json" in unlinks
-    assert unlinks.index("timeandbilling.db") < unlinks.index("settings.json")
+    assert "timewillbill.db" in unlinks and "settings.json" in unlinks
+    assert unlinks.index("timewillbill.db") < unlinks.index("settings.json")
 
 
 def test_winsw_hash_is_checked_before_any_download(tmp_path, monkeypatch):
@@ -642,7 +642,7 @@ def test_three_install_modes_reattach_and_setup_done_cleanup(tmp_path, monkeypat
     program.mkdir()
     data.mkdir()
     old_settings = data / "settings.json"
-    old_db = data / "timeandbilling.db"
+    old_db = data / "timewillbill.db"
     old_settings.write_text('{"old": true}', encoding="utf-8")
     old_db.write_bytes(b"old database")
     answers = tmp_path / "answers.json"
@@ -659,7 +659,7 @@ def test_three_install_modes_reattach_and_setup_done_cleanup(tmp_path, monkeypat
 
     assert old_settings.exists()
     assert not old_db.exists()
-    unfinished = sorted(data.glob("timeandbilling.unfinished-*.db"))
+    unfinished = sorted(data.glob("timewillbill.unfinished-*.db"))
     assert len(unfinished) == 1
     assert unfinished[0].read_bytes() == b"old database"
 

@@ -466,7 +466,7 @@ def test_missing_fixed_fee_amount_warns_but_does_not_refuse_the_load(app, admin_
     assert sum("fee 'Part Without Amount' was not imported" in warning for warning in report["warnings"]) == 1
     assert sum("fee 'Part With Blank Amount' was not imported" in warning for warning in report["warnings"]) == 1
     assert any(
-        "Harvest budget settings that TimeTracker did not apply: fee 50" in warning for warning in report["warnings"]
+        "Harvest budget settings that Time Will Bill did not apply: fee 50" in warning for warning in report["warnings"]
     )
     assert [fee.name for fee in _fees_for(403)] == ["Part With Amount"]
 

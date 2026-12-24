@@ -364,12 +364,12 @@ class GitLabConnector(BaseConnector):
                     "type": "select",
                     "label": "Sync Direction",
                     "options": [
-                        {"value": "gitlab_to_timetracker", "label": "GitLab → TimeTracker (Import only)"},
-                        {"value": "timetracker_to_gitlab", "label": "TimeTracker → GitLab (Export only)"},
+                        {"value": "gitlab_to_timetracker", "label": "GitLab → Time Will Bill (Import only)"},
+                        {"value": "timetracker_to_gitlab", "label": "Time Will Bill → GitLab (Export only)"},
                         {"value": "bidirectional", "label": "Bidirectional (Two-way sync)"},
                     ],
                     "default": "gitlab_to_timetracker",
-                    "description": "Choose how data flows between GitLab and TimeTracker",
+                    "description": "Choose how data flows between GitLab and Time Will Bill",
                 },
                 {
                     "name": "sync_items",
@@ -420,7 +420,7 @@ class GitLabConnector(BaseConnector):
                     "type": "boolean",
                     "label": "Create Projects",
                     "default": True,
-                    "description": "Automatically create projects in TimeTracker from GitLab projects",
+                    "description": "Automatically create projects in Time Will Bill from GitLab projects",
                 },
                 {
                     "name": "webhook_secret",

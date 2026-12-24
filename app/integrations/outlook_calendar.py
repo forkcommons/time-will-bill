@@ -374,12 +374,12 @@ class OutlookCalendarConnector(BaseConnector):
                     "type": "select",
                     "label": "Sync Direction",
                     "options": [
-                        {"value": "time_tracker_to_calendar", "label": "TimeTracker → Calendar (Export only)"},
-                        {"value": "calendar_to_time_tracker", "label": "Calendar → TimeTracker (Import only)"},
+                        {"value": "time_tracker_to_calendar", "label": "Time Will Bill → Calendar (Export only)"},
+                        {"value": "calendar_to_time_tracker", "label": "Calendar → Time Will Bill (Import only)"},
                         {"value": "bidirectional", "label": "Bidirectional (Two-way sync)"},
                     ],
                     "default": "time_tracker_to_calendar",
-                    "description": "Choose how data flows between Outlook Calendar and TimeTracker",
+                    "description": "Choose how data flows between Outlook Calendar and Time Will Bill",
                 },
                 {
                     "name": "sync_items",

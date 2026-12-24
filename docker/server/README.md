@@ -1,6 +1,6 @@
-# Time and Billing on a Linux server
+# Time Will Bill on a Linux server
 
-This folder runs Time and Billing in one of two ways:
+This folder runs Time Will Bill in one of two ways:
 
 - **public**: a rented server. Caddy gets and renews the HTTPS certificate. Ports 80 and 443 are used.
 - **tunnel**: an office Linux machine behind a Cloudflare tunnel. No ports are opened on the machine.
@@ -62,7 +62,7 @@ The backup is one `.tar.gz` file in `backups/`. It contains the database dump, u
 
 The restore script checks the backup, asks first, and saves a safety backup before stopping the server.
 
-- Same machine: `./restore.sh backups/time-and-billing-YYYYMMDD-HHMMSS.tar.gz`
+- Same machine: `./restore.sh backups/time-will-bill-YYYYMMDD-HHMMSS.tar.gz`
 - New machine: install Docker and this folder, copy the backup file there, then run the same command.
 - It asks before replacing data. Use `--yes` for automation: `./restore.sh --yes <backup-file>`.
 - First it checks the backup files and free space, and saves a safety backup of the current data with `./backup.sh`. Use `--no-safety-backup` to skip that backup.

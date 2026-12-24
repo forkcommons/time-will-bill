@@ -61,10 +61,10 @@ mkdir -p -- "$backup_dir" || die "Could not create the backup folder: $backup_di
 chmod 700 "$backup_dir" 2>/dev/null || true
 
 stamp="$(date -u +%Y%m%d-%H%M%S)"
-archive="$backup_dir/time-and-billing-$stamp.tar.gz"
+archive="$backup_dir/time-will-bill-$stamp.tar.gz"
 n=1
 while [[ -e "$archive" ]]; do
-    archive="$backup_dir/time-and-billing-$stamp-$n.tar.gz"
+    archive="$backup_dir/time-will-bill-$stamp-$n.tar.gz"
     n=$((n + 1))
 done
 
