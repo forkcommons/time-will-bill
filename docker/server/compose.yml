@@ -48,7 +48,6 @@ services:
       DATABASE_URL: "postgresql+psycopg2://${POSTGRES_USER:-timetracker}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-timetracker}"
       SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env}
       METRICS_TOKEN: ${METRICS_TOKEN:?Set METRICS_TOKEN in .env}
-      REDIS_ENABLED: "false"
       SETTINGS_ENCRYPTION_KEY: ${SETTINGS_ENCRYPTION_KEY:?Set SETTINGS_ENCRYPTION_KEY in .env}
       DATA_DIR: /data
       UPLOAD_FOLDER: /data/uploads
