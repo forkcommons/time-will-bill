@@ -26,20 +26,6 @@ async fn new_project(client: &Client, body: Value) -> i64 {
     reply.json["project"]["id"].as_i64().expect("project id")
 }
 
-async fn add_expense_category(app: &TestApp, name: &str, code: &str) -> i64 {
-    let (name, code) = (name.to_owned(), code.to_owned());
-    app.write(move |tx| {
-        let now = tx.now();
-        tx.execute(
-            "INSERT INTO expense_categories (name, code, is_active, created_at, updated_at)
-             VALUES (?1, ?2, 1, ?3, ?3)",
-            params![name, code, now],
-        )?;
-        Ok(tx.last_insert_rowid())
-    })
-    .await
-}
-
 async fn add_task(
     app: &TestApp,
     project_id: i64,
@@ -85,7 +71,7 @@ async fn add_entry(
 
 #[tokio::test]
 async fn a_project_is_made_with_its_type_and_its_totals() {
-    let app = TestApp::new(vec![twb_projects::area()]).await;
+    let app = TestApp::new(vec![twb_projects::area(), twb_prices::area()]).await;
     let admin = app.admin().await;
     let client_id = add_client(&app, "Harbour", true).await;
 
@@ -144,7 +130,7 @@ async fn a_project_is_made_with_its_type_and_its_totals() {
 
 #[tokio::test]
 async fn a_wrong_input_is_refused() {
-    let app = TestApp::new(vec![twb_projects::area()]).await;
+    let app = TestApp::new(vec![twb_projects::area(), twb_prices::area()]).await;
     let admin = app.admin().await;
     let client_id = add_client(&app, "Harbour", true).await;
     let other_client = add_client(&app, "Second", true).await;
@@ -242,7 +228,7 @@ async fn a_wrong_input_is_refused() {
 
 #[tokio::test]
 async fn a_non_billable_client_makes_nonbillable_projects() {
-    let app = TestApp::new(vec![twb_projects::area()]).await;
+    let app = TestApp::new(vec![twb_projects::area(), twb_prices::area()]).await;
     let admin = app.admin().await;
     let client_id = add_client(&app, "Internal", false).await;
 
@@ -268,7 +254,7 @@ async fn a_non_billable_client_makes_nonbillable_projects() {
 
 #[tokio::test]
 async fn the_list_shows_only_projects_this_person_may_see() {
-    let app = TestApp::new(vec![twb_projects::area()]).await;
+    let app = TestApp::new(vec![twb_projects::area(), twb_prices::area()]).await;
     let admin = app.admin().await;
     let owner = app
         .with_permissions(&[
@@ -330,7 +316,7 @@ async fn the_list_shows_only_projects_this_person_may_see() {
 
 #[tokio::test]
 async fn a_project_without_prices_hides_them() {
-    let app = TestApp::new(vec![twb_projects::area()]).await;
+    let app = TestApp::new(vec![twb_projects::area(), twb_prices::area()]).await;
     let admin = app.admin().await;
     let viewer = app
         .with_permissions(&["view_projects", "view_clients"])
@@ -385,7 +371,7 @@ async fn a_project_without_prices_hides_them() {
 
 #[tokio::test]
 async fn archive_with_a_reason_and_back() {
-    let app = TestApp::new(vec![twb_projects::area()]).await;
+    let app = TestApp::new(vec![twb_projects::area(), twb_prices::area()]).await;
     let admin = app.admin().await;
     let viewer = app
         .with_permissions(&["view_projects", "view_clients"])
@@ -466,7 +452,7 @@ async fn archive_with_a_reason_and_back() {
 
 #[tokio::test]
 async fn only_a_permitted_person_edits_or_deletes() {
-    let app = TestApp::new(vec![twb_projects::area()]).await;
+    let app = TestApp::new(vec![twb_projects::area(), twb_prices::area()]).await;
     let admin = app.admin().await;
     let no_edit = app
         .with_permissions(&["view_projects", "view_clients"])
@@ -540,7 +526,7 @@ async fn only_a_permitted_person_edits_or_deletes() {
 
 #[tokio::test]
 async fn delete_refuses_a_project_with_time_or_a_billed_fee() {
-    let app = TestApp::new(vec![twb_projects::area()]).await;
+    let app = TestApp::new(vec![twb_projects::area(), twb_prices::area()]).await;
     let admin = app.admin().await;
     let client_id = add_client(&app, "Harbour", true).await;
     let id = new_project(&admin, json!({"name": "Delete Me", "client_id": client_id})).await;
@@ -617,7 +603,7 @@ async fn delete_refuses_a_project_with_time_or_a_billed_fee() {
 
 #[tokio::test]
 async fn bulk_status_delete_and_favorites_work() {
-    let app = TestApp::new(vec![twb_projects::area()]).await;
+    let app = TestApp::new(vec![twb_projects::area(), twb_prices::area()]).await;
     let admin = app.admin().await;
     let client_id = add_client(&app, "Harbour", true).await;
     let a = new_project(&admin, json!({"name": "A", "client_id": client_id})).await;
@@ -689,7 +675,7 @@ async fn bulk_status_delete_and_favorites_work() {
 
 #[tokio::test]
 async fn members_decide_who_may_track_time() {
-    let app = TestApp::new(vec![twb_projects::area()]).await;
+    let app = TestApp::new(vec![twb_projects::area(), twb_prices::area()]).await;
     let admin = app.admin().await;
     let ann = app
         .with_permissions(&["create_time_entries", "view_projects", "view_clients"])
@@ -775,7 +761,7 @@ async fn members_decide_who_may_track_time() {
 
 #[tokio::test]
 async fn duplicating_a_project_copies_tasks_rates_members_fees_and_budgets_not_hours() {
-    let app = TestApp::new(vec![twb_projects::area()]).await;
+    let app = TestApp::new(vec![twb_projects::area(), twb_prices::area()]).await;
     let admin = app.admin().await;
     let ann = app.with_permissions(&["create_time_entries"]).await;
     let client_id = add_client(&app, "Harbour", true).await;
@@ -823,6 +809,13 @@ async fn duplicating_a_project_copies_tasks_rates_members_fees_and_budgets_not_h
         )
         .await;
     assert_eq!(fee.status, 201, "{}", fee.json);
+    let good = admin
+        .post(
+            &format!("/api/v1/projects/{id}/goods"),
+            json!({"name": "Cable", "category": "material", "quantity": 2, "unit_price": "10.50"}),
+        )
+        .await;
+    assert_eq!(good.status, 201, "{}", good.json);
     add_entry(&app, id, admin.user_id, 3600, Some("75"), true).await;
 
     let copy = admin
@@ -848,6 +841,8 @@ async fn duplicating_a_project_copies_tasks_rates_members_fees_and_budgets_not_h
     assert_eq!(d["fees"].as_array().unwrap().len(), 1);
     assert_eq!(d["fees"][0]["amount"], 500);
     assert_eq!(d["fees"][0]["is_billed"], false);
+    assert_eq!(d["goods_total"], 21);
+    assert_eq!(d["goods_count"], 1);
     assert_eq!(d["entries"].as_array().unwrap().len(), 0);
     assert_eq!(d["project"]["total_hours"], 0);
     let members = admin
@@ -869,498 +864,6 @@ async fn duplicating_a_project_copies_tasks_rates_members_fees_and_budgets_not_h
             .status,
         403
     );
-}
-
-#[tokio::test]
-async fn rate_overrides_follow_their_rules() {
-    let app = TestApp::new(vec![twb_projects::area()]).await;
-    let admin = app.admin().await;
-    let other = app
-        .with_permissions(&["view_projects", "view_clients"])
-        .await;
-    let client_id = add_client(&app, "Harbour", true).await;
-    let id = new_project(&admin, json!({"name": "Rates", "client_id": client_id})).await;
-    let base = format!("/api/v1/projects/{id}/rate-overrides");
-
-    let empty = admin.get(&base).await;
-    assert_eq!(empty.status, 200);
-    assert!(empty.json["rate_overrides"].as_array().unwrap().is_empty());
-
-    let made = admin
-        .post(
-            &base,
-            json!({"user_id": other.user_id, "hourly_rate": 120.5, "effective_from": "2024-01-01", "effective_to": "2024-06-30"}),
-        )
-        .await;
-    assert_eq!(made.status, 201, "{}", made.json);
-    assert_eq!(made.json["rate_override"]["hourly_rate"], 120.5);
-    let override_id = made.json["rate_override"]["id"].as_i64().unwrap();
-
-    let got = admin
-        .get(&format!("/api/v1/rate-overrides/{override_id}"))
-        .await;
-    assert_eq!(got.status, 200);
-    assert_eq!(got.json["rate_override"]["username"], other.username);
-
-    let patched = admin
-        .patch(
-            &format!("/api/v1/rate-overrides/{override_id}"),
-            json!({"hourly_rate": 130}),
-        )
-        .await;
-    assert_eq!(patched.status, 200);
-    assert_eq!(patched.json["rate_override"]["hourly_rate"], 130);
-
-    // Overlap refused, non-overlap allowed.
-    let overlap = admin
-        .post(
-            &base,
-            json!({"user_id": other.user_id, "hourly_rate": 110, "effective_from": "2024-06-01", "effective_to": "2024-12-31"}),
-        )
-        .await;
-    assert_eq!(overlap.status, 400);
-    assert!(overlap.json["fields"]["effective_from"].as_str().is_some());
-    let next = admin
-        .post(
-            &base,
-            json!({"user_id": other.user_id, "hourly_rate": 110, "effective_from": "2024-07-01", "effective_to": "2024-12-31"}),
-        )
-        .await;
-    assert_eq!(next.status, 201);
-
-    let negative = admin.post(&base, json!({"hourly_rate": -5})).await;
-    assert_eq!(negative.status, 400);
-    assert!(negative.json["fields"]["hourly_rate"].as_str().is_some());
-    let inverted = admin
-        .post(&base, json!({"hourly_rate": 80, "effective_from": "2024-06-01", "effective_to": "2024-01-01"}))
-        .await;
-    assert_eq!(inverted.status, 400);
-    assert!(inverted.json["fields"]["effective_to"].as_str().is_some());
-
-    let wide = admin
-        .post(&base, json!({"hourly_rate": 90, "user_id": null}))
-        .await;
-    assert_eq!(wide.status, 201);
-    assert_eq!(wide.json["rate_override"]["user_id"], Value::Null);
-
-    let denied = other.post(&base, json!({"hourly_rate": 100})).await;
-    assert_eq!(denied.status, 403);
-    let read_only = app.api_key(&admin, &["read:projects"]).await;
-    assert_eq!(
-        read_only
-            .post(&base, json!({"hourly_rate": 100}))
-            .await
-            .status,
-        403
-    );
-
-    let removed = admin
-        .delete(&format!("/api/v1/rate-overrides/{override_id}"))
-        .await;
-    assert_eq!(removed.status, 200);
-    assert_eq!(
-        admin
-            .get(&format!("/api/v1/rate-overrides/{override_id}"))
-            .await
-            .status,
-        404
-    );
-}
-
-#[tokio::test]
-async fn costs_can_be_added_changed_and_deleted() {
-    let app = TestApp::new(vec![twb_projects::area()]).await;
-    let admin = app.admin().await;
-    let other = app
-        .with_permissions(&["view_projects", "view_clients"])
-        .await;
-    let client_id = add_client(&app, "Harbour", true).await;
-    let id = new_project(&admin, json!({"name": "Costed", "client_id": client_id})).await;
-    let equipment = add_expense_category(&app, "Equipment", "equipment").await;
-    let hosting = add_expense_category(&app, "Hosting", "hosting").await;
-    let base = format!("/api/v1/projects/{id}/costs");
-
-    let empty = admin.get(&base).await;
-    assert_eq!(empty.status, 200);
-    assert_eq!(empty.json["costs"].as_array().unwrap().len(), 0);
-
-    let made = admin
-        .post(
-            &base,
-            json!({"description": "Laptop", "category": "EQUIPMENT", "amount": 1200, "cost_date": "2026-03-01", "billable": true}),
-        )
-        .await;
-    assert_eq!(made.status, 201, "{}", made.json);
-    let cost = &made.json["cost"];
-    assert_eq!(cost["category_id"], equipment);
-    assert_eq!(cost["category"], "equipment");
-    assert_eq!(cost["category_name"], "Equipment");
-    let cost_id = cost["id"].as_i64().unwrap();
-
-    let legacy = admin
-        .post(
-            &base,
-            json!({"description": "Misc", "category": "misc-stuff", "amount": 10, "cost_date": "2026-03-02", "billable": false}),
-        )
-        .await;
-    assert_eq!(legacy.status, 201);
-    assert_eq!(legacy.json["cost"]["category_id"], Value::Null);
-    assert_eq!(legacy.json["cost"]["category"], "misc-stuff");
-
-    let by_id = admin
-        .post(
-            &base,
-            json!({"description": "Server", "category_id": hosting, "amount": 20, "cost_date": "2026-03-02"}),
-        )
-        .await;
-    assert_eq!(by_id.status, 201);
-    assert_eq!(by_id.json["cost"]["category"], "hosting");
-    let by_id_id = by_id.json["cost"]["id"].as_i64().unwrap();
-
-    for bad in [
-        json!({"description": "No cat", "amount": 1, "cost_date": "2026-03-01"}),
-        json!({"description": "Bad cat", "category_id": 99999, "amount": 1, "cost_date": "2026-03-01"}),
-        json!({"description": "Zero", "category": "equipment", "amount": 0, "cost_date": "2026-03-01"}),
-        json!({"description": "Bad date", "category": "equipment", "amount": 1, "cost_date": "nope"}),
-    ] {
-        let reply = admin.post(&base, bad).await;
-        assert_eq!(reply.status, 400, "{}", reply.json);
-    }
-
-    let list = admin.get(&base).await;
-    assert_eq!(list.json["costs"].as_array().unwrap().len(), 3);
-    assert_eq!(list.json["total_costs"], 1230);
-    assert_eq!(list.json["billable_costs"], 1220);
-    assert_eq!(list.json["count"], 3);
-
-    let patched = admin
-        .patch(
-            &format!("/api/v1/project-costs/{cost_id}"),
-            json!({"notes": "Purchased", "category_id": hosting}),
-        )
-        .await;
-    assert_eq!(patched.status, 200, "{}", patched.json);
-    assert_eq!(patched.json["cost"]["notes"], "Purchased");
-    assert_eq!(patched.json["cost"]["category_id"], hosting);
-
-    let denied = other
-        .patch(
-            &format!("/api/v1/project-costs/{cost_id}"),
-            json!({"notes": "mine"}),
-        )
-        .await;
-    assert_eq!(denied.status, 403);
-
-    // A cost on an issued invoice cannot change its money or be deleted.
-    app.write(move |tx| {
-        let now = tx.now();
-        tx.execute(
-            "INSERT INTO invoices (invoice_number, client_name, client_id, issue_date, due_date, status, created_by, created_at, updated_at)
-             VALUES ('INV-2', 'Harbour', ?1, '2026-03-01', '2026-03-31', 'issued', 1, ?2, ?2)",
-            params![client_id, now],
-        )?;
-        let invoice_id = tx.last_insert_rowid();
-        tx.execute(
-            "UPDATE project_costs SET invoiced = 1, invoice_id = ?1 WHERE id = ?2",
-            params![invoice_id, by_id_id],
-        )?;
-        Ok(())
-    })
-    .await;
-    let locked = admin
-        .patch(
-            &format!("/api/v1/project-costs/{by_id_id}"),
-            json!({"amount": 99}),
-        )
-        .await;
-    assert_eq!(locked.status, 400);
-    assert_eq!(locked.json["code"], "cost_locked");
-    let locked_delete = admin
-        .delete(&format!("/api/v1/project-costs/{by_id_id}"))
-        .await;
-    assert_eq!(locked_delete.status, 400);
-
-    let removed = admin
-        .delete(&format!("/api/v1/project-costs/{cost_id}"))
-        .await;
-    assert_eq!(removed.status, 200);
-    assert_eq!(
-        admin
-            .get(&format!("/api/v1/project-costs/{cost_id}"))
-            .await
-            .status,
-        404
-    );
-}
-
-#[tokio::test]
-async fn recurring_costs_generate_a_cost_and_move_to_their_next_date() {
-    let app = TestApp::new(vec![twb_projects::area()]).await;
-    let admin = app.admin().await;
-    let client_id = add_client(&app, "Harbour", true).await;
-    let id = new_project(&admin, json!({"name": "Recurring", "client_id": client_id})).await;
-    let hosting = add_expense_category(&app, "Hosting", "hosting").await;
-    let base = format!("/api/v1/projects/{id}/recurring-costs");
-
-    let bad = admin
-        .post(&base, json!({"description": "Bad", "category_id": hosting, "amount": 5, "frequency": "hourly", "next_run_date": "2026-03-01"}))
-        .await;
-    assert_eq!(bad.status, 400);
-
-    let made = admin
-        .post(
-            &base,
-            json!({"description": "Monthly hosting", "category_id": hosting, "amount": 20, "frequency": "monthly", "next_run_date": "2026-03-01"}),
-        )
-        .await;
-    assert_eq!(made.status, 201, "{}", made.json);
-    let item = &made.json["recurring_cost"];
-    assert_eq!(item["category_id"], hosting);
-    assert_eq!(item["category"], "hosting");
-    assert_eq!(item["frequency"], "monthly");
-    let rid = item["id"].as_i64().unwrap();
-
-    let list = admin.get(&base).await;
-    assert_eq!(list.json["recurring_costs"].as_array().unwrap().len(), 1);
-
-    let generated = admin
-        .post(&format!("{base}/{rid}/generate-now"), json!({}))
-        .await;
-    assert_eq!(generated.status, 200, "{}", generated.json);
-    assert_eq!(generated.json["success"], true);
-    let cost_id = generated.json["cost_id"].as_i64().unwrap();
-    let costs = admin.get(&format!("/api/v1/projects/{id}/costs")).await;
-    assert_eq!(costs.json["count"], 1);
-    assert_eq!(costs.json["costs"][0]["id"], cost_id);
-    assert_eq!(costs.json["costs"][0]["recurring_cost_id"], rid);
-    let recurring = admin.get(&format!("/api/v1/recurring-costs/{rid}")).await;
-    assert_eq!(
-        recurring.json["recurring_cost"]["next_run_date"],
-        "2026-04-01"
-    );
-
-    // The clock job runs due templates once; running twice adds nothing.
-    app.set_now("2026-04-02T03:00:00Z");
-    app.run_job("projects.recurring_costs").await;
-    let costs = admin.get(&format!("/api/v1/projects/{id}/costs")).await;
-    assert_eq!(costs.json["count"], 2);
-    app.run_job("projects.recurring_costs").await;
-    let costs = admin.get(&format!("/api/v1/projects/{id}/costs")).await;
-    assert_eq!(costs.json["count"], 2);
-
-    let patched = admin
-        .patch(
-            &format!("/api/v1/recurring-costs/{rid}"),
-            json!({"amount": 25}),
-        )
-        .await;
-    assert_eq!(patched.status, 200);
-    assert_eq!(patched.json["recurring_cost"]["amount"], 25);
-    let removed = admin
-        .delete(&format!("/api/v1/recurring-costs/{rid}"))
-        .await;
-    assert_eq!(removed.status, 200);
-}
-
-#[tokio::test]
-async fn fixed_fees_are_added_monthly_and_locked_on_a_bill() {
-    let app = TestApp::new(vec![twb_projects::area()]).await;
-    let admin = app.admin().await;
-    let client_id = add_client(&app, "Harbour", true).await;
-    let hourly = new_project(&admin, json!({"name": "Hourly", "client_id": client_id})).await;
-    let fixed = new_project(
-        &admin,
-        json!({"name": "Fixed", "client_id": client_id, "billing_type": "fixed"}),
-    )
-    .await;
-    let fees = format!("/api/v1/projects/{fixed}/fees");
-
-    let on_hourly = admin
-        .post(
-            &format!("/api/v1/projects/{hourly}/fees"),
-            json!({"name": "No", "fee_date": "2026-03-01", "amount": 10}),
-        )
-        .await;
-    assert_eq!(on_hourly.status, 404);
-
-    let zero = admin
-        .post(
-            &fees,
-            json!({"name": "Free", "fee_date": "2026-03-01", "amount": 0}),
-        )
-        .await;
-    assert_eq!(zero.status, 201);
-    assert_eq!(zero.json["fee"]["amount"], 0);
-    let negative = admin
-        .post(
-            &fees,
-            json!({"name": "Bad", "fee_date": "2026-03-01", "amount": -1}),
-        )
-        .await;
-    assert_eq!(negative.status, 400);
-    let blank = admin
-        .post(
-            &fees,
-            json!({"name": "  ", "fee_date": "2026-03-01", "amount": 10}),
-        )
-        .await;
-    assert_eq!(blank.status, 400);
-
-    let monthly = admin
-        .post(
-            &format!("{fees}/monthly"),
-            json!({"name": "Retainer", "amount": 500, "first_date": "2026-01-31", "months": 4}),
-        )
-        .await;
-    assert_eq!(monthly.status, 201, "{}", monthly.json);
-    let dates: Vec<String> = monthly.json["fees"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|f| f["fee_date"].as_str().unwrap().to_owned())
-        .collect();
-    assert_eq!(
-        dates,
-        ["2026-01-31", "2026-02-28", "2026-03-31", "2026-04-30"]
-    );
-    let too_many = admin
-        .post(
-            &format!("{fees}/monthly"),
-            json!({"name": "X", "amount": 1, "first_date": "2026-01-01", "months": 61}),
-        )
-        .await;
-    assert_eq!(too_many.status, 400);
-
-    let fee_id = monthly.json["fees"][0]["id"].as_i64().unwrap();
-    let edited = admin
-        .put(
-            &format!("{fees}/{fee_id}"),
-            json!({"name": "Retainer 2", "fee_date": "2026-01-30", "amount": 550}),
-        )
-        .await;
-    assert_eq!(edited.status, 200, "{}", edited.json);
-    assert_eq!(edited.json["fee"]["amount"], 550);
-
-    // Once the fee is on a bill line it stays, and the project cannot go back to hourly.
-    app.write(move |tx| {
-        let now = tx.now();
-        tx.execute(
-            "INSERT INTO invoices (invoice_number, client_name, client_id, issue_date, due_date, status, created_by, created_at, updated_at)
-             VALUES ('INV-F', 'Harbour', ?1, '2026-03-01', '2026-03-31', 'draft', 1, ?2, ?2)",
-            params![client_id, now],
-        )?;
-        let invoice_id = tx.last_insert_rowid();
-        tx.execute(
-            "INSERT INTO invoice_items (invoice_id, description, quantity, unit_price, total_amount, created_at)
-             VALUES (?1, 'Retainer', 10000, 5500000, 5500000, ?2)",
-            params![invoice_id, now],
-        )?;
-        let item_id = tx.last_insert_rowid();
-        tx.execute(
-            "UPDATE project_fees SET invoice_id = ?1, invoice_item_id = ?2 WHERE id = ?3",
-            params![invoice_id, item_id, fee_id],
-        )?;
-        Ok(())
-    })
-    .await;
-    let locked_edit = admin
-        .put(
-            &format!("{fees}/{fee_id}"),
-            json!({"name": "New", "fee_date": "2026-01-30", "amount": 1}),
-        )
-        .await;
-    assert_eq!(locked_edit.status, 400);
-    assert_eq!(locked_edit.json["code"], "fee_billed");
-    let locked_delete = admin.delete(&format!("{fees}/{fee_id}")).await;
-    assert_eq!(locked_delete.status, 400);
-    let to_hourly = admin
-        .patch(
-            &format!("/api/v1/projects/{fixed}"),
-            json!({"billing_type": "hourly"}),
-        )
-        .await;
-    assert_eq!(to_hourly.status, 400);
-    assert_eq!(to_hourly.json["code"], "has_billed_fees");
-
-    let detail = admin.get(&format!("/api/v1/projects/{fixed}")).await;
-    assert_eq!(detail.json["fees"].as_array().unwrap().len(), 5);
-    assert_eq!(detail.json["fees_total"], 2050);
-}
-
-#[tokio::test]
-async fn extra_goods_are_added_and_totals_add_up() {
-    let app = TestApp::new(vec![twb_projects::area()]).await;
-    let admin = app.admin().await;
-    let other = app
-        .with_permissions(&["view_projects", "view_clients"])
-        .await;
-    let client_id = add_client(&app, "Harbour", true).await;
-    let id = new_project(&admin, json!({"name": "Goods", "client_id": client_id})).await;
-    let base = format!("/api/v1/projects/{id}/goods");
-
-    let made = admin
-        .post(
-            &base,
-            json!({"name": "Cable", "category": "material", "quantity": 2, "unit_price": "10.50", "billable": true}),
-        )
-        .await;
-    assert_eq!(made.status, 201, "{}", made.json);
-    let good = &made.json["good"];
-    assert_eq!(good["total_amount"], 21);
-    let good_id = good["id"].as_i64().unwrap();
-
-    let free = admin
-        .post(
-            &base,
-            json!({"name": "Manual", "unit_price": 5, "billable": false}),
-        )
-        .await;
-    assert_eq!(free.status, 201);
-    let list = admin.get(&base).await;
-    assert_eq!(list.json["count"], 2);
-    assert_eq!(list.json["total_amount"], 26);
-    assert_eq!(list.json["billable_amount"], 21);
-
-    for bad in [
-        json!({"name": "Bad", "unit_price": -1}),
-        json!({"name": "Bad", "unit_price": 1, "quantity": 0}),
-        json!({"name": "Bad", "unit_price": 1, "category": "food"}),
-        json!({"name": "", "unit_price": 1}),
-    ] {
-        assert_eq!(admin.post(&base, bad).await.status, 400);
-    }
-
-    let edited = admin
-        .put(
-            &format!("{base}/{good_id}"),
-            json!({"name": "Cable 2", "quantity": 3, "unit_price": 10}),
-        )
-        .await;
-    assert_eq!(edited.status, 200, "{}", edited.json);
-    assert_eq!(edited.json["good"]["total_amount"], 30);
-
-    let denied = other.delete(&format!("{base}/{good_id}")).await;
-    assert_eq!(denied.status, 403);
-
-    app.write(move |tx| {
-        let now = tx.now();
-        tx.execute(
-            "INSERT INTO invoices (invoice_number, client_name, client_id, issue_date, due_date, status, created_by, created_at, updated_at)
-             VALUES ('INV-G', 'Harbour', ?1, '2026-03-01', '2026-03-31', 'draft', 1, ?2, ?2)",
-            params![client_id, now],
-        )?;
-        let invoice_id = tx.last_insert_rowid();
-        tx.execute(
-            "UPDATE extra_goods SET invoice_id = ?1 WHERE id = ?2",
-            params![invoice_id, good_id],
-        )?;
-        Ok(())
-    })
-    .await;
-    let refused = admin.delete(&format!("{base}/{good_id}")).await;
-    assert_eq!(refused.status, 400);
-    let free_id = free.json["good"]["id"].as_i64().unwrap();
-    assert_eq!(admin.delete(&format!("{base}/{free_id}")).await.status, 200);
 }
 
 type Part<'a> = (
@@ -1396,7 +899,7 @@ fn multipart(parts: &[Part<'_>]) -> (String, Vec<u8>) {
 
 #[tokio::test]
 async fn attachments_are_uploaded_downloaded_and_deleted() {
-    let app = TestApp::new(vec![twb_projects::area()]).await;
+    let app = TestApp::new(vec![twb_projects::area(), twb_prices::area()]).await;
     let admin = app.admin().await;
     let stranger = app.member().await;
     let other = app
@@ -1498,7 +1001,7 @@ async fn attachments_are_uploaded_downloaded_and_deleted() {
 
 #[tokio::test]
 async fn a_project_page_gathers_entries_tasks_comments_and_totals() {
-    let app = TestApp::new(vec![twb_projects::area()]).await;
+    let app = TestApp::new(vec![twb_projects::area(), twb_prices::area()]).await;
     let admin = app.admin().await;
     let ann = app.member().await;
     let client_id = add_client(&app, "Harbour", true).await;
@@ -1569,7 +1072,7 @@ async fn a_project_page_gathers_entries_tasks_comments_and_totals() {
 
 #[tokio::test]
 async fn the_health_and_burndown_count_hours_and_money() {
-    let app = TestApp::new(vec![twb_projects::area()]).await;
+    let app = TestApp::new(vec![twb_projects::area(), twb_prices::area()]).await;
     let admin = app.admin().await;
     let client_id = add_client(&app, "Harbour", true).await;
     let id = new_project(
@@ -1634,172 +1137,8 @@ async fn the_health_and_burndown_count_hours_and_money() {
 }
 
 #[tokio::test]
-async fn reprice_unbilled_changes_only_unbilled_entries() {
-    let app = TestApp::new(vec![twb_projects::area()]).await;
-    let admin = app.admin().await;
-    let member = app
-        .with_permissions(&["view_projects", "view_clients"])
-        .await;
-    let client_id = add_client(&app, "Harbour", true).await;
-    let id = new_project(
-        &admin,
-        json!({"name": "Reprice", "client_id": client_id, "hourly_rate": 100}),
-    )
-    .await;
-
-    let first = add_entry(&app, id, admin.user_id, 3600, Some("50"), true).await;
-    let second = add_entry(&app, id, admin.user_id, 7200, Some("50"), true).await;
-    let non_billable = add_entry(&app, id, admin.user_id, 3600, Some("50"), false).await;
-    let paid = add_entry(&app, id, admin.user_id, 3600, Some("50"), true).await;
-    let on_draft = add_entry(&app, id, admin.user_id, 3600, Some("50"), true).await;
-    app.write(move |tx| {
-        let now = tx.now();
-        tx.execute("UPDATE time_entries SET paid = 1 WHERE id = ?1", [paid])?;
-        tx.execute(
-            "INSERT INTO invoices (invoice_number, client_name, client_id, issue_date, due_date, status, created_by, created_at, updated_at)
-             VALUES ('DRAFT-1', 'Harbour', ?1, '2026-03-01', '2026-03-31', 'draft', 1, ?2, ?2)",
-            params![client_id, now],
-        )?;
-        let invoice_id = tx.last_insert_rowid();
-        tx.execute(
-            "INSERT INTO invoice_time_links (time_entry_id, invoice_id, hours, created_at)
-             VALUES (?1, ?2, 10000, ?3)",
-            params![on_draft, invoice_id, now],
-        )?;
-        Ok(())
-    })
-    .await;
-
-    let denied = member
-        .get(&format!("/api/v1/projects/{id}/reprice-unbilled"))
-        .await;
-    assert_eq!(denied.status, 403);
-    let denied_post = member
-        .post(
-            &format!("/api/v1/projects/{id}/reprice-unbilled"),
-            json!({}),
-        )
-        .await;
-    assert_eq!(denied_post.status, 403);
-
-    let preview = admin
-        .get(&format!("/api/v1/projects/{id}/reprice-unbilled"))
-        .await;
-    assert_eq!(preview.status, 200, "{}", preview.json);
-    assert_eq!(preview.json["changed"], 3);
-    assert_eq!(preview.json["skipped_billed"], 2);
-    assert_eq!(preview.json["old_amount"], 150); // 1+2 h at 50; non-billable hours count zero
-    assert_eq!(preview.json["new_amount"], 300);
-    let unchanged: Option<Dec4> = app
-        .read(move |r| {
-            Ok(r.query_row(
-                "SELECT billable_rate FROM time_entries WHERE id = ?1",
-                [first],
-                |x| x.get(0),
-            )?)
-        })
-        .await;
-    assert_eq!(unchanged, Some(Dec4::parse("50").unwrap()));
-
-    let applied = admin
-        .post(
-            &format!("/api/v1/projects/{id}/reprice-unbilled"),
-            json!({}),
-        )
-        .await;
-    assert_eq!(applied.status, 200, "{}", applied.json);
-    assert_eq!(applied.json["changed"], 3);
-    let rate_of = |id: i64| {
-        let app = &app;
-        async move {
-            app.read(move |r| {
-                Ok(r.query_row(
-                    "SELECT billable_rate FROM time_entries WHERE id = ?1",
-                    [id],
-                    |x| x.get::<_, Option<Dec4>>(0),
-                )?)
-            })
-            .await
-        }
-    };
-    assert_eq!(rate_of(first).await, Some(Dec4::parse("100").unwrap()));
-    assert_eq!(rate_of(second).await, Some(Dec4::parse("100").unwrap()));
-    assert_eq!(
-        rate_of(non_billable).await,
-        Some(Dec4::parse("100").unwrap())
-    );
-    assert_eq!(rate_of(paid).await, Some(Dec4::parse("50").unwrap()));
-    assert_eq!(rate_of(on_draft).await, Some(Dec4::parse("50").unwrap()));
-
-    // A second run changes nothing.
-    let again = admin
-        .post(
-            &format!("/api/v1/projects/{id}/reprice-unbilled"),
-            json!({}),
-        )
-        .await;
-    assert_eq!(again.json["changed"], 0);
-}
-
-#[tokio::test]
-async fn a_tasks_rate_is_used_when_no_override_applies() {
-    let app = TestApp::new(vec![twb_projects::area()]).await;
-    let admin = app.admin().await;
-    let client_id = add_client(&app, "Harbour", true).await;
-    let id = new_project(
-        &admin,
-        json!({"name": "Task rate", "client_id": client_id, "hourly_rate": 60}),
-    )
-    .await;
-    let task_id = add_task(&app, id, admin.user_id, "Special", Some("120")).await;
-    let entry = app
-        .write(move |tx| {
-            let now = tx.now();
-            tx.execute(
-                "INSERT INTO time_entries (user_id, project_id, task_id, work_date, start_time, end_time, duration_seconds,
-                     billable, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, '2026-03-04', ?4, ?4, 3600, 1, ?4, ?4)",
-                params![admin.user_id, id, task_id, now],
-            )?;
-            Ok(tx.last_insert_rowid())
-        })
-        .await;
-    let preview = admin
-        .get(&format!("/api/v1/projects/{id}/reprice-unbilled"))
-        .await;
-    assert_eq!(preview.status, 200, "{}", preview.json);
-    assert_eq!(preview.json["new_amount"], 120);
-    let _ = entry;
-
-    // An override for the person wins over the task's rate.
-    let ann = app.member().await;
-    let own_entry = app
-        .write(move |tx| {
-            let now = tx.now();
-            tx.execute(
-                "INSERT INTO time_entries (user_id, project_id, task_id, work_date, start_time, end_time, duration_seconds,
-                     billable, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, '2026-03-04', ?4, ?4, 3600, 1, ?4, ?4)",
-                params![ann.user_id, id, task_id, now],
-            )?;
-            tx.execute(
-                "INSERT INTO rate_overrides (project_id, user_id, hourly_rate, effective_from, created_at, updated_at)
-                 VALUES (?1, ?2, 1500000, '2026-01-01', ?3, ?3)",
-                params![id, ann.user_id, now],
-            )?;
-            Ok(tx.last_insert_rowid())
-        })
-        .await;
-    let _ = own_entry;
-    let preview = admin
-        .get(&format!("/api/v1/projects/{id}/reprice-unbilled"))
-        .await;
-    assert_eq!(preview.json["new_amount"], 270); // 120 + 150
-}
-
-#[tokio::test]
 async fn bulk_wrong_input_and_other_people() {
-    let app = TestApp::new(vec![twb_projects::area()]).await;
+    let app = TestApp::new(vec![twb_projects::area(), twb_prices::area()]).await;
     let admin = app.admin().await;
     let viewer = app.role("viewer").await;
     let client_id = add_client(&app, "Harbour", true).await;
@@ -1832,7 +1171,7 @@ async fn bulk_wrong_input_and_other_people() {
 
 #[tokio::test]
 async fn export_has_the_old_columns_in_order() {
-    let app = TestApp::new(vec![twb_projects::area()]).await;
+    let app = TestApp::new(vec![twb_projects::area(), twb_prices::area()]).await;
     let admin = app.admin().await;
     let client_id = add_client(&app, "Harbour", true).await;
     new_project(
@@ -1871,4 +1210,63 @@ async fn project_events_go_only_to_people_who_may_see_the_project() {
         .await;
     let audience: Value = serde_json::from_str(&text).expect("an audience");
     assert_eq!(audience["project_id"], json!(id), "{audience}");
+}
+
+#[tokio::test]
+async fn a_new_client_repins_the_price_of_unbilled_hours() {
+    let app = TestApp::new(vec![twb_projects::area(), twb_prices::area()]).await;
+    let admin = app.admin().await;
+    let first_client = add_client(&app, "First", true).await;
+    let second_client = add_client(&app, "Second", true).await;
+    let (a, b) = (first_client, second_client);
+    app.write(move |tx| {
+        tx.execute(
+            "UPDATE clients SET default_hourly_rate = 500000 WHERE id = ?1",
+            [a],
+        )?;
+        tx.execute(
+            "UPDATE clients SET default_hourly_rate = 700000 WHERE id = ?1",
+            [b],
+        )?;
+        Ok(())
+    })
+    .await;
+    let id = new_project(&admin, json!({"name": "Moving", "client_id": first_client})).await;
+    let unbilled = add_entry(&app, id, admin.user_id, 3600, Some("50"), true).await;
+    let paid = add_entry(&app, id, admin.user_id, 3600, Some("50"), true).await;
+    app.write(move |tx| {
+        tx.execute("UPDATE time_entries SET paid = 1 WHERE id = ?1", [paid])?;
+        Ok(())
+    })
+    .await;
+    let moved = admin
+        .patch(
+            &format!("/api/v1/projects/{id}"),
+            json!({"client_id": second_client}),
+        )
+        .await;
+    assert_eq!(moved.status, 200, "{}", moved.json);
+    let rates: (Option<Dec4>, Option<Dec4>) = app
+        .read(move |r| {
+            Ok((
+                r.query_row(
+                    "SELECT billable_rate FROM time_entries WHERE id = ?1",
+                    [unbilled],
+                    |x| x.get(0),
+                )?,
+                r.query_row(
+                    "SELECT billable_rate FROM time_entries WHERE id = ?1",
+                    [paid],
+                    |x| x.get(0),
+                )?,
+            ))
+        })
+        .await;
+    assert_eq!(
+        rates,
+        (
+            Some(Dec4::parse("70").unwrap()),
+            Some(Dec4::parse("50").unwrap())
+        )
+    );
 }

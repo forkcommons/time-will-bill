@@ -1,27 +1,129 @@
 import { useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams, useSearchParams } from "react-router";
-import { api, Badge, Button, Card, ConfirmDelete, DataTable, DateText, Dialog, Form, Grid, Money, Num, PageHead, Stack, StatTile, t, useCan, useToast, type Field, type Values } from "../../kit";
+import { api, Badge, Button, Card, ConfirmDelete, DataTable, DateText, Dialog, Form, Grid, Loading, Money, Num, PageHead, Row, Stack, StatTile, t, useCan, useMe, useSettings, useToast, type Field, type Values } from "../../kit";
 import { codes, id as toId } from "./parts.tsx";
-import type { CostList, ProjectCost } from "./types/index.ts";
+import type { CategoryChoice, CostList, ProjectCost, RecurringCost } from "./types/index.ts";
+
+function RecurringDialog({ projectId, item, categories, onClose }: { projectId: string; item?: RecurringCost; categories: CategoryChoice[]; onClose: () => void }) {
+  const client = useQueryClient();
+  const settings = useSettings();
+  const toast = useToast();
+  const fields = [
+    { name: "description", label: t("Description"), type: "text" as const, required: true, maxLength: 500 },
+    {
+      name: "category_id",
+      label: t("Category"),
+      type: "choice" as const,
+      required: true,
+      options: categories.map((c) => ({ value: String(c.id), label: c.name })),
+    },
+    { name: "amount", label: t("Amount"), type: "money" as const, required: true },
+    {
+      name: "frequency",
+      label: t("Frequency"),
+      type: "choice" as const,
+      required: true,
+      options: [
+        { value: "daily", label: t("Daily") },
+        { value: "weekly", label: t("Weekly") },
+        { value: "monthly", label: t("Monthly") },
+        { value: "yearly", label: t("Yearly") },
+      ],
+    },
+    { name: "interval", label: t("Every"), type: "number" as const, presets: ["1", "2", "3"].map((v) => ({ label: v, value: v })) },
+    { name: "next_run_date", label: t("Next Run Date"), type: "date" as const, required: true },
+    { name: "end_date", label: t("End Date"), type: "date" as const },
+    { name: "billable", label: t("Billable"), type: "switch" as const },
+    { name: "is_active", label: t("Active"), type: "switch" as const },
+    { name: "currency_code", label: t("Currency"), type: "text" as const, maxLength: 3 },
+  ];
+  return (
+    <Dialog open title={item ? t("Edit Recurring Cost") : t("Add Recurring Cost")} onClose={onClose} wide>
+      <Form
+        fields={fields}
+        values={
+          item
+            ? {
+                description: item.description,
+                category_id: item.category_id === null ? "" : String(item.category_id),
+                amount: item.amount,
+                frequency: item.frequency,
+                interval: item.interval,
+                next_run_date: item.next_run_date,
+                end_date: item.end_date ?? "",
+                billable: item.billable,
+                is_active: item.is_active,
+                currency_code: item.currency_code,
+              }
+            : {
+                amount: undefined,
+                frequency: "monthly",
+                interval: 1,
+                next_run_date: new Date().toISOString().slice(0, 10),
+                billable: true,
+                is_active: true,
+                currency_code: settings.currency ?? "EUR",
+              }
+        }
+        submitLabel={item ? t("Save Changes") : t("Add Recurring Cost")}
+        cancelLabel={t("Cancel")}
+        onCancel={onClose}
+        onSubmit={async (values: Values) => {
+          const body = {
+            ...values,
+            category_id: Number(values.category_id),
+            interval: Number(values.interval ?? 1),
+          };
+          if (item) await api.patch(`/api/v1/recurring-costs/${item.id}`, body);
+          else await api.post(`/api/v1/projects/${projectId}/recurring-costs`, body);
+          await client.invalidateQueries({ queryKey: ["prices-recurring", projectId] });
+          toast(item ? t("Recurring cost updated successfully") : t("Recurring cost created successfully"));
+          onClose();
+        }}
+      />
+    </Dialog>
+  );
+}
 
 export default function ProjectCosts() {
   const { id: projectId = "" } = useParams();
   const can = useCan();
+  const me = useMe();
   const client = useQueryClient();
   const toast = useToast();
   const [editing, setEditing] = useState<ProjectCost | "new" | null>(null);
   const [deleting, setDeleting] = useState<ProjectCost | null>(null);
+  const [recurringDialog, setRecurringDialog] = useState<{ item?: RecurringCost } | null>(null);
+  const [deleteRecurring, setDeleteRecurring] = useState<RecurringCost | null>(null);
   const [money, setMoney] = useState(false);
   const url = `/api/v1/projects/${projectId}/costs`;
   // The sums and choices come with every page of the list; they count what the filters of the table let through.
   const [address] = useSearchParams();
   const filtered = Object.fromEntries(["start_date", "end_date", "category_id"].map((name) => [name, address.get(name) ?? ""]).filter(([, value]) => value));
   const summary = useQuery({ queryKey: ["prices-costs-sum", projectId, filtered], queryFn: () => api.get<CostList>(url, filtered), placeholderData: keepPreviousData }).data;
+  const recurring = useQuery({
+    queryKey: ["prices-recurring", projectId],
+    queryFn: () => api.get<{ recurring_costs: RecurringCost[] }>(`/api/v1/projects/${projectId}/recurring-costs`),
+  });
   const table = `project-costs-${projectId}`;
   const refresh = async () => {
     await client.invalidateQueries({ queryKey: [table] });
     await client.invalidateQueries({ queryKey: ["prices-costs-sum", projectId] });
+    await client.invalidateQueries({ queryKey: ["prices-recurring", projectId] });
+  };
+  const canChange = (userId: number) => me.user.is_admin || me.user.id === userId;
+  const removeRecurring = async () => {
+    if (!deleteRecurring) return;
+    await api.del(`/api/v1/recurring-costs/${deleteRecurring.id}`);
+    toast(t("Recurring cost deleted successfully"));
+    setDeleteRecurring(null);
+    await refresh();
+  };
+  const generateNow = async (item: RecurringCost) => {
+    await api.post(`/api/v1/projects/${projectId}/recurring-costs/${item.id}/generate-now`, {});
+    toast(t("Cost generated"));
+    await refresh();
   };
 
   const fields = (cost: ProjectCost | null): Field[] => [
@@ -118,6 +220,50 @@ export default function ProjectCosts() {
           </div>
         </Card>
       )}
+      <Card title={t("Recurring costs")} actions={<Button onClick={() => setRecurringDialog({})}>{t("Add Recurring Cost")}</Button>}>
+        {recurring.isPending && <Loading />}
+        {recurring.data && !recurring.data.recurring_costs.length && (
+          <p className="muted">{t("No recurring costs yet")}</p>
+        )}
+        {recurring.data && recurring.data.recurring_costs.length > 0 && (
+          <div className="table-wrap">
+            <table className="cards">
+              <thead>
+                <tr>
+                  <th scope="col">{t("Description")}</th>
+                  <th scope="col">{t("Category")}</th>
+                  <th scope="col" className="end">{t("Amount")}</th>
+                  <th scope="col">{t("Frequency")}</th>
+                  <th scope="col">{t("Next Run Date")}</th>
+                  <th scope="col">{t("Active")}</th>
+                  <th scope="col">{t("Actions")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {recurring.data.recurring_costs.map((item) => (
+                  <tr key={item.id}>
+                    <td data-label={t("Description")} data-raw="">{item.description}</td>
+                    <td data-label={t("Category")} data-raw="">{item.category_name}</td>
+                    <td data-label={t("Amount")} className="end"><Money value={item.amount} currency={item.currency_code} /></td>
+                    <td data-label={t("Frequency")}><span data-raw="">{item.frequency}</span> · <span data-fmt="">{item.interval}</span></td>
+                    <td data-label={t("Next Run Date")}><DateText value={item.next_run_date} /></td>
+                    <td data-label={t("Active")}>{item.is_active ? t("Yes") : t("No")}</td>
+                    <td data-label={t("Actions")}>
+                      {canChange(item.user_id) && (
+                        <Row>
+                          <Button small onClick={() => void generateNow(item)}>{t("Generate now")}</Button>
+                          <Button small onClick={() => setRecurringDialog({ item })}>{t("Edit")}</Button>
+                          <Button small variant="danger" onClick={() => setDeleteRecurring(item)} aria-label={t("Delete Recurring Cost")}>{t("Delete")}</Button>
+                        </Row>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
       <Dialog title={editing === "new" ? t("Add Cost") : t("Edit Cost")} open={editing !== null} onClose={() => setEditing(null)}>
         {editing !== null && summary && (
           <Form
@@ -156,6 +302,21 @@ export default function ProjectCosts() {
           await refresh();
           toast(t("Cost deleted"));
         }}
+      />
+      {recurringDialog && summary && (
+        <RecurringDialog
+          projectId={projectId}
+          item={recurringDialog.item}
+          categories={(summary.categories ?? []).filter((c) => c.is_active || c.id === recurringDialog.item?.category_id)}
+          onClose={() => setRecurringDialog(null)}
+        />
+      )}
+      <ConfirmDelete
+        open={deleteRecurring !== null}
+        title={t("Delete Recurring Cost")}
+        lost={t("This recurring cost is removed. Costs already made stay.")}
+        onClose={() => setDeleteRecurring(null)}
+        onDelete={removeRecurring}
       />
     </Stack>
   );

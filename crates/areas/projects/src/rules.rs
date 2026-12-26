@@ -194,88 +194,6 @@ pub fn date_field(value: &str, field: &str, label: &str) -> Result<Date> {
     Date::parse(text).map_err(|_| Error::field(field, format!("Choose a valid {label}.")))
 }
 
-/// A fee name: not empty, at most 200 characters.
-pub fn fee_name(name: &str) -> Result<String> {
-    let value = name.trim();
-    if value.is_empty() {
-        return Err(Error::field("name", "A fee needs a name."));
-    }
-    if value.chars().count() > 200 {
-        return Err(Error::field(
-            "name",
-            "A fee name can be at most 200 characters.",
-        ));
-    }
-    Ok(value.to_owned())
-}
-
-pub const MAX_FEE_AMOUNT: &str = "9999999999.99";
-
-/// A fee amount: 0 or more, at most 9 999 999 999.99, rounded to cents.
-pub fn fee_amount(value: Dec4) -> Result<Dec4> {
-    let max = Dec4::parse(MAX_FEE_AMOUNT)?;
-    if value.is_negative() || value > max {
-        return Err(Error::field(
-            "amount",
-            "A fee needs an amount of zero or more.",
-        ));
-    }
-    value.round_to(2)
-}
-
-pub fn is_leap(year: i32) -> bool {
-    (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
-}
-
-pub fn days_in_month(year: i32, month: u32) -> u32 {
-    match month {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 if is_leap(year) => 29,
-        2 => 28,
-        _ => 30,
-    }
-}
-
-/// One date a month, on the same day; the last day of a shorter month.
-pub fn month_date(start: Date, offset: i64, anchor_day: u32) -> Result<Date> {
-    let index = start.month() as i64 - 1 + offset;
-    let year = start.year() + (index.div_euclid(12)) as i32;
-    let month = (index.rem_euclid(12) + 1) as u32;
-    let day = anchor_day.min(days_in_month(year, month));
-    Date::new(year, month, day)
-}
-
-/// The next run date of a recurring cost, from its scheduled date (old calculate_next_run_date).
-pub fn next_run_date(frequency: &str, interval: i64, from: Date, anchor: Date) -> Result<Date> {
-    let interval = interval.max(1);
-    match frequency {
-        "daily" => Ok(from.add_days(interval)),
-        "weekly" => Ok(from.add_days(interval * 7)),
-        "monthly" => {
-            let index = from.month() as i64 - 1 + interval;
-            let year = from.year() + (index.div_euclid(12)) as i32;
-            let month = (index.rem_euclid(12) + 1) as u32;
-            let day = anchor.day().min(days_in_month(year, month));
-            Date::new(year, month, day)
-        }
-        "yearly" => {
-            let year = from.year() + interval as i32;
-            let month = anchor.month();
-            let day = anchor.day().min(days_in_month(year, month));
-            Date::new(year, month, day)
-        }
-        _ => Err(Error::field(
-            "frequency",
-            "Choose daily, weekly, monthly or yearly.",
-        )),
-    }
-}
-
-pub fn frequency_ok(text: &str) -> bool {
-    matches!(text, "daily" | "weekly" | "monthly" | "yearly")
-}
-
 pub fn extension_of(name: &str) -> String {
     match name.rsplit_once('.') {
         Some((_, ext)) => format!(".{}", ext.to_ascii_lowercase()),
@@ -329,40 +247,9 @@ pub fn text_has(text: &str, patterns: &[&str]) -> bool {
     patterns.iter().any(|p| lower.contains(p))
 }
 
-/// Old `_fee_day`: a date text for a fee form.
-pub fn fee_day(value: Option<String>, missing: &str) -> Result<Date> {
-    let Some(text) = value.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
-        return Err(Error::field("fee_date", missing));
-    };
-    Date::parse(text).map_err(|_| Error::field("fee_date", "Choose a valid date."))
-}
-
-pub fn fee_amount_text(value: Option<Dec4>) -> Result<Dec4> {
-    let value = value
-        .ok_or_else(|| Error::field("amount", "Enter the amount as a number, like 1250.00."))?;
-    fee_amount(value)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn month_dates_keep_the_day_or_use_the_last_day() {
-        let start = Date::new(2026, 1, 31).unwrap();
-        let dates: Vec<String> = (0..4)
-            .map(|i| month_date(start, i, 31).unwrap().to_string())
-            .collect();
-        assert_eq!(
-            dates,
-            ["2026-01-31", "2026-02-28", "2026-03-31", "2026-04-30"]
-        );
-        let year_end = Date::new(2026, 11, 30).unwrap();
-        let dates: Vec<String> = (0..3)
-            .map(|i| month_date(year_end, i, 30).unwrap().to_string())
-            .collect();
-        assert_eq!(dates, ["2026-11-30", "2026-12-30", "2027-01-30"]);
-    }
 
     #[test]
     fn a_project_type_has_one_value_and_two_flags() {
@@ -374,34 +261,6 @@ mod tests {
             BillingType::Nonbillable
         );
         assert_eq!(BillingType::parse("fixed_fee").unwrap(), BillingType::Fixed);
-    }
-
-    #[test]
-    fn next_run_dates_follow_the_frequency() {
-        let from = Date::new(2026, 3, 4).unwrap();
-        let anchor = Date::new(2026, 1, 31).unwrap();
-        assert_eq!(
-            next_run_date("daily", 1, from, anchor).unwrap().to_string(),
-            "2026-03-05"
-        );
-        assert_eq!(
-            next_run_date("weekly", 2, from, anchor)
-                .unwrap()
-                .to_string(),
-            "2026-03-18"
-        );
-        assert_eq!(
-            next_run_date("monthly", 1, anchor, anchor)
-                .unwrap()
-                .to_string(),
-            "2026-02-28"
-        );
-        assert_eq!(
-            next_run_date("yearly", 1, from, anchor)
-                .unwrap()
-                .to_string(),
-            "2027-01-31"
-        );
     }
 
     #[test]

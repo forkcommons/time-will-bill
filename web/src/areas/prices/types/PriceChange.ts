@@ -7,7 +7,7 @@ export type PriceChange = {
 /**
  * Not sent: hours keep their price. A day: unbilled hours from that day get the new price.
  */
-apply_from?: string, user_id?: number, hourly_rate?: string, 
+apply_from?: string, user_id?: number | null, hourly_rate?: string, 
 /**
  * `YYYY-MM-DD` or empty.
  */

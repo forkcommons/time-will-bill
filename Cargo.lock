@@ -5629,6 +5629,7 @@ dependencies = [
  "tokio",
  "ts-rs",
  "twb-core",
+ "twb-pdf",
 ]
 
 [[package]]
@@ -6021,12 +6022,18 @@ dependencies = [
 name = "twb-time"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "rusqlite",
  "serde",
  "serde_json",
  "tokio",
  "ts-rs",
+ "twb-approvals",
  "twb-core",
+ "twb-pdf",
+ "twb-prices",
+ "twb-projects",
+ "twb-settings",
 ]
 
 [[package]]
@@ -6045,12 +6052,14 @@ dependencies = [
 name = "twb-timeoff"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "rusqlite",
  "serde",
  "serde_json",
  "tokio",
  "ts-rs",
  "twb-core",
+ "twb-pdf",
 ]
 
 [[package]]

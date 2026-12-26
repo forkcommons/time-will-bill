@@ -1,8 +1,25 @@
 // Pieces that the screens of this area share.
 import { useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useParams } from "react-router";
 import { api, Button, ConfirmDelete, DataTable, DateText, Dialog, Form, Money, t, useToast, type Field, type Option, type Values } from "../../kit";
+import type { ProjectDetail } from "../projects/types/index.ts";
 import type { Line, PriceList, Repriced } from "./types/index.ts";
+
+export function useProject() {
+  const { id = "" } = useParams();
+  return useQuery({
+    queryKey: ["projects", "one", id],
+    queryFn: () => api.get<ProjectDetail>(`/api/v1/projects/${encodeURIComponent(id)}`),
+  });
+}
+
+export function usePeople() {
+  return useQuery({
+    queryKey: ["projects", "people"],
+    queryFn: () => api.get<{ people: { id: number; username: string; name: string }[] }>("/api/v1/projects/people"),
+  });
+}
 
 export const listsApi = "/api/v1/price-lists";
 

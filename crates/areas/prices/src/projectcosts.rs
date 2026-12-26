@@ -103,7 +103,7 @@ fn filter(project_id: i64, which: &Which) -> (String, Vec<Value>) {
     if let Some(id) = which.category_id {
         add("c.category_id = ?", Value::Integer(id));
     } else if let Some(c) = which.category.as_ref().filter(|c| !c.is_empty()) {
-        add("c.category = ?", Value::Text(c.clone()));
+        add("lower(c.category) = lower(?)", Value::Text(c.clone()));
     }
     if which
         .billable_only
@@ -208,7 +208,7 @@ pub struct CostInput {
     pub currency_code: Option<String>,
 }
 
-fn amount(value: &serde_json::Value) -> Result<Dec4> {
+pub(crate) fn amount(value: &serde_json::Value) -> Result<Dec4> {
     let bad = || Error::field("amount", "Invalid amount");
     let text = match value {
         serde_json::Value::String(s) => s.trim().to_owned(),
@@ -238,7 +238,7 @@ fn currency(text: &str) -> Result<String> {
     }
 }
 
-fn clean(text: Option<&str>) -> Option<String> {
+pub(crate) fn clean(text: Option<&str>) -> Option<String> {
     text.map(str::trim)
         .filter(|t| !t.is_empty())
         .map(str::to_owned)
@@ -247,7 +247,7 @@ fn clean(text: Option<&str>) -> Option<String> {
 /// The category as stored: the id of the linked category and its short text. An id wins; a text that
 /// matches no category is kept as text only, so older callers keep working. An inactive category is
 /// taken only when the record already has it.
-fn category(
+pub(crate) fn category(
     r: &Reader,
     id: Option<i64>,
     text: Option<&str>,
@@ -490,6 +490,14 @@ pub fn create_from_recurring(tx: &Tx, recurring_id: i64) -> Result<ProjectCost> 
     let cost = get(tx, tx.last_insert_rowid())?;
     tx.log(Change::created("project_cost", cost.id, &cost.description).after(&cost))?;
     Ok(cost)
+}
+
+/// Removes the costs of a project that is deleted.
+pub fn delete_for_project(tx: &Tx, project_id: i64) -> Result<usize> {
+    Ok(tx.execute(
+        "DELETE FROM project_costs WHERE project_id = ?1",
+        [project_id],
+    )?)
 }
 
 /// Posts the cost of a received purchase order to its project; once only. No cost when the amount is
