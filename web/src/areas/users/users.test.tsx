@@ -114,9 +114,9 @@ it("changes a required password from /me, not from /profile", async () => {
   );
   expect(await screen.findByText("You must change your password before continuing.")).toBeTruthy();
   expect(await screen.findByLabelText("Current Password", { exact: false })).toBeTruthy();
-  fireEvent.change(screen.getByLabelText("Current Password", { exact: false }), { target: { value: "a-test-password" } });
-  fireEvent.change(screen.getByLabelText("New Password", { exact: false }), { target: { value: "new-password-1" } });
-  fireEvent.change(screen.getByLabelText("Confirm New Password", { exact: false }), { target: { value: "new-password-1" } });
+  fireEvent.change(screen.getByLabelText(/^Current Password/), { target: { value: "a-test-password" } });
+  fireEvent.change(screen.getByLabelText(/^New Password/), { target: { value: "new-password-1" } });
+  fireEvent.change(screen.getByLabelText(/^Confirm New Password/), { target: { value: "new-password-1" } });
   fireEvent.click(screen.getByRole("button", { name: "Change Password" }));
   expect(await screen.findByText("Password changed successfully. You can now continue.")).toBeTruthy();
 });

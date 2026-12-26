@@ -424,7 +424,7 @@ async fn project_health_keeps_the_hours_budget_and_remaining_for_a_member() {
         .await;
     assert_eq!(made.status, 201, "{}", made.json);
     let id = made.json["project"]["id"].as_i64().unwrap();
-    let member = app.member().await;
+    let member = app.with_permissions(&["view_projects", "view_clients"]).await;
     let health = member.get(&format!("/api/v1/projects/{id}/health")).await;
     assert_eq!(health.status, 200, "{}", health.json);
     let hours = &health.json["health"]["hours"];
@@ -442,7 +442,7 @@ async fn the_system_page_lists_the_jobs_of_all_areas() {
     for name in [
         "core.mail",
         "core.cleanup",
-        "projects.recurring_costs",
+        "prices.recurring_costs",
         "check_task_deadlines",
         "approvals.auto_lock",
     ] {
@@ -453,7 +453,7 @@ async fn the_system_page_lists_the_jobs_of_all_areas() {
     }
     let project_job = jobs
         .iter()
-        .find(|j| j["name"] == "projects.recurring_costs")
+        .find(|j| j["name"] == "prices.recurring_costs")
         .unwrap();
     assert_eq!(project_job["schedule"], "daily at 02:00");
 }
