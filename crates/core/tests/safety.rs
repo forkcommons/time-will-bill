@@ -103,3 +103,48 @@ async fn a_change_on_an_open_door_needs_the_header_when_there_is_a_session() {
     let nobody = app.anonymous().without_header("x-twb");
     assert_eq!(nobody.post("/api/v1/open", json!({})).await.status, 200);
 }
+
+#[tokio::test]
+async fn others_cannot_lock_a_person_out() {
+    let app = TestApp::new(vec![]).await;
+    with_password(&app, "pat").await;
+    app.write(|tx| tx.set_setting("trusted_proxies", "127.0.0.1")).await;
+    let from = |ip: &str| app.anonymous().with_header("x-forwarded-for", ip.to_owned());
+    let door = "/api/v1/auth/login";
+    // One address is stopped after 5 wrong tries for a name.
+    let guesser = from("192.0.2.1");
+    for _ in 0..5 {
+        assert_eq!(guesser.post(door, login("pat", "wrong-password")).await.status, 401);
+    }
+    assert_eq!(guesser.post(door, login("pat", "a-test-password")).await.status, 429);
+    // More tries from other addresses only slow down: the right password still works.
+    for n in 2..5 {
+        let other = from(&format!("192.0.2.{n}"));
+        assert_eq!(other.post(door, login("pat", "wrong-password")).await.status, 401);
+    }
+    let started = std::time::Instant::now();
+    assert_eq!(from("192.0.2.50").post(door, login("pat", "a-test-password")).await.status, 200);
+    assert!(started.elapsed() >= std::time::Duration::from_millis(500));
+    // One address that tries many names has a higher limit of its own.
+    let sprayer = from("198.51.100.1");
+    for n in 0..30 {
+        assert_eq!(sprayer.post(door, login(&format!("name{n}"), "wrong-password")).await.status, 401);
+    }
+    assert_eq!(sprayer.post(door, login("name99", "wrong-password")).await.status, 429);
+}
+
+#[tokio::test]
+async fn forwarded_headers_from_an_unknown_proxy_give_a_warning() {
+    let app = TestApp::new(vec![]).await;
+    let admin = app.admin().await;
+    let status = "/api/v1/system/status";
+    assert_eq!(admin.get(status).await.json["warnings"], json!([]));
+    app.anonymous()
+        .with_header("x-forwarded-for", "192.0.2.1")
+        .get("/api/v1/health")
+        .await;
+    let warnings = admin.get(status).await.json["warnings"].clone();
+    assert_eq!(warnings.as_array().map(Vec::len), Some(1), "{warnings}");
+    assert!(warnings[0].as_str().unwrap().contains("127.0.0.1"));
+    assert_eq!(app.member().await.get(status).await.status, 403);
+}

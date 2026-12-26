@@ -1,5 +1,6 @@
 //! The running program: database, registry, clock, files, events, mail, outside calls.
 
+use std::collections::BTreeSet;
 use std::net::IpAddr;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -38,6 +39,7 @@ struct Inner {
     has_user: AtomicBool,
     setup_code: String,
     limit: RateLimit,
+    unknown_proxies: Mutex<BTreeSet<IpAddr>>,
     mail_sink: Mutex<Option<Sink>>,
     stand_in: Mutex<Option<String>>,
 }
@@ -45,6 +47,14 @@ struct Inner {
 /// Cheap to clone; all clones are the same program.
 #[derive(Clone)]
 pub struct App(Arc<Inner>);
+
+fn proxy_warning(peer: IpAddr) -> String {
+    format!(
+        "A proxy at {peer} sends requests, but it is not in the list of trusted proxies. All visitors \
+         look like this one address, so they share one limit on wrong sign-ins. Add the address to \
+         the trusted proxies."
+    )
+}
 
 fn columns(c: &rusqlite::Connection, table: &str) -> Result<std::collections::HashSet<String>> {
     let mut q = c.prepare("SELECT name FROM pragma_table_info(?1)")?;
@@ -100,6 +110,7 @@ impl App {
             has_user: AtomicBool::new(false),
             setup_code: random_token()[..10].to_owned(),
             limit: RateLimit::default(),
+            unknown_proxies: Mutex::default(),
             mail_sink: Mutex::new(None),
             stand_in: Mutex::new(None),
         }));
@@ -270,6 +281,20 @@ impl App {
     #[cfg(any(test, feature = "testing"))]
     pub(crate) fn set_stand_in(&self, url: String) {
         *self.0.stand_in.lock().unwrap_or_else(|e| e.into_inner()) = Some(url);
+    }
+
+    /// A peer that is not a trusted proxy sent forwarded headers. Said once for each address.
+    pub(crate) fn note_unknown_proxy(&self, peer: IpAddr) {
+        let mut seen = self.0.unknown_proxies.lock().unwrap_or_else(|e| e.into_inner());
+        if seen.len() < 20 && seen.insert(peer) {
+            tracing::warn!("{}", proxy_warning(peer));
+        }
+    }
+
+    /// What is wrong with how the program is set up, in words for the system page.
+    pub fn warnings(&self) -> Vec<String> {
+        let seen = self.0.unknown_proxies.lock().unwrap_or_else(|e| e.into_inner());
+        seen.iter().map(|ip| proxy_warning(*ip)).collect()
     }
 
     /// True when the peer is one of the proxies.

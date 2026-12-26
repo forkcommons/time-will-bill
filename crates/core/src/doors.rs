@@ -80,6 +80,7 @@ pub(crate) fn core_area() -> Area {
             .get("/api/v1/settings/{page}", Need::signed_in(), read_page)
             .put("/api/v1/settings/{page}", Need::signed_in(), save_page)
             .get("/api/v1/live", Need::signed_in(), live)
+            .get("/api/v1/system/status", Need::admin(), system_status)
             .get("/api/v1/openapi.json", Need::signed_in(), openapi)
         })
         .job(Job::every("core.mail", 30, |app| async move {
@@ -114,6 +115,11 @@ async fn health(c: Ctx) -> Result<Json<Value>> {
     Ok(Json(
         json!({"status": "healthy", "timestamp": now, "version": env!("CARGO_PKG_VERSION")}),
     ))
+}
+
+/// What an admin must know about the program itself, for the system page.
+async fn system_status(c: Ctx) -> Json<Value> {
+    Json(json!({"warnings": c.app.warnings()}))
 }
 
 async fn setup_state(c: Ctx) -> Result<Json<Value>> {
@@ -495,13 +501,15 @@ async fn login(c: Ctx, headers: HeaderMap, Json(input): Json<Login>) -> Result<R
     let username: String = clean_username(&input.username).chars().take(100).collect();
     let (name, ip) = (username.clone(), c.ip);
     // The try is counted before the password is checked, so that many at once do not get past the limit.
-    let attempt = c
+    let (attempt, delay) = c
         .write(move |tx| {
             auth::check_attempts(tx, ip, &name)?;
             auth::record_failure(tx, ip, &name)?;
-            Ok(tx.last_insert_rowid())
+            let attempt = tx.last_insert_rowid();
+            Ok((attempt, auth::name_delay(tx, &name)?))
         })
         .await?;
+    tokio::time::sleep(delay).await;
     let name = username.clone();
     let found: Option<(i64, Option<String>, bool, bool)> = c
         .read(move |r| {

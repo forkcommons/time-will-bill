@@ -337,6 +337,10 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
         header_text(headers, "user-agent").map(|v| v.chars().take(300).collect::<String>());
     let has_csrf_header = headers.contains_key(auth::CSRF_HEADER);
 
+    let is_forwarded = ["x-forwarded-for", "x-real-ip", "forwarded"]
+        .iter()
+        .any(|h| headers.contains_key(*h));
+    let proxy_app = app.clone();
     let extra = app.extra_proxies().to_vec();
     let public = matches!(need.rule, Rule::Public(_));
     let (ip, https, who, disabled) = app
@@ -348,6 +352,9 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
                 .filter(|s| !s.is_empty())
                 .collect();
             let trusted = App::is_proxy(peer, &proxies);
+            if is_forwarded && !trusted {
+                proxy_app.note_unknown_proxy(peer);
+            }
             let mut ip = peer;
             if trusted {
                 // The address nearest to us that is not itself a proxy.
