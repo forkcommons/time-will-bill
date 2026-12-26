@@ -1,0 +1,15 @@
+/* Small layout parts of the calendar that the kit does not have. */
+.cal-month { overflow-x: auto; }
+.cal-chip { display: flex; align-items: center; gap: 0.3rem; inline-size: 100%; padding: 0.05rem 0.15rem; border: 0; border-radius: 4px; background: none; color: inherit; font: 600 0.74rem/1.35 var(--body); text-align: start; cursor: pointer; overflow: hidden; white-space: nowrap; }
+.cal-chip:hover { background: var(--sunken); }
+.cal-chip .cal-label { overflow: hidden; text-overflow: ellipsis; }
+.cal-chip.more { color: var(--muted); cursor: default; }
+.cal-dot { inline-size: 0.55rem; block-size: 0.55rem; border-radius: 50%; flex: none; }
+.cal-swatch { inline-size: 0.8rem; block-size: 0.8rem; border-radius: 50%; display: inline-block; flex: none; }
+.cal-legend { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; align-items: center; }
+.cal-color { display: inline-flex; align-items: center; gap: 0.4rem; }
+.cal-color input[type="color"] { inline-size: 2.8rem; min-block-size: 2rem; block-size: 2rem; padding: 0.1rem; }
+.cal-block { display: flex; align-items: center; gap: 0.25rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.timegrid-day .block { cursor: grab; }
+.cal-day-list { display: flex; flex-direction: column; gap: 0.4rem; }
+.cal-day-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }

@@ -33,6 +33,8 @@ pub struct Shared {
     pub registry: Arc<Registry>,
     pub clock: Clock,
     pub sealer: Sealer,
+    /// `app_base_url`, kept here so that `App::setup_link` can use it without a query.
+    pub(crate) app_base_url: Mutex<String>,
 }
 
 /// Who writes, for the activity log.
@@ -60,7 +62,7 @@ impl Actor {
 
 struct Inner {
     path: PathBuf,
-    writer: Mutex<Connection>,
+    writer: Mutex<Option<Connection>>,
     readers: Mutex<Vec<Connection>>,
     permits: Arc<Semaphore>,
     /// Told when a change wrote events.
@@ -131,7 +133,7 @@ impl Db {
         }
         Ok(Db(Arc::new(Inner {
             path,
-            writer: Mutex::new(writer),
+            writer: Mutex::new(Some(writer)),
             readers: Mutex::new(readers),
             permits: Arc::new(Semaphore::new(READERS)),
             wake: Arc::default(),
@@ -141,6 +143,17 @@ impl Db {
 
     pub fn path(&self) -> &Path {
         &self.0.path
+    }
+
+    /// Closes every connection now, so that Windows lets go of the database file.
+    #[cfg(feature = "testing")]
+    pub(crate) fn close(&self) {
+        if let Ok(mut writer) = self.0.writer.lock() {
+            *writer = None;
+        }
+        if let Ok(mut readers) = self.0.readers.lock() {
+            readers.clear();
+        }
     }
 
     pub async fn read<T, F>(&self, f: F) -> Result<T>
@@ -196,7 +209,10 @@ impl Db {
     {
         let inner = self.0.clone();
         tokio::task::spawn_blocking(move || {
-            let mut conn = inner.writer.lock().unwrap_or_else(|e| e.into_inner());
+            let mut guard = inner.writer.lock().unwrap_or_else(|e| e.into_inner());
+            let conn = guard
+                .as_mut()
+                .ok_or_else(|| Error::internal("the database is closed"))?;
             let transaction = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let (value, events) = {
                 let tx = Tx {

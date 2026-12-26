@@ -37,6 +37,18 @@ die() {
   exit 1
 }
 
+print_setup_link() {
+  local link=""
+  if command -v runuser >/dev/null 2>&1; then
+    link="$(runuser -u twb -- /usr/bin/twb setup-link --data /var/lib/twb 2>/dev/null || true)"
+  elif command -v sudo >/dev/null 2>&1; then
+    link="$(sudo -u twb /usr/bin/twb setup-link --data /var/lib/twb 2>/dev/null || true)"
+  fi
+  if [ -n "$link" ]; then
+    printf '\nFirst setup link: %s\n' "$link"
+  fi
+}
+
 MODE=""
 ADDRESS=""
 TOKEN_FILE=""
@@ -209,6 +221,7 @@ EOF
   printf '\nCaddy is set up for https://%s\n' "$ADDRESS"
   printf 'Open https://%s in a browser to finish setup.\n' "$ADDRESS"
   printf 'If the page does not open, check that ports 80 and 443 are open in your server provider firewall.\n'
+  print_setup_link
   exit 0
 fi
 
@@ -273,3 +286,4 @@ fi
 printf '\nThe Cloudflare tunnel is running.\n'
 printf 'In Cloudflare, the public hostname must point to HTTP http://127.0.0.1:%s\n' "$TWB_PORT"
 printf 'Open https://%s in a browser to finish setup.\n' "$ADDRESS"
+print_setup_link

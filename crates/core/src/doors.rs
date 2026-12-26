@@ -134,11 +134,12 @@ async fn health(c: Ctx) -> Result<Json<Value>> {
 }
 
 /// What an admin must know about the program itself, for the system page.
-async fn system_status(c: Ctx) -> Result<Json<Value>> {
-    let failed = c.read(events::given_up).await?;
-    Ok(Json(
-        json!({"warnings": c.app.warnings(), "failed_events": failed}),
-    ))
+async fn system_status(c: Ctx) -> Result<Json<crate::events::SystemStatus>> {
+    let failed_events = c.read(events::given_up).await?;
+    Ok(Json(crate::events::SystemStatus {
+        warnings: c.app.warnings(),
+        failed_events,
+    }))
 }
 
 async fn retry_event(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
@@ -209,10 +210,18 @@ fn me_value(r: &Reader, user: &User) -> Result<Value> {
     {
         settings.insert(s.key.to_owned(), Value::String(r.setting(s.key)?));
     }
-    let (change, date_format, time_format): (bool, Option<String>, Option<String>) = r.query_row(
-        "SELECT password_change_required, date_format, time_format FROM users WHERE id = ?1",
+    let (change, date_format, time_format, has_password, auth_provider): (
+        bool,
+        Option<String>,
+        Option<String>,
+        bool,
+        String,
+    ) = r.query_row(
+        "SELECT password_change_required, date_format, time_format,
+                password_hash IS NOT NULL AND password_hash <> '', auth_provider
+         FROM users WHERE id = ?1",
         [user.id],
-        |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?)),
+        |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?, x.get(3)?, x.get(4)?)),
     )?;
     let zone = r.zone_of(user)?.name();
     let own = |key: &str, value: Option<String>| -> Result<String> {
@@ -257,6 +266,8 @@ fn me_value(r: &Reader, user: &User) -> Result<Value> {
             "roles": user.roles,
             "is_admin": user.is_admin,
             "password_change_required": change,
+            "has_password": has_password,
+            "auth_provider": auth_provider,
         },
         "permissions": user.permissions,
         "modules": enabled,
@@ -812,9 +823,10 @@ async fn self_register(
             )?;
             tx.log(Change::created("user", id, &name_for_log).describe("Signed up at sign-in"))?;
             if tx.registry().events.contains("user.created") {
-                tx.event(
+                tx.event_for(
                     "user.created",
                     json!({"id": id, "username": username, "role": "user"}),
+                    &crate::events::Audience::new().user(id).or_can("view_users"),
                 )?;
             }
             let session = auth::create_session(tx, id, false)?;

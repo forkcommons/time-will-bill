@@ -3,7 +3,7 @@
 use serde::Serialize;
 use ts_rs::TS;
 use twb_core::rusqlite::{OptionalExtension, params};
-use twb_core::{Change, Date, Dec4, Error, Instant, Reader, Result, Tx};
+use twb_core::{Audience, Change, Date, Dec4, Error, Instant, Reader, Result, Tx};
 
 /// The largest cost the old program accepted: 99999999.9999.
 const MAX_COST: Dec4 = Dec4::from_raw(999_999_999_999);
@@ -159,9 +159,10 @@ pub fn set_cost_rate(
     };
     pin(tx, user_id, start, until, Some(cost))?;
     tx.log(change.after(&cost))?;
-    tx.event(
+    tx.event_for(
         "cost.changed",
         serde_json::json!({"id": id, "user_id": user_id}),
+        &Audience::new().user(user_id).or_can("see_costs"),
     )?;
     Ok(effect)
 }
@@ -192,9 +193,10 @@ pub fn delete_cost_rate(tx: &Tx, user_id: i64, row_id: i64, dry_run: bool) -> Re
     tx.execute("DELETE FROM user_cost_rates WHERE id = ?1", [row_id])?;
     pin(tx, user_id, row.start_date, until, target)?;
     tx.log(Change::deleted("user_cost_rate", row_id, "cost").before(&row))?;
-    tx.event(
+    tx.event_for(
         "cost.changed",
         serde_json::json!({"id": row_id, "user_id": user_id}),
+        &Audience::new().user(user_id).or_can("see_costs"),
     )?;
     Ok(effect)
 }

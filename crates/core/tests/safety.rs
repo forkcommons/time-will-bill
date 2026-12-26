@@ -72,8 +72,10 @@ async fn the_cookie_is_secure_when_the_web_address_is_https() {
     with_password(&app, "pat").await;
     app.write(|tx| tx.set_setting("app_base_url", "https://office.example.com"))
         .await;
+    // The same host as app_base_url: the cookie keeps Secure.
     let reply = app
         .anonymous()
+        .with_header("host", "office.example.com")
         .post("/api/v1/auth/login", login("pat", "a-test-password"))
         .await;
     assert!(
@@ -82,6 +84,38 @@ async fn the_cookie_is_secure_when_the_web_address_is_https() {
             .unwrap()
             .contains("; Secure")
     );
+    // Through a trusted proxy that says https: also Secure, on any host.
+    app.write(|tx| tx.set_setting("trusted_proxies", "127.0.0.1"))
+        .await;
+    let reply = app
+        .anonymous()
+        .with_header("host", "192.168.1.10:8088")
+        .with_header("x-forwarded-for", "192.0.2.9")
+        .with_header("x-forwarded-proto", "https")
+        .post("/api/v1/auth/login", login("pat", "a-test-password"))
+        .await;
+    assert!(
+        reply.headers["set-cookie"]
+            .to_str()
+            .unwrap()
+            .contains("; Secure")
+    );
+}
+
+#[tokio::test]
+async fn a_plain_office_network_address_gets_a_cookie_without_secure() {
+    let app = TestApp::new(vec![]).await;
+    with_password(&app, "pat").await;
+    app.write(|tx| tx.set_setting("app_base_url", "https://office.example.com"))
+        .await;
+    let reply = app
+        .anonymous()
+        .with_header("host", "192.168.1.10:8088")
+        .post("/api/v1/auth/login", login("pat", "a-test-password"))
+        .await;
+    assert_eq!(reply.status, 200, "{}", reply.json);
+    let cookie = reply.headers["set-cookie"].to_str().unwrap();
+    assert!(cookie.contains("HttpOnly") && !cookie.contains("; Secure"));
 }
 
 fn open_doors() -> Area {
@@ -463,7 +497,11 @@ async fn a_person_who_must_change_the_password_can_do_nothing_else() {
         key.get("/api/v1/open-for-keys").await.json["person"],
         json!(null)
     );
-    assert_eq!(admin.get("/api/v1/me").await.status, 200);
+    let me = admin.get("/api/v1/me").await;
+    assert_eq!(me.status, 200);
+    assert_eq!(me.json["user"]["password_change_required"], true);
+    assert_eq!(me.json["user"]["has_password"], false);
+    assert_eq!(me.json["user"]["auth_provider"], "local");
     assert_eq!(
         admin
             .post("/api/v1/auth/change-password", json!({}))
@@ -785,4 +823,94 @@ async fn settings_refuse_unknown_zones_currencies_and_numbers_out_of_range() {
         "{}",
         reply.json
     );
+}
+
+#[tokio::test]
+async fn the_price_filter_keeps_the_fields_of_an_error_reply() {
+    async fn broken() -> Result<Json<twb_core::serde_json::Value>> {
+        Err(Error::field("fee_of_owner", "Enter a number."))
+    }
+    let area = owner().routes(|r| r.get("/api/v1/shop-broken", Need::signed_in(), broken));
+    let app = TestApp::new(vec![area]).await;
+    let member = app.member().await;
+    let reply = member.get("/api/v1/shop-broken").await;
+    assert_eq!(reply.status, 400, "{}", reply.json);
+    assert_eq!(reply.json["fields"]["fee_of_owner"], "Enter a number.");
+}
+
+#[tokio::test]
+async fn an_event_with_a_text_id_does_not_stop_delivery() {
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let ears = seen.clone();
+    let area = Area::new("textid")
+        .events(&["text.made"])
+        .listen("text.made", move |_, e| {
+            let ears = ears.clone();
+            async move {
+                ears.lock().unwrap().push(e.id);
+                Ok(())
+            }
+        });
+    let app = TestApp::new(vec![area]).await;
+    app.write(|tx| tx.event("text.made", json!({"id": "not-a-number"})))
+        .await;
+    app.write(|tx| tx.event("text.made", json!({"id": 7})))
+        .await;
+    // A request hands the events on; before, the text id made the read fail.
+    app.anonymous().get("/api/v1/health").await;
+    assert_eq!(seen.lock().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn the_setup_link_uses_the_web_address_when_it_is_set() {
+    let app = TestApp::new(vec![]).await;
+    app.write(|tx| tx.set_setting("app_base_url", "https://office.example.com/"))
+        .await;
+    let link = app
+        .app
+        .setup_link("http://127.0.0.1:8088")
+        .unwrap()
+        .unwrap();
+    let (start, _) = link.split_once("#code=").unwrap();
+    assert_eq!(start, "https://office.example.com/setup");
+    let command = setup_link_command(app.app.data_dir());
+    assert!(command.starts_with("twb setup-link --data "), "{command}");
+    assert!(command.contains(&app.app.data_dir().display().to_string()));
+}
+
+#[tokio::test]
+async fn the_cookie_through_a_trusted_local_proxy_keeps_five_wrong_tries_per_address() {
+    let app = TestApp::new(vec![]).await;
+    with_password(&app, "anna").await;
+    app.write(|tx| tx.set_setting("trusted_proxies", "127.0.0.1"))
+        .await;
+    for _ in 0..5 {
+        let reply = app
+            .anonymous()
+            .with_header("x-forwarded-for", "192.0.2.5")
+            .post("/api/v1/auth/login", login("anna", "wrong-password"))
+            .await;
+        assert_eq!(reply.status, 401);
+    }
+    let blocked = app
+        .anonymous()
+        .with_header("x-forwarded-for", "192.0.2.5")
+        .post("/api/v1/auth/login", login("anna", "a-test-password"))
+        .await;
+    assert_eq!(blocked.status, 429, "the address that tried is locked");
+    let right = app
+        .anonymous()
+        .with_header("x-forwarded-for", "192.0.2.9")
+        .post("/api/v1/auth/login", login("anna", "a-test-password"))
+        .await;
+    assert_eq!(right.status, 200, "{}", right.json);
+}
+
+#[tokio::test]
+async fn a_test_app_removes_its_temp_folder_when_it_is_dropped() {
+    let app = TestApp::new(vec![]).await;
+    let folder = app.app.data_dir().to_path_buf();
+    assert!(folder.exists());
+    drop(app);
+    assert!(!folder.exists(), "{} was left behind", folder.display());
 }

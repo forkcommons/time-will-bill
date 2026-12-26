@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use rusqlite::OptionalExtension;
 use tokio::sync::{broadcast, watch};
 
 use crate::auth::{RateLimit, random_token};
@@ -67,6 +68,17 @@ fn write_private(path: &std::path::Path, text: &str) -> Result<()> {
     Ok(())
 }
 
+/// The command a person runs to print the setup link of this data folder.
+pub fn setup_link_command(data_dir: &std::path::Path) -> String {
+    let shown = data_dir.display().to_string();
+    let arg = if shown.chars().any(char::is_whitespace) {
+        format!("\"{shown}\"")
+    } else {
+        shown
+    };
+    format!("twb setup-link --data {arg}")
+}
+
 fn proxy_warning(peer: IpAddr) -> String {
     format!(
         "A proxy at {peer} sends requests, but it is not in the list of trusted proxies. All visitors \
@@ -115,10 +127,23 @@ impl App {
         }
         registry.settings_columns = columns(&writer, "settings")?;
         registry.user_columns = columns(&writer, "users")?;
+        let app_base_url: String = if registry.settings_columns.contains("app_base_url") {
+            writer
+                .query_row(
+                    "SELECT coalesce(app_base_url, '') FROM settings ORDER BY id LIMIT 1",
+                    [],
+                    |x| x.get(0),
+                )
+                .optional()?
+                .unwrap_or_default()
+        } else {
+            String::new()
+        };
         let shared = Arc::new(Shared {
             registry: Arc::new(registry),
             clock,
             sealer: Sealer::load_or_create(&dir)?,
+            app_base_url: Mutex::new(app_base_url),
         });
         let app = App(Arc::new(Inner {
             db: Db::new(path, writer, shared.clone())?,
@@ -141,7 +166,10 @@ impl App {
             app.end_setup();
         } else {
             write_private(&dir.join(SETUP_CODE_FILE), &app.0.setup_code)?;
-            tracing::info!("first start: `twb setup-link` prints the link for the setup");
+            tracing::info!(
+                "first start: `{}` prints the link for the setup",
+                setup_link_command(&dir)
+            );
         }
         Ok(app)
     }
@@ -316,6 +344,18 @@ impl App {
         if self.0.has_user.load(Ordering::Relaxed) {
             return Ok(None);
         }
+        let configured = self
+            .0
+            .shared
+            .app_base_url
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        let base = if configured.trim().is_empty() {
+            base
+        } else {
+            configured.trim()
+        };
         let link = format!(
             "{}/setup#code={}",
             base.trim_end_matches('/'),
@@ -323,6 +363,12 @@ impl App {
         );
         write_private(&self.data_dir().join(SETUP_LINK_FILE), &link)?;
         Ok(Some(link))
+    }
+
+    /// Closes the database connections now (tests remove their folder after this).
+    #[cfg(feature = "testing")]
+    pub(crate) fn close_database(&self) {
+        self.0.db.close();
     }
 
     /// The code and the link end when the first admin exists.

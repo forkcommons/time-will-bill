@@ -46,10 +46,12 @@ async fn run(app: &App, job: &Job) -> Result<()> {
     let error = result.as_ref().err().map(|e| e.message.clone());
     let end = app.now();
     app.write(move |tx| {
+        // A job that ends after midnight counts for the day it began: `last_success_at` is its
+        // start, which decides the day of the next daily run.
         tx.execute(
             "UPDATE core_job_runs SET last_finished_at = ?1, ok = ?2, error = ?3,
-                 last_success_at = CASE WHEN ?2 THEN ?1 ELSE last_success_at END WHERE name = ?4",
-            rusqlite::params![end, error.is_none(), error, name],
+                 last_success_at = CASE WHEN ?2 THEN ?5 ELSE last_success_at END WHERE name = ?4",
+            rusqlite::params![end, error.is_none(), error, name, start],
         )?;
         Ok(())
     })
@@ -183,6 +185,22 @@ mod tests {
             })
             .await;
         assert!(!ok);
+    }
+
+    #[tokio::test]
+    async fn a_daily_job_that_ends_after_midnight_counts_for_the_day_it_began() {
+        let area = Area::new("j").job(Job::daily("j.midnight", 3, 10, |app| async move {
+            // The job starts before midnight and finishes after it.
+            app.clock()
+                .set(Instant::parse("2026-03-05T00:05:00Z").unwrap());
+            Ok(())
+        }));
+        let app = TestApp::new(vec![area]).await;
+        app.set_now("2026-03-04T23:59:00Z");
+        run_job(&app.app, "j.midnight").await.unwrap();
+        // The next day's run is still due at the usual time.
+        app.set_now("2026-03-05T03:10:00Z");
+        assert!(is_due(&app, "j.midnight").await);
     }
 
     #[tokio::test]

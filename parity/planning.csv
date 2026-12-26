@@ -1,0 +1,79 @@
+id,where,note
+F09990,route:GET /api/analytics/hours-forecast;route:GET /api/v1/analytics/hours-forecast;test:twb-planning::analytics_forecasts_are_admin_only_for_the_org_and_scope_hours,old path kept and clean path
+F09991,route:GET /api/analytics/org-forecast;route:GET /api/v1/analytics/org-forecast;test:twb-planning::analytics_forecasts_are_admin_only_for_the_org_and_scope_hours,"admin only, as before"
+F09992,route:GET /api/projects/{project_id}/forecast;route:GET /api/v1/projects/{project_id}/forecast;test:twb-planning::project_forecast_projects_velocity_budget_and_tasks,hidden project: 404 (old 403)
+F09993,route:GET /api/v1/reports/capacity;test:twb-planning::capacity_report_counts_working_days_holidays_leave_and_exports_csv,start_date and end_date required
+F09994,route:GET /api/v1/resource-scheduling;test:twb-planning::the_old_team_schedule_lists_due_tasks_and_allocates_a_task,
+F09995,route:POST /api/v1/resource-scheduling/allocations;test:twb-planning::the_old_team_schedule_lists_due_tasks_and_allocates_a_task,changes the task through twb_tasks::save_task
+F09996,route:GET /api/v1/reports/capacity.csv;test:twb-planning::capacity_report_counts_working_days_holidays_leave_and_exports_csv,clear /api/v1/ path for the old /workforce/reports/capacity.csv
+F09997,route:GET /api/v1/reports/capacity;test:twb-planning::capacity_report_counts_working_days_holidays_leave_and_exports_csv,"user_ids, start_date, end_date"
+F09998,route:POST /api/v1/resource-scheduling/allocations;test:twb-planning::the_old_team_schedule_lists_due_tasks_and_allocates_a_task,"task_id, user_id, date or due_date, estimated_hours"
+F09999,route:GET /api/budget/resource-allocation/{project_id};route:GET /api/v1/budget/resource-allocation/{project_id};test:twb-planning::resource_allocation_shows_people_cost_to_editors_and_hides_it_from_others,days; hidden project: 404 (old 403)
+F10000,route:GET /api/analytics/hours-forecast;test:twb-planning::analytics_forecasts_are_admin_only_for_the_org_and_scope_hours,"days, forecast_days (at most 14)"
+F10001,route:GET /api/v1/resource-scheduling;test:twb-planning::the_old_team_schedule_lists_due_tasks_and_allocates_a_task,"user_id, week_of"
+F10002,route:GET /api/analytics/org-forecast;test:twb-planning::analytics_forecasts_are_admin_only_for_the_org_and_scope_hours,"days, forecast_weeks"
+F10003,route:GET /api/projects/{project_id}/forecast;test:twb-planning::project_forecast_cache_ai_narrative_and_parse_errors,"ai, refresh"
+F10004,screen:/team/schedule;route:GET /api/v1/planning/schedule;route:GET /api/v1/resource-scheduling;test:twb-planning::the_old_team_schedule_lists_due_tasks_and_allocates_a_task,"user_id, week_of; the board is the new team planning screen"
+F10005,route:GET /api/v1/reports/utilization;test:twb-planning::utilization_report_keeps_a_member_to_own_hours_and_exports_csv,"end_date, start_date, group_by, user_id, export=csv; repeated user_id"
+F10006,screen:/projects/:id/forecast;test:twb-planning::project_forecast_cache_ai_narrative_and_parse_errors,shown when ai_enabled
+F10007,screen:/reports/utilization;screen:/team/schedule;kit:Form,Apply of the utilization and capacity forms
+F10008,screen:/reports/utilization;route:GET /api/v1/reports/utilization;route:GET /api/v1/reports/capacity.csv,export=csv; both exports
+F10009,screen:/projects/:id/forecast;test:twb-planning::project_forecast_cache_ai_narrative_and_parse_errors,reloads with refresh=true
+F10010,screen:/projects/:id/forecast;kit:ErrorBox,kit ErrorBox with retry
+F10011,test:twb-planning::utilization_report_groups_hours_by_user_and_project_for_people_who_see_all;column:time_entries.billable,
+F10012,test:twb-planning::project_forecast_projects_velocity_budget_and_tasks,every old forecast key is sent
+F10013,merged:F08922,harvest move-in importer helper; built in the harvest area
+F10014,merged:F08928,harvest move-in importer helper; built in the harvest area
+F10015,merged:F08929,harvest move-in importer helper; built in the harvest area
+F10016,merged:F08925,harvest move-in importer helper; built in the harvest area
+F10017,route:GET /api/budget/resource-allocation/{project_id};test:twb-planning::resource_allocation_shows_people_cost_to_editors_and_hides_it_from_others,
+F10018,test:twb-planning::capacity_report_counts_working_days_holidays_leave_and_exports_csv;column:time_off_requests.requested_hours,
+F10019,route:GET /api/projects/{project_id}/forecast;test:twb-planning::project_forecast_cache_ai_narrative_and_parse_errors,
+F10020,route:GET /api/v1/expense-categories/{id};test:twb-expenses::expense_categories_carry_budgets_and_utilization,built in the expenses area
+F10021,test:twb-planning::project_forecast_projects_velocity_budget_and_tasks;column:tasks.status,
+F10022,route:GET /api/analytics/org-forecast;test:twb-planning::analytics_forecasts_are_admin_only_for_the_org_and_scope_hours,
+F10023,screen:/reports/utilization;route:GET /api/v1/reports/utilization,user or project
+F10024,merged:F08928,harvest move-in importer helper; built in the harvest area
+F10025,merged:F08929,harvest move-in importer helper; built in the harvest area
+F10026,merged:F08925,harvest move-in importer helper; built in the harvest area
+F10027,merged:F08925,harvest move-in importer helper; built in the harvest area
+F10028,screen:/reports/utilization;route:GET /api/v1/reports/utilization,
+F10029,route:GET /api/v1/expense-categories/{id};test:twb-expenses::expense_categories_carry_budgets_and_utilization,built in the expenses area
+F10030,route:GET /api/budget/resource-allocation/{project_id};test:twb-planning::resource_allocation_shows_people_cost_to_editors_and_hides_it_from_others,
+F10031,test:twb-planning::capacity_report_counts_working_days_holidays_leave_and_exports_csv,
+F10032,route:GET /api/projects/{project_id}/forecast;test:twb-planning::project_forecast_cache_ai_narrative_and_parse_errors,chat completions call through core::http; litellm SDK is not used
+F10033,route:GET /api/projects/{project_id}/forecast;test:twb-planning::project_forecast_projects_velocity_budget_and_tasks,
+F10034,route:GET /api/analytics/org-forecast;test:twb-planning::analytics_forecasts_are_admin_only_for_the_org_and_scope_hours,
+F10035,merged:F08929,harvest move-in importer helper; built in the harvest area
+F10036,route:GET /api/projects/{project_id}/forecast;test:twb-planning::project_forecast_projects_velocity_budget_and_tasks,
+F10037,route:GET /api/v1/reports/utilization;test:twb-planning::utilization_report_groups_hours_by_user_and_project_for_people_who_see_all,
+F10038,screen:/reports/utilization;route:GET /api/v1/reports/utilization,
+F10039,screen:/reports/utilization;route:GET /api/v1/reports/utilization,
+F10040,screen:/reports/utilization;route:GET /api/v1/reports/utilization,
+F10041,screen:/reports/utilization;route:GET /api/v1/reports/utilization,
+F10042,screen:/reports/utilization,the filter form of the report
+F10043,test:twb-planning::utilization_report_groups_hours_by_user_and_project_for_people_who_see_all,
+F10044,route:GET /api/v1/resource-scheduling;test:twb-planning::the_old_team_schedule_lists_due_tasks_and_allocates_a_task,
+F10045,test:twb-planning::helpers_round_like_the_old_program,
+F10046,test:twb-planning::helpers_round_like_the_old_program;test:twb-planning::project_forecast_projects_velocity_budget_and_tasks,
+F10047,test:twb-planning::project_forecast_projects_velocity_budget_and_tasks,
+F10048,merged:F08925,harvest move-in importer helper; built in the harvest area
+F10049,test:twb-planning::project_forecast_cache_ai_narrative_and_parse_errors,
+F10050,test:twb-planning::project_forecast_cache_ai_narrative_and_parse_errors,
+F10051,test:twb-planning::project_forecast_cache_ai_narrative_and_parse_errors,
+F10052,test:twb-planning::a_month_gives_the_utilization_of_the_person,
+F10053,merged:F08928,harvest move-in importer helper; built in the harvest area
+F10054,test:twb-planning::the_ai_reply_is_read_with_or_without_fences;test:twb-planning::project_forecast_cache_ai_narrative_and_parse_errors,
+F10055,merged:F08928,harvest move-in importer helper; built in the harvest area
+F10056,merged:F08929,harvest move-in importer helper; built in the harvest area
+F10057,merged:F08929,harvest move-in importer helper; built in the harvest area
+F10058,merged:F08926,harvest move-in importer helper; built in the harvest area
+F10059,merged:F08925,harvest move-in importer helper; built in the harvest area
+F10060,test:twb-planning::project_forecast_projects_velocity_budget_and_tasks,"or_zero: missing numbers are zero, no floats"
+F10061,test:twb-planning::helpers_round_like_the_old_program,
+F10062,merged:F08925,harvest move-in importer helper; built in the harvest area
+F10063,test:twb-planning::the_old_team_schedule_lists_due_tasks_and_allocates_a_task,
+F10064,test:twb-planning::planning_board_counts_real_hours_leave_holidays_milestones_and_open_places,
+F10065,screen:/reports/utilization;route:GET /api/v1/reports/utilization;test:twb-planning::utilization_report_groups_hours_by_user_and_project_for_people_who_see_all,
+F10066,screen:/team/schedule;route:GET /api/v1/planning/schedule;route:GET /api/v1/resource-scheduling;test:twb-planning::planning_board_counts_real_hours_leave_holidays_milestones_and_open_places,new design for line 90 on the same screen
+F10067,screen:/projects/:id/forecast;test:twb-planning::project_forecast_cache_ai_narrative_and_parse_errors,the forecast panel is its own screen in the planning area

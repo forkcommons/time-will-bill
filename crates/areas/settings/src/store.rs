@@ -598,16 +598,6 @@ pub struct SystemInfo {
     pub jobs: Vec<JobInfo>,
 }
 
-/// The jobs this page can name. Core keeps its job list private; any job that ran is listed from its
-/// run row too (see SHARED in the report).
-fn known_jobs() -> Vec<(&'static str, &'static str)> {
-    vec![
-        ("core.mail", "every 30 seconds"),
-        ("core.cleanup", "daily at 03:10"),
-        ("process_remind_to_log", "every 60 minutes"),
-    ]
-}
-
 pub fn job_runs(r: &Reader) -> Result<Vec<JobInfo>> {
     let mut jobs = Vec::new();
     let mut seen = Vec::new();
@@ -645,8 +635,8 @@ pub fn job_runs(r: &Reader) -> Result<Vec<JobInfo>> {
         seen.push(name);
         Ok(())
     };
-    for (name, schedule) in known_jobs() {
-        push(name.to_owned(), schedule.to_owned(), &mut jobs, &mut seen)?;
+    for job in r.registry().job_list() {
+        push(job.name.to_owned(), job.schedule, &mut jobs, &mut seen)?;
     }
     let mut q = r.prepare("SELECT name FROM core_job_runs ORDER BY name")?;
     let names: Vec<String> = q

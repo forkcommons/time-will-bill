@@ -356,6 +356,13 @@ impl Tx<'_> {
             new.clone()
         };
         self.store(&spec, None, &stored)?;
+        if spec.key == "app_base_url" {
+            *self
+                .shared
+                .app_base_url
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()) = new.clone();
+        }
         let shown = |v: &str| {
             if secret {
                 "[hidden]".to_owned()

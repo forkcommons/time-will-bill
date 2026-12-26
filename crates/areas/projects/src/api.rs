@@ -10,7 +10,9 @@ use twb_core::axum::http::StatusCode;
 use twb_core::axum::response::Response;
 use twb_core::files::Rules as FileRules;
 use twb_core::table::{Cell, Column, ExportFormat, Table};
-use twb_core::{Change, Ctx, Date, Dec4, Error, Json, ListQuery, Path, Query, Result, Upload};
+use twb_core::{
+    Audience, Change, Ctx, Date, Dec4, Error, Json, ListQuery, Path, Query, Result, Upload,
+};
 
 use crate::extras;
 use crate::rules::{self, BillingType, Status};
@@ -542,7 +544,7 @@ async fn set_favorite(c: Ctx, id: i64, on: bool) -> Result<Json<Value>> {
                     Change::new("favorited", "project", id, &raw.name)
                         .describe(format!("Added project \"{}\" to favorites", raw.name)),
                 )?;
-                tx.event("project.favorited", json!({"id": id, "project_id": id}))?;
+                tx.event_for("project.favorited", json!({"id": id, "project_id": id}), &Audience::new().user(user.id).project(id))?;
                 Ok(json!({"success": true, "message": "Project added to favorites"}))
             } else {
                 if exists == 0 {
@@ -556,7 +558,7 @@ async fn set_favorite(c: Ctx, id: i64, on: bool) -> Result<Json<Value>> {
                     Change::new("unfavorited", "project", id, &raw.name)
                         .describe(format!("Removed project \"{}\" from favorites", raw.name)),
                 )?;
-                tx.event("project.unfavorited", json!({"id": id, "project_id": id}))?;
+                tx.event_for("project.unfavorited", json!({"id": id, "project_id": id}), &Audience::new().user(user.id).project(id))?;
                 Ok(json!({"success": true, "message": "Project removed from favorites"}))
             }
         })

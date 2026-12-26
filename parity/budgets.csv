@@ -2,8 +2,8 @@ id,where,note
 F09318,route:GET /api/budget/alerts;route:GET /api/v1/budget-alerts,old session door and /api/v1 list; scope by project
 F09319,route:GET /api/budget/burn-rate/{project_id};test:twb-budgets::burn_rate_and_completion_use_time_and_clean_costs,?days=
 F09320,route:GET /api/budget/completion-estimate/{project_id};test:twb-budgets::burn_rate_and_completion_use_time_and_clean_costs,?days=
-F09321,route:GET /api/budget/cost-trends/{project_id};test:twb-budgets::resource_allocation_and_cost_trends_hide_money_without_see_prices,?days=&granularity=
-F09322,route:GET /api/budget/resource-allocation/{project_id};test:twb-budgets::resource_allocation_and_cost_trends_hide_money_without_see_prices,?days=
+F09321,route:GET /api/budget/cost-trends/{project_id};test:twb-budgets::cost_trends_hide_money_without_see_prices,?days=&granularity=
+F09322,merged:F09999,planning has it
 F09323,route:GET /api/budget/status/{project_id};test:twb-budgets::a_budget_status_counts_hours_and_money,also hours budget of the plan
 F09324,route:GET /api/budget/summary;route:GET /api/v1/budgets/summary;test:twb-budgets::a_budget_status_counts_hours_and_money,
 F09325,route:GET /api/v1/budget-alerts;test:twb-budgets::the_old_v1_api_lists_creates_and_acknowledges,"token read:budget_alerts, old pagination shape"

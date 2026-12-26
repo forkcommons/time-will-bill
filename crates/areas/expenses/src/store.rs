@@ -7,8 +7,8 @@ use ts_rs::TS;
 use twb_core::rusqlite::types::Value as Sql;
 use twb_core::rusqlite::{OptionalExtension, Row, params, params_from_iter};
 use twb_core::{
-    Change, Date, Dec4, Error, Filter, Instant, ListQuery, ListSpec, Page, Reader, Result, Tx,
-    User, files, list,
+    Audience, Change, Date, Dec4, Error, Filter, Instant, ListQuery, ListSpec, Page, Reader,
+    Result, Tx, User, files, list,
 };
 
 use crate::categories::{self, ExpenseCategory};
@@ -472,9 +472,12 @@ pub fn create(
     let id = tx.last_insert_rowid();
     let expense = get(tx, id)?;
     tx.log(Change::created("expense", id, &expense.title).after(&expense))?;
-    tx.event(
+    tx.event_for(
         "expense.created",
         twb_core::serde_json::json!({"id": id, "user_id": user_id}),
+        &Audience::new()
+            .user(user_id)
+            .or_can("view_all_time_entries"),
     )?;
     Ok(expense)
 }
@@ -518,9 +521,12 @@ pub fn update(tx: &Tx, old: &Expense, values: &ExpenseValues) -> Result<Expense>
             .before(old)
             .after(&expense),
     )?;
-    tx.event(
+    tx.event_for(
         "expense.updated",
         twb_core::serde_json::json!({"id": old.id}),
+        &Audience::new()
+            .user(old.user_id)
+            .or_can("view_all_time_entries"),
     )?;
     Ok(expense)
 }
@@ -550,9 +556,12 @@ pub fn approve(tx: &Tx, old: &Expense, approver_id: i64, notes: Option<&str>) ->
             .before(old)
             .after(&expense),
     )?;
-    tx.event(
+    tx.event_for(
         "expense.approved",
         twb_core::serde_json::json!({"id": old.id, "approved_by": approver_id}),
+        &Audience::new()
+            .user(old.user_id)
+            .or_can("view_all_time_entries"),
     )?;
     Ok(expense)
 }
@@ -577,9 +586,12 @@ pub fn reject(tx: &Tx, old: &Expense, rejecter_id: i64, reason: &str) -> Result<
             .before(old)
             .after(&expense),
     )?;
-    tx.event(
+    tx.event_for(
         "expense.rejected",
         twb_core::serde_json::json!({"id": old.id, "rejected_by": rejecter_id}),
+        &Audience::new()
+            .user(old.user_id)
+            .or_can("view_all_time_entries"),
     )?;
     Ok(expense)
 }
@@ -605,9 +617,12 @@ pub fn reimburse(tx: &Tx, old: &Expense) -> Result<Expense> {
             .before(old)
             .after(&expense),
     )?;
-    tx.event(
+    tx.event_for(
         "expense.reimbursed",
         twb_core::serde_json::json!({"id": old.id}),
+        &Audience::new()
+            .user(old.user_id)
+            .or_can("view_all_time_entries"),
     )?;
     Ok(expense)
 }
@@ -625,9 +640,12 @@ pub fn soft_reject(tx: &Tx, old: &Expense) -> Result<Expense> {
             .before(old)
             .after(&expense),
     )?;
-    tx.event(
+    tx.event_for(
         "expense.rejected",
         twb_core::serde_json::json!({"id": old.id}),
+        &Audience::new()
+            .user(old.user_id)
+            .or_can("view_all_time_entries"),
     )?;
     Ok(expense)
 }
@@ -636,9 +654,12 @@ pub fn soft_reject(tx: &Tx, old: &Expense) -> Result<Expense> {
 pub fn hard_delete(tx: &Tx, old: &Expense) -> Result<()> {
     tx.execute("DELETE FROM expenses WHERE id = ?1", [old.id])?;
     tx.log(Change::deleted("expense", old.id, &old.title).before(old))?;
-    tx.event(
+    tx.event_for(
         "expense.deleted",
         twb_core::serde_json::json!({"id": old.id}),
+        &Audience::new()
+            .user(old.user_id)
+            .or_can("view_all_time_entries"),
     )
 }
 
