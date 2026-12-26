@@ -5956,12 +5956,18 @@ dependencies = [
 name = "twb-reports"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "rusqlite",
  "serde",
  "serde_json",
  "tokio",
+ "tracing",
  "ts-rs",
+ "twb-bills",
  "twb-core",
+ "twb-pdf",
+ "twb-prices",
+ "twb-timerules",
 ]
 
 [[package]]

@@ -1,0 +1,323 @@
+id,where,note
+F08956,route:DELETE /api/v1/reports/saved/{view_id}/share/{token};test:twb-reports::saved_views_and_share_links_work_and_stay_with_their_owner,
+F08957,route:GET /api/analytics/billable-vs-nonbillable;test:twb-reports::old_report_doors_keep_their_shapes_and_numbers,
+F08958,route:GET /api/analytics/hours-by-day;test:twb-reports::old_report_doors_keep_their_shapes_and_numbers,
+F08959,route:GET /api/analytics/hours-by-hour;test:twb-reports::old_report_doors_keep_their_shapes_and_numbers,
+F08960,route:GET /api/analytics/hours-by-project;test:twb-reports::old_report_doors_keep_their_shapes_and_numbers,
+F08961,route:GET /api/analytics/hours-by-user;test:twb-reports::old_report_doors_keep_their_shapes_and_numbers,
+F08962,route:GET /api/analytics/insights;test:twb-reports::old_report_doors_keep_their_shapes_and_numbers,
+F08963,route:GET /api/analytics/profitability;test:twb-reports::profitability_calculates_value_cost_expenses_and_margin_against_the_bill_prices,
+F08964,route:GET /api/analytics/project-efficiency;test:twb-reports::old_report_doors_keep_their_shapes_and_numbers,
+F08965,route:GET /api/analytics/revenue-metrics;test:twb-reports::old_report_doors_keep_their_shapes_and_numbers,
+F08966,route:GET /api/analytics/summary-with-comparison;test:twb-reports::old_report_doors_keep_their_shapes_and_numbers,
+F08967,route:GET /api/analytics/task-completion;test:twb-reports::old_report_doors_keep_their_shapes_and_numbers,
+F08968,route:GET /api/analytics/today-by-task;test:twb-reports::old_report_doors_keep_their_shapes_and_numbers,
+F08969,route:GET /api/analytics/weekly-trends;test:twb-reports::old_report_doors_keep_their_shapes_and_numbers,
+F08970,route:GET /api/productivity/stats;test:twb-reports::stats_productivity_and_week_comparison_follow_the_old_shapes,
+F08971,route:GET /api/reports/week-comparison;test:twb-reports::stats_productivity_and_week_comparison_follow_the_old_shapes,
+F08972,route:GET /api/stats;test:twb-reports::stats_productivity_and_week_comparison_follow_the_old_shapes,
+F08973,route:GET /api/v1/reports/estimates-vs-actuals;test:twb-reports::old_report_doors_keep_their_shapes_and_numbers,
+F08974,route:GET /api/v1/reports/missing-hours;test:twb-reports::old_report_doors_keep_their_shapes_and_numbers,
+F08975,route:GET /api/v1/reports/summary;test:twb-reports::old_report_doors_keep_their_shapes_and_numbers,
+F08976,route:GET /api/v1/reports/unbilled;test:twb-reports::uninvoiced_lists_work_not_on_a_bill_and_leaves_out_paid_and_fixed_fee_work,
+F08977,route:GET /reports/api/estimates-vs-actuals;test:twb-reports::old_report_doors_keep_their_shapes_and_numbers,
+F08978,route:POST /api/v1/timezone,the users area keeps the same door
+F08979,route:POST /api/v1/reports/saved/{view_id}/share;test:twb-reports::saved_views_and_share_links_work_and_stay_with_their_owner;test:twb-reports::api_keys_need_the_report_scopes,
+F08980,test:twb-reports::dates_and_days_are_checked,days clamped 1-365 default 30 in twb_reports::rules
+F08981,route:GET /api/v1/reports/time-entries;test:twb-reports::report_pages_overview_week_compare_user_task_project_and_entries,
+F08982,route:GET /api/analytics/billable-vs-nonbillable,
+F08983,route:GET /api/v1/reports/comparison,
+F08984,route:POST /csp-report;test:twb-reports::a_csp_report_is_taken_without_sign_in,
+F08985,route:GET /api/v1/reports/estimates-vs-actuals,
+F08986,route:GET /reports/api/estimates-vs-actuals,
+F08987,route:GET /api/analytics/hours-by-day,
+F08988,route:GET /api/analytics/hours-by-hour,
+F08989,route:GET /api/analytics/hours-by-user,
+F08990,route:GET /api/analytics/insights,
+F08991,merged:F09906,custom report preview is built in the ownreports area
+F08992,route:GET /api/productivity/stats,
+F08993,route:GET /api/v1/reports/profit,
+F08994,route:GET /api/v1/reports/project,
+F08995,route:GET /api/v1/reports/missing-hours,
+F08996,route:GET /api/v1/reports/summary,
+F08997,route:GET /api/v1/reports/unbilled,
+F08998,merged:F12799,client portal reports are built in the portal area
+F08999,merged:F14170,inventory reports are built in the stock area
+F09000,merged:F14171,inventory reports are built in the stock area
+F09001,merged:F14172,inventory reports are built in the stock area
+F09002,route:GET /api/analytics/revenue-metrics,
+F09003,route:POST /api/v1/reports/views;test:twb-reports::saved_views_and_share_links_work_and_stay_with_their_owner,
+F09004,route:GET /api/analytics/summary-with-comparison,
+F09005,route:GET /api/v1/reports/task,
+F09006,route:GET /api/v1/reports/time-entries,
+F09007,route:GET /api/v1/reports/user,
+F09008,route:GET /api/v1/reports/week-in-review,
+F09009,route:GET /api/analytics/weekly-trends,
+F09010,route:POST /csp-report;test:twb-reports::a_csp_report_is_taken_without_sign_in,
+F09011,test:twb-monitoring::metrics_report_requests_jobs_and_outbound_calls,Flask after_request metrics hook; core logs requests and monitoring records them
+F09012,merged:F09900,report builder page is built in the ownreports area
+F09013,merged:F15150,scheduled report form is built in the timedreports area
+F09014,merged:F15150,scheduled report form is built in the timedreports area
+F09015,screen:/reports;route:GET /api/v1/reports/time,
+F09016,screen:/reports/profit;route:GET /api/v1/reports/profit,
+F09017,screen:/reports,
+F09018,route:GET /api/v1/reports/time.csv,
+F09019,merged:F09910,ownreports screen
+F09020,merged:F09911,ownreports screen
+F09021,merged:F09912,ownreports screen
+F09022,merged:F09900,ownreports screen
+F09023,merged:F15150,timedreports screen
+F09024,merged:F09904,ownreports action
+F09025,merged:F15094,timedreports action
+F09026,merged:F09979,ownreports screen
+F09027,route:GET /api/v1/reports/time.xlsx,
+F09028,route:GET /api/v1/reports/summary.pdf;screen:/reports/summary,
+F09029,screen:/reports/time;route:GET /api/v1/reports/time.csv,
+F09030,route:GET /api/v1/reports/user/entries.xlsx,
+F09031,route:GET /api/v1/reports/time-entries.csv,
+F09032,route:GET /api/v1/reports/profit.xlsx,
+F09033,route:GET /api/v1/reports/project.xlsx,
+F09034,route:GET /api/v1/reports/summary.xlsx,
+F09035,route:GET /api/v1/reports/task.xlsx,
+F09036,route:GET /api/v1/reports/time-entries.xlsx,
+F09037,route:GET /api/v1/reports/user.xlsx,
+F09038,screen:/reports/estimates-vs-actuals;route:GET /api/v1/reports/estimates-vs-actuals,
+F09039,screen:/reports/project;route:GET /api/v1/reports/project,
+F09040,screen:/reports/tasks;route:GET /api/v1/reports/task,
+F09041,screen:/reports/time-entries;route:GET /api/v1/reports/time-entries,
+F09042,screen:/reports/user;route:GET /api/v1/reports/user,
+F09043,merged:F15095,timedreports action
+F09044,screen:/timer/manual,
+F09045,merged:F15149,timedreports page
+F09046,none:no donation prompts and no support prompts (plan line 102),
+F09047,screen:/reports/profit,
+F09048,screen:/reports/project,
+F09049,merged:F09976,report builder page is built in the ownreports area
+F09050,screen:/reports,
+F09051,merged:F15150,timedreports screen
+F09052,merged:F09905,ownreports action
+F09053,screen:/reports/summary,
+F09054,screen:/reports/tasks,
+F09055,screen:/reports;route:GET /api/v1/reports/time,
+F09056,screen:/reports/comparison;route:GET /api/v1/reports/comparison,
+F09057,screen:/reports;route:GET /api/v1/reports/time,
+F09058,screen:/reports;route:GET /api/v1/reports/time,
+F09059,screen:/reports/comparison;route:GET /api/v1/reports/comparison,
+F09060,screen:/reports/time-entries,
+F09061,screen:/reports;route:GET /api/v1/reports/time,
+F09062,merged:F15090,timedreports action
+F09063,screen:/reports/unpaid-hours,
+F09064,screen:/reports/user,
+F09065,screen:/reports/utilization,
+F09066,merged:F09982,shared report page is built in the ownreports area
+F09067,merged:F09906,
+F09068,merged:F08928,
+F09069,merged:F09906,
+F09070,merged:F08184,
+F09071,merged:F15137,
+F09072,route:GET /api/v1/reports/time-entries;test:twb-reports::report_pages_overview_week_compare_user_task_project_and_entries,
+F09073,merged:F15161,
+F09074,merged:F15161,
+F09075,merged:F08929,
+F09076,merged:F08929,
+F09077,merged:F09906,
+F09078,merged:F12799,
+F09079,none:no usage statistics (plan line 102),
+F09080,route:GET /api/v1/reports/project.xlsx;test:twb-reports::exports_are_csv_excel_and_pdf_and_never_show_hidden_money,
+F09081,merged:F15137,
+F09082,merged:F09906,
+F09083,merged:F09906,
+F09084,route:GET /api/productivity/stats;test:twb-reports::stats_productivity_and_week_comparison_follow_the_old_shapes,
+F09085,route:GET /api/v1/reports/project;test:twb-reports::report_pages_overview_week_compare_user_task_project_and_entries,
+F09086,route:GET /api/v1/reports/estimates-vs-actuals;test:twb-reports::old_report_doors_keep_their_shapes_and_numbers,
+F09087,route:GET /api/v1/reports/overview;test:twb-reports::report_pages_overview_week_compare_user_task_project_and_entries,
+F09088,merged:F01618,
+F09089,route:GET /api/productivity/stats;test:twb-reports::stats_productivity_and_week_comparison_follow_the_old_shapes,
+F09090,route:GET /api/analytics/hours-by-project;test:twb-reports::old_report_doors_keep_their_shapes_and_numbers,
+F09091,route:GET /api/v1/reports/summary;test:twb-reports::old_report_doors_keep_their_shapes_and_numbers,
+F09092,route:GET /api/v1/reports/summary-page;test:twb-reports::report_pages_overview_week_compare_user_task_project_and_entries,
+F09093,route:GET /api/v1/reports/unbilled;route:GET /api/v1/reports/uninvoiced;test:twb-reports::uninvoiced_lists_work_not_on_a_bill_and_leaves_out_paid_and_fixed_fee_work,
+F09094,route:GET /api/v1/reports/unpaid-hours;test:twb-reports::report_pages_overview_week_compare_user_task_project_and_entries,
+F09095,route:GET /api/v1/reports/user;test:twb-reports::report_pages_overview_week_compare_user_task_project_and_entries,
+F09096,route:GET /api/v1/reports/week-in-review;test:twb-reports::report_pages_overview_week_compare_user_task_project_and_entries,
+F09097,route:GET /api/productivity/stats;test:twb-reports::stats_productivity_and_week_comparison_follow_the_old_shapes,
+F09098,route:GET /api/v1/reports/profit;route:GET /api/analytics/profitability;test:twb-reports::profitability_calculates_value_cost_expenses_and_margin_against_the_bill_prices,
+F09099,test:twb-monitoring::metrics_report_requests_jobs_and_outbound_calls,
+F09100,route:GET /api/v1/reports/missing-hours;test:twb-reports::old_report_doors_keep_their_shapes_and_numbers,
+F09101,route:POST /api/v1/reports/views;test:twb-reports::saved_views_and_share_links_work_and_stay_with_their_owner,
+F09102,merged:F08928,harvest load kinds are in the harvest area
+F09103,merged:F08928,harvest load kinds are in the harvest area
+F09104,merged:F09831,value dashboard is built in the dashboard area
+F09105,route:GET /api/productivity/stats;test:twb-reports::stats_productivity_and_week_comparison_follow_the_old_shapes,
+F09106,route:GET /api/v1/reports/time-entries;test:twb-reports::report_pages_overview_week_compare_user_task_project_and_entries,"billed all, yes, no"
+F09107,merged:F15092,timedreports create schedule
+F09108,merged:F15092,timedreports create schedule
+F09109,merged:F15101,timedreports recipients
+F09110,route:GET /api/v1/reports/time.csv;route:GET /api/v1/reports/time.xlsx,
+F09111,route:POST /api/v1/reports/saved/{view_id}/share;test:twb-reports::a_share_link_password_expiry_and_config_follow_the_old_model,"7d, 30d or never"
+F09112,screen:/analytics,
+F09113,screen:/reports,
+F09114,route:GET /api/v1/projects/{id},project page statistics are built in the projects area
+F09115,test:twb-reports::a_share_link_password_expiry_and_config_follow_the_old_model,test:twb-reports::saved_views_and_share_links_work_and_stay_with_their_owner
+F09116,test:twb-reports::a_share_link_password_expiry_and_config_follow_the_old_model,test:twb-reports::saved_views_and_share_links_work_and_stay_with_their_owner
+F09117,test:twb-reports::a_share_link_password_expiry_and_config_follow_the_old_model,test:twb-reports::saved_views_and_share_links_work_and_stay_with_their_owner
+F09118,test:twb-reports::a_share_link_password_expiry_and_config_follow_the_old_model,test:twb-reports::saved_views_and_share_links_work_and_stay_with_their_owner
+F09119,test:twb-reports::a_share_link_password_expiry_and_config_follow_the_old_model,test:twb-reports::saved_views_and_share_links_work_and_stay_with_their_owner
+F09120,test:twb-reports::a_share_link_password_expiry_and_config_follow_the_old_model,test:twb-reports::saved_views_and_share_links_work_and_stay_with_their_owner
+F09121,test:twb-reports::a_share_link_password_expiry_and_config_follow_the_old_model,test:twb-reports::saved_views_and_share_links_work_and_stay_with_their_owner
+F09122,merged:F08929,harvest money report is built in the harvest area
+F09123,merged:F09906,custom report builder is built in the ownreports area
+F09124,merged:F12799,client portal report is built in the portal area
+F09125,none:no usage statistics (plan line 102),old PostHog engagement metrics
+F09126,test:twb-monitoring::otel_export_sends_metrics_and_spans_to_the_stand_in,monitoring sends errors to the office own Sentry
+F09127,merged:F08928,harvest load is built in the harvest area
+F09128,route:GET /api/v1/reports/profit.xlsx;test:twb-reports::exports_are_csv_excel_and_pdf_and_never_show_hidden_money,
+F09129,route:GET /api/v1/reports/project.xlsx;test:twb-reports::exports_are_csv_excel_and_pdf_and_never_show_hidden_money,
+F09130,none:optional PowerPoint export was imported but no route ever used it (empty shell),
+F09131,merged:F09897,shared report data is built in the ownreports area
+F09132,merged:F15137,scheduled reports are built in the timedreports area
+F09133,none:no usage statistics (plan line 102),old census configuration
+F09134,route:GET /api/v1/reports/comparison;test:twb-reports::report_pages_overview_week_compare_user_task_project_and_entries,
+F09135,route:GET /api/productivity/stats;test:twb-reports::stats_productivity_and_week_comparison_follow_the_old_shapes,
+F09136,route:GET /api/productivity/stats;test:twb-reports::stats_productivity_and_week_comparison_follow_the_old_shapes,
+F09137,route:GET /api/analytics/insights;test:twb-reports::old_report_doors_keep_their_shapes_and_numbers,
+F09138,none:no usage statistics (plan line 102),old census version
+F09139,route:GET /api/v1/reports/project;test:twb-reports::report_pages_overview_week_compare_user_task_project_and_entries,
+F09140,none:Flask and SQLAlchemy query counter - the new program reads SQLite with rusqlite and logs with tracing,
+F09141,route:GET /api/v1/reports/estimates-vs-actuals;test:twb-reports::old_report_doors_keep_their_shapes_and_numbers,
+F09142,route:GET /api/v1/reports/overview;test:twb-reports::report_pages_overview_week_compare_user_task_project_and_entries,
+F09143,merged:F01618,focus session summary is built in the users area
+F09144,route:GET /api/productivity/stats;test:twb-reports::stats_productivity_and_week_comparison_follow_the_old_shapes,
+F09145,route:GET /api/productivity/stats;test:twb-reports::stats_productivity_and_week_comparison_follow_the_old_shapes,
+F09146,route:GET /api/analytics/hours-by-project;test:twb-reports::old_report_doors_keep_their_shapes_and_numbers,
+F09147,route:GET /api/v1/reports/summary;test:twb-reports::old_report_doors_keep_their_shapes_and_numbers,
+F09148,route:GET /api/v1/reports/summary-page;test:twb-reports::report_pages_overview_week_compare_user_task_project_and_entries,
+F09149,route:GET /api/v1/reports/unbilled;route:GET /api/v1/reports/uninvoiced;test:twb-reports::uninvoiced_lists_work_not_on_a_bill_and_leaves_out_paid_and_fixed_fee_work,
+F09150,route:GET /api/v1/reports/unpaid-hours;test:twb-reports::report_pages_overview_week_compare_user_task_project_and_entries,
+F09151,route:GET /api/v1/reports/user;test:twb-reports::report_pages_overview_week_compare_user_task_project_and_entries,
+F09152,route:GET /api/v1/reports/week-in-review;test:twb-reports::report_pages_overview_week_compare_user_task_project_and_entries,
+F09153,route:GET /api/productivity/stats;test:twb-reports::stats_productivity_and_week_comparison_follow_the_old_shapes,
+F09154,route:GET /api/v1/projects/{id},project statistics are built in the projects area
+F09155,none:no usage statistics (plan line 102),old census configuration
+F09156,none:no usage statistics (plan line 102),old report counter
+F09157,setting:allow_analytics,old census preference gate
+F09158,route:GET /api/v1/reports/profit;route:GET /api/analytics/profitability;test:twb-reports::profitability_calculates_value_cost_expenses_and_margin_against_the_bill_prices,
+F09159,none:no usage statistics (plan line 102),old support prompt counter
+F09160,none:no usage statistics (plan line 102),old product analytics event
+F09161,none:no usage statistics (plan line 102),old census upgraded event
+F09162,none:no usage statistics (plan line 102),old census version
+F09163,none:no usage statistics (plan line 102),old PostHog event
+F09164,none:no usage statistics (plan line 102),old PostHog event
+F09165,none:no usage statistics (plan line 102),old PostHog event
+F09166,none:no usage statistics (plan line 102),old PostHog event
+F09167,route:GET /api/analytics/hours-by-day;test:twb-reports::old_report_doors_keep_their_shapes_and_numbers,
+F09168,merged:F12799,client portal report is built in the portal area
+F09169,test:twb-monitoring::otel_export_sends_metrics_and_spans_to_the_stand_in,monitoring sends errors to the office own Sentry
+F09170,route:GET /api/analytics/profitability;test:twb-reports::profitability_calculates_value_cost_expenses_and_margin_against_the_bill_prices,
+F09171,route:GET /api/productivity/stats;test:twb-reports::stats_productivity_and_week_comparison_follow_the_old_shapes,
+F09172,route:GET /api/v1/reports/overview;test:twb-reports::report_pages_overview_week_compare_user_task_project_and_entries,
+F09173,merged:F09831,value dashboard is built in the dashboard area
+F09174,none:no usage statistics (plan line 102),no support prompts (plan line 102)
+F09175,route:GET /api/v1/reports/unpaid-hours;test:twb-reports::report_pages_overview_week_compare_user_task_project_and_entries,
+F09176,route:GET /api/v1/reports/time-entries,
+F09177,merged:F15092,
+F09178,route:GET /api/v1/reports/time-entries,
+F09179,route:GET /api/v1/reports/user/entries.xlsx,
+F09180,merged:F15092,
+F09181,merged:F15101,
+F09182,merged:F15101,
+F09183,route:GET /api/v1/reports/profit,
+F09184,route:GET /api/v1/reports/project,
+F09185,route:GET /api/v1/reports/task,
+F09186,route:GET /api/v1/reports/time-entries,
+F09187,route:GET /api/v1/reports/user,
+F09188,route:GET /api/v1/reports/estimates-vs-actuals,
+F09189,route:GET /api/v1/reports/project,
+F09190,route:GET /api/v1/reports/task,
+F09191,route:GET /api/v1/reports/time-entries,
+F09192,route:GET /api/v1/reports/user,
+F09193,merged:F15092,
+F09194,merged:F15092,
+F09195,merged:F15092,
+F09196,merged:F15091,
+F09197,route:GET /api/v1/reports/profit,
+F09198,route:GET /api/v1/reports/project,
+F09199,route:GET /api/v1/reports/task,
+F09200,route:GET /api/v1/reports/time-entries,
+F09201,route:GET /api/v1/reports/user,
+F09202,route:GET /api/v1/reports/time-entries,
+F09203,merged:F15092,
+F09204,route:GET /api/v1/reports/project,
+F09205,route:GET /api/v1/reports/task,
+F09206,route:GET /api/v1/reports/time-entries,
+F09207,route:GET /api/v1/reports/user,
+F09208,screen:/reports/estimates-vs-actuals;route:GET /api/v1/reports/estimates-vs-actuals,
+F09209,screen:/reports/profit;route:GET /api/v1/reports/profit,
+F09210,screen:/reports/project;route:GET /api/v1/reports/project,
+F09211,merged:F09982,shared report page is built in the ownreports area
+F09212,screen:/reports/tasks;route:GET /api/v1/reports/task,
+F09213,screen:/reports/time-entries;route:GET /api/v1/reports/time-entries,
+F09214,screen:/reports/user;route:GET /api/v1/reports/user,
+F09215,route:GET /api/v1/reports/user/entries.xlsx,
+F09216,route:DELETE /api/v1/reports/views/{id};test:twb-reports::saved_views_and_share_links_work_and_stay_with_their_owner,
+F09217,merged:F15150,timedreports screen
+F09218,merged:F15094,timedreports action
+F09219,merged:F15095,timedreports action
+F09220,merged:F09906,custom report builder is built in the ownreports area
+F09221,merged:F09906,custom report builder is built in the ownreports area
+F09222,merged:F08928,harvest load is built in the harvest area
+F09223,merged:F05169,mileage PDF header is built in the mileage area
+F09224,merged:F05170,per diem PDF header is built in the mileage area
+F09225,route:GET /api/v1/reports/time-entries.pdf;test:twb-reports::exports_are_csv_excel_and_pdf_and_never_show_hidden_money,
+F09226,merged:F09906,custom report builder is built in the ownreports area
+F09227,merged:F08184,quote analytics is built in the quotes area
+F09228,merged:F09831,value dashboard is built in the dashboard area
+F09229,route:GET /api/v1/reports/time;test:twb-reports::time_report_groups_by_client_project_task_and_person_with_saved_prices,
+F09230,merged:F15137,scheduled reports are built in the timedreports area
+F09231,merged:F15137,scheduled reports are built in the timedreports area
+F09232,merged:F09831,value dashboard is built in the dashboard area
+F09233,route:GET /api/analytics/revenue-metrics;test:twb-reports::old_report_doors_keep_their_shapes_and_numbers,
+F09234,merged:F09831,value dashboard is built in the dashboard area
+F09235,route:GET /api/v1/reports/profit;test:twb-reports::profitability_calculates_value_cost_expenses_and_margin_against_the_bill_prices,
+F09236,none:no usage statistics (plan line 102),old census version
+F09237,merged:F10329,CalDAV setup is built in the calsync area
+F09238,merged:F08928,harvest load is built in the harvest area
+F09239,merged:F08928,harvest load is built in the harvest area
+F09240,test:twb-reports::dates_and_days_are_checked,days clamped 1-365 default 30
+F09241,merged:F08928,harvest load is built in the harvest area
+F09242,merged:F12799,client portal report is built in the portal area
+F09243,route:GET /api/v1/reports/task;test:twb-reports::report_pages_overview_week_compare_user_task_project_and_entries,
+F09244,route:GET /api/v1/reports/time-entries;test:twb-reports::report_pages_overview_week_compare_user_task_project_and_entries,
+F09245,route:GET /api/productivity/stats;test:twb-reports::stats_productivity_and_week_comparison_follow_the_old_shapes,
+F09246,merged:F08928,harvest load is built in the harvest area
+F09247,merged:F09906,custom report builder is built in the ownreports area
+F09248,none:no usage statistics (plan line 102),old PostHog identify
+F09249,none:no usage statistics (plan line 102),old PostHog event
+F09250,none:no usage statistics (plan line 102),old PostHog page view
+F09251,screen:/reports,
+F09252,route:GET /api/analytics/hours-by-day;screen:/analytics,
+F09253,route:GET /api/v1/reports/overview;screen:/reports,
+F09254,merged:F15149,core module scheduled_reports; the scheduled pages are in timedreports
+F09255,setting:allow_analytics,
+F09256,screen:/analytics,
+F09257,screen:/reports,
+F09258,screen:/reports/comparison;route:GET /api/v1/reports/comparison,
+F09259,screen:/reports/estimates-vs-actuals;route:GET /api/v1/reports/estimates-vs-actuals,
+F09260,screen:/reports/profit;route:GET /api/v1/reports/profit,
+F09261,screen:/reports/project;route:GET /api/v1/reports/project,
+F09262,screen:/reports/summary;route:GET /api/v1/reports/summary-page,
+F09263,screen:/reports/tasks;route:GET /api/v1/reports/task,
+F09264,screen:/reports/time-entries;route:GET /api/v1/reports/time-entries,
+F09265,screen:/reports/unpaid-hours;route:GET /api/v1/reports/unpaid-hours,
+F09266,screen:/reports/user;route:GET /api/v1/reports/user,
+F09267,screen:/reports/week-in-review;route:GET /api/v1/reports/week-in-review,
+F09268,perm:view_all_reports,
+F09269,perm:view_own_reports,
+F09270,setting:ui_show_analytics,
+F09271,setting:ui_show_reports,
+F09272,kit:BarChart;kit:LineChart;kit:PieChart;kit:HeatMap,
+F09273,kit:BarChart;kit:LineChart;kit:PieChart;kit:HeatMap,
+F09274,screen:/reports;test:twb-reports::report_pages_overview_week_compare_user_task_project_and_entries,
+F09275,route:POST /api/v1/reports/saved/{view_id}/share;route:DELETE /api/v1/reports/saved/{view_id}/share/{token};test:twb-reports::saved_views_and_share_links_work_and_stay_with_their_owner,
+F09276,merged:F15092,timedreports screen
+F09277,merged:F09982;merged:F09897,shared report page and data are built in the ownreports area
