@@ -250,6 +250,30 @@ pub async fn from_work(c: Ctx, Json(body): Json<FromWork>) -> Result<(StatusCode
     made(&c, out.invoice.id, out.warnings).await
 }
 
+/// `POST /api/v1/clients/{id}/invoice-unbilled`, the button on the client page.
+pub async fn client_invoice_unbilled(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
+    let user = c.user()?;
+    let out = c
+        .write(move |tx| {
+            twb_clients::store::visible_client(tx, &user, id)?;
+            manage::client_unbilled(tx, &user, id)
+        })
+        .await?;
+    let items = c
+        .read({
+            let id = out.invoice.id;
+            move |r| Ok(crate::store::items(r, id)?.len())
+        })
+        .await?;
+    Ok(Json(json!({
+        "invoice_id": out.invoice.id,
+        "invoice_number": out.invoice.invoice_number,
+        "total": out.invoice.total_amount,
+        "item_count": items,
+        "warnings": out.warnings,
+    })))
+}
+
 #[derive(Debug, Default, Deserialize, TS)]
 #[serde(default)]
 pub struct OptionsQuery {

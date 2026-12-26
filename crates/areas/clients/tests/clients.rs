@@ -1814,15 +1814,3 @@ async fn portal_sign_in_helpers_follow_the_old_rules() {
             .await
     );
 }
-
-#[tokio::test]
-#[ignore = "needs bills"]
-async fn an_invoice_from_unbilled_time_needs_the_bills_area() {
-    let app = app().await;
-    let boss = app.manager().await;
-    let id = make_id(&boss, "Acme").await;
-    let reply = boss
-        .post(&format!("{CLIENTS}/{id}/invoice-unbilled"), json!({}))
-        .await;
-    assert_eq!(reply.status, 200, "{}", reply.json);
-}

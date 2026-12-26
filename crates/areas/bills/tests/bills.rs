@@ -715,3 +715,20 @@ async fn a_series_numbers_at_issue_without_gap_and_a_reissue_gets_a_suffix() {
         again.json
     );
 }
+
+#[tokio::test]
+async fn the_client_page_bills_all_unbilled_hours() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let door = "/api/v1/clients/1/invoice-unbilled";
+    let none = admin.post(door, json!({})).await;
+    assert_eq!(none.status, 400, "{}", none.json);
+    assert_eq!(none.json["code"], "no_unbilled_entries");
+    entry(&app, admin.user_id, 1, "2026-02-10", 7200).await;
+    let made = admin.post(door, json!({})).await;
+    assert_eq!(made.status, 200, "{}", made.json);
+    assert_eq!(money(&made.json["total"]), 200.0, "{}", made.json);
+    assert_eq!(made.json["item_count"], 1);
+    let nobody = app.with_permissions(&["view_clients"]).await;
+    assert_eq!(nobody.post(door, json!({})).await.status, 403);
+}

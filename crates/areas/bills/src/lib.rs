@@ -58,6 +58,11 @@ pub fn area() -> Area {
                 .post("/api/v1/invoices", write(), api::create)
                 .get("/api/v1/invoices/export", read(), api::export)
                 .get("/api/v1/invoices/work-options", read(), api::work_options)
+                .post(
+                    "/api/v1/clients/{id}/invoice-unbilled",
+                    Need::admin_or("create_invoices").token("write:invoices"),
+                    api::client_invoice_unbilled,
+                )
                 .post("/api/v1/invoices/from-work", write(), api::from_work)
                 .post(
                     "/api/v1/invoices/from-time-entries",

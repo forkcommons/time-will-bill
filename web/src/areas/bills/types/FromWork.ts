@@ -11,8 +11,12 @@ project_ids: Array<number>,
 /**
  * The project named on the bill. Empty: the first selected one.
  */
-primary_project_id: number | null, from: string | null, to: string | null, issue_date: string | null, due_date: string | null, currency_code: string | null, 
+primary_project_id: number | null, 
+/**
+ * Only the hours logged on the client itself, on a bill that names no project.
+ */
+no_project: boolean, from: string | null, to: string | null, issue_date: string | null, due_date: string | null, currency_code: string | null, 
 /**
  * Left out: every unbilled hour of the choice.
  */
-time_entry_ids: Array<number> | null, cost_ids: Array<number> | null, fee_ids: Array<number> | null, expense_ids: Array<number> | null, good_ids: Array<number> | null, hours_layout: string | null, line_template: string | null, costs_layout: string | null, billing_entity_id: number | null, payment_account_id: number | null, client_entity_id: number | null, invoice_number: string | null, notes: string | null, terms: string | null, };
+time_entry_ids: Array<number> | null, cost_ids: Array<number> | null, fee_ids: Array<number> | null, expense_ids: Array<number> | null, good_ids: Array<number> | null, hours_layout: string | null, line_template: string | null, costs_layout: string | null, billing_entity_id: number | null, payment_account_id: number | null, client_entity_id: number | null, invoice_number: string | null, notes: string | null, terms: string | null, tax_rate: number | null, tax2_rate: number | null, tax2_compound: boolean, buyer_reference: string | null, };

@@ -45,6 +45,10 @@ pub struct FromWork {
     pub invoice_number: Option<String>,
     pub notes: Option<String>,
     pub terms: Option<String>,
+    pub tax_rate: Option<Dec4>,
+    pub tax2_rate: Option<Dec4>,
+    pub tax2_compound: bool,
+    pub buyer_reference: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -189,6 +193,10 @@ pub fn from_work(tx: &Tx, user: &User, choice: &FromWork) -> Result<Made> {
             invoice_number: choice.invoice_number.clone(),
             notes: choice.notes.clone(),
             terms: choice.terms.clone(),
+            tax_rate: choice.tax_rate,
+            tax2_rate: choice.tax2_rate,
+            tax2_compound: choice.tax2_compound,
+            buyer_reference: choice.buyer_reference.clone(),
             period_start: choice.from,
             period_end: choice.to,
             ..Default::default()
@@ -267,6 +275,29 @@ pub fn from_work(tx: &Tx, user: &User, choice: &FromWork) -> Result<Made> {
         invoice: calc::recalculate(tx, id)?,
         warnings,
     })
+}
+
+/// The client page's one click: a draft with all unbilled hours of the client, hours only, no tax,
+/// in the company's currency.
+pub fn client_unbilled(tx: &Tx, user: &User, client_id: i64) -> Result<Made> {
+    let choice = FromWork {
+        client_id,
+        cost_ids: Some(Vec::new()),
+        fee_ids: Some(Vec::new()),
+        expense_ids: Some(Vec::new()),
+        good_ids: Some(Vec::new()),
+        tax_rate: Some(Dec4::ZERO),
+        currency_code: Some(twb_prices::currency_for(tx, None, None)?),
+        ..Default::default()
+    };
+    if open_hours(tx, user, &choice)?.is_empty() {
+        return Err(Error::new(
+            twb_core::axum::http::StatusCode::BAD_REQUEST,
+            "no_unbilled_entries",
+            "No unbilled time entries for this client.",
+        ));
+    }
+    from_work(tx, user, &choice)
 }
 
 /// A new draft with the same header, lines and typed-in goods. Hours, costs and expenses stay on the

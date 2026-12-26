@@ -723,35 +723,6 @@ pub async fn send_portal_password_email(c: Ctx, Path(id): Path<i64>) -> Result<J
     })))
 }
 
-pub async fn invoice_unbilled(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
-    let user = c.user()?;
-    if !(user.is_admin || user.can("create_invoices")) {
-        return Err(forbidden("You do not have permission to create invoices."));
-    }
-    let (exists, invoices_on) = c
-        .read(move |r| {
-            let _ = store::visible_client(r, &user, id)?;
-            Ok((true, module_on(r, &user, "invoices")?))
-        })
-        .await?;
-    if !exists {
-        return Err(Error::not_found("Client not found"));
-    }
-    if !invoices_on {
-        return Err(Error::new(
-            StatusCode::FORBIDDEN,
-            "module_disabled",
-            "Module 'Invoices' is disabled.",
-        ));
-    }
-    // The invoice rules live in the bills area, which is not built yet.
-    Err(Error::new(
-        StatusCode::NOT_IMPLEMENTED,
-        "not_available",
-        "Invoicing is not built yet.",
-    ))
-}
-
 // ==================== Notes ====================
 
 #[derive(Deserialize)]
