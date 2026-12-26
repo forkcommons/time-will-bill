@@ -28,6 +28,7 @@ export function Lines({ bill }: { bill: Detail }) {
   const [edit, setEdit] = useState<LineView | "new" | null>(null);
   const [adding, setAdding] = useState(false);
   const [good, setGood] = useState(false);
+  const [grouping, setGrouping] = useState(false);
   const money = (value: number) => <Money value={value} currency={bill.currency_code} />;
 
   const save = async (values: Values) => {
@@ -45,7 +46,7 @@ export function Lines({ bill }: { bill: Detail }) {
           <Button small onClick={() => setEdit("new")}>{t("Add line")}</Button>
           <Button small onClick={() => setAdding(true)}>{t("Add unbilled work")}</Button>
           <Button small onClick={() => setGood(true)}>{t("Add goods")}</Button>
-          <Button small onClick={() => run(() => api.post(`${base}/regroup`, { keep_edited: true }), t("Hours grouped again"))}>{t("Regroup hours")}</Button>
+          <Button small onClick={() => setGrouping(true)}>{t("Regroup hours")}</Button>
         </Row>
       )}
     >
@@ -115,6 +116,28 @@ export function Lines({ bill }: { bill: Detail }) {
       </Stack>
       <Dialog title={edit === "new" ? t("Add line") : t("Edit line")} open={edit !== null} onClose={() => setEdit(null)}>
         {edit !== null && <Form fields={lineFields()} values={edit === "new" ? { quantity: 1, tax2_applies: true } : { ...edit }} onSubmit={save} onCancel={() => setEdit(null)} noGuard />}
+      </Dialog>
+      <Dialog title={t("Regroup hours")} open={grouping} onClose={() => setGrouping(false)}>
+        {grouping && (
+          <Form
+            fields={[
+              { name: "hours_layout", label: t("Group hours"), type: "choice", options: layouts() },
+              { name: "line_template", label: t("Text of the lines"), type: "text", help: t("Placeholders: date, project, task, person, note, each in braces.") },
+              { name: "keep_edited", label: t("Keep the lines changed by hand"), type: "switch" },
+              { name: "text_only", label: t("Only write the texts again, keep the lines"), type: "switch" },
+            ]}
+            values={{ hours_layout: bill.hours_layout, line_template: bill.line_template, keep_edited: true }}
+            submitLabel={t("Regroup")}
+            onCancel={() => setGrouping(false)}
+            noGuard
+            onSubmit={async (values) => {
+              const { text_only, ...rest } = values;
+              await api.post(`${base}/${text_only ? "apply-template" : "regroup"}`, filled(rest));
+              setGrouping(false);
+              await run(async () => undefined, t("Hours grouped again"));
+            }}
+          />
+        )}
       </Dialog>
       <Dialog title={t("Add goods")} open={good} onClose={() => setGood(false)}>
         {good && (
