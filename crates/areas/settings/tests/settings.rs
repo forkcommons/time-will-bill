@@ -44,6 +44,17 @@ async fn first_start_creates_the_admin_and_sets_the_office() {
     assert_eq!(reply.json["settings"]["office_name"], "Office One");
     let state = nobody.get("/api/v1/setup/state").await;
     assert_eq!(state.json["needed"], false);
+    let chief_id = reply.json["user"]["id"].as_i64().unwrap();
+    let is_super: i64 = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT count(*) FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = ?1 AND r.name = 'super_admin'",
+                [chief_id],
+                |x| x.get(0),
+            )?)
+        })
+        .await;
+    assert_eq!(is_super, 1);
     let again = nobody
         .post(
             "/api/v1/setup",
@@ -792,6 +803,17 @@ async fn a_person_sets_the_own_look_and_profile() {
     let bad = ann.put(look, json!({"theme_name": "neon"})).await;
     assert_eq!(bad.status, 400, "{}", bad.json);
     assert!(bad.json["fields"]["theme_name"].is_string());
+    let bad = ann.put(look, json!({"theme_accent_color": "blue"})).await;
+    assert_eq!(bad.status, 400, "{}", bad.json);
+    assert!(bad.json["fields"]["theme_accent_color"].is_string());
+    let vars = ann.get(look).await.json["theme_vars"].clone();
+    assert!(
+        vars.as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v["name"] == "--accent" && v["value"] == "#3b82f6"),
+        "{vars}"
+    );
     // The quick theme door of the old program.
     let quick = ann.post("/api/theme", json!({"theme": "light"})).await;
     assert_eq!(quick.status, 200, "{}", quick.json);

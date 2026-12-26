@@ -547,17 +547,6 @@ pub fn area() -> Area {
             "notifications",
             &["email_notifications", "notification_remind_to_log"],
         )
-        .settings_page(
-            "look",
-            &[
-                "theme_preference",
-                "theme_name",
-                "theme_accent_color",
-                "theme_sidebar_style",
-                "theme_font_size",
-                "theme_border_radius",
-            ],
-        )
         .routes(|r| {
             r.get(
                 "/_health",
@@ -581,6 +570,8 @@ pub fn area() -> Area {
                 api::logo_file,
             )
             .post("/api/theme", Need::signed_in(), api::set_theme)
+            .get("/api/v1/settings/look", Need::signed_in(), api::get_look)
+            .put("/api/v1/settings/look", Need::signed_in(), api::put_look)
             .get(
                 "/api/v1/settings/logo",
                 Need::perm("manage_settings"),
@@ -708,6 +699,9 @@ twb_core::export_types!(
     api::EmailConfigInput,
     api::MessageReply,
     api::Logs,
+    api::ThemeVar,
+    api::LookReply,
+    api::LookInput,
     twb_core::Page<store::EmailTemplate>,
     twb_core::ListQuery,
 );

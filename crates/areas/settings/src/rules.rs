@@ -180,6 +180,58 @@ pub fn validate_disabled(disabled: &[String]) -> Vec<String> {
     errors
 }
 
+/// Six hex digits after a `#`, as the old theme picker required.
+pub fn valid_accent(text: &str) -> bool {
+    let t = text.trim();
+    t.len() == 7 && t.starts_with('#') && t[1..].bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// The CSS variables for the theme of a person, for the preview on the Look page.
+pub fn theme_vars(
+    theme: &str,
+    accent: &str,
+    sidebar: &str,
+    font: &str,
+    radius: &str,
+) -> Vec<(&'static str, String)> {
+    let theme_accent = match theme {
+        "ocean" => "#0ea5e9",
+        "forest" => "#16a34a",
+        "sunset" => "#ea580c",
+        "lavender" => "#7c3aed",
+        "rose" => "#e11d48",
+        "slate" => "#475569",
+        "high-contrast" => "#000000",
+        _ => "#1B4D89",
+    };
+    let accent = if valid_accent(accent) {
+        accent.trim()
+    } else {
+        theme_accent
+    };
+    let radius_px = match radius {
+        "none" => "0px",
+        "full" => "999px",
+        _ => "8px",
+    };
+    let font_size = match font {
+        "sm" => "14px",
+        "lg" => "18px",
+        _ => "16px",
+    };
+    let sidebar_width = match sidebar {
+        "compact" => "12rem",
+        "minimal" => "3.5rem",
+        _ => "15rem",
+    };
+    vec![
+        ("--accent", accent.to_owned()),
+        ("--radius", radius_px.to_owned()),
+        ("--twb-font-size", font_size.to_owned()),
+        ("--twb-sidebar-width", sidebar_width.to_owned()),
+    ]
+}
+
 /// Plain check of an e-mail address, as the old code did before sending.
 pub fn valid_email(text: &str) -> bool {
     let t = text.trim();
@@ -399,6 +451,10 @@ mod tests {
             use_ssl: false,
             default_sender: "office@example.test".into(),
         };
+        assert!(valid_email("ann@example.test"));
+        assert!(!valid_email("ann"));
+        assert!(!valid_email("ann@"));
+        assert!(!valid_email("two words@example.test"));
         let (ok, errors, warnings) = check_email(&good);
         assert!(ok);
         assert!(errors.is_empty());
@@ -409,6 +465,28 @@ mod tests {
         };
         let (ok, errors, _) = check_email(&both);
         assert!(!ok && errors.iter().any(|e| e.contains("both TLS and SSL")));
+    }
+
+    #[test]
+    fn the_theme_variables_are_built() {
+        assert!(valid_accent("#1b4d89"));
+        assert!(!valid_accent("blue"));
+        assert!(!valid_accent("#12345"));
+        let vars = theme_vars("ocean", "", "compact", "lg", "full");
+        let get = |name: &str| {
+            vars.iter()
+                .find(|(n, _)| *n == name)
+                .map(|(_, v)| v.as_str())
+        };
+        assert_eq!(get("--accent"), Some("#0ea5e9"));
+        assert_eq!(get("--radius"), Some("999px"));
+        assert_eq!(get("--twb-font-size"), Some("18px"));
+        assert_eq!(get("--twb-sidebar-width"), Some("12rem"));
+        // An own accent colour wins when it is right, and is ignored when it is not.
+        let own = theme_vars("ocean", "#123456", "default", "base", "default");
+        assert_eq!(own[0].1, "#123456");
+        let bad = theme_vars("ocean", "red", "default", "base", "default");
+        assert_eq!(bad[0].1, "#0ea5e9");
     }
 
     #[test]

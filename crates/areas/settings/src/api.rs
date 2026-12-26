@@ -247,6 +247,112 @@ pub async fn set_theme(c: Ctx, Json(input): Json<ThemeInput>) -> Result<Json<Val
     Ok(Json(json!({"success": true, "theme": chosen})))
 }
 
+#[derive(Debug, Clone, Serialize, TS)]
+pub struct ThemeVar {
+    pub name: String,
+    pub value: String,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+pub struct LookReply {
+    pub theme_preference: String,
+    pub theme_name: String,
+    pub theme_accent_color: String,
+    pub theme_sidebar_style: String,
+    pub theme_font_size: String,
+    pub theme_border_radius: String,
+    pub theme_vars: Vec<ThemeVar>,
+}
+
+#[derive(Debug, Deserialize, TS)]
+pub struct LookInput {
+    #[serde(default)]
+    #[ts(optional)]
+    pub theme_preference: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub theme_name: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub theme_accent_color: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub theme_sidebar_style: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub theme_font_size: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub theme_border_radius: Option<String>,
+}
+
+fn read_look(r: &twb_core::Reader, user_id: i64) -> Result<LookReply> {
+    let text = |key: &str| r.person_setting::<String>(user_id, key);
+    let theme_preference = text("theme_preference")?;
+    let theme_name = text("theme_name")?;
+    let theme_accent_color = text("theme_accent_color")?;
+    let theme_sidebar_style = text("theme_sidebar_style")?;
+    let theme_font_size = text("theme_font_size")?;
+    let theme_border_radius = text("theme_border_radius")?;
+    let theme_vars = rules::theme_vars(
+        &theme_name,
+        &theme_accent_color,
+        &theme_sidebar_style,
+        &theme_font_size,
+        &theme_border_radius,
+    )
+    .into_iter()
+    .map(|(name, value)| ThemeVar {
+        name: name.to_owned(),
+        value,
+    })
+    .collect();
+    Ok(LookReply {
+        theme_preference,
+        theme_name,
+        theme_accent_color,
+        theme_sidebar_style,
+        theme_font_size,
+        theme_border_radius,
+        theme_vars,
+    })
+}
+
+pub async fn get_look(c: Ctx) -> Result<Json<LookReply>> {
+    let user = c.user()?;
+    c.read(move |r| read_look(r, user.id)).await.map(Json)
+}
+
+pub async fn put_look(c: Ctx, Json(input): Json<LookInput>) -> Result<Json<LookReply>> {
+    let user = c.user()?;
+    if let Some(accent) = &input.theme_accent_color
+        && !accent.trim().is_empty()
+        && !rules::valid_accent(accent)
+    {
+        return Err(Error::field(
+            "theme_accent_color",
+            "Use six hex digits, like #1b4d89.",
+        ));
+    }
+    c.write(move |tx| {
+        for (key, value) in [
+            ("theme_preference", input.theme_preference),
+            ("theme_name", input.theme_name),
+            ("theme_accent_color", input.theme_accent_color),
+            ("theme_sidebar_style", input.theme_sidebar_style),
+            ("theme_font_size", input.theme_font_size),
+            ("theme_border_radius", input.theme_border_radius),
+        ] {
+            if let Some(value) = value {
+                tx.set_person_setting(user.id, key, value.trim())?;
+            }
+        }
+        read_look(tx, user.id)
+    })
+    .await
+    .map(Json)
+}
+
 // ---------- Logo ----------
 
 pub async fn logo_file(c: Ctx, Path(filename): Path<String>) -> Result<Response> {
