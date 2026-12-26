@@ -888,6 +888,16 @@ async fn the_request_hook_counts_every_route_and_adds_traceparent_when_tracing_i
     assert_eq!(saved.status, 200, "{}", saved.json);
     let plain = admin.get("/api/v1/things/8").await;
     assert!(!plain.headers.contains_key("traceparent"));
+
+    // A setting saved in the program updates the quick header before the next reply, without
+    // waiting for any hook after a reply.
+    set(&app, "enable_tracing", "true").await;
+    let direct = admin
+        .send_without_waiting(Method::GET, "/api/v1/things/9", "", Vec::new())
+        .await;
+    assert_eq!(direct.status, 200, "{}", direct.json);
+    assert!(direct.headers.contains_key("traceparent"));
+    app.wait_for_hooks().await;
 }
 
 #[tokio::test]

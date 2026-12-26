@@ -902,7 +902,9 @@ pub async fn request_hooks(
     let has_hooks = hooks.is_some_and(|h| {
         h.after_request.is_some() || h.server_error.is_some() || h.reply_headers.is_some()
     });
-    if !has_hooks && crate::perf::slow_request_ms() == 0 {
+    let instance = app.instance_id();
+    let limit = crate::perf::slow_request_ms(instance);
+    if !has_hooks && limit == 0 {
         return next.run(request).await;
     }
     let started = std::time::Instant::now();
@@ -913,7 +915,8 @@ pub async fn request_hooks(
         .get::<MatchedPath>()
         .map(|m| m.as_str().to_owned())
         .unwrap_or_else(|| "unmatched".to_owned());
-    let (mut response, query_count) = crate::perf::scoped(next.run(request)).await;
+    let (mut response, query_count) =
+        crate::perf::scoped(instance, limit > 0, next.run(request)).await;
     let duration = started.elapsed().as_secs_f64();
     let info = crate::hooks::RequestInfo {
         method,
@@ -973,7 +976,6 @@ pub async fn request_hooks(
             }
         }
     }
-    let limit = crate::perf::slow_request_ms();
     let duration_ms = duration * 1000.0;
     if limit > 0 && duration_ms >= limit as f64 {
         match query_count {

@@ -114,9 +114,9 @@ pub async fn record_http_request(
     duration_s: f64,
 ) -> Result<()> {
     let (method, endpoint) = (method.to_owned(), endpoint.to_owned());
-    let tracing_key = app.database_path().to_path_buf();
+    let tracing_key = app.instance_id();
     app.write(move |tx| {
-        otel::set_tracing_cached_for(&tracing_key, otel::is_otel_tracing_active(tx)?);
+        otel::set_tracing_cached_for(tracing_key, otel::is_otel_tracing_active(tx)?);
         let now = tx.now();
         add_counter(
             tx,

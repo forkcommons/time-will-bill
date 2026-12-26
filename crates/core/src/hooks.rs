@@ -9,6 +9,7 @@ use std::future::Future;
 use std::pin::Pin;
 
 use crate::app::App;
+use crate::db::Tx;
 use crate::error::Result;
 
 /// One finished request, as the hooks see it. Never the full address, the query or the body.
@@ -57,6 +58,9 @@ pub struct Hooks {
     pub reply_headers: Option<fn(&App, &RequestInfo) -> ReplyHeaders>,
     /// On a clean stop, before the program ends.
     pub stop: Option<fn(&App) -> HookFuture>,
+    /// An office setting changed: its key, inside the same transaction. With an empty key the
+    /// program opened and the settings are loaded. Must be quick; a failure changes nothing.
+    pub settings_changed: Option<fn(&Tx, &str)>,
 }
 
 impl Hooks {
@@ -66,5 +70,6 @@ impl Hooks {
             && self.outside_call.is_none()
             && self.reply_headers.is_none()
             && self.stop.is_none()
+            && self.settings_changed.is_none()
     }
 }

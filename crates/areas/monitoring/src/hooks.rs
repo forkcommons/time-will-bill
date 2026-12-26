@@ -2,7 +2,7 @@
 //! metrics, the `traceparent` reply header and the flush on a clean stop.
 
 use serde_json::json;
-use twb_core::{App, HookFuture, Hooks, OutsideCall, ReplyHeaders, RequestInfo, ServerError};
+use twb_core::{App, HookFuture, Hooks, OutsideCall, ReplyHeaders, RequestInfo, ServerError, Tx};
 
 fn after_request(app: &App, info: RequestInfo) -> HookFuture {
     let app = app.clone();
@@ -50,6 +50,18 @@ fn stop(app: &App) -> HookFuture {
     Box::pin(async move { crate::shutdown(&app).await })
 }
 
+/// Keeps the quick reply header in step with the tracing settings, before the next reply.
+fn settings_changed(tx: &Tx, key: &str) {
+    let relevant = key.is_empty()
+        || matches!(
+            key,
+            "enable_tracing" | "otel_exporter_otlp_endpoint" | "otel_exporter_otlp_token"
+        );
+    if relevant && let Ok(on) = crate::otel::is_otel_tracing_active(tx) {
+        crate::otel::set_tracing_cached_for(tx.instance_id(), on);
+    }
+}
+
 pub fn hooks() -> Hooks {
     Hooks {
         after_request: Some(after_request),
@@ -57,5 +69,6 @@ pub fn hooks() -> Hooks {
         outside_call: Some(outside_call),
         reply_headers: Some(reply_headers),
         stop: Some(stop),
+        settings_changed: Some(settings_changed),
     }
 }

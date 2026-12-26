@@ -169,7 +169,8 @@ impl App {
             stop_hook_done: AtomicBool::new(false),
         }));
         app.write(crate::seed::seed).await?;
-        app.read(crate::perf::refresh).await?;
+        let instance = app.instance_id();
+        app.read(move |r| crate::perf::refresh(instance, r)).await?;
         if app.has_user().await? {
             app.end_setup();
         } else {
@@ -187,11 +188,12 @@ impl App {
         F: FnOnce(&Reader) -> Result<T> + Send + 'static,
         T: Send + 'static,
     {
+        let cell = crate::perf::cell(self.instance_id());
         let counter = crate::perf::current_counter();
         self.0
             .db
             .read(move |r| {
-                let _count = crate::perf::count_on_thread(counter);
+                let _count = crate::perf::count_on_thread(cell, counter);
                 f(r)
             })
             .await
@@ -211,11 +213,12 @@ impl App {
         F: FnOnce(&Tx) -> Result<T> + Send + 'static,
         T: Send + 'static,
     {
+        let cell = crate::perf::cell(self.instance_id());
         let counter = crate::perf::current_counter();
         self.0
             .db
             .write(actor, move |tx| {
-                let _count = crate::perf::count_on_thread(counter);
+                let _count = crate::perf::count_on_thread(cell, counter);
                 f(tx)
             })
             .await
@@ -223,6 +226,11 @@ impl App {
 
     pub fn registry(&self) -> &Registry {
         &self.0.shared.registry
+    }
+
+    /// The identity of this program in the process (its shared state).
+    pub fn instance_id(&self) -> usize {
+        Arc::as_ptr(&self.0.shared) as usize
     }
 
     pub fn clock(&self) -> &Clock {

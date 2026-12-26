@@ -362,6 +362,11 @@ impl Reader<'_> {
         &self.shared.registry
     }
 
+    /// The identity of this program in the process (its shared state).
+    pub fn instance_id(&self) -> usize {
+        Arc::as_ptr(self.shared) as usize
+    }
+
     /// The time zone of the office.
     pub fn office_zone(&self) -> Result<Tz> {
         let name: String = self.setting("timezone")?;

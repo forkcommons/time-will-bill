@@ -226,7 +226,8 @@ pub(crate) async fn send(app: &App, request: Request) -> Result<Reply> {
     let result = send_once(app, request).await;
     if let Some(hook) = hook {
         let (outcome, status) = match &result {
-            // As the old integration helper: only a status of 500 or more is an HTTP error.
+            // As the old integration helper `session_request`: only a status of 500 or more is
+            // an HTTP error.
             Ok(reply) if reply.status < 500 => ("ok", Some(reply.status)),
             Ok(reply) => ("http_error", Some(reply.status)),
             Err(_) => ("error", None),

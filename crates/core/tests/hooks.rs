@@ -14,7 +14,7 @@ use twb_core::serde_json::{Value, json};
 use twb_core::testing::TestApp;
 use twb_core::{
     Area, Ctx, Error, HookFuture, Hooks, Json, Need, OutsideCall, RequestInfo, Result, ServerError,
-    http,
+    Setting, Tx, http,
 };
 
 async fn item(c: Ctx) -> Result<Json<Value>> {
@@ -315,6 +315,29 @@ async fn a_clean_stop_runs_the_stop_hook_once() {
     assert_eq!(*STOPPED.lock().unwrap(), ["stopped"]);
     app.app.shutdown().await;
     assert_eq!(STOPPED.lock().unwrap().len(), 1);
+}
+
+// ---------------------------------------------------------------- settings changed
+
+static CHANGED: LazyLock<Mutex<Vec<String>>> = LazyLock::new(|| Mutex::new(Vec::new()));
+
+fn changed_hook(_tx: &Tx, key: &str) {
+    CHANGED.lock().unwrap().push(key.to_owned());
+}
+
+#[tokio::test]
+async fn the_settings_hook_hears_the_open_and_each_changed_setting() {
+    CHANGED.lock().unwrap().clear();
+    let area = Area::new("probe")
+        .settings(&[Setting::int("probe_ms", "0", "Probe limit")])
+        .hooks(Hooks {
+            settings_changed: Some(changed_hook),
+            ..Hooks::default()
+        });
+    let app = TestApp::new(vec![area]).await;
+    assert!(CHANGED.lock().unwrap().iter().any(|key| key.is_empty()));
+    app.write(|tx| tx.set_setting("probe_ms", "5")).await;
+    assert!(CHANGED.lock().unwrap().iter().any(|key| key == "probe_ms"));
 }
 
 // ---------------------------------------------------------------- registration

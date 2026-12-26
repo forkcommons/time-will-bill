@@ -59,5 +59,7 @@ pub(crate) fn seed(tx: &Tx) -> Result<()> {
             [now],
         )?;
     }
+    // The hooks hear that the office settings are loaded (an empty key).
+    crate::settings::notify_settings_changed(tx, "");
     Ok(())
 }

@@ -6,7 +6,6 @@
 //! `Content-Type: application/json` (see tools/services/opentelemetry/SOURCE.md).
 
 use std::collections::{BTreeMap, HashMap};
-use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, RwLock};
 use std::time::Duration;
 
@@ -24,21 +23,21 @@ tokio::task_local! {
 }
 
 /// Remembered for the reply header, which must be quick and cannot wait for a query. Kept by
-/// database, so that two programs in one process (tests) do not share it.
-static TRACING_ON: LazyLock<RwLock<HashMap<PathBuf, bool>>> =
+/// program (its shared state), so that two programs in one process (tests) do not share it.
+static TRACING_ON: LazyLock<RwLock<HashMap<usize, bool>>> =
     LazyLock::new(|| RwLock::new(HashMap::new()));
 
-/// Remembers whether tracing is on for a database.
-pub fn set_tracing_cached_for(key: &Path, on: bool) {
+/// Remembers whether tracing is on for a program.
+pub fn set_tracing_cached_for(instance: usize, on: bool) {
     TRACING_ON
         .write()
         .unwrap_or_else(|e| e.into_inner())
-        .insert(key.to_path_buf(), on);
+        .insert(instance, on);
 }
 
 /// Remembers whether tracing is on for the program of this app.
 pub fn set_tracing_cached(app: &App, on: bool) {
-    set_tracing_cached_for(app.database_path(), on);
+    set_tracing_cached_for(app.instance_id(), on);
 }
 
 /// True when tracing was on at the last check for the program of this app.
@@ -46,7 +45,7 @@ pub fn tracing_cached(app: &App) -> bool {
     TRACING_ON
         .read()
         .unwrap_or_else(|e| e.into_inner())
-        .get(app.database_path())
+        .get(&app.instance_id())
         .copied()
         .unwrap_or(false)
 }
