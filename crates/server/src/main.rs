@@ -12,6 +12,7 @@ use twb_core::{App, Options};
 const HELP: &str = "Time Will Bill
 
   twb [options]
+  twb setup-link [--data <folder>]   print the link for the first setup
 
   --data <folder>        where the database, files and logs are (or TWB_DATA)
   --listen <address>     default 127.0.0.1, only this computer (or TWB_LISTEN); 0.0.0.0 for the network
@@ -29,6 +30,7 @@ struct Args {
     proxies: Vec<String>,
     browser: bool,
     describe: bool,
+    setup_link: bool,
     print: Option<&'static str>,
 }
 
@@ -40,6 +42,7 @@ fn parse(
     let mut address = env("TWB_LISTEN");
     let mut port = env("TWB_PORT");
     let (mut proxies, mut browser, mut describe, mut print) = (Vec::new(), true, false, None);
+    let mut setup_link = false;
     while let Some(arg) = args.next() {
         let mut value = || args.next().ok_or_else(|| format!("{arg} needs a value"));
         match arg.as_str() {
@@ -49,6 +52,7 @@ fn parse(
             "--trusted-proxy" => proxies.push(value()?),
             "--no-browser" => browser = false,
             "--describe" => describe = true,
+            "setup-link" => setup_link = true,
             "--help" | "-h" => print = Some(HELP),
             "--version" | "-V" => print = Some(concat!("twb ", env!("CARGO_PKG_VERSION"))),
             other => return Err(format!("unknown option {other}\n\n{HELP}")),
@@ -68,6 +72,7 @@ fn parse(
         proxies,
         browser,
         describe,
+        setup_link,
         print,
     })
 }
@@ -127,14 +132,31 @@ async fn asked_to_stop() {
     tokio::select! { _ = interrupt => {}, _ = terminate => {} }
 }
 
-async fn run(args: Args) -> Result<(), String> {
-    let data_dir = match args.data {
-        Some(d) => d,
-        None => directories::ProjectDirs::from("", "", "Time Will Bill")
+fn data_folder(chosen: Option<PathBuf>) -> Result<PathBuf, String> {
+    match chosen {
+        Some(d) => Ok(d),
+        None => Ok(directories::ProjectDirs::from("", "", "Time Will Bill")
             .ok_or("no home folder; give --data <folder>")?
             .data_dir()
-            .to_path_buf(),
-    };
+            .to_path_buf()),
+    }
+}
+
+/// Only reads the file that the running program wrote: who may read the data folder may set up.
+fn print_setup_link(data: Option<PathBuf>) -> Result<(), String> {
+    let file = data_folder(data)?.join(twb_core::SETUP_LINK_FILE);
+    let link = std::fs::read_to_string(&file).map_err(|e| match e.kind() {
+        std::io::ErrorKind::NotFound => "There is no setup link: the setup is done, or the program has \
+             not started with this data folder yet."
+            .to_owned(),
+        _ => format!("cannot read {}: {e}", file.display()),
+    })?;
+    println!("{}", link.trim());
+    Ok(())
+}
+
+async fn run(args: Args) -> Result<(), String> {
+    let data_dir = data_folder(args.data)?;
     std::fs::create_dir_all(&data_dir)
         .map_err(|e| format!("cannot make {}: {e}", data_dir.display()))?;
     let _log = start_log(&data_dir)?;
@@ -167,8 +189,9 @@ async fn run(args: Args) -> Result<(), String> {
         data_dir.display()
     );
     println!("Time Will Bill runs at {url}");
+    let link = app.setup_link(&url).map_err(|e| e.message)?;
     if args.browser
-        && let Err(e) = open::that_detached(&url)
+        && let Err(e) = open::that_detached(link.as_deref().unwrap_or(&url))
     {
         tracing::warn!("could not open the browser: {e}");
     }
@@ -211,6 +234,15 @@ fn main() -> ExitCode {
                 println!("{v:#}");
                 ExitCode::SUCCESS
             }
+            Err(e) => {
+                eprintln!("{e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    if args.setup_link {
+        return match print_setup_link(args.data) {
+            Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("{e}");
                 ExitCode::FAILURE

@@ -31,7 +31,7 @@ pub mod types;
 pub mod user;
 pub mod web;
 
-pub use app::{App, Options};
+pub use app::{App, Options, SETUP_LINK_FILE};
 pub use db::{Actor, Change, Db, Reader, Tx};
 pub use dec::{Dec4, Dec8, currency_decimals};
 pub use error::{Error, Result};

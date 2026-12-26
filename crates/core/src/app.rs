@@ -48,6 +48,25 @@ struct Inner {
 #[derive(Clone)]
 pub struct App(Arc<Inner>);
 
+/// In the data folder while the first setup is open; `twb setup-link` prints what is in it.
+pub const SETUP_LINK_FILE: &str = "setup.link";
+const SETUP_CODE_FILE: &str = "setup.code";
+
+fn saved_code(dir: &std::path::Path) -> Option<String> {
+    let code = std::fs::read_to_string(dir.join(SETUP_CODE_FILE)).ok()?;
+    Some(code.trim().to_owned()).filter(|c| c.len() >= 20)
+}
+
+/// A file that only the user of the program can read.
+fn write_private(path: &std::path::Path, text: &str) -> Result<()> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    std::io::Write::write_all(&mut options.open(path)?, text.as_bytes())?;
+    Ok(())
+}
+
 fn proxy_warning(peer: IpAddr) -> String {
     format!(
         "A proxy at {peer} sends requests, but it is not in the list of trusted proxies. All visitors \
@@ -108,18 +127,18 @@ impl App {
             live: broadcast::Sender::new(256),
             stop: watch::Sender::new(false),
             has_user: AtomicBool::new(false),
-            setup_code: random_token()[..10].to_owned(),
+            setup_code: saved_code(&dir).unwrap_or_else(|| random_token()[..20].to_owned()),
             limit: RateLimit::default(),
             unknown_proxies: Mutex::default(),
             mail_sink: Mutex::new(None),
             stand_in: Mutex::new(None),
         }));
         app.write(crate::seed::seed).await?;
-        if !app.has_user().await? {
-            tracing::info!(
-                "first start: from another computer, the setup needs this code: {}",
-                app.0.setup_code
-            );
+        if app.has_user().await? {
+            app.end_setup();
+        } else {
+            write_private(&dir.join(SETUP_CODE_FILE), &app.0.setup_code)?;
+            tracing::info!("first start: `twb setup-link` prints the link for the setup");
         }
         Ok(app)
     }
@@ -244,9 +263,33 @@ impl App {
         Ok(found)
     }
 
-    /// The one-time code for a setup from another computer.
+    /// The one-time code that the first setup needs.
     pub(crate) fn setup_code(&self) -> &str {
         &self.0.setup_code
+    }
+
+    /// The link for the first setup of the program at `base` (`http://host:port`), also written to
+    /// [`SETUP_LINK_FILE`] in the data folder. `None` when the first admin exists. The code is behind
+    /// the `#`: a browser does not send that part to any server.
+    pub fn setup_link(&self, base: &str) -> Result<Option<String>> {
+        if self.0.has_user.load(Ordering::Relaxed) {
+            return Ok(None);
+        }
+        let link = format!(
+            "{}/setup#code={}",
+            base.trim_end_matches('/'),
+            self.0.setup_code
+        );
+        write_private(&self.data_dir().join(SETUP_LINK_FILE), &link)?;
+        Ok(Some(link))
+    }
+
+    /// The code and the link end when the first admin exists.
+    pub(crate) fn end_setup(&self) {
+        self.0.has_user.store(true, Ordering::Relaxed);
+        for name in [SETUP_CODE_FILE, SETUP_LINK_FILE] {
+            let _ = std::fs::remove_file(self.data_dir().join(name));
+        }
     }
 
     pub(crate) fn limit(&self) -> &RateLimit {

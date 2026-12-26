@@ -273,6 +273,11 @@ impl TestApp {
         }
     }
 
+    /// The code that the first setup needs.
+    pub fn setup_code(&self) -> String {
+        self.app.setup_code().to_owned()
+    }
+
     pub async fn admin(&self) -> Client {
         self.person("admin".into(), Vec::new(), "admin").await
     }

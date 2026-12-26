@@ -16,6 +16,13 @@ export default function Setup() {
   const [step, setStep] = useState(0);
   const [values, setValues] = useState<Values>({ currency: "EUR", timezone: Intl.DateTimeFormat().resolvedOptions().timeZone });
   const [done, setDone] = useState(false);
+  // The setup link carries the code behind "#", which no server gets. Take it and remove it from the address bar.
+  const [linkCode] = useState(() => {
+    const code = new URLSearchParams(location.hash.slice(1)).get("code") ?? "";
+    if (code) history.replaceState(history.state, "", location.pathname);
+    return code;
+  });
+  const [refused, setRefused] = useState(false);
   const state = useQuery({ queryKey: ["setup"], queryFn: () => api.get<{ needed: boolean; code_required?: boolean }>("/api/v1/setup/state") });
   if (state.isPending) return <Loading />;
   if (state.data && !state.data.needed && !done) return <Navigate to="/sign-in" replace />;
@@ -25,8 +32,8 @@ export default function Setup() {
       title: t("Your office"),
       fields: [
         { name: "office_name", label: t("Office name"), type: "text", required: true, autoComplete: "organization" },
-        // From another computer the program asks for the code that it wrote in its log file.
-        ...(state.data?.code_required ? [{ name: "code", label: t("Code from the log file of the program"), type: "text" as const, required: true }] : []),
+        // Opened without the setup link, or with an old one: the person enters the code of the link.
+        ...(state.data?.code_required && (!linkCode || refused) ? [{ name: "code", label: t("Code at the end of the setup link"), type: "text" as const, required: true }] : []),
       ],
     },
     {
@@ -54,14 +61,17 @@ export default function Setup() {
       throw new ApiError(422, "", "", { password_again: t("The passwords are not the same.") });
     }
     if (step < 2) return setStep(step + 1);
-    const { password_again: _, ...body } = all;
+    const { password_again: _, ...rest } = all;
+    const body = { ...rest, code: rest.code || linkCode };
     setDone(true);
     try {
       await api.postOpen("/api/v1/setup", body);
     } catch (e) {
       setDone(false);
+      const badCode = e instanceof ApiError && "code" in e.fields;
+      if (badCode) setRefused(true);
       // Go back to the step of the field that the program refused.
-      const at = e instanceof ApiError ? steps.findIndex((s) => s.fields.some((f) => f.name in e.fields)) : -1;
+      const at = badCode ? 0 : e instanceof ApiError ? steps.findIndex((s) => s.fields.some((f) => f.name in e.fields)) : -1;
       if (at >= 0) setStep(at);
       throw e;
     }

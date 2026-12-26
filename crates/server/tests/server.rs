@@ -148,17 +148,19 @@ fn the_program_starts_and_answers_with_safe_headers() {
         );
         assert!(data.join("twb.db").exists() && data.join("secret.key").exists());
 
-        // The code in the log opens the setup to someone who is not at this computer.
-        let code = (0..100)
-            .find_map(|_| {
-                std::thread::sleep(std::time::Duration::from_millis(50));
-                std::fs::read_dir(data.join("logs")).unwrap().find_map(|f| {
-                    let text = std::fs::read_to_string(f.unwrap().path()).unwrap();
-                    let after = text.split("needs this code: ").nth(1)?;
-                    Some(after.split_whitespace().next()?.to_owned())
-                })
-            })
-            .expect("the log has the code");
+        // `twb setup-link` prints the link; its code opens the setup, also through a proxy.
+        let out = Command::new(env!("CARGO_BIN_EXE_twb"))
+            .args(["setup-link", "--data"])
+            .arg(&data)
+            .output()
+            .unwrap();
+        let link = String::from_utf8_lossy(&out.stdout);
+        let (start, code) = link.trim().split_once("#code=").expect("a link");
+        assert_eq!(start, format!("{url}/setup"));
+        for log in std::fs::read_dir(data.join("logs")).unwrap() {
+            let text = std::fs::read_to_string(log.unwrap().path()).unwrap();
+            assert!(!text.contains(code), "the code is not in the log");
+        }
         let setup = serde_json::json!({"office_name": "A Test Office", "username": "owner",
             "password": "a-test-password", "code": code});
         assert_eq!(
@@ -180,9 +182,9 @@ async fn the_first_setup_makes_the_admin_and_sign_in_has_a_limit() {
     let app = TestApp::new(twb_server::areas()).await;
     let nobody = app.anonymous();
     assert_eq!(nobody.get("/api/v1/me").await.status, 401);
-    let setup = serde_json::json!({"office_name": "A Test Office", "username": "Owner", "password": "a-test-password",
+    let mut setup = serde_json::json!({"office_name": "A Test Office", "username": "Owner", "password": "a-test-password",
         "currency": "usd", "timezone": "Europe/Rome"});
-    // From another computer the code of the log is needed.
+    // Without the code of the setup link nobody gets in, also not from this computer.
     let outside = app.anonymous().with_header("x-forwarded-for", "192.0.2.9");
     let refused = outside.post("/api/v1/setup", setup.clone()).await;
     assert_eq!(
@@ -191,6 +193,7 @@ async fn the_first_setup_makes_the_admin_and_sign_in_has_a_limit() {
         "{}",
         refused.json
     );
+    setup["code"] = app.setup_code().into();
     assert_eq!(
         nobody
             .clone()
@@ -285,7 +288,8 @@ async fn live_updates_are_not_compressed() {
     let site = twb_server::site(&app.app);
     let server = twb_core::tokio::spawn(async move { twb_core::axum::serve(listener, site).await });
     let client = reqwest::Client::builder().no_proxy().build().unwrap();
-    let setup = serde_json::json!({"office_name": "A Test Office", "username": "owner", "password": "a-test-password"});
+    let setup = serde_json::json!({"office_name": "A Test Office", "username": "owner",
+        "password": "a-test-password", "code": app.setup_code()});
     let made = client
         .post(format!("{url}/api/v1/setup"))
         .header("x-twb", "1")

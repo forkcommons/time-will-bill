@@ -64,7 +64,7 @@ pub(crate) fn core_area() -> Area {
             )
             .post(
                 "/api/v1/setup",
-                Need::public("makes the first admin; local or with the code").before_setup(),
+                Need::public("makes the first admin; needs the code of the setup link").before_setup(),
                 setup,
             )
             .post("/api/v1/auth/login", Need::public("sign-in"), login)
@@ -125,7 +125,7 @@ async fn system_status(c: Ctx) -> Json<Value> {
 async fn setup_state(c: Ctx) -> Result<Json<Value>> {
     let needed = !c.app.has_user().await?;
     Ok(Json(
-        json!({"needed": needed, "code_required": needed && !c.local}),
+        json!({"needed": needed, "code_required": needed}),
     ))
 }
 
@@ -418,7 +418,7 @@ async fn setup(c: Ctx, headers: HeaderMap, Json(input): Json<Setup>) -> Result<R
     if c.app.has_user().await? {
         return Err(done());
     }
-    if !c.local && input.code.as_deref().map(str::trim) != Some(c.app.setup_code()) {
+    if input.code.as_deref().map(str::trim) != Some(c.app.setup_code()) {
         let ip = c.ip;
         c.write(move |tx| {
             auth::check_attempts(tx, ip, "setup")?;
@@ -427,7 +427,7 @@ async fn setup(c: Ctx, headers: HeaderMap, Json(input): Json<Setup>) -> Result<R
         .await?;
         return Err(Error::field(
             "code",
-            "Enter the code from the log file of the program.",
+            "Open the setup link of the program, or enter the code at its end.",
         ));
     }
     let username = clean_username(&input.username);
@@ -480,6 +480,7 @@ async fn setup(c: Ctx, headers: HeaderMap, Json(input): Json<Setup>) -> Result<R
             Ok((id, auth::create_session(tx, id, false)?))
         })
         .await?;
+    c.app.end_setup();
     let mut response = signed_in(&c, id, token, false).await?;
     *response.status_mut() = StatusCode::CREATED;
     Ok(response)

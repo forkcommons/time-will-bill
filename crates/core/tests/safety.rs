@@ -148,3 +148,45 @@ async fn forwarded_headers_from_an_unknown_proxy_give_a_warning() {
     assert!(warnings[0].as_str().unwrap().contains("127.0.0.1"));
     assert_eq!(app.member().await.get(status).await.status, 403);
 }
+
+fn setup(code: Option<&str>) -> twb_core::serde_json::Value {
+    json!({"office_name": "A Test Office", "username": "owner", "password": "a-test-password", "code": code})
+}
+
+#[tokio::test]
+async fn the_first_setup_always_needs_the_code_of_the_link() {
+    let app = TestApp::new(vec![]).await;
+    let here = app.anonymous();
+    let state = here.get("/api/v1/setup/state").await.json;
+    assert_eq!(state["code_required"], true);
+    // Even a browser that looks as if it were on this computer.
+    let refused = here.post("/api/v1/setup", setup(None)).await;
+    assert_eq!(refused.status, 400, "{}", refused.json);
+    assert!(refused.json["fields"]["code"].is_string());
+
+    let link = app.app.setup_link("http://127.0.0.1:8088").unwrap().unwrap();
+    let (start, code) = link.split_once("#code=").unwrap();
+    assert_eq!(start, "http://127.0.0.1:8088/setup");
+    let file = app.app.data_dir().join(twb_core::SETUP_LINK_FILE);
+    assert_eq!(std::fs::read_to_string(&file).unwrap().trim(), link);
+    assert_eq!(here.post("/api/v1/setup", setup(Some(code))).await.status, 201);
+    // The code ends with the first admin.
+    assert!(!file.exists());
+    assert_eq!(app.app.setup_link("http://127.0.0.1:8088").unwrap(), None);
+}
+
+#[tokio::test]
+async fn the_setup_link_stays_the_same_after_a_restart() {
+    let dir = std::env::temp_dir().join(format!("twb-link-{}", std::process::id()));
+    let options = Options {
+        data_dir: dir.clone(),
+        trusted_proxies: vec![],
+    };
+    let first = App::open(options.clone(), vec![]).await.unwrap();
+    let link = first.setup_link("http://127.0.0.1:1").unwrap();
+    drop(first);
+    let again = App::open(options, vec![]).await.unwrap();
+    assert_eq!(again.setup_link("http://127.0.0.1:1").unwrap(), link);
+    drop(again);
+    let _ = std::fs::remove_dir_all(dir);
+}
