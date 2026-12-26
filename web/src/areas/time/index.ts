@@ -15,7 +15,6 @@ export const routes: Area["routes"] = [
   { path: "/time-entries/:id/edit", module: timer, sample: "/time-entries/1/edit", load: () => import("./EntryEdit.tsx") },
   { path: "/timesheet", module: timesheet, load: () => import("./TimesheetDay.tsx") },
   { path: "/timesheet/week", module: timesheet, load: () => import("./TimesheetWeek.tsx") },
-  { path: "/approvals", module: "time_approvals", load: () => import("./Approvals.tsx") },
 ];
 
 export const menu: Area["menu"] = [
@@ -24,7 +23,6 @@ export const menu: Area["menu"] = [
   { id: "time_entries", group: "time", label: msg("Time Entries"), to: "/time-entries", module: timer },
   { id: "timesheet", group: "time", label: msg("Timesheet"), to: "/timesheet", module: timesheet },
   { id: "focus", group: "time", label: msg("Focus"), to: "/focus", module: timer },
-  { id: "time_approvals", group: "time", label: msg("Time Approvals"), to: "/approvals", module: "time_approvals" },
 ];
 
 export const commands: Area["commands"] = [
