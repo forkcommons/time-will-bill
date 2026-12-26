@@ -1,0 +1,473 @@
+id,where,note
+F02799,route:DELETE /api/v1/projects/{id},
+F02800,route:DELETE /api/v1/rate-overrides/{id},
+F02801,route:GET /api/v1/projects,
+F02802,route:GET /api/v1/projects/{id}/burndown,
+F02803,route:GET /api/v1/projects/{id}/costs,
+F02804,route:GET /api/v1/projects/{id}/goods,
+F02805,route:GET /api/v1/projects,
+F02806,route:GET /api/v1/projects/{id},
+F02807,route:GET /api/v1/projects/{id}/health,
+F02808,route:GET /api/v1/projects/{id}/milestones,
+F02809,route:GET /api/v1/projects/{id}/rate-overrides,
+F02810,route:GET /api/v1/rate-overrides/{id},
+F02811,route:PUT /api/v1/projects/{id};route:PATCH /api/v1/projects/{id},
+F02812,route:PUT /api/v1/rate-overrides/{id};route:PATCH /api/v1/rate-overrides/{id},
+F02813,route:POST /api/v1/projects,
+F02814,route:POST /api/v1/projects/{id}/milestones,
+F02815,route:POST /api/v1/projects/{id}/rate-overrides,
+F02816,route:POST /api/v1/projects/{id}/fees,
+F02817,route:POST /api/v1/projects/{id}/goods,
+F02818,route:POST /api/v1/projects/{id}/fees/monthly,
+F02819,route:POST /api/v1/projects/{id}/rate-overrides,
+F02820,merged:F03062,estimates vs actuals report; reports area
+F02821,route:POST /api/v1/projects/{id}/archive,
+F02822,route:POST /api/v1/projects/bulk-delete,
+F02823,merged:F03054,tasks area: bulk move tasks to another project
+F02824,route:POST /api/v1/projects/bulk-status-change,
+F02825,route:POST /api/v1/projects,
+F02826,route:POST /api/v1/projects,
+F02827,route:POST /api/v1/project-templates/{id}/create-project,
+F02828,route:POST /api/v1/projects/{id}/delete,
+F02829,merged:F03076,bills area: add project goods to a draft invoice
+F02830,route:PUT /api/v1/projects/{id}/fees/{fee_id},
+F02831,route:PUT /api/v1/projects/{id}/goods/{good_id},
+F02832,route:PATCH /api/v1/projects/{id};route:PUT /api/v1/projects/{id},
+F02833,route:PUT /api/v1/rate-overrides/{id},
+F02834,"none:Flask-SocketIO room, replaced by the live stream",
+F02835,"none:Flask-SocketIO room, replaced by the live stream",
+F02836,merged:F03062,analytics area: hours by project report
+F02837,route:GET /api/v1/projects,
+F02838,route:GET /api/v1/projects,?status=all&client=&search=&favorites=true&custom_field_* are accepted
+F02839,route:GET /api/v1/projects/{id},comments are in the project detail; client portal belongs to the portal area
+F02840,merged:F03062,analytics area: project efficiency report
+F02841,route:POST /api/v1/projects/{id}/reprice-unbilled,preview at GET
+F02842,route:POST /api/v1/projects/{id}/unarchive,
+F02843,route:POST /api/v1/projects/{id}/attachments,
+F02844,route:GET /api/v1/projects/{id},
+F02845,route:POST /api/v1/projects/{id}/activate,
+F02846,route:POST /api/v1/projects/{id}/attachments,
+F02847,route:DELETE /api/v1/project-costs/{id},
+F02848,route:DELETE /api/v1/recurring-costs/{id},
+F02849,route:POST /api/v1/projects/{id}/recurring-costs/{rid}/generate-now,
+F02850,route:POST /api/v1/projects/{id}/deactivate,
+F02851,route:POST /api/v1/projects/{id}/delete,
+F02852,route:POST /api/v1/projects/{id}/favorite,
+F02853,route:POST /api/v1/projects/{id}/fees,
+F02854,route:PUT /api/v1/projects/{id}/fees/{fee_id},
+F02855,route:DELETE /api/v1/projects/{id}/fees/{fee_id},
+F02856,route:POST /api/v1/projects/{id}/fees/monthly,
+F02857,route:DELETE /api/v1/projects/{id}/goods/{good_id},
+F02858,route:DELETE /api/v1/rate-overrides/{id},
+F02859,route:POST /api/v1/projects/{id}/unarchive,
+F02860,route:POST /api/v1/projects/{id}/unfavorite,
+F02861,route:DELETE /api/v1/projects/attachments/{attachment_id},
+F02862,route:POST /api/v1/projects/bulk-delete,
+F02863,route:POST /api/v1/projects/bulk-status-change,
+F02864,screen:/projects/:id,projects/view.html:85
+F02865,screen:/projects/:id,projects/add_good.html:80
+F02866,screen:/projects/:id,projects/goods.html:11
+F02867,screen:/projects/:id,projects/add_rate.html:61
+F02868,screen:/projects/:id,projects/goods.html:99
+F02869,screen:/projects/:id,projects/_fixed_fees.html:86
+F02870,screen:/projects/:id,projects/_fixed_fees.html:105
+F02871,screen:/projects/:id,projects/_projects_list.html:32
+F02872,screen:/projects/:id,projects/list.html:126
+F02873,screen:/projects/:id,projects/archive.html:84
+F02874,screen:/projects/:id,projects/view.html:61
+F02875,screen:/projects/:id,projects/_projects_list.html:26
+F02876,screen:/projects/:id,projects/list.html:120
+F02877,screen:/projects/new,components/inline_create_project_modal.html:57
+F02878,screen:/projects/:id,projects/view.html:502
+F02879,screen:/projects/:id,projects/archive.html:67
+F02880,screen:/projects/new,components/inline_create_project_modal.html:11
+F02881,screen:/projects/:id,projects/archive.html:64
+F02882,screen:/projects/:id,projects/view.html:46
+F02883,screen:/projects/new,components/inline_create_project_modal.html:58
+F02884,screen:/projects/:id,projects/create.html:156
+F02885,screen:/projects/:id,projects/list.html:14
+F02886,screen:/projects/:id,projects/create.html:55
+F02887,screen:/projects/:id,projects/_projects_list.html:285
+F02888,screen:/projects/:id,projects/list.html:386
+F02889,screen:/projects/:id,projects/view.html:33
+F02890,screen:/projects/:id,projects/_fixed_fees.html:52
+F02891,screen:/projects/:id,projects/_projects_list.html:34
+F02892,screen:/projects/:id,projects/list.html:128
+F02893,screen:/projects/:id,projects/view.html:545
+F02894,screen:/projects/:id,projects/view.html:107
+F02895,screen:/projects/:id,projects/_projects_list.html:154
+F02896,screen:/projects/:id,projects/list.html:255
+F02897,screen:/projects/:id,projects/view.html:16
+F02898,screen:/projects/:id,projects/view.html:11
+F02899,screen:/projects/:id,projects/_projects_list.html:18
+F02900,screen:/projects/:id,projects/list.html:112
+F02901,screen:/projects/:id,projects/_projects_list.html:14
+F02902,screen:/projects/:id,projects/list.html:108
+F02903,screen:/projects/:id,projects/view.html:38
+F02904,screen:/projects/:id,projects/view.html:55
+F02905,screen:/projects/:id,projects/_projects_list.html:11
+F02906,screen:/projects/:id,projects/list.html:105
+F02907,screen:/projects/:id,projects/archive.html:73
+F02908,screen:/projects/:id,projects/view.html:78
+F02909,screen:/projects/:id,projects/_projects_list.html:30
+F02910,screen:/projects/:id,projects/list.html:124
+F02911,screen:/projects/:id,projects/_projects_list.html:31
+F02912,screen:/projects/:id,projects/list.html:125
+F02913,screen:/projects/:id,projects/view.html:42
+F02914,screen:/projects/:id,projects/view.html:69
+F02915,screen:/projects/:id,base.html:149
+F02916,screen:/projects/:id,projects/archive.html:70
+F02917,screen:/projects/:id,projects/archive.html:61
+F02918,screen:/projects/:id,projects/view.html:50
+F02919,screen:/projects/:id,projects/_fixed_fees.html:48
+F02920,screen:/projects/:id,projects/edit.html:139
+F02921,screen:/projects/:id,projects/edit_good.html:79
+F02922,screen:/projects/:id,projects/edit_rate.html:66
+F02923,screen:/projects/:id,projects/list.html:25
+F02924,screen:/projects/:id,projects/view.html:99
+F02925,screen:/projects/:id,projects/view.html:472
+F02926,screen:/projects/:id,projects/reprice_unbilled.html:45
+F02927,screen:/projects/:id,projects/_projects_list.html:148
+F02928,screen:/projects/:id,projects/list.html:249
+F02929,screen:/projects/:id,projects/_projects_list.html:72
+F02930,screen:/projects/:id,projects/list.html:165
+F02931,screen:/projects/:id,projects/view.html:528
+F02932,route:GET /api/v1/projects/{id},ai area: project dict for the assistant
+F02933,route:GET /api/v1/projects/{id},export area: project dict
+F02934,route:POST /api/v1/projects/{id}/archive,
+F02935,route:POST /api/v1/projects/bulk-status-change,
+F02936,screen:/projects/new,"old form GET shows the form, POST creates"
+F02937,route:POST /api/v1/projects,JSON; old form types are in the screens
+F02938,route:POST /api/v1/projects,
+F02939,route:POST /api/v1/project-templates/{id}/create-project,
+F02940,event:project.created,chat area: listens for the project event
+F02941,merged:F03062,dashboard area: daily project breakdown
+F02942,merged:F03062,dashboard area: project breakdown
+F02943,route:GET /api/v1/projects/{id}/dashboard,reports area: project summary
+F02944,route:GET /api/v1/projects/{id},
+F02945,test:twb-projects::file_kinds_are_named_by_the_ending,
+F02946,test:twb-projects::file_kinds_are_named_by_the_ending,
+F02947,route:GET /api/v1/projects,
+F02948,route:PUT /api/v1/projects/{id},
+F02949,merged:F03265,harvest area: project facts loaded into the projects table
+F02950,none:old development seed data names only,
+F02951,column:projects.status;test:twb-projects::archive_with_a_reason_and_back,
+F02952,merged:F03062,dashboard area: chart colours
+F02953,screen:/projects/new,"new choice: hourly, fixed, nonbillable"
+F02954,screen:/projects/:id/edit,"new choice: hourly, fixed, nonbillable"
+F02955,screen:/projects/:id/goods,
+F02956,screen:/projects/:id/goods,
+F02957,screen:/projects,
+F02958,screen:/projects,
+F02959,screen:/projects,old command goto-projects
+F02960,screen:/projects/new,old command new-project
+F02961,column:project_attachments.description,
+F02962,column:project_attachments.file_path,
+F02963,column:project_attachments.file_size,
+F02964,column:project_attachments.filename,
+F02965,column:project_attachments.id,
+F02966,column:project_attachments.is_visible_to_client,
+F02967,column:project_attachments.mime_type,
+F02968,column:project_attachments.original_filename,
+F02969,column:project_attachments.project_id,
+F02970,column:project_attachments.uploaded_at,
+F02971,column:project_attachments.uploaded_by,
+F02972,column:projects.archived_at,
+F02973,column:projects.archived_by,
+F02974,column:projects.archived_reason,
+F02975,column:projects.billable,
+F02976,column:projects.billing_ref,
+F02977,column:projects.budget_amount,
+F02978,column:projects.budget_threshold_percent,
+F02979,column:projects.client_id,
+F02980,column:projects.code,
+F02981,column:projects.color,
+F02982,column:projects.created_at,
+F02983,column:projects.created_by,
+F02984,column:projects.custom_fields,
+F02985,column:projects.description,
+F02986,column:projects.estimated_hours,
+F02987,column:projects.hourly_rate,
+F02988,column:projects.id,
+F02989,column:projects.is_fixed_fee,
+F02990,column:projects.last_hours_layout,
+F02991,column:projects.last_line_template,
+F02992,column:projects.last_used_at,
+F02993,column:projects.name,
+F02994,column:projects.quote_id,
+F02995,column:projects.status,
+F02996,column:projects.updated_at,
+F02997,route:GET /api/v1/projects/{id},comments shown in the project detail
+F02998,route:GET /api/v1/projects/{id}/goods,
+F02999,route:POST /api/v1/projects/{id}/activate,
+F03000,test:twb-projects::the_health_and_burndown_count_hours_and_money,actual hours are total hours
+F03001,route:POST /api/v1/projects/{id}/archive,
+F03002,column:projects.archived_by,
+F03003,test:twb-projects::a_project_is_made_with_its_type_and_its_totals,
+F03004,route:POST /api/v1/projects/{id}/deactivate,
+F03005,route:PATCH /api/v1/projects/{id},custom fields are saved as a JSON object on the project
+F03006,route:GET /api/v1/projects/{id}/time-entries-overview,
+F03007,column:projects.custom_fields,links area: rendered links from custom fields
+F03008,route:GET /api/v1/projects/{id},user_totals in the project detail
+F03009,test:twb-projects::archive_with_a_reason_and_back,
+F03010,test:twb-projects::archive_with_a_reason_and_back,
+F03011,route:PATCH /api/v1/projects/{id},custom fields are saved as a JSON object on the project
+F03012,route:PATCH /api/v1/projects/{id},custom fields are saved as a JSON object on the project
+F03013,test:twb-projects::a_project_is_made_with_its_type_and_its_totals,
+F03014,test:twb-projects::a_project_is_made_with_its_type_and_its_totals,
+F03015,test:twb-projects::a_project_is_made_with_its_type_and_its_totals,
+F03016,column:projects.last_used_at,time area touches it when a timer or entry starts
+F03017,route:POST /api/v1/projects/{id}/unarchive,
+F03018,route:GET /api/v1/projects/attachments/{attachment_id}/download,
+F03019,test:twb-projects::file_kinds_are_named_by_the_ending,
+F03020,test:twb-projects::file_kinds_are_named_by_the_ending,
+F03021,test:twb-projects::file_kinds_are_named_by_the_ending,
+F03022,test:twb-projects::file_kinds_are_named_by_the_ending,
+F03023,route:GET /api/v1/projects/{id}/attachments,
+F03024,test:twb-projects::file_kinds_are_named_by_the_ending,
+F03025,test:twb-projects::file_kinds_are_named_by_the_ending,
+F03026,test:twb-projects::file_kinds_are_named_by_the_ending,
+F03027,test:twb-projects::fixed_fees_are_added_monthly_and_locked_on_a_bill,
+F03028,test:twb-projects::the_list_shows_only_projects_this_person_may_see,core user scope
+F03029,merged:F03076,bills area: move project goods to a draft invoice
+F03030,test:twb-projects::the_list_shows_only_projects_this_person_may_see,core user scope
+F03031,test:twb-projects::the_list_shows_only_projects_this_person_may_see,core user scope
+F03032,route:POST /api/v1/projects/{id}/archive,
+F03033,route:POST /api/v1/projects/{id}/archive,
+F03034,event:project.archived,chat area: listens for the project event
+F03035,merged:F03062,gantt area: progress from tasks
+F03036,merged:F03040,clients area: cascade when a client becomes non-billable
+F03037,merged:F03062,notifications area
+F03038,route:POST /api/v1/projects,
+F03039,route:POST /api/v1/project-templates/{id}/create-project,
+F03040,test:twb-projects::a_non_billable_client_makes_nonbillable_projects,
+F03041,event:project.created,chat area: listens for the project event
+F03042,test:twb-projects::fixed_fees_are_added_monthly_and_locked_on_a_bill,extras::fees_total_by_project
+F03043,event:project.created,chat area: listens for the project event
+F03044,route:GET /api/v1/projects,status=active by default
+F03045,route:GET /api/v1/projects,status=active by default
+F03046,test:twb-projects::the_list_shows_only_projects_this_person_may_see,
+F03047,route:GET /api/v1/projects/trackable,
+F03048,test:twb-projects::the_list_shows_only_projects_this_person_may_see,core user scope
+F03049,route:GET /api/v1/projects,?billing_type= filters billable projects
+F03050,route:GET /api/v1/projects/{id},
+F03051,route:GET /api/v1/projects/{id},comments in the project detail
+F03052,route:GET /api/v1/projects/{id}/costs,expenses area: project expenses
+F03053,merged:F03265,bills area: invoices of a project
+F03054,route:GET /api/v1/projects/{id},tasks in the project detail
+F03055,route:GET /api/v1/projects/{id}/time-entries-overview,
+F03056,merged:F03062,dashboard area: daily project breakdown
+F03057,test:twb-projects::the_list_shows_only_projects_this_person_may_see,time area: scope helper
+F03058,merged:F03062,dashboard area: project breakdown
+F03059,route:GET /api/v1/projects/{id},comments in the project detail
+F03060,test:twb-projects::archive_with_a_reason_and_back,screens show translated status badges
+F03061,screen:/projects,"status filter: all, active, inactive, archived"
+F03062,route:GET /api/v1/projects/{id}/dashboard,reports area: project summary
+F03063,route:GET /api/v1/projects/{id},
+F03064,route:GET /api/v1/projects/{id},
+F03065,route:GET /api/v1/projects/trackable,
+F03066,merged:F03062,notifications area: today summary
+F03067,column:projects.client_id,clients area
+F03068,event:project.created,
+F03069,merged:F03076,bills area: billable hours of projects
+F03070,route:GET /api/v1/projects/{id}/recurring-costs,
+F03071,route:GET /api/v1/projects,
+F03072,event:project.archived,portal area: client survey on project close
+F03073,event:project.updated,chat area: listens for the project event
+F03074,merged:F03076,bills area: primary project of an invoice
+F03075,test:twb-projects::fixed_fees_are_added_monthly_and_locked_on_a_bill,
+F03076,merged:F03265,bills area: projects of an invoice
+F03077,test:twb-projects::only_a_permitted_person_edits_or_deletes,
+F03078,route:GET /api/v1/projects;test:twb-projects::the_list_shows_only_projects_this_person_may_see,?q= searches name and description
+F03079,event:project.updated,chat area: listens for the project event
+F03080,route:GET /api/v1/projects/trackable,
+F03081,"none:old PostHog funnel tracking, the new program sends no usage statistics",
+F03082,"none:old PostHog funnel tracking, the new program sends no usage statistics",
+F03083,"none:old PostHog funnel tracking, the new program sends no usage statistics",
+F03084,route:POST /api/v1/projects/{id}/unarchive,
+F03085,route:PUT /api/v1/projects/{id},
+F03086,test:twb-projects::the_list_shows_only_projects_this_person_may_see,core user scope
+F03087,test:twb-projects::the_list_shows_only_projects_this_person_may_see,core user scope
+F03088,test:twb-projects::only_a_permitted_person_edits_or_deletes,
+F03089,test:twb-projects::only_a_permitted_person_edits_or_deletes,
+F03090,test:twb-projects::members_decide_who_may_track_time,
+F03091,test:twb-projects::the_list_shows_only_projects_this_person_may_see,core user scope
+F03092,test:twb-projects::the_list_shows_only_projects_this_person_may_see,core user scope
+F03093,route:GET /api/v1/projects,store::page and store rules
+F03094,route:GET /api/v1/projects,store rules and doors
+F03095,screen:/projects/:id,projects/_fixed_fees.html:47
+F03096,screen:/projects/new,components/inline_create_project_modal.html:52
+F03097,screen:/projects/:id,projects/add_good.html:72
+F03098,screen:/projects/:id,projects/create.html:75
+F03099,screen:/projects/:id,projects/edit.html:60
+F03100,screen:/projects/:id,projects/edit_good.html:71
+F03101,screen:/projects/:id,projects/create.html:97
+F03102,screen:/projects/:id,projects/edit.html:83
+F03103,screen:/projects/:id,projects/create.html:83
+F03104,screen:/projects/:id,projects/edit.html:69
+F03105,screen:/projects/:id,projects/create.html:104
+F03106,screen:/projects/:id,projects/edit.html:89
+F03107,screen:/projects/:id,projects/create.html:109
+F03108,screen:/projects/:id,projects/edit.html:93
+F03109,screen:/projects/:id,projects/add_good.html:30
+F03110,screen:/projects/:id,projects/edit_good.html:30
+F03111,screen:/projects/:id,projects/list.html:65
+F03112,screen:/projects/new,components/inline_create_project_modal.html:29
+F03113,screen:/projects/:id,projects/create.html:43
+F03114,screen:/projects/:id,projects/edit.html:35
+F03115,screen:/projects/:id,projects/create.html:34
+F03116,screen:/projects/:id,projects/edit.html:27
+F03117,screen:/projects/:id,projects/create.html:118
+F03118,screen:/projects/:id,projects/edit.html:101
+F03119,screen:/projects/:id,projects/add_good.html:67
+F03120,screen:/projects/:id,projects/edit_good.html:66
+F03121,screen:/projects/:id,projects/create.html:136
+F03122,screen:/projects/:id,projects/edit.html:119
+F03123,screen:/projects/:id,projects/list.html:84
+F03124,screen:/projects/:id,projects/add_good.html:25
+F03125,screen:/projects/:id,projects/create.html:66
+F03126,screen:/projects/:id,projects/edit.html:52
+F03127,screen:/projects/:id,projects/edit_good.html:25
+F03128,screen:/projects/:id,projects/view.html:490
+F03129,screen:/projects/:id,projects/add_rate.html:48
+F03130,screen:/projects/:id,projects/edit_rate.html:51
+F03131,screen:/projects/:id,projects/add_rate.html:52
+F03132,screen:/projects/:id,projects/edit_rate.html:56
+F03133,screen:/projects/:id,projects/list.html:75
+F03134,screen:/projects/:id,projects/_fixed_fees.html:45
+F03135,screen:/projects/:id,projects/view.html:485
+F03136,screen:/projects/:id,projects/_fixed_fees.html:99
+F03137,screen:/projects/new,components/inline_create_project_modal.html:46
+F03138,screen:/projects/:id,projects/add_rate.html:41
+F03139,screen:/projects/:id,projects/create.html:90
+F03140,screen:/projects/:id,projects/edit.html:76
+F03141,screen:/projects/:id,projects/edit_rate.html:44
+F03142,screen:/projects/:id,projects/view.html:494
+F03143,screen:/projects/:id,projects/_fixed_fees.html:102
+F03144,screen:/projects/new,components/inline_create_project_modal.html:25
+F03145,screen:/projects/:id,projects/_fixed_fees.html:43
+F03146,screen:/projects/:id,projects/add_good.html:20
+F03147,screen:/projects/:id,projects/create.html:29
+F03148,screen:/projects/:id,projects/edit.html:23
+F03149,screen:/projects/:id,projects/edit_good.html:20
+F03150,screen:/projects/:id,projects/add_good.html:57
+F03151,screen:/projects/:id,projects/edit_good.html:56
+F03152,screen:/projects/:id,projects/archive.html:43
+F03153,screen:/projects/:id,projects/list.html:42
+F03154,screen:/projects/:id,projects/add_good.html:41
+F03155,screen:/projects/:id,projects/edit_good.html:41
+F03156,screen:/projects/:id,projects/list.html:46
+F03157,screen:/projects/:id,projects/add_good.html:46
+F03158,screen:/projects/:id,projects/edit_good.html:46
+F03159,screen:/projects/:id,projects/add_good.html:62
+F03160,screen:/projects/:id,projects/edit_good.html:61
+F03161,screen:/projects/:id,projects/add_rate.html:30
+F03162,screen:/projects/:id,projects/edit_rate.html:30
+F03163,screen:/projects/:id,
+F03164,screen:/projects/:id,
+F03165,screen:/projects/:id,
+F03166,screen:/projects/:id,
+F03167,screen:/projects/:id,
+F03168,screen:/projects/:id,
+F03169,screen:/projects/:id,
+F03170,screen:/projects/:id/rates,
+F03171,screen:/projects/:id/archive,
+F03172,screen:/projects,
+F03173,screen:/projects,
+F03174,screen:/projects/new,
+F03175,screen:/projects/:id,
+F03176,screen:/projects/:id,
+F03177,screen:/projects/:id/goods,
+F03178,screen:/projects/:id,
+F03179,screen:/projects/:id,
+F03180,screen:/projects/:id,
+F03181,screen:/projects/:id/edit,
+F03182,screen:/projects/:id/rates,
+F03183,screen:/projects/:id/reprice,
+F03184,screen:/projects/:id/archive,
+F03185,screen:/projects/:id,
+F03186,event:project.updated,workflows area: update project action
+F03187,route:GET /api/v1/projects,repeat tasks area: active projects
+F03188,route:GET /api/v1/projects/{id}/dashboard,analytics area
+F03189,test:twb-projects::only_a_permitted_person_edits_or_deletes,tasks area: milestones permission
+F03190,route:GET /api/v1/projects/{id},comments area
+F03191,test:twb-projects::reprice_unbilled_changes_only_unbilled_entries,rate service reads the entry project
+F03192,test:twb-projects::fixed_fees_are_added_monthly_and_locked_on_a_bill,
+F03193,screen:/projects/:id,
+F03194,test:twb-projects::fixed_fees_are_added_monthly_and_locked_on_a_bill,
+F03195,test:twb-projects::fixed_fees_are_added_monthly_and_locked_on_a_bill,
+F03196,event:project.archived,gamification area
+F03197,merged:F03265,pdf area: project card on a bill
+F03198,merged:F03265,pdf area: project description on a bill
+F03199,merged:F03265,harvest area: load projects
+F03200,event:project.archived,chat area
+F03201,event:project.created,chat area
+F03202,event:project.updated,chat area
+F03203,merged:F03065,bills area: only visible projects
+F03204,route:GET /api/v1/projects/{id},ai area: project dict
+F03205,merged:F03265,harvest area: extra project data
+F03206,column:projects.name,harvest area: project name
+F03207,column:projects.name,bills area: project name on a line
+F03208,route:GET /api/v1/projects/{id},export area: project dict
+F03209,route:GET /api/v1/projects/trackable,timesheet area: projects grouped by client
+F03210,route:GET /api/v1/projects/people,active people for the rate picker
+F03211,test:twb-projects::only_a_permitted_person_edits_or_deletes,
+F03212,merged:F03076,bills area: projects to invoice
+F03213,merged:F03065,bills area: visible project ids
+F03214,test:twb-projects::members_decide_who_may_track_time,chat area: users with project access
+F03215,test:twb-projects::only_a_permitted_person_edits_or_deletes,
+F03216,screen:/projects/new,keyboard shortcut c p
+F03217,screen:/projects,keyboard shortcut g p
+F03218,"none:Flask-SocketIO room, replaced by the live stream",
+F03219,"none:Flask-SocketIO room, replaced by the live stream",
+F03220,screen:/project-templates,module project_templates (core MODULES)
+F03221,screen:/projects,module projects (core MODULES)
+F03222,screen:/projects,
+F03223,screen:/projects/:id,
+F03224,screen:/projects/:id/costs,
+F03225,screen:/projects/:id/costs,recurring costs on the costs page
+F03226,screen:/projects/:id/dashboard,
+F03227,screen:/projects/:id/goods,
+F03228,screen:/projects/:id/health,
+F03229,screen:/projects/:id/rates,
+F03230,screen:/projects/:id/time-entries,
+F03231,route:GET /api/v1/projects/attachments/{attachment_id}/download,
+F03232,route:GET /api/v1/projects/export,
+F03233,screen:/projects,"Escape closes menus, Enter opens the chosen row"
+F03234,screen:/projects/:id/archive;route:POST /api/v1/projects/{id}/archive,
+F03235,screen:/projects/:id/costs;route:PATCH /api/v1/project-costs/{id},
+F03236,screen:/projects/:id/costs;route:POST /api/v1/projects/{id}/costs,
+F03237,screen:/projects/:id/costs;route:PATCH /api/v1/recurring-costs/{id},
+F03238,screen:/projects/:id/costs;route:POST /api/v1/projects/{id}/recurring-costs,
+F03239,screen:/projects/:id/edit;route:PATCH /api/v1/projects/{id},
+F03240,screen:/projects/:id/goods;route:PUT /api/v1/projects/{id}/goods/{good_id},
+F03241,screen:/projects/:id/goods;route:POST /api/v1/projects/{id}/goods,
+F03242,screen:/projects/:id/rates;route:PUT /api/v1/rate-overrides/{id},
+F03243,screen:/projects/:id/rates;route:POST /api/v1/projects/{id}/rate-overrides,
+F03244,screen:/projects/:id/reprice;route:GET /api/v1/projects/{id}/reprice-unbilled;route:POST /api/v1/projects/{id}/reprice-unbilled,
+F03245,screen:/projects/new;route:POST /api/v1/projects,
+F03246,perm:archive_projects,
+F03247,perm:create_projects,
+F03248,perm:delete_all_projects,
+F03249,perm:delete_own_projects,
+F03250,perm:delete_projects,
+F03251,perm:edit_all_projects,
+F03252,perm:edit_own_projects,
+F03253,perm:edit_projects,
+F03254,perm:view_all_projects,
+F03255,perm:view_own_projects,
+F03256,perm:view_projects,
+F03257,screen:/projects/new,old deprecated script; the form is a kit form now
+F03258,screen:/projects/:id/archive,
+F03259,screen:/projects/new,billing type and client choice; a non-billable client forces not billable on the server
+F03260,screen:/projects/:id/edit,billing type and client choice; a non-billable client forces not billable on the server
+F03261,screen:/projects,"filters, bulk actions, menus, export and favorites in the list screen"
+F03262,none:Docker Compose setting of the old deployment,
+F03263,none:path default of the old Flask analytics setup,
+F03264,column:project_attachments.project_id,
+F03265,column:projects.id,
+F03266,event:project.archived,
+F03267,event:project.created,
+F03268,event:project.deleted,
+F03269,event:project.unarchived,
+F03270,event:project.updated,

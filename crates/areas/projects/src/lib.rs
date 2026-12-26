@@ -18,6 +18,14 @@ pub fn area() -> Area {
             r.get("/api/v1/projects", read(), api::list)
                 .post("/api/v1/projects", write(), api::create)
                 .get("/api/v1/projects/export", read(), api::export)
+                .get("/api/v1/projects/clients", read(), api::clients)
+                .get("/api/v1/projects/custom-fields", read(), api::custom_fields)
+                .get("/api/v1/projects/people", read(), api::people)
+                .get(
+                    "/api/v1/projects/expense-categories",
+                    read(),
+                    api::expense_categories,
+                )
                 .get("/api/v1/projects/trackable", read(), api::trackable)
                 .post("/api/v1/projects/bulk-delete", write(), api::bulk_delete)
                 .post(
@@ -257,6 +265,10 @@ twb_core::export_types!(
     views::DayGroup,
     views::EntriesOverview,
     store::RepriceResult,
+    api::ClientOption,
+    api::CustomFieldDef,
+    api::PersonOption,
+    api::ExpenseCategoryOption,
     twb_core::Page<store::Project>,
     twb_core::ListQuery,
 );

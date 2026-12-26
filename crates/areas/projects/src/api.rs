@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use ts_rs::TS;
 use twb_core::axum::http::StatusCode;
@@ -1213,11 +1213,31 @@ pub async fn upload_attachment(
             ATTACHMENT_RULES,
         )
         .await?;
-    let description = upload.fields.get("description").cloned();
-    let visible = upload.fields.get("is_visible_to_client").is_some_and(|v| {
-        let v = v.trim().to_ascii_lowercase();
-        matches!(v.as_str(), "true" | "1" | "on" | "yes")
+    let data: Value = upload
+        .fields
+        .get("data")
+        .and_then(|text| serde_json::from_str(text).ok())
+        .unwrap_or(Value::Null);
+    let description = upload.fields.get("description").cloned().or_else(|| {
+        data.get("description")
+            .and_then(|v| v.as_str())
+            .map(str::to_owned)
     });
+    let visible_text = upload.fields.get("is_visible_to_client").cloned();
+    let visible = match visible_text.as_deref() {
+        Some(v) => {
+            let v = v.trim().to_ascii_lowercase();
+            matches!(v.as_str(), "true" | "1" | "on" | "yes")
+        }
+        None => match data.get("is_visible_to_client") {
+            Some(Value::Bool(b)) => *b,
+            Some(Value::String(s)) => {
+                let s = s.trim().to_ascii_lowercase();
+                matches!(s.as_str(), "true" | "1" | "on" | "yes")
+            }
+            _ => false,
+        },
+    };
     let original = stored.name.clone();
     let path = stored.path.clone();
     let size = stored.size as i64;
@@ -1275,6 +1295,136 @@ pub async fn delete_attachment(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value
         let _ = c.app.files().delete(&path).await;
     }
     Ok(Json(json!({"message": "Attachment deleted successfully"})))
+}
+
+// ---------------------------------------------------------------------------
+// Choices of the screens: clients, custom fields and people
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, TS)]
+pub struct ClientOption {
+    pub id: i64,
+    pub name: String,
+    pub billable: bool,
+    pub default_hourly_rate: Option<Dec4>,
+}
+
+pub async fn clients(c: Ctx) -> Result<Json<Value>> {
+    let user = c.user()?;
+    let list = c
+        .read(move |r| {
+            let scope = user.scope(r)?;
+            let cond = scope.clients("c.id");
+            let mut q = r.prepare(&format!(
+                "SELECT c.id, c.name, c.billable, c.default_hourly_rate FROM clients c
+                 WHERE c.status = 'active' AND {cond} ORDER BY c.name"
+            ))?;
+            let rows = q.query_map([], |x| {
+                Ok(ClientOption {
+                    id: x.get(0)?,
+                    name: x.get(1)?,
+                    billable: x.get(2)?,
+                    default_hourly_rate: x.get(3)?,
+                })
+            })?;
+            Ok(rows.collect::<twb_core::rusqlite::Result<Vec<_>>>()?)
+        })
+        .await?;
+    Ok(Json(json!({ "clients": list })))
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+pub struct CustomFieldDef {
+    pub id: i64,
+    pub field_key: String,
+    pub label: String,
+    pub description: Option<String>,
+    pub is_mandatory: bool,
+    pub order: i64,
+}
+
+pub async fn custom_fields(c: Ctx) -> Result<Json<Value>> {
+    let user = c.user()?;
+    let list = c
+        .read(move |r| {
+            if !(user.is_admin
+                || user.can_any(&["view_projects", "view_all_projects", "view_own_projects"]))
+            {
+                return Err(Error::forbidden());
+            }
+            let mut q = r.prepare(
+                "SELECT id, field_key, label, description, is_mandatory, \"order\" FROM custom_field_definitions
+                 WHERE entity_type = 'project' AND is_active = 1 ORDER BY \"order\", id",
+            )?;
+            let rows = q.query_map([], |x| {
+                Ok(CustomFieldDef {
+                    id: x.get(0)?,
+                    field_key: x.get(1)?,
+                    label: x.get(2)?,
+                    description: x.get(3)?,
+                    is_mandatory: x.get(4)?,
+                    order: x.get(5)?,
+                })
+            })?;
+            Ok(rows.collect::<twb_core::rusqlite::Result<Vec<_>>>()?)
+        })
+        .await?;
+    Ok(Json(json!({ "custom_fields": list })))
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+pub struct PersonOption {
+    pub id: i64,
+    pub username: String,
+    pub name: String,
+}
+
+pub async fn people(c: Ctx) -> Result<Json<Value>> {
+    let _user = c.user()?;
+    let list = c
+        .read(move |r| {
+            let mut q = r.prepare(
+                "SELECT id, username, coalesce(nullif(trim(full_name), ''), username) FROM users
+                 WHERE is_active = 1 ORDER BY username LIMIT 500",
+            )?;
+            let rows = q.query_map([], |x| {
+                Ok(PersonOption {
+                    id: x.get(0)?,
+                    username: x.get(1)?,
+                    name: x.get(2)?,
+                })
+            })?;
+            Ok(rows.collect::<twb_core::rusqlite::Result<Vec<_>>>()?)
+        })
+        .await?;
+    Ok(Json(json!({ "people": list })))
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+pub struct ExpenseCategoryOption {
+    pub id: i64,
+    pub name: String,
+    pub code: Option<String>,
+}
+
+pub async fn expense_categories(c: Ctx) -> Result<Json<Value>> {
+    let _user = c.user()?;
+    let list = c
+        .read(move |r| {
+            let mut q = r.prepare(
+                "SELECT id, name, code FROM expense_categories WHERE is_active = 1 ORDER BY name",
+            )?;
+            let rows = q.query_map([], |x| {
+                Ok(ExpenseCategoryOption {
+                    id: x.get(0)?,
+                    name: x.get(1)?,
+                    code: x.get(2)?,
+                })
+            })?;
+            Ok(rows.collect::<twb_core::rusqlite::Result<Vec<_>>>()?)
+        })
+        .await?;
+    Ok(Json(json!({ "expense_categories": list })))
 }
 
 // ---------------------------------------------------------------------------

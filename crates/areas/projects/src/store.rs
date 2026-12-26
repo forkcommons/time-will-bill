@@ -1197,6 +1197,17 @@ pub fn set_members(
     if !can_edit_api(user, raw.created_by) {
         return Err(Error::forbidden());
     }
+    let mut old_roles: std::collections::BTreeMap<i64, String> = std::collections::BTreeMap::new();
+    {
+        let mut q =
+            tx.prepare("SELECT user_id, role FROM project_members WHERE project_id = ?1")?;
+        for row in q.query_map([project_id], |x| {
+            Ok((x.get::<_, i64>(0)?, x.get::<_, String>(1)?))
+        })? {
+            let (uid, role) = row?;
+            old_roles.insert(uid, role);
+        }
+    }
     let mut seen = std::collections::BTreeSet::new();
     let mut clean = Vec::new();
     for member in list {
@@ -1225,7 +1236,9 @@ pub fn set_members(
             }
             Some(_) => {}
         }
-        let role = rules::clean_text(member.role.clone()).unwrap_or_else(|| "member".to_owned());
+        let role = rules::clean_text(member.role.clone())
+            .or_else(|| old_roles.get(&member.user_id).cloned())
+            .unwrap_or_else(|| "member".to_owned());
         if role.chars().count() > 50 {
             return Err(Error::field(
                 "members",

@@ -1,0 +1,82 @@
+id,where,note
+F13923,route:GET /api/v1/project-templates,
+F13924,route:GET /api/v1/project-templates/{id},
+F13925,route:POST /api/v1/project-templates;test:twb-projecttemplates::a_template_is_made_changed_and_deleted_by_its_creator,
+F13926,route:PUT /api/v1/project-templates/{id};test:twb-projecttemplates::a_template_is_made_changed_and_deleted_by_its_creator,
+F13927,route:GET /api/v1/project-templates,"?page, ?category, ?public"
+F13928,route:DELETE /api/v1/project-templates/{id},
+F13929,screen:/project-templates/new,
+F13930,screen:/project-templates/:id/edit,
+F13931,screen:/project-templates/:id/create-project,
+F13932,screen:/project-templates/:id,
+F13933,screen:/project-templates/new,
+F13934,screen:/project-templates,
+F13935,screen:/project-templates,filter by category and public
+F13936,screen:/project-templates/:id/edit,
+F13937,screen:/project-templates/:id/edit,
+F13938,route:POST /api/v1/project-templates,
+F13939,route:PUT /api/v1/project-templates/{id},
+F13940,screen:/project-templates/new,"low, medium, high"
+F13941,screen:/project-templates/:id/edit,"low, medium, high"
+F13942,screen:/project-templates/:id/edit,"low, medium, high"
+F13943,column:project_templates.category,
+F13944,column:project_templates.config,
+F13945,column:project_templates.created_at,
+F13946,column:project_templates.created_by,
+F13947,column:project_templates.description,
+F13948,column:project_templates.id,
+F13949,column:project_templates.is_public,
+F13950,column:project_templates.last_used_at,
+F13951,column:project_templates.name,
+F13952,column:project_templates.tags,
+F13953,column:project_templates.tasks,
+F13954,column:project_templates.updated_at,
+F13955,column:project_templates.usage_count,
+F13956,route:POST /api/v1/project-templates;test:twb-projecttemplates::a_template_is_made_changed_and_deleted_by_its_creator,
+F13957,route:DELETE /api/v1/project-templates/{id};test:twb-projecttemplates::a_template_is_made_changed_and_deleted_by_its_creator,
+F13958,route:GET /api/v1/project-templates/{id},
+F13959,route:GET /api/v1/project-templates,
+F13960,route:PUT /api/v1/project-templates/{id},
+F13961,route:GET /api/v1/project-templates,store rules and doors
+F13962,screen:/project-templates,project_templates/create.html:46
+F13963,screen:/project-templates,project_templates/edit.html:46
+F13964,screen:/project-templates,project_templates/create.html:63
+F13965,screen:/project-templates,project_templates/edit.html:63
+F13966,screen:/project-templates,project_templates/create.html:31
+F13967,screen:/project-templates,project_templates/edit.html:31
+F13968,screen:/project-templates,project_templates/list.html:23
+F13969,screen:/project-templates,project_templates/create_project.html:41
+F13970,screen:/project-templates,project_templates/create.html:26
+F13971,screen:/project-templates,project_templates/edit.html:26
+F13972,screen:/project-templates,project_templates/create.html:58
+F13973,screen:/project-templates,project_templates/edit.html:58
+F13974,screen:/project-templates,project_templates/create.html:53
+F13975,screen:/project-templates,project_templates/create_project.html:37
+F13976,screen:/project-templates,project_templates/edit.html:53
+F13977,screen:/project-templates,project_templates/create.html:100
+F13978,screen:/project-templates,project_templates/edit.html:130
+F13979,screen:/project-templates,project_templates/create.html:21
+F13980,screen:/project-templates,project_templates/create_project.html:27
+F13981,screen:/project-templates,project_templates/edit.html:21
+F13982,screen:/project-templates,project_templates/list.html:32
+F13983,screen:/project-templates,project_templates/create.html:36
+F13984,screen:/project-templates,project_templates/edit.html:36
+F13985,screen:/project-templates,project_templates/create.html:88
+F13986,screen:/project-templates,project_templates/edit.html:91
+F13987,screen:/project-templates,project_templates/create.html:76
+F13988,screen:/project-templates,project_templates/edit.html:79
+F13989,screen:/project-templates,project_templates/create.html:80
+F13990,screen:/project-templates,project_templates/edit.html:83
+F13991,screen:/project-templates,
+F13992,screen:/project-templates/:id/create-project;route:POST /api/v1/project-templates/{id}/create-project,
+F13993,screen:/project-templates/new;route:POST /api/v1/project-templates,
+F13994,screen:/project-templates/:id/edit;route:PUT /api/v1/project-templates/{id},
+F13995,screen:/project-templates,
+F13996,screen:/project-templates/:id,
+F13997,screen:/project-templates/:id/create-project;route:POST /api/v1/project-templates/{id}/create-project,
+F13998,screen:/project-templates/:id/edit;route:PUT /api/v1/project-templates/{id},
+F13999,screen:/project-templates/new;route:POST /api/v1/project-templates,
+F14000,setting:ui_show_project_templates,
+F14001,screen:/project-templates/new,
+F14002,screen:/project-templates/:id/edit,
+F14003,column:project_templates.id,
