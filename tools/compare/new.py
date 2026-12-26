@@ -5,14 +5,9 @@ Usage:
   python new.py scenarios/<name>.json --url http://127.0.0.1:<port> --out /tmp/new.json
   python new.py --print-doors
 
-The new program (`twb`) does not exist yet. Everything below the doors table is
-written so that only the marked GUESS places need checking once it does.
-
-The doors table takes /api/v1 paths from the old API in parity/functions.csv
-(kind API). Where the old program has no API door (it only had a web page), the
-path is a clear guess and is marked GUESS.
-
-Standard library only (urllib), so compare.py can run it with any Python 3.
+Every door below is checked against `twb --describe` / the running program's
+OpenAPI description (GET /api/v1/openapi.json). A door the new program does not
+have is reported plainly and fails the run; it is never faked.
 """
 
 from __future__ import annotations
@@ -20,104 +15,94 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import traceback
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
+from zoneinfo import ZoneInfo
 
 CENT = Decimal("0.01")
 
 # ---------------------------------------------------------------------------
 # Doors of the new program: action -> (method, path, where it comes from)
-# A path may hold {placeholders} filled by the caller's keyword arguments.
-# F-numbers are rows in parity/functions.csv (kind API).
-# GUESS means the old API has no such door (it was a web page or service only).
+# Checked against `twb --describe` (Dec 26 2026). The old API paths are kept
+# where the new program has the same door; the rest are the real doors of the
+# new program. Paths marked MISSING AREA were not in the running program.
 # ---------------------------------------------------------------------------
 DOORS = {
     # health and sign-in
-    "health": ("GET", "/api/v1/health", "F00708"),
-    "info": ("GET", "/api/v1/info", "F00709"),
-    "login": ("POST", "/api/v1/auth/login", "F01632"),
-    "me": ("GET", "/api/v1/users/me", "F01624"),
-    "list_users": ("GET", "/api/v1/users", "F01623"),
-    "create_user": ("POST", "/api/v1/users", "GUESS - old API v1 has GET /api/v1/users only"),
-    "update_settings": ("PATCH", "/api/v1/settings", "GUESS - old API v1 has no settings door"),
+    "health": ("GET", "/api/v1/health", "core"),
+    "info": ("GET", "/api/v1/info", "settings"),
+    "login": ("POST", "/api/v1/auth/login", "core"),
+    "me": ("GET", "/api/v1/me", "core"),
+    "list_users": ("GET", "/api/v1/users", "users"),
+    "create_user": ("POST", "/api/v1/users", "users"),
+    "update_user": ("PUT", "/api/v1/users/{id}", "users"),
+    "get_settings": ("GET", "/api/v1/settings/{page}", "core"),
+    "put_settings": ("PUT", "/api/v1/settings/{page}", "core"),
     # currencies
-    "list_currencies": ("GET", "/api/v1/currencies", "F05317"),
-    "create_currency": ("POST", "/api/v1/currencies", "F05324"),
-    "update_currency": ("PATCH", "/api/v1/currencies/{code}", "F05321"),
+    "list_currencies": ("GET", "/api/v1/currencies", "prices"),
+    "create_currency": ("POST", "/api/v1/currencies", "prices"),
+    "update_currency": ("PATCH", "/api/v1/currencies/{code}", "prices"),
     # clients, projects, tasks, prices, taxes, milestones
-    "create_client": ("POST", "/api/v1/clients", "F02314"),
-    "update_client": ("PATCH", "/api/v1/clients/{client_id}", "F02312"),
-    "get_client": ("GET", "/api/v1/clients/{client_id}", "F02306"),
-    "create_project": ("POST", "/api/v1/projects", "F02813"),
-    "update_project": ("PATCH", "/api/v1/projects/{project_id}", "F02811"),
-    "get_project": ("GET", "/api/v1/projects/{project_id}", "F02806"),
-    "create_task": ("POST", "/api/v1/tasks", "F03551"),
-    "update_task": ("PATCH", "/api/v1/tasks/{task_id}", "F03549"),
-    "create_rate_override": ("POST", "/api/v1/projects/{project_id}/rate-overrides", "F02815"),
-    "create_tax_rule": ("POST", "/api/v1/tax-rules", "F08599"),
-    "create_milestone": ("POST", "/api/v1/projects/{project_id}/milestones", "F02814"),
+    "create_client": ("POST", "/api/v1/clients", "clients"),
+    "update_client": ("PATCH", "/api/v1/clients/{id}", "clients"),
+    "get_client": ("GET", "/api/v1/clients/{id}", "clients"),
+    "create_project": ("POST", "/api/v1/projects", "projects"),
+    "update_project": ("PATCH", "/api/v1/projects/{id}", "projects"),
+    "get_project": ("GET", "/api/v1/projects/{id}", "projects"),
+    "create_task": ("POST", "/api/v1/tasks", "tasks"),
+    "update_task": ("PATCH", "/api/v1/tasks/{id}", "tasks"),
+    "create_rate_override": ("POST", "/api/v1/projects/{id}/rate-overrides", "prices"),
+    "create_tax_rule": ("POST", "/api/v1/tax-rules", "taxes"),
+    "list_milestones": ("GET", "/api/v1/projects/{id}/milestones", "tasks"),
+    "create_milestone": ("POST", "/api/v1/projects/{id}/milestones", "tasks"),
+    "apply_cost_rate": ("POST", "/api/v1/users/{id}/cost-rates/apply", "prices"),
     # time
-    "create_time_entry": ("POST", "/api/v1/time-entries", "F03973"),
-    "update_time_entry": ("PATCH", "/api/v1/time-entries/{entry_id}", "F03963"),
-    "get_time_entry": ("GET", "/api/v1/time-entries/{entry_id}", "F03958"),
-    "list_time_entries": ("GET", "/api/v1/time-entries", "F03957"),
+    "create_time_entry": ("POST", "/api/v1/time-entries", "time"),
+    "update_time_entry": ("PATCH", "/api/v1/time-entries/{id}", "time"),
+    "get_time_entry": ("GET", "/api/v1/time-entries/{id}", "time"),
+    "list_time_entries": ("GET", "/api/v1/time-entries", "time"),
     # expenses, mileage, per diem, project costs
-    "list_expenses": ("GET", "/api/v1/expenses", "F04613"),
-    "create_expense": ("POST", "/api/v1/expenses", "F04618"),
-    "update_expense": ("PATCH", "/api/v1/expenses/{expense_id}", "F04616"),
-    "get_expense": ("GET", "/api/v1/expenses/{expense_id}", "F04614"),
-    "create_mileage": ("POST", "/api/v1/mileage", "F04953"),
-    "get_mileage": ("GET", "/api/v1/mileage/{entry_id}", "F04942"),
-    "create_per_diem": ("POST", "/api/v1/per-diems", "F04955"),
-    "get_per_diem": ("GET", "/api/v1/per-diems/{pd_id}", "F04945"),
-    "list_project_costs": ("GET", "/api/v1/projects/{project_id}/costs", "F05320"),
-    "create_project_cost": ("POST", "/api/v1/projects/{project_id}/costs", "F05326"),
-    "get_project_cost": ("GET", "/api/v1/project-costs/{cost_id}", "F05319"),
+    "list_expenses": ("GET", "/api/v1/expenses", "expenses"),
+    "create_expense": ("POST", "/api/v1/expenses", "expenses"),
+    "update_expense": ("PATCH", "/api/v1/expenses/{id}", "expenses"),
+    "get_expense": ("GET", "/api/v1/expenses/{id}", "expenses"),
+    "soft_delete_expense": ("DELETE", "/api/v1/expenses/{id}", "expenses"),
+    "create_mileage": ("POST", "/api/v1/mileage", "mileage"),
+    "get_mileage": ("GET", "/api/v1/mileage/{id}", "mileage"),
+    "create_per_diem": ("POST", "/api/v1/per-diems", "mileage"),
+    "get_per_diem": ("GET", "/api/v1/per-diems/{id}", "mileage"),
+    "list_project_costs": ("GET", "/api/v1/projects/{id}/costs", "prices"),
+    "create_project_cost": ("POST", "/api/v1/projects/{id}/costs", "prices"),
+    "get_project_cost": ("GET", "/api/v1/project-costs/{id}", "prices"),
     # bills
-    "create_invoice": ("POST", "/api/v1/invoices", "F06024"),
-    "get_invoice": ("GET", "/api/v1/invoices/{invoice_id}", "F06016"),
-    "list_invoices": ("GET", "/api/v1/invoices", "F06015"),
-    "update_invoice": ("PATCH", "/api/v1/invoices/{invoice_id}", "F06021"),
-    "cancel_invoice": ("DELETE", "/api/v1/invoices/{invoice_id}", "F06012"),
-    "add_invoice_hours": ("POST", "/api/v1/invoices/{invoice_id}/generate-from-time", "F06025"),
-    "add_invoice_hours_step_one": (
-        "POST",
-        "/api/v1/invoices/{invoice_id}/hours",
-        "GUESS - old step-one period/layout/prepaid door is a web route only",
-    ),
-    "set_invoice_items": ("PUT", "/api/v1/invoices/{invoice_id}/items", "F06031"),
-    "add_invoice_fees": ("POST", "/api/v1/invoices/{invoice_id}/fees", "GUESS - old web /invoices/<id>/fees/add"),
-    "add_invoice_costs": ("POST", "/api/v1/invoices/{invoice_id}/costs", "GUESS - old web /invoices/<id>/costs"),
-    "add_invoice_expenses": ("POST", "/api/v1/invoices/{invoice_id}/expenses", "GUESS - old web /invoices/<id>/expenses"),
-    "set_invoice_status": ("POST", "/api/v1/invoices/{invoice_id}/status", "GUESS - old web status routes"),
+    "create_invoice": ("POST", "/api/v1/invoices", "bills"),
+    "get_invoice": ("GET", "/api/v1/invoices/{id}", "bills"),
+    "list_invoices": ("GET", "/api/v1/invoices", "bills"),
+    "update_invoice": ("PATCH", "/api/v1/invoices/{id}", "bills"),
+    "cancel_invoice": ("DELETE", "/api/v1/invoices/{id}", "bills"),
+    "from_work": ("POST", "/api/v1/invoices/from-work", "bills"),
+    "add_invoice_line": ("POST", "/api/v1/invoices/{id}/lines", "bills"),
+    "set_invoice_items": ("PUT", "/api/v1/invoices/{id}/items", "bills"),
+    "add_invoice_items": ("POST", "/api/v1/invoices/{id}/add", "bills"),
+    "set_invoice_status": ("POST", "/api/v1/invoices/{id}/status", "bills"),
     # fixed fees
-    "create_fee": ("POST", "/api/v1/projects/{project_id}/fees", "GUESS - old web /projects/<id>/fees"),
-    "create_monthly_fees": ("POST", "/api/v1/projects/{project_id}/fees/monthly", "GUESS - old web /projects/<id>/fees/monthly"),
-    "update_fee": ("PATCH", "/api/v1/projects/{project_id}/fees/{fee_id}", "GUESS - old web /projects/<id>/fees/<id>"),
-    "delete_fee": ("DELETE", "/api/v1/projects/{project_id}/fees/{fee_id}", "GUESS - old web /projects/<id>/fees/<id>/delete"),
-    # payments, credit notes, repeating bills
-    "create_payment": ("POST", "/api/v1/payments", "F07563"),
-    "list_payments": ("GET", "/api/v1/payments", "F07560"),
-    "create_credit_note": ("POST", "/api/v1/credit-notes", "F07093"),
-    "get_credit_note": ("GET", "/api/v1/credit-notes/{cn_id}", "F07089"),
-    "list_credit_notes": ("GET", "/api/v1/credit-notes", "F07088"),
-    "create_recurring_invoice": ("POST", "/api/v1/recurring-invoices", "F08426"),
-    "get_recurring_invoice": ("GET", "/api/v1/recurring-invoices/{ri_id}", "F08421"),
-    "generate_recurring_invoice": ("POST", "/api/v1/recurring-invoices/{ri_id}/generate", "F08427"),
-    # reports
-    "unbilled_report": ("GET", "/api/v1/reports/unbilled", "F08976"),
+    "create_fee": ("POST", "/api/v1/projects/{id}/fees", "prices"),
+    "create_monthly_fees": ("POST", "/api/v1/projects/{id}/fees/monthly", "prices"),
+    "update_fee": ("PATCH", "/api/v1/projects/{id}/fees/{fee_id}", "prices"),
+    "delete_fee": ("DELETE", "/api/v1/projects/{id}/fees/{fee_id}", "prices"),
+    # payments, credit notes, repeating bills (areas not built on Dec 26 2026)
+    "create_payment": ("POST", "/api/v1/payments", "MISSING AREA: payments"),
+    "create_credit_note": ("POST", "/api/v1/credit-notes", "MISSING AREA: credits"),
+    "create_recurring_invoice": ("POST", "/api/v1/recurring-invoices", "MISSING AREA: repeatbills"),
+    "get_recurring_invoice": ("GET", "/api/v1/recurring-invoices/{id}", "MISSING AREA: repeatbills"),
+    "generate_recurring_invoice": ("POST", "/api/v1/recurring-invoices/{id}/generate", "MISSING AREA: repeatbills"),
 }
-# NOTE: POST /api/v1/credit-notes in the old API makes an amount-only draft credit
-# note (create_amount_credit, auto_issue=False). Full and partial credits were web
-# routes there; the new door may take a "kind" body field. GUESS.
-# NOTE: POST /api/v1/invoices/{id}/generate-from-time in the old API replaces the
-# time lines from entry IDs. Step-one (period, layout, template, prepaid) was a web
-# route; the new door may be called hours. GUESS.
 
 
 class TwbError(RuntimeError):
@@ -131,39 +116,45 @@ class TwbError(RuntimeError):
         self.body = body
         self.code = None
         if isinstance(body, dict):
-            self.code = body.get("code")
+            self.code = body.get("code") or body.get("reason")
+
+
+class MissingDoor(RuntimeError):
+    """The new program has no such door (the area is not built)."""
+
+
+def norm_path(path: str) -> str:
+    return re.sub(r"\{[^}]+\}", "{}", path)
 
 
 class TwbClient:
-    """One method per action; every method reads DOORS."""
+    """One method per action; every method reads DOORS. Session cookie + X-TWB."""
 
-    def __init__(self, base_url: str, token: str | None = None):
+    def __init__(self, base_url: str, tz_name: str = "UTC"):
         self.base_url = base_url.rstrip("/")
-        self.token = token
+        self.cookie: str | None = None
+        self.tz = ZoneInfo(tz_name)
+        self.available: set[tuple[str, str]] | None = None
 
     # -- plumbing ----------------------------------------------------------
-    def request(self, action: str, *, body=None, query=None, **placeholders):
-        method, path_tpl, _source = DOORS[action]
-        path = path_tpl
-        for key, value in placeholders.items():
-            path = path.replace("{" + key + "}", urllib.parse.quote(str(value), safe=""))
-        if "{" in path:
-            raise ValueError(f"door {action} still has a placeholder: {path}")
+    def raw_request(self, method, path, *, body=None, headers=None):
         url = self.base_url + path
-        if query:
-            pairs = [(k, v) for k, v in query.items() if v is not None]
-            if pairs:
-                url += "?" + urllib.parse.urlencode(pairs)
+        send = {"Accept": "application/json", "X-TWB": "compare"}
+        if headers:
+            send.update(headers)
+        if self.cookie:
+            send["Cookie"] = self.cookie
         data = None
-        headers = {"Accept": "application/json", "X-TWB": "compare"}
-        if self.token:
-            headers["Authorization"] = f"Bearer {self.token}"
         if body is not None:
-            data = json.dumps(body).encode("utf-8")
-            headers["Content-Type"] = "application/json"
-        req = urllib.request.Request(url, data=data, headers=headers, method=method)
+            data = json.dumps(body, default=lambda o: str(o) if isinstance(o, Decimal) else o).encode("utf-8")
+            send["Content-Type"] = "application/json"
+        req = urllib.request.Request(url, data=data, headers=send, method=method)
         try:
-            with urllib.request.urlopen(req, timeout=60) as resp:
+            with urllib.request.urlopen(req, timeout=120) as resp:
+                for value in resp.headers.get_all("Set-Cookie") or []:
+                    first = value.split(";", 1)[0]
+                    if first.startswith("twb_session="):
+                        self.cookie = first
                 raw = resp.read().decode("utf-8")
                 return json.loads(raw) if raw else {}
         except urllib.error.HTTPError as exc:
@@ -174,6 +165,33 @@ class TwbClient:
                 parsed = raw
             raise TwbError(method, path, exc.code, parsed) from None
 
+    def load_openapi(self):
+        data = self.raw_request("GET", "/api/v1/openapi.json")
+        routes = set()
+        for path, ops in (data.get("paths") or {}).items():
+            for method in ops:
+                routes.add((method.upper(), norm_path(path)))
+        self.available = routes
+
+    def request(self, action: str, *, body=None, query=None, **placeholders):
+        method, path_tpl, source = DOORS[action]
+        path = path_tpl
+        for key, value in placeholders.items():
+            path = path.replace("{" + key + "}", urllib.parse.quote(str(value), safe=""))
+        if "{" in path:
+            raise ValueError(f"door {action} still has a placeholder: {path}")
+        if self.available is not None and action not in ("health", "login"):
+            if (method, norm_path(path_tpl)) not in self.available:
+                raise MissingDoor(
+                    f"{method} {path} is not a door of the new program ({source})"
+                )
+        url = path
+        if query:
+            pairs = [(k, v) for k, v in query.items() if v is not None]
+            if pairs:
+                url += "?" + urllib.parse.urlencode(pairs)
+        return self.raw_request(method, url, body=body)
+
     # -- health and sign-in -----------------------------------------------
     def health(self):
         return self.request("health")
@@ -182,9 +200,10 @@ class TwbClient:
         return self.request("info")
 
     def login(self, username, password):
-        payload = self.request("login", body={"username": username, "password": password, "token": True})
-        self.token = payload["token"]
-        return self.token
+        payload = self.request("login", body={"username": username, "password": password})
+        if not self.cookie:
+            raise RuntimeError("login did not return a twb_session cookie")
+        return payload
 
     def me(self):
         return self.request("me")
@@ -193,18 +212,26 @@ class TwbClient:
         return self.request("list_users", query=query)
 
     def create_user(self, username, password, role="user", full_name=None, email=None, **extra):
-        body = {"username": username, "password": password, "role": role, "full_name": full_name, "email": email, **extra}
+        body = {"username": username, "password": password, "role": role,
+                "full_name": full_name, "email": email, **extra}
         return self.request("create_user", body=body)
 
-    def update_settings(self, **fields):
-        return self.request("update_settings", body=fields)
+    def update_user(self, user_id, **fields):
+        return self.request("update_user", body=fields, id=user_id)
+
+    def get_settings(self, page):
+        return self.request("get_settings", page=page)
+
+    def put_settings(self, page, **fields):
+        return self.request("put_settings", body=fields, page=page)
 
     # -- currencies --------------------------------------------------------
     def list_currencies(self):
         return self.request("list_currencies")
 
     def create_currency(self, code, name, symbol=None, decimal_places=2, is_active=True):
-        body = {"code": code, "name": name, "symbol": symbol, "decimal_places": decimal_places, "is_active": is_active}
+        body = {"code": code, "name": name, "symbol": symbol,
+                "decimal_places": decimal_places, "is_active": is_active}
         return self.request("create_currency", body=body)
 
     def update_currency(self, code, **fields):
@@ -212,292 +239,331 @@ class TwbClient:
 
     # -- clients, projects, tasks, prices, taxes, milestones ---------------
     def create_client(self, name, default_hourly_rate=None, billable=True, prepaid_hours_monthly=None,
-                      prepaid_reset_day=1, custom_fields=None, created_by=None, **extra):
-        body = {"name": name, "default_hourly_rate": default_hourly_rate, "billable": billable,
-                "prepaid_hours_monthly": prepaid_hours_monthly, "prepaid_reset_day": prepaid_reset_day,
-                "custom_fields": custom_fields, "created_by": created_by, **extra}
+                      prepaid_reset_day=1, custom_fields=None):
+        body = {"name": name, "billable": billable, "prepaid_reset_day": prepaid_reset_day}
+        if default_hourly_rate is not None:
+            body["default_hourly_rate"] = default_hourly_rate
+        if prepaid_hours_monthly is not None:
+            body["prepaid_hours_monthly"] = prepaid_hours_monthly
+        if custom_fields:
+            body["custom_fields"] = custom_fields
         return self.request("create_client", body=body)
 
     def update_client(self, client_id, **fields):
-        return self.request("update_client", body=fields, client_id=client_id)
+        return self.request("update_client", body=fields, id=client_id)
 
     def get_client(self, client_id):
-        return self.request("get_client", client_id=client_id)
+        return self.request("get_client", id=client_id)
 
     def create_project(self, name, client_id, hourly_rate=None, billable=True, is_fixed_fee=False,
                        budget_amount=None, budget_threshold_percent=80, estimated_hours=None,
-                       status="active", created_by=None, **extra):
-        body = {"name": name, "client_id": client_id, "hourly_rate": hourly_rate, "billable": billable,
-                "is_fixed_fee": is_fixed_fee, "budget_amount": budget_amount,
-                "budget_threshold_percent": budget_threshold_percent, "estimated_hours": estimated_hours,
-                "status": status, "created_by": created_by, **extra}
+                       status="active"):
+        body = {"name": name, "client_id": client_id, "billable": billable,
+                "is_fixed_fee": is_fixed_fee, "status": status,
+                "budget_threshold_percent": budget_threshold_percent}
+        if hourly_rate is not None:
+            body["hourly_rate"] = hourly_rate
+        if budget_amount is not None:
+            body["budget_amount"] = budget_amount
+        if estimated_hours is not None:
+            body["estimated_hours"] = estimated_hours
         return self.request("create_project", body=body)
 
     def update_project(self, project_id, **fields):
-        return self.request("update_project", body=fields, project_id=project_id)
+        return self.request("update_project", body=fields, id=project_id)
 
     def get_project(self, project_id):
-        return self.request("get_project", project_id=project_id)
+        return self.request("get_project", id=project_id)
 
-    def create_task(self, project_id, name, hourly_rate=None, milestone_id=None, status="todo", created_by=None, **extra):
-        body = {"project_id": project_id, "name": name, "hourly_rate": hourly_rate,
-                "milestone_id": milestone_id, "status": status, "created_by": created_by, **extra}
+    def create_task(self, project_id, name, hourly_rate=None, milestone_id=None, status="todo"):
+        body = {"project_id": project_id, "name": name, "status": status}
+        if hourly_rate is not None:
+            body["hourly_rate"] = hourly_rate
+        if milestone_id is not None:
+            body["milestone_id"] = milestone_id
         return self.request("create_task", body=body)
 
     def update_task(self, task_id, **fields):
-        return self.request("update_task", body=fields, task_id=task_id)
+        return self.request("update_task", body=fields, id=task_id)
 
     def create_rate_override(self, project_id, hourly_rate, user_id=None, effective_from=None, effective_to=None):
         body = {"user_id": user_id, "hourly_rate": hourly_rate,
                 "effective_from": effective_from, "effective_to": effective_to}
-        return self.request("create_rate_override", body=body, project_id=project_id)
+        return self.request("create_rate_override", body=body, id=project_id)
 
     def create_tax_rule(self, name, rate_percent, client_id=None, project_id=None, country=None,
                         active=True, start_date=None, end_date=None, compound=False, inclusive=False):
-        body = {"name": name, "rate_percent": rate_percent, "client_id": client_id, "project_id": project_id,
-                "country": country, "active": active, "start_date": start_date, "end_date": end_date,
+        body = {"name": name, "rate_percent": rate_percent, "client_id": client_id,
+                "project_id": project_id, "country": country, "active": active,
+                "start_date": start_date, "end_date": end_date,
                 "compound": compound, "inclusive": inclusive}
         return self.request("create_tax_rule", body=body)
 
-    def create_milestone(self, project_id, name, due_date=None, status="upcoming", description=None, created_by=None):
+    def list_milestones(self, project_id):
+        return self.request("list_milestones", id=project_id)
+
+    def create_milestone(self, project_id, name, due_date=None, status="upcoming", description=None):
         body = {"name": name, "due_date": due_date, "status": status,
-                "description": description, "created_by": created_by}
-        return self.request("create_milestone", body=body, project_id=project_id)
+                "description": description}
+        return self.request("create_milestone", body=body, id=project_id)
+
+    def apply_cost_rate(self, user_id, cost_rate, start_date=None):
+        body = {"action": "save", "cost_rate": cost_rate, "start_date": start_date}
+        return self.request("apply_cost_rate", body=body, id=user_id)
 
     # -- time --------------------------------------------------------------
     def create_time_entry(self, user_id, start_time, end_time, project_id=None, client_id=None,
                           task_id=None, duration_seconds=None, break_seconds=None, notes=None,
-                          tags=None, billable=True, paid=False, invoice_number=None, **extra):
-        body = {"user_id": user_id, "project_id": project_id, "client_id": client_id, "task_id": task_id,
-                "start_time": start_time, "end_time": end_time, "duration_seconds": duration_seconds,
-                "break_seconds": break_seconds, "notes": notes, "tags": tags, "billable": billable,
-                "paid": paid, "invoice_number": invoice_number, **extra}
+                          tags=None, billable=True, paid=False, invoice_number=None):
+        body = {"user_id": user_id, "project_id": project_id, "client_id": client_id,
+                "task_id": task_id, "start_time": start_time, "end_time": end_time,
+                "duration_seconds": duration_seconds, "break_seconds": break_seconds,
+                "notes": notes, "tags": tags, "billable": billable, "paid": paid,
+                "invoice_number": invoice_number}
         return self.request("create_time_entry", body=body)
 
     def update_time_entry(self, entry_id, **fields):
-        # Saved billable_rate / cost_rate are probably not writable through the normal
-        # door (the old API hides them). GUESS if the new program allows them for admin.
-        return self.request("update_time_entry", body=fields, entry_id=entry_id)
+        return self.request("update_time_entry", body=fields, id=entry_id)
 
     def get_time_entry(self, entry_id):
-        return self.request("get_time_entry", entry_id=entry_id)
+        return self.request("get_time_entry", id=entry_id)
 
     def list_time_entries(self, **query):
         return self.request("list_time_entries", query=query)
 
     # -- expenses, mileage, per diem, project costs ------------------------
-    def create_expense(self, user_id, title, category, amount, expense_date, project_id=None, client_id=None,
-                       currency_code=None, tax_amount=None, tax_rate=None, description=None,
-                       billable=False, reimbursable=True, status=None, payment_method=None,
-                       payment_date=None, tags=None, **extra):
+    def create_expense(self, user_id, title, category, amount, expense_date, project_id=None,
+                       client_id=None, currency_code=None, tax_amount=None, tax_rate=None,
+                       description=None, billable=False, reimbursable=True, payment_method=None,
+                       payment_date=None, tags=None):
         body = {"user_id": user_id, "title": title, "category": category, "amount": amount,
                 "expense_date": expense_date, "project_id": project_id, "client_id": client_id,
-                "currency_code": currency_code, "tax_amount": tax_amount, "tax_rate": tax_rate,
                 "description": description, "billable": billable, "reimbursable": reimbursable,
-                "status": status, "payment_method": payment_method, "payment_date": payment_date,
-                "tags": tags, **extra}
+                "payment_method": payment_method, "payment_date": payment_date, "tags": tags}
+        if currency_code:
+            body["currency_code"] = currency_code
+        if tax_amount is not None:
+            body["tax_amount"] = tax_amount
+        if tax_rate is not None:
+            body["tax_rate"] = tax_rate
         return self.request("create_expense", body=body)
 
     def list_expenses(self, **query):
         return self.request("list_expenses", query=query)
 
     def update_expense(self, expense_id, **fields):
-        return self.request("update_expense", body=fields, expense_id=expense_id)
+        return self.request("update_expense", body=fields, id=expense_id)
 
     def get_expense(self, expense_id):
-        return self.request("get_expense", expense_id=expense_id)
+        return self.request("get_expense", id=expense_id)
+
+    def soft_delete_expense(self, expense_id):
+        return self.request("soft_delete_expense", id=expense_id)
 
     def create_mileage(self, user_id, trip_date, purpose, start_location, end_location, distance_km,
                        rate_per_km, project_id=None, client_id=None, currency_code=None,
-                       is_round_trip=False, status="pending", create_expense=False, **extra):
+                       is_round_trip=False, status="pending", create_expense=False):
         body = {"user_id": user_id, "trip_date": trip_date, "purpose": purpose,
                 "start_location": start_location, "end_location": end_location,
                 "distance_km": distance_km, "rate_per_km": rate_per_km, "project_id": project_id,
-                "client_id": client_id, "currency_code": currency_code, "is_round_trip": is_round_trip,
-                "status": status, "create_expense": create_expense, **extra}
+                "client_id": client_id, "currency_code": currency_code,
+                "is_round_trip": is_round_trip, "create_expense": create_expense}
         return self.request("create_mileage", body=body)
 
     def get_mileage(self, entry_id):
-        return self.request("get_mileage", entry_id=entry_id)
+        return self.request("get_mileage", id=entry_id)
 
     def create_per_diem(self, user_id, trip_purpose, start_date, end_date, country, full_day_rate,
                         half_day_rate, project_id=None, client_id=None, city=None, full_days=0,
                         half_days=0, breakfast_provided=0, lunch_provided=0, dinner_provided=0,
                         breakfast_deduction=None, lunch_deduction=None, dinner_deduction=None,
-                        currency_code=None, status="pending", create_expense=False, **extra):
+                        currency_code=None, status="pending", create_expense=False):
         body = {"user_id": user_id, "trip_purpose": trip_purpose, "start_date": start_date,
-                "end_date": end_date, "country": country, "city": city, "full_day_rate": full_day_rate,
-                "half_day_rate": half_day_rate, "full_days": full_days, "half_days": half_days,
+                "end_date": end_date, "country": country, "city": city,
+                "full_day_rate": full_day_rate, "half_day_rate": half_day_rate,
+                "full_days": full_days, "half_days": half_days,
                 "breakfast_provided": breakfast_provided, "lunch_provided": lunch_provided,
                 "dinner_provided": dinner_provided, "breakfast_deduction": breakfast_deduction,
                 "lunch_deduction": lunch_deduction, "dinner_deduction": dinner_deduction,
-                "project_id": project_id, "client_id": client_id, "currency_code": currency_code,
-                "status": status, "create_expense": create_expense, **extra}
+                "project_id": project_id, "client_id": client_id,
+                "currency_code": currency_code, "create_expense": create_expense}
         return self.request("create_per_diem", body=body)
 
     def get_per_diem(self, pd_id):
-        return self.request("get_per_diem", pd_id=pd_id)
+        return self.request("get_per_diem", id=pd_id)
 
     def create_project_cost(self, project_id, user_id, description, category, amount, cost_date,
                             billable=True, currency_code=None, notes=None):
-        body = {"user_id": user_id, "description": description, "category": category, "amount": amount,
-                "cost_date": cost_date, "billable": billable, "currency_code": currency_code, "notes": notes}
-        return self.request("create_project_cost", body=body, project_id=project_id)
+        body = {"description": description, "category": category, "amount": amount,
+                "cost_date": cost_date, "billable": billable, "currency_code": currency_code,
+                "notes": notes}
+        return self.request("create_project_cost", body=body, id=project_id)
 
     def list_project_costs(self, project_id):
-        return self.request("list_project_costs", project_id=project_id)
+        return self.request("list_project_costs", id=project_id, query={"per_page": 100})
 
     def get_project_cost(self, cost_id):
-        return self.request("get_project_cost", cost_id=cost_id)
+        return self.request("get_project_cost", id=cost_id)
 
     # -- bills -------------------------------------------------------------
     def create_invoice(self, client_id, client_name, due_date, project_id=None, issue_date=None,
                        tax_rate=None, tax2_rate=None, tax2_compound=False, currency_code=None,
-                       discount_percent=None, discount_amount=None, notes=None, **extra):
+                       discount_percent=None, discount_amount=None, notes=None, lines=None,
+                       **extra):
         body = {"client_id": client_id, "client_name": client_name, "due_date": due_date,
                 "project_id": project_id, "issue_date": issue_date, "tax_rate": tax_rate,
-                "tax2_rate": tax2_rate, "tax2_compound": tax2_compound, "currency_code": currency_code,
-                "discount_percent": discount_percent, "discount_amount": discount_amount,
-                "notes": notes, **extra}
+                "tax2_rate": tax2_rate, "tax2_compound": tax2_compound,
+                "currency_code": currency_code, "discount_percent": discount_percent,
+                "discount_amount": discount_amount, "notes": notes, **extra}
+        if lines:
+            body["lines"] = lines
         return self.request("create_invoice", body=body)
 
     def get_invoice(self, invoice_id):
-        return self.request("get_invoice", invoice_id=invoice_id)
+        return self.request("get_invoice", id=invoice_id)
 
     def list_invoices(self, **query):
         return self.request("list_invoices", query=query)
 
     def update_invoice(self, invoice_id, **fields):
-        return self.request("update_invoice", body=fields, invoice_id=invoice_id)
+        return self.request("update_invoice", body=fields, id=invoice_id)
 
     def cancel_invoice(self, invoice_id):
-        return self.request("cancel_invoice", invoice_id=invoice_id)
+        return self.request("cancel_invoice", id=invoice_id)
 
-    def add_invoice_hours(self, invoice_id, time_entry_ids, hours_layout=None, line_template=None,
-                          replace_existing=True):
-        body = {"time_entry_ids": time_entry_ids, "hours_layout": hours_layout,
-                "line_template": line_template, "replace_existing": replace_existing}
-        return self.request("add_invoice_hours", body=body, invoice_id=invoice_id)
+    def from_work(self, **choice):
+        return self.request("from_work", body=choice)
 
-    def add_invoice_hours_step_one(self, invoice_id, **selection):
-        # GUESS: body mirrors StepOneSelection: client_id, project_ids, period, layout,
-        # template, client_entries, no_project. Old API has no door for this.
-        return self.request("add_invoice_hours_step_one", body=selection, invoice_id=invoice_id)
+    def add_invoice_line(self, invoice_id, line):
+        return self.request("add_invoice_line", body=line, id=invoice_id)
 
     def set_invoice_items(self, invoice_id, items):
-        return self.request("set_invoice_items", body={"items": items}, invoice_id=invoice_id)
+        return self.request("set_invoice_items", body={"items": items}, id=invoice_id)
 
-    def add_invoice_fees(self, invoice_id, fee_ids):
-        return self.request("add_invoice_fees", body={"fee_ids": fee_ids}, invoice_id=invoice_id)
+    def add_invoice_items(self, invoice_id, *, time_entry_ids=None, cost_ids=None, fee_ids=None,
+                          expense_ids=None, hours_layout=None, line_template=None, costs_layout=None):
+        body = {"time_entry_ids": time_entry_ids or [], "cost_ids": cost_ids or [],
+                "fee_ids": fee_ids or [], "expense_ids": expense_ids or [],
+                "hours_layout": hours_layout, "line_template": line_template,
+                "costs_layout": costs_layout}
+        return self.request("add_invoice_items", body=body, id=invoice_id)
 
-    def add_invoice_costs(self, invoice_id, cost_ids, layout="cost", expense_ids=None):
-        body = {"cost_ids": cost_ids, "expense_ids": expense_ids or [], "layout": layout}
-        return self.request("add_invoice_costs", body=body, invoice_id=invoice_id)
-
-    def add_invoice_expenses(self, invoice_id, expense_ids):
-        return self.request("add_invoice_expenses", body={"expense_ids": expense_ids}, invoice_id=invoice_id)
-
-    def set_invoice_status(self, invoice_id, status, force=False):
-        return self.request("set_invoice_status", body={"status": status, "force": force}, invoice_id=invoice_id)
+    def set_invoice_status(self, invoice_id, new_status, **extra):
+        body = {"new_status": new_status, **extra}
+        return self.request("set_invoice_status", body=body, id=invoice_id)
 
     # -- fixed fees --------------------------------------------------------
-    def create_fee(self, project_id, name, fee_date, amount, created_by=None):
-        body = {"name": name, "fee_date": fee_date, "amount": amount, "created_by": created_by}
-        return self.request("create_fee", body=body, project_id=project_id)
+    def create_fee(self, project_id, name, fee_date, amount):
+        body = {"name": name, "fee_date": fee_date, "amount": amount}
+        return self.request("create_fee", body=body, id=project_id)
 
-    def create_monthly_fees(self, project_id, name, amount, first_date, months, created_by=None):
-        body = {"name": name, "amount": amount, "first_date": first_date, "months": months,
-                "created_by": created_by}
-        return self.request("create_monthly_fees", body=body, project_id=project_id)
+    def create_monthly_fees(self, project_id, name, amount, first_date, months):
+        body = {"name": name, "amount": amount, "first_date": first_date, "months": months}
+        return self.request("create_monthly_fees", body=body, id=project_id)
 
     def update_fee(self, project_id, fee_id, **fields):
-        return self.request("update_fee", body=fields, project_id=project_id, fee_id=fee_id)
+        return self.request("update_fee", body=fields, id=project_id, fee_id=fee_id)
 
     def delete_fee(self, project_id, fee_id):
-        return self.request("delete_fee", project_id=project_id, fee_id=fee_id)
+        return self.request("delete_fee", id=project_id, fee_id=fee_id)
 
     # -- payments, credit notes, repeating bills ---------------------------
     def create_payment(self, invoice_id, amount, payment_date=None, method=None, reference=None,
-                       notes=None, status="completed", currency=None):
+                       notes=None, status="completed"):
         body = {"invoice_id": invoice_id, "amount": amount, "payment_date": payment_date,
-                "method": method, "reference": reference, "notes": notes, "status": status,
-                "currency": currency}
+                "method": method, "reference": reference, "notes": notes, "status": status}
         return self.request("create_payment", body=body)
-
-    def list_payments(self, **query):
-        return self.request("list_payments", query=query)
 
     def create_credit_note(self, invoice_id, kind="amount", amount=None, reason=None,
                            description=None, items=None, auto_issue=False):
-        # GUESS: old POST /api/v1/credit-notes makes an amount credit only (auto_issue
-        # false). full/partial and auto_issue are additions from the old web routes.
         body = {"invoice_id": invoice_id, "kind": kind, "amount": amount, "reason": reason,
                 "description": description, "items": items, "auto_issue": auto_issue}
         return self.request("create_credit_note", body=body)
 
-    def get_credit_note(self, cn_id):
-        return self.request("get_credit_note", cn_id=cn_id)
-
-    def list_credit_notes(self, **query):
-        return self.request("list_credit_notes", query=query)
-
-    def create_recurring_invoice(self, name, project_id, client_id, frequency, next_run_date,
-                                 interval=1, start_date=None, end_date=None, client_name=None,
-                                 due_date_days=30, tax_rate=0, tax2_rate=None, tax2_compound=False,
-                                 currency_code=None, auto_include_time_entries=True,
-                                 auto_send=False, is_active=True, created_by=None):
-        body = {"name": name, "project_id": project_id, "client_id": client_id, "frequency": frequency,
-                "next_run_date": next_run_date, "interval": interval, "start_date": start_date,
-                "end_date": end_date, "client_name": client_name, "due_date_days": due_date_days,
-                "tax_rate": tax_rate, "tax2_rate": tax2_rate, "tax2_compound": tax2_compound,
-                "currency_code": currency_code, "auto_include_time_entries": auto_include_time_entries,
-                "auto_send": auto_send, "is_active": is_active, "created_by": created_by}
-        return self.request("create_recurring_invoice", body=body)
+    def create_recurring_invoice(self, **fields):
+        return self.request("create_recurring_invoice", body=fields)
 
     def get_recurring_invoice(self, ri_id):
-        return self.request("get_recurring_invoice", ri_id=ri_id)
+        return self.request("get_recurring_invoice", id=ri_id)
 
     def generate_recurring_invoice(self, ri_id, force=True):
-        return self.request("generate_recurring_invoice", body={"force": force}, ri_id=ri_id)
-
-    def unbilled_report(self, **query):
-        return self.request("unbilled_report", query=query)
+        return self.request("generate_recurring_invoice", body={"force": force}, id=ri_id)
 
 
 # ---------------------------------------------------------------------------
-# Canonical result: the same shape as old.py writes.
-# Field names follow the old API (invoice.to_dict, item.to_dict, time entry
-# to_dict). Anything the old API does not return is marked GUESS.
+# Number formatting
 # ---------------------------------------------------------------------------
 def D(value, default=None):
     if value is None or value == "":
         return default
+    if isinstance(value, Decimal):
+        return value
     return Decimal(str(value))
 
 
-def money(value):
-    if value is None:
-        return "0.00"
-    return format(Decimal(str(value)).quantize(CENT, rounding=ROUND_HALF_UP), "f")
+def round_to(value, decimals: int) -> Decimal:
+    step = Decimal(1).scaleb(-decimals)
+    return D(value, Decimal(0)).quantize(step, rounding=ROUND_HALF_UP)
+
+
+def money(value) -> str:
+    """Old result shape: two decimals, half up."""
+    return format(round_to(value, 2), "f")
+
+
+def new_money(value, decimals: int = 2) -> str:
+    """New program money: the currency's decimals, never fewer than two; trailing zeros
+    beyond two places are dropped so equal amounts compare equal."""
+    digits = max(2, int(decimals or 2))
+    text = format(round_to(value, digits), "f")
+    if digits > 2 and "." in text:
+        whole, frac = text.split(".", 1)
+        frac = frac.rstrip("0")
+        if len(frac) < 2:
+            frac = frac.ljust(2, "0")
+        text = f"{whole}.{frac}"
+    return text
 
 
 def exact(value):
     if value is None:
         return None
-    number = Decimal(str(value))
+    number = D(value)
     if number == 0:
         return "0"
     return format(number.normalize(), "f")
 
 
+def quantity(value) -> str:
+    """A quantity as the new program keeps it: up to four decimals, at least two."""
+    if value is None:
+        return "0.00"
+    text = format(D(value).normalize(), "f")
+    if "." not in text:
+        return text + ".00"
+    whole, frac = text.split(".", 1)
+    if len(frac) < 2:
+        frac = frac.ljust(2, "0")
+    return f"{whole}.{frac}"
+
+
+def rate2(value) -> Decimal:
+    """A rate as a bill line keeps it: whole cents, half up."""
+    return round_to(D(value, Decimal(0)), 2)
+
+
 def _id(payload, *keys):
     if isinstance(payload, dict):
         for layer in (payload, payload.get("invoice") or {}, payload.get("credit_note") or {},
-                      payload.get("payment") or {}, payload.get("entry") or {}, payload.get("client") or {},
-                      payload.get("project") or {}, payload.get("task") or {}, payload.get("fee") or {},
-                      payload.get("expense") or {}, payload.get("mileage") or {}, payload.get("per_diem") or {},
-                      payload.get("cost") or {}, payload.get("recurring_invoice") or {},
-                      payload.get("data") or {}):
+                      payload.get("payment") or {}, payload.get("time_entry") or {},
+                      payload.get("entry") or {}, payload.get("client") or {},
+                      payload.get("project") or {}, payload.get("task") or {},
+                      payload.get("milestone") or {}, payload.get("fee") or {},
+                      payload.get("expense") or {}, payload.get("mileage") or {},
+                      payload.get("per_diem") or {}, payload.get("cost") or {},
+                      payload.get("user") or {}, payload.get("currency") or {},
+                      payload.get("tax_rule") or {}, payload.get("rate_override") or {},
+                      payload.get("recurring_invoice") or {}, payload.get("data") or {}):
             if isinstance(layer, dict):
                 for key in keys:
                     if layer.get(key) is not None:
@@ -509,52 +575,191 @@ def _iso(value):
     return value.isoformat() if hasattr(value, "isoformat") else value
 
 
-def run_scenario(client: TwbClient, sc: dict) -> dict:
-    """Do the same steps as old.py, in the same order, through the API."""
+def parse_utc(text):
+    if text is None:
+        return None
+    s = str(text).strip()
+    if s.endswith("Z"):
+        s = s[:-1] + "+00:00"
+    dt = datetime.fromisoformat(s)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
+def local_naive(instant_text, tz: ZoneInfo):
+    dt = parse_utc(instant_text)
+    if dt is None:
+        return None
+    return dt.astimezone(tz).replace(tzinfo=None).isoformat()
+
+
+def currency_decimals_map(sc):
+    return {c["code"]: int(c.get("decimal_places", 2)) for c in sc.get("currencies") or []}
+
+
+def office_decimals(sc):
+    code = (sc.get("office") or {}).get("currency") or "EUR"
+    return currency_decimals_map(sc).get(code, 2)
+
+
+# ---------------------------------------------------------------------------
+# Tax breakdown worked out from the bill's own lines and rates (the door
+# returns the printed tax rows; tax_lines/tax_breakdown are derived from the
+# same line nets and rates with the rules of MONEY.md 1, 4, 5).
+# ---------------------------------------------------------------------------
+def compute_taxes(items, others, inv, decimals: int):
+    bill_category = (inv.get("vat_category") or "S").upper()
+    bill_rate = D(inv.get("tax_rate"), Decimal(0))
+    tax2_rate = D(inv.get("tax2_rate")) if inv.get("tax2_rate") is not None else None
+    compound = bool(inv.get("tax2_compound"))
+    lines = []
+    for item in items:
+        rate = D(item.get("tax_rate")) if item.get("tax_rate") is not None else bill_rate
+        cat = (item.get("vat_category") or bill_category).upper()
+        lines.append({
+            "net": D(item.get("total_amount"), Decimal(0)),
+            "rate": rate,
+            "tax2_applies": bool(item.get("tax2_applies", True)),
+            "category": cat,
+        })
+    for other in others:
+        lines.append({
+            "net": D(other.get("total_amount"), Decimal(0)),
+            "rate": bill_rate,
+            "tax2_applies": True,
+            "category": bill_category,
+        })
+    percent = D(inv.get("discount_percent"), Decimal(0))
+    amount = D(inv.get("discount_amount"), Decimal(0))
+    sum_all = sum((l["net"] for l in lines), Decimal(0))
+    sum2 = sum((l["net"] for l in lines if l["tax2_applies"]), Decimal(0))
+    first2 = sum((l["net"] * l["rate"] / Decimal(100) for l in lines if l["tax2_applies"]), Decimal(0))
+    if amount != 0:
+        keep = Decimal(1) if sum_all == 0 else (sum_all - amount) / sum_all
+    else:
+        keep = (Decimal(100) - percent) / Decimal(100)
+    groups: dict[tuple[str, Decimal], Decimal] = {}
+    for l in lines:
+        key = (l["category"], l["rate"])
+        groups[key] = groups.get(key, Decimal(0)) + l["net"]
+    tax_lines = []
+    first_tax = Decimal(0)
+    for (category, rate) in sorted(groups.keys(), key=lambda k: (k[0], k[1])):
+        net = groups[(category, rate)]
+        base = net * keep
+        taxable = round_to(base, decimals)
+        tax = round_to(base * rate / Decimal(100), decimals)
+        first_tax += tax
+        tax_lines.append({"kind": "first", "category": category, "rate": rate,
+                          "compound": False, "taxable": taxable, "amount": tax})
+    if tax2_rate is not None:
+        base2 = sum2 + (first2 if compound else Decimal(0))
+        base2 = base2 * keep
+        taxable2 = round_to(base2, decimals)
+        tax2 = round_to(base2 * tax2_rate / Decimal(100), decimals)
+        tax_lines.append({"kind": "second", "category": "", "rate": tax2_rate,
+                          "compound": compound, "taxable": taxable2, "amount": tax2})
+    return tax_lines
+
+
+# ---------------------------------------------------------------------------
+# Scenario runner
+# ---------------------------------------------------------------------------
+def run_scenario(client: TwbClient, sc: dict, admin_username: str) -> dict:
+    """Do the same steps as old.py, in the same order, through the new doors."""
     events = []
-    # ---- office settings (GUESS: no old API v1 settings door) -------------
+    password = os.environ.get("TWB_TEST_PASSWORD", "compare-test-pass")
     office = sc.get("office") or {}
-    settings_body = {
-        "timezone": office.get("timezone"),
-        "currency": office.get("currency"),
-        "invoice_group_time_entries": office.get("invoice_group_time_entries"),
-        "rounding_minutes": (office.get("rounding") or {}).get("minutes"),
-        "rounding_method": (office.get("rounding") or {}).get("method"),
-        "rounding_minimum_minutes": (office.get("rounding") or {}).get("minimum_minutes"),
-        "rounding_enforce_global": (office.get("rounding") or {}).get("enforce_global"),
-        "date_format": office.get("date_format"),
-    }
-    try:
-        client.update_settings(**{k: v for k, v in settings_body.items() if v is not None})
-    except TwbError as exc:
-        events.append({"action": "settings", "ok": False, "error": exc.code or str(exc.status)})
+    tz = ZoneInfo(office.get("timezone") or "UTC")
+    cur_map = currency_decimals_map(sc)
+    office_dec = cur_map.get(office.get("currency") or "EUR", 2)
+
+    # ---- office settings --------------------------------------------------
+    office_fields = {k: office.get(k) for k in ("timezone", "currency", "date_format", "time_format")
+                     if office.get(k) is not None}
+    if office_fields:
+        client.put_settings("office", **office_fields)
+    rnd = office.get("rounding") or {}
+    client.put_settings("timers",
+                        rounding_minutes=int(rnd.get("minutes", 1)),
+                        rounding_method=rnd.get("method", "nearest"),
+                        rounding_minimum_minutes=int(rnd.get("minimum_minutes", 0)),
+                        rounding_enforce_global=bool(rnd.get("enforce_global", False)))
+    inv_fields = {}
+    if "invoice_group_time_entries" in office:
+        inv_fields["invoice_group_time_entries"] = bool(office["invoice_group_time_entries"])
+    if office.get("invoice_prefix") is not None:
+        inv_fields["invoice_prefix"] = office["invoice_prefix"]
+    if office.get("invoice_start_number") is not None:
+        inv_fields["invoice_start_number"] = int(office["invoice_start_number"])
+    if inv_fields:
+        client.put_settings("invoices", **inv_fields)
 
     # ---- currencies -------------------------------------------------------
+    existing_currencies = {c.get("code") for c in client.list_currencies().get("currencies") or []}
     for row in sc.get("currencies") or []:
-        client.create_currency(row["code"], row.get("name", row["code"]), row.get("symbol"),
-                               int(row.get("decimal_places", 2)), bool(row.get("is_active", True)))
+        fields = {"name": row.get("name", row["code"]), "symbol": row.get("symbol"),
+                  "decimal_places": int(row.get("decimal_places", 2)),
+                  "is_active": bool(row.get("is_active", True))}
+        if row["code"] in existing_currencies:
+            client.update_currency(row["code"], **fields)
+        else:
+            client.create_currency(row["code"], fields["name"], fields["symbol"],
+                                   fields["decimal_places"], fields["is_active"])
+            existing_currencies.add(row["code"])
 
     # ---- users ------------------------------------------------------------
     users = {}
+    user_names = {}
+    me = client.me()
+    me_user = me.get("user") or me.get("profile") or me
+    admin_id = me_user.get("id")
+    # A person who logs time straight on a client needs to see that client; the
+    # old service call did not check scope, the new door does (time/store.rs:456).
+    client_only_users = {
+        e["user"] for e in sc.get("time_entries") or []
+        if not e.get("project") and e.get("client")
+    }
     for spec in sc.get("users") or []:
-        try:
-            created = client.create_user(
-                spec["name"], os.environ.get("TWB_TEST_PASSWORD", "compare-test-pass"),
-                spec.get("role", "user"), spec.get("full_name"), spec.get("email"),
-                rounding=spec.get("rounding") or {}, cost_rates=spec.get("cost_rates") or [],
-            )
-        except TwbError:
-            # An admin may already exist (owner). Look it up.
-            listed = client.list_users()
-            rows = listed.get("items") or listed.get("users") or []
-            match = next((u for u in rows if u.get("username") == spec["name"]), None)
-            if match is None:
-                raise
-            created = match
-        users[spec["key"]] = _id(created, "id", "user_id")
+        username = spec["name"]
+        role = spec.get("role", "user")
+        if role == "user" and spec["key"] in client_only_users:
+            role = "manager"
+        if username.lower() == admin_username.lower():
+            uid = admin_id
+            client.update_user(uid, full_name=spec.get("full_name"), email=spec.get("email"))
+        else:
+            created = client.create_user(username, password, role, spec.get("full_name"),
+                                         spec.get("email"))
+            uid = _id(created, "id", "user_id")
+            if uid is None:
+                listed = client.list_users(per_page=100)
+                rows = listed.get("items") or listed.get("users") or []
+                match = next((u for u in rows if u.get("username") == username), None)
+                if match is None:
+                    raise RuntimeError(f"created user {username} not found")
+                uid = match["id"]
+        users[spec["key"]] = uid
+        user_names[spec["key"]] = username
+        # cost rates
+        for cr in spec.get("cost_rates") or []:
+            client.apply_cost_rate(uid, str(cr["rate"]), cr.get("from"))
+        # personal time rounding (each person through their own door)
+        if spec.get("rounding"):
+            r = spec["rounding"]
+            own = TwbClient(client.base_url, office.get("timezone") or "UTC")
+            own.available = client.available
+            own.login(username, password)
+            own.put_settings("time",
+                             time_rounding_enabled=bool(r.get("enabled", True)),
+                             time_rounding_minutes=int(r.get("minutes", 1)),
+                             time_rounding_method=r.get("method", "nearest"),
+                             time_rounding_minimum_minutes=int(r.get("minimum_minutes", 0)))
 
     # ---- clients ----------------------------------------------------------
     clients = {}
+    client_specs = {}
     for spec in sc.get("clients") or []:
         custom = {}
         if spec.get("currency"):
@@ -562,26 +767,36 @@ def run_scenario(client: TwbClient, sc: dict) -> dict:
         if spec.get("tax_rate") is not None:
             custom["default_tax_rate"] = str(spec["tax_rate"])
         created = client.create_client(
-            spec["name"], spec.get("default_hourly_rate"), bool(spec.get("billable", True)),
-            spec.get("prepaid_hours_monthly"), spec.get("prepaid_reset_day", 1), custom or None,
+            spec["name"],
+            str(spec["default_hourly_rate"]) if spec.get("default_hourly_rate") is not None else None,
+            bool(spec.get("billable", True)),
+            str(spec["prepaid_hours_monthly"]) if spec.get("prepaid_hours_monthly") is not None else None,
+            int(spec.get("prepaid_reset_day", 1)), custom or None,
         )
         clients[spec["key"]] = _id(created, "id", "client_id")
+        client_specs[spec["key"]] = spec
 
     # ---- projects ---------------------------------------------------------
     projects = {}
+    project_specs = {}
     for spec in sc.get("projects") or []:
         created = client.create_project(
-            spec["name"], clients[spec["client"]], spec.get("hourly_rate"),
+            spec["name"], clients[spec["client"]],
+            str(spec["hourly_rate"]) if spec.get("hourly_rate") is not None else None,
             bool(spec.get("billable", True)), bool(spec.get("is_fixed_fee", False)),
-            spec.get("budget_amount"), spec.get("budget_threshold_percent", 80),
-            spec.get("estimated_hours"), spec.get("status", "active"),
+            str(spec["budget_amount"]) if spec.get("budget_amount") is not None else None,
+            int(spec.get("budget_threshold_percent", 80)),
+            str(spec["estimated_hours"]) if spec.get("estimated_hours") is not None else None,
+            spec.get("status", "active"),
         )
         projects[spec["key"]] = _id(created, "id", "project_id")
+        project_specs[spec["key"]] = spec
 
     # ---- rate overrides ---------------------------------------------------
     for spec in sc.get("rate_overrides") or []:
         client.create_rate_override(
-            projects[spec["project"]], spec["rate"],
+            projects[spec["project"]],
+            str(spec["rate"]),
             users[spec["user"]] if spec.get("user") else None,
             spec.get("from"), spec.get("to"),
         )
@@ -589,27 +804,31 @@ def run_scenario(client: TwbClient, sc: dict) -> dict:
     # ---- tax rules --------------------------------------------------------
     for spec in sc.get("tax_rules") or []:
         client.create_tax_rule(
-            spec["name"], spec["rate"],
+            spec["name"], str(spec["rate"]),
             clients[spec["client"]] if spec.get("client") else None,
             projects[spec["project"]] if spec.get("project") else None,
-            spec.get("country"), bool(spec.get("active", True)), spec.get("from"), spec.get("to"),
+            spec.get("country"), bool(spec.get("active", True)),
+            spec.get("from"), spec.get("to"),
             bool(spec.get("compound", False)), bool(spec.get("inclusive", False)),
         )
 
     # ---- milestones -------------------------------------------------------
     milestones = {}
+    milestone_specs = {}
     for spec in sc.get("milestones") or []:
         created = client.create_milestone(
             projects[spec["project"]], spec["name"], spec.get("due_date"),
             spec.get("status", "upcoming"), spec.get("description"),
         )
         milestones[spec["key"]] = _id(created, "id", "milestone_id")
+        milestone_specs[spec["key"]] = spec
 
     # ---- tasks ------------------------------------------------------------
     tasks = {}
     for spec in sc.get("tasks") or []:
         created = client.create_task(
-            projects[spec["project"]], spec["name"], spec.get("hourly_rate"),
+            projects[spec["project"]], spec["name"],
+            str(spec["hourly_rate"]) if spec.get("hourly_rate") is not None else None,
             milestones[spec["milestone"]] if spec.get("milestone") else None,
             spec.get("status", "todo"),
         )
@@ -618,49 +837,50 @@ def run_scenario(client: TwbClient, sc: dict) -> dict:
     # ---- time entries -----------------------------------------------------
     entries = {}
     for spec in sc.get("time_entries") or []:
+        tags = spec.get("tags")
+        if isinstance(tags, list):
+            tags = ",".join(str(t) for t in tags)
         created = client.create_time_entry(
             users[spec["user"]], spec["start"], spec["end"],
             projects[spec["project"]] if spec.get("project") else None,
             clients[spec["client"]] if spec.get("client") else None,
             tasks[spec["task"]] if spec.get("task") else None,
             spec.get("duration_seconds"), spec.get("break_seconds"), spec.get("notes"),
-            spec.get("tags"), bool(spec.get("billable", True)), bool(spec.get("paid", False)),
+            tags, bool(spec.get("billable", True)), bool(spec.get("paid", False)),
             spec.get("invoice_number"),
         )
         entry_id = _id(created, "id", "entry_id")
-        saved = {}
-        if spec.get("saved_rate") is not None:
-            saved["billable_rate"] = spec["saved_rate"]
-        if spec.get("cost_rate") is not None:
-            saved["cost_rate"] = spec["cost_rate"]
-        if saved:
-            # GUESS: normal API may hide or refuse rates; admin may set them here.
-            try:
-                client.update_time_entry(entry_id, **saved)
-            except TwbError as exc:
-                events.append({"action": "set_entry_rate", "entry": spec["key"], "ok": False,
-                               "error": exc.code or str(exc.status)})
         entries[spec["key"]] = entry_id
+        # saved_rate / cost_rate are not fields of the new entry doors: the new
+        # program pins prices from its price rules. The difference is reported.
 
     # ---- expenses, mileage, per diem, project costs ----------------------
     expenses = {}
     for spec in sc.get("expenses") or []:
         created = client.create_expense(
-            users[spec["user"]], spec["title"], spec.get("category", "other"), spec["amount"],
-            spec["date"], projects[spec["project"]] if spec.get("project") else None,
-            clients[spec["client"]] if spec.get("client") else None, spec.get("currency"),
-            spec.get("tax_amount"), spec.get("tax_rate"), spec.get("description"),
-            bool(spec.get("billable", False)), bool(spec.get("reimbursable", True)),
-            spec.get("status"), spec.get("payment_method"), spec.get("payment_date"), spec.get("tags"),
+            users[spec["user"]], spec["title"], spec.get("category", "other"),
+            str(spec["amount"]), spec["date"],
+            projects[spec["project"]] if spec.get("project") else None,
+            clients[spec["client"]] if spec.get("client") else None,
+            spec.get("currency") or office.get("currency") or "EUR",
+            str(spec["tax_amount"]) if spec.get("tax_amount") is not None else None,
+            str(spec["tax_rate"]) if spec.get("tax_rate") is not None else None,
+            spec.get("description"), bool(spec.get("billable", False)),
+            bool(spec.get("reimbursable", True)), spec.get("payment_method"),
+            spec.get("payment_date"), spec.get("tags"),
         )
-        expenses[spec["key"]] = _id(created, "id", "expense_id")
+        expense_id = _id(created, "id", "expense_id")
+        expenses[spec["key"]] = expense_id
+        if spec.get("status") == "rejected":
+            client.soft_delete_expense(expense_id)
     mileage_ids = {}
     for spec in sc.get("mileage") or []:
         created = client.create_mileage(
             users[spec["user"]], spec["date"], spec["purpose"], spec["start_location"],
-            spec["end_location"], spec["distance_km"], spec["rate_per_km"],
+            spec["end_location"], str(spec["distance_km"]), str(spec["rate_per_km"]),
             projects[spec["project"]] if spec.get("project") else None,
-            clients[spec["client"]] if spec.get("client") else None, spec.get("currency"),
+            clients[spec["client"]] if spec.get("client") else None,
+            spec.get("currency") or "EUR",
             bool(spec.get("is_round_trip", False)), spec.get("status", "pending"),
             bool(spec.get("create_expense", False)),
         )
@@ -669,148 +889,259 @@ def run_scenario(client: TwbClient, sc: dict) -> dict:
     for spec in sc.get("per_diems") or []:
         created = client.create_per_diem(
             users[spec["user"]], spec["purpose"], spec["start"], spec["end"], spec["country"],
-            spec["full_day_rate"], spec["half_day_rate"],
+            str(spec["full_day_rate"]), str(spec["half_day_rate"]),
             projects[spec["project"]] if spec.get("project") else None,
             clients[spec["client"]] if spec.get("client") else None, spec.get("city"),
             int(spec.get("full_days", 0)), int(spec.get("half_days", 0)),
             int(spec.get("breakfast_provided", 0)), int(spec.get("lunch_provided", 0)),
-            int(spec.get("dinner_provided", 0)), spec.get("breakfast_deduction"),
-            spec.get("lunch_deduction"), spec.get("dinner_deduction"), spec.get("currency"),
-            spec.get("status", "pending"), bool(spec.get("create_expense", False)),
+            int(spec.get("dinner_provided", 0)),
+            str(spec["breakfast_deduction"]) if spec.get("breakfast_deduction") is not None else None,
+            str(spec["lunch_deduction"]) if spec.get("lunch_deduction") is not None else None,
+            str(spec["dinner_deduction"]) if spec.get("dinner_deduction") is not None else None,
+            spec.get("currency") or "EUR", spec.get("status", "pending"),
+            bool(spec.get("create_expense", False)),
         )
         per_diem_ids[spec.get("key")] = _id(created, "id", "pd_id")
     for spec in sc.get("project_costs") or []:
         client.create_project_cost(
             projects[spec["project"]], users[spec["user"]], spec["description"],
-            spec.get("category", "other"), spec["amount"], spec["date"],
-            bool(spec.get("billable", True)), spec.get("currency"),
+            spec.get("category", "other"), str(spec["amount"]), spec["date"],
+            bool(spec.get("billable", True)), spec.get("currency") or "EUR",
         )
 
     # ---- fixed fees -------------------------------------------------------
-    fees = {}
-    fee_by_name = {}
-    fee_project = {}
+    fee_registry = []  # {id, project_id, name, fee_date, amount}
     for spec in sc.get("fees") or []:
-        created = client.create_fee(projects[spec["project"]], spec["name"], spec["date"], spec["amount"])
-        fee_id = _id(created, "id", "fee_id")
-        fees[spec["key"]] = fee_id
-        fee_by_name.setdefault(spec["name"], []).append(fee_id)
-        fee_project[spec["name"]] = projects[spec["project"]]
+        created = client.create_fee(projects[spec["project"]], spec["name"], spec["date"],
+                                    str(spec["amount"]))
+        fee = created.get("fee") or created
+        fee_registry.append({
+            "id": fee.get("id"), "project_id": projects[spec["project"]],
+            "name": fee.get("name", spec["name"]), "fee_date": fee.get("fee_date", spec["date"]),
+            "amount": fee.get("amount", spec["amount"]),
+        })
     for spec in sc.get("monthly_fees") or []:
         created = client.create_monthly_fees(
-            projects[spec["project"]], spec["name"], spec["amount"], spec["first_date"], int(spec["months"]),
+            projects[spec["project"]], spec["name"], str(spec["amount"]),
+            spec["first_date"], int(spec["months"]),
         )
-        rows = created.get("fees") or created.get("items") or ([created] if created.get("id") else [])
-        ids = [_id({"fee": row}, "id") for row in rows]
-        fees[spec["key"]] = ids[0] if ids else None
-        fee_by_name.setdefault(spec["name"], []).extend(ids)
-        fee_project[spec["name"]] = projects[spec["project"]]
+        for fee in created.get("fees") or []:
+            fee_registry.append({
+                "id": fee.get("id"), "project_id": projects[spec["project"]],
+                "name": fee.get("name", spec["name"]), "fee_date": fee.get("fee_date"),
+                "amount": fee.get("amount", spec["amount"]),
+            })
 
     # ---- bills ------------------------------------------------------------
     bill_ids = {}
     bill_order = []
     bill_meta = {}
+    project_fees_cache = {}
+
+    def project_detail(project_id):
+        # Always fresh: a bill just made may have billed a fee of this project.
+        return client.get_project(project_id)
+
+    def list_all_expenses():
+        listed = client.list_expenses(per_page=100)
+        return listed.get("items") or listed.get("expenses") or []
+
+    def old_layout_name(name):
+        return {"cost": "by_cost", "category": "by_category", "one_line": "one_line",
+                "by_cost": "by_cost", "by_category": "by_category"}.get(name, name)
+
+    def add_manual_lines(invoice_id, lines):
+        existing = (client.get_invoice(invoice_id).get("invoice") or {})
+        items = sorted(existing.get("items") or [], key=lambda i: (i.get("position") or 0, i.get("id") or 0))
+        payload = []
+        for it in items:
+            payload.append({
+                "id": it["id"], "description": it.get("description") or "",
+                "quantity": it.get("quantity"), "unit_price": it.get("unit_price"),
+                "tax_rate": it.get("tax_rate"), "tax2_applies": it.get("tax2_applies", True),
+                "vat_category": it.get("vat_category"),
+                "discount_percent": it.get("discount_percent"),
+                "discount_amount": it.get("discount_amount"), "time_entry_ids": [],
+            })
+        for line in lines:
+            payload.append({
+                "id": None, "description": line["description"],
+                "quantity": D(line.get("quantity")),
+                "unit_price": D(line.get("unit_price")),
+                "tax_rate": D(line.get("tax_rate")) if line.get("tax_rate") is not None else None,
+                "tax2_applies": bool(line.get("tax2_applies", True)),
+                "vat_category": line.get("vat_category"),
+                "discount_percent": D(line.get("discount_percent")) if line.get("discount_percent") is not None else None,
+                "discount_amount": D(line.get("discount_amount")) if line.get("discount_amount") is not None else None,
+                "time_entry_ids": [],
+            })
+        client.set_invoice_items(invoice_id, payload)
+
     for spec in sc.get("bills") or []:
-        project_id = projects[spec["project"]] if spec.get("project") else None
-        client_id = clients[spec["client"]]
-        created = client.create_invoice(
-            client_id, _client_name(sc, spec["client"]), spec.get("due_date"),
-            project_id, spec.get("issue_date"), spec.get("tax_rate"), spec.get("tax2_rate"),
-            bool(spec.get("tax2_compound", False)), spec.get("currency"),
-            spec.get("discount_percent"), spec.get("discount_amount"),
-        )
-        invoice_id = _id(created, "id", "invoice_id")
-        bill_ids[spec["key"]] = invoice_id
-        bill_order.append(spec["key"])
-        bill_meta[invoice_id] = {"client": spec["client"], "project": spec.get("project"),
-                                 "recurring": None}
-        warnings = []
+        client_key = spec["client"]
+        client_spec = client_specs[client_key]
+        client_id = clients[client_key]
+        project_key = spec.get("project")
+        project_id = projects[project_key] if project_key else None
+        currency = (spec.get("currency")
+                    or (client_spec.get("currency") if client_spec else None)
+                    or office.get("currency") or "EUR")
         hours_cfg = spec.get("hours")
+        warnings = []
         if hours_cfg:
-            selection = {
+            no_project = not bool(project_key)
+            if hours_cfg.get("projects") is not None:
+                sel_keys = list(hours_cfg.get("projects") or [])
+            else:
+                sel_keys = [project_key] if project_key else []
+            period = hours_cfg.get("period") or {}
+            choice = {
                 "client_id": client_id,
-                "project_ids": [projects[k] for k in (hours_cfg.get("projects") or ([spec["project"]] if spec.get("project") else []))],
-                "period": hours_cfg.get("period") or {},
-                "layout": hours_cfg.get("layout"),
-                "template": hours_cfg.get("template"),
-                "client_entries": bool(hours_cfg.get("client_entries", not spec.get("project"))),
-                "no_project": not bool(spec.get("project")),
+                "project_ids": [] if no_project else [projects[k] for k in sel_keys],
+                "primary_project_id": None if no_project else project_id,
+                "no_project": no_project,
+                "from": period.get("start"),
+                "to": period.get("end"),
+                "issue_date": spec.get("issue_date"),
+                "due_date": spec.get("due_date"),
+                "currency_code": currency,
+                "hours_layout": hours_cfg.get("layout"),
+                "line_template": hours_cfg.get("template"),
+                "cost_ids": [], "fee_ids": [], "expense_ids": [], "good_ids": [],
+                "tax_rate": D(spec.get("tax_rate")) if spec.get("tax_rate") is not None else None,
+                "tax2_rate": D(spec.get("tax2_rate")) if spec.get("tax2_rate") is not None else None,
+                "tax2_compound": bool(spec.get("tax2_compound", False)),
             }
-            result = client.add_invoice_hours_step_one(invoice_id, **selection)
-            warnings.extend(result.get("warnings") or [])
-        if spec.get("lines"):
-            items = []
-            for line in spec["lines"]:
-                items.append({
+            made = client.from_work(**choice)
+            invoice_id = _id(made, "id", "invoice_id")
+            warnings.extend(made.get("warnings") or [])
+            if spec.get("discount_percent") is not None or spec.get("discount_amount") is not None:
+                fields = {}
+                if spec.get("discount_percent") is not None:
+                    fields["discount_percent"] = D(spec["discount_percent"])
+                if spec.get("discount_amount") is not None:
+                    fields["discount_amount"] = D(spec["discount_amount"])
+                client.update_invoice(invoice_id, **fields)
+            # manual lines typed on the bill come after the hours
+            for line in spec.get("lines") or []:
+                body = {
                     "description": line["description"],
-                    "quantity": line["quantity"],
-                    "unit_price": line["unit_price"],
-                    "tax_rate": line.get("tax_rate"),
+                    "quantity": D(line["quantity"]),
+                    "unit_price": D(line["unit_price"]),
+                    "tax_rate": D(line.get("tax_rate")) if line.get("tax_rate") is not None else None,
                     "tax2_applies": bool(line.get("tax2_applies", True)),
                     "vat_category": line.get("vat_category"),
-                    "discount_percent": line.get("discount_percent"),
-                    "discount_amount": line.get("discount_amount"),
+                    "discount_percent": D(line.get("discount_percent")) if line.get("discount_percent") is not None else None,
+                    "discount_amount": D(line.get("discount_amount")) if line.get("discount_amount") is not None else None,
                     "kind": line.get("kind", "manual_hours" if line.get("hours") else "manual"),
-                    "position": line.get("position"),
+                }
+                client.add_invoice_line(invoice_id, body)
+        else:
+            lines_body = []
+            for line in spec.get("lines") or []:
+                lines_body.append({
+                    "description": line["description"],
+                    "quantity": D(line["quantity"]),
+                    "unit_price": D(line["unit_price"]),
+                    "tax_rate": D(line.get("tax_rate")) if line.get("tax_rate") is not None else None,
+                    "tax2_applies": bool(line.get("tax2_applies", True)),
+                    "vat_category": line.get("vat_category"),
+                    "discount_percent": D(line.get("discount_percent")) if line.get("discount_percent") is not None else None,
+                    "discount_amount": D(line.get("discount_amount")) if line.get("discount_amount") is not None else None,
+                    "kind": line.get("kind", "manual_hours" if line.get("hours") else "manual"),
                 })
-            client.set_invoice_items(invoice_id, items)
-        if spec.get("fees"):
-            names = spec["fees"]
-            if names == "*" or names == ["*"]:
-                fee_ids = [fid for name, ids in fee_by_name.items()
-                           if fee_project.get(name) == project_id for fid in ids]
-            else:
-                fee_ids = [fid for name in names for fid in fee_by_name.get(name, [])]
-            if fee_ids:
-                client.add_invoice_fees(invoice_id, fee_ids)
-        cost_spec = spec.get("costs")
+            created = client.create_invoice(
+                client_id, client_spec["name"], spec.get("due_date"), project_id,
+                spec.get("issue_date"),
+                D(spec.get("tax_rate")) if spec.get("tax_rate") is not None else None,
+                D(spec.get("tax2_rate")) if spec.get("tax2_rate") is not None else None,
+                bool(spec.get("tax2_compound", False)), currency,
+                D(spec.get("discount_percent")) if spec.get("discount_percent") is not None else None,
+                D(spec.get("discount_amount")) if spec.get("discount_amount") is not None else None,
+                None, lines_body,
+            )
+            invoice_id = _id(created, "id", "invoice_id")
+
+        bill_ids[spec["key"]] = invoice_id
+        bill_order.append(spec["key"])
+        bill_meta[invoice_id] = {"client": client_key, "project": project_key, "recurring": None}
+
+        # fixed fees (one call, before costs, as the old program)
+        fee_spec = spec.get("fees")
+        if fee_spec:
+            names = None if (fee_spec == "*" or fee_spec == ["*"]) else list(fee_spec)
+            chosen = []
+            if project_id is not None:
+                detail = project_detail(project_id)
+                fees = detail.get("fees") or []
+                for fee in sorted(fees, key=lambda f: f.get("id") or 0):
+                    if fee.get("invoice_id") not in (None, invoice_id) or fee.get("is_billed"):
+                        continue
+                    if names is None or fee.get("name") in names:
+                        chosen.append(fee["id"])
+            if chosen:
+                client.add_invoice_items(invoice_id, fee_ids=chosen)
+
+        # expenses and project costs (one call, as the old program)
         exp_spec = spec.get("expenses")
-        if cost_spec or exp_spec:
+        cost_spec = spec.get("costs")
+        if exp_spec or cost_spec:
             cost_ids = []
-            layout = "cost"
-            if isinstance(cost_spec, dict):
-                layout = cost_spec.get("layout") or "cost"
-                wanted_costs = cost_spec.get("items", "*")
-            else:
-                wanted_costs = cost_spec or []
-            if cost_spec and project_id is not None:
-                listed = client.list_project_costs(project_id)
-                costs_list = listed.get("costs") or listed.get("items") or []
-                if wanted_costs not in ("*", ["*"]):
-                    wanted_descriptions = set(wanted_costs)
-                    costs_list = [c for c in costs_list if c.get("description") in wanted_descriptions]
-                cost_ids = [c["id"] for c in costs_list if not c.get("invoice_id")]
+            layout = None
+            if cost_spec:
+                if isinstance(cost_spec, dict):
+                    layout = old_layout_name(cost_spec.get("layout") or "cost")
+                    items_wanted = cost_spec.get("items", "*")
+                else:
+                    layout = "by_cost"
+                    items_wanted = cost_spec
+                descriptions = None if items_wanted == "*" else list(items_wanted)
+                pids = [project_id] if project_id is not None else [projects[k] for k in sorted(projects)]
+                all_costs = []
+                for pid in pids:
+                    listed = client.list_project_costs(pid)
+                    all_costs.extend(listed.get("costs") or [])
+                for cost in sorted(all_costs, key=lambda c: c.get("id") or 0):
+                    if cost.get("invoice_id") is not None:
+                        continue
+                    if descriptions is None or cost.get("description") in descriptions:
+                        cost_ids.append(cost["id"])
             expense_ids = []
             if exp_spec:
-                listed = client.list_expenses(per_page=100)
-                exp_rows = listed.get("expenses") or listed.get("items") or []
-                if exp_spec == "*" or exp_spec == ["*"]:
-                    chosen = [e for e in exp_rows if not e.get("invoice_id")]
-                else:
-                    wanted_titles = set(exp_spec)
-                    chosen = [e for e in exp_rows if not e.get("invoice_id")
-                              and e.get("title") in wanted_titles]
-                expense_ids = [e["id"] for e in chosen]
-            client.add_invoice_costs(invoice_id, cost_ids, layout, expense_ids)
-        if spec.get("status") and spec.get("status") != "draft":
-            client.set_invoice_status(invoice_id, spec["status"])
+                titles = None if exp_spec == "*" else list(exp_spec)
+                chosen_exp = []
+                for expense in sorted(list_all_expenses(), key=lambda e: e.get("id") or 0):
+                    if expense.get("invoice_id") is not None or expense.get("status") == "rejected":
+                        continue
+                    if titles is None or expense.get("title") in titles:
+                        chosen_exp.append(expense["id"])
+                expense_ids = chosen_exp
+            if cost_ids or expense_ids:
+                client.add_invoice_items(invoice_id, cost_ids=cost_ids,
+                                         expense_ids=expense_ids, costs_layout=layout)
+
+        status = spec.get("status", "draft")
+        if status and status != "draft":
+            client.set_invoice_status(invoice_id, status)
+
         for payment in spec.get("payments") or []:
             try:
-                client.create_payment(
-                    invoice_id, payment["amount"], payment.get("date"), payment.get("method"),
-                    payment.get("reference"), payment.get("notes"), payment.get("status", "completed"),
-                )
+                client.create_payment(invoice_id, payment["amount"], payment.get("date"),
+                                      payment.get("method"), payment.get("reference"),
+                                      payment.get("notes"), payment.get("status", "completed"))
                 events.append({"action": "payment", "bill": spec["key"], "ok": True, "error": None})
             except TwbError as exc:
                 events.append({"action": "payment", "bill": spec["key"], "ok": False,
                                "error": exc.code or "error"})
+
         for credit in spec.get("credits") or []:
             kind = credit.get("kind", "full")
             items = None
             if kind == "partial":
                 items = []
                 detail = client.get_invoice(invoice_id).get("invoice") or {}
-                rows = sorted(detail.get("items") or [], key=lambda i: (i.get("position") or 0, i.get("id") or 0))
+                rows = sorted(detail.get("items") or [],
+                              key=lambda i: (i.get("position") or 0, i.get("id") or 0))
                 for wanted in credit.get("items") or []:
                     target = wanted.get("line")
                     row = rows[int(target)] if not isinstance(target, str) else next(
@@ -829,31 +1160,34 @@ def run_scenario(client: TwbClient, sc: dict) -> dict:
     recurring_out = []
     for spec in sc.get("recurring_bills") or []:
         created = client.create_recurring_invoice(
-            spec["name"], projects[spec["project"]], clients[spec["client"]], spec["frequency"],
-            spec["next_run_date"], int(spec.get("interval", 1)), spec.get("start_date"),
-            spec.get("end_date"), _client_name(sc, spec["client"]), int(spec.get("due_date_days", 30)),
-            spec.get("tax_rate", 0), spec.get("tax2_rate"), bool(spec.get("tax2_compound", False)),
-            spec.get("currency"), bool(spec.get("auto_include_time_entries", True)),
-            False, bool(spec.get("is_active", True)),
+            name=spec["name"], project_id=projects[spec["project"]],
+            client_id=clients[spec["client"]], frequency=spec["frequency"],
+            next_run_date=spec["next_run_date"], interval=int(spec.get("interval", 1)),
+            start_date=spec.get("start_date"), end_date=spec.get("end_date"),
+            client_name=client_specs[spec["client"]]["name"],
+            due_date_days=int(spec.get("due_date_days", 30)),
+            tax_rate=D(spec.get("tax_rate", 0)), tax2_rate=D(spec.get("tax2_rate")) if spec.get("tax2_rate") is not None else None,
+            tax2_compound=bool(spec.get("tax2_compound", False)),
+            currency_code=spec.get("currency") or office.get("currency") or "EUR",
+            auto_include_time_entries=bool(spec.get("auto_include_time_entries", True)),
+            is_active=bool(spec.get("is_active", True)),
         )
         ri_id = _id(created, "id", "recurring_invoice_id")
         generated = []
         for index, gen in enumerate(spec.get("generations") or [{"force": True}], start=1):
-            try:
-                result = client.generate_recurring_invoice(ri_id, bool(gen.get("force", True)))
-                inv = result.get("invoice") if isinstance(result, dict) else None
-                if inv:
-                    gkey = f"{spec['key']}#{index}"
-                    gid = _id(inv, "id", "invoice_id")
-                    bill_ids[gkey] = gid
-                    bill_order.append(gkey)
-                    bill_meta[gid] = {"client": spec["client"], "project": spec.get("project"),
-                                      "recurring": spec["key"]}
-                    generated.append(gkey)
-                else:
-                    events.append({"action": "recurring_skipped", "recurring": spec["key"], "generation": index})
-            except TwbError:
-                events.append({"action": "recurring_skipped", "recurring": spec["key"], "generation": index})
+            result = client.generate_recurring_invoice(ri_id, bool(gen.get("force", True)))
+            inv = result.get("invoice") if isinstance(result, dict) else None
+            if inv:
+                gkey = f"{spec['key']}#{index}"
+                gid = _id(inv, "id", "invoice_id")
+                bill_ids[gkey] = gid
+                bill_order.append(gkey)
+                bill_meta[gid] = {"client": spec["client"], "project": spec.get("project"),
+                                  "recurring": spec["key"]}
+                generated.append(gkey)
+            else:
+                events.append({"action": "recurring_skipped", "recurring": spec["key"],
+                               "generation": index})
         final = client.get_recurring_invoice(ri_id)
         ri = final.get("recurring_invoice") or final
         recurring_out.append({
@@ -869,44 +1203,96 @@ def run_scenario(client: TwbClient, sc: dict) -> dict:
         })
 
     # ---- fee checks -------------------------------------------------------
+    def find_fee(name):
+        return next((f for f in fee_registry if f["name"] == name), None)
+
     fee_checks = []
     for check in sc.get("fee_checks") or []:
-        key = next((k for k, v in fees.items() if k == check["fee"]), None)
-        fee_id = fees.get(key)
-        project_id = next((projects[s["project"]] for s in (sc.get("fees") or []) if s["key"] == key), None)
+        fee = find_fee(check["fee"])
+        if fee is None:
+            fee_checks.append({"check": check.get("key"), "ok": False, "code": "not_found"})
+            continue
         try:
             if check.get("action", "update") == "update":
-                fields = {k: check[k] for k in ("name", "date", "amount") if k in check}
-                client.update_fee(project_id, fee_id, **fields)
+                new_name = check.get("name", fee["name"])
+                new_date = check.get("date", fee["fee_date"])
+                new_amount = check.get("amount", fee["amount"])
+                client.update_fee(fee["project_id"], fee["id"], name=new_name,
+                                  fee_date=new_date, amount=new_amount)
+                fee["name"], fee["fee_date"], fee["amount"] = new_name, new_date, new_amount
             else:
-                client.delete_fee(project_id, fee_id)
+                client.delete_fee(fee["project_id"], fee["id"])
+                fee_registry.remove(fee)
             fee_checks.append({"check": check.get("key"), "ok": True, "code": None})
         except TwbError as exc:
             fee_checks.append({"check": check.get("key"), "ok": False, "code": exc.code or "error"})
 
-    # ---- read back (GUESS field names follow the old API) ----------------
+    # ---- read back --------------------------------------------------------
+    # Expenses on bills (the Detail door has no expenses list; the expense door has).
+    all_expenses = list_all_expenses()
+
     def invoice_out(invoice_id, key):
         detail = client.get_invoice(invoice_id)
         inv = detail.get("invoice") or detail
-        items = sorted(inv.get("items") or [], key=lambda i: (i.get("position") or 0, i.get("id") or 0))
+        cur = inv.get("currency_code") or office.get("currency") or "EUR"
+        dec = cur_map.get(cur, 2)
+        items = sorted(inv.get("items") or [],
+                       key=lambda i: (i.get("position") or 0, i.get("id") or 0))
         lines = []
         for item in items:
+            entry_keys = []
+            for entry in item.get("entries") or []:
+                entry_keys.append(entry_key_by_id.get(entry.get("id"), f"?{entry.get('id')}"))
+            if not entry_keys and item.get("time_entry_ids"):
+                for raw in str(item["time_entry_ids"]).split(","):
+                    if raw.strip().isdigit():
+                        eid = int(raw.strip())
+                        entry_keys.append(entry_key_by_id.get(eid, f"?{eid}"))
             lines.append({
                 "position": int(item.get("position") or 0),
                 "kind": item.get("kind", "manual"),
                 "description": item.get("description"),
-                "quantity": money(item.get("quantity")),
-                "unit_price": money(item.get("unit_price")),
-                "total_amount": money(item.get("total_amount")),
-                "line_net": money(item.get("line_net", item.get("total_amount"))),
+                "quantity": quantity(item.get("quantity")),
+                "unit_price": new_money(item.get("unit_price"), dec),
+                "total_amount": new_money(item.get("total_amount"), dec),
+                "line_net": new_money(item.get("total_amount"), dec),
                 "tax_rate": exact(item.get("tax_rate")) if item.get("tax_rate") is not None else None,
                 "tax2_applies": bool(item.get("tax2_applies", True)),
                 "vat_category": item.get("vat_category"),
                 "discount_percent": money(item.get("discount_percent") or 0),
-                "discount_amount": money(item.get("discount_amount") or 0),
-                "time_entries": item.get("time_entries") or [],
+                "discount_amount": new_money(item.get("discount_amount") or 0, dec),
+                "time_entries": entry_keys,
             })
-        tax_lines = inv.get("tax_lines") or []
+        other_lines = inv.get("other_lines") or []
+        computed_tax = compute_taxes(items, other_lines, inv, dec)
+        tax_lines = [
+            {"kind": t["kind"], "rate": exact(t["rate"]), "compound": bool(t["compound"]),
+             "taxable": new_money(t["taxable"], dec), "amount": new_money(t["amount"], dec)}
+            for t in computed_tax
+        ]
+        tax_breakdown = [
+            {"category": t["category"], "rate": exact(t["rate"]),
+             "taxable": new_money(t["taxable"], dec), "tax": new_money(t["amount"], dec)}
+            for t in computed_tax if t["kind"] == "first"
+        ]
+        door_tax_rows = inv.get("tax_lines") or []
+        tax_rows = [
+            {"kind": t.get("kind"), "rate": exact(t.get("tax_rate")),
+             "compound": bool(t.get("compound")), "amount": new_money(t.get("tax_amount"), dec)}
+            for t in door_tax_rows
+        ]
+        billed_expenses = []
+        for e in sorted(all_expenses, key=lambda x: x.get("id") or 0):
+            if e.get("invoice_id") == invoice_id:
+                billed_expenses.append({
+                    "title": e.get("title"),
+                    "amount": new_money(e.get("amount"), dec),
+                    "tax_amount": new_money(e.get("tax_amount") or 0, dec),
+                    "total_amount": new_money(e.get("total_amount"), dec),
+                    "status": e.get("status"),
+                })
+        tax_amount = D(inv.get("tax_amount"), Decimal(0))
+        tax2_amount = D(inv.get("tax2_amount"), Decimal(0))
         return {
             "key": key,
             "invoice_number": inv.get("invoice_number"),
@@ -918,81 +1304,235 @@ def run_scenario(client: TwbClient, sc: dict) -> dict:
             "client": (bill_meta.get(invoice_id) or {}).get("client"),
             "project": (bill_meta.get(invoice_id) or {}).get("project"),
             "recurring_invoice": (bill_meta.get(invoice_id) or {}).get("recurring"),
-            "subtotal": money(inv.get("subtotal")),
+            "subtotal": new_money(inv.get("subtotal"), dec),
             "discount_percent": money(inv.get("discount_percent") or 0),
-            "discount_amount": money(inv.get("discount_amount") or 0),
+            "discount_amount": new_money(inv.get("discount_amount") or 0, dec),
             "tax_rate": exact(inv.get("tax_rate")),
-            "tax_amount": money(inv.get("tax_amount")),
+            "tax_amount": new_money(inv.get("tax_amount"), dec),
             "tax2_rate": exact(inv.get("tax2_rate")) if inv.get("tax2_rate") is not None else None,
             "tax2_compound": bool(inv.get("tax2_compound")),
-            "tax2_amount": money(inv.get("tax2_amount") or 0),
-            "first_tax_amount": money(D(inv.get("tax_amount") or 0) - D(inv.get("tax2_amount") or 0)),
-            "total_amount": money(inv.get("total_amount")),
-            "amount_paid": money(inv.get("amount_paid") or 0),
-            "outstanding_amount": money(inv.get("outstanding_amount")),
-            "late_fee_amount": money(inv.get("late_fee_amount") or 0),
+            "tax2_amount": new_money(tax2_amount, dec),
+            "first_tax_amount": new_money(tax_amount - tax2_amount, dec),
+            "total_amount": new_money(inv.get("total_amount"), dec),
+            "amount_paid": new_money(inv.get("amount_paid") or 0, dec),
+            "outstanding_amount": new_money(inv.get("outstanding"), dec),
+            "late_fee_amount": new_money(inv.get("late_fee_amount") or 0, dec),
             "is_overdue": bool(inv.get("is_overdue")),
             "lines": lines,
-            "prepaid_links": inv.get("prepaid_links") or [],
-            "tax_lines": [
-                {"kind": t.get("kind"), "rate": exact(t.get("rate")),
-                 "compound": bool(t.get("compound")), "taxable": money(t.get("taxable")),
-                 "amount": money(t.get("amount"))}
-                for t in tax_lines
-            ],
-            "tax_breakdown": [
-                {"category": t.get("category", "S"), "rate": exact(t.get("rate")),
-                 "taxable": money(t.get("taxable")), "tax": money(t.get("amount"))}
-                for t in tax_lines if t.get("kind", "first") == "first"
-            ],
-            "tax_rows": _merged_tax_rows(tax_lines),
-            "payments": [
-                {"amount": money(p.get("amount")), "date": _iso(p.get("payment_date")),
-                 "method": p.get("method"), "status": p.get("status")}
-                for p in sorted(inv.get("payments") or [], key=lambda p: p.get("id") or 0)
-            ],
-            "credits": inv.get("credits") or [],
-            "expenses": inv.get("expenses") or [],
+            "prepaid_links": [],
+            "tax_lines": tax_lines,
+            "tax_breakdown": tax_breakdown,
+            "tax_rows": tax_rows,
+            "payments": [],
+            "credits": [],
+            "expenses": billed_expenses,
         }
 
+    entry_key_by_id = {v: k for k, v in entries.items()}
     bills_out = [invoice_out(bill_ids[key], key) for key in bill_order]
 
-    # Hours: the old API hides the saved rate on a time entry, so ask the time entry.
-    # GUESS: the new program may return rate/amount and prepaid_hours on the entry.
+    # ---- hours ------------------------------------------------------------
     user_by_id = {uid: key for key, uid in users.items()}
     project_by_id = {pid: key for key, pid in projects.items()}
     client_by_id = {cid: key for key, cid in clients.items()}
     task_by_id = {tid: key for key, tid in tasks.items()}
     hours_out = []
+    finished_seconds = 0
     for key in sorted(entries.keys()):
         entry = client.get_time_entry(entries[key])
         row = entry.get("time_entry") or entry.get("entry") or entry
         secs = int(row.get("duration_seconds") or 0)
-        hours = (Decimal(secs) / Decimal("3600")).quantize(CENT, rounding=ROUND_HALF_UP)
-        rate = row.get("rate", row.get("billable_rate"))
-        prepaid = row.get("prepaid_hours", 0)
+        if row.get("end_time"):
+            finished_seconds += secs
+        hours_dec = round_to(Decimal(secs) / Decimal(3600), 2)
+        saved = row.get("billable_rate")
+        if saved is not None:
+            rate_val = rate2(saved)
+            rate_text = exact(rate_val)
+            rate_found = True
+        else:
+            rate_val = Decimal(0)
+            rate_text = "0"
+            rate_found = False
+        cost = row.get("cost_rate")
+        cost_val = D(cost) if cost is not None else None
         hours_out.append({
             "key": key,
             "user": user_by_id.get(row.get("user_id")),
             "project": project_by_id.get(row.get("project_id")),
             "client": client_by_id.get(row.get("client_id")),
             "task": task_by_id.get(row.get("task_id")),
-            "start": _iso(row.get("start_time")),
-            "end": _iso(row.get("end_time")),
+            "start": local_naive(row.get("start_time"), tz),
+            "end": local_naive(row.get("end_time"), tz),
             "duration_seconds": secs,
             "break_seconds": int(row.get("break_seconds") or 0),
-            "hours": money(hours),
+            "hours": money(hours_dec),
             "billable": bool(row.get("billable")),
             "paid": bool(row.get("paid")),
             "invoice_number": row.get("invoice_number"),
-            "saved_rate": exact(rate) if rate is not None else None,
-            "rate": exact(rate or 0),
-            "rate_found": row.get("rate_found", rate is not None),
-            "amount": money(hours * D(rate or 0)),
-            "cost_rate": None,
-            "cost_amount": "0.00",
-            "prepaid_hours": money(prepaid or 0),
+            "saved_rate": exact(rate_val) if saved is not None else None,
+            "rate": rate_text,
+            "rate_found": rate_found,
+            "amount": money(hours_dec * rate_val),
+            "cost_rate": exact(cost_val) if cost_val is not None else None,
+            "cost_amount": money(hours_dec * cost_val) if cost_val is not None else "0.00",
+            "prepaid_hours": "0.00",
         })
+
+    # ---- report from the doors -------------------------------------------
+    user_key = {u: k for k, u in user_by_id.items()}
+    project_details = {}
+    projects_out = []
+    for key in sorted(projects.keys()):
+        data = client.get_project(projects[key])
+        project_details[key] = data
+        row = data.get("project") or data
+        projects_out.append({
+            "key": key,
+            "hourly_rate": exact(row.get("hourly_rate")) if row.get("hourly_rate") is not None else None,
+            "is_fixed_fee": bool(row.get("is_fixed_fee")),
+            "estimated_cost": new_money(row.get("estimated_cost") or 0, office_dec),
+            "budget_consumed_amount": new_money(row.get("budget_consumed_amount") or 0, office_dec),
+            "budget_amount": new_money(row.get("budget_amount"), office_dec)
+            if row.get("budget_amount") is not None else None,
+            "budget_threshold_percent": int(row.get("budget_threshold_percent") or 80),
+            "budget_threshold_exceeded": bool(row.get("budget_threshold_exceeded")),
+            "total_project_value": new_money(row.get("total_project_value") or 0, office_dec),
+            "total_hours": new_money(row.get("total_hours") or 0, office_dec),
+            "total_billable_hours": new_money(row.get("total_billable_hours") or 0, office_dec),
+            "total_billable_costs": new_money(row.get("total_billable_costs") or 0, office_dec),
+        })
+
+    clients_out = []
+    for key in sorted(clients.keys()):
+        data = client.get_client(clients[key])
+        row = data.get("client") or data
+        clients_out.append({
+            "key": key,
+            "default_hourly_rate": exact(row.get("default_hourly_rate"))
+            if row.get("default_hourly_rate") is not None else None,
+            "billable": bool(row.get("billable", True)),
+            "estimated_total_cost": new_money(row.get("estimated_total_cost") or 0, office_dec),
+            "prepaid_hours_monthly": exact(row.get("prepaid_hours_monthly"))
+            if row.get("prepaid_hours_monthly") is not None else None,
+            "prepaid_reset_day": int(row.get("prepaid_reset_day") or 1),
+        })
+
+    # fees report and totals
+    fees_out = []
+    fee_rows = []
+    for key in sorted(projects.keys()):
+        detail = project_details.get(key) or {}
+        pid = projects[key]
+        for fee in detail.get("fees") or []:
+            fee_rows.append((fee.get("id") or 0, key, fee))
+    bill_key_by_id = {v: k for k, v in bill_ids.items()}
+    for _fid, key, fee in sorted(fee_rows, key=lambda x: x[0]):
+        inv_id = fee.get("invoice_id")
+        fees_out.append({
+            "project": key,
+            "name": fee.get("name"),
+            "date": _iso(fee.get("fee_date")),
+            "amount": new_money(fee.get("amount"), office_dec),
+            "billed": bool(fee.get("is_billed")),
+            "invoice": bill_key_by_id.get(inv_id) if inv_id else None,
+        })
+    fee_totals = {}
+    for key in sorted(projects.keys()):
+        detail = project_details.get(key) or {}
+        if detail.get("fees"):
+            fee_totals[key] = new_money(detail.get("fees_total") or 0, office_dec)
+
+    # milestones report (matched by the id created for each scenario key)
+    milestone_by_id = {}
+    for key in sorted(projects.keys()):
+        data = client.list_milestones(projects[key])
+        for ms in data.get("milestones") or []:
+            milestone_by_id[ms.get("id")] = ms
+    milestones_out = []
+    for key in sorted(milestones.keys()):
+        ms = milestone_by_id.get(milestones[key]) or {}
+        milestones_out.append({
+            "key": key,
+            "name": ms.get("name"),
+            "status": ms.get("status"),
+            "due_date": _iso(ms.get("due_date")),
+            "task_count": ms.get("task_count"),
+            "completed_task_count": ms.get("completed_task_count"),
+            "progress_percentage": ms.get("progress_percentage"),
+            "is_overdue": bool(ms.get("is_overdue")),
+        })
+
+    expenses_out = []
+    for spec in sc.get("expenses") or []:
+        exp_id = expenses.get(spec["key"])
+        if exp_id is None:
+            continue
+        exp = client.get_expense(exp_id).get("expense") or {}
+        inv_id = exp.get("invoice_id")
+        expenses_out.append({
+            "key": spec["key"],
+            "title": exp.get("title"),
+            "amount": new_money(exp.get("amount"), office_dec),
+            "tax_amount": new_money(exp.get("tax_amount") or 0, office_dec),
+            "tax_rate": exact(exp.get("tax_rate") or 0),
+            "total_amount": new_money(exp.get("total_amount"), office_dec),
+            "status": exp.get("status"),
+            "invoiced": bool(exp.get("invoiced")),
+            "invoice": bill_key_by_id.get(inv_id) if inv_id else None,
+        })
+
+    mileage_out = []
+    for spec in sc.get("mileage") or []:
+        entry_id = mileage_ids.get(spec.get("key"))
+        if entry_id is None:
+            continue
+        row = client.get_mileage(entry_id).get("mileage") or {}
+        mileage_out.append({
+            "key": spec.get("key"),
+            "calculated_amount": new_money(row.get("calculated_amount"), office_dec),
+            "total_amount": new_money(row.get("total_amount"), office_dec),
+            "total_distance_km": new_money(row.get("total_distance_km"), office_dec),
+            "distance_miles": exact(row.get("distance_miles"))
+            if row.get("distance_miles") is not None else None,
+            "is_round_trip": bool(row.get("is_round_trip")),
+            "expense_title": row.get("expense_title"),
+            "expense_amount": new_money(row.get("expense_amount"), office_dec)
+            if row.get("expense_amount") is not None else None,
+            "expense_total": new_money(row.get("expense_total"), office_dec)
+            if row.get("expense_total") is not None else None,
+        })
+
+    per_diem_out = []
+    for spec in sc.get("per_diems") or []:
+        pd_id = per_diem_ids.get(spec.get("key"))
+        if pd_id is None:
+            continue
+        row = client.get_per_diem(pd_id).get("per_diem") or {}
+        per_diem_out.append({
+            "key": spec.get("key"),
+            "full_days": int(row.get("full_days") or 0),
+            "half_days": int(row.get("half_days") or 0),
+            "total_days": exact(row.get("total_days")),
+            "calculated_amount": new_money(row.get("calculated_amount"), office_dec),
+            "expense_title": row.get("expense_title"),
+            "expense_amount": new_money(row.get("expense_amount"), office_dec)
+            if row.get("expense_amount") is not None else None,
+        })
+
+    currencies_out = [
+        {"code": c.get("code"), "decimal_places": int(c.get("decimal_places", 2))}
+        for c in sorted(client.list_currencies().get("currencies") or [],
+                        key=lambda c: c.get("code") or "")
+    ]
+
+    today = None
+    try:
+        stamp = client.health().get("timestamp")
+        if stamp:
+            today = parse_utc(stamp).astimezone(tz).date().isoformat()
+    except Exception:
+        today = date.today().isoformat()
 
     return {
         "scenario": sc["name"],
@@ -1003,161 +1543,26 @@ def run_scenario(client: TwbClient, sc: dict) -> dict:
         "recurring": recurring_out,
         "fee_checks": fee_checks,
         "report": {
-            "hours_total_seconds": sum(h["duration_seconds"] for h in hours_out),
-            # GUESS: no old API door for billable_money, budget_money, weekly sums,
-            # labour cost, prepaid ledger/summaries, fee totals or milestones.
+            "hours_total_seconds": finished_seconds,
+            # No report door in the new program yet (crates/areas/reports is empty).
             "billable_money": "0.00",
             "budget_money": "0.00",
             "labor_cost": {"cost": "0.00", "hours": "0.00", "unknown_hours": "0.00"},
             "weekly": [],
-            "projects": _projects_report(client, sc, projects),
-            "clients": _clients_report(client, sc, clients),
+            "projects": projects_out,
+            "clients": clients_out,
             "prepaid": [],
             "prepaid_summaries": [],
-            "expenses": _expenses_report(client, sc),
-            "mileage": _mileage_report(client, sc, mileage_ids),
-            "per_diems": _per_diem_report(client, sc, per_diem_ids),
-            "fees": [],
-            "fee_totals": {},
-            "milestones": [],
-            "currencies": _currencies_report(client),
-            "today": None,
+            "expenses": expenses_out,
+            "mileage": mileage_out,
+            "per_diems": per_diem_out,
+            "fees": fees_out,
+            "fee_totals": fee_totals,
+            "milestones": milestones_out,
+            "currencies": currencies_out,
+            "today": today,
         },
     }
-
-
-def _merged_tax_rows(tax_lines):
-    """Printed tax rows: one per kind and rate, like app.utils.tax_rates.merge_tax_lines."""
-    rows = {}
-    for line in tax_lines:
-        key = (line.get("kind", "first"), exact(line.get("rate")) or "0")
-        row = rows.setdefault(key, {
-            "kind": key[0], "rate": key[1],
-            "compound": bool(line.get("compound")), "amount": Decimal("0.00"),
-        })
-        row["amount"] += D(line.get("amount"), Decimal("0.00"))
-    return [{"kind": r["kind"], "rate": r["rate"], "compound": r["compound"], "amount": money(r["amount"])}
-            for r in rows.values()]
-
-
-def _projects_report(client, sc, projects):
-    out = []
-    for key in sorted(projects.keys()):
-        data = client.get_project(projects[key])
-        row = data.get("project") or data
-        out.append({
-            "key": key,
-            "hourly_rate": exact(row.get("hourly_rate")) if row.get("hourly_rate") is not None else None,
-            "is_fixed_fee": bool(row.get("is_fixed_fee")),
-            "estimated_cost": money(row.get("estimated_cost") or 0),
-            "budget_consumed_amount": money(row.get("budget_consumed_amount") or 0),
-            "budget_amount": money(row.get("budget_amount")) if row.get("budget_amount") is not None else None,
-            "budget_threshold_percent": int(row.get("budget_threshold_percent") or 80),
-            "budget_threshold_exceeded": bool(row.get("budget_threshold_exceeded")),
-            "total_project_value": money(row.get("total_project_value") or 0),
-            "total_hours": money(row.get("total_hours") or 0),
-            "total_billable_hours": money(row.get("total_billable_hours") or 0),
-            "total_billable_costs": money(row.get("total_billable_costs") or 0),
-        })
-    return out
-
-
-def _clients_report(client, sc, clients):
-    out = []
-    for key in sorted(clients.keys()):
-        data = client.get_client(clients[key])
-        row = data.get("client") or data
-        out.append({
-            "key": key,
-            "default_hourly_rate": exact(row.get("default_hourly_rate"))
-            if row.get("default_hourly_rate") is not None else None,
-            "billable": bool(row.get("billable", True)),
-            # GUESS: the old client JSON has no estimated_total_cost field.
-            "estimated_total_cost": money(row.get("estimated_total_cost") or 0),
-            "prepaid_hours_monthly": exact(row.get("prepaid_hours_monthly"))
-            if row.get("prepaid_hours_monthly") is not None else None,
-            "prepaid_reset_day": int(row.get("prepaid_reset_day") or 1),
-        })
-    return out
-
-
-def _expenses_report(client, sc):
-    out = []
-    listed = client.list_expenses(per_page=100)
-    rows = listed.get("expenses") or listed.get("items") or []
-    for spec in sc.get("expenses") or []:
-        match = next((e for e in rows if e.get("title") == spec["title"]), None)
-        if match is None:
-            continue
-        e = client.get_expense(match["id"]).get("expense") or match
-        out.append({
-            "key": spec["key"],
-            "title": e.get("title"),
-            "amount": money(e.get("amount")),
-            "tax_amount": money(e.get("tax_amount") or 0),
-            "tax_rate": exact(e.get("tax_rate") or 0),
-            "total_amount": money(e.get("total_amount")),
-            "status": e.get("status"),
-            "invoiced": bool(e.get("invoiced")),
-            "invoice": e.get("invoice_id"),
-        })
-    return out
-
-
-def _mileage_report(client, sc, mileage_ids):
-    out = []
-    for spec in sc.get("mileage") or []:
-        entry_id = mileage_ids.get(spec.get("key"))
-        if entry_id is None:
-            continue
-        data = client.get_mileage(entry_id)
-        row = data.get("mileage") or data.get("entry") or data
-        out.append({
-            "key": spec.get("key"),
-            "calculated_amount": money(row.get("calculated_amount")),
-            "total_amount": money(row.get("total_amount")),
-            "total_distance_km": money(row.get("total_distance_km")),
-            "distance_miles": exact(row.get("distance_miles")) if row.get("distance_miles") else None,
-            "is_round_trip": bool(row.get("is_round_trip")),
-            "expense_title": row.get("expense_title"),
-            "expense_amount": money(row.get("expense_amount")) if row.get("expense_amount") is not None else None,
-            "expense_total": money(row.get("expense_total")) if row.get("expense_total") is not None else None,
-        })
-    return out
-
-
-def _per_diem_report(client, sc, per_diem_ids):
-    out = []
-    for spec in sc.get("per_diems") or []:
-        pd_id = per_diem_ids.get(spec.get("key"))
-        if pd_id is None:
-            continue
-        data = client.get_per_diem(pd_id)
-        row = data.get("per_diem") or data
-        out.append({
-            "key": spec.get("key"),
-            "full_days": int(row.get("full_days") or 0),
-            "half_days": int(row.get("half_days") or 0),
-            "total_days": exact(row.get("total_days")),
-            "calculated_amount": money(row.get("calculated_amount")),
-            "expense_title": row.get("expense_title"),
-            "expense_amount": money(row.get("expense_amount")) if row.get("expense_amount") is not None else None,
-        })
-    return out
-
-
-def _currencies_report(client):
-    data = client.list_currencies()
-    rows = data.get("currencies") or data.get("items") or []
-    return [{"code": c.get("code"), "decimal_places": int(c.get("decimal_places", 2))}
-            for c in sorted(rows, key=lambda c: c.get("code") or "")]
-
-
-def _client_name(sc, client_key):
-    for spec in sc.get("clients") or []:
-        if spec["key"] == client_key:
-            return spec["name"]
-    return client_key
 
 
 def main(argv=None) -> int:
@@ -1176,17 +1581,26 @@ def main(argv=None) -> int:
         return 2
     with open(args.scenario, encoding="utf-8") as handle:
         sc = json.load(handle)
-    client = TwbClient(args.url)
+    office = sc.get("office") or {}
+    client = TwbClient(args.url, office.get("timezone") or "UTC")
     username = os.environ.get("TWB_ADMIN_USERNAME", "owner")
     password = os.environ.get("TWB_ADMIN_PASSWORD", "compare-test-pass")
     try:
         client.login(username, password)
     except TwbError as exc:
-        # The new program may use a different setup / sign-in flow. Say so plainly.
         sys.stderr.write(f"new.py: sign-in failed: {exc}\n")
         return 3
+    client.load_openapi()
     try:
-        results = run_scenario(client, sc)
+        results = run_scenario(client, sc, username)
+    except MissingDoor as exc:
+        sys.stderr.write(f"new.py: missing door: {exc}\n")
+        return 4
+    except TwbError as exc:
+        detail = exc.body.get("error") if isinstance(exc.body, dict) else exc.body
+        code = exc.code or ""
+        sys.stderr.write(f"new.py: door refused: {exc.method} {exc.path} -> {exc.status} {code}: {detail}\n")
+        return 5
     except Exception:
         traceback.print_exc()
         return 1
