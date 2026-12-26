@@ -11,7 +11,19 @@ rusqlite.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 ts-rs.workspace = true
+base64.workspace = true
+twb-bills = { path = "../bills" }
+twb-prices = { path = "../prices" }
 
 [dev-dependencies]
+twb-stock = { path = "../stock" }
 twb-core = { workspace = true, features = ["testing"] }
 tokio.workspace = true
+twb-settings = { path = "../settings" }
+twb-users = { path = "../users" }
+
+twb-taxes = { path = "../taxes" }
+twb-entities = { path = "../entities" }
+twb-approvals = { path = "../approvals" }
+twb-clients = { path = "../clients" }
+twb-expenses = { path = "../expenses" }

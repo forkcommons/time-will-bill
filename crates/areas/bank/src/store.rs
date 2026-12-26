@@ -4,8 +4,6 @@
 
 use serde::Serialize;
 use ts_rs::TS;
-use twb_bills::math::PaymentStatus;
-use twb_bills::status::StatusChange;
 use twb_core::rusqlite::{OptionalExtension, params};
 use twb_core::{Change, Date, Dec4, Error, Instant, Reader, Result, Tx, User};
 
@@ -214,34 +212,6 @@ pub struct PaymentView {
     pub updated_at: Instant,
 }
 
-fn payment_view(r: &Reader, id: i64) -> Result<PaymentView> {
-    Ok(r.query_row(
-        "SELECT id, invoice_id, amount, currency, payment_date, method, reference, notes, status,
-                received_by, gateway_transaction_id, gateway_fee, net_amount, created_at, updated_at
-         FROM payments WHERE id = ?1",
-        [id],
-        |row| {
-            Ok(PaymentView {
-                id: row.get(0)?,
-                invoice_id: row.get(1)?,
-                amount: row.get(2)?,
-                currency: row.get(3)?,
-                payment_date: row.get(4)?,
-                method: row.get(5)?,
-                reference: row.get(6)?,
-                notes: row.get(7)?,
-                status: row.get(8)?,
-                received_by: row.get(9)?,
-                gateway_transaction_id: row.get(10)?,
-                gateway_fee: row.get(11)?,
-                net_amount: row.get(12)?,
-                created_at: row.get(13)?,
-                updated_at: row.get(14)?,
-            })
-        },
-    )?)
-}
-
 #[derive(Debug, Clone, Serialize, TS)]
 pub struct ConfirmReply {
     pub success: bool,
@@ -253,21 +223,16 @@ pub struct ConfirmReply {
 struct InvoiceRow {
     invoice_number: String,
     status: String,
-    currency: String,
-    total_amount: Dec4,
 }
 
 fn invoice_row(r: &Reader, id: i64) -> Result<Option<InvoiceRow>> {
     Ok(r.query_row(
-        "SELECT invoice_number, status, coalesce(currency_code, 'EUR'), coalesce(total_amount, 0)
-         FROM invoices WHERE id = ?1",
+        "SELECT invoice_number, status FROM invoices WHERE id = ?1",
         [id],
         |row| {
             Ok(InvoiceRow {
                 invoice_number: row.get(0)?,
                 status: row.get(1)?,
-                currency: row.get(2)?,
-                total_amount: row.get(3)?,
             })
         },
     )
@@ -299,73 +264,43 @@ pub fn confirm_match(tx: &Tx, user: &User, txn_id: i64, invoice_id: i64) -> Resu
             Error::invalid("Amount must be greater than zero").with("error_code", "invalid_amount")
         );
     }
-    let currency = if txn.currency.trim().is_empty() {
-        invoice.currency.clone()
-    } else {
-        txn.currency.clone()
-    };
     let now = tx.now();
-    // The payments area is not built yet, so the payment row is written here.
-    tx.execute(
-        "INSERT INTO payments (invoice_id, amount, currency, payment_date, method, reference, notes,
-             status, received_by, gateway_transaction_id, gateway_fee, net_amount, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, 'bank_transfer', ?5, ?6, 'completed', ?7, NULL, NULL, ?2, ?8, ?8)",
-        params![
+    let created = twb_payments::store::create(
+        tx,
+        user,
+        twb_payments::store::NewPayment {
             invoice_id,
-            pay_amount,
-            currency,
-            txn.booking_date,
-            txn.reference,
-            format!("Bank reconciliation txn #{}", txn.id),
-            user.id,
-            now
-        ],
+            amount: pay_amount,
+            currency: Some(txn.currency.clone()),
+            payment_date: Some(txn.booking_date),
+            method: Some("bank_transfer".into()),
+            reference: txn.reference.clone(),
+            notes: Some(format!("Bank reconciliation txn #{}", txn.id)),
+            status: Some("completed".into()),
+            gateway_transaction_id: None,
+            gateway_fee: None,
+            received_by: Some(user.id),
+        },
     )?;
-    let payment_id = tx.last_insert_rowid();
-    let payment = payment_view(tx, payment_id)?;
-    tx.log(
-        Change::created(
-            "payment",
-            payment_id,
-            format!("Payment for invoice {}", invoice.invoice_number),
-        )
-        .after(&payment),
-    )?;
-
-    let total_paid: Dec4 = tx.query_row(
-        "SELECT coalesce(sum(amount), 0) FROM payments WHERE invoice_id = ?1 AND status = 'completed'",
-        [invoice_id],
-        |row| row.get(0),
-    )?;
-    let state = PaymentStatus::of(total_paid, invoice.total_amount);
-    tx.execute(
-        "UPDATE invoices SET amount_paid = ?1, payment_status = ?2, updated_at = ?3 WHERE id = ?4",
-        params![total_paid, state.name(), now, invoice_id],
-    )?;
-
-    if state.is_settled() {
-        // The bills area owns the status changes: a draft gets its number, the hours are billed
-        // and the bill ends paid (issued and sent are the steps on the way there).
-        let mut current = invoice.status;
-        loop {
-            let next = match current.as_str() {
-                "draft" => "issued",
-                "issued" => "sent",
-                "sent" | "overdue" | "written_off" => "paid",
-                "paid" | "cancelled" => break,
-                _ => break,
-            };
-            let changed = twb_bills::status::set(
-                tx,
-                invoice_id,
-                &StatusChange {
-                    new_status: next.to_owned(),
-                    ..StatusChange::default()
-                },
-            )?;
-            current = changed.status;
-        }
-    }
+    let payment_id = created.payment.id;
+    let row = created.payment;
+    let payment = PaymentView {
+        id: row.id,
+        invoice_id: row.invoice_id,
+        amount: row.amount,
+        currency: row.currency,
+        payment_date: row.payment_date,
+        method: row.method,
+        reference: row.reference,
+        notes: row.notes,
+        status: row.status,
+        received_by: row.received_by,
+        gateway_transaction_id: row.gateway_transaction_id,
+        gateway_fee: row.gateway_fee,
+        net_amount: row.net_amount,
+        created_at: row.created_at,
+        updated_at: row.updated_at,
+    };
 
     tx.execute(
         "UPDATE bank_transactions SET match_status = 'matched', matched_invoice_id = ?1,
