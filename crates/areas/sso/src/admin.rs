@@ -324,6 +324,8 @@ pub struct LdapLoginInput {
     remember: bool,
     #[serde(default)]
     code: Option<String>,
+    #[serde(default)]
+    token: bool,
 }
 
 /// POST /api/v1/auth/ldap: sign-in with an LDAP name and password.
@@ -395,11 +397,7 @@ pub async fn ldap_login(c: Ctx, Json(input): Json<LdapLoginInput>) -> Result<Res
                 let Some(id) = ldap::sync_user(tx, &ldap_auth)? else {
                     return Ok(LdapSignIn::Wrong);
                 };
-                let (active, two_factor): (bool, bool) = tx.query_row(
-                    "SELECT is_active, two_factor_enabled FROM users WHERE id = ?1",
-                    [id],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
-                )?;
+                let (active, two_factor) = twb_users::external::login_state(tx, id)?;
                 if !active {
                     return Ok(LdapSignIn::Wrong);
                 }
@@ -440,16 +438,22 @@ pub async fn ldap_login(c: Ctx, Json(input): Json<LdapLoginInput>) -> Result<Res
         } => (id, username, remember),
     };
     c.app.recheck_live();
-    let (user, token) = c
+    let wanted_token = input.token;
+    let (user, token, api_token) = c
         .write(move |tx| {
             let user = User::load(tx, user_id)?.ok_or_else(wrong)?;
             tx.log(twb_core::Change::new("login", "user", user_id, &username))?;
             let token = auth::create_session(tx, user_id, remember)?;
-            Ok((user, token))
+            let api_token = if wanted_token {
+                Some(twb_users::store::mint_app_token(tx, &user)?)
+            } else {
+                None
+            };
+            Ok((user, token, api_token))
         })
         .await?;
     let cookie = auth::session_cookie(&token, remember, c.https);
-    let body = json!({
+    let mut body = json!({
         "ok": true,
         "user": {
             "id": user.id,
@@ -462,6 +466,11 @@ pub async fn ldap_login(c: Ctx, Json(input): Json<LdapLoginInput>) -> Result<Res
             "is_admin": user.is_admin,
         },
     });
+    if let Some(text) = api_token
+        && let Some(object) = body.as_object_mut()
+    {
+        object.insert("token".to_owned(), Value::String(text));
+    }
     let mut response = Json(body).into_response();
     response.headers_mut().insert(
         header::SET_COOKIE,
@@ -494,4 +503,68 @@ pub async fn auth_providers(c: Ctx) -> Result<Json<Value>> {
         "ldap_enabled": auth_method::ldap_enabled_from_auth_method(Some(&method)),
         "saml_enabled": saml_cfg.is_enabled(),
     })))
+}
+
+
+/// The hook of `POST /api/v1/auth/login`: LDAP checks the name and password when `auth_method`
+/// includes LDAP. When a sign-in service is lost, the last active administrator may still sign in
+/// with a local password (the base checks it).
+pub fn login_check(
+    app: twb_core::App,
+    username: String,
+    password: String,
+    local_user_id: Option<i64>,
+    local_ok: bool,
+) -> twb_core::registry::LoginCheckFuture {
+    Box::pin(async move {
+        let method: String = app.read(|r| r.setting(settings::AUTH_METHOD)).await?;
+        let m = auth_method::normalize(Some(&method));
+        let ldap_method = auth_method::auth_includes_ldap(Some(&method));
+        let last_admin = |id: i64| {
+            let app = app.clone();
+            async move {
+                app.read(move |r| {
+                    twb_users::external::would_lock_out_last_admin(r, id, false, false)
+                })
+                .await
+            }
+        };
+        if !ldap_method {
+            // SSO-only: local passwords are refused, except for the last active administrator.
+            if (m == "oidc" || m == "saml") && local_ok {
+                if let Some(id) = local_user_id
+                    && last_admin(id).await?
+                {
+                    return Ok(twb_core::LoginCheck::NotHandled);
+                }
+                return Ok(twb_core::LoginCheck::Refused);
+            }
+            return Ok(twb_core::LoginCheck::NotHandled);
+        }
+        // "all" includes local passwords: when one matched, the base signs the person in.
+        if m == "all" && local_ok {
+            return Ok(twb_core::LoginCheck::NotHandled);
+        }
+        // "ldap" only: the last administrator keeps a way in with the local password.
+        if m == "ldap"
+            && local_ok
+            && let Some(id) = local_user_id
+            && last_admin(id).await?
+        {
+            return Ok(twb_core::LoginCheck::NotHandled);
+        }
+        let cfg = app.read(LdapConfig::from_reader).await?;
+        let Some(ldap_auth) = ldap::authenticate(&cfg, &username, &password).await else {
+            return Ok(if m == "ldap" {
+                twb_core::LoginCheck::Refused
+            } else {
+                twb_core::LoginCheck::NotHandled
+            });
+        };
+        let id = app.write(move |tx| ldap::sync_user(tx, &ldap_auth)).await?;
+        match id {
+            Some(id) => Ok(twb_core::LoginCheck::Verified(id)),
+            None => Ok(twb_core::LoginCheck::Refused),
+        }
+    })
 }

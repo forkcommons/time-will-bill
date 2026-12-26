@@ -215,6 +215,25 @@ impl Routes {
 /// Checks the code of the second step of a person. `Ok(false)`: wrong code.
 pub type SecondStep = fn(&Tx, i64, &str) -> Result<bool>;
 
+/// What another way of signing in (LDAP) says about a name and password given to `POST /api/v1/auth/login`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LoginCheck {
+    /// Not this way: the base checks the password as usual.
+    NotHandled,
+    /// This way handles the name and refuses it: no local sign-in.
+    Refused,
+    /// The outside service checked the password: this is the person.
+    Verified(i64),
+}
+
+pub type LoginCheckFuture = Pin<Box<dyn Future<Output = Result<LoginCheck>> + Send>>;
+/// `(app, username, password, local user whose local password matched, that password matched)`.
+pub type LoginCheckHook = fn(App, String, String, Option<i64>, bool) -> LoginCheckFuture;
+
+pub type LogoutFuture = Pin<Box<dyn Future<Output = Result<Option<String>>> + Send>>;
+/// The address of the sign-in service to sign out of too, when it has one.
+pub type LogoutTarget = fn(App) -> LogoutFuture;
+
 /// A page of settings at `/api/v1/settings/{id}`.
 #[derive(Debug, Clone, Serialize)]
 pub struct SettingsPage {
@@ -336,6 +355,8 @@ pub struct Area {
     pages: Vec<(&'static str, &'static [&'static str])>,
     second_step: Option<SecondStep>,
     api_hooks: Option<ApiHooks>,
+    login_check: Option<LoginCheckHook>,
+    logout_target: Option<LogoutTarget>,
 }
 
 impl Area {
@@ -354,6 +375,8 @@ impl Area {
             pages: Vec::new(),
             second_step: None,
             api_hooks: None,
+            login_check: None,
+            logout_target: None,
         }
     }
 
@@ -374,6 +397,19 @@ impl Area {
     /// The area that keeps the second step of sign-in. One area only.
     pub fn second_step(mut self, check: SecondStep) -> Area {
         self.second_step = Some(check);
+        self
+    }
+
+    /// The area that checks passwords of another sign-in service (LDAP) at `POST /api/v1/auth/login`.
+    /// One area only.
+    pub fn login_check(mut self, check: LoginCheckHook) -> Area {
+        self.login_check = Some(check);
+        self
+    }
+
+    /// The sign-in service to sign out of too (OIDC end session). One area only.
+    pub fn logout_target(mut self, target: LogoutTarget) -> Area {
+        self.logout_target = Some(target);
         self
     }
 
@@ -480,6 +516,8 @@ pub struct Registry {
     pub settings: BTreeMap<&'static str, Setting>,
     pub settings_pages: BTreeMap<&'static str, SettingsPage>,
     pub(crate) second_step: Option<SecondStep>,
+    pub(crate) login_check: Option<LoginCheckHook>,
+    pub(crate) logout_target: Option<LogoutTarget>,
     pub(crate) jobs: Vec<Job>,
     pub events: BTreeSet<&'static str>,
     pub(crate) listeners: Vec<Listener>,
@@ -526,6 +564,8 @@ impl Registry {
             settings: BTreeMap::new(),
             settings_pages: BTreeMap::new(),
             second_step: None,
+            login_check: None,
+            logout_target: None,
             jobs: Vec::new(),
             events: BTreeSet::new(),
             listeners: Vec::new(),
@@ -625,6 +665,16 @@ impl Registry {
                 && r.api_hooks.replace(hooks).is_some()
             {
                 errors.push(format!("{name}: the API hooks are declared twice"));
+            }
+            if let Some(check) = area.login_check
+                && r.login_check.replace(check).is_some()
+            {
+                errors.push(format!("{name}: the sign-in check is declared twice"));
+            }
+            if let Some(target) = area.logout_target
+                && r.logout_target.replace(target).is_some()
+            {
+                errors.push(format!("{name}: the sign-out target is declared twice"));
             }
             for job in area.jobs {
                 if let Some(first) = job_owner.get(job.name) {

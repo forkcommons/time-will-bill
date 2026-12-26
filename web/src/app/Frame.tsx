@@ -74,9 +74,14 @@ function PersonMenu() {
   const [page, setPage] = useState<"main" | "language">("main");
   const signOut = async () => {
     try {
-      await api.post("/api/v1/auth/logout");
+      const reply = await api.post<{ redirect?: string | null } | null>("/api/v1/auth/logout");
       closeLive();
       client.clear();
+      // The OIDC service ends its own session too, when one is configured.
+      if (reply && typeof reply === "object" && reply.redirect) {
+        location.assign(reply.redirect);
+        return;
+      }
       await navigate("/sign-in");
     } catch (e) {
       toast((e as Error).message, { tone: "bad" });

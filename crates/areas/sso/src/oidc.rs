@@ -13,7 +13,6 @@ use twb_core::axum::body::Body;
 use twb_core::axum::http::{HeaderMap, StatusCode};
 use twb_core::axum::response::{IntoResponse, Response};
 use twb_core::http::Request;
-use twb_core::rusqlite::OptionalExtension;
 use twb_core::{App, Ctx, Error, Instant, Json, Path, Query, Result, auth};
 use url::Url;
 
@@ -852,12 +851,7 @@ pub async fn callback(
                 Some(user) => user,
                 None => return Ok(CallbackOutcome::Failed("sso_failed")),
             };
-            let active: bool = tx.query_row(
-                "SELECT is_active FROM users WHERE id = ?1",
-                [user_id],
-                |r| r.get(0),
-            )?;
-            if !active {
+            if !twb_users::external::is_user_active(tx, user_id)? {
                 return Ok(CallbackOutcome::Failed("inactive"));
             }
             let token = auth::create_session(tx, user_id, true)?;
@@ -959,28 +953,22 @@ pub async fn admin_debug(c: Ctx, headers: HeaderMap) -> Result<Json<Value>> {
     };
     let users: Vec<Value> = c
         .read(|r| {
-            let mut q = r.prepare(
-                "SELECT id, username, email, full_name, role, is_active, last_login, oidc_sub
-                 FROM users WHERE oidc_issuer IS NOT NULL AND oidc_sub IS NOT NULL
-                 ORDER BY last_login DESC",
-            )?;
-            let rows = q.query_map([], |row| {
-                let id: i64 = row.get(0)?;
-                let username: String = row.get(1)?;
-                let role: String = row.get(4)?;
-                Ok(json!({
-                    "id": id,
-                    "username": username,
-                    "email": row.get::<_, Option<String>>(2)?,
-                    "full_name": row.get::<_, Option<String>>(3)?,
-                    "role": role,
-                    "is_admin": role == "admin",
-                    "is_active": row.get::<_, bool>(5)?,
-                    "last_login": row.get::<_, Option<twb_core::Instant>>(6)?,
-                    "oidc_sub": row.get::<_, Option<String>>(7)?,
-                }))
-            })?;
-            Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+            Ok(twb_users::external::oidc_linked_users(r)?
+                .into_iter()
+                .map(|u| {
+                    json!({
+                        "id": u.id,
+                        "username": u.username,
+                        "email": u.email,
+                        "full_name": u.full_name,
+                        "role": u.role,
+                        "is_admin": u.role == "admin",
+                        "is_active": u.is_active,
+                        "last_login": u.last_login,
+                        "oidc_sub": u.oidc_sub,
+                    })
+                })
+                .collect::<Vec<_>>())
         })
         .await?;
     Ok(Json(json!({
@@ -1176,44 +1164,7 @@ pub async fn admin_test(c: Ctx) -> Result<Response> {
 pub async fn admin_user_detail(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
     let (user, project_count, time_entry_count, task_count, has_active_timer) = c
         .read(move |r| {
-            let (username, email, full_name, role, is_active, preferred_language, theme_preference,
-                 created_at, last_login, oidc_issuer, oidc_sub, auth_provider): (
-                String,
-                Option<String>,
-                Option<String>,
-                String,
-                bool,
-                Option<String>,
-                Option<String>,
-                Instant,
-                Option<Instant>,
-                Option<String>,
-                Option<String>,
-                String,
-            ) = r
-                .query_row(
-                    "SELECT username, email, full_name, role, is_active, preferred_language, theme_preference,
-                            created_at, last_login, oidc_issuer, oidc_sub, auth_provider
-                     FROM users WHERE id = ?1",
-                    [id],
-                    |row| {
-                        Ok((
-                            row.get(0)?,
-                            row.get(1)?,
-                            row.get(2)?,
-                            row.get(3)?,
-                            row.get(4)?,
-                            row.get(5)?,
-                            row.get(6)?,
-                            row.get(7)?,
-                            row.get(8)?,
-                            row.get(9)?,
-                            row.get(10)?,
-                            row.get(11)?,
-                        ))
-                    },
-                )
-                .optional()?
+            let account = twb_users::external::oidc_debug_account(r, id)?
                 .ok_or_else(|| Error::not_found("User not found."))?;
             let project_count: i64 = r.query_row(
                 "SELECT count(*) FROM projects WHERE created_by = ?1",
@@ -1237,20 +1188,20 @@ pub async fn admin_user_detail(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value
             )?;
             Ok((
                 json!({
-                    "id": id,
-                    "username": username,
-                    "email": email,
-                    "full_name": full_name,
-                    "role": role,
-                    "is_admin": role == "admin",
-                    "is_active": is_active,
-                    "preferred_language": preferred_language,
-                    "theme_preference": theme_preference,
-                    "created_at": created_at,
-                    "last_login": last_login,
-                    "oidc_issuer": oidc_issuer,
-                    "oidc_sub": oidc_sub,
-                    "auth_provider": auth_provider,
+                    "id": account.id,
+                    "username": account.username,
+                    "email": account.email,
+                    "full_name": account.full_name,
+                    "role": account.role,
+                    "is_admin": account.role == "admin",
+                    "is_active": account.is_active,
+                    "preferred_language": account.preferred_language,
+                    "theme_preference": account.theme_preference,
+                    "created_at": account.created_at,
+                    "last_login": account.last_login,
+                    "oidc_issuer": account.oidc_issuer,
+                    "oidc_sub": account.oidc_sub,
+                    "auth_provider": account.auth_provider,
                 }),
                 project_count,
                 time_entry_count,
@@ -1533,4 +1484,46 @@ mod tests {
             "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
         );
     }
+}
+
+
+/// The hook of `POST /api/v1/auth/logout`: when OIDC is on and a post-logout address is set,
+/// the browser is sent to the provider's `end_session_endpoint` after the local sign-out.
+pub fn logout_target(app: App) -> twb_core::registry::LogoutFuture {
+    Box::pin(async move {
+        let (method, cfg) = app
+            .read(|r| {
+                Ok((
+                    r.setting::<String>(settings::AUTH_METHOD)?,
+                    OidcConfig::from_reader(r)?,
+                ))
+            })
+            .await?;
+        if !auth_method::auth_includes_oidc(Some(&method)) {
+            return Ok(None);
+        }
+        let post_logout = cfg.post_logout_redirect.trim().to_owned();
+        if post_logout.is_empty() {
+            return Ok(None);
+        }
+        let metadata = match metadata_for(&app, &cfg, false).await {
+            Ok(value) => value,
+            Err(_) => return Ok(None),
+        };
+        let endpoint = metadata
+            .get("end_session_endpoint")
+            .and_then(Value::as_str)
+            .or_else(|| metadata.get("revocation_endpoint").and_then(Value::as_str))
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let Some(endpoint) = endpoint else {
+            return Ok(None);
+        };
+        let Ok(mut url) = Url::parse(endpoint) else {
+            return Ok(None);
+        };
+        url.query_pairs_mut()
+            .append_pair("post_logout_redirect_uri", &post_logout);
+        Ok(Some(url.to_string()))
+    })
 }

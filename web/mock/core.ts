@@ -21,6 +21,20 @@ export function core(): MockRoute[] {
       return ok({ ok: true });
     }],
     ["POST", "/api/v1/auth/forgot", () => ok({ ok: true })],
+    ["GET", "/api/v1/auth/providers", () =>
+      ok({
+        auth_method: "local",
+        includes_local: true,
+        includes_ldap: false,
+        includes_oidc: false,
+        includes_saml: false,
+        requires_password_form: true,
+        allows_passwordless_login: false,
+        forgot_password_available: true,
+        oidc_configured: false,
+        ldap_enabled: false,
+        saml_enabled: false,
+      })],
     ["GET", "/api/v1/setup/state", () => ok({ needed: setupNeeded })],
     ["POST", "/api/v1/setup", () => {
       setupNeeded = false;

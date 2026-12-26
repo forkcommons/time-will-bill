@@ -631,16 +631,6 @@ async fn login(c: Ctx, headers: HeaderMap, Json(input): Json<Login>) -> Result<R
         })
         .await?;
     let wanted_token = input.token;
-    if found.is_none() {
-        // Self-registration when the office allows it and the person types a new name with a password.
-        return self_register(c, username, input.password, wanted_token).await;
-    }
-    let hash = found.as_ref().and_then(|f| f.1.clone());
-    let password = input.password;
-    let right =
-        tokio::task::spawn_blocking(move || auth::verify_password(&password, hash.as_deref()))
-            .await
-            .map_err(Error::internal)?;
     let wrong = || {
         Error::new(
             StatusCode::UNAUTHORIZED,
@@ -648,12 +638,63 @@ async fn login(c: Ctx, headers: HeaderMap, Json(input): Json<Login>) -> Result<R
             "Wrong user name or password.",
         )
     };
-    let Some((id, _, may, two_step, provider)) = found.filter(|_| right) else {
+    let hash = found.as_ref().and_then(|f| f.1.clone());
+    let password = input.password.clone();
+    let right =
+        tokio::task::spawn_blocking(move || auth::verify_password(&password, hash.as_deref()))
+            .await
+            .map_err(Error::internal)?;
+    // A person whose local password matched and who may sign in locally; and any such person at all
+    // (the second is for the last administrator, when the outside sign-in service is lost).
+    let local_matched = found.as_ref().filter(|f| right && f.2).map(|f| f.0);
+    let local_id = found
+        .as_ref()
+        .filter(|f| right && f.2 && (f.4 == "local" || f.4 == "ldap"))
+        .map(|f| f.0);
+    // Another way of signing in (LDAP) may check the name and password.
+    let mut outside: Option<i64> = None;
+    if let Some(check) = c.app.registry().login_check {
+        match check(
+            c.app.clone(),
+            username.clone(),
+            input.password.clone(),
+            local_matched,
+            right,
+        )
+        .await?
+        {
+            crate::registry::LoginCheck::NotHandled => {}
+            crate::registry::LoginCheck::Refused => return Err(wrong()),
+            crate::registry::LoginCheck::Verified(id) => outside = Some(id),
+        }
+    }
+    let (id, two_step) = if let Some(id) = outside {
+        let state: Option<(bool, bool)> = c
+            .read(move |r| {
+                Ok(r.query_row(
+                    "SELECT is_active, two_factor_enabled FROM users WHERE id = ?1",
+                    [id],
+                    |x| Ok((x.get(0)?, x.get(1)?)),
+                )
+                .optional()?)
+            })
+            .await?;
+        let Some((active, two_step)) = state else {
+            return Err(wrong());
+        };
+        if !active {
+            return Err(wrong());
+        }
+        (id, two_step)
+    } else if let Some(id) = local_id {
+        let two_step = found.as_ref().is_some_and(|f| f.3);
+        (id, two_step)
+    } else if found.is_none() {
+        // Self-registration when the office allows it and the person types a new name with a password.
+        return self_register(c, username, input.password, wanted_token).await;
+    } else {
         return Err(wrong());
     };
-    if !may {
-        return Err(wrong());
-    }
     if two_step {
         let Some(code) = input
             .code
@@ -708,10 +749,6 @@ async fn login(c: Ctx, headers: HeaderMap, Json(input): Json<Login>) -> Result<R
             )
             .and_field("code", "This code is not right."));
         }
-    }
-    // A provider other than local cannot sign in with a local password.
-    if provider != "local" && provider != "ldap" {
-        return Err(wrong());
     }
     let remember = input.remember;
     let actor = crate::db::Actor {
@@ -871,6 +908,15 @@ async fn logout(c: Ctx, headers: HeaderMap) -> Result<Response> {
         c.app.recheck_live();
     }
     let gone = auth::session_cookie("", false, c.https);
+    // Sign out of the sign-in service too, when an area registered one (OIDC end session).
+    let redirect = match c.app.registry().logout_target {
+        Some(target) => target(c.app.clone()).await.ok().flatten(),
+        None => None,
+    };
+    if let Some(url) = redirect {
+        let body = Json(json!({"ok": true, "redirect": url}));
+        return Ok(([(header::SET_COOKIE, gone)], body).into_response());
+    }
     Ok(([(header::SET_COOKIE, gone)], StatusCode::NO_CONTENT).into_response())
 }
 
