@@ -5206,6 +5206,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tokio",
  "ts-rs",
  "twb-core",
@@ -6079,10 +6080,13 @@ dependencies = [
 name = "twb-webhooks"
 version = "0.1.0"
 dependencies = [
+ "hmac 0.12.1",
  "rusqlite",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tokio",
+ "tracing",
  "ts-rs",
  "twb-core",
 ]
