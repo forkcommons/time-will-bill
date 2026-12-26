@@ -39,12 +39,30 @@ pub struct Setting {
 }
 
 impl Setting {
-    const fn new(key: &'static str, kind: Kind, default: &'static str, label: &'static str) -> Self {
-        Self { key, kind, default, label, person: false, changed_by: "manage_settings", public: false }
+    const fn new(
+        key: &'static str,
+        kind: Kind,
+        default: &'static str,
+        label: &'static str,
+    ) -> Self {
+        Self {
+            key,
+            kind,
+            default,
+            label,
+            person: false,
+            changed_by: "manage_settings",
+            public: false,
+        }
     }
 
     pub const fn bool(key: &'static str, default: bool, label: &'static str) -> Self {
-        Self::new(key, Kind::Bool, if default { "true" } else { "false" }, label)
+        Self::new(
+            key,
+            Kind::Bool,
+            if default { "true" } else { "false" },
+            label,
+        )
     }
 
     pub const fn int(key: &'static str, default: &'static str, label: &'static str) -> Self {
@@ -59,7 +77,12 @@ impl Setting {
         Self::new(key, Kind::Text, default, label)
     }
 
-    pub const fn choice(key: &'static str, choices: &'static [&'static str], default: &'static str, label: &'static str) -> Self {
+    pub const fn choice(
+        key: &'static str,
+        choices: &'static [&'static str],
+        default: &'static str,
+        label: &'static str,
+    ) -> Self {
         Self::new(key, Kind::Choice(choices), default, label)
     }
 
@@ -132,25 +155,47 @@ fn from_column(kind: Kind, v: Sql) -> Option<String> {
 
 impl Reader<'_> {
     fn spec(&self, key: &str, person: bool) -> Result<Setting> {
-        self.shared.registry.settings.get(key).copied().filter(|s| s.person == person).ok_or_else(|| unknown(key))
+        self.shared
+            .registry
+            .settings
+            .get(key)
+            .copied()
+            .filter(|s| s.person == person)
+            .ok_or_else(|| unknown(key))
     }
 
     fn stored(&self, spec: &Setting, user_id: Option<i64>) -> Result<Option<String>> {
         let r = &self.shared.registry;
         let value = match user_id {
             None if r.settings_columns.contains(spec.key) => self
-                .query_row(&format!("SELECT \"{}\" FROM settings ORDER BY id LIMIT 1", spec.key), [], |row| row.get::<_, Sql>(0))
+                .query_row(
+                    &format!("SELECT \"{}\" FROM settings ORDER BY id LIMIT 1", spec.key),
+                    [],
+                    |row| row.get::<_, Sql>(0),
+                )
                 .optional()?
                 .and_then(|v| from_column(spec.kind, v)),
             None => self
-                .query_row("SELECT value FROM core_settings WHERE key = ?1", [spec.key], |row| row.get(0))
+                .query_row(
+                    "SELECT value FROM core_settings WHERE key = ?1",
+                    [spec.key],
+                    |row| row.get(0),
+                )
                 .optional()?,
             Some(id) if r.user_columns.contains(spec.key) => self
-                .query_row(&format!("SELECT \"{}\" FROM users WHERE id = ?1", spec.key), [id], |row| row.get::<_, Sql>(0))
+                .query_row(
+                    &format!("SELECT \"{}\" FROM users WHERE id = ?1", spec.key),
+                    [id],
+                    |row| row.get::<_, Sql>(0),
+                )
                 .optional()?
                 .and_then(|v| from_column(spec.kind, v)),
             Some(id) => self
-                .query_row("SELECT value FROM core_person_settings WHERE user_id = ?1 AND key = ?2", (id, spec.key), |row| row.get(0))
+                .query_row(
+                    "SELECT value FROM core_person_settings WHERE user_id = ?1 AND key = ?2",
+                    (id, spec.key),
+                    |row| row.get(0),
+                )
                 .optional()?,
         };
         Ok(value)
@@ -160,7 +205,12 @@ impl Reader<'_> {
         let text = stored.unwrap_or_else(|| spec.default.to_owned());
         T::from_setting(&text)
             .or_else(|| T::from_setting(spec.default))
-            .ok_or_else(|| Error::internal(format!("setting {} has a value of the wrong type", spec.key)))
+            .ok_or_else(|| {
+                Error::internal(format!(
+                    "setting {} has a value of the wrong type",
+                    spec.key
+                ))
+            })
     }
 
     /// An office setting as `String`, `bool`, `i64` or `Dec4`.
@@ -185,10 +235,18 @@ impl Reader<'_> {
 fn check(spec: &Setting, value: &str) -> Result<String> {
     let wrong = |m: &str| Error::field(spec.key, m);
     Ok(match spec.kind {
-        Kind::Bool => bool::from_setting(value).ok_or_else(|| wrong("Choose yes or no."))?.to_string(),
-        Kind::Int => i64::from_setting(value).ok_or_else(|| wrong("Enter a whole number."))?.to_string(),
-        Kind::Dec => Dec4::parse(value).map_err(|e| wrong(&e.message))?.to_string(),
-        Kind::Choice(list) if !list.contains(&value) => return Err(wrong("Choose one of the list.")),
+        Kind::Bool => bool::from_setting(value)
+            .ok_or_else(|| wrong("Choose yes or no."))?
+            .to_string(),
+        Kind::Int => i64::from_setting(value)
+            .ok_or_else(|| wrong("Enter a whole number."))?
+            .to_string(),
+        Kind::Dec => Dec4::parse(value)
+            .map_err(|e| wrong(&e.message))?
+            .to_string(),
+        Kind::Choice(list) if !list.contains(&value) => {
+            return Err(wrong("Choose one of the list."));
+        }
         _ => value.to_owned(),
     })
 }
@@ -196,7 +254,11 @@ fn check(spec: &Setting, value: &str) -> Result<String> {
 impl Tx<'_> {
     fn store(&self, spec: &Setting, user_id: Option<i64>, value: &str) -> Result<()> {
         let r = &self.shared.registry;
-        let column = if user_id.is_some() { &r.user_columns } else { &r.settings_columns };
+        let column = if user_id.is_some() {
+            &r.user_columns
+        } else {
+            &r.settings_columns
+        };
         let typed = || -> Result<Sql> {
             Ok(match spec.kind {
                 Kind::Bool => Sql::Integer((value == "true") as i64),
@@ -207,7 +269,10 @@ impl Tx<'_> {
         };
         match user_id {
             None if column.contains(spec.key) => {
-                self.execute(&format!("UPDATE settings SET \"{}\" = ?1, updated_at = ?2", spec.key), rusqlite::params![typed()?, self.now()])?;
+                self.execute(
+                    &format!("UPDATE settings SET \"{}\" = ?1, updated_at = ?2", spec.key),
+                    rusqlite::params![typed()?, self.now()],
+                )?;
             }
             None => {
                 self.execute(
@@ -216,7 +281,10 @@ impl Tx<'_> {
                 )?;
             }
             Some(id) if column.contains(spec.key) => {
-                self.execute(&format!("UPDATE users SET \"{}\" = ?1 WHERE id = ?2", spec.key), rusqlite::params![typed()?, id])?;
+                self.execute(
+                    &format!("UPDATE users SET \"{}\" = ?1 WHERE id = ?2", spec.key),
+                    rusqlite::params![typed()?, id],
+                )?;
             }
             Some(id) => {
                 self.execute(
@@ -234,11 +302,23 @@ impl Tx<'_> {
     pub fn set_setting(&self, key: &str, value: &str) -> Result<()> {
         let spec = self.spec(key, false)?;
         let new = check(&spec, value)?;
-        let old = self.stored(&spec, None)?.unwrap_or_else(|| spec.default.to_owned());
+        let old = self
+            .stored(&spec, None)?
+            .unwrap_or_else(|| spec.default.to_owned());
         let secret = spec.kind == Kind::Secret;
-        let stored = if secret && !new.is_empty() { self.seal(&new)? } else { new.clone() };
+        let stored = if secret && !new.is_empty() {
+            self.seal(&new)?
+        } else {
+            new.clone()
+        };
         self.store(&spec, None, &stored)?;
-        let shown = |v: &str| if secret { "[hidden]".to_owned() } else { v.to_owned() };
+        let shown = |v: &str| {
+            if secret {
+                "[hidden]".to_owned()
+            } else {
+                v.to_owned()
+            }
+        };
         self.log(
             Change::updated("setting", 0, spec.key)
                 .before(&serde_json::json!({ "value": shown(&old) }))

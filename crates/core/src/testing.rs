@@ -35,7 +35,10 @@ impl TempDir {
             "twb-test-{}-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed),
-            auth::random_token().replace(['-', '_'], "x").get(..6).unwrap_or("x")
+            auth::random_token()
+                .replace(['-', '_'], "x")
+                .get(..6)
+                .unwrap_or("x")
         ));
         std::fs::create_dir_all(&path).expect("temporary folder");
         TempDir(path)
@@ -95,8 +98,17 @@ impl Client {
         self
     }
 
-    pub async fn send(&self, method: Method, path: &str, content_type: &str, body: Vec<u8>) -> Reply {
-        let mut request = Request::builder().method(method).uri(path).header("host", "localhost");
+    pub async fn send(
+        &self,
+        method: Method,
+        path: &str,
+        content_type: &str,
+        body: Vec<u8>,
+    ) -> Reply {
+        let mut request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("host", "localhost");
         for (name, value) in &self.headers {
             request = request.header(*name, value);
         }
@@ -111,10 +123,24 @@ impl Client {
             .expect("the router always replies");
         let status = response.status().as_u16();
         let headers = response.headers().clone();
-        let streaming = headers.get("content-type").is_some_and(|v| v.as_bytes().starts_with(b"text/event-stream"));
-        let body = if streaming { Vec::new() } else { to_bytes(response.into_body(), usize::MAX).await.expect("body").to_vec() };
+        let streaming = headers
+            .get("content-type")
+            .is_some_and(|v| v.as_bytes().starts_with(b"text/event-stream"));
+        let body = if streaming {
+            Vec::new()
+        } else {
+            to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body")
+                .to_vec()
+        };
         crate::events::dispatch(&self.app).await.expect("events");
-        Reply { status, json: serde_json::from_slice(&body).unwrap_or(Value::Null), body, headers }
+        Reply {
+            status,
+            json: serde_json::from_slice(&body).unwrap_or(Value::Null),
+            body,
+            headers,
+        }
     }
 
     pub async fn get(&self, path: &str) -> Reply {
@@ -122,15 +148,33 @@ impl Client {
     }
 
     pub async fn post(&self, path: &str, body: Value) -> Reply {
-        self.send(Method::POST, path, "application/json", body.to_string().into_bytes()).await
+        self.send(
+            Method::POST,
+            path,
+            "application/json",
+            body.to_string().into_bytes(),
+        )
+        .await
     }
 
     pub async fn put(&self, path: &str, body: Value) -> Reply {
-        self.send(Method::PUT, path, "application/json", body.to_string().into_bytes()).await
+        self.send(
+            Method::PUT,
+            path,
+            "application/json",
+            body.to_string().into_bytes(),
+        )
+        .await
     }
 
     pub async fn patch(&self, path: &str, body: Value) -> Reply {
-        self.send(Method::PATCH, path, "application/json", body.to_string().into_bytes()).await
+        self.send(
+            Method::PATCH,
+            path,
+            "application/json",
+            body.to_string().into_bytes(),
+        )
+        .await
     }
 
     pub async fn delete(&self, path: &str) -> Reply {
@@ -143,8 +187,13 @@ impl TestApp {
         let dir = TempDir::new();
         let clock = Clock::default();
         clock.set(Instant::parse("2026-03-04T10:00:00Z").expect("instant"));
-        let options = Options { data_dir: dir.0.clone(), trusted_proxies: Vec::new() };
-        let app = App::open_with_clock(options, areas, clock).await.expect("open the test program");
+        let options = Options {
+            data_dir: dir.0.clone(),
+            trusted_proxies: Vec::new(),
+        };
+        let app = App::open_with_clock(options, areas, clock)
+            .await
+            .expect("open the test program");
         app.write(|tx| {
             tx.set_setting("timezone", "UTC")?;
             tx.set_setting("company_name", "Test Office")
@@ -153,7 +202,13 @@ impl TestApp {
         .expect("settings");
         let sink: Sink = Arc::new(Mutex::new(Vec::new()));
         app.set_mail_sink(sink.clone());
-        TestApp { router: app.router(), app, sink, people: AtomicU32::new(0), _dir: dir }
+        TestApp {
+            router: app.router(),
+            app,
+            sink,
+            people: AtomicU32::new(0),
+            _dir: dir,
+        }
     }
 
     async fn person(&self, role: String, permissions: Vec<String>, kind: &str) -> Client {
@@ -195,7 +250,10 @@ impl TestApp {
             router: self.router.clone(),
             user_id,
             username,
-            headers: vec![("cookie", format!("{}={token}", auth::SESSION_COOKIE)), ("x-twb", "1".to_owned())],
+            headers: vec![
+                ("cookie", format!("{}={token}", auth::SESSION_COOKIE)),
+                ("x-twb", "1".to_owned()),
+            ],
         }
     }
 
@@ -220,7 +278,12 @@ impl TestApp {
     /// A person with a custom role that has exactly these permissions.
     pub async fn with_permissions(&self, permissions: &[&str]) -> Client {
         let role = format!("custom{}", self.people.load(Ordering::Relaxed) + 1);
-        self.person(role, permissions.iter().map(|p| p.to_string()).collect(), "custom").await
+        self.person(
+            role,
+            permissions.iter().map(|p| p.to_string()).collect(),
+            "custom",
+        )
+        .await
     }
 
     /// Nobody: no cookie.
@@ -242,21 +305,32 @@ impl TestApp {
             .write(move |tx| auth::create_api_token(tx, user_id, "test key", scopes, None))
             .await
             .expect("make a test key");
-        let mut key = self.anonymous().with_header("authorization", format!("Bearer {token}")).without_header("x-twb");
+        let mut key = self
+            .anonymous()
+            .with_header("authorization", format!("Bearer {token}"))
+            .without_header("x-twb");
         key.user_id = user_id;
         key
     }
 
     pub fn set_now(&self, instant: &str) {
-        self.app.clock().set(Instant::parse(instant).expect("instant"));
+        self.app
+            .clock()
+            .set(Instant::parse(instant).expect("instant"));
     }
 
-    pub async fn read<T: Send + 'static>(&self, f: impl FnOnce(&Reader) -> Result<T> + Send + 'static) -> T {
+    pub async fn read<T: Send + 'static>(
+        &self,
+        f: impl FnOnce(&Reader) -> Result<T> + Send + 'static,
+    ) -> T {
         self.app.read(f).await.expect("read")
     }
 
     /// For test data that no route of the area makes.
-    pub async fn write<T: Send + 'static>(&self, f: impl FnOnce(&Tx) -> Result<T> + Send + 'static) -> T {
+    pub async fn write<T: Send + 'static>(
+        &self,
+        f: impl FnOnce(&Tx) -> Result<T> + Send + 'static,
+    ) -> T {
         self.app.write(f).await.expect("write")
     }
 
@@ -277,7 +351,9 @@ impl TestApp {
 
     /// Sends the mail queue into the test sink and gives all mails so far.
     pub async fn mails(&self) -> Vec<Mail> {
-        crate::mail::send_queue(&self.app).await.expect("send the queue");
+        crate::mail::send_queue(&self.app)
+            .await
+            .expect("send the queue");
         self.sink.lock().expect("sink").clone()
     }
 
@@ -288,7 +364,9 @@ impl TestApp {
 
     /// Starts a server that plays every other program: all calls of `app.send` go to it, with their path.
     pub async fn stand_in(&self, router: axum::Router) -> String {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("free port");
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("free port");
         let url = format!("http://{}", listener.local_addr().expect("address"));
         tokio::spawn(async move {
             let _ = axum::serve(listener, router).await;

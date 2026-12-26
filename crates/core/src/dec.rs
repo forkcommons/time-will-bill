@@ -17,8 +17,8 @@ use crate::error::{Error, Result};
 /// Decimals of the money of a currency (ISO 4217).
 pub fn currency_decimals(code: &str) -> u32 {
     match code.to_ascii_uppercase().as_str() {
-        "BIF" | "CLP" | "DJF" | "GNF" | "ISK" | "JPY" | "KMF" | "KRW" | "PYG" | "RWF" | "UGX" | "VND" | "VUV"
-        | "XAF" | "XOF" | "XPF" => 0,
+        "BIF" | "CLP" | "DJF" | "GNF" | "ISK" | "JPY" | "KMF" | "KRW" | "PYG" | "RWF" | "UGX"
+        | "VND" | "VUV" | "XAF" | "XOF" | "XPF" => 0,
         "BHD" | "IQD" | "JOD" | "KWD" | "LYD" | "OMR" | "TND" => 3,
         _ => 2,
     }
@@ -55,13 +55,21 @@ fn parse_fixed(text: &str, places: u32) -> Result<i64> {
         None => (false, t.strip_prefix('+').unwrap_or(t)),
     };
     let (whole, fraction) = t.split_once('.').unwrap_or((t, ""));
-    if (whole.is_empty() && fraction.is_empty()) || !whole.bytes().chain(fraction.bytes()).all(|b| b.is_ascii_digit()) {
+    if (whole.is_empty() && fraction.is_empty())
+        || !whole
+            .bytes()
+            .chain(fraction.bytes())
+            .all(|b| b.is_ascii_digit())
+    {
         return Err(bad());
     }
     let scale = 10i128.pow(places);
     let mut value: i128 = 0;
     for b in whole.bytes() {
-        value = value.checked_mul(10).and_then(|v| v.checked_add((b - b'0') as i128)).ok_or_else(too_large)?;
+        value = value
+            .checked_mul(10)
+            .and_then(|v| v.checked_add((b - b'0') as i128))
+            .ok_or_else(too_large)?;
     }
     value = value.checked_mul(scale).ok_or_else(too_large)?;
     let mut unit = scale;
@@ -99,6 +107,8 @@ macro_rules! fixed {
         #[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
         pub struct $name(i64);
 
+        // Fallible on purpose, so not the operator traits.
+        #[allow(clippy::should_implement_trait)]
         impl $name {
             pub const ZERO: $name = $name(0);
             pub const MAX: $name = $name(i64::MAX);
@@ -159,7 +169,11 @@ macro_rules! fixed {
 
             /// Text with exactly `decimals` places: "12.50".
             pub fn format(self, decimals: u32) -> Result<String> {
-                Ok(show_fixed(self.round_to(decimals)?.0, $places, decimals.min($places)))
+                Ok(show_fixed(
+                    self.round_to(decimals)?.0,
+                    $places,
+                    decimals.min($places),
+                ))
             }
         }
 
@@ -208,7 +222,8 @@ macro_rules! fixed {
                         $name::from_int(v).map_err(|e| E::custom(e.message))
                     }
                     fn visit_u64<E: de::Error>(self, v: u64) -> std::result::Result<$name, E> {
-                        let v = i64::try_from(v).map_err(|_| E::custom("This number is too large."))?;
+                        let v =
+                            i64::try_from(v).map_err(|_| E::custom("This number is too large."))?;
                         self.visit_i64(v)
                     }
                     fn visit_f64<E: de::Error>(self, v: f64) -> std::result::Result<$name, E> {
@@ -251,9 +266,18 @@ macro_rules! fixed {
     };
 }
 
-fixed!(Dec4, 4, "An exact number with four decimals: prices, amounts, hours, quantities, percentages.");
-fixed!(Dec8, 8, "An exact number with eight decimals: exchange rates.");
+fixed!(
+    Dec4,
+    4,
+    "An exact number with four decimals: prices, amounts, hours, quantities, percentages."
+);
+fixed!(
+    Dec8,
+    8,
+    "An exact number with eight decimals: exchange rates."
+);
 
+#[allow(clippy::should_implement_trait)]
 impl Dec4 {
     /// Product rounded once, to four decimals.
     pub fn mul(self, other: Dec4) -> Result<Dec4> {
@@ -326,7 +350,16 @@ mod tests {
 
     #[test]
     fn text_is_read_and_written_exactly() {
-        for s in ["0", "12.5", "-12.5", "0.0001", "-0.0001", "100", "922337203685477.5807", "-922337203685477.5808"] {
+        for s in [
+            "0",
+            "12.5",
+            "-12.5",
+            "0.0001",
+            "-0.0001",
+            "100",
+            "922337203685477.5807",
+            "-922337203685477.5808",
+        ] {
             assert_eq!(d(s).to_string(), s);
         }
         assert_eq!(d(".5").to_string(), "0.5");
@@ -362,7 +395,12 @@ mod tests {
         assert_eq!(d("200").percent(d("21"), 2).unwrap(), d("42"));
         assert_eq!(d("0.5").percent(d("1"), 2).unwrap(), d("0.01"));
         assert_eq!(d("-0.5").percent(d("1"), 2).unwrap(), d("-0.01"));
-        assert_eq!(d("100").convert(Dec8::parse("1.08345678").unwrap(), 2).unwrap(), d("108.35"));
+        assert_eq!(
+            d("100")
+                .convert(Dec8::parse("1.08345678").unwrap(), 2)
+                .unwrap(),
+            d("108.35")
+        );
         assert_eq!(d("10").div(d("3")).unwrap(), d("3.3333"));
         assert_eq!(d("-10").div(d("6")).unwrap(), d("-1.6667"));
         assert_eq!(d("10").div_to(d("3"), 2).unwrap(), d("3.33"));
@@ -392,7 +430,16 @@ mod tests {
 
     #[test]
     fn json_is_a_number_out_and_number_or_text_in() {
-        for s in ["0", "0.1", "-0.0001", "12.5", "-1234567.8901", "99999999999.9999", "-99999999999.9999", "922337203685477"] {
+        for s in [
+            "0",
+            "0.1",
+            "-0.0001",
+            "12.5",
+            "-1234567.8901",
+            "99999999999.9999",
+            "-99999999999.9999",
+            "922337203685477",
+        ] {
             let json = serde_json::to_string(&d(s)).unwrap();
             assert_eq!(json.trim_end_matches(".0"), s);
             assert_eq!(serde_json::from_str::<Dec4>(&json).unwrap(), d(s), "{s}");
@@ -401,7 +448,10 @@ mod tests {
             let again: serde_json::Value = serde_json::from_str(&v.to_string()).unwrap();
             assert_eq!(serde_json::from_value::<Dec4>(again).unwrap(), d(s), "{s}");
         }
-        assert_eq!(serde_json::from_str::<Dec4>("\"-7.25\"").unwrap(), d("-7.25"));
+        assert_eq!(
+            serde_json::from_str::<Dec4>("\"-7.25\"").unwrap(),
+            d("-7.25")
+        );
         assert_eq!(serde_json::from_str::<Dec4>("1e3").unwrap(), d("1000"));
         assert!(serde_json::from_str::<Dec4>("\"x\"").is_err());
         assert!(serde_json::from_str::<Dec4>("1e300").is_err());

@@ -4,7 +4,9 @@ use std::fmt;
 use std::str::FromStr;
 use std::sync::{Arc, Mutex};
 
-use chrono::{DateTime, Datelike, Days, NaiveDate, NaiveDateTime, NaiveTime, SecondsFormat, TimeZone, Utc};
+use chrono::{
+    DateTime, Datelike, Days, NaiveDate, NaiveDateTime, NaiveTime, SecondsFormat, TimeZone, Utc,
+};
 pub use chrono_tz::Tz;
 use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ToSql, ToSqlOutput, ValueRef};
 use serde::de::{self, Deserialize, Deserializer};
@@ -14,7 +16,9 @@ use crate::error::{Error, Result};
 
 /// A time zone by its name, such as "Europe/Rome".
 pub fn zone(name: &str) -> Result<Tz> {
-    name.trim().parse().map_err(|_| Error::invalid("This is not a known time zone."))
+    name.trim()
+        .parse()
+        .map_err(|_| Error::invalid("This is not a known time zone."))
 }
 
 /// A moment. Stored and sent as `YYYY-MM-DDTHH:MM:SSZ`.
@@ -68,7 +72,10 @@ impl Instant {
         let at = date.0.and_time(time);
         tz.from_local_datetime(&at)
             .earliest()
-            .or_else(|| tz.from_local_datetime(&(at + chrono::Duration::hours(1))).earliest())
+            .or_else(|| {
+                tz.from_local_datetime(&(at + chrono::Duration::hours(1)))
+                    .earliest()
+            })
             .map(|t| Self::from_unix(t.timestamp()))
             .ok_or_else(|| Error::invalid("This time does not exist."))
     }
@@ -80,7 +87,9 @@ pub struct Date(NaiveDate);
 
 impl Date {
     pub fn new(year: i32, month: u32, day: u32) -> Result<Self> {
-        NaiveDate::from_ymd_opt(year, month, day).map(Self).ok_or_else(|| Error::invalid("This date does not exist."))
+        NaiveDate::from_ymd_opt(year, month, day)
+            .map(Self)
+            .ok_or_else(|| Error::invalid("This date does not exist."))
     }
 
     pub fn parse(text: &str) -> Result<Self> {
@@ -88,7 +97,9 @@ impl Date {
         if text.len() != 10 {
             return Err(bad());
         }
-        NaiveDate::parse_from_str(text, "%Y-%m-%d").map(Self).map_err(|_| bad())
+        NaiveDate::parse_from_str(text, "%Y-%m-%d")
+            .map(Self)
+            .map_err(|_| bad())
     }
 
     pub fn from_chrono(d: NaiveDate) -> Self {
@@ -208,7 +219,10 @@ pub struct Clock(Arc<Mutex<Option<Instant>>>);
 
 impl Clock {
     pub fn now(&self) -> Instant {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).unwrap_or_else(Instant::now)
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(Instant::now)
     }
 
     pub fn set(&self, at: Instant) {
@@ -224,7 +238,10 @@ mod tests {
     fn instants_and_dates_keep_their_text() {
         let t = Instant::parse("2026-03-04T10:00:00+02:00").unwrap();
         assert_eq!(t.to_string(), "2026-03-04T08:00:00Z");
-        assert_eq!(Date::parse("2026-02-28").unwrap().add_days(1).to_string(), "2026-03-01");
+        assert_eq!(
+            Date::parse("2026-02-28").unwrap().add_days(1).to_string(),
+            "2026-03-01"
+        );
         assert!(Date::parse("2026-2-28").is_err());
         assert!(Date::parse("2026-02-30").is_err());
         assert!(Instant::parse("2026-03-04").is_err());
@@ -236,18 +253,33 @@ mod tests {
         assert_eq!(wednesday.week_start(1).to_string(), "2026-03-02");
         assert_eq!(wednesday.week_start(0).to_string(), "2026-03-01");
         assert_eq!(wednesday.week_start(4).to_string(), "2026-02-26");
-        assert_eq!(Date::parse("2026-03-02").unwrap().week_start(1).to_string(), "2026-03-02");
+        assert_eq!(
+            Date::parse("2026-03-02").unwrap().week_start(1).to_string(),
+            "2026-03-02"
+        );
     }
 
     #[test]
     fn summer_time_is_handled() {
         let rome = zone("Europe/Rome").unwrap();
         let at = |d: &str, h, m| {
-            Instant::from_local(Date::parse(d).unwrap(), NaiveTime::from_hms_opt(h, m, 0).unwrap(), rome).unwrap().to_string()
+            Instant::from_local(
+                Date::parse(d).unwrap(),
+                NaiveTime::from_hms_opt(h, m, 0).unwrap(),
+                rome,
+            )
+            .unwrap()
+            .to_string()
         };
         // 02:30 does not exist on 29 March 2026; 02:30 happens twice on 25 October 2026.
         assert_eq!(at("2026-03-29", 2, 30), "2026-03-29T01:30:00Z");
         assert_eq!(at("2026-10-25", 2, 30), "2026-10-25T00:30:00Z");
-        assert_eq!(Instant::parse("2026-03-04T23:30:00Z").unwrap().date_in(rome).to_string(), "2026-03-05");
+        assert_eq!(
+            Instant::parse("2026-03-04T23:30:00Z")
+                .unwrap()
+                .date_in(rome)
+                .to_string(),
+            "2026-03-05"
+        );
     }
 }

@@ -20,7 +20,10 @@ include!(concat!(env!("OUT_DIR"), "/migrations.rs"));
 pub enum Error {
     Sql(rusqlite::Error),
     /// The database was written by a newer program. It is left as it is.
-    Newer { area: String, version: u32 },
+    Newer {
+        area: String,
+        version: u32,
+    },
     /// Rows that point to rows that are not there.
     ForeignKeys(String),
 }
@@ -61,7 +64,11 @@ pub fn migrate(conn: &mut Connection, file: Option<&Path>) -> Result<Report, Err
 }
 
 /// `migrate` with a given list; the program always uses `MIGRATIONS`.
-pub fn migrate_with(conn: &mut Connection, file: Option<&Path>, list: &[Migration]) -> Result<Report, Error> {
+pub fn migrate_with(
+    conn: &mut Connection,
+    file: Option<&Path>,
+    list: &[Migration],
+) -> Result<Report, Error> {
     let existing: i64 = conn.query_row(
         "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
         [],
@@ -70,7 +77,10 @@ pub fn migrate_with(conn: &mut Connection, file: Option<&Path>, list: &[Migratio
     let done = applied(conn)?;
     for (area, version) in &done {
         if !list.iter().any(|m| m.area == area && m.version == *version) {
-            return Err(Error::Newer { area: area.clone(), version: *version });
+            return Err(Error::Newer {
+                area: area.clone(),
+                version: *version,
+            });
         }
     }
     let pending: Vec<&Migration> = list
@@ -81,7 +91,10 @@ pub fn migrate_with(conn: &mut Connection, file: Option<&Path>, list: &[Migratio
         return Ok(Report::default());
     }
 
-    let mut report = Report { applied: pending.len(), safety_copy: None };
+    let mut report = Report {
+        applied: pending.len(),
+        safety_copy: None,
+    };
     if let (Some(file), true) = (file, existing > 0) {
         report.safety_copy = Some(safety_copy(conn, file)?);
     }
@@ -112,7 +125,9 @@ fn apply(conn: &mut Connection, pending: &[&Migration]) -> Result<(), Error> {
     }
     let broken: Vec<String> = {
         let mut q = tx.prepare("PRAGMA foreign_key_check")?;
-        q.query_map([], |r| r.get::<_, String>(0))?.take(5).collect::<Result<_, _>>()?
+        q.query_map([], |r| r.get::<_, String>(0))?
+            .take(5)
+            .collect::<Result<_, _>>()?
     };
     if !broken.is_empty() {
         return Err(Error::ForeignKeys(broken.join(", ")));
@@ -137,8 +152,12 @@ fn applied(conn: &Connection) -> Result<Vec<(String, u32)>, Error> {
 
 /// `VACUUM INTO` gives a whole copy also when changes still sit in the WAL file.
 fn safety_copy(conn: &Connection, file: &Path) -> Result<PathBuf, Error> {
-    let stamp: String = conn.query_row("SELECT strftime('%Y%m%d-%H%M%S', 'now')", [], |r| r.get(0))?;
-    let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let stamp: String =
+        conn.query_row("SELECT strftime('%Y%m%d-%H%M%S', 'now')", [], |r| r.get(0))?;
+    let name = file
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
     let mut copy = file.with_file_name(format!("{name}.before-{stamp}"));
     let mut n = 1;
     while copy.exists() {
@@ -160,7 +179,9 @@ pub fn tables(conn: &Connection) -> Result<Vec<(String, Vec<String>)>, Error> {
     let mut out = Vec::new();
     for name in names {
         let mut q = conn.prepare("SELECT name FROM pragma_table_info(?1)")?;
-        let columns = q.query_map([&name], |r| r.get(0))?.collect::<Result<_, _>>()?;
+        let columns = q
+            .query_map([&name], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
         out.push((name, columns));
     }
     Ok(out)

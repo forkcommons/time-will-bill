@@ -8,7 +8,9 @@ use std::net::IpAddr;
 use std::sync::Mutex;
 
 use argon2::Argon2;
-use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString, rand_core::OsRng};
+use argon2::password_hash::{
+    PasswordHash, PasswordHasher, PasswordVerifier, SaltString, rand_core::OsRng,
+};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use rand::RngCore;
@@ -48,9 +50,12 @@ pub fn hash_password(password: &str) -> Result<String> {
 /// Also takes the same time when there is no hash, so that names cannot be tried out by the clock.
 pub fn verify_password(password: &str, hash: Option<&str>) -> bool {
     match hash.and_then(|h| PasswordHash::new(h).ok()) {
-        Some(parsed) => Argon2::default().verify_password(password.as_bytes(), &parsed).is_ok(),
+        Some(parsed) => Argon2::default()
+            .verify_password(password.as_bytes(), &parsed)
+            .is_ok(),
         None => {
-            let _ = Argon2::default().hash_password(password.as_bytes(), &SaltString::generate(&mut OsRng));
+            let _ = Argon2::default()
+                .hash_password(password.as_bytes(), &SaltString::generate(&mut OsRng));
             false
         }
     }
@@ -75,8 +80,16 @@ fn password_mark(hash: Option<&str>) -> String {
 pub fn create_session(tx: &Tx, user_id: i64, remember: bool) -> Result<String> {
     let token = random_token();
     let now = tx.now();
-    let hash: Option<String> = tx.query_row("SELECT password_hash FROM users WHERE id = ?1", [user_id], |r| r.get(0))?;
-    let life = if remember { REMEMBER_SECONDS } else { SESSION_SECONDS };
+    let hash: Option<String> = tx.query_row(
+        "SELECT password_hash FROM users WHERE id = ?1",
+        [user_id],
+        |r| r.get(0),
+    )?;
+    let life = if remember {
+        REMEMBER_SECONDS
+    } else {
+        SESSION_SECONDS
+    };
     tx.execute(
         "INSERT INTO core_sessions (token_hash, user_id, password_mark, created_at, last_seen_at, expires_at,
              remember, ip_address, user_agent) VALUES (?1, ?2, ?3, ?4, ?4, ?5, ?6, ?7, ?8)",
@@ -91,7 +104,10 @@ pub fn create_session(tx: &Tx, user_id: i64, remember: bool) -> Result<String> {
             tx.actor().user_agent
         ],
     )?;
-    tx.execute("UPDATE users SET last_login = ?1, last_seen_at = ?1 WHERE id = ?2", (now, user_id))?;
+    tx.execute(
+        "UPDATE users SET last_login = ?1, last_seen_at = ?1 WHERE id = ?2",
+        (now, user_id),
+    )?;
     Ok(token)
 }
 
@@ -110,7 +126,10 @@ pub fn session_cookie(token: &str, remember: bool, https: bool) -> String {
 }
 
 pub fn end_session(tx: &Tx, token: &str) -> Result<()> {
-    tx.execute("DELETE FROM core_sessions WHERE token_hash = ?1", [sha256(token)])?;
+    tx.execute(
+        "DELETE FROM core_sessions WHERE token_hash = ?1",
+        [sha256(token)],
+    )?;
     Ok(())
 }
 
@@ -123,9 +142,12 @@ pub fn end_sessions(tx: &Tx, user_id: i64, keep: Option<&str>) -> Result<()> {
     Ok(())
 }
 
+/// user, password mark, last seen, expires, password hash, active, portal only.
+type SessionRow = (i64, String, Instant, Instant, Option<String>, bool, bool);
+
 /// The person of a session, and whether "last seen" is due to be written.
 pub(crate) fn session_user(r: &Reader, token: &str) -> Result<Option<(User, bool)>> {
-    let row: Option<(i64, String, Instant, Instant, Option<String>, bool, bool)> = r
+    let row: Option<SessionRow> = r
         .query_row(
             "SELECT s.user_id, s.password_mark, s.last_seen_at, s.expires_at, u.password_hash, u.is_active, u.portal_only
              FROM core_sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?1",
@@ -133,7 +155,9 @@ pub(crate) fn session_user(r: &Reader, token: &str) -> Result<Option<(User, bool
             |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?, x.get(3)?, x.get(4)?, x.get(5)?, x.get(6)?)),
         )
         .optional()?;
-    let Some((user_id, mark, seen, expires, hash, active, portal_only)) = row else { return Ok(None) };
+    let Some((user_id, mark, seen, expires, hash, active, portal_only)) = row else {
+        return Ok(None);
+    };
     let now = r.now();
     if !active || portal_only || expires <= now || mark != password_mark(hash.as_deref()) {
         return Ok(None);
@@ -148,7 +172,10 @@ pub(crate) fn touch_session(tx: &Tx, token: &str, user_id: i64) -> Result<()> {
              expires_at = CASE WHEN remember = 1 THEN expires_at ELSE ?2 END WHERE token_hash = ?3",
         (now, now.add_seconds(SESSION_SECONDS), sha256(token)),
     )?;
-    tx.execute("UPDATE users SET last_seen_at = ?1 WHERE id = ?2", (now, user_id))?;
+    tx.execute(
+        "UPDATE users SET last_seen_at = ?1 WHERE id = ?2",
+        (now, user_id),
+    )?;
     Ok(())
 }
 
@@ -161,19 +188,33 @@ pub fn check_attempts(r: &Reader, ip: Option<IpAddr>, username: &str) -> Result<
         (since, ip.map(|i| i.to_string()).unwrap_or_default(), username),
         |x| x.get(0),
     )?;
-    if count >= MAX_FAILURES { Err(Error::too_many(WINDOW_SECONDS as u64)) } else { Ok(()) }
+    if count >= MAX_FAILURES {
+        Err(Error::too_many(WINDOW_SECONDS as u64))
+    } else {
+        Ok(())
+    }
 }
 
 pub fn record_failure(tx: &Tx, ip: Option<IpAddr>, username: &str) -> Result<()> {
     tx.execute(
         "INSERT INTO core_login_attempts (ip_address, username, created_at) VALUES (?1, ?2, ?3)",
-        (ip.map(|i| i.to_string()).unwrap_or_default(), username, tx.now()),
+        (
+            ip.map(|i| i.to_string()).unwrap_or_default(),
+            username,
+            tx.now(),
+        ),
     )?;
     Ok(())
 }
 
 /// Makes an API key `tt_...`. Only its hash is stored: show the text once.
-pub fn create_api_token(tx: &Tx, user_id: i64, name: &str, scopes: &[&str], expires_at: Option<Instant>) -> Result<(i64, String)> {
+pub fn create_api_token(
+    tx: &Tx,
+    user_id: i64,
+    name: &str,
+    scopes: &[&str],
+    expires_at: Option<Instant>,
+) -> Result<(i64, String)> {
     let token = format!("tt_{}", &random_token()[..32]);
     tx.execute(
         "INSERT INTO api_tokens (name, token_hash, token_prefix, user_id, scopes, created_at, expires_at)
@@ -191,7 +232,10 @@ pub fn token_hash(r: &Reader, token: &str) -> String {
 /// The scope rules of the old program: `admin:all`, `*`, the scope itself, or `read:*` for `read:x`.
 pub fn scope_allows(scopes: &str, wanted: &str) -> bool {
     let resource = wanted.split_once(':').map(|(kind, _)| format!("{kind}:*"));
-    scopes.split(',').map(str::trim).any(|s| s == "admin:all" || s == "*" || s == wanted || Some(s) == resource.as_deref())
+    scopes
+        .split(',')
+        .map(str::trim)
+        .any(|s| s == "admin:all" || s == "*" || s == wanted || Some(s) == resource.as_deref())
 }
 
 pub(crate) struct KeyUser {
@@ -202,13 +246,18 @@ pub(crate) struct KeyUser {
 }
 
 fn address_allowed(list: &str, ip: Option<IpAddr>) -> bool {
-    let entries: Vec<&str> = list.split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
+    let entries: Vec<&str> = list
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect();
     if entries.is_empty() {
         return true;
     }
     let Some(ip) = ip else { return false };
     entries.iter().any(|e| {
-        e.parse::<IpAddr>().is_ok_and(|a| a == ip) || e.parse::<ipnet::IpNet>().is_ok_and(|n| n.contains(&ip))
+        e.parse::<IpAddr>().is_ok_and(|a| a == ip)
+            || e.parse::<ipnet::IpNet>().is_ok_and(|n| n.contains(&ip))
     })
 }
 
@@ -238,12 +287,22 @@ pub(crate) fn key_user(r: &Reader, token: &str, ip: Option<IpAddr>) -> Result<Op
         row.filter(|(_, _, _, list)| address_allowed(list.as_deref().unwrap_or(""), ip))
             .map(|(id, user, scopes, _)| (Some(id), user, scopes.unwrap_or_default()))
     };
-    let Some((key_id, user_id, scopes)) = found else { return Ok(None) };
-    let may: bool = r.query_row("SELECT is_active = 1 AND portal_only = 0 FROM users WHERE id = ?1", [user_id], |x| x.get(0))?;
+    let Some((key_id, user_id, scopes)) = found else {
+        return Ok(None);
+    };
+    let may: bool = r.query_row(
+        "SELECT is_active = 1 AND portal_only = 0 FROM users WHERE id = ?1",
+        [user_id],
+        |x| x.get(0),
+    )?;
     if !may {
         return Ok(None);
     }
-    Ok(User::load(r, user_id)?.map(|user| KeyUser { user, scopes, key_id }))
+    Ok(User::load(r, user_id)?.map(|user| KeyUser {
+        user,
+        scopes,
+        key_id,
+    }))
 }
 
 /// 100 calls a minute and 1000 an hour for each key, as the old program.
@@ -300,7 +359,12 @@ mod tests {
     #[test]
     fn the_cookie_has_the_safe_flags() {
         let c = session_cookie("abc", false, true);
-        assert!(c.contains("HttpOnly") && c.contains("SameSite=Lax") && c.contains("Secure") && !c.contains("Max-Age"));
+        assert!(
+            c.contains("HttpOnly")
+                && c.contains("SameSite=Lax")
+                && c.contains("Secure")
+                && !c.contains("Max-Age")
+        );
         assert!(!session_cookie("abc", true, false).contains("Secure"));
         assert!(session_cookie("", false, false).contains("Max-Age=0"));
     }

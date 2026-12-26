@@ -57,10 +57,18 @@ pub(crate) async fn dispatch(app: &App) -> Result<()> {
         for (event, attempts) in batch {
             after = event.id;
             if attempts == 0 {
-                app.send_live(LiveMessage { name: event.name.clone(), id: event.payload["id"].as_i64() });
+                app.send_live(LiveMessage {
+                    name: event.name.clone(),
+                    id: event.payload["id"].as_i64(),
+                });
             }
             let mut failure = None;
-            for listener in app.registry().listeners.iter().filter(|l| l.matches(&event.name)) {
+            for listener in app
+                .registry()
+                .listeners
+                .iter()
+                .filter(|l| l.matches(&event.name))
+            {
                 if let Err(e) = (listener.run)(app.clone(), event.clone()).await {
                     tracing::warn!("listener for {} failed: {e}", event.name);
                     failure = Some(e.message);

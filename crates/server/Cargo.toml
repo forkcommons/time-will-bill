@@ -1,0 +1,94 @@
+[package]
+name = "twb-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "twb"
+path = "src/main.rs"
+
+[dependencies]
+twb-core.workspace = true
+directories = "6"
+open = "5"
+rust-embed = { version = "8", features = ["debug-embed", "mime-guess"] }
+tokio.workspace = true
+tower-http = { version = "0.6", features = ["compression-br", "compression-gzip"] }
+tracing.workspace = true
+tracing-appender = "0.2"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# areas: written by tools/new_area.py
+twb-activity = { path = "../areas/activity" }
+twb-ai = { path = "../areas/ai" }
+twb-apikeys = { path = "../areas/apikeys" }
+twb-approvals = { path = "../areas/approvals" }
+twb-backup = { path = "../areas/backup" }
+twb-bank = { path = "../areas/bank" }
+twb-belgium = { path = "../areas/belgium" }
+twb-bills = { path = "../areas/bills" }
+twb-budgets = { path = "../areas/budgets" }
+twb-calendar = { path = "../areas/calendar" }
+twb-calsync = { path = "../areas/calsync" }
+twb-chat = { path = "../areas/chat" }
+twb-clients = { path = "../areas/clients" }
+twb-credits = { path = "../areas/credits" }
+twb-crm = { path = "../areas/crm" }
+twb-dashboard = { path = "../areas/dashboard" }
+twb-design = { path = "../areas/design" }
+twb-einvoice = { path = "../areas/einvoice" }
+twb-entities = { path = "../areas/entities" }
+twb-exchange = { path = "../areas/exchange" }
+twb-expenses = { path = "../areas/expenses" }
+twb-filters = { path = "../areas/filters" }
+twb-frame = { path = "../areas/frame" }
+twb-gantt = { path = "../areas/gantt" }
+twb-goals = { path = "../areas/goals" }
+twb-harvest = { path = "../areas/harvest" }
+twb-hourtemplates = { path = "../areas/hourtemplates" }
+twb-issues = { path = "../areas/issues" }
+twb-kanban = { path = "../areas/kanban" }
+twb-kiosk = { path = "../areas/kiosk" }
+twb-languages = { path = "../areas/languages" }
+twb-leaderboard = { path = "../areas/leaderboard" }
+twb-links = { path = "../areas/links" }
+twb-mcp = { path = "../areas/mcp" }
+twb-mileage = { path = "../areas/mileage" }
+twb-monitoring = { path = "../areas/monitoring" }
+twb-notes = { path = "../areas/notes" }
+twb-onlinepay = { path = "../areas/onlinepay" }
+twb-ownreports = { path = "../areas/ownreports" }
+twb-payments = { path = "../areas/payments" }
+twb-planning = { path = "../areas/planning" }
+twb-portal = { path = "../areas/portal" }
+twb-prices = { path = "../areas/prices" }
+twb-projects = { path = "../areas/projects" }
+twb-projecttemplates = { path = "../areas/projecttemplates" }
+twb-quotes = { path = "../areas/quotes" }
+twb-reminders = { path = "../areas/reminders" }
+twb-repeatbills = { path = "../areas/repeatbills" }
+twb-repeattasks = { path = "../areas/repeattasks" }
+twb-reports = { path = "../areas/reports" }
+twb-salesreports = { path = "../areas/salesreports" }
+twb-search = { path = "../areas/search" }
+twb-settings = { path = "../areas/settings" }
+twb-sso = { path = "../areas/sso" }
+twb-stock = { path = "../areas/stock" }
+twb-tasks = { path = "../areas/tasks" }
+twb-taxes = { path = "../areas/taxes" }
+twb-time = { path = "../areas/time" }
+twb-timedreports = { path = "../areas/timedreports" }
+twb-timeoff = { path = "../areas/timeoff" }
+twb-timerules = { path = "../areas/timerules" }
+twb-users = { path = "../areas/users" }
+twb-webhooks = { path = "../areas/webhooks" }
+twb-workday = { path = "../areas/workday" }
+twb-workflows = { path = "../areas/workflows" }
+# end of areas
+
+[dev-dependencies]
+twb-core = { workspace = true, features = ["testing"] }
+reqwest.workspace = true
+serde_json.workspace = true

@@ -1,0 +1,239 @@
+use std::io::{BufRead, BufReader};
+use std::process::{Command, Stdio};
+
+use twb_core::testing::TestApp;
+
+/// Status, body and headers of a GET over a real connection.
+fn get(url: &str) -> (u16, String, reqwest::header::HeaderMap) {
+    let runtime = twb_core::tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let r = reqwest::Client::builder()
+            .no_proxy()
+            .build()
+            .unwrap()
+            .get(url)
+            .send()
+            .await
+            .unwrap();
+        let (status, headers) = (r.status().as_u16(), r.headers().clone());
+        (status, r.text().await.unwrap(), headers)
+    })
+}
+
+#[test]
+fn every_area_of_the_list_has_its_crate_and_is_registered() {
+    let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/areas.json");
+    let list: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+    let mut wanted: Vec<&str> = list
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .filter(|k| !["desktop", "phone", "extension"].contains(k))
+        .collect();
+    wanted.sort();
+    let got: Vec<&str> = twb_server::areas().iter().map(|a| a.name).collect();
+    assert_eq!(got, wanted);
+}
+
+#[test]
+fn describe_prints_the_program_as_json() {
+    let out = Command::new(env!("CARGO_BIN_EXE_twb"))
+        .arg("--describe")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    for part in [
+        "routes",
+        "settings",
+        "jobs",
+        "events",
+        "permissions",
+        "modules",
+        "tables",
+    ] {
+        assert!(!v[part].is_null(), "{part}");
+    }
+    assert!(
+        v["tables"]["weekly_time_goals"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c == "target_hours")
+    );
+    let goals = v["routes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["path"] == "/api/v1/weekly-goals" && r["method"] == "GET")
+        .unwrap();
+    assert_eq!(
+        (goals["need"].as_str(), goals["token_scope"].as_str()),
+        (Some("signed_in"), Some("read:users"))
+    );
+}
+
+#[test]
+fn the_program_starts_and_answers_with_safe_headers() {
+    let data = std::env::temp_dir().join(format!("twb-server-{}", std::process::id()));
+    let mut child = Command::new(env!("CARGO_BIN_EXE_twb"))
+        .args(["--port", "0", "--no-browser", "--data"])
+        .arg(&data)
+        .env_remove("TWB_LISTEN")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let checks = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let mut line = String::new();
+        BufReader::new(child.stdout.take().unwrap())
+            .read_line(&mut line)
+            .unwrap();
+        let url = line.trim().rsplit(' ').next().unwrap().to_owned();
+        assert!(url.starts_with("http://127.0.0.1:"), "{line}");
+
+        let (status, body, headers) = get(&format!("{url}/api/v1/health"));
+        assert_eq!(status, 200, "{body}");
+        assert!(body.contains("\"ok\""));
+        let csp = headers["content-security-policy"].to_str().unwrap();
+        assert!(csp.contains("default-src 'self'") && !csp.contains("unsafe-eval"));
+        assert_eq!(headers["x-content-type-options"], "nosniff");
+        assert_eq!(headers["cache-control"], "no-store");
+
+        // Before the first setup only the setup door is open.
+        assert_eq!(get(&format!("{url}/api/v1/me")).0, 409);
+        assert!(
+            get(&format!("{url}/api/v1/setup/state"))
+                .1
+                .contains("\"needed\":true")
+        );
+        assert_eq!(get(&format!("{url}/api/v1/nothing")).0, 404);
+        assert_eq!(get(&format!("{url}/assets/none.js")).0, 404);
+        let (status, page, _) = get(&format!("{url}/goals/3"));
+        assert_eq!(status, 200);
+        assert!(
+            page.contains("<html") || page.contains("<!doctype"),
+            "{page}"
+        );
+        assert!(
+            data.join("twb.db").exists()
+                && data.join("secret.key").exists()
+                && data.join("logs").is_dir()
+        );
+    }));
+    // Only the process that was started here.
+    child.kill().unwrap();
+    child.wait().unwrap();
+    let _ = std::fs::remove_dir_all(&data);
+    if let Err(e) = checks {
+        std::panic::resume_unwind(e);
+    }
+}
+
+#[twb_core::tokio::test]
+async fn the_first_setup_makes_the_admin_and_sign_in_has_a_limit() {
+    let app = TestApp::new(twb_server::areas()).await;
+    let nobody = app.anonymous();
+    assert_eq!(nobody.get("/api/v1/me").await.status, 409);
+    let setup = serde_json::json!({"company_name": "A Test Office", "username": "Owner", "password": "a-test-password",
+        "currency": "usd", "timezone": "Europe/Rome"});
+    // From another computer the code of the log is needed.
+    let outside = app.anonymous().with_header("x-forwarded-for", "192.0.2.9");
+    let refused = outside.post("/api/v1/setup", setup.clone()).await;
+    assert_eq!(
+        (refused.status, refused.json["fields"]["code"].is_string()),
+        (400, true),
+        "{}",
+        refused.json
+    );
+    assert_eq!(
+        nobody
+            .clone()
+            .without_header("x-twb")
+            .post("/api/v1/setup", setup.clone())
+            .await
+            .status,
+        403
+    );
+
+    let made = nobody.post("/api/v1/setup", setup.clone()).await;
+    assert_eq!(made.status, 201, "{}", made.json);
+    assert_eq!(made.json["user"]["username"], "owner");
+    assert_eq!(made.json["settings"]["currency"], "USD");
+    assert!(
+        made.json["permissions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p == "manage_roles")
+    );
+    assert!(
+        made.json["modules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|m| m != "client_entities")
+    );
+    assert_eq!(nobody.post("/api/v1/setup", setup).await.status, 409);
+
+    let cookie = made.headers["set-cookie"].to_str().unwrap();
+    assert!(cookie.contains("HttpOnly") && cookie.contains("SameSite=Lax"));
+    let session = cookie.split(';').next().unwrap().to_owned();
+    let owner = app.anonymous().with_header("cookie", session);
+    assert_eq!(owner.get("/api/v1/me").await.json["user"]["is_admin"], true);
+    assert_eq!(
+        owner.get("/api/v1/openapi.json").await.json["paths"]["/api/v1/weekly-goals"]["get"]["tags"]
+            [0],
+        "goals"
+    );
+    assert_eq!(
+        owner
+            .post("/api/v1/auth/logout", serde_json::Value::Null)
+            .await
+            .status,
+        204
+    );
+    assert_eq!(owner.get("/api/v1/me").await.status, 401);
+
+    // The wrong setup code above counted as a try from this address; start a new minute.
+    app.set_now("2026-03-04T10:01:30Z");
+    let login = |password: &str| serde_json::json!({"username": "OWNER", "password": password});
+    assert_eq!(
+        nobody
+            .post("/api/v1/auth/login", login("a-test-password"))
+            .await
+            .status,
+        200
+    );
+    for _ in 0..5 {
+        assert_eq!(
+            nobody
+                .post("/api/v1/auth/login", login("wrong-password"))
+                .await
+                .status,
+            401
+        );
+    }
+    let blocked = nobody
+        .post("/api/v1/auth/login", login("a-test-password"))
+        .await;
+    assert_eq!(blocked.status, 429);
+    assert!(blocked.headers.contains_key("retry-after"));
+    app.set_now("2026-03-04T10:03:00Z");
+    assert_eq!(
+        nobody
+            .post("/api/v1/auth/login", login("a-test-password"))
+            .await
+            .status,
+        200
+    );
+}

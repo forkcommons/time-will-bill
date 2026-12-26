@@ -15,17 +15,34 @@ fn scratch(name: &str) -> std::path::PathBuf {
     dir
 }
 
-const ONE: Migration = Migration { area: "a", version: 1, name: "0001_a.sql", sql: "CREATE TABLE one (id INTEGER PRIMARY KEY, two_id INTEGER REFERENCES two(id)); " };
-const TWO: Migration = Migration { area: "b", version: 1, name: "0001_b.sql", sql: "CREATE TABLE two (id INTEGER PRIMARY KEY, one_id INTEGER REFERENCES one(id));" };
+const ONE: Migration = Migration {
+    area: "a",
+    version: 1,
+    name: "0001_a.sql",
+    sql: "CREATE TABLE one (id INTEGER PRIMARY KEY, two_id INTEGER REFERENCES two(id)); ",
+};
+const TWO: Migration = Migration {
+    area: "b",
+    version: 1,
+    name: "0001_b.sql",
+    sql: "CREATE TABLE two (id INTEGER PRIMARY KEY, one_id INTEGER REFERENCES one(id));",
+};
 
 #[test]
 fn all_migrations_apply_and_a_second_run_does_nothing() {
     let mut c = Connection::open_in_memory().unwrap();
     assert_eq!(migrate(&mut c, None).unwrap().applied, MIGRATIONS.len());
     assert_eq!(migrate(&mut c, None).unwrap().applied, 0);
-    let fk: i64 = c.query_row("PRAGMA foreign_keys", [], |r| r.get(0)).unwrap();
+    let fk: i64 = c
+        .query_row("PRAGMA foreign_keys", [], |r| r.get(0))
+        .unwrap();
     assert_eq!(fk, 1);
-    assert!(twb_schema::tables(&c).unwrap().iter().any(|(t, cols)| t == "weekly_time_goals" && cols.contains(&"target_hours".to_owned())));
+    assert!(
+        twb_schema::tables(&c)
+            .unwrap()
+            .iter()
+            .any(|(t, cols)| t == "weekly_time_goals" && cols.contains(&"target_hours".to_owned()))
+    );
 }
 
 #[test]
@@ -36,10 +53,17 @@ fn an_upgrade_of_an_existing_database_makes_a_copy_first() {
     let first = migrate_with(&mut c, Some(&file), &[ONE, TWO]).unwrap();
     assert_eq!((first.applied, first.safety_copy), (2, None));
     c.execute("INSERT INTO one (id) VALUES (7)", []).unwrap();
-    let three = Migration { area: "a", version: 2, name: "0002_a.sql", sql: "ALTER TABLE one ADD COLUMN x TEXT;" };
+    let three = Migration {
+        area: "a",
+        version: 2,
+        name: "0002_a.sql",
+        sql: "ALTER TABLE one ADD COLUMN x TEXT;",
+    };
     let report = migrate_with(&mut c, Some(&file), &[ONE, TWO, three]).unwrap();
     let copy = Connection::open(report.safety_copy.unwrap()).unwrap();
-    let id: i64 = copy.query_row("SELECT id FROM one", [], |r| r.get(0)).unwrap();
+    let id: i64 = copy
+        .query_row("SELECT id FROM one", [], |r| r.get(0))
+        .unwrap();
     assert_eq!(id, 7);
     assert!(copy.prepare("SELECT x FROM one").is_err());
     let _ = std::fs::remove_dir_all(dir);
@@ -49,13 +73,21 @@ fn an_upgrade_of_an_existing_database_makes_a_copy_first() {
 fn a_newer_database_is_refused() {
     let mut c = Connection::open_in_memory().unwrap();
     migrate_with(&mut c, None, &[ONE, TWO]).unwrap();
-    assert!(matches!(migrate_with(&mut c, None, &[ONE]), Err(Error::Newer { .. })));
+    assert!(matches!(
+        migrate_with(&mut c, None, &[ONE]),
+        Err(Error::Newer { .. })
+    ));
 }
 
 #[test]
 fn a_failed_migration_leaves_nothing_behind() {
     let mut c = Connection::open_in_memory().unwrap();
-    let bad = Migration { area: "c", version: 1, name: "0001_c.sql", sql: "CREATE TABLE three (id INTEGER); CREATE TABLE broken (" };
+    let bad = Migration {
+        area: "c",
+        version: 1,
+        name: "0001_c.sql",
+        sql: "CREATE TABLE three (id INTEGER); CREATE TABLE broken (",
+    };
     assert!(migrate_with(&mut c, None, &[ONE, TWO, bad]).is_err());
     assert!(twb_schema::tables(&c).unwrap().is_empty());
 }
@@ -63,7 +95,15 @@ fn a_failed_migration_leaves_nothing_behind() {
 #[test]
 fn rows_that_point_to_nothing_stop_the_upgrade() {
     let mut c = Connection::open_in_memory().unwrap();
-    let bad = Migration { area: "c", version: 1, name: "0001_c.sql", sql: "INSERT INTO one (id, two_id) VALUES (1, 99);" };
-    assert!(matches!(migrate_with(&mut c, None, &[ONE, TWO, bad]), Err(Error::ForeignKeys(_))));
+    let bad = Migration {
+        area: "c",
+        version: 1,
+        name: "0001_c.sql",
+        sql: "INSERT INTO one (id, two_id) VALUES (1, 99);",
+    };
+    assert!(matches!(
+        migrate_with(&mut c, None, &[ONE, TWO, bad]),
+        Err(Error::ForeignKeys(_))
+    ));
     assert!(twb_schema::tables(&c).unwrap().is_empty());
 }

@@ -19,7 +19,13 @@ pub struct Error {
 
 impl Error {
     pub fn new(status: StatusCode, code: &'static str, message: impl Into<String>) -> Self {
-        Self { status, code, message: message.into(), fields: BTreeMap::new(), retry_after: None }
+        Self {
+            status,
+            code,
+            message: message.into(),
+            fields: BTreeMap::new(),
+            retry_after: None,
+        }
     }
 
     /// 400: the input is wrong.
@@ -40,12 +46,20 @@ impl Error {
 
     /// 401
     pub fn unauthorized() -> Self {
-        Self::new(StatusCode::UNAUTHORIZED, "unauthorized", "Sign in to go on.")
+        Self::new(
+            StatusCode::UNAUTHORIZED,
+            "unauthorized",
+            "Sign in to go on.",
+        )
     }
 
     /// 403
     pub fn forbidden() -> Self {
-        Self::new(StatusCode::FORBIDDEN, "forbidden", "You do not have permission to do this.")
+        Self::new(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "You do not have permission to do this.",
+        )
     }
 
     /// 404, also for a row that this person may not see.
@@ -60,7 +74,11 @@ impl Error {
 
     /// 429
     pub fn too_many(seconds: u64) -> Self {
-        let mut e = Self::new(StatusCode::TOO_MANY_REQUESTS, "rate_limited", "Too many tries. Wait a moment and try again.");
+        let mut e = Self::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "rate_limited",
+            "Too many tries. Wait a moment and try again.",
+        );
         e.retry_after = Some(seconds);
         e
     }
@@ -68,7 +86,11 @@ impl Error {
     /// 500. `cause` is written to the log and not shown.
     pub fn internal(cause: impl fmt::Display) -> Self {
         tracing::error!("internal error: {cause}");
-        Self::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", "Something went wrong. The log file has the details.")
+        Self::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            "Something went wrong. The log file has the details.",
+        )
     }
 
     pub fn to_json(&self) -> serde_json::Value {
@@ -92,7 +114,8 @@ impl IntoResponse for Error {
     fn into_response(self) -> Response {
         let mut r = (self.status, axum::Json(self.to_json())).into_response();
         if let Some(s) = self.retry_after {
-            r.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from(s));
+            r.headers_mut()
+                .insert(header::RETRY_AFTER, HeaderValue::from(s));
         }
         r
     }

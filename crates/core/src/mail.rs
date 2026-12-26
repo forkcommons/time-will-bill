@@ -39,18 +39,33 @@ mod as_base64 {
     pub fn serialize<S: serde::Serializer>(b: &[u8], s: S) -> std::result::Result<S::Ok, S::Error> {
         s.serialize_str(&STANDARD.encode(b))
     }
-    pub fn deserialize<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Vec<u8>, D::Error> {
-        STANDARD.decode(String::deserialize(d)?).map_err(serde::de::Error::custom)
+    pub fn deserialize<'de, D: serde::Deserializer<'de>>(
+        d: D,
+    ) -> std::result::Result<Vec<u8>, D::Error> {
+        STANDARD
+            .decode(String::deserialize(d)?)
+            .map_err(serde::de::Error::custom)
     }
 }
 
 fn address(text: &str) -> Result<Mailbox> {
-    text.trim().parse().map_err(|_| Error::field("email", format!("This is not an e-mail address: {text}")))
+    text.trim()
+        .parse()
+        .map_err(|_| Error::field("email", format!("This is not an e-mail address: {text}")))
 }
 
 impl Mail {
-    pub fn to(address: impl Into<String>, subject: impl Into<String>, text: impl Into<String>) -> Mail {
-        Mail { to: vec![address.into()], subject: subject.into(), text: text.into(), ..Mail::default() }
+    pub fn to(
+        address: impl Into<String>,
+        subject: impl Into<String>,
+        text: impl Into<String>,
+    ) -> Mail {
+        Mail {
+            to: vec![address.into()],
+            subject: subject.into(),
+            text: text.into(),
+            ..Mail::default()
+        }
     }
 
     /// Wrong addresses are found when the mail is queued, not when it is sent.
@@ -58,14 +73,22 @@ impl Mail {
         if self.to.is_empty() {
             return Err(Error::field("email", "Enter at least one e-mail address."));
         }
-        for a in self.to.iter().chain(&self.cc).chain(&self.bcc).chain(&self.reply_to) {
+        for a in self
+            .to
+            .iter()
+            .chain(&self.cc)
+            .chain(&self.bcc)
+            .chain(&self.reply_to)
+        {
             address(a)?;
         }
         Ok(())
     }
 
     fn message(&self, from: &str) -> Result<Message> {
-        let mut b = Message::builder().from(address(from)?).subject(self.subject.clone());
+        let mut b = Message::builder()
+            .from(address(from)?)
+            .subject(self.subject.clone());
         for a in &self.to {
             b = b.to(address(a)?);
         }
@@ -84,7 +107,8 @@ impl Mail {
         };
         let mut whole = MultiPart::mixed().multipart(body);
         for a in &self.attachments {
-            let kind = ContentType::parse(&a.mime).map_err(|_| Error::invalid("Unknown file type of an attachment."))?;
+            let kind = ContentType::parse(&a.mime)
+                .map_err(|_| Error::invalid("Unknown file type of an attachment."))?;
             whole = whole.singlepart(Part::new(a.filename.clone()).body(a.bytes.clone(), kind));
         }
         b.multipart(whole).map_err(Error::internal)
@@ -120,7 +144,11 @@ async fn server(app: &App) -> Result<Server> {
 
 async fn deliver(server: &Server, mail: &Mail) -> Result<()> {
     let failed = |e: lettre::transport::smtp::Error| {
-        Error::new(axum::http::StatusCode::BAD_GATEWAY, "mail_failed", format!("The mail server did not take the mail: {e}"))
+        Error::new(
+            axum::http::StatusCode::BAD_GATEWAY,
+            "mail_failed",
+            format!("The mail server did not take the mail: {e}"),
+        )
     };
     let mut builder = if server.ssl {
         AsyncSmtpTransport::<Tokio1Executor>::relay(&server.host).map_err(failed)?
@@ -129,11 +157,20 @@ async fn deliver(server: &Server, mail: &Mail) -> Result<()> {
     } else {
         AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(&server.host)
     };
-    builder = builder.port(server.port).timeout(Some(std::time::Duration::from_secs(30)));
+    builder = builder
+        .port(server.port)
+        .timeout(Some(std::time::Duration::from_secs(30)));
     if !server.user.is_empty() {
-        builder = builder.credentials(Credentials::new(server.user.clone(), server.password.clone()));
+        builder = builder.credentials(Credentials::new(
+            server.user.clone(),
+            server.password.clone(),
+        ));
     }
-    builder.build().send(mail.message(&server.from)?).await.map_err(failed)?;
+    builder
+        .build()
+        .send(mail.message(&server.from)?)
+        .await
+        .map_err(failed)?;
     Ok(())
 }
 
@@ -141,7 +178,9 @@ async fn deliver(server: &Server, mail: &Mail) -> Result<()> {
 pub async fn send_now(app: &App, mail: &Mail) -> Result<()> {
     mail.check()?;
     if let Some(sink) = app.mail_sink() {
-        sink.lock().unwrap_or_else(|e| e.into_inner()).push(mail.clone());
+        sink.lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(mail.clone());
         return Ok(());
     }
     deliver(&server(app).await?, mail).await

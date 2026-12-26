@@ -30,17 +30,24 @@ pub struct Goal {
     pub updated_at: Instant,
 }
 
-const COLUMNS: &str =
-    "id, user_id, target_hours, week_start_date, week_end_date, exclude_weekends, status, notes, created_at, updated_at";
+const COLUMNS: &str = "id, user_id, target_hours, week_start_date, week_end_date, exclude_weekends, status, notes, created_at, updated_at";
 
 /// Seconds of the finished hours of a person between two days.
-fn seconds_worked(r: &Reader, user_id: i64, from: Date, to: Date, exclude_weekends: bool) -> Result<i64> {
+fn seconds_worked(
+    r: &Reader,
+    user_id: i64,
+    from: Date,
+    to: Date,
+    exclude_weekends: bool,
+) -> Result<i64> {
     let mut q = r.prepare_cached(
         "SELECT work_date, coalesce(sum(duration_seconds), 0) FROM time_entries
          WHERE user_id = ?1 AND end_time IS NOT NULL AND work_date BETWEEN ?2 AND ?3 GROUP BY work_date",
     )?;
     let mut total = 0;
-    for row in q.query_map(params![user_id, from, to], |x| Ok((x.get::<_, Date>(0)?, x.get::<_, i64>(1)?)))? {
+    for row in q.query_map(params![user_id, from, to], |x| {
+        Ok((x.get::<_, Date>(0)?, x.get::<_, i64>(1)?))
+    })? {
         let (date, seconds) = row?;
         if !(exclude_weekends && date.is_weekend()) {
             total += seconds;
@@ -84,8 +91,12 @@ fn read_goal(r: &Reader, row: &Row, today: Date) -> twb_core::rusqlite::Result<G
 
 pub fn find(r: &Reader, id: i64) -> Result<Option<Goal>> {
     let today = r.today()?;
-    Ok(r.query_row(&format!("SELECT {COLUMNS} FROM weekly_time_goals WHERE id = ?1"), [id], |row| read_goal(r, row, today))
-        .optional()?)
+    Ok(r.query_row(
+        &format!("SELECT {COLUMNS} FROM weekly_time_goals WHERE id = ?1"),
+        [id],
+        |row| read_goal(r, row, today),
+    )
+    .optional()?)
 }
 
 pub fn get(r: &Reader, id: i64) -> Result<Goal> {
@@ -93,13 +104,22 @@ pub fn get(r: &Reader, id: i64) -> Result<Goal> {
 }
 
 /// The goals of a person, newest week first; all of them without a `limit`.
-pub fn of_user(r: &Reader, user_id: i64, status: Option<Status>, limit: Option<i64>, offset: i64) -> Result<Vec<Goal>> {
+pub fn of_user(
+    r: &Reader,
+    user_id: i64,
+    status: Option<Status>,
+    limit: Option<i64>,
+    offset: i64,
+) -> Result<Vec<Goal>> {
     let today = r.today()?;
     let mut q = r.prepare(&format!(
         "SELECT {COLUMNS} FROM weekly_time_goals WHERE user_id = ?1 AND (?2 IS NULL OR status = ?2)
          ORDER BY week_start_date DESC, id DESC LIMIT ?3 OFFSET ?4"
     ))?;
-    let rows = q.query_map(params![user_id, status, limit.unwrap_or(-1), offset], |row| read_goal(r, row, today))?;
+    let rows = q.query_map(
+        params![user_id, status, limit.unwrap_or(-1), offset],
+        |row| read_goal(r, row, today),
+    )?;
     Ok(rows.collect::<twb_core::rusqlite::Result<_>>()?)
 }
 
@@ -137,7 +157,10 @@ fn positive(target: Dec4) -> Result<Dec4> {
     if target > Dec4::ZERO {
         Ok(target)
     } else {
-        Err(Error::field("target_hours", "Please enter a valid target hours (greater than 0)"))
+        Err(Error::field(
+            "target_hours",
+            "Please enter a valid target hours (greater than 0)",
+        ))
     }
 }
 
@@ -152,7 +175,9 @@ pub fn create(tx: &Tx, user: &User, new: NewGoal) -> Result<Goal> {
         None => current_week_start(tx, user)?,
     };
     if id_of_week(tx, user.id, start)?.is_some() {
-        return Err(Error::conflict("A goal already exists for this week. Please edit the existing goal instead."));
+        return Err(Error::conflict(
+            "A goal already exists for this week. Please edit the existing goal instead.",
+        ));
     }
     let now = tx.now();
     tx.execute(
@@ -162,7 +187,10 @@ pub fn create(tx: &Tx, user: &User, new: NewGoal) -> Result<Goal> {
     )?;
     let goal = get(tx, tx.last_insert_rowid())?;
     tx.log(Change::created("weekly_goal", goal.id, &goal.week_label).after(&goal))?;
-    tx.event("weekly_goal.created", twb_core::serde_json::json!({"id": goal.id, "user_id": user.id}))?;
+    tx.event(
+        "weekly_goal.created",
+        twb_core::serde_json::json!({"id": goal.id, "user_id": user.id}),
+    )?;
     Ok(goal)
 }
 
@@ -170,7 +198,16 @@ pub fn create(tx: &Tx, user: &User, new: NewGoal) -> Result<Goal> {
 pub fn get_or_create_current_week(tx: &Tx, user: &User, default_target: Dec4) -> Result<Goal> {
     match current(tx, user)? {
         Some(goal) => Ok(goal),
-        None => create(tx, user, NewGoal { target_hours: default_target, week_start_date: None, notes: None, exclude_weekends: false }),
+        None => create(
+            tx,
+            user,
+            NewGoal {
+                target_hours: default_target,
+                week_start_date: None,
+                notes: None,
+                exclude_weekends: false,
+            },
+        ),
     }
 }
 
@@ -196,7 +233,11 @@ pub fn update(tx: &Tx, user: &User, id: i64, edit: Edit) -> Result<Goal> {
     let old = own(tx, user, id)?;
     let target = positive(edit.target_hours.unwrap_or(old.target_hours))?;
     let exclude = edit.exclude_weekends.unwrap_or(old.exclude_weekends);
-    let end = if exclude == old.exclude_weekends { old.week_end_date } else { rules::week_end(old.week_start_date, exclude) };
+    let end = if exclude == old.exclude_weekends {
+        old.week_end_date
+    } else {
+        rules::week_end(old.week_start_date, exclude)
+    };
     let notes = match edit.notes {
         Some(n) => clean(Some(n)),
         None => old.notes.clone(),
@@ -207,8 +248,15 @@ pub fn update(tx: &Tx, user: &User, id: i64, edit: Edit) -> Result<Goal> {
         params![target, edit.status.unwrap_or(old.status), exclude, end, notes, tx.now(), id],
     )?;
     let goal = get(tx, id)?;
-    tx.log(Change::updated("weekly_goal", id, &goal.week_label).before(&old).after(&goal))?;
-    tx.event("weekly_goal.updated", twb_core::serde_json::json!({"id": id, "user_id": user.id}))?;
+    tx.log(
+        Change::updated("weekly_goal", id, &goal.week_label)
+            .before(&old)
+            .after(&goal),
+    )?;
+    tx.event(
+        "weekly_goal.updated",
+        twb_core::serde_json::json!({"id": id, "user_id": user.id}),
+    )?;
     Ok(goal)
 }
 
@@ -216,12 +264,17 @@ pub fn delete(tx: &Tx, user: &User, id: i64) -> Result<()> {
     let old = own(tx, user, id)?;
     tx.execute("DELETE FROM weekly_time_goals WHERE id = ?1", [id])?;
     tx.log(Change::deleted("weekly_goal", id, &old.week_label).before(&old))?;
-    tx.event("weekly_goal.deleted", twb_core::serde_json::json!({"id": id, "user_id": user.id}))
+    tx.event(
+        "weekly_goal.deleted",
+        twb_core::serde_json::json!({"id": id, "user_id": user.id}),
+    )
 }
 
 /// Saves the statuses of goals just read that differ from the stored ones.
 pub fn save_statuses(tx: &Tx, goals: &[(i64, Status)]) -> Result<()> {
-    let mut q = tx.prepare_cached("UPDATE weekly_time_goals SET status = ?1, updated_at = ?2 WHERE id = ?3 AND status <> ?1")?;
+    let mut q = tx.prepare_cached(
+        "UPDATE weekly_time_goals SET status = ?1, updated_at = ?2 WHERE id = ?3 AND status <> ?1",
+    )?;
     for (id, status) in goals {
         q.execute(params![status, tx.now(), id])?;
     }
@@ -255,7 +308,13 @@ pub fn export_of_user(r: &Reader, user_id: i64) -> Result<Vec<ExportedGoal>> {
         "SELECT id, user_id, week_start_date, target_hours, created_at FROM weekly_time_goals WHERE user_id = ?1 ORDER BY week_start_date",
     )?;
     let rows = q.query_map([user_id], |x| {
-        Ok(ExportedGoal { id: x.get(0)?, user_id: x.get(1)?, week_start: x.get(2)?, target_hours: x.get(3)?, created_at: x.get(4)? })
+        Ok(ExportedGoal {
+            id: x.get(0)?,
+            user_id: x.get(1)?,
+            week_start: x.get(2)?,
+            target_hours: x.get(3)?,
+            created_at: x.get(4)?,
+        })
     })?;
     Ok(rows.collect::<twb_core::rusqlite::Result<_>>()?)
 }

@@ -14,7 +14,13 @@ use crate::time::Instant;
 
 /// Runs one job now and records the run.
 pub async fn run_job(app: &App, name: &str) -> Result<()> {
-    let job = app.registry().jobs.iter().find(|j| j.name == name).cloned().ok_or_else(|| Error::not_found("No such job."))?;
+    let job = app
+        .registry()
+        .jobs
+        .iter()
+        .find(|j| j.name == name)
+        .cloned()
+        .ok_or_else(|| Error::not_found("No such job."))?;
     run(app, &job).await
 }
 
@@ -48,7 +54,11 @@ async fn due(app: &App, job: &Job) -> Result<bool> {
     let (name, schedule, now) = (job.name, job.schedule, app.now());
     app.read(move |r| {
         let last: Option<Instant> = r
-            .query_row("SELECT last_started_at FROM core_job_runs WHERE name = ?1", [name], |x| x.get(0))
+            .query_row(
+                "SELECT last_started_at FROM core_job_runs WHERE name = ?1",
+                [name],
+                |x| x.get(0),
+            )
             .optional()?
             .flatten();
         Ok(match schedule {
@@ -56,7 +66,8 @@ async fn due(app: &App, job: &Job) -> Result<bool> {
             Schedule::Daily { hour, minute } => {
                 let tz = r.office_zone()?;
                 let local = now.local(tz);
-                (local.hour(), local.minute()) >= (hour, minute) && last.is_none_or(|l| l.date_in(tz) < now.date_in(tz))
+                (local.hour(), local.minute()) >= (hour, minute)
+                    && last.is_none_or(|l| l.date_in(tz) < now.date_in(tz))
             }
         })
     })
@@ -70,18 +81,28 @@ pub(crate) async fn runner(app: App) {
     loop {
         for job in app.registry().jobs.clone() {
             let name = job.name;
-            if running.lock().unwrap_or_else(|e| e.into_inner()).contains(name) {
+            if running
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .contains(name)
+            {
                 continue;
             }
             match due(&app, &job).await {
                 Ok(true) => {
-                    running.lock().unwrap_or_else(|e| e.into_inner()).insert(name);
+                    running
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .insert(name);
                     let (app, running) = (app.clone(), running.clone());
                     tokio::spawn(async move {
                         if let Err(e) = run(&app, &job).await {
                             tracing::warn!("job {name} failed: {e}");
                         }
-                        running.lock().unwrap_or_else(|e| e.into_inner()).remove(name);
+                        running
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .remove(name);
                     });
                 }
                 Ok(false) => {}

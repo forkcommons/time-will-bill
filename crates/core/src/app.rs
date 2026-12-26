@@ -48,7 +48,8 @@ pub struct App(Arc<Inner>);
 
 fn columns(c: &rusqlite::Connection, table: &str) -> Result<std::collections::HashSet<String>> {
     let mut q = c.prepare("SELECT name FROM pragma_table_info(?1)")?;
-    Ok(q.query_map([table], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
+    Ok(q.query_map([table], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?)
 }
 
 impl App {
@@ -57,7 +58,11 @@ impl App {
         App::open_with_clock(options, areas, Clock::default()).await
     }
 
-    pub(crate) async fn open_with_clock(options: Options, areas: Vec<Area>, clock: Clock) -> Result<App> {
+    pub(crate) async fn open_with_clock(
+        options: Options,
+        areas: Vec<Area>,
+        clock: Clock,
+    ) -> Result<App> {
         let dir = options.data_dir.clone();
         std::fs::create_dir_all(&dir)?;
         let mut all = vec![crate::doors::core_area()];
@@ -71,11 +76,18 @@ impl App {
             error
         })?;
         if let Some(copy) = report.safety_copy {
-            tracing::info!("database upgraded; the copy from before is {}", copy.display());
+            tracing::info!(
+                "database upgraded; the copy from before is {}",
+                copy.display()
+            );
         }
         registry.settings_columns = columns(&writer, "settings")?;
         registry.user_columns = columns(&writer, "users")?;
-        let shared = Arc::new(Shared { registry: Arc::new(registry), clock, sealer: Sealer::load_or_create(&dir)? });
+        let shared = Arc::new(Shared {
+            registry: Arc::new(registry),
+            clock,
+            sealer: Sealer::load_or_create(&dir)?,
+        });
         let app = App(Arc::new(Inner {
             db: Db::new(path, writer, shared.clone())?,
             shared,
@@ -93,7 +105,10 @@ impl App {
         }));
         app.write(crate::seed::seed).await?;
         if !app.has_user().await? {
-            tracing::info!("first start: from another computer, the setup needs this code: {}", app.0.setup_code);
+            tracing::info!(
+                "first start: from another computer, the setup needs this code: {}",
+                app.0.setup_code
+            );
         }
         Ok(app)
     }
@@ -185,6 +200,11 @@ impl App {
         self.0.stop.send_replace(true);
     }
 
+    /// Returns when `stop` was called.
+    pub async fn stop_requested(&self) {
+        let _ = self.stopped().wait_for(|s| *s).await;
+    }
+
     pub(crate) fn stopped(&self) -> watch::Receiver<bool> {
         self.0.stop.subscribe()
     }
@@ -206,7 +226,9 @@ impl App {
         if self.0.has_user.load(Ordering::Relaxed) {
             return Ok(true);
         }
-        let found = self.read(|r| Ok(r.query_row("SELECT EXISTS (SELECT 1 FROM users)", [], |x| x.get(0))?)).await?;
+        let found = self
+            .read(|r| Ok(r.query_row("SELECT EXISTS (SELECT 1 FROM users)", [], |x| x.get(0))?))
+            .await?;
         self.0.has_user.store(found, Ordering::Relaxed);
         Ok(found)
     }
@@ -225,7 +247,11 @@ impl App {
     }
 
     pub(crate) fn mail_sink(&self) -> Option<Sink> {
-        self.0.mail_sink.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.0
+            .mail_sink
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     #[cfg(any(test, feature = "testing"))]
@@ -234,7 +260,11 @@ impl App {
     }
 
     pub(crate) fn stand_in_url(&self) -> Option<String> {
-        self.0.stand_in.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.0
+            .stand_in
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     #[cfg(any(test, feature = "testing"))]
@@ -245,7 +275,8 @@ impl App {
     /// True when the peer is one of the proxies.
     pub(crate) fn is_proxy(peer: IpAddr, list: &[&str]) -> bool {
         list.iter().any(|e| {
-            e.parse::<IpAddr>().is_ok_and(|a| a == peer) || e.parse::<ipnet::IpNet>().is_ok_and(|n| n.contains(&peer))
+            e.parse::<IpAddr>().is_ok_and(|a| a == peer)
+                || e.parse::<ipnet::IpNet>().is_ok_and(|n| n.contains(&peer))
         })
     }
 }

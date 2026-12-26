@@ -1,0 +1,271 @@
+//! `twb`: starts Time Will Bill on this computer and opens the browser.
+
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::time::Duration;
+
+use tracing_subscriber::layer::SubscriberExt;
+use tracing_subscriber::util::SubscriberInitExt;
+use twb_core::{App, Options};
+
+const HELP: &str = "Time Will Bill
+
+  twb [options]
+
+  --data <folder>        where the database, files and logs are (or TWB_DATA)
+  --listen <address>     default 127.0.0.1, only this computer (or TWB_LISTEN); 0.0.0.0 for the network
+  --port <number>        default 8088 (or TWB_PORT)
+  --trusted-proxy <a>    address or network of a proxy in front; may be given more than once
+  --no-browser           do not open the browser
+  --describe             print routes, settings, jobs, events, permissions and tables as JSON
+  --version
+  --help";
+
+#[derive(Debug, PartialEq)]
+struct Args {
+    data: Option<PathBuf>,
+    listen: SocketAddr,
+    proxies: Vec<String>,
+    browser: bool,
+    describe: bool,
+    print: Option<&'static str>,
+}
+
+fn parse(
+    mut args: impl Iterator<Item = String>,
+    env: impl Fn(&str) -> Option<String>,
+) -> Result<Args, String> {
+    let mut data = env("TWB_DATA").map(PathBuf::from);
+    let mut address = env("TWB_LISTEN");
+    let mut port = env("TWB_PORT");
+    let (mut proxies, mut browser, mut describe, mut print) = (Vec::new(), true, false, None);
+    while let Some(arg) = args.next() {
+        let mut value = || args.next().ok_or_else(|| format!("{arg} needs a value"));
+        match arg.as_str() {
+            "--data" => data = Some(PathBuf::from(value()?)),
+            "--listen" => address = Some(value()?),
+            "--port" => port = Some(value()?),
+            "--trusted-proxy" => proxies.push(value()?),
+            "--no-browser" => browser = false,
+            "--describe" => describe = true,
+            "--help" | "-h" => print = Some(HELP),
+            "--version" | "-V" => print = Some(env!("CARGO_PKG_VERSION")),
+            other => return Err(format!("unknown option {other}\n\n{HELP}")),
+        }
+    }
+    let ip: IpAddr = match address {
+        Some(a) => a.parse().map_err(|_| format!("not an address: {a}"))?,
+        None => Ipv4Addr::LOCALHOST.into(),
+    };
+    let port: u16 = match port {
+        Some(p) => p.parse().map_err(|_| format!("not a port: {p}"))?,
+        None => 8088,
+    };
+    Ok(Args {
+        data,
+        listen: SocketAddr::new(ip, port),
+        proxies,
+        browser,
+        describe,
+        print,
+    })
+}
+
+/// The log goes to `<data>/logs/twb.<date>.log` (two weeks are kept) and to the console.
+fn start_log(dir: &std::path::Path) -> Result<tracing_appender::non_blocking::WorkerGuard, String> {
+    let file = tracing_appender::rolling::Builder::new()
+        .rotation(tracing_appender::rolling::Rotation::DAILY)
+        .filename_prefix("twb")
+        .filename_suffix("log")
+        .max_log_files(14)
+        .build(dir.join("logs"))
+        .map_err(|e| format!("the log file cannot be opened: {e}"))?;
+    let (writer, guard) = tracing_appender::non_blocking(file);
+    let filter =
+        tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into());
+    tracing_subscriber::registry()
+        .with(filter)
+        .with(
+            tracing_subscriber::fmt::layer()
+                .with_writer(writer)
+                .with_ansi(false),
+        )
+        .with(
+            tracing_subscriber::fmt::layer()
+                .with_writer(std::io::stderr)
+                .with_ansi(false),
+        )
+        .init();
+    Ok(guard)
+}
+
+/// Ctrl+C, or the system asks the program to end.
+async fn asked_to_stop() {
+    let interrupt = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut s) => {
+                s.recv().await;
+            }
+            Err(_) => std::future::pending().await,
+        }
+    };
+    #[cfg(windows)]
+    let terminate = async {
+        use tokio::signal::windows::{ctrl_break, ctrl_close, ctrl_shutdown};
+        match (ctrl_break(), ctrl_close(), ctrl_shutdown()) {
+            (Ok(mut a), Ok(mut b), Ok(mut c)) => {
+                tokio::select! { _ = a.recv() => {}, _ = b.recv() => {}, _ = c.recv() => {} }
+            }
+            _ => std::future::pending().await,
+        }
+    };
+    tokio::select! { _ = interrupt => {}, _ = terminate => {} }
+}
+
+async fn run(args: Args) -> Result<(), String> {
+    let data_dir = match args.data {
+        Some(d) => d,
+        None => directories::ProjectDirs::from("", "", "Time Will Bill")
+            .ok_or("no home folder; give --data <folder>")?
+            .data_dir()
+            .to_path_buf(),
+    };
+    std::fs::create_dir_all(&data_dir)
+        .map_err(|e| format!("cannot make {}: {e}", data_dir.display()))?;
+    let _log = start_log(&data_dir)?;
+    // Listen first: a second start must not touch the database of the first.
+    let listener = tokio::net::TcpListener::bind(args.listen)
+        .await
+        .map_err(|e| {
+            format!(
+                "cannot listen on {}: {e}. Is the program already running?",
+                args.listen
+            )
+        })?;
+    let address = listener.local_addr().map_err(|e| e.to_string())?;
+    let options = Options {
+        data_dir: data_dir.clone(),
+        trusted_proxies: args.proxies,
+    };
+    let app = App::open(options, twb_server::areas())
+        .await
+        .map_err(|e| e.message)?;
+    app.start();
+    let shown = if address.ip().is_unspecified() {
+        SocketAddr::new(Ipv4Addr::LOCALHOST.into(), address.port())
+    } else {
+        address
+    };
+    let url = format!("http://{shown}");
+    tracing::info!(
+        "Time Will Bill runs at {url}; data in {}",
+        data_dir.display()
+    );
+    println!("Time Will Bill runs at {url}");
+    if args.browser
+        && let Err(e) = open::that_detached(&url)
+    {
+        tracing::warn!("could not open the browser: {e}");
+    }
+    let stopping = app.clone();
+    let server = twb_core::axum::serve(
+        listener,
+        twb_server::site(&app).into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(async move {
+        asked_to_stop().await;
+        tracing::info!("stopping");
+        stopping.stop();
+    });
+    tokio::select! {
+        result = server => result.map_err(|e| e.to_string())?,
+        // A client that does not let go must not keep the program running.
+        _ = async { app.stop_requested().await; tokio::time::sleep(Duration::from_secs(10)).await } => {}
+    }
+    tracing::info!("stopped");
+    Ok(())
+}
+
+fn main() -> ExitCode {
+    let args = match parse(std::env::args().skip(1), |k| {
+        std::env::var(k).ok().filter(|v| !v.is_empty())
+    }) {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("{e}");
+            return ExitCode::from(2);
+        }
+    };
+    if let Some(text) = args.print {
+        println!("{text}");
+        return ExitCode::SUCCESS;
+    }
+    if args.describe {
+        return match twb_core::describe::describe(twb_server::areas()) {
+            Ok(v) => {
+                println!("{v:#}");
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("{e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("cannot start: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    match runtime.block_on(run(args)) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            tracing::error!("{e}");
+            eprintln!("{e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(list: &[&str]) -> Result<Args, String> {
+        parse(list.iter().map(|s| s.to_string()), |k| {
+            (k == "TWB_PORT").then(|| "9000".to_owned())
+        })
+    }
+
+    #[test]
+    fn the_command_line_wins_over_the_environment() {
+        assert_eq!(args(&[]).unwrap().listen.to_string(), "127.0.0.1:9000");
+        let a = args(&[
+            "--listen",
+            "0.0.0.0",
+            "--port",
+            "0",
+            "--no-browser",
+            "--data",
+            "d",
+        ])
+        .unwrap();
+        assert_eq!(
+            (a.listen.to_string().as_str(), a.browser, a.data),
+            ("0.0.0.0:0", false, Some(PathBuf::from("d")))
+        );
+        assert!(args(&["--port", "x"]).is_err());
+        assert!(args(&["--port"]).is_err());
+        assert!(args(&["--what"]).is_err());
+    }
+}

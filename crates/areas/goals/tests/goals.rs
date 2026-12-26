@@ -51,7 +51,10 @@ async fn a_goal_counts_the_hours_of_its_week() {
     assert_eq!(goal["status"], "active");
     assert_eq!(goal["notes"], "spring");
     assert_eq!(reply.json["daily_hours"].as_array().unwrap().len(), 7);
-    assert_eq!(reply.json["daily_hours"][1], json!({"date": "2026-03-03", "hours": 8.5}));
+    assert_eq!(
+        reply.json["daily_hours"][1],
+        json!({"date": "2026-03-03", "hours": 8.5})
+    );
     assert_eq!(reply.json["time_entries"].as_array().unwrap().len(), 2);
 
     let current = ann.get(&format!("{BASE}/current")).await;
@@ -65,7 +68,11 @@ async fn a_goal_counts_the_hours_of_its_week() {
 async fn a_weekday_goal_ends_on_friday_and_ignores_the_weekend() {
     let app = app().await;
     let ann = app.member().await;
-    let id = new_goal(&ann, json!({"target_hours": "10", "exclude_weekends": true})).await;
+    let id = new_goal(
+        &ann,
+        json!({"target_hours": "10", "exclude_weekends": true}),
+    )
+    .await;
     work(&app, &ann, "2026-03-02", 3600).await;
     work(&app, &ann, "2026-03-07", 3600).await; // Saturday
     let goal = ann.get(&format!("{BASE}/{id}")).await.json;
@@ -73,7 +80,9 @@ async fn a_weekday_goal_ends_on_friday_and_ignores_the_weekend() {
     assert_eq!(goal["weekly_goal"]["actual_hours"], json!(1));
     assert_eq!(goal["daily_hours"].as_array().unwrap().len(), 5);
     // Back to a whole week: the Saturday counts again.
-    let reply = ann.put(&format!("{BASE}/{id}"), json!({"exclude_weekends": false})).await;
+    let reply = ann
+        .put(&format!("{BASE}/{id}"), json!({"exclude_weekends": false}))
+        .await;
     assert_eq!(reply.json["weekly_goal"]["week_end_date"], "2026-03-08");
     assert_eq!(reply.json["weekly_goal"]["actual_hours"], json!(2));
 }
@@ -82,8 +91,16 @@ async fn a_weekday_goal_ends_on_friday_and_ignores_the_weekend() {
 async fn the_status_follows_the_week_and_is_saved_on_reading() {
     let app = app().await;
     let ann = app.member().await;
-    let reached = new_goal(&ann, json!({"target_hours": 1, "week_start_date": "2026-02-16"})).await;
-    let missed = new_goal(&ann, json!({"target_hours": 9, "week_start_date": "2026-02-23"})).await;
+    let reached = new_goal(
+        &ann,
+        json!({"target_hours": 1, "week_start_date": "2026-02-16"}),
+    )
+    .await;
+    let missed = new_goal(
+        &ann,
+        json!({"target_hours": 9, "week_start_date": "2026-02-23"}),
+    )
+    .await;
     let now = new_goal(&ann, json!({"target_hours": 2})).await;
     work(&app, &ann, "2026-02-17", 3600).await;
 
@@ -95,7 +112,13 @@ async fn the_status_follows_the_week_and_is_saved_on_reading() {
                "average_target_hours": 4, "average_actual_hours": 0.33, "current_streak": 0})
     );
     let stored: String = app
-        .read(move |r| Ok(r.query_row("SELECT status FROM weekly_time_goals WHERE id = ?1", [missed], |x| x.get(0))?))
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT status FROM weekly_time_goals WHERE id = ?1",
+                [missed],
+                |x| x.get(0),
+            )?)
+        })
         .await;
     assert_eq!(stored, "failed");
     let failed = ann.get(&format!("{BASE}?status=failed")).await;
@@ -113,16 +136,30 @@ async fn the_status_follows_the_week_and_is_saved_on_reading() {
 async fn a_wrong_input_is_refused() {
     let app = app().await;
     let ann = app.member().await;
-    for body in [json!({"target_hours": 0}), json!({"target_hours": -1}), json!({}), json!({"target_hours": "lots"}),
-        json!({"target_hours": 5, "week_start_date": "next week"})]
-    {
+    for body in [
+        json!({"target_hours": 0}),
+        json!({"target_hours": -1}),
+        json!({}),
+        json!({"target_hours": "lots"}),
+        json!({"target_hours": 5, "week_start_date": "next week"}),
+    ] {
         let reply = ann.post(BASE, body.clone()).await;
         assert_eq!(reply.status, 400, "{body}: {}", reply.json);
         assert_eq!(reply.json["code"], "validation_error");
     }
     let id = new_goal(&ann, json!({"target_hours": 40})).await;
-    assert_eq!(ann.put(&format!("{BASE}/{id}"), json!({"target_hours": 0})).await.status, 400);
-    assert_eq!(ann.put(&format!("{BASE}/{id}"), json!({"status": "done"})).await.status, 400);
+    assert_eq!(
+        ann.put(&format!("{BASE}/{id}"), json!({"target_hours": 0}))
+            .await
+            .status,
+        400
+    );
+    assert_eq!(
+        ann.put(&format!("{BASE}/{id}"), json!({"status": "done"}))
+            .await
+            .status,
+        400
+    );
     assert_eq!(ann.get(&format!("{BASE}?status=done")).await.status, 400);
     assert_eq!(ann.get(&format!("{BASE}/x")).await.status, 404);
 }
@@ -132,8 +169,13 @@ async fn one_week_has_one_goal_unless_it_is_cancelled() {
     let app = app().await;
     let ann = app.member().await;
     let id = new_goal(&ann, json!({"target_hours": 40})).await;
-    assert_eq!(ann.post(BASE, json!({"target_hours": 30})).await.status, 409);
-    let reply = ann.put(&format!("{BASE}/{id}"), json!({"status": "cancelled"})).await;
+    assert_eq!(
+        ann.post(BASE, json!({"target_hours": 30})).await.status,
+        409
+    );
+    let reply = ann
+        .put(&format!("{BASE}/{id}"), json!({"status": "cancelled"}))
+        .await;
     assert_eq!(reply.json["weekly_goal"]["status"], "cancelled");
     assert_eq!(ann.get(&format!("{BASE}/current")).await.status, 404);
     new_goal(&ann, json!({"target_hours": 30})).await;
@@ -163,13 +205,27 @@ async fn the_doors_are_closed_without_sign_in_key_scope_or_module() {
     assert_eq!(app.anonymous().get(BASE).await.status, 401);
     let reader = app.api_key(&ann, &["read:users"]).await;
     assert_eq!(reader.get(BASE).await.status, 200);
-    assert_eq!(reader.post(BASE, json!({"target_hours": 1})).await.status, 403);
+    assert_eq!(
+        reader.post(BASE, json!({"target_hours": 1})).await.status,
+        403
+    );
     let other = app.api_key(&ann, &["read:projects"]).await;
     assert_eq!(other.get(BASE).await.status, 403);
-    assert_eq!(ann.clone().without_header("x-twb").post(BASE, json!({"target_hours": 1})).await.status, 403);
-    app.write(|tx| tx.set_setting("disabled_module_ids", r#"["weekly_goals"]"#)).await;
+    assert_eq!(
+        ann.clone()
+            .without_header("x-twb")
+            .post(BASE, json!({"target_hours": 1}))
+            .await
+            .status,
+        403
+    );
+    app.write(|tx| tx.set_setting("disabled_module_ids", r#"["weekly_goals"]"#))
+        .await;
     let off = ann.get(BASE).await;
-    assert_eq!((off.status, off.json["code"].as_str()), (403, Some("module_disabled")));
+    assert_eq!(
+        (off.status, off.json["code"].as_str()),
+        (403, Some("module_disabled"))
+    );
 }
 
 #[tokio::test]
@@ -177,10 +233,23 @@ async fn every_change_is_logged_and_announced() {
     let app = app().await;
     let ann = app.member().await;
     let id = new_goal(&ann, json!({"target_hours": 40})).await;
-    ann.put(&format!("{BASE}/{id}"), json!({"target_hours": 35.5})).await;
+    ann.put(&format!("{BASE}/{id}"), json!({"target_hours": 35.5}))
+        .await;
     assert_eq!(ann.delete(&format!("{BASE}/{id}")).await.status, 204);
-    let names: Vec<String> = app.events().await.into_iter().map(|(name, _)| name).collect();
-    assert_eq!(names, ["weekly_goal.created", "weekly_goal.updated", "weekly_goal.deleted"]);
+    let names: Vec<String> = app
+        .events()
+        .await
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "weekly_goal.created",
+            "weekly_goal.updated",
+            "weekly_goal.deleted"
+        ]
+    );
     let user = ann.user_id;
     let (actions, before): (Vec<String>, String) = app
         .read(move |r| {
@@ -219,10 +288,17 @@ async fn the_goal_of_this_week_is_made_when_it_is_asked_for() {
             let target = Dec4::from_int(40)?;
             let first = twb_goals::store::get_or_create_current_week(tx, &user, target)?;
             let second = twb_goals::store::get_or_create_current_week(tx, &user, target)?;
-            Ok((first, second, twb_goals::store::export_of_user(tx, user.id)?))
+            Ok((
+                first,
+                second,
+                twb_goals::store::export_of_user(tx, user.id)?,
+            ))
         })
         .await;
-    assert_eq!((first.id, first.target_hours), (second.id, Dec4::from_int(40).unwrap()));
+    assert_eq!(
+        (first.id, first.target_hours),
+        (second.id, Dec4::from_int(40).unwrap())
+    );
     assert_eq!(exported.len(), 1);
     assert_eq!(exported[0].week_start.to_string(), "2026-03-02");
 }

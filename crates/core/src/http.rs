@@ -61,8 +61,10 @@ struct PublicOnly;
 impl Resolve for PublicOnly {
     fn resolve(&self, name: Name) -> Resolving {
         Box::pin(async move {
-            let found: Vec<SocketAddr> = tokio::net::lookup_host((name.as_str(), 0)).await?.collect();
-            let allowed: Vec<SocketAddr> = found.into_iter().filter(|a| !is_private(a.ip())).collect();
+            let found: Vec<SocketAddr> =
+                tokio::net::lookup_host((name.as_str(), 0)).await?.collect();
+            let allowed: Vec<SocketAddr> =
+                found.into_iter().filter(|a| !is_private(a.ip())).collect();
             if allowed.is_empty() {
                 return Err("this address is private".into());
             }
@@ -85,9 +87,13 @@ fn literal_private(url: &Url) -> bool {
 
 /// An address the office typed (a webhook, a server): http or https, and not private unless allowed.
 pub fn check_url(text: &str, allow_private: bool) -> Result<Url> {
-    let url = Url::parse(text).map_err(|_| Error::field("url", "Enter a whole address, like https://example.com/x."))?;
+    let url = Url::parse(text)
+        .map_err(|_| Error::field("url", "Enter a whole address, like https://example.com/x."))?;
     if !matches!(url.scheme(), "http" | "https") {
-        return Err(Error::field("url", "The address must start with https:// or http://."));
+        return Err(Error::field(
+            "url",
+            "The address must start with https:// or http://.",
+        ));
     }
     if !allow_private && literal_private(&url) {
         return Err(private_error());
@@ -139,7 +145,13 @@ pub struct Request {
 
 impl Request {
     pub fn new(method: Method, url: impl Into<String>) -> Request {
-        Request { method, url: url.into(), headers: Vec::new(), body: Vec::new(), timeout: None }
+        Request {
+            method,
+            url: url.into(),
+            headers: Vec::new(),
+            body: Vec::new(),
+            timeout: None,
+        }
     }
 
     pub fn get(url: impl Into<String>) -> Request {
@@ -183,15 +195,21 @@ impl Reply {
     }
 
     pub fn json<T: serde::de::DeserializeOwned>(&self) -> Result<T> {
-        serde_json::from_slice(&self.body)
-            .map_err(|_| Error::new(StatusCode::BAD_GATEWAY, "outside_bad_reply", "The other server sent an answer that cannot be read."))
+        serde_json::from_slice(&self.body).map_err(|_| {
+            Error::new(
+                StatusCode::BAD_GATEWAY,
+                "outside_bad_reply",
+                "The other server sent an answer that cannot be read.",
+            )
+        })
     }
 }
 
 /// Sends a request. Use `app.send(..)`.
 pub(crate) async fn send(app: &App, request: Request) -> Result<Reply> {
     let stand_in = app.stand_in_url();
-    let allow_private = stand_in.is_some() || app.read(|r| r.setting("allow_private_addresses")).await?;
+    let allow_private =
+        stand_in.is_some() || app.read(|r| r.setting("allow_private_addresses")).await?;
     let mut url = check_url(&request.url, allow_private)?;
     if let Some(base) = stand_in {
         let base = Url::parse(&base).map_err(Error::internal)?;
@@ -201,9 +219,15 @@ pub(crate) async fn send(app: &App, request: Request) -> Result<Reply> {
     }
     let unreachable = |e: reqwest::Error| {
         tracing::info!("outside call failed: {}", e.without_url());
-        Error::new(StatusCode::BAD_GATEWAY, "outside_unreachable", "The other server could not be reached.")
+        Error::new(
+            StatusCode::BAD_GATEWAY,
+            "outside_unreachable",
+            "The other server could not be reached.",
+        )
     };
-    let mut b = client(!allow_private)?.request(request.method, url).body(request.body);
+    let mut b = client(!allow_private)?
+        .request(request.method, url)
+        .body(request.body);
     for (name, value) in &request.headers {
         b = b.header(name, value);
     }
@@ -215,16 +239,29 @@ pub(crate) async fn send(app: &App, request: Request) -> Result<Reply> {
     let headers = response
         .headers()
         .iter()
-        .map(|(k, v)| (k.to_string(), String::from_utf8_lossy(v.as_bytes()).into_owned()))
+        .map(|(k, v)| {
+            (
+                k.to_string(),
+                String::from_utf8_lossy(v.as_bytes()).into_owned(),
+            )
+        })
         .collect();
     let mut body = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(unreachable)? {
         if body.len() + chunk.len() > MAX_REPLY {
-            return Err(Error::new(StatusCode::BAD_GATEWAY, "outside_too_large", "The answer of the other server is too large."));
+            return Err(Error::new(
+                StatusCode::BAD_GATEWAY,
+                "outside_too_large",
+                "The answer of the other server is too large.",
+            ));
         }
         body.extend_from_slice(&chunk);
     }
-    Ok(Reply { status, headers, body })
+    Ok(Reply {
+        status,
+        headers,
+        body,
+    })
 }
 
 #[cfg(test)]
@@ -234,9 +271,18 @@ mod tests {
     #[test]
     fn private_addresses_are_refused() {
         for url in [
-            "http://127.0.0.1/", "http://localhost/", "http://a.localhost/", "http://10.1.2.3/", "http://192.168.0.1:8080/",
-            "http://169.254.169.254/", "http://[::1]/", "http://[::ffff:10.0.0.1]/", "http://2130706433/", "http://0.0.0.0/",
-            "http://[fd00::1]/", "http://100.64.0.1/",
+            "http://127.0.0.1/",
+            "http://localhost/",
+            "http://a.localhost/",
+            "http://10.1.2.3/",
+            "http://192.168.0.1:8080/",
+            "http://169.254.169.254/",
+            "http://[::1]/",
+            "http://[::ffff:10.0.0.1]/",
+            "http://2130706433/",
+            "http://0.0.0.0/",
+            "http://[fd00::1]/",
+            "http://100.64.0.1/",
         ] {
             assert!(check_url(url, false).is_err(), "{url}");
             assert!(check_url(url, true).is_ok(), "{url}");

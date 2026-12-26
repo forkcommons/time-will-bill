@@ -45,7 +45,12 @@ pub struct Need {
 
 impl Need {
     const fn new(rule: Rule) -> Self {
-        Self { rule, token: None, module: None, before_setup: false }
+        Self {
+            rule,
+            token: None,
+            module: None,
+            before_setup: false,
+        }
     }
 
     /// No sign-in. Say why, for the list of open doors. The handler checks what it needs itself.
@@ -104,7 +109,12 @@ macro_rules! method {
             H: Handler<T, App>,
             T: 'static,
         {
-            self.0.push(Route { method: $name, path, need, handler: on(MethodFilter::$filter, handler) });
+            self.0.push(Route {
+                method: $name,
+                path,
+                need,
+                handler: on(MethodFilter::$filter, handler),
+            });
             self
         }
     };
@@ -151,7 +161,11 @@ impl Job {
         F: Fn(App) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<()>> + Send + 'static,
     {
-        Job { name, schedule, run: Arc::new(move |app| Box::pin(run(app))) }
+        Job {
+            name,
+            schedule,
+            run: Arc::new(move |app| Box::pin(run(app))),
+        }
     }
 
     pub fn every<F, Fut>(name: &'static str, seconds: u32, run: F) -> Job
@@ -266,13 +280,23 @@ impl Area {
         F: Fn(App, Event) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<()>> + Send + 'static,
     {
-        self.listeners.push(Listener { pattern, run: Arc::new(move |app, e| Box::pin(run(app, e))) });
+        self.listeners.push(Listener {
+            pattern,
+            run: Arc::new(move |app, e| Box::pin(run(app, e))),
+        });
         self
     }
 }
 
 /// Keys whose meaning is the same everywhere; hidden in the reply of every area.
-const ALWAYS_PRICE: [&str; 6] = ["hourly_rate", "billable_rate", "default_hourly_rate", "unit_price", "billable_amount", "budget_amount"];
+const ALWAYS_PRICE: [&str; 6] = [
+    "hourly_rate",
+    "billable_rate",
+    "default_hourly_rate",
+    "unit_price",
+    "billable_amount",
+    "budget_amount",
+];
 const ALWAYS_COST: [&str; 4] = ["cost_rate", "cost_amount", "labor_cost", "cost_per_hour"];
 
 /// The hidden keys of the routes of one area.
@@ -311,7 +335,15 @@ impl Registry {
             user_columns: HashSet::new(),
         };
         for (name, description, category) in crate::seed_data::PERMISSIONS.iter().copied() {
-            r.permissions.insert(name, Permission { name, description, category, roles: &[] });
+            r.permissions.insert(
+                name,
+                Permission {
+                    name,
+                    description,
+                    category,
+                    roles: &[],
+                },
+            );
         }
         let mut seen = HashSet::new();
         let mut used = Vec::new();
@@ -342,14 +374,20 @@ impl Registry {
             r.listeners.extend(area.listeners);
             r.all_price_keys.extend(&area.price_keys);
             r.all_cost_keys.extend(&area.cost_keys);
-            let mut keys = Keys { price: ALWAYS_PRICE.into(), cost: ALWAYS_COST.into() };
+            let mut keys = Keys {
+                price: ALWAYS_PRICE.into(),
+                cost: ALWAYS_COST.into(),
+            };
             keys.price.extend(&area.price_keys);
             keys.cost.extend(&area.cost_keys);
             let keys = Arc::new(keys);
             for mut route in area.routes.0 {
                 route.need.module = route.need.module.or(area.module);
                 if !seen.insert((route.method, route.path)) {
-                    return Err(format!("{name}: {} {} is declared twice", route.method, route.path));
+                    return Err(format!(
+                        "{name}: {} {} is declared twice",
+                        route.method, route.path
+                    ));
                 }
                 if !route.path.starts_with('/') {
                     return Err(format!("{name}: {} must start with /", route.path));
@@ -389,9 +427,35 @@ mod tests {
 
     #[test]
     fn a_wrong_declaration_stops_the_start() {
-        assert!(fails(Area::new("a").routes(|r| r.get("/x", Need::perm("no_such"), door))).contains("no_such"));
-        assert!(fails(Area::new("a").module("nope").routes(|r| r.get("/x", Need::signed_in(), door))).contains("nope"));
-        assert!(fails(Area::new("a").routes(|r| r.get("/x", Need::signed_in(), door).get("/x", Need::admin(), door))).contains("twice"));
-        assert!(Registry::build(vec![Area::new("a").routes(|r| r.get("/x", Need::perm("view_projects"), door))]).is_ok());
+        assert!(
+            fails(Area::new("a").routes(|r| r.get("/x", Need::perm("no_such"), door)))
+                .contains("no_such")
+        );
+        assert!(
+            fails(
+                Area::new("a")
+                    .module("nope")
+                    .routes(|r| r.get("/x", Need::signed_in(), door))
+            )
+            .contains("nope")
+        );
+        assert!(
+            fails(
+                Area::new("a").routes(|r| r.get("/x", Need::signed_in(), door).get(
+                    "/x",
+                    Need::admin(),
+                    door
+                ))
+            )
+            .contains("twice")
+        );
+        assert!(
+            Registry::build(vec![Area::new("a").routes(|r| r.get(
+                "/x",
+                Need::perm("view_projects"),
+                door
+            ))])
+            .is_ok()
+        );
     }
 }

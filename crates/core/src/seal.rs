@@ -40,10 +40,12 @@ impl Sealer {
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
                 let bytes = std::fs::read(&path)?;
-                bytes
-                    .try_into()
-                    .map(Sealer)
-                    .map_err(|_| Error::internal(format!("{} is damaged: it must have 32 bytes", path.display())))
+                bytes.try_into().map(Sealer).map_err(|_| {
+                    Error::internal(format!(
+                        "{} is damaged: it must have 32 bytes",
+                        path.display()
+                    ))
+                })
             }
             Err(e) => Err(e.into()),
         }
@@ -61,20 +63,29 @@ impl Sealer {
 
     /// Text without the seal mark is returned as it is (a value from before it was sealed).
     pub fn open(&self, stored: &str) -> Result<String> {
-        let Some(data) = stored.strip_prefix(PREFIX) else { return Ok(stored.to_owned()) };
-        let bad = || Error::internal("a sealed value cannot be opened: the key file does not fit the database");
+        let Some(data) = stored.strip_prefix(PREFIX) else {
+            return Ok(stored.to_owned());
+        };
+        let bad = || {
+            Error::internal(
+                "a sealed value cannot be opened: the key file does not fit the database",
+            )
+        };
         let data = STANDARD.decode(data).map_err(|_| bad())?;
         if data.len() < 24 {
             return Err(bad());
         }
         let (nonce, sealed) = data.split_at(24);
-        let text = XChaCha20Poly1305::new(&self.0.into()).decrypt(XNonce::from_slice(nonce), sealed).map_err(|_| bad())?;
+        let text = XChaCha20Poly1305::new(&self.0.into())
+            .decrypt(XNonce::from_slice(nonce), sealed)
+            .map_err(|_| bad())?;
         String::from_utf8(text).map_err(|_| bad())
     }
 
     /// A keyed hash, hex. For values that are looked up but must not be readable, and for signed links.
     pub fn mac(&self, data: &str) -> String {
-        let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(&self.0).expect("HMAC takes any key length");
+        let mut mac =
+            <Hmac<Sha256> as Mac>::new_from_slice(&self.0).expect("HMAC takes any key length");
         mac.update(data.as_bytes());
         hex(&mac.finalize().into_bytes())
     }

@@ -27,8 +27,16 @@ const SETTINGS: &[Setting] = &[
     Setting::choice("time_format", &["24h", "12h"], "24h", "Time format").public(),
     Setting::text("app_base_url", "", "Web address of the program"),
     Setting::text("disabled_module_ids", "[]", "Switched off modules"),
-    Setting::text("trusted_proxies", "", "Addresses of proxies in front of the program"),
-    Setting::bool("allow_private_addresses", false, "Allow calls to addresses in your own network"),
+    Setting::text(
+        "trusted_proxies",
+        "",
+        "Addresses of proxies in front of the program",
+    ),
+    Setting::bool(
+        "allow_private_addresses",
+        false,
+        "Allow calls to addresses in your own network",
+    ),
     Setting::bool("mail_enabled", false, "Send mail"),
     Setting::text("mail_server", "", "Mail server"),
     Setting::int("mail_port", "587", "Mail server port"),
@@ -43,22 +51,42 @@ pub(crate) fn core_area() -> Area {
     Area::new("core")
         .settings(SETTINGS)
         .routes(|r| {
-            r.get("/api/v1/health", Need::public("watching that the program runs").before_setup(), health)
-                .get("/api/v1/setup/state", Need::public("the screen must know if setup is needed").before_setup(), setup_state)
-                .post("/api/v1/setup", Need::public("makes the first admin; local or with the code").before_setup(), setup)
-                .post("/api/v1/auth/login", Need::public("sign-in"), login)
-                .post("/api/v1/auth/logout", Need::public("sign-out"), logout)
-                .get("/api/v1/me", Need::signed_in(), me)
-                .get("/api/v1/live", Need::signed_in(), live)
-                .get("/api/v1/openapi.json", Need::signed_in(), openapi)
+            r.get(
+                "/api/v1/health",
+                Need::public("watching that the program runs").before_setup(),
+                health,
+            )
+            .get(
+                "/api/v1/setup/state",
+                Need::public("the screen must know if setup is needed").before_setup(),
+                setup_state,
+            )
+            .post(
+                "/api/v1/setup",
+                Need::public("makes the first admin; local or with the code").before_setup(),
+                setup,
+            )
+            .post("/api/v1/auth/login", Need::public("sign-in"), login)
+            .post("/api/v1/auth/logout", Need::public("sign-out"), logout)
+            .get("/api/v1/me", Need::signed_in(), me)
+            .get("/api/v1/live", Need::signed_in(), live)
+            .get("/api/v1/openapi.json", Need::signed_in(), openapi)
         })
-        .job(Job::every("core.mail", 30, |app| async move { crate::mail::send_queue(&app).await.map(|_| ()) }))
+        .job(Job::every("core.mail", 30, |app| async move {
+            crate::mail::send_queue(&app).await.map(|_| ())
+        }))
         .job(Job::daily("core.cleanup", 3, 10, |app| async move {
             let now = app.now();
             app.write(move |tx| {
                 tx.execute("DELETE FROM core_sessions WHERE expires_at < ?1", [now])?;
-                tx.execute("DELETE FROM core_login_attempts WHERE created_at < ?1", [now.add_seconds(-86_400)])?;
-                tx.execute("DELETE FROM core_events WHERE done_at < ?1", [now.add_seconds(-30 * 86_400)])?;
+                tx.execute(
+                    "DELETE FROM core_login_attempts WHERE created_at < ?1",
+                    [now.add_seconds(-86_400)],
+                )?;
+                tx.execute(
+                    "DELETE FROM core_events WHERE done_at < ?1",
+                    [now.add_seconds(-30 * 86_400)],
+                )?;
                 Ok(())
             })
             .await
@@ -66,20 +94,29 @@ pub(crate) fn core_area() -> Area {
 }
 
 async fn health(c: Ctx) -> Result<Json<Value>> {
-    c.read(|r| Ok(r.query_row("SELECT 1", [], |_| Ok(()))?)).await?;
-    Ok(Json(json!({"status": "ok", "version": env!("CARGO_PKG_VERSION")})))
+    c.read(|r| Ok(r.query_row("SELECT 1", [], |_| Ok(()))?))
+        .await?;
+    Ok(Json(
+        json!({"status": "ok", "version": env!("CARGO_PKG_VERSION")}),
+    ))
 }
 
 async fn setup_state(c: Ctx) -> Result<Json<Value>> {
     let needed = !c.app.has_user().await?;
-    Ok(Json(json!({"needed": needed, "code_required": needed && !c.local})))
+    Ok(Json(
+        json!({"needed": needed, "code_required": needed && !c.local}),
+    ))
 }
 
 fn need_header(headers: &HeaderMap) -> Result<()> {
     if headers.contains_key(auth::CSRF_HEADER) {
         Ok(())
     } else {
-        Err(Error::new(StatusCode::FORBIDDEN, "missing_header", "Reload the page and try again."))
+        Err(Error::new(
+            StatusCode::FORBIDDEN,
+            "missing_header",
+            "Reload the page and try again.",
+        ))
     }
 }
 
@@ -88,8 +125,19 @@ fn clean_username(text: &str) -> String {
 }
 
 fn check_username(name: &str) -> Result<()> {
-    let fits = !name.is_empty() && name.len() <= 100 && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b));
-    if fits { Ok(()) } else { Err(Error::field("username", "Use letters, digits, dot, dash or underscore.")) }
+    let fits = !name.is_empty()
+        && name.len() <= 100
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b));
+    if fits {
+        Ok(())
+    } else {
+        Err(Error::field(
+            "username",
+            "Use letters, digits, dot, dash or underscore.",
+        ))
+    }
 }
 
 fn me_value(r: &Reader, user: &User) -> Result<Value> {
@@ -100,12 +148,25 @@ fn me_value(r: &Reader, user: &User) -> Result<Value> {
         is_super_admin: user.is_super_admin,
         hidden_by_role: &user.hidden_modules_by_role,
     };
-    let enabled: Vec<&str> = modules::MODULES.iter().map(|m| m.id).filter(|id| modules::is_enabled(id, &disabled, &who)).collect();
+    let enabled: Vec<&str> = modules::MODULES
+        .iter()
+        .map(|m| m.id)
+        .filter(|id| modules::is_enabled(id, &disabled, &who))
+        .collect();
     let mut settings = serde_json::Map::new();
-    for s in r.registry().settings.values().filter(|s| s.public && !s.person) {
+    for s in r
+        .registry()
+        .settings
+        .values()
+        .filter(|s| s.public && !s.person)
+    {
         settings.insert(s.key.to_owned(), Value::String(r.setting(s.key)?));
     }
-    let change: bool = r.query_row("SELECT password_change_required FROM users WHERE id = ?1", [user.id], |x| x.get(0))?;
+    let change: bool = r.query_row(
+        "SELECT password_change_required FROM users WHERE id = ?1",
+        [user.id],
+        |x| x.get(0),
+    )?;
     Ok(json!({
         "user": {
             "id": user.id,
@@ -168,22 +229,37 @@ async fn setup(c: Ctx, headers: HeaderMap, Json(input): Json<Setup>) -> Result<R
             auth::record_failure(tx, ip, "setup")
         })
         .await?;
-        return Err(Error::field("code", "Enter the code from the log file of the program."));
+        return Err(Error::field(
+            "code",
+            "Enter the code from the log file of the program.",
+        ));
     }
     let username = clean_username(&input.username);
     check_username(&username)?;
     let company = input.company_name.trim().to_owned();
     if company.is_empty() {
-        return Err(Error::field("company_name", "Enter the name of your office."));
+        return Err(Error::field(
+            "company_name",
+            "Enter the name of your office.",
+        ));
     }
-    let currency = input.currency.unwrap_or_else(|| "EUR".into()).trim().to_ascii_uppercase();
+    let currency = input
+        .currency
+        .unwrap_or_else(|| "EUR".into())
+        .trim()
+        .to_ascii_uppercase();
     if currency.len() != 3 || !currency.bytes().all(|b| b.is_ascii_uppercase()) {
-        return Err(Error::field("currency", "Enter a currency code, like EUR or USD."));
+        return Err(Error::field(
+            "currency",
+            "Enter a currency code, like EUR or USD.",
+        ));
     }
     let timezone = input.timezone.unwrap_or_else(|| "UTC".into());
     zone(&timezone).map_err(|e| Error::field("timezone", e.message))?;
     let password = input.password;
-    let hash = tokio::task::spawn_blocking(move || auth::hash_password(&password)).await.map_err(Error::internal)??;
+    let hash = tokio::task::spawn_blocking(move || auth::hash_password(&password))
+        .await
+        .map_err(Error::internal)??;
     let (id, token) = c
         .write(move |tx| {
             let users: i64 = tx.query_row("SELECT count(*) FROM users", [], |x| x.get(0))?;
@@ -243,20 +319,36 @@ async fn login(c: Ctx, headers: HeaderMap, Json(input): Json<Login>) -> Result<R
         .await?;
     let hash = found.as_ref().and_then(|f| f.1.clone());
     let password = input.password;
-    let right = tokio::task::spawn_blocking(move || auth::verify_password(&password, hash.as_deref()))
-        .await
-        .map_err(Error::internal)?;
-    let wrong = || Error::new(StatusCode::UNAUTHORIZED, "wrong_login", "Wrong user name or password.");
-    let Some((id, _, may, two_step)) = found.filter(|_| right) else { return Err(wrong()) };
+    let right =
+        tokio::task::spawn_blocking(move || auth::verify_password(&password, hash.as_deref()))
+            .await
+            .map_err(Error::internal)?;
+    let wrong = || {
+        Error::new(
+            StatusCode::UNAUTHORIZED,
+            "wrong_login",
+            "Wrong user name or password.",
+        )
+    };
+    let Some((id, _, may, two_step)) = found.filter(|_| right) else {
+        return Err(wrong());
+    };
     if !may {
         return Err(wrong());
     }
     if two_step {
         // Never a session with the password alone. The second step is part of the area `users`.
-        return Err(Error::new(StatusCode::UNAUTHORIZED, "two_factor_required", "Enter the code of your second step."));
+        return Err(Error::new(
+            StatusCode::UNAUTHORIZED,
+            "two_factor_required",
+            "Enter the code of your second step.",
+        ));
     }
     let remember = input.remember;
-    let actor = crate::db::Actor { user_id: Some(id), ..c.actor() };
+    let actor = crate::db::Actor {
+        user_id: Some(id),
+        ..c.actor()
+    };
     let token = c
         .app
         .write_as(actor, move |tx| {
@@ -299,7 +391,9 @@ async fn live(c: Ctx) -> Response {
             }
         }
     });
-    Sse::new(tokio_stream::wrappers::ReceiverStream::new(receive)).keep_alive(KeepAlive::default()).into_response()
+    Sse::new(tokio_stream::wrappers::ReceiverStream::new(receive))
+        .keep_alive(KeepAlive::default())
+        .into_response()
 }
 
 async fn openapi(c: Ctx) -> Json<Value> {

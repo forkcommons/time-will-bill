@@ -43,7 +43,10 @@ fn column_in(column: &str, ids: &Ids) -> String {
     match ids {
         None => "1=1".to_owned(),
         Some(v) if v.is_empty() => "0=1".to_owned(),
-        Some(v) => format!("{column} IN ({})", v.iter().map(i64::to_string).collect::<Vec<_>>().join(",")),
+        Some(v) => format!(
+            "{column} IN ({})",
+            v.iter().map(i64::to_string).collect::<Vec<_>>().join(",")
+        ),
     }
 }
 
@@ -79,21 +82,32 @@ impl User {
                 },
             )
             .optional()?;
-        let Some(mut user) = found else { return Ok(None) };
+        let Some(mut user) = found else {
+            return Ok(None);
+        };
         {
             let mut q = c.prepare(
                 "SELECT r.name, r.hidden_module_ids FROM user_roles ur JOIN roles r ON r.id = ur.role_id
                  WHERE ur.user_id = ?1 ORDER BY ur.assigned_at, r.id",
             )?;
-            let rows = q.query_map([id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?)))?;
+            let rows = q.query_map([id], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
+            })?;
             for row in rows {
                 let (name, hidden) = row?;
                 user.roles.push(name);
-                user.hidden_modules_by_role
-                    .push(hidden.and_then(|h| serde_json::from_str(&h).ok()).unwrap_or_default());
+                user.hidden_modules_by_role.push(
+                    hidden
+                        .and_then(|h| serde_json::from_str(&h).ok())
+                        .unwrap_or_default(),
+                );
             }
         }
-        user.is_admin = user.role == "admin" || user.roles.iter().any(|r| r == "admin" || r == "super_admin");
+        user.is_admin = user.role == "admin"
+            || user
+                .roles
+                .iter()
+                .any(|r| r == "admin" || r == "super_admin");
         user.is_super_admin = user.roles.iter().any(|r| r == "super_admin");
         // As the old program: an old "admin" without roles may do all; others without roles get the role
         // of the old column.
@@ -108,7 +122,9 @@ impl User {
              WHERE u.id = ?1"
         };
         let mut q = c.prepare(sql)?;
-        user.permissions = q.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+        user.permissions = q
+            .query_map([id], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
         drop(q);
         Ok(Some(user))
     }
@@ -130,7 +146,11 @@ impl User {
 
     /// 403 without the permission.
     pub fn require(&self, permission: &str) -> Result<()> {
-        if self.can(permission) { Ok(()) } else { Err(Error::forbidden()) }
+        if self.can(permission) {
+            Ok(())
+        } else {
+            Err(Error::forbidden())
+        }
     }
 
     pub fn see_prices(&self) -> bool {
@@ -151,7 +171,11 @@ impl User {
     }
 
     fn assigned_clients(&self, c: &Connection) -> Result<Vec<i64>> {
-        ids(c, "SELECT client_id FROM user_clients WHERE user_id = ?1 ORDER BY client_id", [self.id])
+        ids(
+            c,
+            "SELECT client_id FROM user_clients WHERE user_id = ?1 ORDER BY client_id",
+            [self.id],
+        )
     }
 
     /// The clients this person may see.
@@ -182,7 +206,15 @@ impl User {
         let of_clients = |clients: &Ids| -> Result<Ids> {
             match clients {
                 None => Ok(None),
-                list => ids(c, &format!("SELECT id FROM projects WHERE {}", column_in("client_id", list)), []).map(Some),
+                list => ids(
+                    c,
+                    &format!(
+                        "SELECT id FROM projects WHERE {}",
+                        column_in("client_id", list)
+                    ),
+                    [],
+                )
+                .map(Some),
             }
         };
         if self.portal_client() || self.restricted() {
@@ -192,14 +224,21 @@ impl User {
             return of_clients(&self.client_ids(c)?);
         }
         if self.can("view_own_projects") {
-            return ids(c, "SELECT id FROM projects WHERE created_by = ?1", [self.id]).map(Some);
+            return ids(
+                c,
+                "SELECT id FROM projects WHERE created_by = ?1",
+                [self.id],
+            )
+            .map(Some);
         }
         Ok(Some(Vec::new()))
     }
 
     /// The projects this person may log time on: a worker logs time on the projects of the office.
     pub fn time_project_ids(&self, c: &Connection) -> Result<Ids> {
-        if self.is_admin || (!self.portal_client() && !self.restricted() && self.can("create_time_entries")) {
+        if self.is_admin
+            || (!self.portal_client() && !self.restricted() && self.can("create_time_entries"))
+        {
             return Ok(None);
         }
         self.project_ids(c)
@@ -207,7 +246,12 @@ impl User {
 
     /// Which rows this person may see, ready for SQL.
     pub fn scope(&self, c: &Connection) -> Result<Scope> {
-        Ok(Scope { user_id: self.id, is_admin: self.is_admin, clients: self.client_ids(c)?, projects: self.project_ids(c)? })
+        Ok(Scope {
+            user_id: self.id,
+            is_admin: self.is_admin,
+            clients: self.client_ids(c)?,
+            projects: self.project_ids(c)?,
+        })
     }
 }
 
@@ -229,7 +273,11 @@ impl Scope {
 
     /// All rows when `all` is true (usually `user.can("view_all_...")`), else the own rows.
     pub fn own_or_all(&self, column: &'static str, all: bool) -> String {
-        if all { "1=1".to_owned() } else { self.own(column) }
+        if all {
+            "1=1".to_owned()
+        } else {
+            self.own(column)
+        }
     }
 
     /// Rows of the clients the person may see.

@@ -23,8 +23,11 @@ pub fn describe(areas: Vec<Area>) -> Result<Value> {
     let r = Registry::build(all).map_err(Error::internal)?;
     let mut db = rusqlite::Connection::open_in_memory()?;
     twb_schema::migrate(&mut db, None).map_err(Error::internal)?;
-    let tables: Map<String, Value> =
-        twb_schema::tables(&db).map_err(Error::internal)?.into_iter().map(|(t, c)| (t, json!(c))).collect();
+    let tables: Map<String, Value> = twb_schema::tables(&db)
+        .map_err(Error::internal)?
+        .into_iter()
+        .map(|(t, c)| (t, json!(c)))
+        .collect();
     let routes: Vec<Value> = r
         .routes
         .iter()
@@ -33,7 +36,11 @@ pub fn describe(areas: Vec<Area>) -> Result<Value> {
                    "token_scope": route.need.token, "module": route.need.module})
         })
         .collect();
-    let jobs: Vec<Value> = r.jobs.iter().map(|j| json!({"name": j.name, "schedule": j.schedule})).collect();
+    let jobs: Vec<Value> = r
+        .jobs
+        .iter()
+        .map(|j| json!({"name": j.name, "schedule": j.schedule}))
+        .collect();
     Ok(json!({
         "routes": routes,
         "settings": r.settings.values().collect::<Vec<_>>(),
@@ -64,7 +71,9 @@ pub fn openapi(r: &Registry) -> Value {
             (_, None) => json!([{"cookie": []}]),
         };
         let method = route.method.to_ascii_lowercase();
-        let entry = paths.entry(route.path.to_owned()).or_insert_with(|| json!({}));
+        let entry = paths
+            .entry(route.path.to_owned())
+            .or_insert_with(|| json!({}));
         entry[&method] = json!({
             "operationId": format!("{method}_{}", route.path.trim_matches('/').replace(['/', '-', '{', '}', '.'], "_")),
             "tags": [area],

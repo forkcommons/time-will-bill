@@ -27,7 +27,12 @@ pub struct Column {
 
 impl Column {
     pub fn new(key: &'static str, label: impl Into<String>) -> Column {
-        Column { key, label: label.into(), mark: None, decimals: None }
+        Column {
+            key,
+            label: label.into(),
+            mark: None,
+            decimals: None,
+        }
     }
 
     pub fn price(mut self) -> Column {
@@ -98,7 +103,9 @@ impl<T: Into<Cell>> From<Option<T>> for Cell {
 
 /// A spreadsheet runs a cell that starts like a formula. A quote in front makes it text.
 fn harmless(text: &str) -> String {
-    if text.starts_with(['=', '+', '-', '@', '\t', '\r', '\n', '|', '%']) || text.starts_with(['＝', '＋', '－', '＠']) {
+    if text.starts_with(['=', '+', '-', '@', '\t', '\r', '\n', '|', '%'])
+        || text.starts_with(['＝', '＋', '－', '＠'])
+    {
         format!("'{text}")
     } else {
         text.to_owned()
@@ -130,7 +137,11 @@ pub enum ExportFormat {
 
 impl Table {
     pub fn new(title: impl Into<String>, columns: Vec<Column>) -> Table {
-        Table { title: title.into(), columns, rows: Vec::new() }
+        Table {
+            title: title.into(),
+            columns,
+            rows: Vec::new(),
+        }
     }
 
     pub fn row(&mut self, cells: Vec<Cell>) -> &mut Table {
@@ -152,7 +163,11 @@ impl Table {
     pub fn csv(&self, user: &User, delimiter: char) -> String {
         let show = self.visible(user);
         let sep = delimiter.to_string();
-        let mut out = show.iter().map(|i| quoted(&harmless(&self.columns[*i].label), delimiter)).collect::<Vec<_>>().join(&sep);
+        let mut out = show
+            .iter()
+            .map(|i| quoted(&harmless(&self.columns[*i].label), delimiter))
+            .collect::<Vec<_>>()
+            .join(&sep);
         out.push_str("\r\n");
         for row in &self.rows {
             let line: Vec<String> = show
@@ -176,16 +191,27 @@ impl Table {
         let bold = Format::new().set_bold();
         let mut book = Workbook::new();
         let sheet = book.add_worksheet();
-        let name: String = self.title.chars().filter(|c| !"[]:*?/\\'".contains(*c)).take(31).collect();
+        let name: String = self
+            .title
+            .chars()
+            .filter(|c| !"[]:*?/\\'".contains(*c))
+            .take(31)
+            .collect();
         if !name.trim().is_empty() {
             sheet.set_name(name).map_err(Error::internal)?;
         }
         for (column, i) in show.iter().enumerate() {
             let column = column as u16;
-            sheet.write_string_with_format(0, column, &self.columns[*i].label, &bold).map_err(Error::internal)?;
+            sheet
+                .write_string_with_format(0, column, &self.columns[*i].label, &bold)
+                .map_err(Error::internal)?;
             let number = self.columns[*i].decimals.map(|d| {
                 let zeros = "0".repeat(d as usize);
-                Format::new().set_num_format(if d == 0 { "#,##0".to_owned() } else { format!("#,##0.{zeros}") })
+                Format::new().set_num_format(if d == 0 {
+                    "#,##0".to_owned()
+                } else {
+                    format!("#,##0.{zeros}")
+                })
             });
             let plain = Format::new();
             for (line, row) in self.rows.iter().enumerate() {
@@ -195,7 +221,12 @@ impl Table {
                 match row.get(*i).unwrap_or(&Cell::Empty) {
                     Cell::Empty => continue,
                     Cell::Text(t) => sheet.write_string(line, column, t),
-                    Cell::Number(n) => sheet.write_number_with_format(line, column, n.raw() as f64 / Dec4::SCALE as f64, format),
+                    Cell::Number(n) => sheet.write_number_with_format(
+                        line,
+                        column,
+                        n.raw() as f64 / Dec4::SCALE as f64,
+                        format,
+                    ),
                     Cell::Int(n) => sheet.write_number(line, column, *n as f64),
                     Cell::Bool(b) => sheet.write_boolean(line, column, *b),
                 }
@@ -228,12 +259,24 @@ impl Table {
     }
 
     /// The download reply: `name` without ending.
-    pub fn download(&self, user: &User, format: ExportFormat, name: &str, delimiter: char) -> Result<Response> {
+    pub fn download(
+        &self,
+        user: &User,
+        format: ExportFormat,
+        name: &str,
+        delimiter: char,
+    ) -> Result<Response> {
         match format {
             // The mark at the start tells Excel that the file is UTF-8.
-            ExportFormat::Csv => crate::files::download(format!("\u{feff}{}", self.csv(user, delimiter)).into_bytes(), &format!("{name}.csv")),
+            ExportFormat::Csv => crate::files::download(
+                format!("\u{feff}{}", self.csv(user, delimiter)).into_bytes(),
+                &format!("{name}.csv"),
+            ),
             ExportFormat::Xlsx => crate::files::download(self.xlsx(user)?, &format!("{name}.xlsx")),
-            ExportFormat::Json => crate::files::download(serde_json::to_vec(&self.json(user)?)?, &format!("{name}.json")),
+            ExportFormat::Json => crate::files::download(
+                serde_json::to_vec(&self.json(user)?)?,
+                &format!("{name}.json"),
+            ),
         }
     }
 }
@@ -253,7 +296,10 @@ mod tests {
             is_admin: false,
             is_super_admin: false,
             roles: vec![],
-            permissions: permissions.iter().map(|p| p.to_string()).collect::<BTreeSet<_>>(),
+            permissions: permissions
+                .iter()
+                .map(|p| p.to_string())
+                .collect::<BTreeSet<_>>(),
             hidden_modules_by_role: vec![],
             client_id: None,
             client_portal_enabled: false,
@@ -266,8 +312,19 @@ mod tests {
     }
 
     fn table() -> Table {
-        let mut t = Table::new("Hours", vec![Column::new("name", "Name"), Column::new("rate", "Rate").price(), Column::new("cost", "Cost").cost()]);
-        t.row(vec!["=SUM(A1)".into(), Dec4::parse("-12.5").unwrap().into(), Dec4::parse("3").unwrap().into()]);
+        let mut t = Table::new(
+            "Hours",
+            vec![
+                Column::new("name", "Name"),
+                Column::new("rate", "Rate").price(),
+                Column::new("cost", "Cost").cost(),
+            ],
+        );
+        t.row(vec![
+            "=SUM(A1)".into(),
+            Dec4::parse("-12.5").unwrap().into(),
+            Dec4::parse("3").unwrap().into(),
+        ]);
         t.row(vec!["a,\"b\"".into(), Cell::Empty, Cell::Empty]);
         t
     }
@@ -275,7 +332,10 @@ mod tests {
     #[test]
     fn formulas_become_text_and_numbers_stay_numbers() {
         let all = person(&["see_prices", "see_costs"]);
-        assert_eq!(table().csv(&all, ','), "Name,Rate,Cost\r\n'=SUM(A1),-12.5,3\r\n\"a,\"\"b\"\"\",,\r\n");
+        assert_eq!(
+            table().csv(&all, ','),
+            "Name,Rate,Cost\r\n'=SUM(A1),-12.5,3\r\n\"a,\"\"b\"\"\",,\r\n"
+        );
         assert!(table().csv(&all, ';').contains("\r\n'=SUM(A1);-12.5;3\r\n"));
         assert!(table().xlsx(&all).unwrap().starts_with(b"PK"));
     }
@@ -283,7 +343,10 @@ mod tests {
     #[test]
     fn hidden_columns_are_not_in_any_export() {
         let none = person(&[]);
-        assert_eq!(table().csv(&none, ','), "Name\r\n'=SUM(A1)\r\n\"a,\"\"b\"\"\"\r\n");
+        assert_eq!(
+            table().csv(&none, ','),
+            "Name\r\n'=SUM(A1)\r\n\"a,\"\"b\"\"\"\r\n"
+        );
         let json = table().json(&none).unwrap().to_string();
         assert!(!json.contains("rate") && !json.contains("cost") && !json.contains("12.5"));
     }

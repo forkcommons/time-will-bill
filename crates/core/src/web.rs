@@ -6,7 +6,9 @@ use std::sync::Arc;
 
 use axum::Router;
 use axum::body::{Body, to_bytes};
-use axum::extract::{ConnectInfo, DefaultBodyLimit, FromRequest, FromRequestParts, Multipart, State};
+use axum::extract::{
+    ConnectInfo, DefaultBodyLimit, FromRequest, FromRequestParts, Multipart, State,
+};
 use axum::http::{HeaderMap, Method, StatusCode, header, request::Parts};
 use axum::middleware::{Next, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
@@ -80,7 +82,11 @@ impl Ctx {
 impl<S: Send + Sync> FromRequestParts<S> for Ctx {
     type Rejection = Error;
     async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Ctx> {
-        parts.extensions.get::<Ctx>().cloned().ok_or_else(|| Error::internal("route outside the registry"))
+        parts
+            .extensions
+            .get::<Ctx>()
+            .cloned()
+            .ok_or_else(|| Error::internal("route outside the registry"))
     }
 }
 
@@ -92,9 +98,11 @@ impl<T: DeserializeOwned, S: Send + Sync> FromRequest<S> for Json<T> {
     async fn from_request(req: axum::extract::Request, state: &S) -> Result<Self> {
         match axum::Json::<T>::from_request(req, state).await {
             Ok(axum::Json(v)) => Ok(Json(v)),
-            Err(e) if e.status() == StatusCode::PAYLOAD_TOO_LARGE => {
-                Err(Error::new(StatusCode::PAYLOAD_TOO_LARGE, "too_large", "This is too large."))
-            }
+            Err(e) if e.status() == StatusCode::PAYLOAD_TOO_LARGE => Err(Error::new(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "too_large",
+                "This is too large.",
+            )),
             Err(e) => Err(Error::invalid(e.body_text())),
         }
     }
@@ -150,14 +158,20 @@ impl<S: Send + Sync> FromRequest<S> for Upload {
     type Rejection = Error;
     async fn from_request(req: axum::extract::Request, state: &S) -> Result<Self> {
         let bad = |_| Error::invalid("The upload could not be read, or it is too large.");
-        let mut form = Multipart::from_request(req, state).await.map_err(|e| Error::invalid(e.body_text()))?;
+        let mut form = Multipart::from_request(req, state)
+            .await
+            .map_err(|e| Error::invalid(e.body_text()))?;
         let mut upload = Upload::default();
         while let Some(field) = form.next_field().await.map_err(bad)? {
             let name = field.name().unwrap_or_default().to_owned();
             match field.file_name().map(str::to_owned) {
                 Some(file) => {
                     let bytes = field.bytes().await.map_err(bad)?.to_vec();
-                    upload.files.push(UploadedFile { field: name, name: file, bytes });
+                    upload.files.push(UploadedFile {
+                        field: name,
+                        name: file,
+                        bytes,
+                    });
                 }
                 None => {
                     upload.fields.insert(name, field.text().await.map_err(bad)?);
@@ -178,14 +192,18 @@ pub(crate) fn hide_keys(
     match value {
         Value::Object(map) => {
             for (key, v) in map.iter_mut() {
-                if (!see_prices && price.contains(key.as_str())) || (!see_costs && cost.contains(key.as_str())) {
+                if (!see_prices && price.contains(key.as_str()))
+                    || (!see_costs && cost.contains(key.as_str()))
+                {
                     *v = Value::Null;
                 } else {
                     hide_keys(v, price, see_prices, cost, see_costs);
                 }
             }
         }
-        Value::Array(list) => list.iter_mut().for_each(|v| hide_keys(v, price, see_prices, cost, see_costs)),
+        Value::Array(list) => list
+            .iter_mut()
+            .for_each(|v| hide_keys(v, price, see_prices, cost, see_costs)),
         _ => {}
     }
 }
@@ -205,7 +223,13 @@ async fn filtered(response: Response, keys: &Keys, user: &User) -> Response {
     let result: Result<Vec<u8>> = async {
         let bytes = to_bytes(body, usize::MAX).await.map_err(Error::internal)?;
         let mut value: Value = serde_json::from_slice(&bytes)?;
-        hide_keys(&mut value, &keys.price, user.see_prices(), &keys.cost, user.see_costs());
+        hide_keys(
+            &mut value,
+            &keys.price,
+            user.see_prices(),
+            &keys.cost,
+            user.see_costs(),
+        );
         Ok(serde_json::to_vec(&value)?)
     }
     .await;
@@ -226,7 +250,10 @@ fn api_key(headers: &HeaderMap) -> Option<String> {
     let bearer = header_text(headers, "authorization").and_then(|v| {
         let mut parts = v.split_whitespace();
         match (parts.next(), parts.next(), parts.next()) {
-            (Some(scheme), Some(token), None) if scheme.eq_ignore_ascii_case("bearer") || scheme.eq_ignore_ascii_case("token") => {
+            (Some(scheme), Some(token), None)
+                if scheme.eq_ignore_ascii_case("bearer")
+                    || scheme.eq_ignore_ascii_case("token") =>
+            {
                 Some(token.to_owned())
             }
             _ => None,
@@ -248,9 +275,16 @@ pub(crate) fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
 
 /// Asked from this computer itself: the connection, the address in the browser, and no sign of a proxy.
 fn is_local(peer: IpAddr, headers: &HeaderMap) -> bool {
-    let forwarded = ["x-forwarded-for", "x-forwarded-host", "forwarded", "x-real-ip", "cf-connecting-ip", "via"]
-        .iter()
-        .any(|h| headers.contains_key(*h));
+    let forwarded = [
+        "x-forwarded-for",
+        "x-forwarded-host",
+        "forwarded",
+        "x-real-ip",
+        "cf-connecting-ip",
+        "via",
+    ]
+    .iter()
+    .any(|h| headers.contains_key(*h));
     let host = header_text(headers, "host").unwrap_or("localhost");
     let host = match host.rsplit_once(':') {
         Some((h, port)) if port.bytes().all(|b| b.is_ascii_digit()) => h,
@@ -276,7 +310,11 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
     let app = door.app.clone();
     let need = door.need;
     if !need.before_setup && !app.has_user().await? {
-        return Err(Error::new(StatusCode::CONFLICT, "setup_required", "The first setup is not done yet."));
+        return Err(Error::new(
+            StatusCode::CONFLICT,
+            "setup_required",
+            "The first setup is not done yet.",
+        ));
     }
     let headers = request.headers();
     let peer = request
@@ -287,8 +325,10 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
     let key = api_key(headers);
     let session = cookie(headers, auth::SESSION_COOKIE);
     let forwarded_for = header_text(headers, "x-forwarded-for").map(str::to_owned);
-    let forwarded_https = header_text(headers, "x-forwarded-proto").is_some_and(|v| v.trim() == "https");
-    let user_agent = header_text(headers, "user-agent").map(|v| v.chars().take(300).collect::<String>());
+    let forwarded_https =
+        header_text(headers, "x-forwarded-proto").is_some_and(|v| v.trim() == "https");
+    let user_agent =
+        header_text(headers, "user-agent").map(|v| v.chars().take(300).collect::<String>());
     let has_csrf_header = headers.contains_key(auth::CSRF_HEADER);
 
     let extra = app.extra_proxies().to_vec();
@@ -296,13 +336,19 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
     let (ip, https, who, disabled) = app
         .read(move |r| {
             let setting: String = r.setting("trusted_proxies")?;
-            let proxies: Vec<&str> = setting.split([',', ' ']).chain(extra.iter().map(String::as_str)).filter(|s| !s.is_empty()).collect();
+            let proxies: Vec<&str> = setting
+                .split([',', ' '])
+                .chain(extra.iter().map(String::as_str))
+                .filter(|s| !s.is_empty())
+                .collect();
             let trusted = App::is_proxy(peer, &proxies);
             let mut ip = peer;
             if trusted {
                 // The address nearest to us that is not itself a proxy.
                 for hop in forwarded_for.as_deref().unwrap_or("").rsplit(',') {
-                    let Ok(address) = hop.trim().parse::<IpAddr>() else { break };
+                    let Ok(address) = hop.trim().parse::<IpAddr>() else {
+                        break;
+                    };
                     ip = address;
                     if !App::is_proxy(address, &proxies) {
                         break;
@@ -315,7 +361,9 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
                     None => Who::BadKey,
                 },
                 (None, Some(token)) => match auth::session_user(r, token)? {
-                    Some((user, touch)) => Who::Cookie(Box::new(user), touch.then(|| token.clone())),
+                    Some((user, touch)) => {
+                        Who::Cookie(Box::new(user), touch.then(|| token.clone()))
+                    }
                     None => Who::Nobody,
                 },
                 _ => Who::Nobody,
@@ -330,25 +378,47 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
         Who::Nobody => None,
         // A public route may have its own kind of key.
         Who::BadKey if public => None,
-        Who::BadKey => return Err(Error::new(StatusCode::UNAUTHORIZED, "invalid_token", "This API key is not valid.")),
+        Who::BadKey => {
+            return Err(Error::new(
+                StatusCode::UNAUTHORIZED,
+                "invalid_token",
+                "This API key is not valid.",
+            ));
+        }
         Who::Cookie(user, touch) => {
-            let change = !matches!(*request.method(), Method::GET | Method::HEAD | Method::OPTIONS);
+            let change = !matches!(
+                *request.method(),
+                Method::GET | Method::HEAD | Method::OPTIONS
+            );
             if change && !public && !has_csrf_header {
-                return Err(Error::new(StatusCode::FORBIDDEN, "missing_header", "Reload the page and try again."));
+                return Err(Error::new(
+                    StatusCode::FORBIDDEN,
+                    "missing_header",
+                    "Reload the page and try again.",
+                ));
             }
             if let Some(token) = touch {
                 let id = user.id;
-                app.write(move |tx| auth::touch_session(tx, &token, id)).await?;
+                app.write(move |tx| auth::touch_session(tx, &token, id))
+                    .await?;
             }
             Some(Arc::from(user))
         }
         Who::Key(key) if public => Some(Arc::new(key.user)),
         Who::Key(key) => {
             let Some(scope) = need.token else {
-                return Err(Error::new(StatusCode::FORBIDDEN, "forbidden", "API keys cannot be used here."));
+                return Err(Error::new(
+                    StatusCode::FORBIDDEN,
+                    "forbidden",
+                    "API keys cannot be used here.",
+                ));
             };
             if !auth::scope_allows(&key.scopes, scope) {
-                return Err(Error::new(StatusCode::FORBIDDEN, "forbidden", format!("This API key needs the scope {scope}.")));
+                return Err(Error::new(
+                    StatusCode::FORBIDDEN,
+                    "forbidden",
+                    format!("This API key needs the scope {scope}."),
+                ));
             }
             let now = app.now();
             if let Some(id) = key.key_id {
@@ -384,7 +454,11 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
         };
         if !modules::is_enabled(id, &disabled, &who) {
             let name = modules::module(id).map_or(id, |m| m.name);
-            return Err(Error::new(StatusCode::FORBIDDEN, "module_disabled", format!("Module '{name}' is disabled.")));
+            return Err(Error::new(
+                StatusCode::FORBIDDEN,
+                "module_disabled",
+                format!("Module '{name}' is disabled."),
+            ));
         }
     }
 
@@ -405,7 +479,11 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
     })
 }
 
-async fn guard(State(door): State<Arc<Door>>, request: axum::extract::Request, next: Next) -> Response {
+async fn guard(
+    State(door): State<Arc<Door>>,
+    request: axum::extract::Request,
+    next: Next,
+) -> Response {
     match pass(&door, request, next).await {
         Ok(r) => r,
         Err(e) => e.into_response(),
@@ -415,11 +493,24 @@ async fn guard(State(door): State<Arc<Door>>, request: axum::extract::Request, n
 pub(crate) fn router(app: &App) -> Router {
     let mut router: Router<App> = Router::new();
     for (route, keys, _) in &app.registry().routes {
-        let door = Arc::new(Door { app: app.clone(), need: route.need, keys: keys.clone() });
-        router = router.route(route.path, route.handler.clone().route_layer(from_fn_with_state(door, guard)));
+        let door = Arc::new(Door {
+            app: app.clone(),
+            need: route.need,
+            keys: keys.clone(),
+        });
+        router = router.route(
+            route.path,
+            route
+                .handler
+                .clone()
+                .route_layer(from_fn_with_state(door, guard)),
+        );
     }
     router
-        .route("/api/{*rest}", axum::routing::any(|| async { Error::not_found("There is nothing at this address.") }))
+        .route(
+            "/api/{*rest}",
+            axum::routing::any(|| async { Error::not_found("There is nothing at this address.") }),
+        )
         .layer(DefaultBodyLimit::max(MAX_BODY))
         .with_state(app.clone())
 }

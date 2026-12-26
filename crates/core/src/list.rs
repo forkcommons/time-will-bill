@@ -52,8 +52,15 @@ pub struct ListSpec {
 }
 
 impl ListSpec {
-    pub const DEFAULT: ListSpec =
-        ListSpec { select: "*", from: "", sort: &[], price_sort: &[], cost_sort: &[], default_sort: "", search: &[] };
+    pub const DEFAULT: ListSpec = ListSpec {
+        select: "*",
+        from: "",
+        sort: &[],
+        price_sort: &[],
+        cost_sort: &[],
+        default_sort: "",
+        search: &[],
+    };
 }
 
 /// The `WHERE` part. The SQL texts are yours; values from outside go in with `bind`.
@@ -85,7 +92,11 @@ impl Filter {
         if self.clauses.is_empty() {
             "1=1".to_owned()
         } else {
-            self.clauses.iter().map(|c| format!("({c})")).collect::<Vec<_>>().join(" AND ")
+            self.clauses
+                .iter()
+                .map(|c| format!("({c})"))
+                .collect::<Vec<_>>()
+                .join(" AND ")
         }
     }
 }
@@ -117,7 +128,8 @@ fn order(spec: &ListSpec, user: &User, sort: Option<&str>) -> Result<String> {
         Some(n) => (n, "DESC"),
         None => (wanted, "ASC"),
     };
-    let find = |list: &[(&str, &'static str)]| list.iter().find(|(n, _)| *n == name).map(|(_, sql)| *sql);
+    let find =
+        |list: &[(&str, &'static str)]| list.iter().find(|(n, _)| *n == name).map(|(_, sql)| *sql);
     let column = find(spec.sort)
         .or_else(|| find(spec.price_sort).filter(|_| user.see_prices()))
         .or_else(|| find(spec.cost_sort).filter(|_| user.see_costs()))
@@ -134,14 +146,33 @@ pub fn list<T>(
     mut filter: Filter,
     map: impl FnMut(&Row) -> rusqlite::Result<T>,
 ) -> Result<Page<T>> {
-    if let Some(q) = query.q.as_deref().map(str::trim).filter(|q| !q.is_empty() && !spec.search.is_empty()) {
-        let like = format!("%{}%", q.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
-        let any: Vec<String> = spec.search.iter().map(|c| format!("{c} LIKE ? ESCAPE '\\'")).collect();
+    if let Some(q) = query
+        .q
+        .as_deref()
+        .map(str::trim)
+        .filter(|q| !q.is_empty() && !spec.search.is_empty())
+    {
+        let like = format!(
+            "%{}%",
+            q.replace('\\', "\\\\")
+                .replace('%', "\\%")
+                .replace('_', "\\_")
+        );
+        let any: Vec<String> = spec
+            .search
+            .iter()
+            .map(|c| format!("{c} LIKE ? ESCAPE '\\'"))
+            .collect();
         filter.clauses.push(any.join(" OR "));
-        filter.values.extend(spec.search.iter().map(|_| Value::Text(like.clone())));
+        filter
+            .values
+            .extend(spec.search.iter().map(|_| Value::Text(like.clone())));
     }
     let page = query.page.unwrap_or(1).max(1);
-    let per_page = query.per_page.unwrap_or(DEFAULT_PER_PAGE).clamp(1, MAX_PER_PAGE);
+    let per_page = query
+        .per_page
+        .unwrap_or(DEFAULT_PER_PAGE)
+        .clamp(1, MAX_PER_PAGE);
     let condition = filter.sql();
     let total: i64 = r.query_row(
         &format!("SELECT count(*) FROM {} WHERE {condition}", spec.from),
@@ -156,6 +187,13 @@ pub fn list<T>(
         (page as u64 - 1) * per_page as u64
     );
     let mut statement = r.prepare(&sql)?;
-    let items = statement.query_map(rusqlite::params_from_iter(&filter.values), map)?.collect::<rusqlite::Result<_>>()?;
-    Ok(Page { items, total, page, per_page })
+    let items = statement
+        .query_map(rusqlite::params_from_iter(&filter.values), map)?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(Page {
+        items,
+        total,
+        page,
+        per_page,
+    })
 }

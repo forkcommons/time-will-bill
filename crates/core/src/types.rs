@@ -9,9 +9,14 @@
 use std::path::PathBuf;
 
 pub fn config(area: &str) -> ts_rs::Config {
-    let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../web/src/areas").join(area).join("types");
+    let out = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../web/src/areas")
+        .join(area)
+        .join("types");
     // ids and counts are numbers in JSON.
-    ts_rs::Config::new().with_out_dir(out).with_large_int("number")
+    ts_rs::Config::new()
+        .with_out_dir(out)
+        .with_large_int("number")
 }
 
 #[macro_export]

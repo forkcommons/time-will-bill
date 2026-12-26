@@ -48,7 +48,10 @@ impl Actor {
     }
 
     pub fn user(id: i64) -> Self {
-        Self { user_id: Some(id), ..Self::default() }
+        Self {
+            user_id: Some(id),
+            ..Self::default()
+        }
     }
 }
 
@@ -85,7 +88,11 @@ struct Pooled<'a> {
 impl Drop for Pooled<'_> {
     fn drop(&mut self) {
         if let Some(c) = self.conn.take() {
-            self.inner.readers.lock().unwrap_or_else(|e| e.into_inner()).push(c);
+            self.inner
+                .readers
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push(c);
         }
     }
 }
@@ -95,7 +102,10 @@ impl Db {
     pub(crate) fn new(path: PathBuf, writer: Connection, shared: Arc<Shared>) -> Result<Db> {
         let mut readers = Vec::with_capacity(READERS);
         for _ in 0..READERS {
-            let c = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+            let c = Connection::open_with_flags(
+                &path,
+                OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+            )?;
             configure(&c)?;
             c.pragma_update(None, "query_only", true)?;
             readers.push(c);
@@ -121,11 +131,24 @@ impl Db {
         let permit = self.0.permits.acquire().await.map_err(Error::internal)?;
         let inner = self.0.clone();
         let out = tokio::task::spawn_blocking(move || {
-            let conn = inner.readers.lock().unwrap_or_else(|e| e.into_inner()).pop();
-            let pooled = Pooled { inner: &inner, conn };
-            let conn = pooled.conn.as_ref().ok_or_else(|| Error::internal("no reader left"))?;
+            let conn = inner
+                .readers
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .pop();
+            let pooled = Pooled {
+                inner: &inner,
+                conn,
+            };
+            let conn = pooled
+                .conn
+                .as_ref()
+                .ok_or_else(|| Error::internal("no reader left"))?;
             let snapshot = conn.unchecked_transaction()?;
-            f(&Reader { conn: &snapshot, shared: &inner.shared })
+            f(&Reader {
+                conn: &snapshot,
+                shared: &inner.shared,
+            })
         })
         .await;
         drop(permit);
@@ -143,7 +166,14 @@ impl Db {
             let mut conn = inner.writer.lock().unwrap_or_else(|e| e.into_inner());
             let transaction = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let (value, events) = {
-                let tx = Tx { reader: Reader { conn: &transaction, shared: &inner.shared }, actor, events: Cell::new(0) };
+                let tx = Tx {
+                    reader: Reader {
+                        conn: &transaction,
+                        shared: &inner.shared,
+                    },
+                    actor,
+                    events: Cell::new(0),
+                };
                 (f(&tx)?, tx.events.get())
             };
             transaction.commit()?;
@@ -213,7 +243,13 @@ impl Reader<'_> {
     /// area that owns them, such as old states in the activity log. Uses the keys of all areas.
     pub fn hide_money(&self, value: &mut Value, user: &User) {
         let r = &self.shared.registry;
-        crate::web::hide_keys(value, &r.all_price_keys, user.see_prices(), &r.all_cost_keys, user.see_costs());
+        crate::web::hide_keys(
+            value,
+            &r.all_price_keys,
+            user.see_prices(),
+            &r.all_cost_keys,
+            user.see_costs(),
+        );
     }
 }
 
@@ -245,8 +281,21 @@ pub struct Change {
 }
 
 impl Change {
-    pub fn new(action: &'static str, entity_type: &'static str, entity_id: i64, name: impl Into<String>) -> Self {
-        Self { action, entity_type, entity_id, name: name.into(), description: None, before: None, after: None }
+    pub fn new(
+        action: &'static str,
+        entity_type: &'static str,
+        entity_id: i64,
+        name: impl Into<String>,
+    ) -> Self {
+        Self {
+            action,
+            entity_type,
+            entity_id,
+            name: name.into(),
+            description: None,
+            before: None,
+            after: None,
+        }
     }
 
     pub fn created(entity_type: &'static str, entity_id: i64, name: impl Into<String>) -> Self {
@@ -305,7 +354,10 @@ impl Tx<'_> {
     /// Writes the change to the audit log and, when a person did it, to the activity feed.
     pub fn log(&self, mut change: Change) -> Result<()> {
         let now = self.now();
-        for v in [&mut change.before, &mut change.after].into_iter().flatten() {
+        for v in [&mut change.before, &mut change.after]
+            .into_iter()
+            .flatten()
+        {
             strip_secrets(v);
         }
         let text = |v: &Option<Value>| v.as_ref().map(Value::to_string);
@@ -354,7 +406,9 @@ impl Tx<'_> {
     /// once. Put an `id` in the payload; never a secret.
     pub fn event(&self, name: &str, payload: Value) -> Result<()> {
         if !self.shared.registry.events.contains(name) {
-            return Err(Error::internal(format!("event {name} is not declared in an area")));
+            return Err(Error::internal(format!(
+                "event {name} is not declared in an area"
+            )));
         }
         self.execute(
             "INSERT INTO core_events (name, payload, actor_id, created_at) VALUES (?1, ?2, ?3, ?4)",

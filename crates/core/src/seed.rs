@@ -22,7 +22,9 @@ pub(crate) fn seed(tx: &Tx) -> Result<()> {
         }
     }
     for (role, description, permissions) in ROLES {
-        let found: Option<i64> = tx.query_row("SELECT id FROM roles WHERE name = ?1", [role], |r| r.get(0)).optional()?;
+        let found: Option<i64> = tx
+            .query_row("SELECT id FROM roles WHERE name = ?1", [role], |r| r.get(0))
+            .optional()?;
         let (id, new_role) = match found {
             Some(id) => (id, false),
             None => {
@@ -34,7 +36,12 @@ pub(crate) fn seed(tx: &Tx) -> Result<()> {
             }
         };
         // The roles of the old program, and what areas add to them.
-        let of_areas = tx.registry().permissions.values().filter(|p| p.roles.contains(role)).map(|p| p.name);
+        let of_areas = tx
+            .registry()
+            .permissions
+            .values()
+            .filter(|p| p.roles.contains(role))
+            .map(|p| p.name);
         for name in permissions.iter().copied().chain(of_areas) {
             if new_role || new_permissions.contains(name) {
                 tx.execute(
@@ -47,7 +54,10 @@ pub(crate) fn seed(tx: &Tx) -> Result<()> {
     }
     let settings: i64 = tx.query_row("SELECT count(*) FROM settings", [], |r| r.get(0))?;
     if settings == 0 {
-        tx.execute("INSERT INTO settings (created_at, updated_at) VALUES (?1, ?1)", [now])?;
+        tx.execute(
+            "INSERT INTO settings (created_at, updated_at) VALUES (?1, ?1)",
+            [now],
+        )?;
     }
     Ok(())
 }

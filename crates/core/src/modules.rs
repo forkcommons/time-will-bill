@@ -39,7 +39,10 @@ pub fn is_enabled(id: &str, disabled: &BTreeSet<String>, who: &Who) -> bool {
     if m.requires_admin && !who.is_admin {
         return false;
     }
-    if !who.is_super_admin && !who.hidden_by_role.is_empty() && who.hidden_by_role.iter().all(|h| h.contains(id)) {
+    if !who.is_super_admin
+        && !who.hidden_by_role.is_empty()
+        && who.hidden_by_role.iter().all(|h| h.contains(id))
+    {
         return false;
     }
     if !m.depends_on.iter().all(|d| is_enabled(d, disabled, who)) {
@@ -58,8 +61,16 @@ mod tests {
     #[test]
     fn switched_off_modules_and_what_depends_on_them_are_off() {
         let none: [BTreeSet<String>; 0] = [];
-        let member = Who { is_admin: false, is_super_admin: false, hidden_by_role: &none };
-        let admin = Who { is_admin: true, is_super_admin: false, hidden_by_role: &none };
+        let member = Who {
+            is_admin: false,
+            is_super_admin: false,
+            hidden_by_role: &none,
+        };
+        let admin = Who {
+            is_admin: true,
+            is_super_admin: false,
+            hidden_by_role: &none,
+        };
         let off: BTreeSet<String> = ["projects".into(), "clients".into()].into();
         // projects is core: it cannot be switched off.
         assert!(is_enabled("projects", &off, &member));
@@ -68,9 +79,17 @@ mod tests {
         assert!(!is_enabled("quotes", &off, &member));
         assert!(!is_enabled("no_such_module", &off, &admin));
         let hidden = [BTreeSet::from(["weekly_goals".to_owned()])];
-        let person = Who { is_admin: false, is_super_admin: false, hidden_by_role: &hidden };
+        let person = Who {
+            is_admin: false,
+            is_super_admin: false,
+            hidden_by_role: &hidden,
+        };
         assert!(!is_enabled("weekly_goals", &BTreeSet::new(), &person));
-        let boss = Who { is_admin: true, is_super_admin: true, hidden_by_role: &hidden };
+        let boss = Who {
+            is_admin: true,
+            is_super_admin: true,
+            hidden_by_role: &hidden,
+        };
         assert!(is_enabled("weekly_goals", &BTreeSet::new(), &boss));
     }
 }

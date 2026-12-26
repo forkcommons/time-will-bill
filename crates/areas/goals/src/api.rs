@@ -4,7 +4,10 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use twb_core::axum::http::StatusCode;
 use twb_core::serde_json::{Value, json};
-use twb_core::{Ctx, Date, Dec4, Error, Instant, Json, ListQuery, Page, Path, Query, Reader, Result, list::MAX_PER_PAGE};
+use twb_core::{
+    Ctx, Date, Dec4, Error, Instant, Json, ListQuery, Page, Path, Query, Reader, Result,
+    list::MAX_PER_PAGE,
+};
 
 use crate::rules::{self, Status};
 use crate::store::{self, Goal};
@@ -101,10 +104,24 @@ async fn read_fresh<T: Send + 'static>(
     Ok(value)
 }
 
-pub async fn list(c: Ctx, Query(which): Query<Which>, Query(page): Query<ListQuery>) -> Result<Json<Value>> {
+pub async fn list(
+    c: Ctx,
+    Query(which): Query<Which>,
+    Query(page): Query<ListQuery>,
+) -> Result<Json<Value>> {
     let user = c.user()?;
-    let status = which.status.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(Status::parse).transpose()?;
-    let per_page = which.limit.or(page.per_page).unwrap_or(MAX_PER_PAGE).clamp(1, MAX_PER_PAGE);
+    let status = which
+        .status
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(Status::parse)
+        .transpose()?;
+    let per_page = which
+        .limit
+        .or(page.per_page)
+        .unwrap_or(MAX_PER_PAGE)
+        .clamp(1, MAX_PER_PAGE);
     let number = page.page.unwrap_or(1).max(1);
     let reply = read_fresh(&c, move |r| {
         let offset = (number as i64 - 1) * per_page as i64;
@@ -124,7 +141,8 @@ pub async fn list(c: Ctx, Query(which): Query<Which>, Query(page): Query<ListQue
 pub async fn current(c: Ctx) -> Result<Json<Value>> {
     let user = c.user()?;
     let goal = read_fresh(&c, move |r| {
-        let goal = store::current(r, &user)?.ok_or_else(|| Error::not_found("No goal set for current week"))?;
+        let goal = store::current(r, &user)?
+            .ok_or_else(|| Error::not_found("No goal set for current week"))?;
         Ok((goal.clone(), vec![goal]))
     })
     .await?;
@@ -192,24 +210,34 @@ fn week_of(r: &Reader, goal: &Goal) -> Result<(Vec<DayHours>, Vec<GoalEntry>)> {
          WHERE t.user_id = ?1 AND t.end_time IS NOT NULL AND t.work_date BETWEEN ?2 AND ?3 ORDER BY t.start_time DESC",
     )?;
     let entries: Vec<GoalEntry> = q
-        .query_map(twb_core::rusqlite::params![goal.user_id, goal.week_start_date, goal.week_end_date], |x| {
-            Ok(GoalEntry {
-                id: x.get(0)?,
-                work_date: x.get(1)?,
-                start_time: x.get(2)?,
-                duration_seconds: x.get(3)?,
-                project_name: x.get(4)?,
-                notes: x.get(5)?,
-            })
-        })?
+        .query_map(
+            twb_core::rusqlite::params![goal.user_id, goal.week_start_date, goal.week_end_date],
+            |x| {
+                Ok(GoalEntry {
+                    id: x.get(0)?,
+                    work_date: x.get(1)?,
+                    start_time: x.get(2)?,
+                    duration_seconds: x.get(3)?,
+                    project_name: x.get(4)?,
+                    notes: x.get(5)?,
+                })
+            },
+        )?
         .collect::<twb_core::rusqlite::Result<_>>()?;
     let days = goal.week_end_date.days_since(goal.week_start_date);
     let daily = (0..=days)
         .map(|i| goal.week_start_date.add_days(i))
         .filter(|d| counted(*d))
         .map(|date| {
-            let seconds = entries.iter().filter(|e| e.work_date == date).map(|e| e.duration_seconds).sum();
-            Ok(DayHours { date, hours: rules::hours(seconds)? })
+            let seconds = entries
+                .iter()
+                .filter(|e| e.work_date == date)
+                .map(|e| e.duration_seconds)
+                .sum();
+            Ok(DayHours {
+                date,
+                hours: rules::hours(seconds)?,
+            })
         })
         .collect::<Result<_>>()?;
     Ok((daily, entries))
@@ -224,7 +252,14 @@ pub async fn get(c: Ctx, Path(id): Path<i64>) -> Result<Json<GoalDetail>> {
             return Err(Error::not_found("Weekly goal not found"));
         }
         let (daily_hours, time_entries) = week_of(r, &goal)?;
-        Ok((GoalDetail { weekly_goal: goal.clone(), daily_hours, time_entries }, vec![goal]))
+        Ok((
+            GoalDetail {
+                weekly_goal: goal.clone(),
+                daily_hours,
+                time_entries,
+            },
+            vec![goal],
+        ))
     })
     .await?;
     Ok(Json(detail))
@@ -249,7 +284,11 @@ pub async fn create(c: Ctx, Json(input): Json<GoalInput>) -> Result<(StatusCode,
     Ok((StatusCode::CREATED, Json(json!({ "weekly_goal": goal }))))
 }
 
-pub async fn update(c: Ctx, Path(id): Path<i64>, Json(input): Json<GoalChange>) -> Result<Json<Value>> {
+pub async fn update(
+    c: Ctx,
+    Path(id): Path<i64>,
+    Json(input): Json<GoalChange>,
+) -> Result<Json<Value>> {
     let user = c.user()?;
     let edit = store::Edit {
         target_hours: input.target_hours,
@@ -257,7 +296,9 @@ pub async fn update(c: Ctx, Path(id): Path<i64>, Json(input): Json<GoalChange>) 
         exclude_weekends: input.exclude_weekends,
         notes: input.notes,
     };
-    let goal = c.write(move |tx| store::update(tx, &user, id, edit)).await?;
+    let goal = c
+        .write(move |tx| store::update(tx, &user, id, edit))
+        .await?;
     Ok(Json(json!({ "weekly_goal": goal })))
 }
 
