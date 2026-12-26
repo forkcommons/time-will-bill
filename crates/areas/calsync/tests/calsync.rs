@@ -296,6 +296,7 @@ async fn seed_project(app: &TestApp, owner: &Client) -> (i64, i64) {
     .await
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn seed_entry(
     app: &TestApp,
     user_id: i64,
@@ -971,9 +972,11 @@ async fn caldav_test_connection_and_export_with_redirect_and_leave_removal() {
     assert!(links.iter().any(|(kind, local, ext)| kind == "time_entry"
         && *local == 1
         && ext == "timetracker-1@timetracker.local"));
-    assert!(links
-        .iter()
-        .any(|(kind, local, _)| kind == "calendar_event" && *local == event_id));
+    assert!(
+        links
+            .iter()
+            .any(|(kind, local, _)| kind == "calendar_event" && *local == event_id)
+    );
 
     // A rejected leave is removed from the calendar on the next sync.
     app.write(move |tx| {
@@ -1823,7 +1826,7 @@ async fn outlook_email_connector_makes_the_authorisation_url_and_groups_threads(
     }));
     stand_in(&app, mock.clone()).await;
 
-    let (client_id, client_secret) = app.read(|r| twb_calsync::outlook_email::creds(r)).await;
+    let (client_id, client_secret) = app.read(twb_calsync::outlook_email::creds).await;
     assert_eq!(client_id, "ecid");
     assert_eq!(client_secret, "esecret");
     let url = twb_calsync::outlook_email::authorization_url(

@@ -137,10 +137,6 @@ export default function IntegrationDetailPage() {
       ),
     ],
   ];
-  if (settings.email) facts.push([t("Account"), <Data>{settings.email}</Data>]);
-  if (settings.username) facts.push([t("Username"), <Data>{settings.username}</Data>]);
-  if (!readOnly) facts.push([t("Sync direction"), directionLabel(settings.sync_direction)]);
-  if (settings.file_name) facts.push([t("File"), <Data>{settings.file_name}</Data>]);
   facts.push(
     [
       t("Last sync"),
@@ -148,8 +144,13 @@ export default function IntegrationDetailPage() {
     ],
     [t("Last result"), <SyncStatusBadge status={integration.last_sync_status} />],
   );
+  const extra: [string, React.ReactNode][] = [];
+  if (settings.email) extra.push([t("Account"), <Data>{settings.email}</Data>]);
+  if (settings.username) extra.push([t("Username"), <Data>{settings.username}</Data>]);
+  if (!readOnly) extra.push([t("Sync direction"), directionLabel(settings.sync_direction)]);
+  if (settings.file_name) extra.push([t("File"), <Data>{settings.file_name}</Data>]);
   if (integration.last_sync_error) {
-    facts.push([t("Last sync error"), <Data>{integration.last_sync_error}</Data>]);
+    extra.push([t("Last sync error"), <Data>{integration.last_sync_error}</Data>]);
   }
 
   const values: Values = {
@@ -181,7 +182,10 @@ export default function IntegrationDetailPage() {
         }
       />
       <Card>
-        <Facts items={facts} />
+        <Stack>
+          <Facts items={facts} />
+          {extra.length > 0 && <Facts items={extra} />}
+        </Stack>
       </Card>
       <Card title={t("Settings")}>
         <Stack>

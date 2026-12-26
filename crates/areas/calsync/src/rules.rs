@@ -322,10 +322,11 @@ pub fn apply_settings(
             .as_str()
             .to_owned();
     }
-    if let Some(value) = input
+    let lookback_value = input
         .get("lookback_days")
-        .filter(|v| !v.is_null() && !v.as_str().is_some_and(|s| s.trim().is_empty()))
-    {
+        .or_else(|| input.get("sync_days_back"))
+        .filter(|v| !v.is_null() && !v.as_str().is_some_and(|s| s.trim().is_empty()));
+    if let Some(value) = lookback_value {
         let days = match value {
             Value::Number(n) => n.as_i64(),
             Value::String(s) => s.trim().parse::<i64>().ok(),

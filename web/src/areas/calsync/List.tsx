@@ -23,7 +23,6 @@ import {
   type Page,
 } from "../../kit";
 import {
-  directionLabel,
   integrationsApi,
   providerLabel,
   startOAuth,
@@ -36,7 +35,6 @@ function IntegrationCard({ integration }: { integration: Integration }) {
   const toast = useToast();
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState<"sync" | "test" | null>(null);
-  const settings = integration.sync_settings;
   const refresh = () => client.invalidateQueries({ queryKey: ["calsync"] });
 
   const syncNow = async () => {
@@ -86,10 +84,6 @@ function IntegrationCard({ integration }: { integration: Integration }) {
       ),
     ],
   ];
-  if (settings.email) facts.push([t("Account"), <Data>{settings.email}</Data>]);
-  if (integration.provider !== "ics_file" && integration.provider !== "ics_feed") {
-    facts.push([t("Sync direction"), directionLabel(settings.sync_direction)]);
-  }
   facts.push(
     [
       t("Last sync"),

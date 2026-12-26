@@ -43,7 +43,7 @@ F10369,column:calendar_sync_events.integration_id,
 F10370,column:calendar_sync_events.status,"synced, partial, failed"
 F10371,column:calendar_sync_events.synced_at,
 F10372,column:calendar_sync_events.time_entry_id,set by an accepted meeting and by export history
-F10373,none: file lock of the old Harvest move job scripts. harvest is not built; core jobs run inside the program with app.stopping(),
+F10373,none: file lock of the old Harvest move job scripts. harvest is not built and core jobs run inside the program with app.stopping(),
 F10374,none: Flask static bundle URL helper of the old pages. the new screens are built by Vite and loaded by the app frame,
 F10375,none: JSON scratch file writer of the old Harvest move scripts. the harvest area is not built and the new program keeps data in SQLite transactions,
 F10376,screen:/settings/office;test:twb-calsync::calendar_settings_are_admin_only_and_secrets_never_come_back,the time zone list comes from the browser (Intl.supportedValuesOf) in the settings screen
@@ -56,11 +56,11 @@ F10382,screen:/calendar/integrations/caldav;screen:/calendar/integrations/:id;sc
 F10383,screen:/calendar/integrations/caldav;route:POST /api/v1/calendar-integrations/caldav,
 F10384,screen:/calendar/integrations/caldav;screen:/calendar/integrations/:id;route:POST /api/v1/calendar-integrations/caldav,active project check as the old setup
 F10385,screen:/calendar/integrations/caldav;screen:/calendar/integrations/:id;route:POST /api/v1/calendar-integrations/caldav,"1 to 365, default 90"
-F10386,route:GET /api/v1/settings/calsync;setting:outlook_calendar_client_id,
-F10387,route:GET /api/v1/settings/calsync;setting:outlook_calendar_client_secret,sealed
-F10388,route:GET /api/v1/settings/calsync;setting:outlook_calendar_tenant_id,empty means common
-F10389,route:GET /api/v1/settings/calsync;setting:outlook_email_client_id,
-F10390,route:GET /api/v1/settings/calsync;setting:outlook_email_client_secret,sealed
+F10386,route:GET /api/v1/settings/{page};setting:outlook_calendar_client_id,
+F10387,route:GET /api/v1/settings/{page};setting:outlook_calendar_client_secret,sealed
+F10388,route:GET /api/v1/settings/{page};setting:outlook_calendar_tenant_id,empty means common
+F10389,route:GET /api/v1/settings/{page};setting:outlook_email_client_id,
+F10390,route:GET /api/v1/settings/{page};setting:outlook_email_client_secret,sealed
 F10391,screen:/calendar/integrations/caldav;screen:/calendar/integrations/:id;route:POST /api/v1/calendar-integrations/caldav;test:twb-calsync::caldav_setup_validates_input_and_saves_secrets_sealed,
 F10392,screen:/calendar/integrations/caldav;route:POST /api/v1/calendar-integrations/caldav,http(s) and blocked-host check as before
 F10393,screen:/calendar/integrations/caldav;screen:/calendar/integrations/:id,
@@ -86,11 +86,11 @@ F10412,test:twb-calsync::google_oauth_connect_callback_sync_refresh_and_disconne
 F10413,test:twb-calsync::caldav_test_connection_and_export_with_redirect_and_leave_removal,all calls go through core::http
 F10414,test:twb-calsync::caldav_sync_proposes_meetings_and_accept_creates_one_time_entry_never_twice,the work date of an accepted meeting is the local date of its start; core Instant/Date/Tz
 F10415,test:twb-calsync::caldav_test_connection_and_export_with_redirect_and_leave_removal,
-F10416,setting:google_calendar_client_id;route:GET /api/v1/settings/calsync,old env GOOGLE_CLIENT_ID becomes this office setting
-F10417,setting:google_calendar_client_secret;route:GET /api/v1/settings/calsync,sealed
-F10418,setting:outlook_calendar_client_id;route:GET /api/v1/settings/calsync,old env OUTLOOK_CLIENT_ID becomes this office setting
-F10419,setting:outlook_calendar_client_secret;route:GET /api/v1/settings/calsync,sealed
-F10420,setting:outlook_calendar_tenant_id;route:GET /api/v1/settings/calsync,
+F10416,setting:google_calendar_client_id;route:GET /api/v1/settings/{page},old env GOOGLE_CLIENT_ID becomes this office setting
+F10417,setting:google_calendar_client_secret;route:GET /api/v1/settings/{page},sealed
+F10418,setting:outlook_calendar_client_id;route:GET /api/v1/settings/{page},old env OUTLOOK_CLIENT_ID becomes this office setting
+F10419,setting:outlook_calendar_client_secret;route:GET /api/v1/settings/{page},sealed
+F10420,setting:outlook_calendar_tenant_id;route:GET /api/v1/settings/{page},
 F10421,route:POST /api/v1/calendar-integrations/caldav;route:POST /api/v1/calendar-integrations/{id}/sync;route:POST /api/v1/calendar-integrations/{id}/test;test:twb-calsync::caldav_test_connection_and_export_with_redirect_and_leave_removal,crates/areas/calsync/src/caldav.rs
 F10422,route:POST /api/v1/calendar-integrations/{id}/sync;test:twb-calsync::caldav_sync_proposes_meetings_and_accept_creates_one_time_entry_never_twice,crates/areas/calsync/src/caldav.rs
 F10423,route:GET /api/v1/calendar-integrations/outlook/connect;route:POST /api/v1/calendar-integrations/{id}/sync;test:twb-calsync::outlook_oauth_graph_sync_leave_export_and_refresh,crates/areas/calsync/src/outlook.rs
