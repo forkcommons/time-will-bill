@@ -992,5 +992,19 @@
     "old": 7200,
     "new": 10800,
     "reason": "MONEY.md line 10: clock change nights count the time that really passed; 01:30 to 03:30 is 1 hour when the clock goes forward and 3 hours when it goes back (old fault: 2 hours both)."
+  },
+  {
+    "scenario": "payments_draft_entries",
+    "path": "bills[1].outstanding_amount",
+    "old": "100.00",
+    "new": "0.00",
+    "reason": "MONEY.md line 11: a cancelled or written-off bill owes nothing, its outstanding amount is 0; its stored totals stay as printed."
+  },
+  {
+    "scenario": "payments_partial_over",
+    "path": "bills[3].outstanding_amount",
+    "old": "10.00",
+    "new": "0.00",
+    "reason": "MONEY.md line 11: a cancelled or written-off bill owes nothing, its outstanding amount is 0; its stored totals stay as printed."
   }
 ]

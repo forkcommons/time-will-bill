@@ -1425,9 +1425,53 @@ def run_scenario(client: TwbClient, sc: dict, admin_username: str, db_path: str 
                 })
         else:
             not_compared.append("bills[*].payments")
-        # The credit note list door has no lines/tax lines yet; those fields stay counted.
         credits = []
-        not_compared.append("bills[*].credits")
+        if client.has("GET", "/api/v1/credit-notes"):
+            listed = client.request("list_credit_notes", query={"invoice_id": invoice_id, "per_page": 100})
+            rows = listed.get("credit_notes") or listed.get("items") or []
+            for cn in sorted(rows, key=lambda x: x.get("id") or 0):
+                cn_items = sorted(
+                    cn.get("items") or [],
+                    key=lambda i: (i.get("position") or 0, i.get("id") or 0),
+                )
+                credits.append({
+                    "credit_number": cn.get("credit_number"),
+                    "status": cn.get("status"),
+                    "issue_date": _iso(cn.get("issue_date")),
+                    "subtotal": new_money(cn.get("subtotal") or 0, dec),
+                    "tax_rate": exact(cn.get("tax_rate")) if cn.get("tax_rate") is not None else None,
+                    "tax_amount": new_money(cn.get("tax_amount") or 0, dec),
+                    "tax2_rate": exact(cn.get("tax2_rate")) if cn.get("tax2_rate") is not None else None,
+                    "tax2_compound": bool(cn.get("tax2_compound")),
+                    "tax2_amount": new_money(cn.get("tax2_amount") or 0, dec),
+                    "total_amount": new_money(cn.get("total_amount") or 0, dec),
+                    "amount": new_money(cn.get("amount") or 0, dec),
+                    "lines": [
+                        {
+                            "position": int(i.get("position") or 0),
+                            "description": i.get("description"),
+                            "quantity": money(i.get("quantity")),
+                            "unit_price": money(i.get("unit_price")),
+                            "total_amount": money(i.get("total_amount")),
+                            "tax_rate": exact(i.get("tax_rate")) if i.get("tax_rate") is not None else None,
+                            "tax2_applies": bool(i.get("tax2_applies", True)),
+                            "discount_amount": money(i.get("discount_amount") or 0),
+                        }
+                        for i in cn_items
+                    ],
+                    "tax_lines": [
+                        {
+                            "kind": row.get("kind"),
+                            "rate": exact(row.get("rate")),
+                            "compound": bool(row.get("compound")),
+                            "taxable": new_money(row.get("taxable"), dec),
+                            "amount": new_money(row.get("amount"), dec),
+                        }
+                        for row in cn.get("tax_lines") or []
+                    ],
+                })
+        else:
+            not_compared.append("bills[*].credits")
         not_compared.append("bills[*].prepaid_links")
         billed_expenses = []
         for e in sorted(all_expenses, key=lambda x: x.get("id") or 0):
