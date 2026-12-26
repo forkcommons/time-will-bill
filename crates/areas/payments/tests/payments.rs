@@ -23,6 +23,7 @@ async fn app() -> TestApp {
         twb_prices::area(),
         twb_expenses::area(),
         twb_bills::area(),
+        twb_stock::area(),
         twb_payments::area(),
     ])
     .await;

@@ -321,6 +321,11 @@ pub fn settle(
             )?;
             inv.status = "paid".into();
             mark_hours(tx, &inv)?;
+            if tx.setting::<bool>("inventory_reduce_on_invoice_paid")? {
+                let actor = tx.actor().user_id;
+                twb_stock::reservations::ensure_invoice_reservations(tx, id, actor)?;
+                twb_stock::reservations::reduce_for_invoice(tx, id, actor)?;
+            }
         } else {
             tx.execute(
                 "UPDATE invoices SET status = ?1, updated_at = ?2 WHERE id = ?3",

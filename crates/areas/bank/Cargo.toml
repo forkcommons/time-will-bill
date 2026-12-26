@@ -19,6 +19,7 @@ roxmltree = "0.21"
 chrono.workspace = true
 
 [dev-dependencies]
+twb-stock = { path = "../stock" }
 twb-core = { workspace = true, features = ["testing"] }
 tokio.workspace = true
 twb-settings = { path = "../settings" }

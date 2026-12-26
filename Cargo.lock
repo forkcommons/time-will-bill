@@ -5294,6 +5294,7 @@ dependencies = [
  "twb-core",
  "twb-payments",
  "twb-settings",
+ "twb-stock",
 ]
 
 [[package]]
@@ -5469,6 +5470,7 @@ dependencies = [
  "twb-pdf",
  "twb-prices",
  "twb-settings",
+ "twb-stock",
  "twb-taxes",
  "twb-users",
 ]
@@ -5831,6 +5833,7 @@ dependencies = [
  "twb-expenses",
  "twb-prices",
  "twb-settings",
+ "twb-stock",
  "twb-taxes",
  "twb-users",
 ]

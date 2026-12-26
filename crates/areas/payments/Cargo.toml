@@ -16,6 +16,7 @@ twb-bills = { path = "../bills" }
 twb-prices = { path = "../prices" }
 
 [dev-dependencies]
+twb-stock = { path = "../stock" }
 twb-core = { workspace = true, features = ["testing"] }
 tokio.workspace = true
 twb-settings = { path = "../settings" }
