@@ -530,3 +530,67 @@ async fn stop_waits_for_the_item_in_work_and_starts_no_other() {
     assert_eq!(*done.lock().unwrap(), [1]);
     assert_eq!(mail::send_queue(&app.app).await.unwrap(), 0, "no mail after stop");
 }
+
+#[tokio::test]
+async fn a_very_long_text_does_not_stop_the_excel_export() {
+    let app = TestApp::new(vec![]).await;
+    let admin = app.admin().await;
+    let id = admin.user_id;
+    let user = app.read(move |r| Ok(User::load(r, id)?.unwrap())).await;
+    let mut t = table::Table::new("Notes", vec![table::Column::new("note", "Note")]);
+    t.row(vec!["é".repeat(40_000).into()]);
+    assert!(t.download(&user, table::ExportFormat::Xlsx, "notes", ',').is_ok());
+}
+
+async fn names(c: Ctx, Query(q): Query<ListQuery>) -> Result<Json<Page<i64>>> {
+    let user = c.user()?;
+    c.read(move |r| {
+        let spec = ListSpec {
+            select: "p.id",
+            from: "probe_names p",
+            sort: &[("kind", "p.kind"), ("name", "p.name")],
+            default_sort: "kind",
+            search: &["p.name"],
+            ..ListSpec::DEFAULT
+        };
+        Ok(Json(list(r, &user, &spec, &q, Filter::new(), |x| x.get(0))?))
+    })
+    .await
+}
+
+/// A table of names; its index gives equal kinds back with the highest id first.
+async fn with_names() -> (TestApp, testing::Client) {
+    let area = Area::new("n").routes(|r| r.get("/api/v1/names", Need::signed_in(), names));
+    let app = TestApp::new(vec![area]).await;
+    app.write(|tx| {
+        tx.execute_batch(
+            "CREATE TABLE probe_names (id INTEGER PRIMARY KEY, kind TEXT, name TEXT);
+             CREATE INDEX ix_probe ON probe_names (kind, id DESC, name);
+             INSERT INTO probe_names VALUES (1, 'a', 'École Verte'), (2, 'a', 'Straße'), (3, 'a', 'ÅRHUS');",
+        )?;
+        Ok(())
+    })
+    .await;
+    let admin = app.admin().await;
+    (app, admin)
+}
+
+#[tokio::test]
+async fn search_ignores_case_in_every_language() {
+    let (_app, admin) = with_names().await;
+    for (q, id) in [("%C3%A9cole", 1), ("%C3%85rhus", 3), ("%C3%A5rhus", 3), ("STRA%C3%9FE", 2)] {
+        let found = admin.get(&format!("/api/v1/names?q={q}")).await.json;
+        assert_eq!(found["items"], json!([id]), "{q}: {found}");
+    }
+}
+
+#[tokio::test]
+async fn rows_that_sort_the_same_have_a_fixed_order() {
+    let (_app, admin) = with_names().await;
+    assert_eq!(admin.get("/api/v1/names").await.json["items"], json!([1, 2, 3]));
+    let pages = [
+        admin.get("/api/v1/names?per_page=2").await.json["items"].clone(),
+        admin.get("/api/v1/names?per_page=2&page=2").await.json["items"].clone(),
+    ];
+    assert_eq!(pages, [json!([1, 2]), json!([3])]);
+}
