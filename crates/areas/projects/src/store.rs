@@ -633,6 +633,34 @@ fn wanted_type(
     }
 }
 
+fn check_mandatory_fields(c: &Connection, fields: &Option<String>) -> Result<()> {
+    let custom: Value = fields
+        .as_deref()
+        .and_then(|text| serde_json::from_str(text).ok())
+        .unwrap_or_else(|| json!({}));
+    let mut q = c.prepare(
+        "SELECT field_key, label FROM custom_field_definitions
+         WHERE entity_type = 'project' AND is_active = 1 AND is_mandatory = 1 ORDER BY \"order\", id",
+    )?;
+    let defs = q
+        .query_map([], |x| Ok((x.get::<_, String>(0)?, x.get::<_, String>(1)?)))?
+        .collect::<twb_core::rusqlite::Result<Vec<_>>>()?;
+    for (key, label) in defs {
+        let present = custom.get(&key).is_some_and(|v| match v {
+            Value::Null => false,
+            Value::String(s) => !s.trim().is_empty(),
+            _ => true,
+        });
+        if !present {
+            return Err(Error::field(
+                format!("custom_field_{key}"),
+                format!("Custom field '{label}' is required"),
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn custom_fields_text(value: Option<Value>) -> Option<String> {
     match value {
         Some(Value::Object(map)) if !map.is_empty() => Some(Value::Object(map).to_string()),
@@ -729,6 +757,8 @@ pub fn create(tx: &Tx, user: &User, new: NewProject) -> Result<Project> {
     let billing_ref = rules::clean_billing_ref(new.billing_ref)?;
     let color = rules::clean_color(new.color)?;
     let status = new.status.unwrap_or(Status::Active);
+    let fields_text = custom_fields_text(new.custom_fields);
+    check_mandatory_fields(tx, &fields_text)?;
     let now = tx.now();
     let (archived_at, archived_by) = if status == Status::Archived {
         (Some(now), Some(user.id))
@@ -754,7 +784,7 @@ pub fn create(tx: &Tx, user: &User, new: NewProject) -> Result<Project> {
             estimated_hours,
             budget_amount,
             threshold,
-            custom_fields_text(new.custom_fields),
+            fields_text,
             now,
             archived_at,
             archived_by,
@@ -903,6 +933,7 @@ pub fn update(tx: &Tx, user: &User, id: i64, edit: Edit) -> Result<Project> {
         Some(value) => value,
         None => old_raw.quote_id,
     };
+    check_mandatory_fields(tx, &custom_fields)?;
     let now = tx.now();
     let status = edit.status.unwrap_or(old_raw.status);
     let (archived_at, archived_by, archived_reason) = if status == Status::Archived {

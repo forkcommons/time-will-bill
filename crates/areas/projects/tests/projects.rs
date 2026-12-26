@@ -197,6 +197,37 @@ async fn a_wrong_input_is_refused() {
         .await;
     assert_eq!(same_name_other_client.status, 201);
 
+    // A mandatory custom field is required on create and update.
+    app.write(move |tx| {
+        let now = tx.now();
+        tx.execute(
+            "INSERT INTO custom_field_definitions (field_key, entity_type, label, is_mandatory, is_active, \"order\", created_by, created_at, updated_at)
+             VALUES ('region', 'project', 'Region', 1, 1, 1, 1, ?1, ?1)",
+            params![now],
+        )?;
+        Ok(())
+    })
+    .await;
+    let missing_field = admin
+        .post(
+            "/api/v1/projects",
+            json!({"name": "Needs region", "client_id": client_id}),
+        )
+        .await;
+    assert_eq!(missing_field.status, 400);
+    assert!(
+        missing_field.json["fields"]["custom_field_region"]
+            .as_str()
+            .is_some()
+    );
+    let with_field = admin
+        .post(
+            "/api/v1/projects",
+            json!({"name": "Has region", "client_id": client_id, "custom_fields": {"region": "North"}}),
+        )
+        .await;
+    assert_eq!(with_field.status, 201, "{}", with_field.json);
+
     for bad in [
         json!({"name": "Bad", "client_id": client_id, "billing_type": "weekly"}),
         json!({"name": "Bad", "client_id": client_id, "hourly_rate": -1}),
