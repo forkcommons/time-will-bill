@@ -205,6 +205,9 @@ pub(crate) fn compile_pages(
     }
 }
 
+/// Typst source plus the virtual files (name, bytes) it reads.
+pub(crate) type BuiltDoc = (String, Vec<(String, Vec<u8>)>);
+
 /// Export compiled pages to PDF bytes. `pdfa3` writes PDF/A-3b (needed for ZUGFeRD/Factur-X).
 pub(crate) fn export_pdf(doc: &PagedDocument, pdfa3: bool) -> Result<Vec<u8>, PdfError> {
     let mut options = typst_pdf::PdfOptions::default();
@@ -276,7 +279,7 @@ pub(crate) fn compile_png_pages(
         // tiny-skia stores premultiplied RGBA. White page background means alpha is
         // normally 255, but un-premultiply when a pixel is translucent.
         let mut rgba = Vec::with_capacity(data.len());
-        for px in data.chunks_exact(4) {
+        for px in data.as_chunks::<4>().0 {
             let a = px[3] as u32;
             if a == 255 || a == 0 {
                 rgba.extend_from_slice(px);

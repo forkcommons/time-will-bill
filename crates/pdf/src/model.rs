@@ -1160,7 +1160,7 @@ pub fn normalize_color(value: &str) -> Option<String> {
         return named.map(str::to_string);
     }
     if let Some(hex) = v.strip_prefix('#') {
-        return match hex.len() {
+        match hex.len() {
             3 => {
                 if hex.chars().all(|c| c.is_ascii_hexdigit()) {
                     let mut out = String::from("#");
@@ -1182,13 +1182,13 @@ pub fn normalize_color(value: &str) -> Option<String> {
             }
             8 => {
                 if hex.chars().all(|c| c.is_ascii_hexdigit()) {
-                    Some(format!("#{}", &hex[..6].to_ascii_lowercase()))
+                    Some(format!("#{}", hex[..6].to_ascii_lowercase()))
                 } else {
                     None
                 }
             }
             _ => None,
-        };
+        }
     } else if lower.starts_with("rgb(") && lower.ends_with(')') {
         let inner = &lower[4..lower.len() - 1];
         let parts: Vec<&str> = inner.split(',').collect();
@@ -1420,7 +1420,6 @@ fn parse_element(v: &serde_json::Value) -> Option<Element> {
                 stroke_width: sw,
                 group_id,
                 locked,
-                ..Default::default()
             }))
         }
         "spacer" => Some(Element::Spacer(DesignSpacer {

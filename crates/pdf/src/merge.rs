@@ -337,7 +337,7 @@ fn inject_xmp(xmp: &str, extra: &[String]) -> String {
         }
         if let Some(pos) = result.rfind("</rdf:RDF>") {
             result.insert_str(pos, desc);
-            result.insert_str(pos + desc.len(), "\n");
+            result.insert(pos + desc.len(), '\n');
         } else {
             result = format!(
                 "{}{}{}",

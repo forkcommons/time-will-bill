@@ -200,9 +200,7 @@ fn section_json(section: &ReportSection, content_width_pt: f32, rtl: bool) -> Va
     }
 }
 
-pub(crate) fn report_document(
-    doc: &ReportDoc,
-) -> Result<(String, Vec<(String, Vec<u8>)>), PdfError> {
+pub(crate) fn report_document(doc: &ReportDoc) -> Result<crate::engine::BuiltDoc, PdfError> {
     let margins: Margins = doc.margins_mm.unwrap_or(Margins::all(15.0));
     let (mut page_w, mut page_h) = doc.page_size.points();
     if doc.landscape {
@@ -212,7 +210,7 @@ pub(crate) fn report_document(
     let accent = doc
         .accent
         .as_deref()
-        .and_then(|c| normalize_color(c))
+        .and_then(normalize_color)
         .unwrap_or_else(|| "#1e3a5f".to_string());
     let sections: Vec<Value> = doc
         .sections

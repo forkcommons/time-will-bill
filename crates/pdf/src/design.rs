@@ -388,7 +388,7 @@ fn table_element(e: &DesignTable, ctx: &mut Value, page_w: f32, margin_right_pt:
 pub(crate) fn design_document(
     design: &Design,
     doc: &crate::model::BillDoc,
-) -> Result<(String, Vec<(String, Vec<u8>)>), PdfError> {
+) -> Result<crate::engine::BuiltDoc, PdfError> {
     let mut files: Vec<(String, Vec<u8>)> = Vec::new();
     let mut ctx = build_context(doc);
     let page_size = crate::model::PageSize::from_name(&design.page.size);

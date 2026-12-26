@@ -78,11 +78,11 @@ pub(crate) fn bank_details(doc: &BillDoc) -> (String, String, String) {
         let lower = line.to_ascii_lowercase();
         if let Some(pos) = lower.find("iban") {
             let rest = &line[pos + 4..];
-            let val = rest.trim_start_matches(|c: char| c == ':' || c == ' ' || c == '\t');
+            let val = rest.trim_start_matches([':', ' ', '\t']);
             iban = val.split_whitespace().collect::<Vec<_>>().join("");
         } else if let Some(pos) = lower.find("bic") {
             let rest = &line[pos + 3..];
-            let val = rest.trim_start_matches(|c: char| c == ':' || c == ' ' || c == '\t');
+            let val = rest.trim_start_matches([':', ' ', '\t']);
             bic = val.split_whitespace().next().unwrap_or("").to_string();
         }
     }

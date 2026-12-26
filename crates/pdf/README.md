@@ -75,8 +75,10 @@ The validator is a development tool and is not part of the crate.
 
 ## Speed
 
-One-page A4 bill, release build, after the first render (fonts loaded): see the report /
-`cargo run --release --example speed`.
+One-page A4 bill, release build (`cargo run --release --example speed`), 20 renders with
+different bill numbers and line text after the first render: min 6.1 ms, median 8.3 ms,
+average 11.4 ms, max 69.6 ms on the development Windows machine (limit in the brief: 150 ms).
+An earlier run on the same build gave a 4.9 ms average.
 
 ## Notes
 

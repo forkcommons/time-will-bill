@@ -112,13 +112,25 @@ fn parse_inline(text: &str) -> Vec<RichSpan> {
 
     while i < chars.len() {
         if chars[i] == '*' && i + 1 < chars.len() && chars[i + 1] == '*' {
-            flush(&mut buf, bold, italic, &mut spans);
-            bold = !bold;
-            i += 2;
+            let opens = bold || (i + 2 < chars.len() && !chars[i + 2].is_whitespace());
+            if opens {
+                flush(&mut buf, bold, italic, &mut spans);
+                bold = !bold;
+                i += 2;
+            } else {
+                buf.push('*');
+                i += 1;
+            }
         } else if chars[i] == '*' {
-            flush(&mut buf, bold, italic, &mut spans);
-            italic = !italic;
-            i += 1;
+            let opens = italic || (i + 1 < chars.len() && !chars[i + 1].is_whitespace());
+            if opens {
+                flush(&mut buf, bold, italic, &mut spans);
+                italic = !italic;
+                i += 1;
+            } else {
+                buf.push('*');
+                i += 1;
+            }
         } else if chars[i] == '_' {
             // Underscore italic only when it looks like a marker (not inside a word).
             let prev_ok = i == 0 || !chars[i - 1].is_alphanumeric();

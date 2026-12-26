@@ -21,9 +21,9 @@ fn logo_svg(color: &str, accent: &str) -> ImageData {
 
 fn png_logo() -> ImageData {
     let img = image::RgbImage::from_fn(200, 80, |x, y| {
-        if x < 76 && y > 6 && y < 74 {
+        if x < 76 && (6..74).contains(&y) {
             image::Rgb([168, 74, 36])
-        } else if y > 24 && y < 56 && x >= 92 && x < 188 {
+        } else if (24..56).contains(&y) && (92..188).contains(&x) {
             image::Rgb([43, 33, 24])
         } else {
             image::Rgb([255, 255, 255])
@@ -157,7 +157,15 @@ impl Out {
         for (i, png) in pngs.iter().enumerate() {
             fs::write(png_dir.join(format!("{name}-{}.png", i + 1)), png).expect("write png");
         }
-        println!("{name}.pdf ({} bytes, {} page(s))", pdf.len(), pngs.len());
+        let pages = lopdf::Document::load_mem(pdf)
+            .map(|d| d.get_pages().len())
+            .unwrap_or(0);
+        println!(
+            "{name}.pdf ({} bytes, {} PDF page(s), {} preview(s))",
+            pdf.len(),
+            pages,
+            pngs.len()
+        );
     }
 }
 
@@ -304,6 +312,7 @@ fn main() {
     quote.status = None;
     quote.payment_qr = None;
     quote.payment_details = None;
+    quote.total_label = Some("Total".into());
     quote.notes = Some("Work starts after your written approval.\n\n**Includes:** design, build and two review rounds.".into());
     let look = Look::new(LookPreset::Classic);
     let pdf = render_bill(&quote, &look).expect("quote");

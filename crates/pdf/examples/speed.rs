@@ -47,7 +47,9 @@ fn main() {
     let look = Look::new(LookPreset::Modern);
     let _ = render_bill(&doc, &look).expect("warmup");
     let mut times = Vec::new();
-    for _ in 0..20 {
+    for i in 0..20 {
+        doc.number = format!("2026-{:04}", 100 + i);
+        doc.lines[0].description = format!("Design work — landing page (revision {i})");
         let t = Instant::now();
         let pdf = render_bill(&doc, &look).expect("render");
         std::hint::black_box(pdf.len());

@@ -132,7 +132,7 @@ fn party_lines(party: &crate::model::Party) -> Vec<String> {
 pub(crate) fn bill_document(
     doc: &BillDoc,
     look: &Look,
-) -> Result<(String, Vec<(String, Vec<u8>)>), PdfError> {
+) -> Result<crate::engine::BuiltDoc, PdfError> {
     let mut files: Vec<(String, Vec<u8>)> = Vec::new();
     let margins = look.resolved_margins();
     let (page_w, page_h) = look.page_size.points();
