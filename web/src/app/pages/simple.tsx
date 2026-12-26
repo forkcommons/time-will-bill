@@ -10,7 +10,7 @@ import { usePrefs, type Theme } from "../prefs.ts";
 
 export function NotFound() {
   return (
-    <EmptyState title={t("Page not found")} text={t("The address may be old, or the page was removed.")}>
+    <EmptyState page title={t("Page not found")} text={t("The address may be old, or the page was removed.")}>
       <LinkButton to="/" variant="primary">{t("Go to the start page")}</LinkButton>
     </EmptyState>
   );
@@ -18,7 +18,7 @@ export function NotFound() {
 
 export function NoPermission() {
   return (
-    <EmptyState title={t("No permission")} text={t("You may not open this page. Ask your office administrator if you need it.")}>
+    <EmptyState page title={t("No permission")} text={t("You may not open this page. Ask your office administrator if you need it.")}>
       <LinkButton to="/" variant="primary">{t("Go to the start page")}</LinkButton>
     </EmptyState>
   );
@@ -27,7 +27,7 @@ export function NoPermission() {
 export function Broken() {
   console.error(useRouteError());
   return (
-    <EmptyState title={t("Something went wrong")} text={t("Reload the page. If it happens again, tell your office administrator.")}>
+    <EmptyState page title={t("Something went wrong")} text={t("Reload the page. If it happens again, tell your office administrator.")}>
       <Button variant="primary" onClick={() => location.reload()}>{t("Reload")}</Button>
     </EmptyState>
   );

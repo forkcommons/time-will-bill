@@ -146,7 +146,9 @@ export default function KitPage() {
             </div>
           ))}
         </Grid>
+        <div data-raw="">
         <SettingsPage page={{ id: "kit", title: "Settings from the registry", scope: "office", path: "/api/v1/kit/settings", fields: () => [{ name: "office_name", label: "Office name", type: "text", required: true }, { name: "rounding_minutes", label: "Round to minutes", type: "number" }, { name: "idle", label: "Ask when idle", type: "switch" }] }} />
+        </div>
       </main>
     </MeContext.Provider>
   );

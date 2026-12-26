@@ -67,10 +67,12 @@ export function PageHead({ title, raw, sub, back, actions }: { title: string; ra
   );
 }
 
-export function EmptyState({ title, text, children }: { title: string; text?: string; children?: ReactNode }) {
+/** `page`: it is all that the page shows, so its title is the main heading. */
+export function EmptyState({ title, text, children, page }: { title: string; text?: string; children?: ReactNode; page?: boolean }) {
+  const Heading = page ? "h1" : "h3";
   return (
     <div className="empty">
-      <h3>{title}</h3>
+      <Heading>{title}</Heading>
       {text && <p>{text}</p>}
       {children && <div className="row center">{children}</div>}
     </div>

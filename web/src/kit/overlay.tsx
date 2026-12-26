@@ -204,8 +204,9 @@ export function Menu({ label, items, button, className }: { label: string; items
   };
   return (
     <div className={cx("menu", className)} ref={root}>
-      <button type="button" className={button ? "icon-btn" : "btn plain"} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} aria-label={button ? label : undefined} onClick={() => setOpen(!open)}>
+      <button type="button" className={button ? "icon-btn" : "btn plain"} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(!open)}>
         {button ?? label}
+        {button && <span className="sr-only">{label}</span>}
       </button>
       {open && (
         <div className="menu-list" role="menu" id={id} aria-label={label} onKeyDown={keys}>
