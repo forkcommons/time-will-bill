@@ -39,7 +39,9 @@ pub use error::{Error, Result};
 pub use events::{Audience, Event, FailedEvent, SystemStatus};
 pub use list::{Filter, ListQuery, ListSpec, Page, list};
 pub use mail::Mail;
-pub use registry::{Area, Job, JobSummary, Need, Permission, Routes, Schedule, SecondStep, SettingsPage};
+pub use registry::{
+    Area, Job, JobSummary, Need, Permission, Routes, Schedule, SecondStep, SettingsPage,
+};
 pub use settings::Setting;
 pub use time::{Clock, Date, Instant, Tz};
 pub use user::{Scope, User};

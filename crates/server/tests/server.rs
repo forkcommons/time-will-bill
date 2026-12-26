@@ -424,7 +424,9 @@ async fn project_health_keeps_the_hours_budget_and_remaining_for_a_member() {
         .await;
     assert_eq!(made.status, 201, "{}", made.json);
     let id = made.json["project"]["id"].as_i64().unwrap();
-    let member = app.with_permissions(&["view_projects", "view_clients"]).await;
+    let member = app
+        .with_permissions(&["view_projects", "view_clients"])
+        .await;
     let health = member.get(&format!("/api/v1/projects/{id}/health")).await;
     assert_eq!(health.status, 200, "{}", health.json);
     let hours = &health.json["health"]["hours"];
@@ -465,16 +467,16 @@ fn the_linux_service_trusts_the_local_proxy() {
         "/../../packaging/linux/twb.service"
     ))
     .unwrap();
-    assert!(
-        unit.contains("--trusted-proxy 127.0.0.1"),
-        "{unit}"
-    );
+    assert!(unit.contains("--trusted-proxy 127.0.0.1"), "{unit}");
     let guide = std::fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../packaging/linux/GUIDE-OFFICE-TUNNEL.md"
     ))
     .unwrap();
-    assert!(guide.contains("twb setup-link --data /var/lib/twb"), "{guide}");
+    assert!(
+        guide.contains("twb setup-link --data /var/lib/twb"),
+        "{guide}"
+    );
     let launcher = std::fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../packaging/macos/launcher/src/main.rs"

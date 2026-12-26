@@ -328,7 +328,6 @@ pub fn add(tx: &Tx, list: List, owner: Option<i64>, input: &LineInput) -> Result
     created(tx, list, tx.last_insert_rowid())
 }
 
-
 /// Who is told on the live screens about a change of this price line.
 fn line_audience(line: &Line) -> Audience {
     if let Some(id) = line.project_id {

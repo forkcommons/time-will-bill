@@ -5,7 +5,9 @@ use ts_rs::TS;
 use twb_core::files::Stored;
 use twb_core::rusqlite::types::Value as Sql;
 use twb_core::rusqlite::{OptionalExtension, Row, params, params_from_iter};
-use twb_core::{Audience, Change, Error, Instant, Mail, Reader, Result, Tx, User, serde_json::json};
+use twb_core::{
+    Audience, Change, Error, Instant, Mail, Reader, Result, Tx, User, serde_json::json,
+};
 
 use crate::rules;
 
@@ -371,7 +373,6 @@ fn clean(content: &str) -> Result<String> {
     Ok(text.to_owned())
 }
 
-
 /// Who is told on the live screens about a change of this comment: the people who may see
 /// the project it belongs to (a quote without a project: its maker).
 fn comment_audience(
@@ -476,12 +477,7 @@ pub fn create(tx: &Tx, user: &User, new: NewComment) -> Result<Comment> {
             ))
             .after(&comment),
     )?;
-    let audience = comment_audience(
-        tx,
-        comment.project_id,
-        comment.task_id,
-        comment.quote_id,
-    )?;
+    let audience = comment_audience(tx, comment.project_id, comment.task_id, comment.quote_id)?;
     tx.event_for(
         "comment.created",
         json!({
@@ -514,12 +510,7 @@ pub fn update(tx: &Tx, user: &User, id: i64, content: &str) -> Result<Comment> {
             .before(&old)
             .after(&comment),
     )?;
-    let audience = comment_audience(
-        tx,
-        comment.project_id,
-        comment.task_id,
-        comment.quote_id,
-    )?;
+    let audience = comment_audience(tx, comment.project_id, comment.task_id, comment.quote_id)?;
     tx.event_for(
         "comment.updated",
         json!({

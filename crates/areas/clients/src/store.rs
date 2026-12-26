@@ -936,10 +936,10 @@ pub fn bulk_status(tx: &Tx, user: &User, ids: &[i64], status: ClientStatus) -> R
                     .after(&after),
             )?;
             tx.event_for(
-        "client.updated",
-        json!({"id": id, "client_id": id, "user_id": user.id, "status": status.as_str()}),
-        &Audience::new().client(id),
-    )?;
+                "client.updated",
+                json!({"id": id, "client_id": id, "user_id": user.id, "status": status.as_str()}),
+                &Audience::new().client(id),
+            )?;
         }
         out.updated += 1;
     }

@@ -842,13 +842,15 @@ async fn the_price_filter_keeps_the_fields_of_an_error_reply() {
 async fn an_event_with_a_text_id_does_not_stop_delivery() {
     let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let ears = seen.clone();
-    let area = Area::new("textid").events(&["text.made"]).listen("text.made", move |_, e| {
-        let ears = ears.clone();
-        async move {
-            ears.lock().unwrap().push(e.id);
-            Ok(())
-        }
-    });
+    let area = Area::new("textid")
+        .events(&["text.made"])
+        .listen("text.made", move |_, e| {
+            let ears = ears.clone();
+            async move {
+                ears.lock().unwrap().push(e.id);
+                Ok(())
+            }
+        });
     let app = TestApp::new(vec![area]).await;
     app.write(|tx| tx.event("text.made", json!({"id": "not-a-number"})))
         .await;
@@ -872,10 +874,7 @@ async fn the_setup_link_uses_the_web_address_when_it_is_set() {
     let (start, _) = link.split_once("#code=").unwrap();
     assert_eq!(start, "https://office.example.com/setup");
     let command = setup_link_command(app.app.data_dir());
-    assert!(
-        command.starts_with("twb setup-link --data "),
-        "{command}"
-    );
+    assert!(command.starts_with("twb setup-link --data "), "{command}");
     assert!(command.contains(&app.app.data_dir().display().to_string()));
 }
 

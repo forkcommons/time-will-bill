@@ -6,8 +6,8 @@ use ts_rs::TS;
 use twb_core::axum::http::StatusCode;
 use twb_core::rusqlite::{Connection, OptionalExtension, Row, params};
 use twb_core::{
-    Audience, Change, Date, Dec4, Error, Filter, Instant, ListQuery, ListSpec, Page, Reader, Result, Tx,
-    User, list,
+    Audience, Change, Date, Dec4, Error, Filter, Instant, ListQuery, ListSpec, Page, Reader,
+    Result, Tx, User, list,
 };
 
 use crate::rules::{self, BillingType, Status};
@@ -936,22 +936,22 @@ pub fn update(tx: &Tx, user: &User, id: i64, edit: Edit) -> Result<Project> {
     )?;
     if old_raw.status != Status::Archived && status == Status::Archived {
         tx.event_for(
-        "project.archived",
-        json!({"id": id, "project_id": id, "reason": project.archived_reason}),
-        &Audience::new().project(id),
-    )?;
+            "project.archived",
+            json!({"id": id, "project_id": id, "reason": project.archived_reason}),
+            &Audience::new().project(id),
+        )?;
     } else if old_raw.status == Status::Archived && status != Status::Archived {
         tx.event_for(
-        "project.unarchived",
-        json!({"id": id, "project_id": id}),
-        &Audience::new().project(id),
-    )?;
+            "project.unarchived",
+            json!({"id": id, "project_id": id}),
+            &Audience::new().project(id),
+        )?;
     } else {
         tx.event_for(
-        "project.updated",
-        json!({"id": id, "project_id": id}),
-        &Audience::new().project(id),
-    )?;
+            "project.updated",
+            json!({"id": id, "project_id": id}),
+            &Audience::new().project(id),
+        )?;
     }
     Ok(project)
 }
@@ -1057,16 +1057,16 @@ pub fn set_status(tx: &Tx, user: &User, id: i64, status: Status) -> Result<Proje
     )?;
     if before.status == Status::Archived && status != Status::Archived {
         tx.event_for(
-        "project.unarchived",
-        json!({"id": id, "project_id": id}),
-        &Audience::new().project(id),
-    )?;
+            "project.unarchived",
+            json!({"id": id, "project_id": id}),
+            &Audience::new().project(id),
+        )?;
     } else {
         tx.event_for(
-        "project.updated",
-        json!({"id": id, "project_id": id}),
-        &Audience::new().project(id),
-    )?;
+            "project.updated",
+            json!({"id": id, "project_id": id}),
+            &Audience::new().project(id),
+        )?;
     }
     Ok(project)
 }

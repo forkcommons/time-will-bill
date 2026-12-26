@@ -158,7 +158,7 @@ function SystemStatusCard() {
                 <tr key={`${event.id}-${event.listener}`}>
                   <td data-label={t("Event")}><Data>{event.name}</Data></td>
                   <td data-label={t("Listener")}><Data>{event.listener}</Data></td>
-                  <td data-label={t("Error")}><Data>{event.error ?? "—"}</Data></td>
+                  <td data-label={t("Error")}><Data>{event.error ?? "â€”"}</Data></td>
                   <td data-label={t("When")}><DateText value={event.at} /></td>
                   <td data-label={t("Action")} className="end">
                     <Button small disabled={retrying === event.id} onClick={() => void retry(event)} aria-label={`${t("Try again")} ${event.name}`}>

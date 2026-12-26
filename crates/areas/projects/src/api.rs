@@ -11,7 +11,8 @@ use twb_core::axum::response::Response;
 use twb_core::files::Rules as FileRules;
 use twb_core::table::{Cell, Column, ExportFormat, Table};
 use twb_core::{
-    Audience,Change, Ctx, Date, Dec4, Error, Json, ListQuery, Path, Query, Result, Upload};
+    Audience, Change, Ctx, Date, Dec4, Error, Json, ListQuery, Path, Query, Result, Upload,
+};
 
 use crate::extras;
 use crate::rules::{self, BillingType, Status};

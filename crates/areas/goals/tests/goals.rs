@@ -337,8 +337,11 @@ async fn goal_events_go_only_to_the_owner() {
     assert_eq!(ann.delete(&format!("{BASE}/{id}")).await.status, 204);
     let rows: Vec<String> = app
         .read(|r| {
-            let mut q = r.prepare("SELECT audience FROM core_events WHERE name LIKE 'weekly_goal.%' ORDER BY id")?;
-            Ok(q.query_map([], |x| x.get(0))?.collect::<twb_core::rusqlite::Result<_>>()?)
+            let mut q = r.prepare(
+                "SELECT audience FROM core_events WHERE name LIKE 'weekly_goal.%' ORDER BY id",
+            )?;
+            Ok(q.query_map([], |x| x.get(0))?
+                .collect::<twb_core::rusqlite::Result<_>>()?)
         })
         .await;
     assert_eq!(rows.len(), 3);

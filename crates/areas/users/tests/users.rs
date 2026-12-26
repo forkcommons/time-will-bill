@@ -1436,7 +1436,10 @@ async fn user_events_go_only_to_people_who_may_see_users_and_to_the_person() {
     )
     .await;
     let update = admin
-        .put(&format!("{USERS}/{id}"), json!({"full_name": "Scoped Person"}))
+        .put(
+            &format!("{USERS}/{id}"),
+            json!({"full_name": "Scoped Person"}),
+        )
         .await;
     assert_eq!(update.status, 200, "{}", update.json);
     let rows: Vec<String> = app

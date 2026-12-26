@@ -85,12 +85,18 @@ fn twb_command(twb: &PathBuf, data: &PathBuf) -> Command {
     command
 }
 
+#[cfg(unix)]
 fn run_background(twb: &PathBuf, data: &PathBuf) {
     let mut command = twb_command(twb, data);
     use std::os::unix::process::CommandExt;
     let error = command.exec();
     eprintln!("Time Will Bill cannot start {}: {error}", twb.display());
     std::process::exit(1);
+}
+
+#[cfg(not(unix))]
+fn run_background(_twb: &PathBuf, _data: &PathBuf) {
+    // The package is for macOS only; the test build on Windows needs this to compile.
 }
 
 fn main() {
@@ -150,11 +156,12 @@ mod tests {
             format!("http://127.0.0.1:{PORT}/"),
             "no first setup open"
         );
-        std::fs::write(dir.join("setup.link"), "https://office.example.com/setup#code=abc\n").unwrap();
-        assert_eq!(
-            open_url(&dir),
-            "https://office.example.com/setup#code=abc"
-        );
+        std::fs::write(
+            dir.join("setup.link"),
+            "https://office.example.com/setup#code=abc\n",
+        )
+        .unwrap();
+        assert_eq!(open_url(&dir), "https://office.example.com/setup#code=abc");
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
