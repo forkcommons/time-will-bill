@@ -99,7 +99,7 @@ export default function InvoiceDetail() {
       setRepeat({ printed, other: data.number_error.duplicate_of.invoice_number, again: () => run(() => api.post(path, { ...body, confirm_duplicate_printed_number: printed }), done) });
     }
   };
-  const status = (new_status: string) => run(() => numbered(`${base}/status`, { new_status }, t("Status updated")));
+  const status = (new_status: string) => run(() => numbered(`${base}/status`, { new_status }, t("Status updated")), t("Status updated"));
 
   const headerFields: Field[] = [
     { name: "issue_date", label: t("Issue date"), type: "date" },

@@ -316,22 +316,24 @@ pub fn client_unbilled(tx: &Tx, user: &User, client_id: i64) -> Result<Made> {
         .max()
         .map(|(_, p)| -p);
     choice.no_project = choice.primary_project_id.is_none();
+    // Each project's hours as on its last bill, else one line per project. All are read before
+    // the new bill exists, so that it cannot count as anybody's last one.
+    let mut plans = Vec::new();
+    for ((_, project), (_, ids)) in groups {
+        let asked = (!hours::has_last_layout(tx, project)?).then_some("project");
+        let (layout, template) = hours::layout_for(tx, project, asked, None)?;
+        plans.push((layout, template, ids));
+    }
     let mut made = from_work(tx, user, &choice)?;
     let id = made.invoice.id;
-    for ((_, project), (_, ids)) in groups {
-        // Each project as on its last bill, else one line per project.
-        let layout = (!hours::has_last_layout(tx, project)?).then_some("project");
-        let last = match layout {
-            Some(_) => None,
-            None => Some(hours::layout_for(tx, project, None, None)?),
-        };
+    for (layout, template, ids) in plans {
         let added = hours::add_entries(
             tx,
             user,
             id,
             &ids,
-            layout.or(last.as_ref().map(|(l, _)| l.name())),
-            last.as_ref().map(|(_, t)| t.as_str()),
+            Some(layout.name()),
+            Some(&template),
             false,
         )?;
         made.warnings.extend(added.warnings);

@@ -50,13 +50,21 @@ export default function NewInvoice() {
     queryFn: () => api.get<WorkOptions>(`${invoicesApi}/work-options`, { client_id: clientId, project_ids: projectIds.join(), from: String(values.from ?? ""), to: String(values.to ?? "") }),
     enabled: clientId > 0 && Boolean(values.bill_work),
   });
+  // A client named in the address shows in the Client box from the start.
+  const asked = Number(address.get("client_id")) || 0;
+  const preset = useQuery({
+    queryKey: ["invoices", "preset-client", asked],
+    queryFn: () => api.get<{ client: { id: number; name: string } }>(`/api/v1/clients/${asked}`),
+    enabled: asked > 0,
+    retry: false,
+  });
   const series = Number(values.billing_entity_id) || 0;
   const number = useQuery({
     queryKey: ["invoices", "number", series, clientId, values.client_entity_id, values.issue_date],
-    queryFn: () => api.get<{ series: boolean; number?: string; printed?: string; label?: string }>(`${invoicesApi}/number-preview`, { billing_entity_id: series, client_id: clientId || null, client_entity_id: Number(values.client_entity_id) || null, issue_date: String(values.issue_date ?? "") }),
+    queryFn: () => api.get<{ series: string | false; number?: string; printed?: string }>(`${invoicesApi}/number-preview`, { billing_entity_id: series, client_id: clientId || null, client_entity_id: Number(values.client_entity_id) || null, issue_date: String(values.issue_date ?? "") }),
     enabled: series > 0,
   });
-  if (!context.data) return <Loading />;
+  if (!context.data || preset.isLoading) return <Loading />;
   const { seller, bill_to } = context.data;
   const groups = work.data ? choices(work.data) : null;
   const entity = String(values.billing_entity_id ?? "");
@@ -123,7 +131,7 @@ export default function NewInvoice() {
     <Stack gap="large">
       <PageHead title={t("New Invoice")} back={{ to: "/invoices", label: t("Invoices") }} />
       <Card>
-        <Form fields={fields} values={values} onChange={setValues} onSubmit={create} submitLabel={t("Create Invoice")} noGuard>
+        <Form fields={fields} values={{ ...values, client_id: values.client_id ?? (preset.data ? { value: preset.data.client.id, label: preset.data.client.name } : null) }} onChange={setValues} onSubmit={create} submitLabel={t("Create Invoice")} noGuard>
           {number.data?.series && (
             <p>
               {t("Numbered by the series when issued:")} <strong data-raw="">{number.data.printed || number.data.number}</strong>

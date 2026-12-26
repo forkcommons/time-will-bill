@@ -519,7 +519,8 @@ pub fn set_items(tx: &Tx, user: &User, id: i64, items: &[ItemInput]) -> Result<I
                 &mut item,
                 &LineChange {
                     description: Some(input.description.clone()),
-                    quantity: input.quantity,
+                    // Replacing all lines takes a correction line below 0, as sending a bill does.
+                    quantity: input.quantity.filter(|q| !q.is_negative()),
                     unit_price: input.unit_price,
                     tax_rate: input.tax_rate,
                     bill_tax_rate: input.tax_rate.is_none(),
@@ -530,6 +531,11 @@ pub fn set_items(tx: &Tx, user: &User, id: i64, items: &[ItemInput]) -> Result<I
                     position: None,
                 },
             )?;
+            if let Some(q) = input.quantity.filter(|q| q.is_negative()) {
+                item.quantity_edited |=
+                    matches!(item.kind.as_str(), "time" | "cost") && q != item.quantity;
+                item.quantity = q;
+            }
             item.position = position;
             store::save_item(tx, &item, d)?;
             order.push(line);

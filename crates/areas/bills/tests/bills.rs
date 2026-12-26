@@ -809,11 +809,21 @@ async fn one_bill_takes_several_projects_or_only_the_direct_hours() {
         direct.json["invoice"]["items"].as_array().map(Vec::len),
         Some(1)
     );
+    entry(&app, user, 2, "2026-02-13", 3600).await;
+    // The second project was last billed line by line.
+    app.write(|tx| {
+        tx.execute(
+            "UPDATE projects SET last_hours_layout = 'detailed' WHERE id = 2",
+            [],
+        )?;
+        Ok(())
+    })
+    .await;
     let both = admin
         .post("/api/v1/clients/1/invoice-unbilled", json!({}))
         .await;
     assert_eq!(both.status, 200, "{}", both.json);
-    assert_eq!(both.json["item_count"], 2, "{}", both.json);
+    assert_eq!(both.json["item_count"], 3, "{}", both.json);
     let made = admin
         .get(&format!("{BASE}/{}", both.json["invoice_id"]))
         .await;
@@ -898,6 +908,16 @@ async fn typed_in_bills_come_to_the_old_totals() {
             if (total - expected).abs() > 1e-9 {
                 wrong.push(format!("{name} {key}: {total}, old {expected}"));
             }
+            // Where the total is as before, so are the sum before tax and the tax.
+            if !changed.iter().any(|(n, k, _)| *n == name && *k == key) {
+                for (new, old) in [("subtotal", "subtotal"), ("tax_amount", "tax_amount")] {
+                    let now = money(&reply.json["invoice"][new]);
+                    let then: f64 = was[old].as_str().and_then(|t| t.parse().ok()).expect(old);
+                    if (now - then).abs() > 1e-9 {
+                        wrong.push(format!("{name} {key} {new}: {now}, old {then}"));
+                    }
+                }
+            }
             checked += 1;
         }
     }
@@ -948,17 +968,13 @@ async fn a_draft_sent_by_mail_under_a_series_goes_out_with_its_final_number() {
         "{}",
         bill.json
     );
-    for copy in bill.json["invoice"]["sent_copies"]
+    let copies = bill.json["invoice"]["sent_copies"]
         .as_array()
-        .expect("copies")
-    {
-        assert!(
-            !copy["number"]
-                .as_str()
-                .unwrap_or_default()
-                .starts_with("DRAFT"),
-            "{copy}"
-        );
+        .expect("copies");
+    assert!(!copies.is_empty(), "{}", bill.json);
+    for copy in copies {
+        // What a person reads is the printed number of the series.
+        assert_eq!(copy["number"], "7", "{copy}");
     }
     let subject = bill.json["invoice"]["emails"][0]["subject"]
         .as_str()
