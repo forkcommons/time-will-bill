@@ -5318,6 +5318,7 @@ dependencies = [
  "sha2 0.10.9",
  "tokio",
  "ts-rs",
+ "twb-calendar",
  "twb-core",
  "twb-settings",
  "twb-time",

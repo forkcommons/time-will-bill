@@ -409,90 +409,64 @@ fn build_outgoing(
         }
     }
 
-    // Calendar events of this person in the window (the old screens kept these in `calendar_events`).
-    {
-        let mut q = r.prepare(
-            "SELECT id, title, description, location, event_type, start_time, end_time, all_day,
-                    created_at, updated_at
-             FROM calendar_events
-             WHERE user_id = ?1 AND start_time >= ?2 AND start_time <= ?3
-                 AND coalesce(description, '') NOT LIKE '%[CalDAV:%'
-                 AND coalesce(description, '') NOT LIKE '%[Google Calendar:%'
-             ORDER BY start_time, id",
-        )?;
-        let rows = q.query_map(params![user_id, time_min, time_max], |row| {
-            Ok((
-                row.get::<_, i64>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, Option<String>>(2)?,
-                row.get::<_, Option<String>>(3)?,
-                row.get::<_, String>(4)?,
-                row.get::<_, Instant>(5)?,
-                row.get::<_, Instant>(6)?,
-                row.get::<_, bool>(7)?,
-                row.get::<_, Instant>(8)?,
-                row.get::<_, Instant>(9)?,
-            ))
-        })?;
-        for row in rows {
-            let (
-                id,
-                title,
-                description,
-                location,
-                event_type,
-                start,
-                end,
-                all_day,
-                created,
-                updated,
-            ) = row?;
-            let mut parts = vec![format!(
-                "Time Will Bill: Created from calendar event [CalendarEvent: {id}]"
-            )];
-            if let Some(text) = description
-                .as_deref()
-                .map(str::trim)
-                .filter(|t| !t.is_empty())
-            {
-                parts.push(text.to_owned());
-            }
-            if let Some(text) = location.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
-                parts.push(format!("Location: {text}"));
-            }
-            if !event_type.trim().is_empty() {
-                parts.push(format!("Type: {event_type}"));
-            }
-            let all_day_range = if all_day {
-                let first = start.date_in(zone);
-                let last = end.date_in(zone);
-                let exclusive = if last > first {
-                    last.add_days(1)
-                } else {
-                    first.add_days(1)
-                };
-                Some((first, exclusive))
-            } else {
-                None
-            };
-            events.push(net::OutboundEvent {
-                kind: "calendar_event",
-                local_id: id,
-                uid: format!("timetracker-calendarevent-{id}@timetracker.local"),
-                title: if title.trim().is_empty() {
-                    "Calendar Event".to_owned()
-                } else {
-                    title
-                },
-                description: parts.join("\n\n"),
-                start,
-                end,
-                all_day: all_day_range,
-                billable: None,
-                created: created.max(start),
-                updated: updated.max(start),
-            });
+    // Calendar events of this person in the window, through the calendar area.
+    for event in twb_calendar::store::in_range(r, user_id, Some(time_min), Some(time_max))? {
+        let description = event.description.as_deref().unwrap_or("");
+        if description.contains("[CalDAV:") || description.contains("[Google Calendar:") {
+            continue;
         }
+        let id = event.id;
+        let mut parts = vec![format!(
+            "Time Will Bill: Created from calendar event [CalendarEvent: {id}]"
+        )];
+        if let Some(text) = event
+            .description
+            .as_deref()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+        {
+            parts.push(text.to_owned());
+        }
+        if let Some(text) = event
+            .location
+            .as_deref()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+        {
+            parts.push(format!("Location: {text}"));
+        }
+        if !event.event_type.trim().is_empty() {
+            parts.push(format!("Type: {}", event.event_type));
+        }
+        let all_day_range = if event.all_day {
+            let first = event.start_time.date_in(zone);
+            let last = event.end_time.date_in(zone);
+            let exclusive = if last > first {
+                last.add_days(1)
+            } else {
+                first.add_days(1)
+            };
+            Some((first, exclusive))
+        } else {
+            None
+        };
+        events.push(net::OutboundEvent {
+            kind: "calendar_event",
+            local_id: id,
+            uid: format!("timetracker-calendarevent-{id}@timetracker.local"),
+            title: if event.title.trim().is_empty() {
+                "Calendar Event".to_owned()
+            } else {
+                event.title
+            },
+            description: parts.join("\n\n"),
+            start: event.start_time,
+            end: event.end_time,
+            all_day: all_day_range,
+            billable: None,
+            created: event.created_at.max(event.start_time),
+            updated: event.updated_at.max(event.start_time),
+        });
     }
 
     Ok(Outgoing {
