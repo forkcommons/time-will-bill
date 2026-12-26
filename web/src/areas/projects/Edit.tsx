@@ -5,6 +5,7 @@ import {
   api, Button, Card, ConfirmDelete, ErrorBox, Facts, Form, Loading, PageHead, Stack, t, useToast, type Values,
 } from "../../kit";
 import { projectBody, projectFields, projectValues } from "./fields.ts";
+import { NewClient } from "./NewClient.tsx";
 import { StatusBadge, TypeBadge, useClients, useCustomFields, useMembers, usePeople, useProject } from "./parts.tsx";
 
 export default function ProjectEdit() {
@@ -13,6 +14,7 @@ export default function ProjectEdit() {
   const client = useQueryClient();
   const toast = useToast();
   const [asking, setAsking] = useState(false);
+  const [clientId, setClientId] = useState<string | null>(null);
   const detail = useProject();
   const members = useMembers(id);
   const people = usePeople();
@@ -65,9 +67,11 @@ export default function ProjectEdit() {
               [t("Status"), <StatusBadge status={project.status} />],
             ]}
           />
+          <NewClient onMade={(made) => setClientId(String(made.id))} />
           <Form
+            key={clientId ?? "edit"}
             fields={projectFields(clients.data?.clients ?? [], fieldDefs, true, people.data?.people ?? [])}
-            values={projectValues(project, fieldDefs, memberIds)}
+            values={{ ...projectValues(project, fieldDefs, memberIds), ...(clientId ? { client_id: clientId } : {}) }}
             submitLabel={t("Save Changes")}
             cancelLabel={t("Cancel")}
             onCancel={() => void navigate(`/projects/${project.id}`)}

@@ -4,4 +4,8 @@ export type SendRequest = {
 /**
  * Empty: the client's address on the bill.
  */
-recipient_email: string | null, subject: string | null, custom_message: string | null, expected_number: string | null, confirm_duplicate_printed_number: string | null, };
+recipient_email: string | null, subject: string | null, custom_message: string | null, 
+/**
+ * A saved mail text from the settings (its HTML is the body of the mail).
+ */
+email_template_id: number | null, expected_number: string | null, confirm_duplicate_printed_number: string | null, };

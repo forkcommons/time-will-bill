@@ -296,6 +296,14 @@ pub fn release_invoice(tx: &Tx, invoice: i64) -> Result<Dec4> {
     release(tx, invoice, &entries)
 }
 
+/// Moves the prepaid hours a bill used to the draft that replaces it (cancel and reissue).
+pub fn move_invoice(tx: &Tx, from: i64, to: i64) -> Result<usize> {
+    Ok(tx.execute(
+        "UPDATE client_prepaid_consumptions SET invoice_id = ?1, updated_at = ?2 WHERE invoice_id = ?3",
+        params![to, tx.now(), from],
+    )?)
+}
+
 /// Hours among `ids` with a prepaid row that does not belong to this bill.
 pub fn used_elsewhere(r: &Reader, invoice: i64, ids: &[i64]) -> Result<Vec<i64>> {
     let mut q = r.prepare(

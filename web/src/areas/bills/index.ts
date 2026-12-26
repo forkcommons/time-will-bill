@@ -8,6 +8,7 @@ export const routes: Area["routes"] = [
   { path: "/invoices", module, load: () => import("./List.tsx") },
   { path: "/invoices/new", module, load: () => import("./New.tsx") },
   { path: "/invoices/:id", module, sample: "/invoices/1", load: () => import("./Detail.tsx") },
+  { path: "/invoices/:id/step-1", module, sample: "/invoices/1/step-1", load: () => import("./StepOne.tsx") },
   { path: "/invoice-approvals", module: approvals, load: () => import("./Approvals.tsx") },
 ];
 

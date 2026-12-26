@@ -212,6 +212,8 @@ pub struct LineView {
     pub item: Item,
     pub entries: Vec<crate::hours::BillEntry>,
     pub cost_ids: Vec<i64>,
+    /// What the warehouse of the line has of its stock item, on hand less reserved.
+    pub stock_left: Option<Dec4>,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -242,6 +244,12 @@ pub struct Detail {
     pub project_name: Option<String>,
     pub items: Vec<LineView>,
     pub other_lines: Vec<OtherLine>,
+    /// The project costs this bill bills, oldest first.
+    pub costs: Vec<twb_prices::projectcosts::ProjectCost>,
+    /// The expenses this bill bills, oldest first.
+    pub expenses: Vec<twb_expenses::store::Expense>,
+    /// The goods of this bill (its own and those moved from its projects), by id.
+    pub goods: Vec<twb_prices::goods::Good>,
     pub tax_lines: Vec<TaxRowView>,
     pub outstanding: Dec4,
     pub is_overdue: bool,
@@ -284,10 +292,13 @@ pub fn lines(r: &Reader, invoice: i64) -> Result<Vec<LineView>> {
             .get(&item.id)
             .map(|c| c.iter().map(|c| c.id).collect())
             .unwrap_or_default();
+        let stock_left =
+            twb_stock::reservations::stock_left(r, item.stock_item_id, item.warehouse_id)?;
         out.push(LineView {
             item,
             entries,
             cost_ids,
+            stock_left,
         });
     }
     Ok(out)
@@ -320,10 +331,34 @@ pub fn detail(r: &Reader, id: i64) -> Result<Detail> {
         [id],
         |x| x.get(0),
     )?;
+    let cost_ids: Vec<i64> = {
+        let mut q =
+            r.prepare("SELECT id FROM project_costs WHERE invoice_id = ?1 ORDER BY cost_date, id")?;
+        let rows = q.query_map([id], |x| x.get(0))?;
+        rows.collect::<twb_core::rusqlite::Result<_>>()?
+    };
+    let mut costs = Vec::new();
+    for cost in cost_ids {
+        costs.push(twb_prices::projectcosts::get(r, cost)?);
+    }
+    let expense_ids: Vec<i64> = {
+        let mut q =
+            r.prepare("SELECT id FROM expenses WHERE invoice_id = ?1 ORDER BY expense_date, id")?;
+        let rows = q.query_map([id], |x| x.get(0))?;
+        rows.collect::<twb_core::rusqlite::Result<_>>()?
+    };
+    let mut expenses = Vec::new();
+    for expense in expense_ids {
+        expenses.push(twb_expenses::store::get(r, expense)?);
+    }
+    let goods = twb_prices::goods::list(r, None, Some(id), false)?;
     Ok(Detail {
         project_name,
         items: lines(r, id)?,
         other_lines,
+        costs,
+        expenses,
+        goods,
         tax_lines: tax_rows(r, &inv)?,
         outstanding: open,
         is_overdue: overdue,
