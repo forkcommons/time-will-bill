@@ -602,3 +602,32 @@ pub fn build_for_user(tx: &Tx, user: &User, now: Instant) -> Result<Notification
         meta,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(hour: u32, minute: u32, second: u32) -> NaiveDateTime {
+        chrono::NaiveDate::from_ymd_opt(2026, 3, 4)
+            .unwrap()
+            .and_hms_opt(hour, minute, second)
+            .unwrap()
+    }
+
+    #[test]
+    fn slots_and_times_are_read_as_before() {
+        assert_eq!(parse_hhmm(Some("16:00")), Some((16, 0)));
+        assert_eq!(parse_hhmm(Some(" 9:05 ")), Some((9, 5)));
+        assert_eq!(parse_hhmm(Some("24:00")), None);
+        assert_eq!(parse_hhmm(Some("16:60")), None);
+        assert_eq!(parse_hhmm(Some("1600")), None);
+        assert_eq!(parse_hhmm(None), None);
+        assert!(in_hour_slot(at(16, 29, 59), 16, 30));
+        assert!(!in_hour_slot(at(16, 30, 0), 16, 30));
+        assert!(!in_hour_slot(at(15, 59, 0), 16, 30));
+        assert!(in_time_slot_after(at(9, 30, 0), 9, 30, 30));
+        assert!(in_time_slot_after(at(9, 59, 59), 9, 30, 30));
+        assert!(!in_time_slot_after(at(10, 0, 0), 9, 30, 30));
+        assert!(!in_time_slot_after(at(9, 29, 59), 9, 30, 30));
+    }
+}

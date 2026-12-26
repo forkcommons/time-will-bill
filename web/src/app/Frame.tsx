@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { api } from "../kit/api.ts";
 import { useWidgets } from "../kit/area.ts";
-import { eventToKey, ownKey, type ShortcutConfig } from "../kit/keys.ts";
+import { eventToKey, isTyping, ownKey, type ShortcutConfig } from "../kit/keys.ts";
 import { closeLive, useLive } from "../kit/live.ts";
 import { allowed, useMe } from "../kit/me.ts";
 import { MENU_GROUPS, PHONE_BAR } from "../kit/menu.ts";
@@ -145,8 +145,7 @@ function useKeys(actions: { palette: () => void; help: () => void; fold: () => v
         buffer = "";
         return act.palette();
       }
-      const target = e.target as HTMLElement;
-      if (target.closest("input, textarea, select, [contenteditable], dialog")) return;
+      if (isTyping(e.target)) return;
       if (combo === ownKey(own, "global_sidebar", "ctrl+b")) {
         e.preventDefault();
         return act.fold();

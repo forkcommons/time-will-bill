@@ -1,0 +1,368 @@
+id,where,note
+F00252,route:GET /api/v1/notifications;test:twb-frame::a_long_running_timer_makes_a_notice,old /api/notifications
+F00253,route:POST /api/v1/uploads/images;test:twb-frame::editor_pictures_are_saved_checked_and_served,"old /api/uploads/images, field image"
+F00254,route:POST /api/v1/uploads/images/bulk;test:twb-frame::editor_pictures_are_saved_checked_and_served,"old /api/uploads/images/bulk, field images"
+F00255,route:POST /api/v1/notifications/dismiss;test:twb-frame::a_dismissed_notice_stays_away_for_that_day_and_person,kind and local_date
+F00256,merged:F01634,"focus sessions interrupt, in the users area"
+F00257,merged:F01622,"focus sessions summary, in the users area"
+F00258,merged:F03340,"tags API, in the notes area"
+F00259,merged:F14179,"stock transfers API, in the stock area"
+F00260,"none:old pagination input, new list doors take page and per_page through core::list",
+F00261,"none:donation/support tracking endpoint, the new program has no donation prompts and no usage statistics",
+F00262,"none:donation/support tracking endpoint, the new program has no donation prompts and no usage statistics",
+F00263,"none:donation/support tracking endpoint, the new program has no donation prompts and no usage statistics",
+F00264,route:POST /api/v1/uploads/images/bulk;test:twb-frame::editor_pictures_are_saved_checked_and_served,images field
+F00265,"none:Flask CSP nonce, the new screens use no inline scripts",
+F00266,setting:app_base_url,the old request hook; the base URL is now a setting
+F00267,"none:Flask after_request security headers, the new server wraps every reply itself",
+F00268,"none:Flask request id hooks, the new server logs requests without a Flask request id",
+F00269,kit:formatDate,old Jinja format_date filter
+F00270,kit:formatMoney,old Jinja format_money filter
+F00271,kit:formatDateTime,old Jinja local_datetime filter
+F00272,kit:RichText,"old Jinja markdown and nl2br filters, made from React elements"
+F00273,kit:RichText,"old Jinja markdown and nl2br filters, made from React elements"
+F00274,"none:Flask request id hooks, the new server logs requests without a Flask request id",
+F00275,"none:Jinja timeago filter for old templates, new screens show dates with DateText",
+F00276,kit:DataTable,pagination ellipsis
+F00277,kit:Avatar;kit:Menu,person menu in the top bar
+F00278,"none:old floating actions menu, the new frame has the topbar timer, the search dialog and the phone menu",
+F00279,kit:Form,multi select and form actions
+F00280,kit:PHONE_BAR,phone menu bar and full menu
+F00281,kit:Form,multi select and form actions
+F00282,merged:F01507,"software update card, in the settings area"
+F00283,kit:Dialog,close button of a dialog
+F00284,kit:PHONE_BAR,phone menu bar and full menu
+F00285,kit:Menu,theme choice in the person menu
+F00286,merged:F01507,"software update card, in the settings area"
+F00287,kit:ToastProvider,dismiss of an alert is the toast close button
+F00288,merged:F01507,"software update card, in the settings area"
+F00289,merged:F10066,"team schedule buttons, in the planning area"
+F00290,kit:Menu,theme choice in the person menu
+F00291,"none:old floating actions menu, the new frame has the topbar timer and the search dialog",
+F00292,kit:PHONE_BAR,phone menu bar and full menu
+F00293,"none:old topbar overflow, the new frame shows Keys and the person menu, chat and AI are area screens",
+F00294,kit:DataTable,previous and next page
+F00295,merged:F10066,"team schedule buttons, in the planning area"
+F00296,kit:menu,side menu toggle
+F00297,kit:DataTable,previous and next page
+F00298,merged:F01507,"software update card, in the settings area"
+F00299,kit:Form,multi select and form actions
+F00300,kit:Form,multi select and form actions
+F00301,merged:F12130,"AI helper send, in the ai area"
+F00302,merged:F10066,"team schedule buttons, in the planning area"
+F00303,kit:menu,side menu toggle
+F00304,merged:F01507,"software update card, in the settings area"
+F00305,kit:MENU_GROUPS,group button of the side menu
+F00306,merged:F10066,"team schedule buttons, in the planning area"
+F00307,"none:telemetry helper, the new program has no usage statistics",
+F00308,merged:F08925,harvest move fetch helper; tracked in the harvest area
+F00309,"none:Flask request context URL helpers, the new program builds full links from app_base_url and core::http checks addresses",
+F00310,"none:Flask request param helper, new handlers use typed JSON and query values",
+F00311,merged:F08925,"harvest move fetch helper, tracked in the harvest area"
+F00312,"none:Flask application factory and before_request hooks, App::open, Need and typed extractors replace them",
+F00313,"none:Flask application factory and before_request hooks, App::open, Need and typed extractors replace them",
+F00314,"none:Flask application factory and before_request hooks, App::open, Need and typed extractors replace them",
+F00315,"none:Flask server-side redirect guard, the new screens navigate themselves and never redirect from a query value",
+F00316,"none:Flask upload folder helper, the new program stores uploads with core::files outside the served folder",
+F00317,"none:SQLAlchemy N+1 query helpers, new SQLite queries are written by hand",
+F00318,kit:formatHours,duration format
+F00319,"none:Flask upload folder helper, the new program stores uploads with core::files outside the served folder",
+F00320,"none:Flask upload folder helper, the new program stores uploads with core::files outside the served folder",
+F00321,"none:Flask server-side redirect guard, the new screens navigate themselves and never redirect from a query value",
+F00322,"none:old Flask/SQLAlchemy CRUD base class, new areas have their own store functions",
+F00323,kit:DataTable,pagination keys page and per_page
+F00324,merged:F08927,harvest move jobs helper; tracked in the harvest area
+F00325,merged:F07524,"mollie provider helper, in the onlinepay area"
+F00326,test:twb-frame::editor_pictures_keep_tricky_names_inside_the_folder,files stay inside their folder
+F00327,merged:F08927,harvest move jobs helper; tracked in the harvest area
+F00328,"none:Flask environment variable checks, new settings live in the registry (only folder, address and port come from the environment)",
+F00329,"none:old SSRF guard helper, outgoing calls go through core::http, which blocks private addresses",
+F00330,test:twb-frame::the_shared_file_rules_hold_the_old_extension_lists,Rules::DOCUMENTS and Rules::IMAGES in core::files
+F00331,test:twb-frame::the_shared_file_rules_hold_the_old_extension_lists,Rules::DOCUMENTS and Rules::IMAGES in core::files
+F00332,route:POST /api/v1/uploads/images;test:twb-frame::editor_pictures_are_saved_checked_and_served,allowed_image
+F00333,column:time_entries.billable,billable is the 0/1 column
+F00334,merged:F08925,harvest move fetch helper; tracked in the harvest area
+F00335,merged:F08926,harvest move files helper; tracked in the harvest area
+F00336,"none:Jinja sandbox helper, the new screens are React and never render stored templates as code",
+F00337,"none:old SSRF guard helper, outgoing calls go through core::http, which blocks private addresses",
+F00338,"none:unused helper in the old program, there is no caller",
+F00339,"none:SQLAlchemy N+1 query helpers, new SQLite queries are written by hand",
+F00340,route:GET /api/v1/notifications;test:twb-frame::a_long_running_timer_makes_a_notice,NotificationService.build_for_user
+F00341,test:twb-frame::the_base_date_helpers_follow_the_old_calendar,seconds between two instants
+F00342,merged:F08927,harvest move jobs helper; tracked in the harvest area
+F00343,merged:F08927,harvest move jobs helper; tracked in the harvest area
+F00344,"none:SQLAlchemy repository helper, the new areas write SQL with rusqlite",
+F00345,"none:SQLAlchemy repository helper, the new areas write SQL with rusqlite",
+F00346,"none:old Flask/SQLAlchemy CRUD base class, new areas have their own store functions",
+F00347,kit:DataTable,pagination links are in the kit table
+F00348,"none:SQLAlchemy repository helper, the new areas write SQL with rusqlite",
+F00349,"none:old Flask/SQLAlchemy CRUD base class, new areas have their own store functions",
+F00350,"none:Flask upload folder helper, core::files::delete removes a stored file",
+F00351,route:POST /api/v1/notifications/dismiss;test:twb-frame::a_dismissed_notice_stays_away_for_that_day_and_person,NotificationService.dismiss
+F00352,kit:formatDate,date format
+F00353,"none:SQLAlchemy N+1 query helpers, new SQLite queries are written by hand",
+F00354,merged:F08927,harvest move jobs helper; tracked in the harvest area
+F00355,"none:SQLAlchemy repository helper, the new areas write SQL with rusqlite",
+F00356,"none:Flask request context URL helpers, the new program builds full links from app_base_url and core::http checks addresses",
+F00357,"none:SQLAlchemy repository helper, the new areas write SQL with rusqlite",
+F00358,"none:SQLAlchemy repository helper, the new areas write SQL with rusqlite",
+F00359,kit:formatDate,date format
+F00360,kit:formatDateTime,date and time format in the local zone
+F00361,kit:formatHours,duration format
+F00362,kit:formatDateTime,date and time format in the local zone
+F00363,"none:SQLAlchemy repository helper, the new areas write SQL with rusqlite",
+F00364,setting:app_base_url,public base URL is the app_base_url setting
+F00365,"none:SQLAlchemy repository helper, the new areas write SQL with rusqlite",
+F00366,"none:old Flask/SQLAlchemy CRUD base class, new areas have their own store functions",
+F00367,"none:Jinja image filter for PDFs, the new PDFs are built by crates/pdf",
+F00368,"none:SQLAlchemy N+1 query helpers, new SQLite queries are written by hand",
+F00369,"none:unused helper in the old program, there is no caller",
+F00370,"none:Flask request pagination helper, new list doors take Query<ListQuery>",
+F00371,merged:F07715,"payment provider registry, in the payments area"
+F00372,"none:unused helper in the old program, there is no caller",
+F00373,test:twb-frame::the_base_date_helpers_follow_the_old_calendar,"zone offsets, week bounds and business days from core::time"
+F00374,test:twb-frame::the_base_date_helpers_follow_the_old_calendar,"zone offsets, week bounds and business days from core::time"
+F00375,merged:F08927,harvest move jobs helper; tracked in the harvest area
+F00376,merged:F08927,harvest move jobs helper; tracked in the harvest area
+F00377,merged:F08927,harvest move jobs helper; tracked in the harvest area
+F00378,test:twb-frame::the_base_date_helpers_follow_the_old_calendar,"zone offsets, week bounds and business days from core::time"
+F00379,merged:F08927,harvest move jobs helper; tracked in the harvest area
+F00380,"none:Flask server-side redirect guard, the new screens navigate themselves and never redirect from a query value",
+F00381,"none:Flask server-side redirect guard, the new screens navigate themselves and never redirect from a query value",
+F00382,"none:Flask server-side redirect guard, the new screens navigate themselves and never redirect from a query value",
+F00383,merged:F08927,harvest move jobs helper; tracked in the harvest area
+F00384,"none:old Flask/SQLAlchemy CRUD base class, new areas have their own store functions",list_all
+F00385,merged:F08927,harvest move jobs helper; tracked in the harvest area
+F00386,test:twb-frame::the_base_date_helpers_follow_the_old_calendar,core::time Date/Instant/Tz replaces the old helper
+F00387,test:twb-frame::the_base_date_helpers_follow_the_old_calendar,core::time Date/Instant/Tz replaces the old helper
+F00388,merged:F08927,harvest move jobs helper; tracked in the harvest area
+F00389,merged:F08927,harvest move jobs helper; tracked in the harvest area
+F00390,test:twb-frame::the_base_date_helpers_follow_the_old_calendar,core::time Date/Instant/Tz replaces the old helper
+F00391,"none:SQLAlchemy N+1 query helpers, new SQLite queries are written by hand",
+F00392,"none:SQLAlchemy pagination helper, new lists use core::list",
+F00393,test:twb-frame::the_base_date_helpers_follow_the_old_calendar,core::time Date/Instant/Tz replaces the old helper
+F00394,test:twb-frame::the_base_date_helpers_follow_the_old_calendar,core::time Date/Instant/Tz replaces the old helper
+F00395,test:twb-frame::slots_and_times_are_read_as_before,parse_hhmm in frame::notify
+F00396,test:twb-frame::the_base_date_helpers_follow_the_old_calendar,core::time Date/Instant/Tz replaces the old helper
+F00397,test:twb-frame::the_base_date_helpers_follow_the_old_calendar,core::time Date/Instant/Tz replaces the old helper
+F00398,merged:F08927,harvest move jobs helper; tracked in the harvest area
+F00399,merged:F08927,harvest move jobs helper; tracked in the harvest area
+F00400,"none:SQLAlchemy repository helper, the new areas write SQL with rusqlite",
+F00401,merged:F08927,harvest move jobs helper; tracked in the harvest area
+F00402,merged:F08927,harvest move jobs helper; tracked in the harvest area
+F00403,merged:F08927,harvest move jobs helper; tracked in the harvest area
+F00404,merged:F08927,harvest move jobs helper; tracked in the harvest area
+F00405,merged:F08927,harvest move jobs helper; tracked in the harvest area
+F00406,merged:F08927,harvest move jobs helper; tracked in the harvest area
+F00407,"none:Flask request context URL helpers, the new program builds full links from app_base_url and core::http checks addresses",
+F00408,"none:Flask request context URL helpers, the new program builds full links from app_base_url and core::http checks addresses",
+F00409,test:twb-frame::editor_pictures_keep_tricky_names_inside_the_folder,files stay inside their folder
+F00410,test:twb-frame::editor_pictures_keep_tricky_names_inside_the_folder,files stay inside their folder
+F00411,"none:Flask server-side redirect guard, the new screens navigate themselves and never redirect from a query value",
+F00412,"none:Flask server-side redirect guard, the new screens navigate themselves and never redirect from a query value",
+F00413,"none:SQLAlchemy transaction decorator, core db.write runs one action in one transaction",
+F00414,route:POST /api/v1/uploads/images;test:twb-frame::editor_pictures_are_saved_checked_and_served,core::files::save and image ending check
+F00415,merged:F08927,harvest move jobs helper; tracked in the harvest area
+F00416,merged:F08927,harvest move jobs helper; tracked in the harvest area
+F00417,merged:F08927,harvest move jobs helper; tracked in the harvest area
+F00418,merged:F08927,harvest move jobs helper; tracked in the harvest area
+F00419,merged:F08927,harvest move jobs helper; tracked in the harvest area
+F00420,"none:SQLAlchemy repository helper, the new areas write SQL with rusqlite",
+F00421,"none:old Flask/SQLAlchemy CRUD base class, new areas have their own store functions",
+F00422,merged:F08927,harvest move jobs helper; tracked in the harvest area
+F00423,test:twb-frame::the_base_date_helpers_follow_the_old_calendar,core::time Date/Instant/Tz replaces the old helper
+F00424,test:twb-frame::the_base_date_helpers_follow_the_old_calendar,core::time Date/Instant/Tz replaces the old helper
+F00425,test:twb-frame::the_base_date_helpers_follow_the_old_calendar,core::time Date/Instant/Tz replaces the old helper
+F00426,kit:toOutput,date range check in kit Form
+F00427,"none:Flask/Marshmallow validation helper, new handlers take typed JSON and core::Dec4",
+F00428,"none:Flask/Marshmallow validation helper, new handlers take typed JSON and core::Dec4",
+F00429,"none:Flask request JSON helper, core Web Json extractor checks the body",
+F00430,"none:Flask environment variable checks, new settings live in the registry (only folder, address and port come from the environment)",
+F00431,kit:Form,required fields are marked in the kit form
+F00432,"none:Flask environment variable checks, new settings live in the registry (only folder, address and port come from the environment)",
+F00433,"none:Flask/Marshmallow validation helper, new handlers take typed JSON and core::Dec4",
+F00434,merged:F08927,harvest move jobs helper; tracked in the harvest area
+F00435,merged:F08927,harvest move jobs helper; tracked in the harvest area
+F00436,merged:F08927,harvest move jobs helper; tracked in the harvest area
+F00437,"none:Flask asset manifest helper, Vite builds hashed files and the server serves them",
+F00438,"none:old Flask/SQLAlchemy CRUD base class, new areas have their own store functions",
+F00439,kit:formatDate;kit:formatDateTime;kit:formatHours,"the UI side of the date helpers, plus core::time"
+F00440,"none:Flask route decorators, each route declares its Need in the registry",
+F00441,"none:Flask environment variable checks, new settings live in the registry (only folder, address and port come from the environment)",
+F00442,route:POST /api/v1/uploads/images,core::files replaces the upload utilities
+F00443,"none:Python logging wrapper, the new program logs with tracing",
+F00444,route:GET /api/v1/notifications,notification service
+F00445,kit:Money,office currency comes from the office settings
+F00446,"none:SQLAlchemy pagination helper, new lists use core::list",
+F00447,kit:RichText;kit:formatDate;kit:formatMoney,old Jinja filters
+F00448,test:twb-frame::the_base_date_helpers_follow_the_old_calendar,timezone engine part is core::time
+F00449,"none:SQLAlchemy transaction decorator, core db.write runs one action in one transaction",
+F00450,"none:Flask/Marshmallow validation helper, new handlers take typed JSON and core::Dec4",
+F00451,"none:comment example in the old head, telemetry is not in the new program",
+F00452,"none:old topbar search box, the new search dialog is web/src/app/Palette.tsx and calls the search area",
+F00453,kit:Form,form field macro
+F00454,merged:F03274,"old search form; the new search dialog calls GET /api/v1/search, in the search area"
+F00455,merged:F10066,"team schedule buttons, in the planning area"
+F00456,merged:F08929,harvest move money load helper; tracked in the harvest area
+F00457,merged:F08928,harvest move load helper; tracked in the harvest area
+F00458,merged:F12051,"AI helper int parsing, in the ai area"
+F00459,merged:F07524,"mollie provider helper, in the onlinepay area"
+F00460,merged:F08925,harvest move fetch helper; tracked in the harvest area
+F00461,test:twb-frame::a_break_reminder_fires_once_for_each_interval_bucket,bucket marker of a break reminder
+F00462,merged:F08929,harvest move money load helper; tracked in the harvest area
+F00463,merged:F08927,harvest move jobs helper; tracked in the harvest area
+F00464,merged:F08925,harvest move fetch helper; tracked in the harvest area
+F00465,merged:F08926,harvest move files helper; tracked in the harvest area
+F00466,test:twb-frame::the_daily_summary_and_end_of_day_use_the_completed_hours,completed hours today
+F00467,merged:F08926,harvest move files helper; tracked in the harvest area
+F00468,merged:F08929,harvest move money load helper; tracked in the harvest area
+F00469,merged:F08925,harvest move fetch helper; tracked in the harvest area
+F00470,merged:F08927,harvest move jobs helper; tracked in the harvest area
+F00471,merged:F08928,harvest move load helper; tracked in the harvest area
+F00472,merged:F08926,harvest move files helper; tracked in the harvest area
+F00473,"none:telemetry helper, the new program has no usage statistics",
+F00474,merged:F08929,harvest move money load helper; tracked in the harvest area
+F00475,merged:F08925,harvest move fetch helper; tracked in the harvest area
+F00476,merged:F08925,harvest move fetch helper; tracked in the harvest area
+F00477,merged:F08926,harvest move files helper; tracked in the harvest area
+F00478,test:twb-frame::a_dismissed_notice_stays_away_for_that_day_and_person,dismissed kinds
+F00479,merged:F08926,harvest move files helper; tracked in the harvest area
+F00480,merged:F08925,harvest move fetch helper; tracked in the harvest area
+F00481,merged:F08926,harvest move files helper; tracked in the harvest area
+F00482,merged:F08925,harvest move fetch helper; tracked in the harvest area
+F00483,merged:F08926,harvest move files helper; tracked in the harvest area
+F00484,merged:F08925,harvest move fetch helper; tracked in the harvest area
+F00485,merged:F08928,harvest move load helper; tracked in the harvest area
+F00486,merged:F08929,harvest move money load helper; tracked in the harvest area
+F00487,merged:F08929,harvest move money load helper; tracked in the harvest area
+F00488,merged:F08925,harvest move fetch helper; tracked in the harvest area
+F00489,merged:F08925,harvest move fetch helper; tracked in the harvest area
+F00490,merged:F08928,harvest move load helper; tracked in the harvest area
+F00491,merged:F08928,harvest move load helper; tracked in the harvest area
+F00492,merged:F08927,harvest move jobs helper; tracked in the harvest area
+F00493,merged:F08928,harvest move load helper; tracked in the harvest area
+F00494,merged:F08928,harvest move load helper; tracked in the harvest area
+F00495,merged:F08925,harvest move fetch helper; tracked in the harvest area
+F00496,merged:F08925,harvest move fetch helper; tracked in the harvest area
+F00497,merged:F08928,harvest move load helper; tracked in the harvest area
+F00498,merged:F08925,harvest move fetch helper; tracked in the harvest area
+F00499,merged:F08926,harvest move files helper; tracked in the harvest area
+F00500,merged:F07524,"mollie provider helper, in the onlinepay area"
+F00501,merged:F08928,harvest move load helper; tracked in the harvest area
+F00502,merged:F08928,harvest move load helper; tracked in the harvest area
+F00503,test:twb-frame::slots_and_times_are_read_as_before,hour and time slots
+F00504,test:twb-frame::slots_and_times_are_read_as_before,hour and time slots
+F00505,merged:F09431,"timesheet periods API, in the approvals area"
+F00506,"none:old SSRF guard helper, outgoing calls go through core::http, which blocks private addresses",
+F00507,"none:Flask blueprint startup helper, areas are declared in one Rust registry",
+F00508,merged:F08926,harvest move files helper; tracked in the harvest area
+F00509,"none:Flask request context URL helpers, the new program builds full links from app_base_url and core::http checks addresses",
+F00510,merged:F08927,harvest move jobs helper; tracked in the harvest area
+F00511,merged:F08926,harvest move files helper; tracked in the harvest area
+F00512,merged:F08925,harvest move fetch helper; tracked in the harvest area
+F00513,merged:F08927,harvest move jobs helper; tracked in the harvest area
+F00514,merged:F08928,harvest move load helper; tracked in the harvest area
+F00515,merged:F08928,harvest move load helper; tracked in the harvest area
+F00516,merged:F08925,harvest move fetch helper; tracked in the harvest area
+F00517,merged:F08928,harvest move load helper; tracked in the harvest area
+F00518,merged:F08926,harvest move files helper; tracked in the harvest area
+F00519,merged:F08928,harvest move load helper; tracked in the harvest area
+F00520,merged:F00448,timezone helper
+F00521,merged:F08927,harvest move jobs helper; tracked in the harvest area
+F00522,merged:F08926,harvest move files helper; tracked in the harvest area
+F00523,merged:F08928,harvest move load helper; tracked in the harvest area
+F00524,merged:F08927,harvest move jobs helper; tracked in the harvest area
+F00525,"none:Flask asset manifest helper, Vite builds hashed files and the server serves them",
+F00526,merged:F08927,harvest move jobs helper; tracked in the harvest area
+F00527,merged:F08929,harvest move money load helper; tracked in the harvest area
+F00528,merged:F08928,harvest move load helper; tracked in the harvest area
+F00529,"none:Flask request context URL helpers, the new program builds full links from app_base_url and core::http checks addresses",
+F00530,merged:F08929,harvest move money load helper; tracked in the harvest area
+F00531,merged:F08929,harvest move money load helper; tracked in the harvest area
+F00532,merged:F08928,harvest move load helper; tracked in the harvest area
+F00533,merged:F08928,harvest move load helper; tracked in the harvest area
+F00534,test:twb-frame::the_base_date_helpers_follow_the_old_calendar,date and instant parsing from API params
+F00535,merged:F08928,harvest move load helper; tracked in the harvest area
+F00536,"none:old API date range helper, new doors take Date query values and time zone bounds from core::time",
+F00537,merged:F08927,harvest move jobs helper; tracked in the harvest area
+F00538,merged:F08928,harvest move load helper; tracked in the harvest area
+F00539,merged:F08929,harvest move money load helper; tracked in the harvest area
+F00540,merged:F08928,harvest move load helper; tracked in the harvest area
+F00541,merged:F08926,harvest move files helper; tracked in the harvest area
+F00542,merged:F08927,harvest move jobs helper; tracked in the harvest area
+F00543,merged:F08928,harvest move load helper; tracked in the harvest area
+F00544,"none:Flask server-side redirect guard, the new screens navigate themselves and never redirect from a query value",
+F00545,"none:Flask server-side redirect guard, the new screens navigate themselves and never redirect from a query value",
+F00546,"none:old SSRF guard helper, outgoing calls go through core::http, which blocks private addresses",
+F00547,"none:Flask blueprint startup helper, areas are declared in one Rust registry",
+F00548,test:twb-frame::a_break_reminder_fires_once_for_each_interval_bucket,bucket marker of a break reminder
+F00549,merged:F08925,harvest move fetch helper; tracked in the harvest area
+F00550,merged:F08928,harvest move load helper; tracked in the harvest area
+F00551,merged:F08929,harvest move money load helper; tracked in the harvest area
+F00552,merged:F08927,harvest move jobs helper; tracked in the harvest area
+F00553,merged:F08925,harvest move fetch helper; tracked in the harvest area
+F00554,merged:F08926,harvest move files helper; tracked in the harvest area
+F00555,merged:F08926,harvest move files helper; tracked in the harvest area
+F00556,merged:F08926,harvest move files helper; tracked in the harvest area
+F00557,merged:F08926,harvest move files helper; tracked in the harvest area
+F00558,merged:F08925,harvest move fetch helper; tracked in the harvest area
+F00559,merged:F08925,harvest move fetch helper; tracked in the harvest area
+F00560,merged:F08926,harvest move files helper; tracked in the harvest area
+F00561,merged:F08929,harvest move money load helper; tracked in the harvest area
+F00562,merged:F08929,harvest move money load helper; tracked in the harvest area
+F00563,merged:F08928,harvest move load helper; tracked in the harvest area
+F00564,merged:F08927,harvest move jobs helper; tracked in the harvest area
+F00565,"none:telemetry helper, the new program has no usage statistics",
+F00566,merged:F08929,harvest move money load helper; tracked in the harvest area
+F00567,merged:F08927,harvest move jobs helper; tracked in the harvest area
+F00568,merged:F08926,harvest move files helper; tracked in the harvest area
+F00569,merged:F08926,harvest move files helper; tracked in the harvest area
+F00570,merged:F08929,harvest move money load helper; tracked in the harvest area
+F00571,merged:F08927,harvest move jobs helper; tracked in the harvest area
+F00572,merged:F08927,harvest move jobs helper; tracked in the harvest area
+F00573,merged:F08928,harvest move load helper; tracked in the harvest area
+F00574,"none:Flask request param helper, new handlers use typed JSON and query values",
+F00575,merged:F08927,harvest move jobs helper; tracked in the harvest area
+F00576,merged:F08927,harvest move jobs helper; tracked in the harvest area
+F00577,merged:F08925,harvest move fetch helper; tracked in the harvest area
+F00578,merged:F08925,harvest move fetch helper; tracked in the harvest area
+F00579,merged:F08929,harvest move money load helper; tracked in the harvest area
+F00580,merged:F08926,harvest move files helper; tracked in the harvest area
+F00581,merged:F08925,harvest move fetch helper; tracked in the harvest area
+F00582,merged:F08926,harvest move files helper; tracked in the harvest area
+F00583,merged:F08926,harvest move files helper; tracked in the harvest area
+F00584,"none:Flask server-side redirect guard, the new screens navigate themselves and never redirect from a query value",
+F00585,route:POST /api/v1/uploads/images;test:twb-frame::editor_pictures_are_saved_checked_and_served,core::files::save and image ending check
+F00586,"none:Flask application factory and before_request hooks, App::open, Need and typed extractors replace them",
+F00587,route:POST /api/v1/uploads/images,the editor folder is core::files folder editor
+F00588,"none:SQLAlchemy pagination helper, new lists use core::list",
+F00589,test:twb-frame::the_base_date_helpers_follow_the_old_calendar,date and instant parsing from API params
+F00590,"none:Flask application factory and before_request hooks, App::open, Need and typed extractors replace them",
+F00591,route:GET /api/v1/live,old Socket.IO connect and disconnect; now one server-sent event stream
+F00592,route:GET /api/v1/live,old Socket.IO connect and disconnect; now one server-sent event stream
+F00593,"none:Flask static file route, the new server serves the built screens (crates/server/src/screens.rs)",
+F00594,kit:keys,"base init keys: search, theme, timer"
+F00595,kit:Menu,arrow and escape keys of a menu
+F00596,kit:ConfirmDelete;kit:Dialog,confirm dialog keys and helpers
+F00597,kit:DataTable,old table scripts and keys
+F00598,kit:DataTable,old table scripts and keys
+F00599,kit:Button;kit:Dialog,enter and escape in the enhanced UI
+F00600,"none:old floating actions menu, the new frame has the phone menu and the dialog",
+F00601,kit:DataTable;kit:ToastProvider,"selection keys, context menus and micro-interactions"
+F00602,kit:DataTable,old table scripts and keys
+F00603,kit:DataTable,old table scripts and keys
+F00604,kit:DataTable;kit:Form;kit:Button,old enhanced UI script
+F00605,kit:Button;kit:Form,old screen reader names for fields and buttons
+F00606,"none:old bottom-right actions hub, the new frame has the phone menu and the search dialog",
+F00607,kit:ToastProvider;kit:Loading,"loading states, toasts and animation"
+F00608,kit:useLive,one live stream for the whole program instead of Socket.IO chat
+F00609,kit:DataTable;kit:ToastProvider,"selection keys, context menus and micro-interactions"
+F00610,kit:Form,asks before leaving with unsaved changes
+F00611,"none:inline base.html script, the new frame is web/src/app/Frame.tsx and prefs.ts",
+F00612,kit:ConfirmDelete;kit:Dialog,confirm dialog keys and helpers
+F00613,kit:DataTable,old table scripts and keys
+F00614,kit:Form,date picker helper; the kit uses native date fields
+F00615,kit:Button;kit:Form,old screen reader names for fields and buttons
+F00616,kit:ToastProvider;kit:Loading,"loading states, toasts and animation"
+F00617,kit:Form,multi select update
+F00618,kit:isTyping,keys are ignored while typing

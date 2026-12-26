@@ -54,3 +54,9 @@ export function formatKeyDisplay(key: string): string {
     })
     .join(" + ");
 }
+
+/** True when the key went into a field, an editor or an open dialog. */
+export function isTyping(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null;
+  return Boolean(el?.closest?.("input, textarea, select, [contenteditable], dialog"));
+}

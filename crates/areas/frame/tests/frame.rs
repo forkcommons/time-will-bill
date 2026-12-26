@@ -1,7 +1,8 @@
 use twb_core::axum::http::Method;
 use twb_core::serde_json::json;
 use twb_core::testing::{Client, Reply, TestApp};
-use twb_core::{Area, Setting};
+use twb_core::time::zone;
+use twb_core::{Area, Date, Instant, Setting, Tz, files};
 
 fn menu_area() -> Area {
     Area::new("menu_owner").settings(&[
@@ -755,4 +756,62 @@ async fn office_settings_change_the_notice_rules_when_they_are_declared() {
         ann.get("/api/v1/notifications").await.json["notifications"],
         json!([])
     );
+}
+
+#[tokio::test]
+async fn editor_pictures_keep_tricky_names_inside_the_folder() {
+    let app = app().await;
+    let ann = app.member().await;
+    for (name, bytes) in [("../shot.png", PNG), ("C:\\a\\b.PNG", PNG)] {
+        let reply = upload(&ann, "/api/v1/uploads/images", &[("image", name, bytes)]).await;
+        assert_eq!(reply.status, 200, "{}", reply.json);
+        let url = reply.json["url"].as_str().unwrap().to_owned();
+        assert!(
+            url.starts_with("/uploads/editor/") && !url.contains("..") && !url.contains('\\'),
+            "{url}"
+        );
+        assert_eq!(ann.get(&url).await.status, 200);
+    }
+    let escape = ann.get("/uploads/editor/..%2F..%2Ftwb.db").await;
+    assert_ne!(escape.status, 200);
+}
+
+#[test]
+fn the_shared_file_rules_hold_the_old_extension_lists() {
+    assert_eq!(
+        files::Rules::IMAGES.extensions,
+        &["png", "jpg", "jpeg", "gif", "webp"]
+    );
+    for ext in [".pdf", ".doc", ".docx", ".xls", ".xlsx", ".txt"] {
+        assert!(
+            files::Rules::DOCUMENTS
+                .extensions
+                .contains(&ext.trim_start_matches('.')),
+            "{ext}"
+        );
+    }
+    assert_eq!(files::Rules::IMAGES.max_bytes, 5 * 1024 * 1024);
+    assert_eq!(files::Rules::DOCUMENTS.max_bytes, 10 * 1024 * 1024);
+}
+
+#[test]
+fn the_base_date_helpers_follow_the_old_calendar() {
+    let day = Date::parse("2026-03-04").unwrap();
+    assert_eq!(day.to_string(), "2026-03-04");
+    assert_eq!(day.weekday_from_monday(), 2);
+    assert!(!day.is_weekend());
+    assert_eq!(day.add_days(3).to_string(), "2026-03-07");
+    assert!(Date::parse("2026-03-07").unwrap().is_weekend());
+    assert_eq!(day.week_start(1).to_string(), "2026-03-02");
+    assert_eq!(day.week_start(0).to_string(), "2026-03-01");
+    assert_eq!(day.format("%b %d, %Y"), "Mar 04, 2026");
+
+    let tz: Tz = zone("Europe/Rome").unwrap();
+    let local = Instant::from_local(day, chrono::NaiveTime::MIN, tz).unwrap();
+    assert_eq!(local.to_string(), "2026-03-03T23:00:00Z");
+    assert_eq!(local.date_in(tz), day);
+    assert_eq!(local.local(tz).format("%H:%M").to_string(), "00:00");
+    let now = Instant::parse("2026-03-04T10:00:00Z").unwrap();
+    assert_eq!(now.seconds_since(local), 11 * 3600);
+    assert_eq!(Instant::parse("2026-03-04T10:00:00Z").unwrap(), now);
 }
