@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { mockFetch } from "../../../mock/handle.ts";
 import Detail from "./Detail.tsx";
 import List from "./List.tsx";
+import New from "./New.tsx";
 import { mock } from "./mock.ts";
 
 afterEach(() => {
@@ -33,4 +34,9 @@ it("lets a draft be edited and keeps a sent one closed", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Mark sent" }));
   expect(await screen.findByRole("button", { name: "Make a link" }).catch(() => screen.findByRole("button", { name: "Copy link" }))).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Add line" })).toBeNull();
+});
+
+it("offers the unbilled work of the client, ticked", async () => {
+  show("/invoices/new", "/invoices/new?client_id=1", <New />);
+  expect(await screen.findByRole("checkbox", { name: "Call with the port office" })).toBeTruthy();
 });

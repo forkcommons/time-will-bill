@@ -37,7 +37,8 @@ export default function NewInvoice() {
   const [values, setValues] = useState<Values>({ bill_work: true, client_id: null, project_ids: [], from: "", to: "" });
   const [left, setLeft] = useState<Set<string>>(new Set());
   const client = values.client_id as Option | number | null;
-  const clientId = typeof client === "object" ? Number(client?.value) || 0 : Number(client) || Number(address.get("client_id")) || 0;
+  const chosen = client && typeof client === "object" ? Number(client.value) : Number(client);
+  const clientId = chosen || Number(address.get("client_id")) || 0;
   const projectIds = ((values.project_ids as (string | number)[] | undefined) ?? []).map(Number);
 
   const context = useQuery({
