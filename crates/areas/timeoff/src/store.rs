@@ -395,6 +395,8 @@ pub fn page_requests(
             ("start_date", "t.start_date"),
             ("end_date", "t.end_date"),
             ("status", "t.status"),
+            ("leave_type", "lt.name"),
+            ("user_name", "u.username"),
             ("created_at", "t.created_at"),
             ("updated_at", "t.updated_at"),
         ],

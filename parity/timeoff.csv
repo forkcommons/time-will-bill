@@ -1,0 +1,79 @@
+id,where,note
+F10068,route:DELETE /api/v1/time-off/holidays/{id};screen:/time-off/holidays;test:twb-timeoff::holiday_calendars_by_country_and_region_are_imported_and_shown,old 400 for unknown id
+F10069,route:DELETE /api/v1/time-off/leave-types/{id};screen:/time-off/leave-types;test:twb-timeoff::leave_types_are_made_listed_edited_and_deleted_only_when_free,refused while requests use the type
+F10070,route:DELETE /api/v1/time-off/requests/{id};screen:/time-off/:id;test:twb-timeoff::delete_rules_follow_the_old_program,"only draft, submitted or cancelled"
+F10071,route:GET /api/v1/time-off/balances;screen:/time-off;test:twb-timeoff::balances_use_accrual_carryover_and_the_year_of_the_date,"adds as_of, accrual, carry-over and overtime for the screens"
+F10072,route:GET /api/v1/time-off/holidays;screen:/time-off/holidays;test:twb-timeoff::holiday_calendars_by_country_and_region_are_imported_and_shown,paged list with total as the kit asks
+F10073,route:GET /api/v1/time-off/leave-types;screen:/time-off/leave-types;test:twb-timeoff::leave_types_are_made_listed_edited_and_deleted_only_when_free,
+F10074,route:GET /api/v1/time-off/requests;screen:/time-off;test:twb-timeoff::an_approver_approves_and_rejects_and_other_people_do_not_see_the_request,"paged list; approvers see all, others own"
+F10075,route:GET /api/v1/time-off/requests/{id}/pdf;screen:/time-off/:id;test:twb-timeoff::the_pdf_form_is_a_pdf_for_the_owner_and_the_approver_only,twb-pdf report form instead of reportlab
+F10076,route:POST /api/v1/time-off/holidays;screen:/time-off/holidays;test:twb-timeoff::holiday_calendars_by_country_and_region_are_imported_and_shown,
+F10077,route:POST /api/v1/time-off/leave-types;screen:/time-off/leave-types/new;test:twb-timeoff::leave_types_are_made_listed_edited_and_deleted_only_when_free,also PUT for the carry-over rule
+F10078,route:POST /api/v1/time-off/requests;screen:/time-off/new;test:twb-timeoff::a_request_needs_right_dates_and_a_leave_type_and_submits_or_stays_draft,adds start_half_day and end_half_day
+F10079,route:POST /api/v1/time-off/requests/{id}/approve;screen:/time-off/:id;test:twb-timeoff::an_approver_approves_and_rejects_and_other_people_do_not_see_the_request,
+F10080,route:POST /api/v1/time-off/requests/{id}/reject;screen:/time-off/:id;test:twb-timeoff::an_approver_approves_and_rejects_and_other_people_do_not_see_the_request,
+F10081,route:POST /api/v1/time-off/requests/{id}/approve;test:twb-timeoff::an_approver_approves_and_rejects_and_other_people_do_not_see_the_request,comment
+F10082,route:POST /api/v1/time-off/requests/{id}/approve;test:twb-timeoff::an_approver_approves_and_rejects_and_other_people_do_not_see_the_request,comment
+F10083,route:POST /api/v1/time-off/holidays;test:twb-timeoff::holiday_calendars_by_country_and_region_are_imported_and_shown,"name, start_date, end_date, region"
+F10084,route:POST /api/v1/time-off/holidays;test:twb-timeoff::holiday_calendars_by_country_and_region_are_imported_and_shown,"name, start_date, end_date, region, enabled"
+F10085,route:POST /api/v1/time-off/leave-types;test:twb-timeoff::leave_types_are_made_listed_edited_and_deleted_only_when_free,plus carryover_max_hours and carryover_expiry
+F10086,route:POST /api/v1/time-off/leave-types;test:twb-timeoff::leave_types_are_made_listed_edited_and_deleted_only_when_free,"same as old, plus carry-over fields"
+F10087,route:POST /api/v1/time-off/requests;test:twb-timeoff::a_request_needs_right_dates_and_a_leave_type_and_submits_or_stays_draft,plus half-day flags
+F10088,route:POST /api/v1/time-off/requests;test:twb-timeoff::a_request_needs_right_dates_and_a_leave_type_and_submits_or_stays_draft,plus half-day flags
+F10089,route:GET /api/v1/time-off/holidays;test:twb-timeoff::holiday_calendars_by_country_and_region_are_imported_and_shown,"start_date, end_date"
+F10090,route:GET /api/v1/time-off/leave-types;test:twb-timeoff::leave_types_are_made_listed_edited_and_deleted_only_when_free,enabled_only
+F10091,route:GET /api/v1/time-off/requests;test:twb-timeoff::an_approver_approves_and_rejects_and_other_people_do_not_see_the_request,"status, user_id, start_date, end_date"
+F10092,route:POST /api/v1/time-off/requests/{id}/reject;test:twb-timeoff::an_approver_approves_and_rejects_and_other_people_do_not_see_the_request,comment
+F10093,route:POST /api/v1/time-off/requests/{id}/reject;test:twb-timeoff::an_approver_approves_and_rejects_and_other_people_do_not_see_the_request,comment
+F10094,route:GET /api/v1/time-off/balances;test:twb-timeoff::balances_use_accrual_carryover_and_the_year_of_the_date,"user_id for admins, as_of for any date"
+F10095,route:GET /api/v1/time-off/balances;screen:/time-off;test:twb-timeoff::balances_use_accrual_carryover_and_the_year_of_the_date,"six old fields, plus accrued_hours and carried_over_hours"
+F10096,test:twb-timeoff::calendar_overlays_and_work_day_checks_use_approved_time_off_and_holidays,"public get_time_off_for_calendar; request_id, status, leave_type"
+F10097,route:GET /api/v1/time-off/requests;column:time_off_requests.status;test:twb-timeoff::a_request_needs_right_dates_and_a_leave_type_and_submits_or_stays_draft,"draft, submitted, approved, rejected, cancelled"
+F10098,column:leave_types.accrual_hours_per_month,
+F10099,column:leave_types.annual_allowance_hours,
+F10100,column:leave_types.code,
+F10101,column:leave_types.created_at,
+F10102,column:leave_types.enabled,
+F10103,column:leave_types.id,
+F10104,column:leave_types.is_paid,
+F10105,column:leave_types.name,
+F10106,column:leave_types.updated_at,
+F10107,column:time_off_requests.created_at,
+F10108,column:time_off_requests.end_date,
+F10109,column:time_off_requests.end_half_day,
+F10110,column:time_off_requests.id,
+F10111,column:time_off_requests.leave_type_id,
+F10112,column:time_off_requests.requested_comment,
+F10113,column:time_off_requests.requested_hours,
+F10114,column:time_off_requests.review_comment,
+F10115,column:time_off_requests.reviewed_at,
+F10116,column:time_off_requests.reviewed_by,
+F10117,column:time_off_requests.start_date,
+F10118,column:time_off_requests.start_half_day,
+F10119,column:time_off_requests.status,
+F10120,column:time_off_requests.submitted_at,
+F10121,column:time_off_requests.updated_at,
+F10122,column:time_off_requests.user_id,
+F10123,route:GET /api/v1/time-off/requests/{id}/pdf;screen:/time-off/:id;test:twb-timeoff::the_pdf_form_is_a_pdf_for_the_owner_and_the_approver_only,twb_pdf::render_report
+F10124,route:POST /api/v1/time-off/requests;test:twb-timeoff::a_request_needs_right_dates_and_a_leave_type_and_submits_or_stays_draft,store::create_request
+F10125,route:DELETE /api/v1/time-off/holidays/{id};test:twb-timeoff::holiday_calendars_by_country_and_region_are_imported_and_shown,store::delete_holiday
+F10126,route:DELETE /api/v1/time-off/requests/{id};test:twb-timeoff::delete_rules_follow_the_old_program,store::delete_request
+F10127,route:DELETE /api/v1/time-off/leave-types/{id};test:twb-timeoff::leave_types_are_made_listed_edited_and_deleted_only_when_free,store::delete_leave_type
+F10128,test:twb-timeoff::calendar_overlays_and_work_day_checks_use_approved_time_off_and_holidays,public get_holidays_for_calendar
+F10129,route:GET /api/v1/time-off/balances;test:twb-timeoff::balances_use_accrual_carryover_and_the_year_of_the_date,store::balances
+F10130,route:GET /api/v1/time-off/balances;test:twb-timeoff::overtime_leave_type_caps_a_request_at_the_years_overtime,store::get_overtime_leave_type
+F10131,test:twb-timeoff::calendar_overlays_and_work_day_checks_use_approved_time_off_and_holidays,public get_time_off_for_calendar
+F10132,test:twb-timeoff::calendar_overlays_and_work_day_checks_use_approved_time_off_and_holidays,store::is_expected_work_day
+F10133,test:twb-timeoff::calendar_overlays_and_work_day_checks_use_approved_time_off_and_holidays,store::is_holiday
+F10134,route:GET /api/v1/time-off/leave-types;test:twb-timeoff::leave_types_are_made_listed_edited_and_deleted_only_when_free,store::list_leave_types
+F10135,route:POST /api/v1/time-off/requests/{id}/approve;route:POST /api/v1/time-off/requests/{id}/reject;test:twb-timeoff::an_approver_approves_and_rejects_and_other_people_do_not_see_the_request,store::review_request
+F10136,test:twb-timeoff::attendance_sync_helpers_and_the_suggested_leave_time,store::suggested_leave_datetime_local
+F10137,test:twb-timeoff::attendance_sync_helpers_and_the_suggested_leave_time,attendance::sync_all_approved_time_off
+F10138,test:twb-timeoff::attendance_sync_helpers_and_the_suggested_leave_time,attendance::sync_company_holidays
+F10139,test:twb-timeoff::an_approver_approves_and_rejects_and_other_people_do_not_see_the_request;test:twb-timeoff::attendance_sync_helpers_and_the_suggested_leave_time,attendance::sync_time_off_request
+F10140,route:GET /api/v1/time-off/requests/{id}/pdf;screen:/time-off/:id;test:twb-timeoff::the_pdf_form_is_a_pdf_for_the_owner_and_the_approver_only,crate::pdf
+F10141,route:GET /api/v1/time-off/requests/{id};route:GET /api/v1/time-off/requests/{id}/pdf;test:twb-timeoff::an_approver_approves_and_rejects_and_other_people_do_not_see_the_request,"owner, admin or approver sees the row; another person gets 404"
+F10142,route:GET /api/v1/time-off/requests/{id}/pdf;test:twb-timeoff::the_pdf_form_is_a_pdf_for_the_owner_and_the_approver_only,Text sections of the report PDF
+F10143,route:GET /api/v1/time-off/requests/{id}/pdf;test:twb-timeoff::the_pdf_form_is_a_pdf_for_the_owner_and_the_approver_only,safe() in crate::pdf
+F10144,column:leave_types.id;column:leave_types.name;column:leave_types.code;column:leave_types.is_paid;column:leave_types.annual_allowance_hours;column:leave_types.accrual_hours_per_month;column:leave_types.enabled;test:twb-timeoff::leave_types_are_made_listed_edited_and_deleted_only_when_free,plus carry-over columns in 0002_carryover.sql
+F10145,column:time_off_requests.id;column:time_off_requests.user_id;column:time_off_requests.leave_type_id;column:time_off_requests.start_date;column:time_off_requests.end_date;column:time_off_requests.status;test:twb-timeoff::a_request_needs_right_dates_and_a_leave_type_and_submits_or_stays_draft,
