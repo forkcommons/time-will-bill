@@ -31,7 +31,7 @@ where
             Ok(detail)
         })
         .await?;
-    Ok(reply(&detail)?)
+    reply(&detail)
 }
 
 fn reply(detail: &Detail) -> Result<Json<Value>> {

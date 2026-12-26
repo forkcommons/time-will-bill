@@ -622,10 +622,9 @@ pub fn add_costs(
         }
         costs.push(cost);
     }
-    let mut position = store::next_position(tx, id)?;
-    for planned in costlines::plan_lines(&costs, layout)? {
+    let first = store::next_position(tx, id)?;
+    for (position, planned) in (first..).zip(costlines::plan_lines(&costs, layout)?) {
         let mut item = store::blank_item(id, position);
-        position += 1;
         item.description = planned.description;
         item.quantity = Dec4::from_int(1)?;
         item.unit_price = planned.unit_price;
@@ -681,13 +680,12 @@ pub fn add_fees(tx: &Tx, user: &User, id: i64, fee_ids: &[i64]) -> Result<Invoic
     let before = draft(tx, id)?;
     let reach = hours::reach_of(tx, user, &before)?;
     let fees = twb_prices::fees::check_for_bill(tx, id, fee_ids)?;
-    let mut position = store::next_position(tx, id)?;
-    for (fee, description) in fees {
+    let first = store::next_position(tx, id)?;
+    for (position, (fee, description)) in (first..).zip(fees) {
         if !reach.project_ids.contains(&fee.project_id) {
             return Err(Error::not_found("Fee not found."));
         }
         let mut item = store::blank_item(id, position);
-        position += 1;
         item.description = description;
         item.quantity = Dec4::from_int(1)?;
         item.unit_price = fee.amount;

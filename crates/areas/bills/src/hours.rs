@@ -311,6 +311,9 @@ pub struct Planned {
     pub short: Vec<i64>,
 }
 
+/// Hours without a rate: `(project, person)` to (whom to name, hours, entries).
+type NoRate = BTreeMap<(Option<i64>, i64), (String, Dec4, Vec<i64>)>;
+
 /// The lines these entries become. `billed`: the hours billed of each entry (after prepaid hours).
 pub fn plan(
     r: &Reader,
@@ -324,7 +327,7 @@ pub fn plan(
     let pattern = lines::date_pattern(&date_format);
     let project_name = name_of(r, inv.project_id)?;
     let mut rated = Vec::new();
-    let mut without: BTreeMap<(Option<i64>, i64), (String, Dec4, Vec<i64>)> = BTreeMap::new();
+    let mut without = NoRate::new();
     let mut by_id = HashMap::new();
     for e in entries {
         let hours = billed.get(&e.id).copied().unwrap_or(Dec4::ZERO);
