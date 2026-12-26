@@ -5219,12 +5219,20 @@ dependencies = [
 name = "twb-ai"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "regex",
  "rusqlite",
  "serde",
  "serde_json",
  "tokio",
+ "tracing",
  "ts-rs",
+ "twb-approvals",
+ "twb-chat",
  "twb-core",
+ "twb-settings",
+ "twb-time",
 ]
 
 [[package]]
@@ -5271,12 +5279,18 @@ dependencies = [
 name = "twb-bank"
 version = "0.1.0"
 dependencies = [
+ "chrono",
+ "csv",
+ "regex",
+ "roxmltree",
  "rusqlite",
  "serde",
  "serde_json",
  "tokio",
  "ts-rs",
+ "twb-bills",
  "twb-core",
+ "twb-settings",
 ]
 
 [[package]]
