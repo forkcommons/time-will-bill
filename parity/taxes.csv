@@ -7,17 +7,17 @@ F08600,route:POST /api/v1/tax-rules; test:twb-taxes::an_admin_makes_lists_change
 F08601,test:twb-taxes::a_rate_prints_without_useless_zeros,words::format_rate
 F08602,test:twb-taxes::offices_with_dollars_say_tax_and_others_vat,words::default_vat_letter
 F08603,test:twb-taxes::offices_with_dollars_say_tax_and_others_vat,words::tax_word
-F08604,test:twb-taxes::the_tax_number_printed_is_the_vat_number_else_the_registration_number; test:twb-pdf::bill_prints_two_taxes_discount_part_payments_signature_and_all_stamps,words::tax_number; name in crates/pdf/src/context.rs
-F08605,test:twb-pdf::bill_prints_two_taxes_discount_part_payments_signature_and_all_stamps,buyer.vat_number in crates/pdf/src/context.rs
-F08606,test:twb-taxes::a_rate_prints_without_useless_zeros,the caller of the PDF hands over words::format_rate
-F08607,test:twb-pdf::bill_prints_two_taxes_discount_part_payments_signature_and_all_stamps,has_second_tax in crates/pdf/src/context.rs
-F08608,test:twb-taxes::the_tax_number_printed_is_the_vat_number_else_the_registration_number; test:twb-pdf::bill_prints_two_taxes_discount_part_payments_signature_and_all_stamps,company_tax_id in crates/pdf/src/context.rs
-F08609,test:twb-pdf::bill_prints_two_taxes_discount_part_payments_signature_and_all_stamps,company_vat_number in crates/pdf/src/context.rs
-F08610,test:twb-pdf::bill_prints_two_taxes_discount_part_payments_signature_and_all_stamps,tax2_amount in crates/pdf/src/context.rs
-F08611,test:twb-pdf::bill_prints_two_taxes_discount_part_payments_signature_and_all_stamps,tax2_rate in crates/pdf/src/context.rs
-F08612,test:twb-pdf::bill_prints_two_taxes_discount_part_payments_signature_and_all_stamps,tax_amount in crates/pdf/src/context.rs
-F08613,test:twb-pdf::bill_prints_two_taxes_discount_part_payments_signature_and_all_stamps,tax_lines in crates/pdf/src/context.rs
-F08614,test:twb-pdf::bill_prints_two_taxes_discount_part_payments_signature_and_all_stamps,tax_rate in crates/pdf/src/context.rs
+F08604,,OPEN: no HTML bill design offers this name yet (design area). values: twb_taxes::words::tax_number
+F08605,,OPEN: no HTML bill design offers this name yet (design area). values: crates/pdf/src/context.rs or twb_taxes::math::totals
+F08606,,OPEN: no HTML bill design offers this name yet (design area). values: twb_taxes::words::format_rate
+F08607,,OPEN: no HTML bill design offers this name yet (design area). values: crates/pdf/src/context.rs or twb_taxes::math::totals
+F08608,,OPEN: no HTML bill design offers this name yet (design area). values: twb_taxes::words::tax_number
+F08609,,OPEN: no HTML bill design offers this name yet (design area). values: crates/pdf/src/context.rs or twb_taxes::math::totals
+F08610,,OPEN: no HTML bill design offers this name yet (design area). values: crates/pdf/src/context.rs or twb_taxes::math::totals
+F08611,,OPEN: no HTML bill design offers this name yet (design area). values: crates/pdf/src/context.rs or twb_taxes::math::totals
+F08612,,OPEN: no HTML bill design offers this name yet (design area). values: crates/pdf/src/context.rs or twb_taxes::math::totals
+F08613,,OPEN: no HTML bill design offers this name yet (design area). values: crates/pdf/src/context.rs or twb_taxes::math::totals
+F08614,,OPEN: no HTML bill design offers this name yet (design area). values: crates/pdf/src/context.rs or twb_taxes::math::totals
 F08615,test:twb-taxes::a_yes_or_no_is_true_false_1_or_0,words::is_ticked
 F08616,test:twb-taxes::a_yes_or_no_is_true_false_1_or_0,words::parse_flag
 F08617,merged:F08616,
