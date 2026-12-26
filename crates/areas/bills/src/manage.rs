@@ -78,8 +78,9 @@ pub fn open_hours(r: &Reader, user: &User, choice: &FromWork) -> Result<Vec<hour
         r,
         &Reach {
             project_ids: projects_of(r, user, choice)?,
-            client_entries: (choice.project_ids.is_empty() && hours::may_bill_client_time(r, user)?)
-                .then_some(choice.client_id),
+            client_entries: (choice.project_ids.is_empty()
+                && hours::may_bill_client_time(r, user)?)
+            .then_some(choice.client_id),
             from: choice.from,
             to: choice.to,
         },
@@ -348,7 +349,9 @@ fn correctable(tx: &Tx, id: i64, reason: &str) -> Result<(Invoice, String)> {
         inv.status(),
         Status::Issued | Status::Sent | Status::Overdue
     ) {
-        return Err(Error::conflict("Only an issued, unpaid invoice can be corrected."));
+        return Err(Error::conflict(
+            "Only an issued, unpaid invoice can be corrected.",
+        ));
     }
     if status::has_payments(tx, &inv)? {
         return Err(Error::conflict(
@@ -358,7 +361,10 @@ fn correctable(tx: &Tx, id: i64, reason: &str) -> Result<(Invoice, String)> {
     }
     let reason = reason.trim();
     if reason.is_empty() {
-        return Err(Error::field("reason", "Enter the reason for the cancellation."));
+        return Err(Error::field(
+            "reason",
+            "Enter the reason for the cancellation.",
+        ));
     }
     Ok((inv, reason.chars().take(REASON_MAX).collect()))
 }
@@ -682,4 +688,3 @@ pub fn from_entries(
         },
     )
 }
-

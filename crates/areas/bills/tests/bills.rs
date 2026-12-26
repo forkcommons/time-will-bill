@@ -1,0 +1,578 @@
+//! Bills through the real doors. The clock is 2026-03-04 10:00 UTC, the money EUR.
+
+use twb_core::rusqlite::params;
+use twb_core::serde_json::{Value, json};
+use twb_core::testing::{Client, TestApp};
+
+const BASE: &str = "/api/v1/invoices";
+
+async fn app() -> TestApp {
+    let app = TestApp::new(vec![
+        twb_settings::area(),
+        twb_users::area(),
+        twb_taxes::area(),
+        twb_entities::area(),
+        twb_approvals::area(),
+        twb_clients::area(),
+        twb_prices::area(),
+        twb_expenses::area(),
+        twb_bills::area(),
+    ])
+    .await;
+    app.write(|tx| {
+        tx.execute(
+            "INSERT INTO clients (id, name, email, created_at, updated_at, custom_fields)
+             VALUES (1, 'Acme', 'pay@acme.test', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', NULL),
+                    (2, 'Bolt', NULL, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', NULL)",
+            [],
+        )?;
+        tx.execute(
+            "INSERT INTO projects (id, name, client_id, hourly_rate, created_at, updated_at)
+             VALUES (1, 'Web', 1, 1000000, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'),
+                    (2, 'App', 1, 800000, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'),
+                    (3, 'Other', 2, 500000, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+            [],
+        )?;
+        Ok(())
+    })
+    .await;
+    app
+}
+
+/// A finished, billable hour entry on a project.
+async fn entry(app: &TestApp, user: i64, project: i64, day: &str, seconds: i64) -> i64 {
+    let day = day.to_owned();
+    app.write(move |tx| {
+        let start = format!("{day}T08:00:00Z");
+        tx.execute(
+            "INSERT INTO time_entries (user_id, project_id, work_date, start_time, end_time,
+               duration_seconds, billable, notes, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, 'work', ?4, ?4)",
+            params![
+                user,
+                project,
+                day,
+                start,
+                format!("{day}T18:00:00Z"),
+                seconds
+            ],
+        )?;
+        Ok(tx.last_insert_rowid())
+    })
+    .await
+}
+
+async fn count(app: &TestApp, sql: &'static str) -> i64 {
+    app.read(move |r| Ok(r.query_row(sql, [], |x| x.get(0))?))
+        .await
+}
+
+async fn make(who: &Client, body: Value) -> Value {
+    let reply = who.post(BASE, body).await;
+    assert_eq!(reply.status, 201, "{}", reply.json);
+    reply.json["invoice"].clone()
+}
+
+fn two_lines() -> Value {
+    json!({
+        "client_id": 1,
+        "tax_rate": "19",
+        "lines": [
+            { "description": "Design", "quantity": "2", "unit_price": "100" },
+            { "description": "Hosting", "quantity": "1", "unit_price": "10.01" },
+        ],
+    })
+}
+
+fn id(v: &Value) -> i64 {
+    v["id"].as_i64().expect("id")
+}
+
+fn money(v: &Value) -> f64 {
+    v.as_str()
+        .and_then(|s| s.parse().ok())
+        .or_else(|| v.as_f64())
+        .unwrap_or_else(|| panic!("no number: {v}"))
+}
+
+async fn status(who: &Client, invoice: i64, new: &str) -> (u16, Value) {
+    let reply = who
+        .post(
+            &format!("{BASE}/{invoice}/status"),
+            json!({ "new_status": new }),
+        )
+        .await;
+    (reply.status, reply.json)
+}
+
+#[tokio::test]
+async fn a_new_bill_has_its_number_sums_and_due_date() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let inv = make(&admin, two_lines()).await;
+    assert_eq!(inv["status"], "draft");
+    assert_eq!(money(&inv["subtotal"]), 210.01);
+    assert_eq!(money(&inv["tax_amount"]), 39.90);
+    assert_eq!(money(&inv["total_amount"]), 249.91);
+    assert_eq!(inv["client_name"], "Acme");
+    assert_eq!(inv["items"].as_array().map(Vec::len), Some(2));
+    let second = make(&admin, two_lines()).await;
+    assert_ne!(inv["invoice_number"], second["invoice_number"]);
+
+    let list = admin.get(BASE).await;
+    assert_eq!(list.json["pagination"]["total"], 2);
+    assert_eq!(money(&list.json["summary"][0]["total_amount"]), 499.82);
+}
+
+#[tokio::test]
+async fn wrong_input_is_refused_with_the_field() {
+    let app = app().await;
+    let admin = app.admin().await;
+    for (body, field) in [
+        (json!({}), "client_id"),
+        (json!({ "client_id": 9 }), "client_id"),
+        (json!({ "client_id": 1, "project_id": 3 }), "project_id"),
+        (json!({ "client_id": 1, "tax_rate": "-1" }), "tax_rate"),
+        (
+            json!({ "client_id": 1, "currency_code": "XXQ" }),
+            "currency_code",
+        ),
+        (
+            json!({ "client_id": 1, "issue_date": "2026-03-04", "due_date": "2026-03-01" }),
+            "due_date",
+        ),
+        (
+            json!({ "client_id": 1, "lines": [{ "description": " " }] }),
+            "description",
+        ),
+        (
+            json!({ "client_id": 1, "lines": [{ "description": "x", "quantity": "-1" }] }),
+            "quantity",
+        ),
+    ] {
+        let reply = admin.post(BASE, body.clone()).await;
+        assert_eq!(reply.status, 400, "{body}: {}", reply.json);
+        assert!(
+            reply.json.to_string().contains(field),
+            "{body}: {}",
+            reply.json
+        );
+    }
+    assert_eq!(count(&app, "SELECT count(*) FROM invoices").await, 0);
+}
+
+#[tokio::test]
+async fn two_people_at_the_same_time_get_two_numbers() {
+    let app = app().await;
+    let a = app.admin().await;
+    let b = app.manager().await;
+    let body = json!({ "client_id": 1 });
+    let (one, two, three, four) = tokio::join!(
+        a.post(BASE, body.clone()),
+        b.post(BASE, body.clone()),
+        a.post(BASE, body.clone()),
+        b.post(BASE, body.clone()),
+    );
+    for reply in [one, two, three, four] {
+        assert_eq!(reply.status, 201, "{}", reply.json);
+    }
+    assert_eq!(
+        count(&app, "SELECT count(DISTINCT invoice_number) FROM invoices").await,
+        4
+    );
+    let same = a
+        .post(BASE, json!({ "client_id": 1, "invoice_number": "A-7" }))
+        .await;
+    assert_eq!(same.status, 201, "{}", same.json);
+    let again = a
+        .post(BASE, json!({ "client_id": 1, "invoice_number": "A-7" }))
+        .await;
+    assert_ne!(again.status, 201, "{}", again.json);
+}
+
+#[tokio::test]
+async fn another_persons_bill_is_not_found_and_prices_are_hidden() {
+    let app = app().await;
+    let admin = app.admin().await;
+    // Sees clients and projects, but no prices and no bills of others.
+    let member = app
+        .with_permissions(&["view_clients", "view_projects"])
+        .await;
+    let inv = id(&make(&admin, two_lines()).await);
+    for path in [
+        "",
+        "/pdf",
+        "/addable",
+        "/email-history",
+        "/link",
+        "/export/csv",
+    ] {
+        let reply = member.get(&format!("{BASE}/{inv}{path}")).await;
+        assert_eq!(reply.status, 404, "{path}: {}", reply.json);
+    }
+    for path in [
+        "status",
+        "duplicate",
+        "send-email",
+        "link",
+        "write-off",
+        "lines",
+    ] {
+        let reply = member
+            .post(
+                &format!("{BASE}/{inv}/{path}"),
+                json!({ "new_status": "sent", "description": "x", "reason": "r" }),
+            )
+            .await;
+        assert_eq!(reply.status, 404, "{path}: {}", reply.json);
+    }
+    assert_eq!(member.delete(&format!("{BASE}/{inv}")).await.status, 404);
+    assert_eq!(member.get(BASE).await.json["pagination"]["total"], 0);
+    let bulk = member
+        .post(
+            &format!("{BASE}/bulk-delete"),
+            json!({ "invoice_ids": [inv] }),
+        )
+        .await;
+    assert_eq!(bulk.json["done"], 0, "{}", bulk.json);
+    assert_eq!(bulk.json["skipped"].as_array().map(Vec::len), Some(0));
+    assert_eq!(app.anonymous().get(BASE).await.status, 401);
+
+    let own = make(&member, two_lines()).await;
+    assert!(own["total_amount"].is_null(), "{own}");
+    assert!(own["subtotal"].is_null(), "{own}");
+    assert!(own["items"][0]["unit_price"].is_null(), "{own}");
+}
+
+#[tokio::test]
+async fn hours_become_lines_and_are_free_again_when_the_draft_goes() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let user = admin.user_id;
+    entry(&app, user, 1, "2026-02-10", 5400).await;
+    entry(&app, user, 2, "2026-02-11", 3600).await;
+
+    let options = admin.get(&format!("{BASE}/work-options?client_id=1")).await;
+    assert_eq!(options.status, 200, "{}", options.json);
+    assert_eq!(options.json["entries"].as_array().map(Vec::len), Some(2));
+
+    let reply = admin
+        .post(
+            &format!("{BASE}/from-work"),
+            json!({ "client_id": 1, "hours_layout": "project", "tax_rate": "0" }),
+        )
+        .await;
+    assert_eq!(reply.status, 201, "{}", reply.json);
+    let inv = reply.json["invoice"].clone();
+    assert_eq!(inv["items"].as_array().map(Vec::len), Some(2), "{inv}");
+    assert_eq!(money(&inv["subtotal"]), 230.0, "{inv}");
+
+    // Billed hours are not offered again and cannot be billed twice.
+    let again = admin.get(&format!("{BASE}/work-options?client_id=1")).await;
+    assert_eq!(again.json["entries"].as_array().map(Vec::len), Some(0));
+    let other = id(&make(&admin, json!({ "client_id": 1, "project_id": 1 })).await);
+    let taken = inv["items"][0]["entries"][0]["id"].as_i64().expect("entry");
+    let refused = admin
+        .post(
+            &format!("{BASE}/{other}/add"),
+            json!({ "time_entry_ids": [taken] }),
+        )
+        .await;
+    assert_eq!(refused.status, 409, "{}", refused.json);
+
+    let gone = admin
+        .post(&format!("{BASE}/{}/delete", id(&inv)), json!({}))
+        .await;
+    assert_eq!(gone.status, 200, "{}", gone.json);
+    let free = admin.get(&format!("{BASE}/work-options?client_id=1")).await;
+    assert_eq!(free.json["entries"].as_array().map(Vec::len), Some(2));
+}
+
+#[tokio::test]
+async fn issuing_marks_the_hours_and_cancelling_frees_them() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let time = entry(&app, admin.user_id, 1, "2026-02-10", 3600).await;
+    let reply = admin
+        .post(
+            &format!("{BASE}/from-time-entries"),
+            json!({ "project_id": 1, "time_entry_ids": [time] }),
+        )
+        .await;
+    assert_eq!(reply.status, 201, "{}", reply.json);
+    let inv = id(&reply.json["invoice"]);
+    let (code, body) = status(&admin, inv, "sent").await;
+    assert_eq!(code, 200, "{body}");
+    assert_eq!(
+        count(&app, "SELECT count(*) FROM time_entries WHERE paid = 1").await,
+        1
+    );
+    let (code, _) = status(&admin, inv, "draft").await;
+    assert_eq!(code, 409);
+    let gone = admin.post(&format!("{BASE}/{inv}/delete"), json!({})).await;
+    assert_eq!(gone.status, 409, "{}", gone.json);
+
+    let cancelled = admin
+        .post(
+            &format!("{BASE}/{inv}/cancel"),
+            json!({ "reason": "wrong rate" }),
+        )
+        .await;
+    assert_eq!(cancelled.status, 200, "{}", cancelled.json);
+    assert_eq!(cancelled.json["invoice"]["cancel_reason"], "wrong rate");
+    assert_eq!(
+        count(&app, "SELECT count(*) FROM time_entries WHERE paid = 1").await,
+        0
+    );
+}
+
+#[tokio::test]
+async fn a_bill_that_went_out_does_not_change_silently() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let inv = id(&make(&admin, two_lines()).await);
+    let path = format!("{BASE}/{inv}");
+    status(&admin, inv, "sent").await;
+
+    let money_change = admin
+        .put(
+            &path,
+            json!({ "discount_percent": "10", "confirm_change": true }),
+        )
+        .await;
+    assert_eq!(money_change.status, 409, "{}", money_change.json);
+    let line = admin
+        .post(&format!("{path}/lines"), json!({ "description": "more" }))
+        .await;
+    assert_eq!(line.status, 409, "{}", line.json);
+    let silent = admin.put(&path, json!({ "notes": "new" })).await;
+    assert_eq!(silent.status, 409, "{}", silent.json);
+    let said = admin
+        .put(&path, json!({ "notes": "new", "confirm_change": true }))
+        .await;
+    assert_eq!(said.status, 200, "{}", said.json);
+    assert_eq!(
+        said.json["invoice"]["sent_copies"].as_array().map(Vec::len),
+        Some(1)
+    );
+    assert_eq!(money(&said.json["invoice"]["total_amount"]), 249.91);
+
+    let copy = said.json["invoice"]["sent_copies"][0]["id"]
+        .as_i64()
+        .expect("copy");
+    let pdf = admin.get(&format!("{path}/sent-copies/{copy}")).await;
+    assert_eq!(pdf.status, 200);
+}
+
+#[tokio::test]
+async fn a_bill_waiting_for_approval_cannot_be_sent() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let boss = app.manager().await;
+    let inv = id(&make(&admin, two_lines()).await);
+    let asked = admin
+        .post(
+            &format!("{BASE}/{inv}/request-approval"),
+            json!({ "approver_ids": [boss.user_id] }),
+        )
+        .await;
+    assert_eq!(asked.status, 201, "{}", asked.json);
+    let approval = asked.json["approval"]["id"].as_i64().expect("approval");
+
+    let (code, body) = status(&admin, inv, "sent").await;
+    assert_eq!(code, 409, "{body}");
+    let mail = admin
+        .post(&format!("{BASE}/{inv}/send-email"), json!({}))
+        .await;
+    assert_eq!(mail.status, 409, "{}", mail.json);
+    let bulk = admin
+        .post(
+            &format!("{BASE}/bulk-status"),
+            json!({ "invoice_ids": [inv], "status": "sent" }),
+        )
+        .await;
+    assert_eq!(bulk.json["done"], 0, "{}", bulk.json);
+    assert!(app.mails().await.is_empty());
+
+    let wrong = admin
+        .post(
+            &format!("/api/v1/invoice-approvals/{approval}/approve"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(wrong.status, 403, "{}", wrong.json);
+    let done = boss
+        .post(
+            &format!("/api/v1/invoice-approvals/{approval}/approve"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(done.status, 200, "{}", done.json);
+    assert_eq!(done.json["approval"]["status"], "approved");
+    let now = admin.get(&format!("{BASE}/{inv}")).await;
+    assert_eq!(now.json["invoice"]["status"], "sent", "{}", now.json);
+}
+
+#[tokio::test]
+async fn an_email_goes_out_with_the_pdf_and_the_bill_is_sent() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let inv = id(&make(&admin, two_lines()).await);
+    let sent = admin
+        .post(
+            &format!("{BASE}/{inv}/send-email"),
+            json!({ "custom_message": "Thanks" }),
+        )
+        .await;
+    assert_eq!(sent.status, 200, "{}", sent.json);
+    let mails = app.mails().await;
+    assert_eq!(mails.len(), 1);
+    assert_eq!(mails[0].to, vec!["pay@acme.test".to_owned()]);
+    assert!(mails[0].attachments[0].bytes.starts_with(b"%PDF"));
+    let now = admin.get(&format!("{BASE}/{inv}")).await;
+    assert_eq!(now.json["invoice"]["status"], "sent");
+    assert_eq!(
+        now.json["invoice"]["emails"].as_array().map(Vec::len),
+        Some(1)
+    );
+
+    let no_address = id(&make(&admin, json!({ "client_id": 2 })).await);
+    let refused = admin
+        .post(&format!("{BASE}/{no_address}/send-email"), json!({}))
+        .await;
+    assert_eq!(refused.status, 400, "{}", refused.json);
+}
+
+#[tokio::test]
+async fn a_written_off_bill_is_not_owed_and_can_come_back() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let inv = id(&make(&admin, two_lines()).await);
+    let path = format!("{BASE}/{inv}/write-off");
+    let draft = admin.post(&path, json!({ "reason": "gone" })).await;
+    assert_eq!(draft.status, 409, "{}", draft.json);
+    status(&admin, inv, "sent").await;
+    let empty = admin.post(&path, json!({ "reason": " " })).await;
+    assert_eq!(empty.status, 400, "{}", empty.json);
+    let off = admin
+        .post(&path, json!({ "reason": "client is gone" }))
+        .await;
+    assert_eq!(off.status, 200, "{}", off.json);
+    assert_eq!(off.json["invoice"]["status"], "written_off");
+    assert_eq!(off.json["invoice"]["written_off_date"], "2026-03-04");
+    assert_eq!(money(&off.json["invoice"]["outstanding"]), 0.0);
+    let sums = admin.get(BASE).await;
+    assert_eq!(money(&sums.json["summary"][0]["outstanding_amount"]), 0.0);
+    let back = admin.delete(&path).await;
+    assert_eq!(back.status, 200, "{}", back.json);
+    assert_eq!(back.json["invoice"]["status"], "sent");
+    assert_eq!(money(&back.json["invoice"]["outstanding"]), 249.91);
+}
+
+#[tokio::test]
+async fn a_private_link_shows_the_bill_until_it_is_switched_off() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let nobody = app.anonymous();
+    let inv = id(&make(&admin, two_lines()).await);
+    let link = format!("{BASE}/{inv}/link");
+    assert_eq!(admin.post(&link, json!({})).await.status, 409);
+    status(&admin, inv, "sent").await;
+    let made = admin.post(&link, json!({})).await;
+    assert_eq!(made.status, 200, "{}", made.json);
+    let token = made.json["link"]["token"]
+        .as_str()
+        .expect("token")
+        .to_owned();
+    assert!(token.len() >= 40);
+    let public = format!("/api/v1/public/bills/{token}");
+    let seen = nobody.get(&public).await;
+    assert_eq!(seen.status, 200, "{}", seen.json);
+    assert_eq!(
+        money(&seen.json["invoice"]["total_amount"]),
+        249.91,
+        "{}",
+        seen.json
+    );
+    assert!(!seen.json.to_string().contains("created_by"));
+    assert_eq!(nobody.get(&format!("{public}/pdf")).await.status, 200);
+    assert_eq!(nobody.get("/api/v1/public/bills/nothing").await.status, 404);
+    assert_eq!(admin.delete(&link).await.status, 200);
+    assert_eq!(nobody.get(&public).await.status, 404);
+}
+
+#[tokio::test]
+async fn a_reissue_takes_the_work_to_a_new_draft() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let time = entry(&app, admin.user_id, 1, "2026-02-10", 3600).await;
+    let reply = admin
+        .post(
+            &format!("{BASE}/from-time-entries"),
+            json!({ "project_id": 1, "time_entry_ids": [time] }),
+        )
+        .await;
+    let old = id(&reply.json["invoice"]);
+    status(&admin, old, "sent").await;
+    let new = admin
+        .post(
+            &format!("{BASE}/{old}/reissue"),
+            json!({ "reason": "typo" }),
+        )
+        .await;
+    assert_eq!(new.status, 201, "{}", new.json);
+    let inv = &new.json["invoice"];
+    assert_eq!(inv["status"], "draft");
+    assert_eq!(inv["reissue_of_id"], old);
+    assert_eq!(
+        money(&inv["total_amount"]),
+        money(&reply.json["invoice"]["total_amount"])
+    );
+    assert_eq!(inv["items"][0]["entries"][0]["id"], time);
+    let before = admin.get(&format!("{BASE}/{old}")).await;
+    assert_eq!(before.json["invoice"]["status"], "cancelled");
+    assert_eq!(before.json["invoice"]["reissued_as_id"], inv["id"]);
+    assert_eq!(
+        count(
+            &app,
+            "SELECT count(*) FROM invoice_time_links WHERE released_at IS NULL"
+        )
+        .await,
+        1
+    );
+}
+
+#[tokio::test]
+async fn money_received_blocks_cancelling_and_overdue_is_marked_daily() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let inv = id(&make(&admin, two_lines()).await);
+    status(&admin, inv, "sent").await;
+    app.set_now("2026-06-01T00:00:00Z");
+    app.run_job("bills.mark_overdue").await;
+    assert_eq!(
+        count(
+            &app,
+            "SELECT count(*) FROM invoices WHERE status = 'overdue'"
+        )
+        .await,
+        1
+    );
+    let admin = app.admin().await;
+    let (code, body) = status(&admin, inv, "paid").await;
+    assert_eq!(code, 200, "{body}");
+    assert_eq!(body["invoice"]["payment_status"], "fully_paid");
+    let cancel = admin.delete(&format!("{BASE}/{inv}")).await;
+    assert_eq!(cancel.status, 409, "{}", cancel.json);
+}
+
+#[tokio::test]
+async fn the_list_exports_as_csv() {
+    let app = app().await;
+    let admin = app.admin().await;
+    make(&admin, two_lines()).await;
+    let csv = admin.get(&format!("{BASE}/export")).await;
+    assert_eq!(csv.status, 200);
+    assert!(csv.text().contains("Acme"), "{}", csv.text());
+    assert!(csv.text().contains("249.91"), "{}", csv.text());
+}

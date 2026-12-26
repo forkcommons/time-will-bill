@@ -1,6 +1,7 @@
 //! Making a bill: its header, its number and the lines typed in with it.
 
 use serde::Deserialize;
+use ts_rs::TS;
 use twb_core::rusqlite::{OptionalExtension, params};
 use twb_core::serde_json::{Value, json};
 use twb_core::{Change, Date, Dec4, Error, Reader, Result, Tx, User};
@@ -11,7 +12,7 @@ use twb_entities::store as entities;
 use crate::store::{self, Invoice, Item};
 
 /// A line typed in.
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, TS)]
 #[serde(default)]
 pub struct NewLine {
     pub description: String,

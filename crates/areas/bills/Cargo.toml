@@ -21,3 +21,6 @@ twb-pdf = { path = "../../pdf" }
 [dev-dependencies]
 twb-core = { workspace = true, features = ["testing"] }
 tokio.workspace = true
+twb-settings = { path = "../settings" }
+twb-users = { path = "../users" }
+twb-approvals = { path = "../approvals" }

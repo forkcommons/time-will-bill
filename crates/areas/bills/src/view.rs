@@ -57,7 +57,7 @@ const SPEC: ListSpec = ListSpec {
     ],
     price_sort: &[("total", "i.total_amount")],
     cost_sort: &[],
-    default_sort: "i.created_at DESC, i.id DESC",
+    default_sort: "-created",
     search: &[
         "i.invoice_number",
         "i.printed_number",
@@ -72,7 +72,11 @@ fn scope(user: &User, filter: &mut Filter, asked: &ListFilter) {
         filter.bind("i.created_by = ?", user.id);
     }
     if let Some(status) = asked.status.as_deref().filter(|s| !s.is_empty()) {
-        let status = if status == "void" { "cancelled" } else { status };
+        let status = if status == "void" {
+            "cancelled"
+        } else {
+            status
+        };
         filter.bind("i.status = ?", status.to_owned());
     }
     if let Some(p) = asked.payment_status.as_deref().filter(|s| !s.is_empty()) {
@@ -86,13 +90,7 @@ fn scope(user: &User, filter: &mut Filter, asked: &ListFilter) {
     }
 }
 
-fn outstanding(
-    status: &str,
-    total: Dec4,
-    late: Dec4,
-    paid: Dec4,
-    credited: Dec4,
-) -> Result<Dec4> {
+fn outstanding(status: &str, total: Dec4, late: Dec4, paid: Dec4, credited: Dec4) -> Result<Dec4> {
     let status = Status::parse(status).unwrap_or(Status::Draft);
     Ok(math::owed(
         status,
@@ -100,12 +98,7 @@ fn outstanding(
     ))
 }
 
-pub fn page(
-    r: &Reader,
-    user: &User,
-    query: &ListQuery,
-    asked: &ListFilter,
-) -> Result<Page<Row>> {
+pub fn page(r: &Reader, user: &User, query: &ListQuery, asked: &ListFilter) -> Result<Page<Row>> {
     let mut query = query.clone();
     if query.q.is_none() {
         query.q = asked.search.clone();
@@ -202,8 +195,8 @@ pub fn summary(r: &Reader, user: &User) -> Result<Vec<Summary>> {
             _ => {}
         }
         s.outstanding_amount = s.outstanding_amount.add(open)?;
-        let late = status == "overdue"
-            || (matches!(status.as_str(), "issued" | "sent") && due < today);
+        let late =
+            status == "overdue" || (matches!(status.as_str(), "issued" | "sent") && due < today);
         if late {
             s.overdue_amount = s.overdue_amount.add(open)?;
         }
@@ -322,12 +315,11 @@ pub fn detail(r: &Reader, id: i64) -> Result<Detail> {
             total_amount: o.amount,
         })
         .collect();
-    let reissued_as_id = r
-        .query_row(
-            "SELECT max(id) FROM invoices WHERE reissue_of_id = ?1",
-            [id],
-            |x| x.get(0),
-        )?;
+    let reissued_as_id = r.query_row(
+        "SELECT max(id) FROM invoices WHERE reissue_of_id = ?1",
+        [id],
+        |x| x.get(0),
+    )?;
     Ok(Detail {
         project_name,
         items: lines(r, id)?,
@@ -400,9 +392,7 @@ pub fn public(r: &Reader, token: &str) -> Result<PublicBill> {
     let seller = inv
         .seller_snapshot
         .as_deref()
-        .and_then(|t| {
-            twb_core::serde_json::from_str::<twb_entities::store::SellerSnapshot>(t).ok()
-        })
+        .and_then(|t| twb_core::serde_json::from_str::<twb_entities::store::SellerSnapshot>(t).ok())
         .map(|s| s.legal_name);
     Ok(PublicBill {
         number: inv.display_number().to_owned(),

@@ -130,7 +130,10 @@ pub fn update_header(tx: &Tx, user: &User, id: i64, change: &HeaderChange) -> Re
         inv.due_date = d;
     }
     if inv.due_date < inv.issue_date {
-        return Err(Error::field("due_date", "The due date is before the issue date"));
+        return Err(Error::field(
+            "due_date",
+            "The due date is before the issue date",
+        ));
     }
     if let Some(project) = change.project_id {
         create::check_project(tx, user, inv.client_id, project)?;
@@ -160,7 +163,10 @@ pub fn update_header(tx: &Tx, user: &User, id: i64, change: &HeaderChange) -> Re
     }
     if let Some(a) = change.discount_amount {
         if a.is_negative() {
-            return Err(Error::field("discount_amount", "The discount cannot be below 0."));
+            return Err(Error::field(
+                "discount_amount",
+                "The discount cannot be below 0.",
+            ));
         }
         inv.discount_amount = a;
     }
@@ -177,7 +183,9 @@ pub fn update_header(tx: &Tx, user: &User, id: i64, change: &HeaderChange) -> Re
     // From, payment account, Bill to.
     if change.billing_entity_id.is_some() || change.payment_account_id.is_some() {
         if status != Status::Draft && change.billing_entity_id.is_some() {
-            return Err(Error::conflict("The sender of a sent invoice cannot change."));
+            return Err(Error::conflict(
+                "The sender of a sent invoice cannot change.",
+            ));
         }
         let entity = change.billing_entity_id.or(inv.billing_entity_id);
         let account = change.payment_account_id.or_else(|| {
@@ -377,7 +385,10 @@ fn apply_line(item: &mut Item, change: &LineChange) -> Result<()> {
     }
     if let Some(a) = change.discount_amount {
         if a.is_negative() {
-            return Err(Error::field("discount_amount", "The discount cannot be below 0."));
+            return Err(Error::field(
+                "discount_amount",
+                "The discount cannot be below 0.",
+            ));
         }
         item.discount_amount = a;
     }
@@ -596,9 +607,14 @@ pub fn add_costs(
             return Err(Error::not_found("Project cost not found"));
         }
         if !cost.billable || cost.invoiced {
-            return Err(Error::conflict("A cost is not billable or is already on a bill."));
+            return Err(Error::conflict(
+                "A cost is not billable or is already on a bill.",
+            ));
         }
-        if !cost.currency_code.eq_ignore_ascii_case(&before.currency_code) {
+        if !cost
+            .currency_code
+            .eq_ignore_ascii_case(&before.currency_code)
+        {
             return Err(Error::conflict(format!(
                 "A cost in {} cannot go on a bill in {}.",
                 cost.currency_code, before.currency_code
@@ -743,10 +759,11 @@ pub fn remove_expense(tx: &Tx, id: i64, expense: i64) -> Result<Invoice> {
 pub fn add_goods(tx: &Tx, user: &User, id: i64, good_ids: &[i64]) -> Result<Invoice> {
     let before = draft(tx, id)?;
     let reach = hours::reach_of(tx, user, &before)?;
-    let (_, skipped) =
-        twb_prices::goods::add_to_bill(tx, id, &reach.project_ids, good_ids)?;
+    let (_, skipped) = twb_prices::goods::add_to_bill(tx, id, &reach.project_ids, good_ids)?;
     if skipped > 0 {
-        return Err(Error::conflict("Some of these goods cannot go on this bill."));
+        return Err(Error::conflict(
+            "Some of these goods cannot go on this bill.",
+        ));
     }
     finished(tx, id, &before, "Goods added")
 }
@@ -826,8 +843,7 @@ pub fn addable(r: &Reader, user: &User, id: i64) -> Result<Addable> {
         expenses: open_expenses(r, user, &inv)?
             .into_iter()
             .filter(|e| {
-                e.invoice_id.is_none()
-                    && e.currency_code.eq_ignore_ascii_case(&inv.currency_code)
+                e.invoice_id.is_none() && e.currency_code.eq_ignore_ascii_case(&inv.currency_code)
             })
             .collect(),
         goods,

@@ -306,6 +306,35 @@ pub fn delete(tx: &Tx, id: i64) -> Result<Option<String>> {
     crate::hours::release_time(tx, id, "invoice deleted")?;
     tx.log(Change::deleted("invoice", id, &inv.invoice_number).before(&inv))?;
     store::announce(tx, "invoice.deleted", &inv)?;
+    // What belongs to the bill alone goes with it. A payment or credit note on it keeps it.
+    for table in [
+        "invoice_items",
+        "invoice_emails",
+        "invoice_approvals",
+        "invoice_images",
+    ] {
+        tx.execute(&format!("DELETE FROM {table} WHERE invoice_id = ?1"), [id])?;
+    }
     tx.execute("DELETE FROM invoices WHERE id = ?1", [id])?;
     Ok(gap)
+}
+
+/// The daily job: an issued or sent bill past its due day, not fully paid, is overdue.
+pub fn mark_overdue(tx: &Tx) -> Result<usize> {
+    let ids: Vec<i64> = {
+        let mut q = tx.prepare(
+            "SELECT id FROM invoices WHERE due_date < ?1 AND status IN ('sent', 'issued')
+               AND coalesce(payment_status, 'unpaid') <> 'fully_paid'",
+        )?;
+        q.query_map([tx.today()?], |x| x.get(0))?
+            .collect::<twb_core::rusqlite::Result<_>>()?
+    };
+    for id in &ids {
+        tx.execute(
+            "UPDATE invoices SET status = 'overdue', updated_at = ?1 WHERE id = ?2",
+            params![tx.now(), id],
+        )?;
+        store::announce(tx, "invoice.overdue", &store::get(tx, *id)?)?;
+    }
+    Ok(ids.len())
 }
