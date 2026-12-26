@@ -5561,6 +5561,7 @@ dependencies = [
  "tokio",
  "ts-rs",
  "twb-core",
+ "twb-tasks",
 ]
 
 [[package]]
