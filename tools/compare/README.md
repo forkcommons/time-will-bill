@@ -35,7 +35,7 @@ python tools/compare/compare.py --scenario rate_basic
 ```
 
 `compare.py` makes a temporary data folder and a free port (127.0.0.1:0), starts
-`twb --data <folder> --host 127.0.0.1 --port <port>` (these flags are a GUESS,
+`twb --data <folder> --listen 127.0.0.1 --port <port>` (these flags are a GUESS,
 see `TWB_ARGS`), waits for `GET /api/v1/health`, runs `new.py`, compares every
 value with `results/old/<scenario>.json`, prints only the differences, and
 stops the process it started by its PID. Exit 1 on an unknown difference or a

@@ -49,7 +49,7 @@ KNOWN_FILE = os.path.join(HERE, "known.json")
 
 # GUESS: command line of the new program (not built yet). ARCHITECTURE.md says
 # only the data folder, address and port come from the command line.
-TWB_ARGS = ["--data", "{data}", "--host", "127.0.0.1", "--port", "{port}"]
+TWB_ARGS = ["--data", "{data}", "--listen", "127.0.0.1", "--port", "{port}"]
 # Health door from parity/functions.csv F00708.
 HEALTH_PATH = "/api/v1/health"
 
