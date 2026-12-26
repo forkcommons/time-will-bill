@@ -319,8 +319,6 @@ pub const OFFICE: &[Setting] = &[
         "Kiosk default movement",
     ),
     // Backup, export, look and help
-    Setting::int("backup_retention_days", "30", "Keep backups for days"),
-    Setting::text("backup_time", "02:00", "Backup time of day"),
     Setting::choice("export_delimiter", DELIMITERS, ",", "CSV export delimiter"),
     Setting::text("mail_test_recipient", "", "Address for test mails"),
     Setting::bool("ai_enabled", false, "AI helper"),
@@ -512,8 +510,6 @@ pub fn area() -> Area {
                 "kiosk_allow_camera_scanning",
                 "kiosk_require_reason_for_adjustments",
                 "kiosk_default_movement_type",
-                "backup_retention_days",
-                "backup_time",
                 "export_delimiter",
                 "mail_test_recipient",
                 "ai_enabled",

@@ -160,8 +160,6 @@ export const workFields = (): Field[] => [
     name: "kiosk_default_movement_type", label: t("Kiosk default movement"), type: "choice", required: true,
     options: choices([["adjustment", "Adjustment"], ["transfer", "Transfer"], ["sale", "Sale"], ["rent", "Rent"], ["purchase", "Purchase"]]),
   },
-  { name: "backup_retention_days", label: t("Keep backups for days"), type: "number" },
-  { name: "backup_time", label: t("Backup time of day"), type: "time" },
   { name: "export_delimiter", label: t("CSV export delimiter"), type: "choice", required: true, options: choices([[",", "Comma (,)"], [";", "Semicolon (;)"], ["\t", "Tab"]]) },
   { name: "ai_enabled", label: t("AI helper"), type: "switch" },
   {
