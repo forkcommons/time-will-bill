@@ -5494,6 +5494,12 @@ dependencies = [
  "tokio",
  "ts-rs",
  "twb-core",
+ "twb-entities",
+ "twb-expenses",
+ "twb-pdf",
+ "twb-prices",
+ "twb-settings",
+ "twb-taxes",
 ]
 
 [[package]]
