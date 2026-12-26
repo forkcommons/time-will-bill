@@ -4,7 +4,7 @@
 use serde::Deserialize;
 use ts_rs::TS;
 use twb_core::rusqlite::{OptionalExtension, params};
-use twb_core::{Change, Date, Error, Reader, Result, Tx};
+use twb_core::{Change, Date, Dec4, Error, Reader, Result, Tx};
 use twb_entities::numbering;
 
 use crate::math::{self, Status};
@@ -243,6 +243,108 @@ pub fn set_with_warnings(
         crate::sent::keep(tx, &inv, new.name())?;
     }
     Ok((inv, warnings))
+}
+
+/// The money on a bill changed. `paid` is the amount paid now (`None`: the sum of the bill's
+/// completed payments); the payment status follows. A settled bill becomes paid (a draft gets its
+/// number and its hours are billed, past the approval gate); a paid bill no longer settled is sent
+/// again. `cancel_reason`: a full credit note cancels the bill, even when it was paid. The caller
+/// writes the events of its own action.
+pub fn settle(
+    tx: &Tx,
+    id: i64,
+    paid: Option<Dec4>,
+    cancel_reason: Option<&str>,
+) -> Result<Invoice> {
+    let before = store::get(tx, id)?;
+    let old = before.status();
+    let total_paid = match paid {
+        Some(value) => value,
+        None => tx.query_row(
+            "SELECT coalesce(sum(amount), 0) FROM payments WHERE invoice_id = ?1
+               AND coalesce(status, 'completed') = 'completed'",
+            [id],
+            |x| x.get::<_, Dec4>(0),
+        )?,
+    };
+    let state = math::PaymentStatus::of(total_paid, before.total_amount);
+    let now = tx.now();
+    tx.execute(
+        "UPDATE invoices SET amount_paid = ?1, payment_status = ?2, updated_at = ?3 WHERE id = ?4",
+        params![total_paid, state.name(), now, id],
+    )?;
+    if let Some(reason) = cancel_reason {
+        if old != Status::Cancelled {
+            tx.execute(
+                "UPDATE invoices SET status = 'cancelled', cancel_reason = ?1, updated_at = ?2 WHERE id = ?3",
+                params![reason, now, id],
+            )?;
+            crate::hours::release_time(tx, id, "invoice cancelled by a credit note")?;
+        }
+        let inv = store::get(tx, id)?;
+        tx.log(
+            Change::updated("invoice", id, &inv.invoice_number)
+                .before(&before)
+                .after(&inv),
+        )?;
+        return Ok(inv);
+    }
+    let mut inv = before.clone();
+    inv.amount_paid = total_paid;
+    inv.payment_status = state.name().to_owned();
+    let target = math::status_after_payment(old, state);
+    if target != old {
+        if target == Status::Paid {
+            // The approval gate holds: a bill asked for approval and not given cannot go out.
+            check_approved(tx, id)?;
+            if old == Status::Draft {
+                give_number(
+                    tx,
+                    &mut inv,
+                    &StatusChange {
+                        new_status: "paid".into(),
+                        ..Default::default()
+                    },
+                    Status::Paid,
+                )?;
+                // The buyer's details as they are on the day the bill leaves draft.
+                tx.execute(
+                    "UPDATE invoices SET (client_name, client_email, client_address) =
+                       (SELECT name, email, address FROM clients WHERE clients.id = invoices.client_id)
+                     WHERE id = ?1",
+                    [id],
+                )?;
+            }
+            tx.execute(
+                "UPDATE invoices SET status = 'paid', updated_at = ?1 WHERE id = ?2",
+                params![now, id],
+            )?;
+            inv.status = "paid".into();
+            mark_hours(tx, &inv)?;
+            if tx.setting::<bool>("inventory_reduce_on_invoice_paid")? {
+                let actor = tx.actor().user_id;
+                twb_stock::reservations::ensure_invoice_reservations(tx, id, actor)?;
+                twb_stock::reservations::reduce_for_invoice(tx, id, actor)?;
+            }
+        } else {
+            tx.execute(
+                "UPDATE invoices SET status = ?1, updated_at = ?2 WHERE id = ?3",
+                params![target.name(), now, id],
+            )?;
+        }
+    }
+    let updated = store::get(tx, id)?;
+    if updated.amount_paid != before.amount_paid
+        || updated.payment_status != before.payment_status
+        || updated.status != before.status
+    {
+        tx.log(
+            Change::updated("invoice", id, &updated.invoice_number)
+                .before(&before)
+                .after(&updated),
+        )?;
+    }
+    Ok(updated)
 }
 
 /// Writes a bill off: it is not owed any more. It can be undone.
