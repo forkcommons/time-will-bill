@@ -1,6 +1,7 @@
-//! Reading and writing the tables of badges and leaderboards (`badges`, `user_badges`,
-//! `leaderboards`, `leaderboard_entries`). The old program: app/models/gamification.py,
-//! app/services/gamification_service.py, app/routes/gamification.py.
+//! Reading and writing `badges` and `user_badges` (the tables of this area) and the badge
+//! catalog. The old program: app/models/gamification.py, app/services/gamification_service.py,
+//! app/routes/gamification.py. The leaderboard tables `leaderboards` and `leaderboard_entries`
+//! belong to the crm area: their reads, calculation and the daily job call `twb_crm::gamification`.
 
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -8,8 +9,6 @@ use ts_rs::TS;
 use twb_core::rusqlite::types::Value as SqlValue;
 use twb_core::rusqlite::{Connection, OptionalExtension, Row, params, params_from_iter};
 use twb_core::{App, Audience, Change, Dec4, Error, Event, Instant, Reader, Result, Tx};
-
-use crate::rules;
 
 // ---------------------------------------------------------------------------
 // Types sent to the screens
@@ -59,37 +58,8 @@ pub struct CatalogBadge {
     pub unit: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
-pub struct Leaderboard {
-    pub id: i64,
-    pub name: String,
-    pub description: Option<String>,
-    pub leaderboard_type: String,
-    pub period: String,
-    pub scope: Option<String>,
-    pub config: Option<Value>,
-    pub is_active: bool,
-}
-
-#[derive(Debug, Clone, Serialize, TS)]
-pub struct EntryUser {
-    pub id: i64,
-    pub username: String,
-    pub display_name: String,
-    pub avatar_url: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, TS)]
-pub struct LeaderboardEntry {
-    pub id: i64,
-    pub leaderboard_id: i64,
-    pub user_id: i64,
-    pub rank: i64,
-    pub score: Dec4,
-    pub period_start: Instant,
-    pub period_end: Instant,
-    pub user: Option<EntryUser>,
-}
+// The leaderboard tables belong to the crm area (`twb_crm::gamification`).
+pub use twb_crm::gamification::{Leaderboard, LeaderboardEntry, LeaderboardUser};
 
 // ---------------------------------------------------------------------------
 // Badges
@@ -576,15 +546,7 @@ pub fn ensure_defaults(tx: &Tx) -> Result<()> {
         |x| x.get(0),
     )?;
     if boards == 0 {
-        tx.execute(
-            "INSERT INTO leaderboards (name, description, leaderboard_type, period, scope, config,
-                 is_active, created_at, updated_at)
-             VALUES ('Weekly Hours', 'Hours tracked this week', 'time_tracked', 'weekly', 'global', NULL,
-                 1, ?1, ?1)",
-            [now],
-        )?;
-        let id = tx.last_insert_rowid();
-        tx.log(Change::created("leaderboard", id, "Weekly Hours"))?;
+        twb_crm::gamification::ensure_default_board(tx)?;
     }
     Ok(())
 }
@@ -685,7 +647,7 @@ pub async fn on_event(app: App, event: Event) -> Result<()> {
 }
 
 // ---------------------------------------------------------------------------
-// Leaderboards and scores
+// Leaderboards (the tables, the door and the job are in the crm area)
 // ---------------------------------------------------------------------------
 
 fn read_board(row: &Row) -> twb_core::rusqlite::Result<Leaderboard> {
@@ -705,33 +667,12 @@ fn read_board(row: &Row) -> twb_core::rusqlite::Result<Leaderboard> {
 const BOARD_COLUMNS: &str =
     "id, name, description, leaderboard_type, period, scope, config, is_active";
 
-pub fn board_by_id(r: &Connection, id: i64) -> Result<Option<Leaderboard>> {
-    Ok(r.query_row(
-        &format!("SELECT {BOARD_COLUMNS} FROM leaderboards WHERE id = ?1"),
-        [id],
-        read_board,
-    )
-    .optional()?)
-}
-
 pub fn active_boards(r: &Connection) -> Result<Vec<Leaderboard>> {
     let mut q = r.prepare(&format!(
         "SELECT {BOARD_COLUMNS} FROM leaderboards WHERE is_active = 1 ORDER BY name ASC, id ASC"
     ))?;
     let rows = q.query_map([], read_board)?;
     Ok(rows.collect::<twb_core::rusqlite::Result<_>>()?)
-}
-
-/// The first active board in the order of the old API (`filter_by(is_active=True).first()`).
-pub fn first_active_board(r: &Connection) -> Result<Option<Leaderboard>> {
-    Ok(r.query_row(
-        &format!(
-            "SELECT {BOARD_COLUMNS} FROM leaderboards WHERE is_active = 1 ORDER BY id ASC LIMIT 1"
-        ),
-        [],
-        read_board,
-    )
-    .optional()?)
 }
 
 pub fn all_boards(r: &Connection) -> Result<Vec<Leaderboard>> {
@@ -742,127 +683,24 @@ pub fn all_boards(r: &Connection) -> Result<Vec<Leaderboard>> {
     Ok(rows.collect::<twb_core::rusqlite::Result<_>>()?)
 }
 
-pub fn period_dates(r: &Reader, period: &str) -> Result<(Instant, Instant)> {
-    let tz = r.office_zone()?;
-    let today = r.today()?;
-    rules::period_dates(today, tz, r.now(), period)
-}
-
-/// `_calculate_scores`: (user id, score) in the order of the ranking (highest first).
-pub fn calculate_scores(
-    r: &Reader,
-    leaderboard_type: &str,
-    start: Instant,
-    end: Instant,
-) -> Result<Vec<(i64, Dec4)>> {
-    let mut scores: Vec<(i64, Dec4)> = Vec::new();
-    match leaderboard_type {
-        "time_tracked" => {
-            let mut q = r.prepare(
-                "SELECT user_id, coalesce(sum(duration_seconds), 0) FROM time_entries
-                 WHERE start_time >= ?1 AND start_time <= ?2 AND end_time IS NOT NULL
-                 GROUP BY user_id",
-            )?;
-            let rows = q.query_map(params![start, end], |x| {
-                Ok((x.get::<_, i64>(0)?, x.get::<_, i64>(1)?))
-            })?;
-            for row in rows {
-                let (user_id, seconds) = row?;
-                scores.push((user_id, Dec4::hours_from_seconds(seconds)?));
-            }
-        }
-        "tasks_completed" => {
-            let mut q = r.prepare(
-                "SELECT a.user_id, count(t.id) FROM task_assignees a JOIN tasks t ON t.id = a.task_id
-                 WHERE t.status = 'done' AND t.updated_at >= ?1 AND t.updated_at <= ?2
-                 GROUP BY a.user_id",
-            )?;
-            let rows = q.query_map(params![start, end], |x| {
-                Ok((x.get::<_, i64>(0)?, x.get::<_, i64>(1)?))
-            })?;
-            for row in rows {
-                let (user_id, count) = row?;
-                scores.push((user_id, Dec4::from_int(count)?));
-            }
-        }
-        "points" => {
-            let mut q = r.prepare(
-                "SELECT ub.user_id, coalesce(sum(b.points), 0) FROM user_badges ub
-                 JOIN badges b ON b.id = ub.badge_id
-                 WHERE ub.earned_at >= ?1 AND ub.earned_at <= ?2
-                 GROUP BY ub.user_id",
-            )?;
-            let rows = q.query_map(params![start, end], |x| {
-                Ok((x.get::<_, i64>(0)?, x.get::<_, i64>(1)?))
-            })?;
-            for row in rows {
-                let (user_id, points) = row?;
-                scores.push((user_id, Dec4::from_int(points)?));
-            }
-        }
-        "streak" => {
-            let today = r.today()?;
-            let mut q = r.prepare("SELECT id FROM users WHERE is_active = 1 ORDER BY id")?;
-            let users: Vec<i64> = q
-                .query_map([], |x| x.get(0))?
-                .collect::<twb_core::rusqlite::Result<_>>()?;
-            for user_id in users {
-                let days = streak(r, user_id, today)?;
-                scores.push((user_id, Dec4::from_int(days)?));
-            }
-        }
-        "projects_completed" => {
-            let mut q = r.prepare(
-                "SELECT t.user_id, count(DISTINCT p.id) FROM time_entries t
-                 JOIN projects p ON p.id = t.project_id
-                 WHERE p.status = 'archived' AND t.end_time IS NOT NULL
-                   AND p.updated_at >= ?1 AND p.updated_at <= ?2
-                 GROUP BY t.user_id",
-            )?;
-            let rows = q.query_map(params![start, end], |x| {
-                Ok((x.get::<_, i64>(0)?, x.get::<_, i64>(1)?))
-            })?;
-            for row in rows {
-                let (user_id, count) = row?;
-                scores.push((user_id, Dec4::from_int(count)?));
-            }
-        }
-        _ => {}
-    }
-    scores.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-    Ok(scores)
-}
-
 const ENTRY_SELECT: &str = "SELECT e.id, e.leaderboard_id, e.user_id, e.rank, e.score,
-    e.period_start, e.period_end, u.id, u.username, u.full_name, u.avatar_filename
-  FROM leaderboard_entries e LEFT JOIN users u ON u.id = e.user_id";
+    e.period_start, e.period_end, u.id, u.username, coalesce(nullif(trim(u.full_name), ''), u.username),
+    u.avatar_filename
+  FROM leaderboard_entries e JOIN users u ON u.id = e.user_id";
 
 fn avatar_url(stored: Option<&str>) -> Option<String> {
-    stored
-        .filter(|s| !s.is_empty())
-        .map(|s| format!("/api/v1/avatars/{}", s.rsplit('/').next().unwrap_or(s)))
+    let name = stored?.trim();
+    if name.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "/api/v1/avatars/{}",
+        name.rsplit('/').next().unwrap_or(name)
+    ))
 }
 
 fn read_entry(row: &Row) -> twb_core::rusqlite::Result<LeaderboardEntry> {
-    let user_id: Option<i64> = row.get(7)?;
-    let user = match user_id {
-        Some(id) => {
-            let username: String = row.get(8)?;
-            let full_name: Option<String> = row.get(9)?;
-            let display_name = full_name
-                .map(|n| n.trim().to_owned())
-                .filter(|n| !n.is_empty())
-                .unwrap_or_else(|| username.clone());
-            let avatar: Option<String> = row.get(10)?;
-            Some(EntryUser {
-                id,
-                username,
-                display_name,
-                avatar_url: avatar_url(avatar.as_deref()),
-            })
-        }
-        None => None,
-    };
+    let avatar: Option<String> = row.get(10)?;
     Ok(LeaderboardEntry {
         id: row.get(0)?,
         leaderboard_id: row.get(1)?,
@@ -871,104 +709,34 @@ fn read_entry(row: &Row) -> twb_core::rusqlite::Result<LeaderboardEntry> {
         score: row.get(4)?,
         period_start: row.get(5)?,
         period_end: row.get(6)?,
-        user,
+        user: Some(LeaderboardUser {
+            id: row.get(7)?,
+            username: row.get(8)?,
+            display_name: row.get(9)?,
+            avatar_url: avatar_url(avatar.as_deref()),
+        }),
     })
 }
 
-/// `calculate_leaderboard`: compute the scores of the board for its period and save the ranking.
-pub fn calculate(tx: &Tx, leaderboard_id: i64) -> Result<Vec<LeaderboardEntry>> {
-    let board = board_by_id(tx, leaderboard_id)?
-        .ok_or_else(|| Error::not_found("Leaderboard not found"))?;
-    let (start, end) = period_dates(tx, &board.period)?;
-    let scores = calculate_scores(tx, &board.leaderboard_type, start, end)?;
-    tx.execute(
-        "DELETE FROM leaderboard_entries WHERE leaderboard_id = ?1 AND period_start = ?2",
-        params![leaderboard_id, start],
-    )?;
-    let now = tx.now();
-    for (index, (user_id, score)) in scores.iter().enumerate() {
-        tx.execute(
-            "INSERT INTO leaderboard_entries (leaderboard_id, user_id, rank, score, period_start,
-                 period_end, entry_metadata, calculated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, ?7)",
-            params![
-                leaderboard_id,
-                user_id,
-                (index + 1) as i64,
-                score,
-                start,
-                end,
-                now
-            ],
-        )?;
-    }
-    entries_for(tx, leaderboard_id, start, 100)
-}
-
-fn entries_for(
-    r: &Connection,
-    leaderboard_id: i64,
-    period_start: Instant,
-    limit: i64,
-) -> Result<Vec<LeaderboardEntry>> {
-    let mut q = r.prepare(&format!(
-        "{ENTRY_SELECT} WHERE e.leaderboard_id = ?1 AND e.period_start = ?2
-         ORDER BY e.rank ASC, e.id ASC LIMIT ?3"
-    ))?;
-    let rows = q.query_map(params![leaderboard_id, period_start, limit], read_entry)?;
-    Ok(rows.collect::<twb_core::rusqlite::Result<_>>()?)
-}
-
-/// `get_leaderboard`: the saved ranking of the board for its current period.
-pub fn current_entries(
-    r: &Reader,
-    leaderboard_id: i64,
-    limit: i64,
-) -> Result<Vec<LeaderboardEntry>> {
-    let Some(board) = board_by_id(r, leaderboard_id)? else {
-        return Ok(Vec::new());
-    };
-    let (start, _end) = period_dates(r, &board.period)?;
-    entries_for(r, leaderboard_id, start, limit)
-}
-
-/// `get_user_rank`: the entry of the person on the board for its current period, if any.
+/// `get_user_rank`: the entry of the person on the board for its current period, if any. Reads the
+/// saved ranking with SQL; the ranking itself is calculated and saved by `twb_crm::gamification`.
 pub fn user_rank(
     r: &Reader,
-    leaderboard_id: i64,
+    board: &Leaderboard,
     user_id: i64,
 ) -> Result<Option<LeaderboardEntry>> {
-    let Some(board) = board_by_id(r, leaderboard_id)? else {
-        return Ok(None);
-    };
-    let (start, _end) = period_dates(r, &board.period)?;
+    let tz = r.office_zone()?;
+    let today = r.today()?;
+    let period = twb_crm::rules::period_dates(&board.period, r.now(), today, tz)?;
     Ok(r.query_row(
         &format!(
             "{ENTRY_SELECT} WHERE e.leaderboard_id = ?1 AND e.user_id = ?2 AND e.period_start = ?3
              ORDER BY e.id LIMIT 1"
         ),
-        params![leaderboard_id, user_id, start],
+        params![board.id, user_id, period.start],
         read_entry,
     )
     .optional()?)
-}
-
-/// `recalculate_gamification_leaderboards`: the daily job of all active boards.
-pub async fn job_recalculate(app: App) -> Result<()> {
-    let ids: Vec<i64> = app
-        .read(|r| {
-            let mut q = r.prepare("SELECT id FROM leaderboards WHERE is_active = 1 ORDER BY id")?;
-            let rows = q.query_map([], |x| x.get(0))?;
-            Ok(rows.collect::<twb_core::rusqlite::Result<_>>()?)
-        })
-        .await?;
-    for id in ids {
-        if app.stopping() {
-            break;
-        }
-        app.write(move |tx| calculate(tx, id).map(|_| ())).await?;
-    }
-    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -1098,13 +866,14 @@ pub fn create_leaderboard(tx: &Tx, input: NewLeaderboard) -> Result<Option<Leade
         params![name, description, leaderboard_type, period, now],
     )?;
     let id = tx.last_insert_rowid();
-    let board = board_by_id(tx, id)?.ok_or_else(|| Error::internal("leaderboard vanished"))?;
+    let board = twb_crm::gamification::find_board(tx, id)?
+        .ok_or_else(|| Error::internal("leaderboard vanished"))?;
     tx.log(Change::created("leaderboard", id, &board.name).after(&board))?;
     Ok(Some(board))
 }
 
 pub fn toggle_leaderboard(tx: &Tx, id: i64) -> Result<Option<(String, bool)>> {
-    let Some(old) = board_by_id(tx, id)? else {
+    let Some(old) = twb_crm::gamification::find_board(tx, id)? else {
         return Ok(None);
     };
     let active = !old.is_active;
@@ -1112,7 +881,8 @@ pub fn toggle_leaderboard(tx: &Tx, id: i64) -> Result<Option<(String, bool)>> {
         "UPDATE leaderboards SET is_active = ?1, updated_at = ?2 WHERE id = ?3",
         params![active, tx.now(), id],
     )?;
-    let new = board_by_id(tx, id)?.ok_or_else(|| Error::internal("leaderboard vanished"))?;
+    let new = twb_crm::gamification::find_board(tx, id)?
+        .ok_or_else(|| Error::internal("leaderboard vanished"))?;
     tx.log(
         Change::updated("leaderboard", id, &new.name)
             .before(&old)

@@ -95,7 +95,9 @@ fn query_id(raw: Option<&str>) -> Option<i64> {
         .and_then(|s| s.parse::<i64>().ok())
 }
 
-pub async fn leaderboard(c: Ctx, Query(q): Query<BoardQuery>) -> Result<Json<LeaderboardReply>> {
+/// The board page of the leaderboard screen: the ranking of a board, with the entry of the
+/// signed-in person. The ranking is calculated by the crm area, which owns the tables.
+pub async fn view(c: Ctx, Query(q): Query<BoardQuery>) -> Result<Json<LeaderboardReply>> {
     let user = c.user()?;
     let board_id = query_id(q.board_id.as_deref());
     let limit = query_id(q.limit.as_deref())
@@ -106,8 +108,8 @@ pub async fn leaderboard(c: Ctx, Query(q): Query<BoardQuery>) -> Result<Json<Lea
     let reply = c
         .write(move |tx| {
             let board = match board_id {
-                Some(id) => store::board_by_id(tx, id)?,
-                None => store::first_active_board(tx)?,
+                Some(id) => twb_crm::gamification::find_board(tx, id)?,
+                None => twb_crm::gamification::first_active_board(tx)?,
             };
             let Some(board) = board else {
                 return Ok(LeaderboardReply {
@@ -116,9 +118,9 @@ pub async fn leaderboard(c: Ctx, Query(q): Query<BoardQuery>) -> Result<Json<Lea
                     my_rank: None,
                 });
             };
-            store::calculate(tx, board.id)?;
-            let entries = store::current_entries(tx, board.id, limit)?;
-            let my_rank = store::user_rank(tx, board.id, user.id)?;
+            twb_crm::gamification::calculate_leaderboard(tx, board.id)?;
+            let entries = twb_crm::gamification::get_leaderboard(tx, &board, limit)?;
+            let my_rank = store::user_rank(tx, &board, user.id)?;
             Ok(LeaderboardReply {
                 leaderboard: Some(board),
                 entries,

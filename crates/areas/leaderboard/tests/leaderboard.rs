@@ -3,6 +3,7 @@ use twb_core::testing::{Client, TestApp};
 
 async fn app() -> TestApp {
     TestApp::new(vec![
+        twb_crm::area(),
         twb_leaderboard::area(),
         twb_time::area(),
         twb_tasks::area(),
@@ -99,7 +100,7 @@ async fn defaults_are_seeded_once_with_the_weekly_board() {
     assert_eq!(list[0]["scope"], "global");
     assert_eq!(list[0]["is_active"], true);
 
-    let board = ann.get("/api/v1/gamification/leaderboard").await;
+    let board = ann.get("/api/v1/leaderboard/view").await;
     assert_eq!(board.status, 200, "{}", board.json);
     assert_eq!(board.json["leaderboard"]["name"], "Weekly Hours");
     assert_eq!(board.json["entries"], json!([]));
@@ -492,7 +493,7 @@ async fn leaderboards_rank_hours_tasks_points_and_streaks() {
     entry(&app, ann.user_id, "2026-03-03", 3600, true, true).await;
     entry(&app, admin.user_id, "2026-02-20", 3600, true, true).await;
 
-    let hours = admin.get("/api/v1/gamification/leaderboard").await;
+    let hours = admin.get("/api/v1/leaderboard/view").await;
     assert_eq!(hours.status, 200, "{}", hours.json);
     assert_eq!(hours.json["leaderboard"]["name"], "Weekly Hours");
     let entries = hours.json["entries"].as_array().unwrap();
@@ -508,16 +509,14 @@ async fn leaderboards_rank_hours_tasks_points_and_streaks() {
     assert_eq!(entries[1]["rank"], 2);
     assert_eq!(entries[1]["user_id"], ann.user_id);
     assert_eq!(entries[1]["score"], 3);
-    let my = admin.get("/api/v1/gamification/leaderboard").await;
+    let my = admin.get("/api/v1/leaderboard/view").await;
     assert_eq!(my.json["my_rank"], Value::Null);
-    let ann_board = ann.get("/api/v1/gamification/leaderboard").await;
+    let ann_board = ann.get("/api/v1/leaderboard/view").await;
     assert_eq!(ann_board.json["my_rank"]["rank"], 2);
     assert_eq!(ann_board.json["my_rank"]["score"], 3);
-    let limited = admin.get("/api/v1/gamification/leaderboard?limit=1").await;
+    let limited = admin.get("/api/v1/leaderboard/view?limit=1").await;
     assert_eq!(limited.json["entries"].as_array().unwrap().len(), 1);
-    let capped = admin
-        .get("/api/v1/gamification/leaderboard?limit=500")
-        .await;
+    let capped = admin.get("/api/v1/leaderboard/view?limit=500").await;
     assert_eq!(capped.status, 200);
 
     // A second board: streak, daily.
@@ -551,9 +550,7 @@ async fn leaderboards_rank_hours_tasks_points_and_streaks() {
         .unwrap();
     let streak_id = streak_board["id"].as_i64().unwrap();
     let streak = admin
-        .get(&format!(
-            "/api/v1/gamification/leaderboard?board_id={streak_id}"
-        ))
+        .get(&format!("/api/v1/leaderboard/view?board_id={streak_id}"))
         .await;
     assert_eq!(streak.status, 200, "{}", streak.json);
     assert_eq!(streak.json["leaderboard"]["leaderboard_type"], "streak");
@@ -601,9 +598,7 @@ async fn leaderboards_rank_hours_tasks_points_and_streaks() {
         .unwrap();
     let points_id = points_board["id"].as_i64().unwrap();
     let points = admin
-        .get(&format!(
-            "/api/v1/gamification/leaderboard?board_id={points_id}"
-        ))
+        .get(&format!("/api/v1/leaderboard/view?board_id={points_id}"))
         .await;
     let entries = points.json["entries"].as_array().unwrap();
     assert_eq!(entries.len(), 1, "{}", points.json);
@@ -611,8 +606,8 @@ async fn leaderboards_rank_hours_tasks_points_and_streaks() {
     assert_eq!(entries[0]["score"], 10);
 
     // The daily job recalculates every board and keeps one row for each person.
-    app.run_job("recalculate_leaderboards").await;
-    let after = admin.get("/api/v1/gamification/leaderboard").await;
+    app.run_job("recalculate_gamification_leaderboards").await;
+    let after = admin.get("/api/v1/leaderboard/view").await;
     let weekly = after.json["entries"].as_array().unwrap();
     assert_eq!(weekly.len(), 2, "{}", after.json);
     assert_eq!(weekly[0]["user_id"], bob.user_id);
@@ -678,9 +673,7 @@ async fn leaderboards_rank_hours_tasks_points_and_streaks() {
         .unwrap();
     let tasks_id = tasks_board["id"].as_i64().unwrap();
     let tasks = admin
-        .get(&format!(
-            "/api/v1/gamification/leaderboard?board_id={tasks_id}"
-        ))
+        .get(&format!("/api/v1/leaderboard/view?board_id={tasks_id}"))
         .await;
     let entries = tasks.json["entries"].as_array().unwrap();
     assert_eq!(entries.len(), 1, "{}", tasks.json);
@@ -718,9 +711,7 @@ async fn leaderboards_rank_hours_tasks_points_and_streaks() {
         .unwrap();
     let project_id = project_board["id"].as_i64().unwrap();
     let projects = admin
-        .get(&format!(
-            "/api/v1/gamification/leaderboard?board_id={project_id}"
-        ))
+        .get(&format!("/api/v1/leaderboard/view?board_id={project_id}"))
         .await;
     let entries = projects.json["entries"].as_array().unwrap();
     assert_eq!(entries.len(), 1, "{}", projects.json);
@@ -805,7 +796,7 @@ async fn only_admins_manage_badges_boards_and_the_api_needs_its_scope() {
         member.get("/api/v1/leaderboard/boards").await.json["boards"],
         json!([])
     );
-    let none = member.get("/api/v1/gamification/leaderboard").await;
+    let none = member.get("/api/v1/leaderboard/view").await;
     assert_eq!(none.status, 200, "{}", none.json);
     assert_eq!(none.json["leaderboard"], Value::Null);
     assert_eq!(none.json["entries"], json!([]));

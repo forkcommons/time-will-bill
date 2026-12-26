@@ -1,7 +1,7 @@
 id,where,note
 F13518,route:GET /api/v1/gamification/badges;test:twb-leaderboard::defaults_are_seeded_once_with_the_weekly_board,old API v1 badges; active ordered by points
 F13519,route:GET /api/v1/gamification/badges;screen:/leaderboard,both old routes are one door now
-F13520,route:GET /api/v1/gamification/leaderboard;test:twb-leaderboard::leaderboards_rank_hours_tasks_points_and_streaks,old gamification leaderboard page API; ?board_id= and ?limit= accepted
+F13520,route:GET /api/v1/gamification/leaderboard;test:twb-crm::the_leaderboard_ranks_time_tracked_work_and_the_job_recalculates_it;test:twb-leaderboard::leaderboards_rank_hours_tasks_points_and_streaks,"old door now belongs to the crm area (tables and job); the screen uses /api/v1/leaderboard/view"
 F13521,route:GET /api/v1/gamification/me;test:twb-leaderboard::me_shows_the_streak_and_live_progress_of_the_catalog,old API v1 me; the reply has badges points streak catalog
 F13522,route:GET /api/v1/gamification/me;screen:/leaderboard,both old routes are one door now
 F13523,route:POST /api/v1/admin/gamification;test:twb-leaderboard::custom_badges_count_tasks_streaks_projects_and_progress,
@@ -72,7 +72,7 @@ F13587,kit:Badge;screen:/issues,priority colour through the kit Badge
 F13588,kit:Badge;screen:/issues,status colour through the kit Badge
 F13589,route:GET /api/v1/gamification/me;test:twb-leaderboard::me_shows_the_streak_and_live_progress_of_the_catalog,
 F13590,test:twb-leaderboard::units_match_the_old_service;route:GET /api/v1/gamification/leaderboard,
-F13591,route:GET /api/v1/gamification/me;route:GET /api/v1/gamification/leaderboard;test:twb-leaderboard::leaderboards_rank_hours_tasks_points_and_streaks,gamification service; also gives the period dates
+F13591,route:GET /api/v1/gamification/leaderboard;test:twb-crm::the_leaderboard_ranks_time_tracked_work_and_the_job_recalculates_it;test:twb-leaderboard::leaderboards_rank_hours_tasks_points_and_streaks,"period dates and scores are in crm; badges and awarding are in the leaderboard area"
 F13592,route:POST /api/v1/focus-sessions/start;test:twb-time::focus_session_runs_cycles_and_stops_its_entry,focus sessions live in the time area (twb-time)
 F13593,screen:/admin/gamification,
 F13594,screen:/admin/gamification,
@@ -87,7 +87,7 @@ F13602,screen:/admin/gamification,
 F13603,screen:/admin/gamification,
 F13604,route:POST /api/v1/admin/gamification;screen:/admin/gamification,
 F13605,route:POST /api/v1/admin/gamification;test:twb-leaderboard::custom_badges_count_tasks_streaks_projects_and_progress,
-F13606,route:GET /api/v1/gamification/leaderboard;test:twb-leaderboard::leaderboards_rank_hours_tasks_points_and_streaks,
+F13606,route:GET /api/v1/gamification/leaderboard;test:twb-crm::the_leaderboard_ranks_time_tracked_work_and_the_job_recalculates_it,twb_crm::gamification::calculate_scores
 F13607,test:twb-leaderboard::custom_badges_count_tasks_streaks_projects_and_progress,
 F13608,test:twb-leaderboard::export_of_user_focus_sessions_gives_the_old_shape,twb_leaderboard::store::export_of_user_focus_sessions for the export area
 F13609,test:twb-leaderboard::export_of_user_focus_sessions_gives_the_old_shape,ExportedFocusSession
@@ -95,7 +95,7 @@ F13610,route:GET /api/v1/gamification/me;test:twb-leaderboard::me_shows_the_stre
 F13611,route:GET /api/v1/gamification/me;test:twb-leaderboard::me_shows_the_streak_and_live_progress_of_the_catalog,
 F13612,test:twb-leaderboard::me_shows_the_streak_and_live_progress_of_the_catalog,
 F13613,route:GET /api/v1/gamification/badges;test:twb-leaderboard::defaults_are_seeded_once_with_the_weekly_board,
-F13614,screen:/leaderboard;route:GET /api/v1/gamification/me;route:GET /api/v1/gamification/leaderboard,
+F13614,screen:/leaderboard;route:GET /api/v1/leaderboard/view;route:GET /api/v1/gamification/me,"the page reads badges from me and the ranking from the view door"
 F13615,screen:/admin/gamification;route:GET /api/v1/admin/gamification;route:POST /api/v1/admin/gamification,
 F13616,merged:F01948,Pomodoro default on the profile settings screen; users area
 F13617,merged:F01951,Pomodoro default on the profile settings screen; users area

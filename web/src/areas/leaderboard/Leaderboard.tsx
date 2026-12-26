@@ -31,6 +31,7 @@ import {
   rarityLabel,
   rarityTone,
   scoreUnit,
+  viewApi,
 } from "./parts.tsx";
 import type { BoardsReply, LeaderboardReply, MeReply } from "./types/index.ts";
 
@@ -50,7 +51,7 @@ export default function LeaderboardPage() {
   const board = useQuery({
     queryKey: ["leaderboard", "board", boardId],
     queryFn: () =>
-      api.get<LeaderboardReply>(`${leaderboardApi}/leaderboard`, {
+      api.get<LeaderboardReply>(viewApi, {
         board_id: boardId || undefined,
       }),
   });

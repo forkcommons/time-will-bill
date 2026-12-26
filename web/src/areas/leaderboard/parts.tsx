@@ -4,6 +4,7 @@ import { t, type Tone } from "../../kit";
 export const leaderboardApi = "/api/v1/gamification";
 export const adminApi = "/api/v1/admin/gamification";
 export const boardsApi = "/api/v1/leaderboard/boards";
+export const viewApi = "/api/v1/leaderboard/view";
 
 export function rarityTone(rarity: string): Tone {
   if (rarity === "legendary") return "warn";

@@ -175,6 +175,22 @@ export function mock(): MockRoute[] {
       };
       return ok(reply);
     }],
+    ["GET", "/api/v1/leaderboard/view", ({ query }) => {
+      const id = query.get("board_id");
+      const board = id ? boards.find((b) => b.id === Number(id)) : boards.find((b) => b.is_active);
+      if (!board) {
+        const reply: LeaderboardReply = { leaderboard: null, entries: [], my_rank: null };
+        return ok(reply);
+      }
+      const limit = Math.min(Math.max(Number(query.get("limit")) || 50, 1), 100);
+      const entries = entriesFor(board);
+      const reply: LeaderboardReply = {
+        leaderboard: board,
+        entries: entries.slice(0, limit),
+        my_rank: entries.find((e) => e.user_id === 1) ?? null,
+      };
+      return ok(reply);
+    }],
     ["GET", "/api/v1/leaderboard/boards", () => {
       const reply: BoardsReply = {
         boards: boards.filter((b) => b.is_active).sort((a, b) => a.name.localeCompare(b.name)),
