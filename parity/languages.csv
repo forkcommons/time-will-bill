@@ -1,24 +1,24 @@
 id,where,note
-F13480,route:POST /api/v1/language;test:twb-languages::a_person_sets_the_own_language_with_the_api;screen:/settings/languages,old POST /api/language; reply {success, language, message}
+F13480,route:POST /api/v1/language;test:twb-languages::a_person_sets_the_own_language_with_the_api;screen:/settings/languages,old POST /api/language; reply {success
 F13481,route:GET /api/v1/i18n/set-language;route:POST /api/v1/i18n/set-language;test:twb-languages::the_old_i18n_form_accepts_query_form_and_json,"lang from the query, a form or JSON; Referer goes back"
 F13482,route:POST /api/v1/language;test:twb-languages::a_person_sets_the_own_language_with_the_api,field language
-F13483,kit:Menu;screen:/settings/languages;screen:/settings/profile,"the person menu of the frame and the language field of the profile settings"
+F13483,kit:Menu;screen:/settings/languages;screen:/settings/profile,the person menu of the frame and the language field of the profile settings
 F13484,none:no usage statistics (plan line 102),old census payload locale only
 F13485,test:twb-languages::the_language_list_and_rtl_set_match_the_old_program;route:GET /api/v1/languages;kit:t,
 F13486,test:twb-languages::the_language_list_and_rtl_set_match_the_old_program;route:GET /api/v1/languages;kit:isRtl,
-F13487,none:Flask-Babel .po to .mo compilation; the new screens load JSON language files built with the program,
-F13488,none:Flask-Babel catalog compilation on start; the new screens load JSON language files built with the program,
-F13489,test:twb-languages::the_status_labels_match_the_old_program;screen:/budgets,"labels module keeps the old map; the budgets screen shows the same texts with t()"
+F13487,"none:Flask-Babel .po to .mo compilation, the new screens load JSON language files built with the program",
+F13488,"none:Flask-Babel catalog compilation on start, the new screens load JSON language files built with the program",
+F13489,test:twb-languages::the_status_labels_match_the_old_program;screen:/budgets,labels module keeps the old map; the budgets screen shows the same texts with t()
 F13490,test:twb-languages::the_status_labels_match_the_old_program;screen:/budgets,
 F13491,test:twb-languages::the_status_labels_match_the_old_program;screen:/budgets,
 F13492,test:twb-languages::the_status_labels_match_the_old_program;screen:/goals;route:GET /api/v1/weekly-goals,
 F13493,test:twb-languages::the_status_labels_match_the_old_program;screen:/goals;screen:/goals/new,
-F13494,test:twb-languages::the_status_labels_match_the_old_program;kit:t,"screens translate these texts with t(); labels module keeps the old map"
+F13494,test:twb-languages::the_status_labels_match_the_old_program;kit:t,screens translate these texts with t(); labels module keeps the old map
 F13495,test:twb-languages::the_status_labels_match_the_old_program;kit:t,
-F13496,none:Flask/Jinja template filter registration; the new screens translate with t() and the labels module,
+F13496,"none:Flask/Jinja template filter registration, the new screens translate with t() and the labels module",
 F13497,test:twb-languages::the_language_files_exist_in_the_screens;kit:t;route:GET /api/v1/languages,
 F13498,test:twb-languages::the_status_labels_match_the_old_program;screen:/budgets;screen:/goals,
-F13499,none:Flask-Babel catalog timestamp check; the new screens load JSON language files built with the program,
+F13499,"none:Flask-Babel catalog timestamp check, the new screens load JSON language files built with the program",
 F13500,none:no usage statistics (plan line 102),old census locale helper only
 F13501,test:twb-languages::the_language_files_exist_in_the_screens;screen:/settings/languages,web/src/lang/ar.json
 F13502,test:twb-languages::the_language_files_exist_in_the_screens;screen:/settings/languages,web/src/lang/de.json
@@ -34,6 +34,6 @@ F13511,test:twb-languages::the_language_files_exist_in_the_screens;screen:/setti
 F13512,test:twb-languages::the_language_files_exist_in_the_screens;screen:/settings/languages,web/src/lang/pt.json
 F13513,route:GET /api/v1/debug/i18n;test:twb-languages::the_admin_debug_door_shows_the_language_state_and_needs_an_admin;screen:/settings/languages,admin only; honest state of the new screens: no .mo or .po files
 F13514,route:GET /api/v1/set-language/{language};test:twb-languages::the_old_language_links_set_the_language_and_go_back,old GET /set-language/<language>; goes back to the page before
-F13515,route:GET /api/v1/i18n/set-language;route:POST /api/v1/i18n/set-language;test:twb-languages::the_old_i18n_form_accepts_query_form_and_json,"unknown language falls back to the default of the office; redirect has _lang_refresh"
+F13515,route:GET /api/v1/i18n/set-language;route:POST /api/v1/i18n/set-language;test:twb-languages::the_old_i18n_form_accepts_query_form_and_json,unknown language falls back to the default of the office; redirect has _lang_refresh
 F13516,setting:preferred_language;column:users.preferred_language;route:POST /api/v1/language;screen:/settings/profile,
-F13517,setting:default_locale;test:twb-languages::the_office_default_is_used_when_a_person_has_no_choice,"old DEFAULT_LOCALE; core /api/v1/me does not read it yet (SHARED)"
+F13517,setting:default_locale;test:twb-languages::the_office_default_is_used_when_a_person_has_no_choice,old DEFAULT_LOCALE; core /api/v1/me does not read it yet (SHARED)
