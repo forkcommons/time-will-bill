@@ -5283,12 +5283,19 @@ dependencies = [
 name = "twb-belgium"
 version = "0.1.0"
 dependencies = [
+ "chrono",
+ "hmac 0.12.1",
  "rusqlite",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tokio",
  "ts-rs",
+ "twb-approvals",
  "twb-core",
+ "twb-settings",
+ "twb-workday",
+ "url",
 ]
 
 [[package]]
