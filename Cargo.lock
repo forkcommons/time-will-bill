@@ -5433,6 +5433,7 @@ dependencies = [
  "tokio",
  "ts-rs",
  "twb-core",
+ "twb-pdf",
 ]
 
 [[package]]
