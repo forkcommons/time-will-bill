@@ -195,6 +195,7 @@ export default function ProjectDetailPage() {
             <Button small onClick={() => void toggleFavorite()} aria-label={p.is_favorite ? t("Remove from favorites") : t("Add to favorites")}>{p.is_favorite ? "★" : "☆"}</Button>
             <LinkButton to={`/projects/${p.id}/edit`} variant="primary" small>{t("Edit Project")}</LinkButton>
             <LinkButton to={`/projects/${p.id}/dashboard`} small>{t("Dashboard")}</LinkButton>
+            <LinkButton to={`/invoices?project_id=${p.id}`} small>{t("Invoices")}</LinkButton>
             <Menu label={t("More actions")} button={<span>{t("More")}</span>} items={more} />
           </>
         }
