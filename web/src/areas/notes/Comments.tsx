@@ -144,7 +144,7 @@ function CommentNode({ comment, grouped, depth }: { comment: Comment; grouped: M
           </div>
           {editing ? (
             <Form
-              fields={[{ name: "content", label: t("Comment Content"), type: "textarea", required: true }]}
+              fields={[{ name: "content", label: t("Comment Content"), type: "textarea", required: true, mentions: true }]}
               values={{ content: comment.content }}
               submitLabel={t("Save")}
               cancelLabel={t("Cancel")}
@@ -209,6 +209,7 @@ function CommentNode({ comment, grouped, depth }: { comment: Comment; grouped: M
                   label: t("Your Reply"),
                   type: "textarea",
                   required: true,
+                  mentions: true,
                   placeholder: t("Write your reply..."),
                   help: t("Type @ to mention a teammate."),
                 },
@@ -326,6 +327,7 @@ export default function CommentsPage() {
                   label: t("Your Comment"),
                   type: "textarea",
                   required: true,
+                  mentions: true,
                   placeholder: t("Share your thoughts, updates, or questions..."),
                   help: t("Type @ to mention a teammate. You can use line breaks to format your comment."),
                 },

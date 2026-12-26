@@ -25,11 +25,7 @@ fn project_access(r: &Reader, user: &User, project_id: i64) -> Result<()> {
 
 /// The project, when this person may see it and change its prices.
 fn project_editable(r: &Reader, user: &User, project_id: i64) -> Result<ProjectInfo> {
-    let project = access::project_visible(r, user, project_id)?;
-    if !access::can_edit(user, project.created_by) {
-        return Err(Error::forbidden());
-    }
-    Ok(project)
+    access::project_editable(r, user, project_id)
 }
 
 fn client_access(r: &Reader, user: &User, client_id: i64) -> Result<()> {
@@ -173,7 +169,7 @@ pub async fn create_cost(
     let user = c.user()?;
     let cost = c
         .write(move |tx| {
-            project_access(tx, &user, project_id)?;
+            project_editable(tx, &user, project_id)?;
             projectcosts::create(tx, project_id, user.id, &input)
         })
         .await?;

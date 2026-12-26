@@ -1685,3 +1685,151 @@ async fn one_bill_exports_as_an_excel_file() {
         .unwrap_or_default();
     assert!(kind.contains("spreadsheetml"), "{kind}");
 }
+
+#[tokio::test]
+async fn a_bill_refuses_a_tax_rate_above_100_percent() {
+    let app = app().await;
+    let admin = app.admin().await;
+    for body in [
+        json!({
+            "client_id": 1,
+            "tax_rate": "500",
+            "lines": [{"description": "Work", "quantity": "1", "unit_price": "100"}],
+        }),
+        json!({"client_id": 1, "tax2_rate": "500"}),
+        json!({
+            "client_id": 1,
+            "lines": [{"description": "Work", "quantity": "1", "unit_price": "100", "tax_rate": "500"}],
+        }),
+    ] {
+        let reply = admin.post(BASE, body.clone()).await;
+        assert_eq!(reply.status, 400, "{body}: {}", reply.json);
+        assert!(
+            reply.json.to_string().contains("rate"),
+            "{body}: {}",
+            reply.json
+        );
+    }
+    assert_eq!(count(&app, "SELECT count(*) FROM invoices").await, 0);
+    // 100 is allowed; the draft header and a line refuse more than 100 as well.
+    let inv = make(
+        &admin,
+        json!({
+            "client_id": 1,
+            "tax_rate": "100",
+            "lines": [{"description": "Work", "quantity": "1", "unit_price": "100"}],
+        }),
+    )
+    .await;
+    let inv_id = id(&inv);
+    let line_id = id(&inv["items"][0]);
+    let header = admin
+        .patch(&format!("{BASE}/{inv_id}"), json!({"tax_rate": "100.0001"}))
+        .await;
+    assert_eq!(header.status, 400, "{}", header.json);
+    let new_line = admin
+        .post(
+            &format!("{BASE}/{inv_id}/lines"),
+            json!({"description": "Extra", "unit_price": "1", "tax_rate": "500"}),
+        )
+        .await;
+    assert_eq!(new_line.status, 400, "{}", new_line.json);
+    let changed_line = admin
+        .put(
+            &format!("{BASE}/{inv_id}/lines/{line_id}"),
+            json!({"tax_rate": "500"}),
+        )
+        .await;
+    assert_eq!(changed_line.status, 400, "{}", changed_line.json);
+    let stored: (i64, Option<i64>) = app
+        .read(move |r| {
+            Ok((
+                r.query_row(
+                    "SELECT tax_rate FROM invoices WHERE id = ?1",
+                    [inv_id],
+                    |x| x.get(0),
+                )?,
+                r.query_row(
+                    "SELECT tax_rate FROM invoice_items WHERE id = ?1",
+                    [line_id],
+                    |x| x.get(0),
+                )?,
+            ))
+        })
+        .await;
+    assert_eq!(
+        stored,
+        (1_000_000, None),
+        "the bill keeps its valid 100 % rate"
+    );
+}
+
+#[tokio::test]
+async fn removing_a_fee_line_in_step_one_frees_the_fee() {
+    let app = app().await;
+    let admin = app.admin().await;
+    app.write(|tx| {
+        tx.execute("UPDATE projects SET is_fixed_fee = 1 WHERE id = 1", [])?;
+        Ok(())
+    })
+    .await;
+    let fee = admin
+        .post(
+            "/api/v1/projects/1/fees",
+            json!({"name": "Setup", "fee_date": "2026-03-01", "amount": "100"}),
+        )
+        .await;
+    assert_eq!(fee.status, 201, "{}", fee.json);
+    let fee_id = id(&fee.json["fee"]);
+    let made = admin
+        .post(
+            BASE,
+            json!({
+                "client_id": 1,
+                "project_id": 1,
+                "period_start": "2026-03-01",
+                "period_end": "2026-03-31",
+                "tax_rate": "0",
+                "lines": []
+            }),
+        )
+        .await;
+    assert_eq!(made.status, 201, "{}", made.json);
+    let inv = id(&made.json["invoice"]);
+    let added = admin
+        .post(&format!("{BASE}/{inv}/add"), json!({"fee_ids": [fee_id]}))
+        .await;
+    assert_eq!(added.status, 200, "{}", added.json);
+    let line_id = id(&added.json["invoice"]["items"][0]);
+    let removed = admin
+        .post(
+            &format!("{BASE}/{inv}/step-1"),
+            json!({"remove_line_ids": [line_id]}),
+        )
+        .await;
+    assert_eq!(removed.status, 200, "{}", removed.json);
+    let lines: i64 = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT count(*) FROM invoice_items WHERE id = ?1",
+                [line_id],
+                |x| x.get(0),
+            )?)
+        })
+        .await;
+    let (invoice_id, invoice_item_id): (Option<i64>, Option<i64>) = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT invoice_id, invoice_item_id FROM project_fees WHERE id = ?1",
+                [fee_id],
+                |x| Ok((x.get(0)?, x.get(1)?)),
+            )?)
+        })
+        .await;
+    assert_eq!(lines, 0, "the line was deleted");
+    assert_eq!(
+        (invoice_id, invoice_item_id),
+        (None, None),
+        "the fee is free again, not left pointing at the draft"
+    );
+}

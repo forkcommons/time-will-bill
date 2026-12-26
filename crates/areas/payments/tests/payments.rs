@@ -458,16 +458,25 @@ async fn a_completed_payment_notices_the_client_and_sends_the_receipt() {
     )
     .await;
     assert_eq!(code, 201, "{reply}");
+    // The portal notification is made by the portal area from this event; payments writes no
+    // row into the portal table.
+    let events = app.events().await;
+    assert!(events.iter().any(|(name, payload)| {
+        name == "payment.created" && payload["invoice_id"] == json!(invoice)
+    }));
+    assert!(events.iter().any(|(name, payload)| {
+        name == "invoice.paid" && payload["invoice_id"] == json!(invoice)
+    }));
     let notices: i64 = app
         .read(move |r| {
-                Ok(r.query_row(
-                    "SELECT count(*) FROM client_notifications WHERE client_id = 1 AND type = 'invoice_paid' AND extra_data LIKE ?",
-                    [format!("%\"invoice_id\":{invoice}%")],
-                    |x| x.get(0),
-                )?)
-            })
+            Ok(r.query_row(
+                "SELECT count(*) FROM client_notifications WHERE client_id = 1",
+                [],
+                |x| x.get(0),
+            )?)
+        })
         .await;
-    assert_eq!(notices, 1);
+    assert_eq!(notices, 0);
     let mails = app.mails().await;
     assert_eq!(mails.len(), 1, "{mails:?}");
     assert_eq!(mails[0].to, vec!["pay@acme.test".to_owned()]);

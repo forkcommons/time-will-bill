@@ -25,20 +25,6 @@ pub fn area() -> Area {
                 "Time of the reminder to log time",
             )
             .person(),
-            Setting::text(
-                "vapid_public_key",
-                "",
-                "Public key for browser push notifications",
-            ),
-            Setting::secret(
-                "vapid_private_key",
-                "Private key for browser push notifications",
-            ),
-            Setting::text(
-                "vapid_contact_email",
-                "",
-                "Contact e-mail of browser push notifications",
-            ),
         ])
         .settings_page(
             "reminders",

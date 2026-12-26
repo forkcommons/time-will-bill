@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { api, Button, Dialog, t, useToast } from "../../kit";
-import { clock, invalidateTimer, useNow } from "./parts.tsx";
+import { clock, invalidateTimer, showNotice, useNow, type SaveNotice } from "./parts.tsx";
 
 interface TimerInfo {
   id: number;
@@ -87,7 +87,8 @@ export default function TimerWidget() {
 
   const act = async (path: string, body?: unknown) => {
     try {
-      await api.post(path, body);
+      const reply = await api.post<{ notice?: SaveNotice | null }>(path, body);
+      showNotice(toastRef.current, reply?.notice);
       await invalidateTimer(client);
       await query.refetch();
     } catch (e) {

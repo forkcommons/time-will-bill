@@ -1700,3 +1700,40 @@ async fn an_unreadable_two_step_setting_stops_the_action() {
     let list = admin.get(USERS).await;
     assert_eq!(list.status, 500, "{}", list.json);
 }
+
+#[tokio::test]
+async fn the_person_page_keeps_the_three_attendance_compliance_fields() {
+    let app = app().await;
+    let member = app.member().await;
+    let saved = member
+        .put(
+            "/api/v1/settings/profile",
+            json!({
+                "compliance_jurisdiction_preset": "belgium",
+                "compliance_standard_daily_hours": 7.5,
+                "compliance_standard_weekly_hours": 37.5
+            }),
+        )
+        .await;
+    assert_eq!(saved.status, 200, "{}", saved.json);
+    let got = member.get("/api/v1/settings/profile").await;
+    assert_eq!(got.json["compliance_jurisdiction_preset"], "belgium");
+    assert_eq!(got.json["compliance_standard_daily_hours"], 7.5);
+    assert_eq!(got.json["compliance_standard_weekly_hours"], 37.5);
+    let bad = member
+        .put(
+            "/api/v1/settings/profile",
+            json!({"compliance_standard_daily_hours": 20}),
+        )
+        .await;
+    assert_eq!(bad.status, 400);
+    let cleared = member
+        .put(
+            "/api/v1/settings/profile",
+            json!({"compliance_standard_daily_hours": "", "compliance_jurisdiction_preset": ""}),
+        )
+        .await;
+    assert_eq!(cleared.status, 200, "{}", cleared.json);
+    assert!(cleared.json["compliance_standard_daily_hours"].is_null());
+    assert!(cleared.json["compliance_jurisdiction_preset"].is_null());
+}

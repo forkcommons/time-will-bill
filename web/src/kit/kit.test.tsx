@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
@@ -6,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { mockFetch, ok, paged, problem } from "../../mock/handle.ts";
 import { api, ApiError, withParams, type Page } from "./api.ts";
 import { Form, toOutput, type Field } from "./form.tsx";
+import { MentionTextarea } from "./mentions.tsx";
 import { formatDate, formatDateTime, formatHours, formatMoney, parseHours, secondsToDecimal, startOfWeek } from "./format.ts";
 import { allowed, type Me } from "./me.ts";
 import { RichText } from "./richtext.tsx";
@@ -80,6 +82,49 @@ describe("the API client", () => {
     const error = (await api.post("/api/v1/x", {}).catch((e: unknown) => e)) as ApiError;
     expect([error.status, error.message, error.fields]).toEqual([422, "No", { name: "1" }]);
     expect(withParams("/a", { q: "x y", page: 1, none: "" })).toBe("/a?q=x+y&page=1");
+  });
+});
+
+describe("mention help", () => {
+  it("offers people after @ and puts the name in the text", async () => {
+    vi.stubGlobal(
+      "fetch",
+      mockFetch([
+        [
+          "GET",
+          "/api/users/search",
+          () =>
+            ok({
+              users: [
+                { id: 1, username: "anna", display_name: "Anna" },
+                { id: 2, username: "bob", display_name: "Bob" },
+              ],
+            }),
+        ],
+      ]),
+    );
+    let text = "";
+    function Wrap() {
+      const [value, setValue] = useState("");
+      return (
+        <MentionTextarea
+          id="note"
+          value={value}
+          onChange={(v) => {
+            text = v;
+            setValue(v);
+          }}
+        />
+      );
+    }
+    const page = render(<Wrap />);
+    const box = screen.getByRole("textbox") as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "Hi @an" } });
+    const option = await screen.findByRole("option", { name: /Anna/ });
+    expect(option).toBeTruthy();
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(text).toBe("Hi @anna ");
+    page.unmount();
   });
 });
 

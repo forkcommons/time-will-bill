@@ -90,6 +90,16 @@ export function entryTitle(entry: Entry): string {
   return entry.project || entry.client || t("No project");
 }
 
+/** The overwork note a save returns: shown as a message after the save. */
+export interface SaveNotice {
+  level: string;
+  text: string;
+}
+
+export function showNotice(toast: (text: string, options?: { tone?: "good" | "bad" }) => void, notice?: SaveNotice | null): void {
+  if (notice?.text) toast(notice.text, { tone: notice.level === "long_day" ? "bad" : "good" });
+}
+
 export function overworkLabel(level: string | null, dayLabel: string): string | null {
   if (level === "long_day") return t("Long day — more than 12 hours on {day}. Take a proper break.", { day: dayLabel });
   if (level === "overtime") return t("Overtime — more than a usual day on {day}.", { day: dayLabel });

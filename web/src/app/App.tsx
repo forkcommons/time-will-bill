@@ -7,7 +7,7 @@ import { allowed, MeContext, useMe, type Me } from "../kit/me.ts";
 import { ToastProvider } from "../kit/overlay.tsx";
 import { loadLanguage } from "../kit/t.ts";
 import { ErrorBox, Loading } from "../kit/ui.tsx";
-import { routes as areaRoutes, widgets } from "./areas.ts";
+import { publicRoutes, routes as areaRoutes, widgets } from "./areas.ts";
 import { Frame } from "./Frame.tsx";
 import { Broken, Home, NoPermission, NotFound, SettingsRoute, YourSettings } from "./pages/simple.tsx";
 import { applyLook, applyTheme, newerServerTheme, PrefsContext, store, stored, type Theme } from "./prefs.ts";
@@ -129,6 +129,7 @@ const fromAreas: RouteObject[] = areaRoutes.map((route) => ({
   element: <Guarded route={route} Screen={lazy(route.load)} />,
 }));
 
+
 const SignIn = lazy(() => import("./pages/SignIn.tsx"));
 const Setup = lazy(() => import("./pages/Setup.tsx"));
 const ResetPassword = lazy(() => import("./pages/ResetPassword.tsx"));
@@ -138,10 +139,16 @@ const bare = (Screen: ComponentType) => (
   </Suspense>
 );
 
+const fromPublic: RouteObject[] = publicRoutes.map((route) => ({
+  path: route.path,
+  element: bare(lazy(route.load)),
+}));
+
 // The page that shows every part of the kit: in development and in the build for the walk.
 const kit: RouteObject[] = import.meta.env.DEV || import.meta.env.VITE_KIT ? [{ path: "/kit", element: bare(lazy(() => import("./pages/KitPage.tsx"))) }] : [];
 
 const all: RouteObject[] = [
+  ...fromPublic,
   { path: "/sign-in", element: bare(SignIn), errorElement: <Broken /> },
   { path: "/setup", element: bare(Setup), errorElement: <Broken /> },
   { path: "/reset-password/:token", element: bare(ResetPassword), errorElement: <Broken /> },
@@ -175,7 +182,7 @@ setSignedOutHandler(() => {
 
 // The walk reads which pages there are.
 Object.assign(window, {
-  twbRoutes: [...areaRoutes.map((r) => r.sample ?? r.path), "/", "/settings", "/no-permission", "/not-a-page", ...(kit.length ? ["/kit"] : [])],
+  twbRoutes: [...areaRoutes.map((r) => r.sample ?? r.path), ...publicRoutes.map((r) => r.sample ?? r.path), "/", "/settings", "/no-permission", "/not-a-page", ...(kit.length ? ["/kit"] : [])],
 });
 
 export default function App() {

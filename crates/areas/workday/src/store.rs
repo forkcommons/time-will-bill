@@ -965,7 +965,8 @@ pub fn compliance_warnings(r: &Reader, user_id: i64, work_date: Date) -> Result<
 // Corrections
 // ---------------------------------------------------------------------------
 
-fn snapshot_entity(r: &Reader, entity_type: &str, entity_id: i64) -> Result<Option<Value>> {
+/// Old `_snapshot_entity`: the row before a correction as JSON.
+pub fn snapshot_entity(r: &Reader, entity_type: &str, entity_id: i64) -> Result<Option<Value>> {
     match entity_type {
         "AttendanceWorkPeriod" => {
             Ok(find_period(r, entity_id)?.map(|p| serde_json::to_value(p).unwrap_or(Value::Null)))
@@ -1190,8 +1191,16 @@ fn string_of(value: &Value, key: &str) -> Option<String> {
     }
 }
 
+/// Removes a geofence from the workday sessions that used it (before the geofence is deleted).
+pub fn clear_geofence(tx: &Tx, geofence_id: i64) -> Result<usize> {
+    Ok(tx.execute(
+        "UPDATE workday_sessions SET geofence_id = NULL WHERE geofence_id = ?1",
+        [geofence_id],
+    )?)
+}
+
 /// Old `_apply_correction`.
-fn apply_correction(tx: &Tx, correction: &Correction) -> Result<bool> {
+pub fn apply_correction(tx: &Tx, correction: &Correction) -> Result<bool> {
     let values = match &correction.corrected_values {
         Value::Object(map) => Value::Object(map.clone()),
         _ => return Ok(false),

@@ -75,6 +75,21 @@ export function mock(): MockRoute[] {
   const timerReply = (): TimerStatusReply => ({ active: timer !== null, timer });
 
   return [
+    ["GET", "/api/v1/kiosk/login/people", () =>
+      ok({
+        enabled: true,
+        sso_only: false,
+        requires_password: true,
+        people: [
+          { id: 1, username: "sam", display_name: "Sam Example" },
+          { id: 2, username: "alex", display_name: "Alex Example" },
+        ],
+      })],
+    ["POST", "/api/v1/kiosk/login", ({ body }) => {
+      const input = body as { username?: string; password?: string };
+      if (!input.password) return problem(401, "Invalid username or password");
+      return ok({ ok: true, user: { id: 1, username: input.username ?? "sam", name: "Sam Example", is_admin: true } });
+    }],
     ["GET", "/api/v1/kiosk/status", () => ok(status)],
     ["GET", "/api/kiosk/settings", () => ok(settings)],
     ["GET", "/api/v1/settings/kiosk", () => ok(menu)],

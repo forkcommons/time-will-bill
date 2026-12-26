@@ -1270,3 +1270,62 @@ async fn admin_can_change_member_admin_and_archived_channel_refuses_posts() {
     assert_eq!(post.status, 403, "{}", post.json);
     assert_eq!(post.json["error"], "Cannot post in this channel");
 }
+
+#[tokio::test]
+async fn a_named_member_in_a_chat_message_gets_a_browser_push_message() {
+    use std::sync::{Arc, Mutex};
+    use twb_core::axum::Router;
+    use twb_core::axum::body::Bytes;
+    use twb_core::axum::extract::State;
+    use twb_core::axum::http::{HeaderMap, StatusCode};
+    use twb_core::axum::response::{IntoResponse, Response};
+    use twb_core::axum::routing::post;
+
+    async fn push(
+        State(calls): State<Arc<Mutex<usize>>>,
+        _headers: HeaderMap,
+        _body: Bytes,
+    ) -> Response {
+        *calls.lock().unwrap() += 1;
+        StatusCode::CREATED.into_response()
+    }
+
+    let app = app().await;
+    let ann = app.member().await;
+    let bob = app.member().await;
+    let channel = make_channel(&ann, "harbour").await;
+    add_to_channel(&app, channel, bob.user_id).await;
+    let calls = Arc::new(Mutex::new(0usize));
+    let router = Router::new()
+        .route("/push/{id}", post(push))
+        .with_state(calls.clone());
+    app.stand_in(router).await;
+    app.write(twb_core::push::ensure_keys).await;
+    let bob_id = bob.user_id;
+    app.write(move |tx| {
+        tx.execute(
+            "INSERT INTO push_subscriptions (user_id, endpoint, keys, platform, created_at, updated_at)
+             VALUES (?1, 'https://push.example.test/push/bob',
+                 '{\"p256dh\":\"BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4\",\"auth\":\"BTBZMqHH6r4Tts7J_aSIgg\"}',
+                 'web', ?2, ?2)",
+            twb_core::rusqlite::params![bob_id, tx.now()],
+        )?;
+        Ok(())
+    })
+    .await;
+    let sent = ann
+        .post(
+            &format!("{CHAT}/channels/{channel}/messages"),
+            json!({"message": format!("Hello @{} look here", bob.username)}),
+        )
+        .await;
+    assert_eq!(sent.status, 201, "{}", sent.json);
+    assert_eq!(*calls.lock().unwrap(), 1);
+    // A message that names nobody sends no push.
+    ann.post(
+        &format!("{CHAT}/channels/{channel}/messages"),
+        json!({"message": "No names in this one"}),
+    )
+    .await;
+    assert_eq!(*calls.lock().unwrap(), 1);
+}

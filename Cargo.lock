@@ -5399,6 +5399,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "tracing",
  "ts-rs",
  "twb-core",
  "twb-notes",
@@ -5426,6 +5427,7 @@ dependencies = [
 name = "twb-core"
 version = "0.1.0"
 dependencies = [
+ "aes-gcm",
  "argon2",
  "axum",
  "base64 0.22.1",
@@ -5435,6 +5437,7 @@ dependencies = [
  "hmac 0.12.1",
  "ipnet",
  "lettre",
+ "p256",
  "rand 0.8.8",
  "reqwest",
  "rusqlite",
@@ -5627,6 +5630,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "tracing",
  "ts-rs",
  "twb-core",
 ]
@@ -5727,6 +5731,7 @@ dependencies = [
  "ts-rs",
  "twb-core",
  "twb-settings",
+ "twb-sso",
  "twb-stock",
  "twb-time",
  "twb-workday",
@@ -5764,12 +5769,27 @@ dependencies = [
 name = "twb-links"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "chrono-tz",
+ "hmac 0.12.1",
+ "regex",
  "rusqlite",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tokio",
  "ts-rs",
+ "twb-bills",
+ "twb-clients",
  "twb-core",
+ "twb-einvoice",
+ "twb-projects",
+ "twb-settings",
+ "twb-tasks",
+ "twb-time",
+ "url",
+ "zip",
 ]
 
 [[package]]
@@ -5823,6 +5843,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "tracing",
  "ts-rs",
  "twb-core",
 ]
@@ -5831,12 +5852,27 @@ dependencies = [
 name = "twb-onlinepay"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
+ "hmac 0.12.1",
  "rusqlite",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tokio",
  "ts-rs",
+ "twb-approvals",
+ "twb-bills",
+ "twb-clients",
  "twb-core",
+ "twb-entities",
+ "twb-expenses",
+ "twb-payments",
+ "twb-prices",
+ "twb-settings",
+ "twb-stock",
+ "twb-taxes",
+ "twb-users",
+ "url",
 ]
 
 [[package]]
@@ -5915,8 +5951,25 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "tokio-stream",
  "ts-rs",
+ "twb-approvals",
+ "twb-bills",
+ "twb-budgets",
+ "twb-clients",
  "twb-core",
+ "twb-entities",
+ "twb-expenses",
+ "twb-issues",
+ "twb-onlinepay",
+ "twb-payments",
+ "twb-prices",
+ "twb-projects",
+ "twb-quotes",
+ "twb-settings",
+ "twb-stock",
+ "twb-taxes",
+ "twb-users",
 ]
 
 [[package]]
@@ -6048,12 +6101,18 @@ dependencies = [
 name = "twb-reports"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "rusqlite",
  "serde",
  "serde_json",
  "tokio",
+ "tracing",
  "ts-rs",
+ "twb-bills",
  "twb-core",
+ "twb-pdf",
+ "twb-prices",
+ "twb-timerules",
 ]
 
 [[package]]

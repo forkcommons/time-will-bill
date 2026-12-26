@@ -39,6 +39,15 @@ pub fn can_edit(user: &User, created_by: Option<i64>) -> bool {
         || (user.can("edit_own_projects") && created_by == Some(user.id))
 }
 
+/// The project, when this person may see it and change it.
+pub fn project_editable(c: &Connection, user: &User, id: i64) -> Result<ProjectInfo> {
+    let project = project_visible(c, user, id)?;
+    if !can_edit(user, project.created_by) {
+        return Err(Error::forbidden());
+    }
+    Ok(project)
+}
+
 /// For the old API: an owner may also change their project with a write token.
 pub fn can_edit_api(user: &User, created_by: Option<i64>) -> bool {
     can_edit(user, created_by) || created_by == Some(user.id)

@@ -15,7 +15,7 @@ import {
   useToast,
   type Field,
 } from "../../kit";
-import { addSecondsLocal, entriesApi, hm, localParts, parseDurationText, todayIn, useTimeZone } from "./parts.tsx";
+import { addSecondsLocal, entriesApi, hm, localParts, parseDurationText, showNotice, todayIn, useTimeZone, type SaveNotice } from "./parts.tsx";
 import type { Entry, FormOptions, TaskOption } from "./types/index.ts";
 
 export default function ManualPage() {
@@ -86,7 +86,35 @@ export default function ManualPage() {
     { name: "end_date", label: t("End date"), type: "date" },
     { name: "end_time", label: t("End time"), type: "time" },
     { name: "worked_time", label: t("Worked time"), type: "text", help: t("Enter 1:30, 1.5 or 90m. Use this with no end time to log a duration.") },
-    { name: "break_time", label: t("Break"), type: "text", help: t("Enter 1:30, 1.5 or 90m.") },
+    {
+      name: "break_time",
+      label: t("Break"),
+      type: "text",
+      help: t("Enter 1:30, 1.5 or 90m."),
+      suggest: {
+        label: t("Suggest"),
+        value: (current) => {
+          const workedText = String(current.worked_time ?? "").trim();
+          let seconds: number | null = workedText ? parseDurationText(workedText) : null;
+          if (seconds === null) {
+            const sd = String(current.start_date ?? "");
+            const st = String(current.start_time ?? "");
+            const ed = String(current.end_date ?? "");
+            const et = String(current.end_time ?? "");
+            if (sd && st && ed && et) {
+              const start = Date.parse(`${sd}T${st}:00`);
+              const end = Date.parse(`${ed}T${et}:00`);
+              if (Number.isFinite(start) && Number.isFinite(end) && end > start) seconds = (end - start) / 1000;
+            }
+          }
+          if (seconds === null || seconds <= 0) return "";
+          const hours = seconds / 3600;
+          const rule = data.break_rule;
+          const minutes = hours >= rule.after_hours_2 ? rule.minutes_2 : hours >= rule.after_hours_1 ? rule.minutes_1 : 0;
+          return minutes > 0 ? hm(minutes * 60) : "";
+        },
+      },
+    },
     { name: "notes", label: t("Notes"), type: "textarea", maxLength: 5000 },
     { name: "tags", label: t("Tags"), type: "tags", suggestions: tagSuggestions.data?.tags ?? [] },
     { name: "billable", label: t("Billable"), type: "switch" },
@@ -151,7 +179,7 @@ export default function ManualPage() {
     } else {
       throw new Error(t("Please provide either start/end date+time or a worked time duration (HH:MM)."));
     }
-    await api.post(entriesApi, body);
+    const reply = await api.post<{ notice?: SaveNotice | null }>(entriesApi, body);
     await Promise.all([
       client.invalidateQueries({ queryKey: ["time-entries"] }),
       client.invalidateQueries({ queryKey: ["timesheet"] }),
@@ -159,6 +187,7 @@ export default function ManualPage() {
       client.invalidateQueries({ queryKey: ["timer-status"] }),
     ]);
     toast(t("Manual entry created."));
+    showNotice(toast, reply?.notice);
     await navigate("/time-entries");
   };
 

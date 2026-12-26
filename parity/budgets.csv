@@ -52,7 +52,7 @@ F09367,route:POST /api/budget/check-alerts/{project_id};test:twb-budgets::alerts
 F09368,job:budgets.check_budget_alerts;test:twb-budgets::alerts_are_made_once_per_limit_and_period_and_mailed,"every 6 hours, safe to run twice"
 F09369,route:GET /api/budget/completion-estimate/{project_id};test:twb-budgets::burn_rate_and_completion_use_time_and_clean_costs,
 F09370,route:GET /api/budget/status/{project_id};test:twb-budgets::a_budget_status_counts_hours_and_money,
-F09371,test:twb-budgets::notify_budget_alert_writes_a_client_notification,writes a client notification; the clients area has no public create yet
+F09371,event:budget_alert.created;test:twb-budgets::a_budget_alert_is_announced_for_the_portal,budgets emits the event; the portal area writes the client notification
 F09372,route:GET /api/budget/summary;test:twb-budgets::burn_rate_and_completion_use_time_and_clean_costs,budget forecasting utility
 F09373,route:GET /api/v1/budgets/estimates-vs-actuals;test:twb-budgets::estimates_are_compared_with_the_logged_hours,estimated hours of projects and tasks against logged time
 F09374,route:GET /api/v1/projects/{id}/health,built in the projects area

@@ -1,9 +1,10 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { mockFetch } from "../../../mock/handle.ts";
-import { ToastProvider } from "../../kit";
+import { mockFetch, type MockRoute } from "../../../mock/handle.ts";
+import { MeContext, ToastProvider, type Me } from "../../kit";
+import Approvals from "./Approvals.tsx";
 import Detail from "./Detail.tsx";
 import List from "./List.tsx";
 import New from "./New.tsx";
@@ -14,13 +15,22 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const show = (path: string, at: string, element: React.ReactNode) => {
-  vi.stubGlobal("fetch", mockFetch(mock()));
+const me: Me = {
+  user: { id: 1, username: "sam", name: "Sam Example", is_admin: true },
+  permissions: [],
+  modules: ["invoices", "invoice_approvals"],
+  settings: { currency: "EUR", timezone: "UTC", date_format: "YYYY-MM-DD", time_format: "24h", week_start_day: 1 },
+};
+
+const show = (path: string, at: string, element: React.ReactNode, routes: MockRoute[] = mock()) => {
+  vi.stubGlobal("fetch", mockFetch(routes));
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <ToastProvider>
-        <RouterProvider router={createMemoryRouter([{ path, element }], { initialEntries: [at] })} />
-      </ToastProvider>
+      <MeContext.Provider value={me}>
+        <ToastProvider>
+          <RouterProvider router={createMemoryRouter([{ path, element }], { initialEntries: [at] })} />
+        </ToastProvider>
+      </MeContext.Provider>
     </QueryClientProvider>,
   );
 };
@@ -101,4 +111,48 @@ it("shows the new entries of the period and adds them to matching lines", async 
   expect(await screen.findByText("Call with the port office")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Add to matching lines" }));
   expect(await screen.findByText("Added to the invoice")).toBeTruthy();
+});
+
+it("asks before it deletes a bill line", async () => {
+  show("/invoices/:id", "/invoices/1", <Detail />);
+  fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
+  expect(await screen.findByText("Delete line")).toBeTruthy();
+  expect(screen.queryByText("Line deleted")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByText("Delete line")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+  expect(await screen.findByText("Line deleted")).toBeTruthy();
+});
+
+it("asks before it deletes a picture on a bill", async () => {
+  const picture = {
+    id: 9, invoice_id: 1, filename: "logo.png", original_filename: "logo.png", file_size: 1024, mime_type: "image/png",
+    position_x: 10, position_y: 10, width: 40, height: null, opacity: 1, z_index: 0, uploaded_by: 1,
+    uploaded_at: "2026-03-01T08:00:00Z", file_extension: ".png", is_image: true, file_size_display: "1 KB", file_size_kb: 1, file_size_mb: 0,
+  };
+  const routes: MockRoute[] = [["GET", "/api/v1/invoices/:id/images", () => ({ status: 200, body: { images: [picture] } })], ...mock()];
+  show("/invoices/:id", "/invoices/1", <Detail />, routes);
+  expect(await screen.findByText("logo.png")).toBeTruthy();
+  const deletes = screen.getAllByRole("button", { name: "Delete" });
+  fireEvent.click(deletes[deletes.length - 1]!);
+  expect(await screen.findByText("Delete picture")).toBeTruthy();
+  expect(screen.queryByText("Picture removed")).toBeNull();
+});
+
+it("does not say the status changed when a repeated printed number asks first", async () => {
+  show("/invoices/:id", "/invoices/5", <Detail />);
+  fireEvent.click(await screen.findByRole("button", { name: "Mark sent" }));
+  expect(await screen.findByText("Number already used")).toBeTruthy();
+  expect(screen.queryByText("Status updated")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Use the number anyway" }));
+  expect(await screen.findByText("Status updated")).toBeTruthy();
+  expect(await screen.findByText("Sent")).toBeTruthy();
+});
+
+it("shows the real stage number and offers approval to the current approver", async () => {
+  show("/invoice-approvals", "/invoice-approvals", <Approvals />);
+  expect(await screen.findByText(/Stage 1 of 1/)).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Approve" })).toBeTruthy();
 });

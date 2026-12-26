@@ -741,22 +741,10 @@ pub async fn well_known_protected_resource(c: Ctx, headers: HeaderMap) -> Result
 // ---------------------------------------------------------------- /oauth/register
 
 fn dcr_owner_user_id(r: &twb_core::Reader) -> Result<Option<i64>> {
-    let admin: Option<i64> = r
-        .query_row(
-            "SELECT id FROM users WHERE is_active = 1 AND role = 'admin' ORDER BY id ASC LIMIT 1",
-            [],
-            |x| x.get(0),
-        )
-        .ok();
-    if admin.is_some() {
-        return Ok(admin);
+    if let Some(admin) = twb_users::external::first_active_admin_id(r).ok().flatten() {
+        return Ok(Some(admin));
     }
-    Ok(r.query_row(
-        "SELECT id FROM users WHERE is_active = 1 ORDER BY id ASC LIMIT 1",
-        [],
-        |x| x.get(0),
-    )
-    .ok())
+    Ok(twb_users::external::first_active_user_id(r).ok().flatten())
 }
 
 pub async fn register(c: Ctx, Json(data): Json<Value>) -> Result<Response> {

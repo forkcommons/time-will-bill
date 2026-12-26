@@ -9,12 +9,11 @@ use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use rusqlite::OptionalExtension;
 use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
-use twb_core::{Change, Reader, Result, Tx};
+use twb_core::{Reader, Result, Tx};
 
 use crate::settings;
 
@@ -1054,142 +1053,15 @@ pub async fn authenticate(cfg: &LdapConfig, username: &str, password: &str) -> O
 
 /// `_get_or_create_user`: create or update the local account of an LDAP person.
 pub fn sync_user(tx: &Tx, auth: &LdapAuth) -> Result<Option<i64>> {
-    let email = auth.email.trim().to_lowercase();
-    let username = auth.username.trim().to_lowercase();
-    let mut user_id: Option<i64> = tx
-        .query_row("SELECT id FROM users WHERE email = ?1", [&email], |r| {
-            r.get(0)
-        })
-        .optional()?;
-    let now = tx.now();
-    let mut changed = false;
-    if user_id.is_none() {
-        let reserved: bool = tx.query_row(
-            "SELECT EXISTS (SELECT 1 FROM deleted_usernames WHERE username = ?1)",
-            [&username],
-            |x| x.get(0),
-        )?;
-        if reserved {
-            return Ok(None);
-        }
-        let role = if auth.is_admin { "admin" } else { "user" };
-        let hours = settings::default_hours(tx);
-        tx.execute(
-            "INSERT INTO users (username, email, full_name, role, created_at, is_active, auth_provider,
-                 standard_hours_per_day)
-             VALUES (?1, ?2, ?3, ?4, ?5, 1, 'ldap', ?6)",
-            rusqlite::params![
-                &username,
-                &email,
-                auth.full_name.as_deref(),
-                role,
-                now,
-                hours
-            ],
-        )?;
-        let id = tx.last_insert_rowid();
-        tx.execute(
-            "INSERT OR IGNORE INTO user_roles (user_id, role_id, assigned_at)
-             SELECT ?1, id, ?2 FROM roles WHERE name = ?3",
-            rusqlite::params![id, now, role],
-        )?;
-        tx.log(
-            Change::created("user", id, &username).describe("LDAP sign-in created the account"),
-        )?;
-        if tx.registry().events.contains("user.created") {
-            tx.event_for(
-                "user.created",
-                serde_json::json!({"id": id, "username": username, "role": role}),
-                &twb_core::Audience::new().user(id).or_can("view_users"),
-            )?;
-        }
-        user_id = Some(id);
-    } else if let Some(id) = user_id {
-        let (provider, current_username, current_full, current_email, current_role): (
-            String,
-            String,
-            Option<String>,
-            Option<String>,
-            String,
-        ) = tx.query_row(
-            "SELECT auth_provider, username, full_name, email, role FROM users WHERE id = ?1",
-            [id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
-        )?;
-        let mut next_username = current_username.clone();
-        let mut next_full = current_full.clone();
-        let mut next_email = current_email.clone();
-        let mut next_role = current_role.clone();
-        if provider != "ldap" {
-            changed = true;
-        }
-        if !username.is_empty() && current_username != username {
-            next_username = username.clone();
-            changed = true;
-        }
-        if auth.full_name.is_some() && current_full != auth.full_name {
-            next_full = auth.full_name.clone();
-            changed = true;
-        }
-        if current_email.as_deref() != Some(email.as_str()) {
-            next_email = Some(email.clone());
-            changed = true;
-        }
-        if auth.is_admin {
-            if current_role != "admin" {
-                next_role = "admin".to_owned();
-                changed = true;
-            }
-        } else if current_role == "admin" {
-            let lock_out = crate::store::would_lock_out_last_admin(tx, id, true, false)?;
-            if !lock_out {
-                next_role = "user".to_owned();
-                changed = true;
-            }
-        }
-        if changed {
-            tx.execute(
-                "UPDATE users SET auth_provider = 'ldap', username = ?1, full_name = ?2, email = ?3, role = ?4
-                 WHERE id = ?5",
-                rusqlite::params![
-                    next_username,
-                    next_full,
-                    next_email,
-                    next_role,
-                    id
-                ],
-            )?;
-            if auth.is_admin {
-                tx.execute(
-                    "INSERT OR IGNORE INTO user_roles (user_id, role_id, assigned_at)
-                     SELECT ?1, id, ?2 FROM roles WHERE name = 'admin'",
-                    rusqlite::params![id, now],
-                )?;
-            } else if next_role == "user" && current_role == "admin" {
-                tx.execute(
-                    "DELETE FROM user_roles WHERE user_id = ?1
-                       AND role_id = (SELECT id FROM roles WHERE name = 'admin')",
-                    [id],
-                )?;
-                tx.execute(
-                    "INSERT OR IGNORE INTO user_roles (user_id, role_id, assigned_at)
-                     SELECT ?1, id, ?2 FROM roles WHERE name = 'user'",
-                    rusqlite::params![id, now],
-                )?;
-            }
-            tx.log(
-                Change::updated("user", id, &username).describe("LDAP sign-in updated the account"),
-            )?;
-            if tx.registry().events.contains("user.updated") {
-                tx.event_for(
-                    "user.updated",
-                    serde_json::json!({"id": id, "username": username, "role": next_role}),
-                    &twb_core::Audience::new().user(id).or_can("view_users"),
-                )?;
-            }
-        }
-    }
-    Ok(user_id)
+    twb_users::external::sync_ldap_user(
+        tx,
+        &twb_users::external::LdapAccount {
+            username: auth.username.clone(),
+            email: (!auth.email.trim().is_empty()).then(|| auth.email.clone()),
+            full_name: auth.full_name.clone(),
+            is_admin: auth.is_admin,
+        },
+    )
 }
 
 /// `test_connection`: service bind and the count of users under the user subtree.

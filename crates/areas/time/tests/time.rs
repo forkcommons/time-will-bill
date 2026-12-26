@@ -1722,3 +1722,67 @@ async fn an_api_key_idempotency_key_on_time_entries_replays_the_entry() {
         .await;
     assert_eq!(count, 1);
 }
+
+#[tokio::test]
+async fn the_form_options_carry_the_office_break_rule_and_saves_return_the_overwork_note() {
+    use twb_core::{Area, Setting};
+    fn breaks() -> Area {
+        Area::new("test_breaks").settings(&[
+            Setting::dec("break_after_hours_1", "5", "Break 1 after"),
+            Setting::int("break_minutes_1", "20", "Break 1 minutes"),
+            Setting::dec("break_after_hours_2", "8", "Break 2 after"),
+            Setting::int("break_minutes_2", "40", "Break 2 minutes"),
+        ])
+    }
+    fn notes() -> Area {
+        Area::new("test_note").save_note(|_, _, day| {
+            Ok(Some(json!({
+                "level": "overtime",
+                "day": day.to_string(),
+                "text": "Saved. A long day."
+            })))
+        })
+    }
+    let app = TestApp::new(vec![
+        twb_time::area(),
+        twb_approvals::area(),
+        twb_settings::area(),
+        breaks(),
+        notes(),
+    ])
+    .await;
+    let w = seed(&app, Some(100_0000)).await;
+    let ann = app.member().await;
+
+    let options = ann.get("/api/v1/time-entries/options").await;
+    assert_eq!(options.status, 200, "{}", options.json);
+    assert_eq!(options.json["break_rule"]["after_hours_1"], 5);
+    assert_eq!(options.json["break_rule"]["minutes_1"], 20);
+    assert_eq!(options.json["break_rule"]["after_hours_2"], 8);
+    assert_eq!(options.json["break_rule"]["minutes_2"], 40);
+
+    let reply = ann
+        .post(
+            "/api/v1/time-entries",
+            json!({
+                "project_id": w.project,
+                "start_time": "2026-03-04T09:00:00Z",
+                "end_time": "2026-03-04T17:30:00Z",
+                "notes": "Long day",
+            }),
+        )
+        .await;
+    assert_eq!(reply.status, 201, "{}", reply.json);
+    assert_eq!(reply.json["notice"]["level"], "overtime");
+    assert_eq!(reply.json["notice"]["day"], "2026-03-04");
+    assert_eq!(reply.json["notice"]["text"], "Saved. A long day.");
+    let id = reply.json["time_entry"]["id"].as_i64().unwrap();
+    let updated = ann
+        .patch(
+            &format!("/api/v1/time-entries/{id}"),
+            json!({"notes": "Changed"}),
+        )
+        .await;
+    assert_eq!(updated.status, 200, "{}", updated.json);
+    assert_eq!(updated.json["notice"]["level"], "overtime");
+}

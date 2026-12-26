@@ -7,6 +7,7 @@ import { FileInput, SearchChoice, TagsInput, type Option } from "./choose.tsx";
 import { formatHours, parseHours, secondsToDecimal } from "./format.ts";
 import { useSettings } from "./me.ts";
 import { Dialog } from "./overlay.tsx";
+import { MentionTextarea } from "./mentions.tsx";
 import { RichTextInput } from "./richtext.tsx";
 import { t } from "./t.ts";
 import { Button, cx, ErrorBox } from "./ui.tsx";
@@ -42,6 +43,10 @@ export interface Field {
   current?: string;
   maxLength?: number;
   autoComplete?: string;
+  /** textarea: the @ name help of this program's people. */
+  mentions?: boolean;
+  /** A small button that fills this field from the other values (for example "Suggest"). */
+  suggest?: { label: string; value: (values: Values) => string };
   /** Shown only while this is true. */
   showIf?: (values: Values) => boolean;
 }
@@ -226,7 +231,18 @@ export function Form({ fields, values, onSubmit, submitLabel, cancelLabel, onCan
     };
     switch (field.type) {
       case "textarea":
-        return <textarea rows={4} {...text} />;
+        return field.mentions
+          ? (
+            <MentionTextarea
+              {...aria}
+              value={value as string}
+              rows={4}
+              placeholder={field.placeholder}
+              maxLength={field.maxLength}
+              onChange={(v) => set(field.name, v)}
+            />
+          )
+          : <textarea rows={4} {...text} />;
       case "richtext":
         return <RichTextInput {...aria} value={value as string} onChange={(v) => set(field.name, v)} />;
       case "password":
@@ -343,6 +359,11 @@ export function Form({ fields, values, onSubmit, submitLabel, cancelLabel, onCan
             {field.presets && (
               <div className="row presets">
                 {field.presets.map((p) => <Button key={p.value} small onClick={() => set(field.name, p.value)}>{p.label}</Button>)}
+              </div>
+            )}
+            {field.suggest && (
+              <div className="row presets">
+                <Button small onClick={() => set(field.name, field.suggest!.value(state))}>{field.suggest.label}</Button>
               </div>
             )}
             {help}
