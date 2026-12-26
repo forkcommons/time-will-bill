@@ -111,15 +111,10 @@ pub fn check_email(email: Option<&str>) -> Result<Option<String>> {
     }
 }
 
+/// A reset day over 28 is taken and limited to 28, as the old client model did (a short month has
+/// no 29th, 30th or 31st day).
 pub fn check_reset_day(day: i64) -> Result<i64> {
-    if (1..=28).contains(&day) {
-        Ok(day)
-    } else {
-        Err(Error::field(
-            "prepaid_reset_day",
-            "Prepaid reset day must be between 1 and 28.",
-        ))
-    }
+    Ok(day.clamp(1, 28))
 }
 
 pub fn check_prepaid_hours(hours: Option<twb_core::Dec4>) -> Result<Option<twb_core::Dec4>> {

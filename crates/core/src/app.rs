@@ -96,7 +96,11 @@ fn columns(c: &rusqlite::Connection, table: &str) -> Result<std::collections::Ha
 impl App {
     /// Opens the data folder (makes it when new), upgrades the database, puts permissions in place.
     pub async fn open(options: Options, areas: Vec<Area>) -> Result<App> {
-        App::open_with_clock(options, areas, Clock::default()).await
+        let clock = Clock::default();
+        if let Some(at) = crate::time::test_now_from_env() {
+            clock.set(at);
+        }
+        App::open_with_clock(options, areas, clock).await
     }
 
     pub(crate) async fn open_with_clock(

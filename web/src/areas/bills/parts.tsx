@@ -11,6 +11,19 @@ export const layouts = () => [
   { value: "none", label: t("No hours lines") },
 ];
 
+/** The line text each layout starts with (old `DEFAULT_LINE_TEMPLATES`); Reset puts it back. */
+export const lineTemplates = (): Record<string, string> => ({
+  detailed: "{date} - {task} - {person}: {note}",
+  task: "{task}",
+  person: "{date} - {person}",
+  task_person: "{task} - {person}",
+  project: "{project} ({date})",
+  none: "",
+});
+
+/** Hours as the bill page shows them: 47, 58.5, 0.25 (old `_hours_text`). */
+export const hoursText = (value: number): string => String(Math.round(value * 100) / 100);
+
 export const vatCategories = () => [
   { value: "S", label: t("Standard rate") },
   { value: "Z", label: t("Zero rated") },
