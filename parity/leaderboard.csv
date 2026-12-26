@@ -1,0 +1,108 @@
+id,where,note
+F13518,route:GET /api/v1/gamification/badges;test:twb-leaderboard::defaults_are_seeded_once_with_the_weekly_board,old API v1 badges; active ordered by points
+F13519,route:GET /api/v1/gamification/badges;screen:/leaderboard,both old routes are one door now
+F13520,route:GET /api/v1/gamification/leaderboard;test:twb-crm::the_leaderboard_ranks_time_tracked_work_and_the_job_recalculates_it;test:twb-leaderboard::leaderboards_rank_hours_tasks_points_and_streaks,"old door now belongs to the crm area (tables and job); the screen uses /api/v1/leaderboard/view"
+F13521,route:GET /api/v1/gamification/me;test:twb-leaderboard::me_shows_the_streak_and_live_progress_of_the_catalog,old API v1 me; the reply has badges points streak catalog
+F13522,route:GET /api/v1/gamification/me;screen:/leaderboard,both old routes are one door now
+F13523,route:POST /api/v1/admin/gamification;test:twb-leaderboard::custom_badges_count_tasks_streaks_projects_and_progress,
+F13524,route:POST /api/v1/admin/gamification;screen:/admin/gamification;test:twb-leaderboard::only_admins_manage_badges_boards_and_the_api_needs_its_scope,
+F13525,route:POST /api/v1/focus-sessions/start,accepted input; focus sessions live in the time area (twb-time)
+F13526,route:POST /api/v1/focus-sessions/finish,accepted input; focus sessions live in the time area (twb-time)
+F13527,route:GET /api/v1/focus-sessions/summary,days; focus sessions live in the time area (twb-time)
+F13528,route:POST /api/v1/focus-sessions/{id}/interrupt,reason; focus sessions live in the time area (twb-time)
+F13529,route:POST /api/v1/focus-sessions/start,accepted input; focus sessions live in the time area (twb-time)
+F13530,screen:/admin/gamification,
+F13531,screen:/admin/gamification,
+F13532,screen:/admin/gamification,
+F13533,route:POST /api/v1/admin/gamification;test:twb-leaderboard::custom_badges_count_tasks_streaks_projects_and_progress,
+F13534,test:twb-leaderboard::custom_badges_count_tasks_streaks_projects_and_progress,all five badge kinds
+F13535,test:twb-leaderboard::a_stopped_timer_or_saved_entry_awards_and_counts_the_badges;test:twb-leaderboard::a_done_task_awards_first_task,events that award badges
+F13536,route:POST /api/v1/admin/gamification;test:twb-leaderboard::custom_badges_count_tasks_streaks_projects_and_progress,
+F13537,route:GET /api/v1/focus-sessions/active;test:twb-time::focus_session_runs_cycles_and_stops_its_entry,focus session fields; built in the time area
+F13538,test:twb-leaderboard::me_shows_the_streak_and_live_progress_of_the_catalog,
+F13539,test:twb-leaderboard::me_shows_the_streak_and_live_progress_of_the_catalog,
+F13540,route:POST /api/v1/admin/gamification;test:twb-leaderboard::only_admins_manage_badges_boards_and_the_api_needs_its_scope,
+F13541,route:POST /api/v1/focus-sessions/{id}/cycle;test:twb-time::focus_session_runs_cycles_and_stops_its_entry,built in the time area
+F13542,route:GET /api/v1/gamification/me;test:twb-leaderboard::me_shows_the_streak_and_live_progress_of_the_catalog,
+F13543,test:twb-leaderboard::units_match_the_old_service,
+F13544,screen:/admin/gamification;route:POST /api/v1/admin/gamification,
+F13545,screen:/admin/gamification;route:POST /api/v1/admin/gamification,
+F13546,screen:/admin/gamification;route:POST /api/v1/admin/gamification,
+F13547,screen:/admin/gamification;route:POST /api/v1/admin/gamification,
+F13548,screen:/admin/gamification;route:POST /api/v1/admin/gamification,
+F13549,screen:/admin/gamification;route:POST /api/v1/admin/gamification,
+F13550,column:badges.badge_type,
+F13551,column:badges.created_at,
+F13552,column:badges.criteria,
+F13553,column:badges.description,
+F13554,column:badges.icon,
+F13555,column:badges.id,
+F13556,column:badges.is_active,
+F13557,column:badges.name,
+F13558,column:badges.points,
+F13559,column:badges.rarity,
+F13560,column:badges.updated_at,
+F13561,column:focus_sessions.created_at,
+F13562,column:focus_sessions.cycles_completed,
+F13563,column:focus_sessions.ended_at,
+F13564,column:focus_sessions.id,
+F13565,column:focus_sessions.interruptions,
+F13566,column:focus_sessions.long_break_interval,
+F13567,column:focus_sessions.long_break_length,
+F13568,column:focus_sessions.notes,
+F13569,column:focus_sessions.pomodoro_length,
+F13570,column:focus_sessions.project_id,
+F13571,column:focus_sessions.short_break_length,
+F13572,column:focus_sessions.started_at,
+F13573,column:focus_sessions.task_id,
+F13574,column:focus_sessions.time_entry_id,
+F13575,column:focus_sessions.updated_at,
+F13576,column:focus_sessions.user_id,
+F13577,column:user_badges.achievement_metadata,
+F13578,column:user_badges.badge_id,
+F13579,column:user_badges.earned_at,
+F13580,column:user_badges.id,
+F13581,column:user_badges.progress,
+F13582,column:user_badges.user_id,
+F13583,event:badge.awarded;test:twb-leaderboard::a_stopped_timer_or_saved_entry_awards_and_counts_the_badges,listeners on time task project and invoice events
+F13584,route:POST /api/v1/focus-sessions/{id}/cycle;test:twb-time::focus_session_runs_cycles_and_stops_its_entry,built in the time area
+F13585,event:badge.awarded,"each award writes badge.awarded for the person; the leaderboard page refreshes on it (the old flash toast on other pages is not shown there)"
+F13586,route:GET /api/v1/gamification/me;test:twb-leaderboard::me_shows_the_streak_and_live_progress_of_the_catalog,
+F13587,kit:Badge;screen:/issues,priority colour through the kit Badge
+F13588,kit:Badge;screen:/issues,status colour through the kit Badge
+F13589,route:GET /api/v1/gamification/me;test:twb-leaderboard::me_shows_the_streak_and_live_progress_of_the_catalog,
+F13590,test:twb-leaderboard::units_match_the_old_service;route:GET /api/v1/gamification/leaderboard,
+F13591,route:GET /api/v1/gamification/leaderboard;test:twb-crm::the_leaderboard_ranks_time_tracked_work_and_the_job_recalculates_it;test:twb-leaderboard::leaderboards_rank_hours_tasks_points_and_streaks,"period dates and scores are in crm; badges and awarding are in the leaderboard area"
+F13592,route:POST /api/v1/focus-sessions/start;test:twb-time::focus_session_runs_cycles_and_stops_its_entry,focus sessions live in the time area (twb-time)
+F13593,screen:/admin/gamification,
+F13594,screen:/admin/gamification,
+F13595,screen:/admin/gamification,
+F13596,screen:/admin/gamification,
+F13597,screen:/admin/gamification,
+F13598,screen:/admin/gamification,
+F13599,screen:/admin/gamification,
+F13600,screen:/admin/gamification,
+F13601,screen:/admin/gamification,
+F13602,screen:/admin/gamification,
+F13603,screen:/admin/gamification,
+F13604,route:POST /api/v1/admin/gamification;screen:/admin/gamification,
+F13605,route:POST /api/v1/admin/gamification;test:twb-leaderboard::custom_badges_count_tasks_streaks_projects_and_progress,
+F13606,route:GET /api/v1/gamification/leaderboard;test:twb-crm::the_leaderboard_ranks_time_tracked_work_and_the_job_recalculates_it,twb_crm::gamification::calculate_scores
+F13607,test:twb-leaderboard::custom_badges_count_tasks_streaks_projects_and_progress,
+F13608,test:twb-leaderboard::export_of_user_focus_sessions_gives_the_old_shape,twb_leaderboard::store::export_of_user_focus_sessions for the export area
+F13609,test:twb-leaderboard::export_of_user_focus_sessions_gives_the_old_shape,ExportedFocusSession
+F13610,route:GET /api/v1/gamification/me;test:twb-leaderboard::me_shows_the_streak_and_live_progress_of_the_catalog,
+F13611,route:GET /api/v1/gamification/me;test:twb-leaderboard::me_shows_the_streak_and_live_progress_of_the_catalog,
+F13612,test:twb-leaderboard::me_shows_the_streak_and_live_progress_of_the_catalog,
+F13613,route:GET /api/v1/gamification/badges;test:twb-leaderboard::defaults_are_seeded_once_with_the_weekly_board,
+F13614,screen:/leaderboard;route:GET /api/v1/leaderboard/view;route:GET /api/v1/gamification/me,"the page reads badges from me and the ranking from the view door"
+F13615,screen:/admin/gamification;route:GET /api/v1/admin/gamification;route:POST /api/v1/admin/gamification,
+F13616,merged:F01948,Pomodoro default on the profile settings screen; users area
+F13617,merged:F01951,Pomodoro default on the profile settings screen; users area
+F13618,merged:F01949,Pomodoro default on the profile settings screen; users area
+F13619,merged:F01950,Pomodoro default on the profile settings screen; users area
+F13620,screen:/admin/gamification,the Form showIf switches target and milestone as the old script did
+F13621,merged:F01511,smart notifications client script; built in the settings area
+F13622,column:badges.id,
+F13623,column:focus_sessions.id,
+F13624,column:user_badges.id,

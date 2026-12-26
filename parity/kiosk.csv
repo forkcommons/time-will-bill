@@ -1,0 +1,65 @@
+id,where,note
+F13416,route:GET /api/kiosk/projects;screen:/kiosk,
+F13417,route:GET /api/kiosk/settings;route:GET /api/v1/kiosk/status;screen:/kiosk,
+F13418,route:GET /api/kiosk/timer-status;screen:/kiosk,test:twb-kiosk::a_timer_starts_and_stops_from_the_kiosk
+F13419,route:GET /api/kiosk/warehouses;screen:/kiosk,
+F13420,route:GET /api/kiosk/workday-status;test:twb-kiosk::the_kiosk_starts_and_ends_the_workday,
+F13421,route:POST /api/kiosk/adjust-stock;test:twb-kiosk::a_stock_adjustment_records_a_movement_and_changes_the_level,
+F13422,route:POST /api/kiosk/barcode-lookup;test:twb-kiosk::a_barcode_finds_an_item_and_its_stock_levels,
+F13423,route:POST /api/kiosk/end-workday;test:twb-kiosk::the_kiosk_starts_and_ends_the_workday,
+F13424,route:POST /api/kiosk/start-timer;test:twb-kiosk::a_timer_starts_and_stops_from_the_kiosk,
+F13425,route:POST /api/kiosk/start-workday;test:twb-kiosk::the_kiosk_starts_and_ends_the_workday,
+F13426,route:POST /api/kiosk/stop-timer;test:twb-kiosk::a_timer_starts_and_stops_from_the_kiosk,
+F13427,route:POST /api/kiosk/transfer-stock;test:twb-kiosk::a_stock_transfer_moves_quantity_between_warehouses,
+F13428,route:POST /api/kiosk/end-workday;test:twb-kiosk::the_kiosk_starts_and_ends_the_workday,
+F13429,route:POST /api/v1/auth/login,the kiosk uses the program sign-in door (username and password)
+F13430,route:POST /api/kiosk/start-timer;test:twb-kiosk::a_timer_starts_and_stops_from_the_kiosk,
+F13431,route:POST /api/kiosk/start-workday;test:twb-kiosk::the_kiosk_starts_and_ends_the_workday,
+F13432,none:Flask CSRF hidden field in the old login form,the new program sends the X-TWB header instead
+F13433,screen:/kiosk,recent item button of the Scan tab; its text is the name and SKU of the item
+F13434,screen:/kiosk,
+F13435,screen:/kiosk,
+F13436,screen:/kiosk,
+F13437,screen:/kiosk,
+F13438,screen:/kiosk,
+F13439,screen:/kiosk,
+F13440,screen:/kiosk,
+F13441,screen:/kiosk,
+F13442,screen:/kiosk,
+F13443,route:POST /api/v1/auth/login,the Sign in button of the program sign-in page posts here
+F13444,screen:/kiosk,
+F13445,screen:/kiosk,
+F13446,screen:/kiosk,
+F13447,screen:/kiosk,
+F13448,screen:/settings/look,the theme switch is in the frame and the look settings of the program
+F13449,screen:/settings/look,the theme switch is in the frame and the look settings of the program
+F13450,screen:/kiosk,
+F13451,screen:/kiosk,
+F13452,screen:/kiosk,
+F13453,screen:/kiosk,
+F13454,route:POST /api/v1/auth/login,the program sign-in door handles the sign-in methods; SSO-only sign-in belongs to the sso area
+F13455,screen:/kiosk,
+F13456,route:POST /api/v1/auth/login,password field of the program sign-in page
+F13457,route:POST /api/v1/auth/login,username field of the program sign-in page
+F13458,screen:/kiosk,the stock forms of the kiosk screen
+F13459,route:POST /api/v1/auth/login,the kiosk uses the program sign-in page
+F13460,route:POST /api/v1/auth/logout;screen:/kiosk;test:twb-kiosk::the_kiosk_starts_and_ends_the_workday,
+F13461,route:GET /api/kiosk/settings;screen:/kiosk,module kiosk gates the doors
+F13462,setting:kiosk_allow_camera_scanning;screen:/kiosk,declared by the settings area
+F13463,setting:kiosk_auto_logout_minutes;screen:/kiosk,declared by the settings area
+F13464,setting:kiosk_default_movement_type,declared by the settings area
+F13465,setting:kiosk_mode_enabled;route:GET /api/v1/kiosk/status,declared by the settings area
+F13466,setting:kiosk_require_reason_for_adjustments,declared by the settings area
+F13467,screen:/kiosk,
+F13468,screen:/kiosk,"Ctrl+K focuses the barcode input, Escape clears or closes the camera, Enter looks up, ? shows the keys"
+F13469,route:POST /api/v1/auth/login,the sign-in form submits on Enter
+F13470,route:POST /api/v1/auth/login,"the kiosk uses the program sign-in page, not a kiosk-only login page"
+F13471,route:POST /api/v1/auth/logout;screen:/kiosk,
+F13472,setting:ui_show_kiosk;test:twb-kiosk::a_person_can_hide_the_kiosk_menu_switch,
+F13473,screen:/kiosk,"fullscreen, tabs, auto-logout and keyboard shortcuts of the kiosk screen"
+F13474,screen:/kiosk;test:twb-kiosk::a_timer_starts_and_stops_from_the_kiosk,
+F13475,screen:/kiosk,theme comes from the frame; tabs and fullscreen are in the kiosk screen
+F13476,screen:/kiosk,tasks load for the chosen project; the selects are the native kit controls
+F13477,screen:/kiosk,
+F13478,screen:/kiosk;test:twb-kiosk::a_timer_starts_and_stops_from_the_kiosk,
+F13479,route:POST /api/v1/auth/login;screen:/settings/look,"theme and user choice belong to the sign-in page, the look settings and the frame"
