@@ -324,7 +324,13 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
     let local = is_local(peer, headers);
     let key = api_key(headers);
     let session = cookie(headers, auth::SESSION_COOKIE);
-    let forwarded_for = header_text(headers, "x-forwarded-for").map(str::to_owned);
+    // Every line of the header: each proxy may add one of its own.
+    let forwarded_for = headers
+        .get_all("x-forwarded-for")
+        .iter()
+        .map(|v| v.to_str().unwrap_or("?"))
+        .collect::<Vec<_>>()
+        .join(",");
     let forwarded_https =
         header_text(headers, "x-forwarded-proto").is_some_and(|v| v.trim() == "https");
     let user_agent =
@@ -345,12 +351,12 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
             let mut ip = peer;
             if trusted {
                 // The address nearest to us that is not itself a proxy.
-                for hop in forwarded_for.as_deref().unwrap_or("").rsplit(',') {
+                for hop in forwarded_for.rsplit(',') {
                     let Ok(address) = hop.trim().parse::<IpAddr>() else {
                         break;
                     };
-                    ip = address;
-                    if !App::is_proxy(address, &proxies) {
+                    ip = address.to_canonical();
+                    if !App::is_proxy(ip, &proxies) {
                         break;
                     }
                 }

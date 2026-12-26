@@ -1,6 +1,6 @@
 //! Faults that were found in the base, one test for each.
 
-use twb_core::serde_json::{Value, json};
+use twb_core::serde_json::json;
 use twb_core::testing::TestApp;
 use twb_core::*;
 
@@ -21,4 +21,38 @@ async fn a_price_key_of_one_area_is_hidden_in_the_replies_of_all() {
         member.get("/api/v1/other").await.json,
         json!({"fee_of_owner": null, "cost_of_owner": null})
     );
+}
+
+/// A person with a password, for the sign-in door.
+async fn with_password(app: &TestApp, name: &'static str) {
+    let hash = auth::hash_password("a-test-password").unwrap();
+    app.write(move |tx| {
+        tx.execute(
+            "INSERT INTO users (username, password_hash, created_at) VALUES (?1, ?2, ?3)",
+            (name, hash, tx.now()),
+        )?;
+        Ok(())
+    })
+    .await;
+}
+
+fn login(name: &str, password: &str) -> twb_core::serde_json::Value {
+    json!({"username": name, "password": password})
+}
+
+#[tokio::test]
+async fn every_forwarded_for_line_is_read() {
+    let app = TestApp::new(vec![]).await;
+    app.admin().await;
+    app.write(|tx| tx.set_setting("trusted_proxies", "127.0.0.1")).await;
+    // The first line comes from the visitor, the second is added by the proxy.
+    app.anonymous()
+        .with_header("x-forwarded-for", "203.0.113.5")
+        .with_header("x-forwarded-for", "192.0.2.9")
+        .post("/api/v1/auth/login", login("nobody", "wrong-password"))
+        .await;
+    let seen: String = app
+        .read(|r| Ok(r.query_row("SELECT ip_address FROM core_login_attempts", [], |x| x.get(0))?))
+        .await;
+    assert_eq!(seen, "192.0.2.9");
 }
