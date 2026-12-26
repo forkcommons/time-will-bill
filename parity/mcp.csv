@@ -43,9 +43,9 @@ F10186,route:POST /mcp;test:twb-mcp::my_week_gives_hours_per_day_against_standar
 F10187,route:POST /mcp;test:twb-mcp::the_catalog_has_the_61_tools_of_the_old_mcp_server,tool reject_expense: POST /api/v1/expenses/{id}/reject
 F10188,route:POST /mcp;test:twb-mcp::report_budget_gathers_estimates_alerts_and_health,tool report_budget: estimates-vs-actuals, budget alerts, project health
 F10189,route:POST /mcp;test:twb-mcp::report_expenses_requires_admin,tool report_expenses: GET /api/v1/reports/expenses
-F10190,route:POST /mcp;test:twb-mcp::report_missing_hours_lists_people_with_missing_time,tool report_missing_hours: GET /api/v1/reports/missing-hours (local fallback until the reports door is built)
-F10191,route:POST /mcp;test:twb-mcp::report_summary_sums_the_hours_of_a_period,tool report_summary: GET /api/v1/reports/summary (local fallback until the reports door is built)
-F10192,route:POST /mcp;test:twb-mcp::report_unbilled_uses_the_project_rate,tool report_unbilled: GET /api/v1/reports/unbilled (local fallback until the reports door is built)
+F10190,route:POST /mcp;test:twb-mcp::report_missing_hours_lists_people_with_missing_time,tool report_missing_hours: GET /api/v1/reports/missing-hours
+F10191,route:POST /mcp;test:twb-mcp::report_summary_sums_the_hours_of_a_period,tool report_summary: GET /api/v1/reports/summary
+F10192,route:POST /mcp;test:twb-mcp::report_unbilled_uses_the_project_rate,tool report_unbilled: GET /api/v1/reports/unbilled
 F10193,route:POST /mcp;test:twb-mcp::timer_tools_preview_start_status_and_stop,tool restart_timer: POST /api/v1/timer/resume or /api/v1/timer/resume/{id}
 F10194,route:POST /mcp;test:twb-mcp::timer_tools_preview_start_status_and_stop,tool start_timer: POST /api/v1/timer/start
 F10195,route:POST /mcp;test:twb-mcp::timer_tools_preview_start_status_and_stop,tool stop_timer: POST /api/v1/timer/stop

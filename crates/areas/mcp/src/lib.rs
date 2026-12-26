@@ -10,7 +10,6 @@ pub mod backend;
 pub mod catalog;
 pub mod cli;
 pub mod protocol;
-pub mod reports;
 pub mod tools;
 
 use twb_core::{Area, Need};

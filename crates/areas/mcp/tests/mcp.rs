@@ -77,6 +77,7 @@ async fn app() -> TestApp {
         twb_budgets::area(),
         twb_bills::area(),
         twb_quotes::area(),
+        twb_reports::area(),
         twb_apikeys::area(),
         twb_mcp::area(),
     ])

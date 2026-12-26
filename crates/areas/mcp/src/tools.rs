@@ -1,6 +1,6 @@
 //! What each of the 61 tools does. Most tools hand the work to the API door of the area;
 //! a few add the small calculation the old MCP server made (my week, project names with tasks,
-//! the time entries of a bill) and the reports that have no door in this worktree yet.
+//! the time entries of a bill).
 
 use std::collections::BTreeMap;
 
@@ -9,7 +9,6 @@ use serde_json::{Map, Value, json};
 use twb_core::{Date, Dec4};
 
 use crate::backend::{ApiFailure, Backend};
-use crate::reports;
 
 fn s(args: &Value, name: &str) -> Option<String> {
     args.get(name).and_then(Value::as_str).map(str::to_owned)
@@ -650,19 +649,7 @@ async fn dispatch(b: &Backend, tool: &str, args: &Value) -> Result<Value, String
                 pair("project_id", num(i(args, "project_id"))),
                 pair("user_id", num(i(args, "user_id"))),
             ]);
-            match b.get(path, &params, tool).await {
-                Ok(v) => Ok(v),
-                Err(f) if f.route_missing() => reports::summary(
-                    b,
-                    s(args, "start_date"),
-                    s(args, "end_date"),
-                    i(args, "project_id"),
-                    i(args, "user_id"),
-                )
-                .await
-                .map_err(|f| f.show("GET", path)),
-                Err(f) => Err(f.show("GET", path)),
-            }
+            shown(b.get(path, &params, tool).await, "GET", path)
         }
         "report_unbilled" => {
             let path = "/api/v1/reports/unbilled";
@@ -672,19 +659,7 @@ async fn dispatch(b: &Backend, tool: &str, args: &Value) -> Result<Value, String
                 pair("start_date", s(args, "start_date")),
                 pair("end_date", s(args, "end_date")),
             ]);
-            match b.get(path, &params, tool).await {
-                Ok(v) => Ok(v),
-                Err(f) if f.route_missing() => reports::unbilled(
-                    b,
-                    i(args, "client_id"),
-                    i(args, "project_id"),
-                    s(args, "start_date"),
-                    s(args, "end_date"),
-                )
-                .await
-                .map_err(|f| f.show("GET", path)),
-                Err(f) => Err(f.show("GET", path)),
-            }
+            shown(b.get(path, &params, tool).await, "GET", path)
         }
         "report_expenses" => {
             let path = "/api/v1/reports/expenses";
@@ -701,21 +676,16 @@ async fn dispatch(b: &Backend, tool: &str, args: &Value) -> Result<Value, String
         "report_budget" => {
             let project_id = i(args, "project_id");
             let est_path = "/api/v1/reports/estimates-vs-actuals";
-            let estimates = match b
-                .get(
+            let estimates = shown(
+                b.get(
                     est_path,
                     &pairs(vec![pair("project_id", num(project_id))]),
                     tool,
                 )
-                .await
-            {
-                Ok(v) => v,
-                Err(f) if f.route_missing() => {
-                    let budgets_path = "/api/v1/budgets/estimates-vs-actuals";
-                    shown(b.get(budgets_path, &[], tool).await, "GET", budgets_path)?
-                }
-                Err(f) => return Err(f.show("GET", est_path)),
-            };
+                .await,
+                "GET",
+                est_path,
+            )?;
             let alerts_path = "/api/v1/budget-alerts";
             let alerts = shown(
                 b.get(
@@ -746,21 +716,13 @@ async fn dispatch(b: &Backend, tool: &str, args: &Value) -> Result<Value, String
         }
         "report_missing_hours" => {
             let path = "/api/v1/reports/missing-hours";
-            let start = s(args, "start_date");
-            let end = s(args, "end_date");
             let only = flag_or(args, "only_missing", true);
             let params = pairs(vec![
-                pair("start_date", start.clone()),
-                pair("end_date", end.clone()),
+                pair("start_date", s(args, "start_date")),
+                pair("end_date", s(args, "end_date")),
                 pair("only_missing", Some(only.to_string())),
             ]);
-            match b.get(path, &params, tool).await {
-                Ok(v) => Ok(v),
-                Err(f) if f.route_missing() => reports::missing_hours(b, start, end, only)
-                    .await
-                    .map_err(|f| f.show("GET", path)),
-                Err(f) => Err(f.show("GET", path)),
-            }
+            shown(b.get(path, &params, tool).await, "GET", path)
         }
         "list_invoices" => {
             let path = "/api/v1/invoices";
@@ -1248,18 +1210,12 @@ async fn dispatch(b: &Backend, tool: &str, args: &Value) -> Result<Value, String
             let client_id = required_i(args, "client_id")?;
             if !flag_or(args, "confirm", false) {
                 let path = "/api/v1/reports/unbilled";
-                let unbilled = match b
-                    .get(path, &[("client_id", client_id.to_string())], tool)
-                    .await
-                {
-                    Ok(v) => v,
-                    Err(f) if f.route_missing() => {
-                        reports::unbilled(b, Some(client_id), None, None, None)
-                            .await
-                            .map_err(|f| f.show("GET", path))?
-                    }
-                    Err(f) => return Err(f.show("GET", path)),
-                };
+                let unbilled = shown(
+                    b.get(path, &[("client_id", client_id.to_string())], tool)
+                        .await,
+                    "GET",
+                    path,
+                )?;
                 return Ok(json!({
                     "preview": true,
                     "unbilled": unbilled,

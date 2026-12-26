@@ -5811,6 +5811,7 @@ dependencies = [
  "twb-prices",
  "twb-projects",
  "twb-quotes",
+ "twb-reports",
  "twb-settings",
  "twb-tasks",
  "twb-taxes",

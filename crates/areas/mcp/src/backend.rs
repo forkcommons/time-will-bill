@@ -34,13 +34,6 @@ impl ApiFailure {
             self.status, self.message
         )
     }
-
-    /// The catch-all door of the API answered: the route is not built yet.
-    pub fn route_missing(&self) -> bool {
-        self.status == 404
-            && self.code == "not_found"
-            && self.message == "There is nothing at this address."
-    }
 }
 
 #[derive(Debug, Clone)]
