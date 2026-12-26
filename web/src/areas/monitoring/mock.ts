@@ -28,7 +28,7 @@ export function mock(): MockRoute[] {
     const tokenSet = String(saved.otel_exporter_otlp_token ?? "") !== "";
     const configured = endpoint !== "" && tokenSet;
     const dsn = String(saved.sentry_dsn ?? "").trim();
-    const enabled = /^https?:\/\/[^@\s]+@[^/\s]+\/\d+$/.test(dsn);
+    const enabled = /^https?:\/\/[^@\s]+@[^/\s]+(\/[^/\s]+)*\/\d+$/.test(dsn);
     return {
       otlp_endpoint: endpoint,
       otlp_token_set: tokenSet,

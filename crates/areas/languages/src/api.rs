@@ -164,6 +164,18 @@ async fn redirect_target(c: &Ctx, headers: &HeaderMap, fallback: &str) -> Result
     ))
 }
 
+fn refuse_forged_change(c: &Ctx, headers: &HeaderMap) -> Result<()> {
+    // A cookie session may only change on a request with the X-TWB header, GET included.
+    if c.user().is_ok() && !headers.contains_key(twb_core::auth::CSRF_HEADER) {
+        return Err(Error::new(
+            StatusCode::FORBIDDEN,
+            "missing_header",
+            "Reload the page and try again.",
+        ));
+    }
+    Ok(())
+}
+
 /// `GET /api/v1/set-language/{language}` (old `GET /set-language/<language>`): the link of the old
 /// language menu. It sets the language of the signed-in person and goes back to the page before.
 pub async fn set_language_direct(
@@ -171,6 +183,7 @@ pub async fn set_language_direct(
     Path(language): Path<String>,
     headers: HeaderMap,
 ) -> Result<Response> {
+    refuse_forged_change(&c, &headers)?;
     let code = rules::valid_code(&language);
     if let Some(code) = code
         && let Ok(user) = c.user()
@@ -198,6 +211,7 @@ pub async fn set_language_form(
     Query(query): Query<HashMap<String, String>>,
     request: Request,
 ) -> Result<Response> {
+    refuse_forged_change(&c, &headers)?;
     let (parts, body) = request.into_parts();
     let method = parts.method;
     let content_type = header_text(&headers, header::CONTENT_TYPE).unwrap_or_default();

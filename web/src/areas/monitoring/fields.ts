@@ -8,7 +8,7 @@ export const monitoringFields = (): Field[] => [
     label: t("OpenTelemetry address (OTLP/HTTP)"),
     type: "text",
     placeholder: t("https://otel.example.com/otlp"),
-    help: t("Your own collector. Nothing is sent to it while this is empty."),
+    help: t("Your own collector. Nothing is sent to it while this is empty. If the collector is on your own network, the office must allow calls to addresses in your own network."),
   },
   {
     name: "otel_exporter_otlp_token",
@@ -48,7 +48,7 @@ export const monitoringFields = (): Field[] => [
     name: "sentry_dsn",
     label: t("Error report address (Sentry DSN)"),
     type: "password",
-    help: t("Only your own Sentry server receives error reports. Leave empty to keep the saved address."),
+    help: t("Only your own Sentry server receives error reports. Leave empty to keep the saved address. If the server is on your own network, the office must allow calls to addresses in your own network."),
   },
   {
     name: "sentry_traces_rate",

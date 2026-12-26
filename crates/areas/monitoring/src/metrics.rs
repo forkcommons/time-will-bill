@@ -188,7 +188,7 @@ pub async fn observe_outbound_http(
     let outcome = outcome.to_owned();
     app.write(move |tx| {
         let now = tx.now();
-        let host = rules::truncate_chars(host.trim(), 128);
+        let host = rules::truncate_chars(&host.trim().to_ascii_lowercase(), 128);
         let host = if host.is_empty() {
             "unknown".to_owned()
         } else {

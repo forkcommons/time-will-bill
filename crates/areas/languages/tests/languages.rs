@@ -326,3 +326,38 @@ fn the_language_files_exist_in_the_screens() {
     assert!(root.join("no.json").is_file());
     assert!(!root.join("nb.json").exists());
 }
+
+#[tokio::test]
+async fn the_old_language_links_refuse_a_forged_change() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let member = app.member().await;
+    assert_eq!(
+        member.get("/api/v1/me").await.json["settings"]["language"],
+        "en"
+    );
+    // A GET without the X-TWB header must not change a signed-in person's language.
+    let forged = member.clone().without_header("x-twb");
+    let reply = forged.get("/api/v1/set-language/de").await;
+    assert_eq!(reply.status, 403);
+    assert_eq!(
+        member.get("/api/v1/me").await.json["settings"]["language"],
+        "en"
+    );
+    let reply = forged.get("/api/v1/i18n/set-language?lang=fr").await;
+    assert_eq!(reply.status, 403);
+    assert_eq!(
+        member.get("/api/v1/me").await.json["settings"]["language"],
+        "en"
+    );
+    // The same through the request with the header works.
+    assert_eq!(member.get("/api/v1/set-language/de").await.status, 302);
+    assert_eq!(
+        member.get("/api/v1/me").await.json["settings"]["language"],
+        "de"
+    );
+    // A guest has no session cookie, so no forged change is possible.
+    let guest = app.anonymous().without_header("x-twb");
+    assert_eq!(guest.get("/api/v1/set-language/fr").await.status, 302);
+    let _ = admin;
+}

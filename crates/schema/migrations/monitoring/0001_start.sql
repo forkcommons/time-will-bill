@@ -29,7 +29,7 @@ CREATE TABLE monitoring_spans (
     parent_span_id TEXT,
     name TEXT NOT NULL,
     start_time TEXT NOT NULL, -- instant
-    end_time TEXT NOT NULL, -- instant
+    end_time TEXT, -- instant (null while the span is still running)
     attributes TEXT NOT NULL, -- JSON object
     exported_at TEXT, -- instant
     given_up_at TEXT -- instant

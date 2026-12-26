@@ -52,6 +52,13 @@
 | 429 with `Retry-After` seconds | Authentication / rate limits | Right; HTTP-date `Retry-After` is not parsed, the report waits for the next interval instead. |
 | 400/401/403/404/413 | Authentication / envelopes | Treated as not retryable; report dropped. |
 
+## Office network
+
+Calls go through `core::http`, which refuses private and loopback addresses unless the core office
+setting `allow_private_addresses` is on. An office collector or Sentry server on its own network
+needs that setting; the help text of the monitoring screen says so. That setting has no screen yet
+(SHARED).
+
 ## Doubts
 
 - The Envelopes page does not restate the event payload required fields; we took them from the Event

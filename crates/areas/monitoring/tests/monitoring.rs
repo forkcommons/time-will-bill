@@ -803,10 +803,10 @@ async fn metrics_report_requests_jobs_and_outbound_calls() {
         .expect("observe");
     let text = header.get("/metrics").await.text();
     assert!(
-        text.contains("tt_outbound_http_requests_total{host=\"Example.COM\",outcome=\"ok\"} 1"),
+        text.contains("tt_outbound_http_requests_total{host=\"example.com\",outcome=\"ok\"} 1"),
         "{text}"
     );
-    assert!(text.contains("tt_outbound_http_latency_seconds_count{host=\"Example.COM\"} 1"));
+    assert!(text.contains("tt_outbound_http_latency_seconds_count{host=\"example.com\"} 1"));
 }
 
 #[tokio::test]
@@ -1828,4 +1828,59 @@ async fn shutdown_flushes_metrics_spans_and_errors_and_reset_clears_samples() {
     assert_eq!(count("monitoring_histograms").await, 0);
     assert_eq!(count("monitoring_spans").await, 0);
     assert_eq!(count("monitoring_errors").await, 0);
+}
+
+#[tokio::test]
+async fn an_unfinished_span_is_not_exported() {
+    let app = TestApp::new(vec![twb_monitoring::area()]).await;
+    let _admin = app.admin().await;
+    let standin = StandIn::start(&app, Some("Basic tok")).await;
+    set(
+        &app,
+        "otel_exporter_otlp_endpoint",
+        "https://collector.example",
+    )
+    .await;
+    set(&app, "otel_exporter_otlp_token", "tok").await;
+    set(&app, "otel_metrics_export_interval_ms", "1000").await;
+
+    // A span that is still running has no end time yet.
+    app.write(|tx| {
+        tx.execute(
+            "INSERT INTO monitoring_spans
+             (trace_id, span_id, parent_span_id, name, start_time, end_time, attributes)
+             VALUES ('0123456789abcdef0123456789abcdef', '0123456789abcdef', NULL,
+                     'in.flight', '2026-03-04T10:00:00Z', NULL, '{}')",
+            [],
+        )?;
+        Ok(())
+    })
+    .await;
+
+    app.run_job("monitoring.export").await;
+    standin.assert_clean();
+    assert_eq!(standin.count("/v1/metrics"), 1);
+    assert_eq!(standin.count("/v1/traces"), 0);
+
+    app.write(|tx| {
+        tx.execute(
+            "UPDATE monitoring_spans SET end_time = '2026-03-04T10:00:01Z' WHERE name = 'in.flight'",
+            [],
+        )?;
+        Ok(())
+    })
+    .await;
+    app.set_now("2026-03-04T10:00:02Z");
+    app.run_job("monitoring.export").await;
+    standin.assert_clean();
+    assert_eq!(standin.count("/v1/traces"), 1);
+    let saw = standin
+        .seen()
+        .into_iter()
+        .find(|s| s.path == "/v1/traces")
+        .expect("traces");
+    let span = &saw.json()["resourceSpans"][0]["scopeSpans"][0]["spans"][0];
+    assert_eq!(span["name"], "in.flight");
+    assert_eq!(span["startTimeUnixNano"], "1772618400000000000");
+    assert_eq!(span["endTimeUnixNano"], "1772618401000000000");
 }

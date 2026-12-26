@@ -237,7 +237,7 @@ where
                 tx.execute(
                     "INSERT INTO monitoring_spans
                      (trace_id, span_id, parent_span_id, name, start_time, end_time, attributes)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6)",
+                     VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6)",
                     params![
                         trace_id,
                         span_id,
@@ -794,13 +794,20 @@ async fn export_metrics(app: &App, now: Instant) -> Result<bool> {
             };
             let started = store::ensure_started_at(tx, now)?;
             let body = build_metrics_request(tx, now, started)?;
-            Ok(Some((base, headers, body)))
+            let debug = tx.setting::<bool>("otel_debug_logging")?;
+            Ok(Some((base, headers, body, debug)))
         })
         .await?;
-    let Some((base, headers, body)) = prepared else {
+    let Some((base, headers, body, debug)) = prepared else {
         return Ok(false);
     };
     let url = format!("{}/v1/metrics", base.trim_end_matches('/'));
+    if debug {
+        let bytes = body.to_string().len();
+        tracing::info!("OpenTelemetry metrics: sending {} bytes to {}", bytes, url);
+    } else {
+        tracing::debug!("OpenTelemetry metrics: sending to {}", url);
+    }
     let mut request = Request::post(url).json(&body)?;
     for (name, value) in headers {
         request = request.header(name, value);
@@ -843,7 +850,8 @@ async fn export_traces(app: &App, now: Instant) -> Result<bool> {
             };
             let mut q = tx.prepare(
                 "SELECT id, trace_id, span_id, parent_span_id, name, start_time, end_time, attributes
-                 FROM monitoring_spans WHERE exported_at IS NULL AND given_up_at IS NULL
+                 FROM monitoring_spans
+                 WHERE end_time IS NOT NULL AND exported_at IS NULL AND given_up_at IS NULL
                  ORDER BY id LIMIT 500",
             )?;
             let rows = q
@@ -881,13 +889,29 @@ async fn export_traces(app: &App, now: Instant) -> Result<bool> {
                 ));
             }
             let body = build_traces_request(tx, &spans)?;
-            Ok(Some((base, headers, body, ids)))
+            let debug = tx.setting::<bool>("otel_debug_logging")?;
+            Ok(Some((base, headers, body, ids, debug)))
         })
         .await?;
-    let Some((base, headers, body, ids)) = prepared else {
+    let Some((base, headers, body, ids, debug)) = prepared else {
         return Ok(false);
     };
     let url = format!("{}/v1/traces", base.trim_end_matches('/'));
+    if debug {
+        let bytes = body.to_string().len();
+        tracing::info!(
+            "OpenTelemetry traces: sending {} spans in {} bytes to {}",
+            ids.len(),
+            bytes,
+            url
+        );
+    } else {
+        tracing::debug!(
+            "OpenTelemetry traces: sending {} spans to {}",
+            ids.len(),
+            url
+        );
+    }
     let mut request = Request::post(url).json(&body)?;
     for (name, value) in headers {
         request = request.header(name, value);

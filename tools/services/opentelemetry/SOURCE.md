@@ -50,6 +50,13 @@
 | Honor `Retry-After` seconds | Failures and retries | Right; HTTP-date not parsed. |
 | `partialSuccess` ignored | Success responses | Doubt: we do not read `rejectedDataPoints`/`rejectedSpans`. |
 
+## Office network
+
+Calls go through `core::http`, which refuses private and loopback addresses unless the core office
+setting `allow_private_addresses` is on. An office collector or Sentry server on its own network
+needs that setting; the help text of the monitoring screen says so. That setting has no screen yet
+(SHARED).
+
 ## Doubts
 
 - The OTLP page links JSON examples outside itself; the field names and types were taken from the
