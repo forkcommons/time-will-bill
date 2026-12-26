@@ -10,7 +10,7 @@ use twb_core::{Date, Dec4, Error, Reader, Result, Tx};
 
 use crate::projectcosts::{self, CostInput, ProjectCost, issued_bill};
 
-const ONE_LINE_DESCRIPTION: &str = "Expenses";
+const ONE_LINE_DESCRIPTION: &str = "Project costs";
 const NO_CATEGORY: &str = "Other";
 
 /// How costs are shown on a bill.

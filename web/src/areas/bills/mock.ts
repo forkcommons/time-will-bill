@@ -41,6 +41,7 @@ export function mock(): MockRoute[] {
     const bill = find(id);
     return bill ? ok({ invoice: detail(bill), warnings: [] }) : missing();
   };
+  const workEntry = { id: 2, user_id: 1, person: "Sam Example", project_id: 1, project: "Harbour lease", task_id: null, task: null, client_id: null, date: day(-2), start_time: `${day(-2)}T09:00:00Z`, notes: "Call with the port office", duration_seconds: 5400 };
   return [
     ["GET", "/api/v1/invoices", ({ query }) => {
       const status = query.get("status");
@@ -52,7 +53,7 @@ export function mock(): MockRoute[] {
       bill_to: { client_entities_enabled: false, client_entity_data: null },
     })],
     ["GET", "/api/v1/invoices/work-options", () => ok({
-      entries: [{ id: 2, user_id: 1, person: "Sam Example", project_id: 1, project: "Harbour lease", task_id: null, task: null, client_id: null, date: day(-2), start_time: `${day(-2)}T09:00:00Z`, notes: "Call with the port office", duration_seconds: 5400 }],
+      entries: [workEntry],
       costs: [], fees: [], expenses: [], goods: [], warnings: [],
     })],
     ["GET", "/api/v1/invoices/:id/step-1", ({ params }) => {
@@ -98,11 +99,26 @@ export function mock(): MockRoute[] {
     ["POST", "/api/v1/invoices/:id/apply-template", ({ params }) => one(params.id)],
     ["POST", "/api/v1/invoices/:id/regroup-costs", ({ params }) => one(params.id)],
     ["GET", "/api/v1/invoices/:id", ({ params }) => one(params.id)],
-    ["GET", "/api/v1/invoices/:id/addable", () => ok({ entries: [], new_entry_ids: [], costs: [], fees: [], expenses: [], goods: [] })],
+    ["GET", "/api/v1/invoices/:id/addable", ({ params }) => {
+      const bill = find(params.id);
+      const isDraft = bill?.status === "draft";
+      return ok({ entries: isDraft ? [workEntry] : [], new_entry_ids: isDraft ? [workEntry.id] : [], costs: [], fees: [], expenses: [], goods: [] });
+    }],
+    ["POST", "/api/v1/invoices/:id/add", ({ params }) => one(params.id)],
     ["GET", "/api/v1/invoice-approvals", () => ok({ approvals: [{ id: 1, invoice_id: 1, invoice_number: "INV-000001", client_name: "Example Client", status: "pending", stages: [{ stage_number: 1, approver_id: 1, status: "pending", comments: null, approved_at: null, rejected_at: null }], current_stage: 1, total_stages: 1, requested_by: 1, requested_at: `${day(-1)}T08:00:00Z`, approved_by: null, approved_at: null, rejected_by: null, rejected_at: null, rejection_reason: null }] })],
     ["GET", "/api/v1/invoice-approvals/approvers", () => ok({ approvers: [{ id: 1, name: "Sam Example" }] })],
     ["POST", "/api/v1/invoices", ({ body }) => ((body as { client_id?: number }).client_id ? one("1") : problem(400, "Please choose a client.", { fields: { client_id: "Please choose a client." } }))],
-    ["POST", "/api/v1/invoices/from-work", () => ok({ invoice: detail(rows[0]!), warnings: [] }, 201)],
+    ["POST", "/api/v1/invoices/from-work", ({ body }) => {
+      const asked = (body as { invoice_number?: string } | null)?.invoice_number;
+      if (asked === "TAKEN-1") {
+        return problem(409, "Number already taken by INV-000001", {
+          code: "number_taken",
+          taken: { number: "INV-000001", client: "Example Client", date: day(-30) },
+          next_free: "TAKEN-1-2",
+        });
+      }
+      return ok({ invoice: detail(rows[0]!), warnings: [] }, 201);
+    }],
     ["POST", "/api/v1/invoices/:id/status", ({ params, body }) => {
       const bill = find(params.id);
       if (!bill) return missing();

@@ -265,7 +265,73 @@ pub struct Detail {
 }
 
 pub fn tax_rows(r: &Reader, inv: &Invoice) -> Result<Vec<TaxRowView>> {
-    let totals = calc::totals(r, inv)?;
+    let d = inv.decimals();
+    let mut totals = calc::totals(r, inv)?;
+    // As the old `tax_lines()`, the printed first-tax rows add up to the tax stored on the bill, even
+    // when its rows changed after it left draft (a cancelled bill gives its expenses back). The
+    // difference goes to the first-tax group with the largest tax.
+    let first_total = inv.tax_amount.sub(inv.tax2_amount)?.round_to(d)?;
+    let firsts: Vec<usize> = totals
+        .tax_lines
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| line.kind == twb_taxes::math::Kind::First)
+        .map(|(index, _)| index)
+        .collect();
+    if firsts.is_empty() {
+        if !first_total.is_zero() {
+            let category = inv
+                .vat_category
+                .as_deref()
+                .map(str::trim)
+                .filter(|c| !c.is_empty())
+                .unwrap_or("S")
+                .to_uppercase();
+            totals.tax_lines.push(twb_taxes::math::TaxLine {
+                kind: twb_taxes::math::Kind::First,
+                category,
+                rate: inv.tax_rate,
+                compound: false,
+                taxable: Dec4::ZERO,
+                amount: first_total,
+            });
+        }
+    } else {
+        let mut sum = Dec4::ZERO;
+        let mut largest = firsts[0];
+        let mut largest_weight = -1i128;
+        for &index in &firsts {
+            let line = &totals.tax_lines[index];
+            sum = sum.add(line.amount)?;
+            let weight = i128::from(line.taxable.raw())
+                .saturating_mul(i128::from(line.rate.raw()))
+                .abs();
+            if weight > largest_weight {
+                largest_weight = weight;
+                largest = index;
+            }
+        }
+        let difference = first_total.sub(sum)?;
+        if !difference.is_zero() {
+            totals.tax_lines[largest].amount = totals.tax_lines[largest].amount.add(difference)?;
+        }
+    }
+    if let Some(second) = totals
+        .tax_lines
+        .iter_mut()
+        .find(|line| line.kind == twb_taxes::math::Kind::Second)
+    {
+        second.amount = inv.tax2_amount.round_to(d)?;
+    } else if inv.tax2_rate.is_some() || !inv.tax2_amount.is_zero() {
+        totals.tax_lines.push(twb_taxes::math::TaxLine {
+            kind: twb_taxes::math::Kind::Second,
+            category: String::new(),
+            rate: inv.tax2_rate.unwrap_or(Dec4::ZERO),
+            compound: inv.tax2_compound,
+            taxable: Dec4::ZERO,
+            amount: inv.tax2_amount.round_to(d)?,
+        });
+    }
     Ok(
         twb_taxes::math::printed_rows(&totals.tax_lines, inv.tax_rate)?
             .into_iter()
@@ -287,7 +353,7 @@ pub fn lines(r: &Reader, invoice: i64) -> Result<Vec<LineView>> {
     let costs = twb_prices::costlines::by_line(r, invoice)?;
     let mut out = Vec::new();
     for item in store::items(r, invoice)? {
-        let entries = crate::hours::entries(r, &item.entry_ids())?;
+        let entries = crate::hours::line_entries(r, item.id)?;
         let cost_ids = costs
             .get(&item.id)
             .map(|c| c.iter().map(|c| c.id).collect())

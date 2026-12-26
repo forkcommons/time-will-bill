@@ -214,27 +214,45 @@ pub fn build_client(r: &Reader, s: &StoredClient, user: &User) -> Result<Client>
     let total_billable_hours = Dec4::hours_from_seconds(billable_seconds)?.round_to(2)?;
 
     // Billable value as the old estimated_total_cost: finished billable entries on billable projects
-    // at their saved rate, else the project rate, else the client rate, plus fixed fees.
+    // at their saved rate (whole cents), else the rate of the price rules; hours of a fixed fee
+    // project count only on a bill that is not cancelled; each entry's hours are rounded to two
+    // decimals first; plus fixed fees.
     let mut cost = Dec4::ZERO;
     {
         let mut q = r.prepare(
-            "SELECT t.duration_seconds, t.billable_rate, p.hourly_rate
+            "SELECT t.user_id, t.project_id, t.client_id, t.task_id, t.work_date, t.duration_seconds,
+                    t.billable_rate
              FROM time_entries t JOIN projects p ON p.id = t.project_id
              WHERE p.client_id = ?1 AND p.billable = 1 AND t.billable = 1
-               AND t.end_time IS NOT NULL AND t.duration_seconds IS NOT NULL",
+               AND t.end_time IS NOT NULL AND t.duration_seconds IS NOT NULL
+               AND (p.is_fixed_fee = 0
+                    OR EXISTS (SELECT 1 FROM invoice_time_links l JOIN invoices i ON i.id = l.invoice_id
+                               WHERE l.time_entry_id = t.id AND l.released_at IS NULL
+                                 AND i.status <> 'cancelled'))",
         )?;
         let rows = q.query_map([s.id], |x| {
             Ok((
                 x.get::<_, i64>(0)?,
-                x.get::<_, Option<Dec4>>(1)?,
-                x.get::<_, Option<Dec4>>(2)?,
+                x.get::<_, Option<i64>>(1)?,
+                x.get::<_, Option<i64>>(2)?,
+                x.get::<_, Option<i64>>(3)?,
+                x.get::<_, twb_core::Date>(4)?,
+                x.get::<_, i64>(5)?,
+                x.get::<_, Option<Dec4>>(6)?,
             ))
         })?;
         for row in rows {
-            let (duration, entry_rate, project_rate) = row?;
-            if let Some(rate) = entry_rate.or(project_rate).or(s.default_hourly_rate) {
-                let hours = Dec4::hours_from_seconds(duration)?;
-                cost = cost.add(rate.mul_round(hours, 2)?)?;
+            let (user_id, project_id, client_id, task_id, work_date, duration, saved) = row?;
+            let query = twb_prices::PriceQuery {
+                user_id,
+                project_id,
+                client_id: client_id.or(Some(s.id)),
+                task_id,
+                work_date,
+            };
+            if let Some(rate) = twb_prices::entry_rate(r, saved, &query)? {
+                let hours = Dec4::hours_from_seconds(duration)?.round_to(2)?;
+                cost = cost.add(hours.mul(rate)?)?;
             }
         }
         let fees: i64 = r.query_row(
@@ -264,7 +282,8 @@ pub fn build_client(r: &Reader, s: &StoredClient, user: &User) -> Result<Client>
         pec_email: s.pec_email.clone(),
         codice_fiscale: s.codice_fiscale.clone(),
         provincia: s.provincia.clone(),
-        default_hourly_rate: s.default_hourly_rate,
+        // A 0 on a client is "not set", as the old program showed it.
+        default_hourly_rate: s.default_hourly_rate.filter(|r| !r.is_zero()),
         billable: s.billable,
         status: s.status,
         is_active: s.status == ClientStatus::Active,
@@ -420,7 +439,7 @@ fn choices(r: &Reader, sql: &str) -> Result<Vec<ClientChoice>> {
         Ok(ClientChoice {
             id: x.get(0)?,
             name: x.get(1)?,
-            default_rate: x.get(2)?,
+            default_rate: x.get::<_, Option<Dec4>>(2)?.filter(|r| !r.is_zero()),
         })
     })?;
     Ok(rows.collect::<twb_core::rusqlite::Result<_>>()?)
