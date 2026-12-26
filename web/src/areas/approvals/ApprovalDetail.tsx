@@ -39,6 +39,7 @@ export default function ApprovalDetailPage() {
   const client = useQueryClient();
   const toast = useToast();
   const [rejecting, setRejecting] = useState(false);
+  const [comment, setComment] = useState("");
   const query = useQuery({
     queryKey: ["approvals", "one", id],
     queryFn: () => api.get<ApprovalReply>(`${timeApprovalsApi}/${id}`),
@@ -56,7 +57,7 @@ export default function ApprovalDetailPage() {
 
   const approve = async () => {
     try {
-      const reply = await api.post<ActionResult>(`${timeApprovalsApi}/${approval.id}/approve`, {});
+      const reply = await api.post<ActionResult>(`${timeApprovalsApi}/${approval.id}/approve`, { comment: comment || null });
       await refresh();
       toast(reply.message);
     } catch (e) {
@@ -159,6 +160,14 @@ export default function ApprovalDetailPage() {
           <Facts items={approvalFacts} />
         </Card>
       </Grid>
+      {canAct && (
+        <Card title={t("Approval comment")}>
+          <label className="field">
+            <span>{t("Comment")}</span>
+            <input type="text" value={comment} onChange={(e) => setComment(e.target.value)} />
+          </label>
+        </Card>
+      )}
       <RejectDialog
         open={rejecting}
         title={t("Reject Time Entry")}

@@ -32,6 +32,7 @@ export default function EntryEditPage() {
   const [projectId, setProjectId] = useState<string | null>(null);
   const entry = useQuery({ queryKey: ["time-entries", "one", id], queryFn: () => api.get<{ time_entry: Entry }>(`${entriesApi}/${id}`) });
   const options = useQuery({ queryKey: ["time-entries", "options"], queryFn: () => api.get<FormOptions>(`${entriesApi}/options`) });
+  const tagSuggestions = useQuery({ queryKey: ["tags"], queryFn: () => api.get<{ tags: string[] }>("/api/v1/tags", { limit: 30 }) });
   const e = entry.data?.time_entry;
   const currentProject = projectId ?? (e?.project_id ? String(e.project_id) : "");
   const tasks = useQuery({
@@ -77,7 +78,7 @@ export default function EntryEditPage() {
           { name: "break_time", label: t("Break"), type: "text", help: t("Enter 1:30, 1.5 or 90m. Leave empty for no break.") },
         ] as Field[])),
     { name: "notes", label: t("Notes"), type: "textarea", maxLength: 5000 },
-    { name: "tags", label: t("Tags"), type: "tags" },
+    { name: "tags", label: t("Tags"), type: "tags", suggestions: tagSuggestions.data?.tags ?? [] },
     { name: "billable", label: t("Billable"), type: "switch" },
     { name: "paid", label: t("Paid"), type: "switch" },
     { name: "invoice_number", label: t("Invoice reference"), type: "text", maxLength: 100 },

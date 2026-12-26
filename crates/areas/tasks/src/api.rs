@@ -693,12 +693,14 @@ pub async fn update(
         default_billable: input.default_billable,
         custom_fields: text_map(input.custom_fields),
     };
-    let task = c
+    let (task, moved) = c
         .write(move |tx| store::update_task(tx, &user, id, edit))
         .await?;
     Ok(Json(json!({
         "message": "Task updated successfully",
         "task": task,
+        "entries_moved": moved.moved,
+        "entries_stayed": moved.stayed,
     })))
 }
 

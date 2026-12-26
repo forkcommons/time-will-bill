@@ -13,6 +13,7 @@ pub mod outlook_email;
 pub mod rules;
 pub mod store;
 pub mod sync;
+pub mod windows_zones;
 
 use twb_core::{Area, Job, Need, Setting};
 

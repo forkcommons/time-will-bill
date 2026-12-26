@@ -1182,10 +1182,7 @@ pub fn delete_entry(tx: &Tx, actor: &User, id: i64, reason: Option<&str>) -> Res
             "Cannot delete active time entry. Stop the timer first.",
         ));
     }
-    tx.execute(
-        "DELETE FROM time_entry_approvals WHERE time_entry_id = ?1",
-        [id],
-    )?;
+    twb_approvals::store::delete_for_entry(tx, id)?;
     tx.execute("DELETE FROM time_entries WHERE id = ?1", [id])?;
     let name = entry_name(&entry);
     let mut text = format!(
@@ -1208,6 +1205,57 @@ pub fn delete_entry(tx: &Tx, actor: &User, id: i64, reason: Option<&str>) -> Res
         }),
     )?;
     Ok(entry)
+}
+
+// ---- moving a task's hours ----
+
+/// What moving a task's hours did: how many moved to the new project and how many stayed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct MovedHours {
+    pub moved: i64,
+    pub stayed: i64,
+}
+
+/// Move a task's open hours to `new_project_id` and save their new price.
+///
+/// Hours on a sent bill (or marked paid) and hours in a closed timesheet week stay where they are.
+/// The caller (the tasks area) runs this in the same transaction as the task change.
+pub fn move_task_hours(tx: &Tx, task_id: i64, new_project_id: i64) -> Result<MovedHours> {
+    let rows: Vec<(i64, i64, Date, bool, bool)> = {
+        let mut q = tx.prepare(
+            "SELECT t.id, t.user_id, t.work_date, coalesce(t.paid, 0) = 1,
+                EXISTS (SELECT 1 FROM invoice_time_links l JOIN invoices i ON i.id = l.invoice_id
+                        WHERE l.time_entry_id = t.id AND l.released_at IS NULL AND i.status <> 'draft')
+             FROM time_entries t WHERE t.task_id = ?1 ORDER BY t.id",
+        )?;
+        let mapped = q.query_map([task_id], |x| {
+            Ok((x.get(0)?, x.get(1)?, x.get(2)?, x.get(3)?, x.get(4)?))
+        })?;
+        mapped.collect::<twb_core::rusqlite::Result<Vec<_>>>()?
+    };
+    let mut moved_ids = Vec::new();
+    let mut stayed = 0i64;
+    for (id, user_id, work_date, paid, on_sent_bill) in rows {
+        if paid || on_sent_bill || twb_approvals::is_locked(tx, user_id, work_date)?.is_some() {
+            stayed += 1;
+        } else {
+            moved_ids.push(id);
+        }
+    }
+    if !moved_ids.is_empty() {
+        let now = tx.now();
+        for id in &moved_ids {
+            tx.execute(
+                "UPDATE time_entries SET project_id = ?1, client_id = NULL, updated_at = ?2 WHERE id = ?3",
+                params![new_project_id, now, id],
+            )?;
+        }
+        twb_prices::snapshot::pin_moved(tx, &moved_ids)?;
+    }
+    Ok(MovedHours {
+        moved: moved_ids.len() as i64,
+        stayed,
+    })
 }
 
 // ---- timers ----
@@ -1829,10 +1877,7 @@ pub fn bulk_action(
         }
         match action {
             "delete" => {
-                tx.execute(
-                    "DELETE FROM time_entry_approvals WHERE time_entry_id = ?1",
-                    [e.id],
-                )?;
+                twb_approvals::store::delete_for_entry(tx, e.id)?;
                 tx.execute("DELETE FROM time_entries WHERE id = ?1", [e.id])?;
                 let name = entry_name(e);
                 tx.log(
