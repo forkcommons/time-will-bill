@@ -8,11 +8,26 @@ import {
 import { invoicesApi, StatusBadge } from "./parts.tsx";
 import { useAct } from "./act.ts";
 import { Lines } from "./Lines.tsx";
+import type { FormContext } from "./context.ts";
 import type { Detail } from "./types/index.ts";
 
 type Asked = "edit" | "send" | "pay" | "writeOff" | "cancel" | "reissue" | "approval" | "delete" | null;
 
 const filled = (values: Values) => Object.fromEntries(Object.entries(values).filter(([, v]) => v !== null));
+
+function partyFields({ seller, bill_to }: FormContext): Field[] {
+  const buyers = Object.values(bill_to.client_entity_data?.byClient ?? {}).flat();
+  const accounts = Object.values(seller.billing_entity_data).flatMap((e) => e.accounts);
+  return [
+    ...(seller.billing_enabled
+      ? ([
+          { name: "billing_entity_id", label: t("From"), type: "choice", options: seller.billing_entities.map((e) => ({ value: e.id, label: e.short_name })) },
+          { name: "payment_account_id", label: t("Pay to"), type: "choice", options: accounts.map((a) => ({ value: a.id, label: a.label })) },
+        ] as Field[])
+      : []),
+    ...(buyers.length ? ([{ name: "client_entity_id", label: t("Bill to"), type: "choice", options: buyers.map((e) => ({ value: e.id, label: e.legal_name })) }] as Field[]) : []),
+  ];
+}
 
 /** The approvers, chosen one after the other: that is the order they approve in. */
 function AskApproval({ close, ask }: { close: () => void; ask: (ids: number[]) => Promise<void> }) {
@@ -45,6 +60,12 @@ export default function InvoiceDetail() {
   const [asked, setAsked] = useState<Asked>(null);
   const query = useQuery({ queryKey: ["invoices", "one", id], queryFn: () => api.get<{ invoice: Detail }>(base) });
   useLive("invoice.", () => void query.refetch());
+  // From, Pay to and Bill to are only offered while they can still change.
+  const choices = useQuery({
+    queryKey: ["invoices", "form", "of", id],
+    queryFn: () => api.get<FormContext>(`${invoicesApi}/form-context`, { invoice_id: id }),
+    enabled: asked === "edit" && query.data?.invoice.status === "draft",
+  });
   if (!query.data) return query.error ? <ErrorBox error={query.error} /> : <Loading />;
   const bill = query.data.invoice;
   const number = bill.printed_number || bill.invoice_number;
@@ -82,6 +103,7 @@ export default function InvoiceDetail() {
     { name: "terms", label: t("Terms"), type: "textarea" },
     { name: "attach_receipts", label: t("Attach receipts to the PDF"), type: "switch" },
     { name: "attach_bills", label: t("Attach supplier bills to the PDF"), type: "switch" },
+    ...(draft && choices.data ? partyFields(choices.data) : []),
     ...(draft ? [] : ([{ name: "confirm_change", label: t("I know this invoice already went out"), type: "switch" }] as Field[])),
   ];
 
@@ -178,7 +200,7 @@ export default function InvoiceDetail() {
       )}
 
       <Dialog title={t("Edit invoice")} open={asked === "edit"} onClose={close} wide>
-        {asked === "edit" && (
+        {asked === "edit" && (!draft || choices.data) && (
           <Form
             fields={headerFields}
             values={{ ...bill }}
@@ -188,7 +210,8 @@ export default function InvoiceDetail() {
               // Only what was changed goes to the program: an issued invoice refuses the rest.
               const old = bill as unknown as Record<string, unknown>;
               const changed = Object.entries(values).filter(([name, v]) => name === "confirm_change" || String(v ?? "") !== String(old[name] ?? ""));
-              await api.patch(base, Object.fromEntries(changed.map(([name, v]) => [name, v ?? (name.startsWith("discount") ? "0" : "")])));
+              const sent = changed.map(([name, v]) => [name, name.endsWith("_id") ? (v ? Number(v) : null) : (v ?? (name.startsWith("discount") ? "0" : ""))]);
+              await api.patch(base, Object.fromEntries(sent));
               await then(async () => undefined, t("Invoice saved"));
             }}
           />
