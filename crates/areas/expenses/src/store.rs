@@ -213,6 +213,15 @@ pub fn find(r: &Reader, id: i64) -> Result<Option<Expense>> {
     .optional()?)
 }
 
+/// Stores or clears the receipt file of an expense.
+pub fn set_receipt_path(tx: &Tx, id: i64, path: Option<&str>) -> Result<()> {
+    tx.execute(
+        "UPDATE expenses SET receipt_path = ?1, updated_at = ?2 WHERE id = ?3",
+        params![path, tx.now(), id],
+    )?;
+    Ok(())
+}
+
 pub fn get(r: &Reader, id: i64) -> Result<Expense> {
     find(r, id)?.ok_or_else(missing)
 }

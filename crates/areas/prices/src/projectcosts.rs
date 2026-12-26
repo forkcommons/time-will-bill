@@ -350,6 +350,15 @@ pub fn create(tx: &Tx, project_id: i64, user_id: i64, input: &CostInput) -> Resu
     Ok(cost)
 }
 
+/// Stores (or clears) the supplier's bill file of a project cost.
+pub fn set_receipt_path(tx: &Tx, id: i64, path: Option<&str>) -> Result<()> {
+    tx.execute(
+        "UPDATE project_costs SET receipt_path = ?1, updated_at = ?2 WHERE id = ?3",
+        params![path, tx.now(), id],
+    )?;
+    Ok(())
+}
+
 /// The number of the bill that was issued with this cost on it (not a draft, not cancelled).
 pub fn issued_bill(r: &Reader, cost_id: i64) -> Result<Option<String>> {
     Ok(r.query_row(

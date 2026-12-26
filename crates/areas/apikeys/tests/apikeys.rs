@@ -1,18 +1,22 @@
 //! Tests of the API key area through the real doors.
 
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 
 use sha2::{Digest, Sha256};
-use twb_core::axum::http::Method;
+use twb_core::axum::http::{Method, header};
+use twb_core::axum::response::{IntoResponse, Response};
 use twb_core::serde_json::{Value, json};
 use twb_core::testing::{Client, TestApp};
-use twb_core::{Area, Ctx, Json, Need, Result};
+use twb_core::{Area, Ctx, Error, Json, Need, Result};
 
 use twb_apikeys::cors;
 use twb_apikeys::idempotency;
 use twb_apikeys::rate_limit::{Limits, RateLimiter};
 
 static IDEM_CALLS: AtomicI64 = AtomicI64::new(0);
+static FAIL_CALLS: AtomicI64 = AtomicI64::new(0);
+static SLOW_ENTERED: AtomicUsize = AtomicUsize::new(0);
+static SLOW_GATE: twb_core::tokio::sync::Semaphore = twb_core::tokio::sync::Semaphore::const_new(0);
 
 async fn read_key(c: Ctx) -> Result<Json<Value>> {
     let user = c.user()?;
@@ -32,26 +36,89 @@ async fn idempotent_write(c: Ctx) -> Result<Json<Value>> {
     ))
 }
 
+async fn slow_idempotent_write(c: Ctx) -> Result<Json<Value>> {
+    let _user = c.user()?;
+    let n = IDEM_CALLS.fetch_add(1, Ordering::SeqCst) + 1;
+    SLOW_ENTERED.store(1, Ordering::SeqCst);
+    let permit = SLOW_GATE.acquire().await.map_err(Error::internal)?;
+    permit.forget();
+    Ok(Json(json!({"ok": true, "n": n})))
+}
+
+async fn failing_idempotent_write(c: Ctx) -> Result<Json<Value>> {
+    let _user = c.user()?;
+    FAIL_CALLS.fetch_add(1, Ordering::SeqCst);
+    Err(Error::internal("the test door fails"))
+}
+
+async fn money_idempotent_write(c: Ctx) -> Result<Json<Value>> {
+    let user = c.user()?;
+    let n = IDEM_CALLS.fetch_add(1, Ordering::SeqCst) + 1;
+    Ok(Json(
+        json!({"ok": true, "n": n, "tax_amount": 12.5, "user_id": user.id}),
+    ))
+}
+
+async fn varied(c: Ctx) -> Result<Response> {
+    let _user = c.user()?;
+    Ok(([(header::VARY, "Accept-Encoding")], "ok").into_response())
+}
+
 fn test_area() -> Area {
-    Area::new("testkeys").routes(|r| {
-        r.get(
-            "/api/v1/test-key/read",
-            Need::signed_in().token("read:projects"),
-            read_key,
-        )
-        .post(
-            "/api/v1/test-key/write",
-            Need::signed_in().token("write:projects"),
-            write_key,
-        )
-        .post(
-            "/api/v1/test-key/idempotent",
-            Need::signed_in()
-                .token("write:projects")
-                .idempotent("post:time_entries"),
-            idempotent_write,
-        )
-    })
+    Area::new("testkeys")
+        .routes(|r| {
+            r.get(
+                "/api/v1/test-key/read",
+                Need::signed_in().token("read:projects"),
+                read_key,
+            )
+            .get(
+                "/api/v1/test-key/varied",
+                Need::signed_in().token("read:projects"),
+                varied,
+            )
+            .post(
+                "/api/v1/test-key/write",
+                Need::signed_in().token("write:projects"),
+                write_key,
+            )
+            .post(
+                "/api/v1/test-key/idempotent",
+                Need::signed_in()
+                    .token("write:projects")
+                    .idempotent("post:time_entries"),
+                idempotent_write,
+            )
+            .post(
+                "/api/v1/test-key/idempotent-again",
+                Need::signed_in()
+                    .token("write:projects")
+                    .idempotent("post:time_entries"),
+                idempotent_write,
+            )
+            .post(
+                "/api/v1/test-key/slow-idempotent",
+                Need::signed_in()
+                    .token("write:projects")
+                    .idempotent("post:time_entries"),
+                slow_idempotent_write,
+            )
+            .post(
+                "/api/v1/test-key/failing-idempotent",
+                Need::signed_in()
+                    .token("write:projects")
+                    .idempotent("post:time_entries"),
+                failing_idempotent_write,
+            )
+            .post(
+                "/api/v1/test-key/money-idempotent",
+                Need::signed_in()
+                    .token("write:projects")
+                    .idempotent("post:time_entries"),
+                money_idempotent_write,
+            )
+        })
+        .price_keys(&["tax_amount"])
 }
 
 async fn app() -> TestApp {
@@ -659,7 +726,7 @@ async fn a_person_without_permission_cannot_manage_keys() {
 }
 
 #[tokio::test]
-async fn idempotency_keys_keep_the_first_reply_for_a_day() {
+async fn idempotency_keys_are_tied_to_the_request_and_kept_for_a_day() {
     assert_eq!(
         idempotency::normalize_key(Some("  abc  ")),
         Some("abc".to_owned())
@@ -683,99 +750,143 @@ async fn idempotency_keys_keep_the_first_reply_for_a_day() {
         json!({"name": "Idem", "user_id": admin.user_id, "scopes": ["read:projects"]}),
     )
     .await;
+    let scope = idempotency::SCOPE_POST_TIME_ENTRY;
     let first = json!({"message": "Time entry created successfully", "time_entry": {"id": 5}});
-    app.write({
-        let first = first.clone();
-        move |tx| {
-            idempotency::store(
+    let start = app
+        .write(move |tx| {
+            idempotency::begin(
                 tx,
                 token_id,
-                idempotency::SCOPE_POST_TIME_ENTRY,
+                scope,
                 "key-1",
-                201,
-                &first,
+                "POST",
+                "/api/v1/time-entries",
+                "body-1",
             )
-        }
+        })
+        .await;
+    assert!(matches!(
+        start,
+        twb_core::registry::IdempotencyStart::Proceed
+    ));
+    // A second equal call while the first runs is a conflict.
+    let same_time = app
+        .write(move |tx| {
+            idempotency::begin(
+                tx,
+                token_id,
+                scope,
+                "key-1",
+                "POST",
+                "/api/v1/time-entries",
+                "body-1",
+            )
+        })
+        .await;
+    assert!(matches!(
+        same_time,
+        twb_core::registry::IdempotencyStart::Conflict
+    ));
+    app.write({
+        let first = first.clone();
+        move |tx| idempotency::finish(tx, token_id, scope, "key-1", 201, &first)
     })
     .await;
     let saved = app
         .read(move |r| {
-            idempotency::lookup(r, token_id, idempotency::SCOPE_POST_TIME_ENTRY, "key-1")
+            idempotency::lookup(
+                r,
+                token_id,
+                scope,
+                "key-1",
+                "POST",
+                "/api/v1/time-entries",
+                "body-1",
+            )
         })
         .await
         .expect("saved reply");
-    assert_eq!(saved.status_code, 201);
-    assert_eq!(idempotency::replay(&saved), first);
-    assert!(
-        app.read(move |r| idempotency::lookup(
-            r,
-            token_id,
-            idempotency::SCOPE_POST_TIME_ENTRY,
-            "key-2"
-        ))
-        .await
-        .is_none()
-    );
-    // A second write with the same key keeps the first reply.
-    app.write(move |tx| {
-        idempotency::store(
-            tx,
-            token_id,
-            idempotency::SCOPE_POST_TIME_ENTRY,
-            "key-1",
-            201,
-            &json!({"message": "second"}),
-        )
-    })
-    .await;
-    let still_first = app
-        .read(move |r| {
-            idempotency::lookup(r, token_id, idempotency::SCOPE_POST_TIME_ENTRY, "key-1")
+    assert_eq!(saved.0, 201);
+    assert_eq!(saved.1, first);
+    let start = app
+        .write(move |tx| {
+            idempotency::begin(
+                tx,
+                token_id,
+                scope,
+                "key-1",
+                "POST",
+                "/api/v1/time-entries",
+                "body-1",
+            )
         })
-        .await
-        .expect("saved reply");
-    assert_eq!(idempotency::replay(&still_first), first);
-    // After 24 hours the reply is gone, and a new one replaces it.
+        .await;
+    match start {
+        twb_core::registry::IdempotencyStart::Replay(status, body) => {
+            assert_eq!(status, 201);
+            assert_eq!(body, first);
+        }
+        other => panic!("expected a replay, got {other:?}"),
+    }
+    // The same key with another body or another path is refused.
+    for (path, body) in [
+        ("/api/v1/time-entries", "body-2"),
+        ("/api/v1/other", "body-1"),
+    ] {
+        let start = app
+            .write(move |tx| idempotency::begin(tx, token_id, scope, "key-1", "POST", path, body))
+            .await;
+        assert!(
+            matches!(start, twb_core::registry::IdempotencyStart::Mismatch),
+            "{start:?}"
+        );
+    }
+    // A reply older than 24 hours is gone, and the key can be used again.
     app.set_now("2026-03-05T10:00:01Z");
     assert!(
         app.read(move |r| idempotency::lookup(
             r,
             token_id,
-            idempotency::SCOPE_POST_TIME_ENTRY,
-            "key-1"
+            scope,
+            "key-1",
+            "POST",
+            "/api/v1/time-entries",
+            "body-1",
         ))
         .await
         .is_none()
     );
-    let second = json!({"message": "second"});
-    app.write({
-        let second = second.clone();
-        move |tx| {
-            idempotency::store(
+    let start = app
+        .write(move |tx| {
+            idempotency::begin(
                 tx,
                 token_id,
-                idempotency::SCOPE_POST_TIME_ENTRY,
+                scope,
                 "key-1",
-                200,
-                &second,
+                "POST",
+                "/api/v1/time-entries",
+                "body-2",
             )
-        }
-    })
-    .await;
-    let replaced = app
-        .read(move |r| {
-            idempotency::lookup(r, token_id, idempotency::SCOPE_POST_TIME_ENTRY, "key-1")
         })
-        .await
-        .expect("saved reply");
-    assert_eq!(replaced.status_code, 200);
-    assert_eq!(idempotency::replay(&replaced), second);
-    let removed = app.write(idempotency::cleanup).await;
-    assert_eq!(removed, 0);
+        .await;
+    assert!(matches!(
+        start,
+        twb_core::registry::IdempotencyStart::Proceed
+    ));
+    // The cleanup job removes the old rows.
     app.set_now("2026-03-06T11:00:00Z");
-    assert_eq!(app.write(idempotency::cleanup).await, 1);
+    app.run_job("idempotency_cleanup").await;
+    let left: i64 = app
+        .read(|r| {
+            Ok(
+                r.query_row("SELECT count(*) FROM api_idempotency_keys", [], |x| {
+                    x.get(0)
+                })?,
+            )
+        })
+        .await;
+    assert_eq!(left, 0);
 }
-
 #[tokio::test]
 async fn cors_allows_listed_origins_and_the_same_host_only() {
     let allowed = cors::allowed_origins(
@@ -863,7 +974,7 @@ async fn cors_allows_listed_origins_and_the_same_host_only() {
     );
     assert_eq!(
         map.get("Access-Control-Allow-Headers").map(String::as_str),
-        Some("Authorization, Content-Type, Accept, X-Request-ID")
+        Some("Authorization, Content-Type, Accept, X-Request-ID, Idempotency-Key")
     );
     assert_eq!(
         map.get("Access-Control-Max-Age").map(String::as_str),
@@ -1199,7 +1310,6 @@ async fn a_key_made_without_days_takes_the_default_from_the_setting() {
     .await;
     assert!(never["api_token"]["expires_at"].is_null());
 }
-
 #[tokio::test]
 async fn a_door_that_asks_replays_the_reply_for_the_same_idempotency_key() {
     let app = app().await;
@@ -1216,7 +1326,7 @@ async fn a_door_that_asks_replays_the_reply_for_the_same_idempotency_key() {
     assert_eq!(first.status, 200, "{}", first.json);
     assert_eq!(first.json["key_id"], json!(key_id));
     let n = first.json["n"].clone();
-    // The same key and header get the same reply; the door does not run a second time.
+    // The same key, method, path and body get the same reply; the door does not run a second time.
     let again = first_key
         .post("/api/v1/test-key/idempotent", json!({"x": 1}))
         .await;
@@ -1229,6 +1339,18 @@ async fn a_door_that_asks_replays_the_reply_for_the_same_idempotency_key() {
         .await;
     assert_eq!(second.status, 200);
     assert_ne!(second.json["n"], n);
+    // The same key with another body is refused with 422.
+    let other_body = first_key
+        .post("/api/v1/test-key/idempotent", json!({"x": 2}))
+        .await;
+    assert_eq!(other_body.status, 422, "{}", other_body.json);
+    assert_eq!(other_body.json["code"], "idempotency_mismatch");
+    // The same key on another path is refused with 422 too.
+    let other_path = first_key
+        .post("/api/v1/test-key/idempotent-again", json!({"x": 1}))
+        .await;
+    assert_eq!(other_path.status, 422, "{}", other_path.json);
+    assert_eq!(other_path.json["code"], "idempotency_mismatch");
     // A cookie call has no key id and no idempotency.
     let cookie_first = admin
         .clone()
@@ -1243,4 +1365,185 @@ async fn a_door_that_asks_replays_the_reply_for_the_same_idempotency_key() {
         .post("/api/v1/test-key/idempotent", json!({"x": 1}))
         .await;
     assert_ne!(cookie_again.json["n"], cookie_first.json["n"]);
+}
+
+#[tokio::test]
+async fn a_second_equal_call_at_the_same_time_gets_409() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let (token, _, _) = make_token(
+        &admin,
+        json!({"name": "Slow", "user_id": admin.user_id, "scopes": ["write:projects"]}),
+    )
+    .await;
+    SLOW_ENTERED.store(0, Ordering::SeqCst);
+    let first_key = key_client(&app, &token).with_header("idempotency-key", "slow-1");
+    let first_task = {
+        let key = first_key.clone();
+        twb_core::tokio::spawn(async move {
+            key.post("/api/v1/test-key/slow-idempotent", json!({"x": 1}))
+                .await
+        })
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while SLOW_ENTERED.load(Ordering::SeqCst) == 0 && std::time::Instant::now() < deadline {
+        twb_core::tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    assert_eq!(SLOW_ENTERED.load(Ordering::SeqCst), 1);
+    let second = first_key
+        .post("/api/v1/test-key/slow-idempotent", json!({"x": 1}))
+        .await;
+    assert_eq!(second.status, 409, "{}", second.json);
+    assert_eq!(second.json["code"], "idempotency_in_progress");
+    SLOW_GATE.add_permits(1);
+    let first = first_task.await.unwrap();
+    assert_eq!(first.status, 200, "{}", first.json);
+    // When the first finished, the same call replays its reply.
+    let replay = first_key
+        .post("/api/v1/test-key/slow-idempotent", json!({"x": 1}))
+        .await;
+    assert_eq!(replay.status, 200);
+    assert_eq!(replay.json, first.json);
+}
+
+#[tokio::test]
+async fn a_server_error_is_not_kept_and_the_key_runs_again() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let (token, _, _) = make_token(
+        &admin,
+        json!({"name": "Fail", "user_id": admin.user_id, "scopes": ["write:projects"]}),
+    )
+    .await;
+    let before = FAIL_CALLS.load(Ordering::SeqCst);
+    let key = key_client(&app, &token).with_header("idempotency-key", "fail-1");
+    let first = key
+        .post("/api/v1/test-key/failing-idempotent", json!({"x": 1}))
+        .await;
+    assert_eq!(first.status, 500);
+    let second = key
+        .post("/api/v1/test-key/failing-idempotent", json!({"x": 1}))
+        .await;
+    assert_eq!(second.status, 500);
+    assert_eq!(FAIL_CALLS.load(Ordering::SeqCst), before + 2);
+    let rows: i64 = app
+        .read(|r| {
+            Ok(
+                r.query_row("SELECT count(*) FROM api_idempotency_keys", [], |x| {
+                    x.get(0)
+                })?,
+            )
+        })
+        .await;
+    assert_eq!(rows, 0);
+}
+
+#[tokio::test]
+async fn a_replay_hides_money_again_when_the_right_to_see_it_is_gone() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let (token, _, _) = make_token(
+        &admin,
+        json!({"name": "Money", "user_id": admin.user_id, "scopes": ["write:projects"]}),
+    )
+    .await;
+    let key = key_client(&app, &token).with_header("idempotency-key", "money-1");
+    let first = key
+        .post("/api/v1/test-key/money-idempotent", json!({"x": 1}))
+        .await;
+    assert_eq!(first.status, 200, "{}", first.json);
+    assert_eq!(first.json["tax_amount"], json!(12.5));
+    let n = first.json["n"].clone();
+    // Take `see_prices` away from the admin role.
+    app.write(|tx| {
+        tx.execute(
+            "DELETE FROM role_permissions
+             WHERE role_id = (SELECT id FROM roles WHERE name = 'admin')
+               AND permission_id = (SELECT id FROM permissions WHERE name = 'see_prices')",
+            [],
+        )?;
+        Ok(())
+    })
+    .await;
+    let replay = key
+        .post("/api/v1/test-key/money-idempotent", json!({"x": 1}))
+        .await;
+    assert_eq!(replay.status, 200, "{}", replay.json);
+    assert_eq!(replay.json["n"], n);
+    assert!(replay.json["tax_amount"].is_null(), "{}", replay.json);
+}
+
+#[tokio::test]
+async fn a_rotated_key_keeps_its_end_date_and_the_default_is_shown_in_me() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let me = admin.get("/api/v1/me").await;
+    assert_eq!(me.status, 200, "{}", me.json);
+    assert_eq!(me.json["settings"]["api_token_default_expiry_days"], "90");
+    let (token, id, created) = make_token(
+        &admin,
+        json!({"name": "Ends", "user_id": admin.user_id, "scopes": ["read:projects"], "expires_days": 30}),
+    )
+    .await;
+    let end = created["api_token"]["expires_at"].clone();
+    assert!(end.is_string(), "{end}");
+    let rotated = admin
+        .post(&format!("/api/v1/api-tokens/{id}/rotate"), json!({}))
+        .await;
+    assert_eq!(rotated.status, 200, "{}", rotated.json);
+    assert_eq!(rotated.json["api_token"]["expires_at"], end);
+    assert!(!token.is_empty());
+}
+
+#[tokio::test]
+async fn cors_lists_the_idempotency_header_and_keeps_other_vary_values() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let reply = admin
+        .clone()
+        .with_header("origin", "http://localhost")
+        .get("/api/v1/test-key/varied")
+        .await;
+    assert_eq!(reply.status, 200);
+    let headers = &reply.headers;
+    let allow = headers
+        .get("access-control-allow-headers")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default();
+    assert!(allow.contains("Idempotency-Key"), "{allow}");
+    let varies: Vec<String> = headers
+        .get_all("vary")
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .map(str::to_owned)
+        .collect();
+    let joined = varies.join(", ");
+    assert!(joined.contains("Accept-Encoding"), "{joined}");
+    assert!(joined.contains("Origin"), "{joined}");
+    // An origin that is not allowed still says that the answer depends on Origin.
+    let refused = admin
+        .clone()
+        .with_header("origin", "http://evil.test")
+        .get("/api/v1/test-key/varied")
+        .await;
+    let joined = refused
+        .headers
+        .get_all("vary")
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .collect::<Vec<_>>()
+        .join(", ");
+    assert!(joined.contains("Origin"), "{joined}");
+    // The preflight answer also names the idempotency header.
+    let preflight = app
+        .anonymous()
+        .with_header("origin", "http://localhost")
+        .send(Method::OPTIONS, "/api/v1/test-key/read", "", Vec::new())
+        .await;
+    let allow = preflight
+        .headers
+        .get("access-control-allow-headers")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default();
+    assert!(allow.contains("Idempotency-Key"), "{allow}");
 }

@@ -310,7 +310,7 @@ fn draft(tx: &Tx, id: i64) -> Result<Invoice> {
 }
 
 /// Works the sums out again, logs and announces a change of the lines.
-fn finished(tx: &Tx, id: i64, before: &Invoice, what: &str) -> Result<Invoice> {
+pub(crate) fn finished(tx: &Tx, id: i64, before: &Invoice, what: &str) -> Result<Invoice> {
     let inv = crate::calc::recalculate(tx, id)?;
     tx.log(
         Change::updated("invoice", id, &inv.invoice_number)
@@ -338,6 +338,22 @@ pub struct LineChange {
     pub discount_amount: Option<Dec4>,
     /// New place in the list, from 0.
     pub position: Option<i64>,
+    /// `Some(None)` takes the stock item off the line; left out: unchanged.
+    #[serde(default, deserialize_with = "nullable_id")]
+    #[ts(type = "number | null")]
+    pub stock_item_id: Option<Option<i64>>,
+    /// `Some(None)` takes the warehouse off the line; left out: unchanged.
+    #[serde(default, deserialize_with = "nullable_id")]
+    #[ts(type = "number | null")]
+    pub warehouse_id: Option<Option<i64>>,
+}
+
+/// A field that is left out (`None`), null (`Some(None)`) or a number (`Some(Some(id))`).
+fn nullable_id<'de, D>(deserializer: D) -> std::result::Result<Option<Option<i64>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(Some(Option::<i64>::deserialize(deserializer)?))
 }
 
 fn apply_line(item: &mut Item, change: &LineChange) -> Result<()> {
@@ -429,11 +445,105 @@ pub fn add_line(tx: &Tx, id: i64, line: &NewLine) -> Result<Invoice> {
     finished(tx, id, &before, "Line added")
 }
 
-pub fn update_line(tx: &Tx, id: i64, line: i64, change: &LineChange) -> Result<Invoice> {
+/// The stock item and warehouse of a line of other items. Picking a stock item marks the line as a
+/// stock item and, when its price is 0, takes the item's default price; clearing it clears the
+/// warehouse too.
+fn set_line_stock(
+    tx: &Tx,
+    item: &mut Item,
+    stock: Option<i64>,
+    warehouse: Option<i64>,
+) -> Result<()> {
+    if matches!(item.kind.as_str(), "time" | "manual_hours" | "cost") {
+        return Err(Error::field("stock_item_id", "unknown"));
+    }
+    let mut warehouse = warehouse;
+    let mut default_price = None;
+    if let Some(id) = stock {
+        let price: Option<Option<Dec4>> = tx
+            .query_row(
+                "SELECT default_price FROM stock_items WHERE id = ?1",
+                [id],
+                |x| x.get(0),
+            )
+            .map(Some)
+            .unwrap_or(None);
+        if price.is_none() {
+            return Err(Error::field("stock_item_id", "unknown"));
+        }
+        default_price = price.flatten();
+    } else {
+        warehouse = None;
+    }
+    if let Some(id) = warehouse {
+        let found: Option<i64> = tx
+            .query_row("SELECT id FROM warehouses WHERE id = ?1", [id], |x| {
+                x.get(0)
+            })
+            .ok();
+        if found.is_none() {
+            return Err(Error::field("warehouse_id", "unknown"));
+        }
+    }
+    item.stock_item_id = stock;
+    item.warehouse_id = warehouse;
+    if let Some(price) = default_price
+        && item.unit_price == Dec4::ZERO
+    {
+        item.unit_price = price;
+    }
+    Ok(())
+}
+
+pub fn update_line(
+    tx: &Tx,
+    id: i64,
+    line: i64,
+    change: &LineChange,
+) -> Result<(Invoice, Vec<String>)> {
     let before = draft(tx, id)?;
     let mut item = store::item(tx, id, line)?;
+    let old_quantity = item.quantity;
     apply_line(&mut item, change)?;
-    store::save_item(tx, &item, before.decimals())?;
+    let mut warnings = Vec::new();
+    if change.stock_item_id.is_some() || change.warehouse_id.is_some() {
+        let previous_stock = item.stock_item_id;
+        let previous_warehouse = item.warehouse_id;
+        let stock = change.stock_item_id.unwrap_or(previous_stock);
+        let warehouse = change.warehouse_id.unwrap_or(previous_warehouse);
+        set_line_stock(tx, &mut item, stock, warehouse)?;
+        store::save_item(tx, &item, before.decimals())?;
+        warnings.extend(twb_stock::reservations::sync_invoice_line_reservation(
+            tx,
+            id,
+            line,
+            &item.description,
+            item.stock_item_id,
+            item.warehouse_id,
+            item.quantity,
+            previous_stock,
+            previous_warehouse,
+            None,
+        )?);
+    } else {
+        store::save_item(tx, &item, before.decimals())?;
+        if item.quantity != old_quantity
+            && (item.stock_item_id.is_some() || item.warehouse_id.is_some())
+        {
+            warnings.extend(twb_stock::reservations::sync_invoice_line_reservation(
+                tx,
+                id,
+                line,
+                &item.description,
+                item.stock_item_id,
+                item.warehouse_id,
+                item.quantity,
+                item.stock_item_id,
+                item.warehouse_id,
+                None,
+            )?);
+        }
+    }
     if let Some(position) = change.position {
         let mut order: Vec<i64> = store::items(tx, id)?
             .iter()
@@ -444,7 +554,13 @@ pub fn update_line(tx: &Tx, id: i64, line: i64, change: &LineChange) -> Result<I
         order.insert(at, line);
         renumber(tx, &order)?;
     }
-    finished(tx, id, &before, "Line changed")
+    let out = finished(tx, id, &before, "Line changed")?;
+    Ok((out, warnings))
+}
+
+/// The same for a change made outside the lines (an expense or a good).
+pub(crate) fn recalculated(tx: &Tx, id: i64, before: &Invoice, what: &str) -> Result<Invoice> {
+    finished(tx, id, before, what)
 }
 
 /// Takes lines off a draft: their hours, costs and fees are free again.
@@ -456,6 +572,14 @@ fn drop_lines(tx: &Tx, id: i64, lines: &[i64]) -> Result<()> {
     }
     twb_prices::fees::release_lines(tx, lines)?;
     for line in lines {
+        if let Ok(item) = store::item(tx, id, *line) {
+            twb_stock::reservations::cancel_invoice_reservation(
+                tx,
+                id,
+                item.stock_item_id,
+                item.warehouse_id,
+            )?;
+        }
         tx.execute(
             "DELETE FROM invoice_items WHERE id = ?1 AND invoice_id = ?2",
             [*line, id],
@@ -529,6 +653,8 @@ pub fn set_items(tx: &Tx, user: &User, id: i64, items: &[ItemInput]) -> Result<I
                     discount_percent: input.discount_percent,
                     discount_amount: input.discount_amount,
                     position: None,
+                    stock_item_id: None,
+                    warehouse_id: None,
                 },
             )?;
             if let Some(q) = input.quantity.filter(|q| q.is_negative()) {
@@ -536,8 +662,23 @@ pub fn set_items(tx: &Tx, user: &User, id: i64, items: &[ItemInput]) -> Result<I
                     matches!(item.kind.as_str(), "time" | "cost") && q != item.quantity;
                 item.quantity = q;
             }
+            let was_quantity = old[&line].quantity;
             item.position = position;
             store::save_item(tx, &item, d)?;
+            if item.stock_item_id.is_some() && item.quantity != was_quantity {
+                twb_stock::reservations::sync_invoice_line_reservation(
+                    tx,
+                    id,
+                    line,
+                    &item.description,
+                    item.stock_item_id,
+                    item.warehouse_id,
+                    item.quantity,
+                    None,
+                    None,
+                    Some(user.id),
+                )?;
+            }
             order.push(line);
             continue;
         }

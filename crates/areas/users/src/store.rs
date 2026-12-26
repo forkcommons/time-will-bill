@@ -2736,9 +2736,23 @@ pub fn save_theme(
 
 fn sealing_secret(r: &Reader, stored: Option<String>) -> Result<Option<String>> {
     match stored {
-        Some(s) if !s.is_empty() => Ok(Some(r.unseal(&s)?)),
+        Some(s) if !s.is_empty() && s != twb_core::TWO_FACTOR_RESET_MARKER => match r.unseal(&s) {
+            Ok(secret) => Ok(Some(secret)),
+            // A key from another computer cannot open this secret. No code of the old app works.
+            Err(_) => Ok(None),
+        },
         _ => Ok(None),
     }
+}
+
+/// True when the person still has the second step switched on, but must set it up again: the
+/// secret cannot be read (restored without the old key) or the setup was never finished.
+pub fn two_factor_reset_needed(
+    enabled: bool,
+    stored: Option<&str>,
+    confirmed: Option<Instant>,
+) -> bool {
+    enabled && (confirmed.is_none() || stored == Some(twb_core::TWO_FACTOR_RESET_MARKER))
 }
 
 pub fn two_factor_status(r: &Reader, user_id: i64) -> Result<TwoFactorStatus> {
@@ -2752,7 +2766,9 @@ pub fn two_factor_status(r: &Reader, user_id: i64) -> Result<TwoFactorStatus> {
         [user_id],
         |x| x.get(0),
     )?;
-    let secret = if enabled {
+    let reset_needed = two_factor_reset_needed(enabled, stored.as_deref(), confirmed);
+    let shown_enabled = enabled && !reset_needed;
+    let secret = if shown_enabled {
         None
     } else {
         sealing_secret(r, stored)?
@@ -2763,7 +2779,7 @@ pub fn two_factor_status(r: &Reader, user_id: i64) -> Result<TwoFactorStatus> {
         })?;
     let uri = secret.as_deref().map(|s| provisioning_uri(&username, s));
     Ok(TwoFactorStatus {
-        enabled,
+        enabled: shown_enabled,
         confirmed_at: confirmed,
         secret,
         provisioning_uri: uri,
@@ -2908,13 +2924,18 @@ pub fn enable_two_factor(tx: &Tx, user: &User, code: &str) -> Result<Vec<String>
 }
 
 pub fn disable_two_factor(tx: &Tx, user: &User, code: &str) -> Result<()> {
-    let (enabled, stored): (bool, Option<String>) = tx.query_row(
-        "SELECT two_factor_enabled, two_factor_secret FROM users WHERE id = ?1",
+    let (enabled, stored, confirmed): (bool, Option<String>, Option<Instant>) = tx.query_row(
+        "SELECT two_factor_enabled, two_factor_secret, two_factor_confirmed_at FROM users WHERE id = ?1",
         [user.id],
-        |x| Ok((x.get(0)?, x.get(1)?)),
+        |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?)),
     )?;
     if !enabled {
         return Ok(());
+    }
+    if two_factor_reset_needed(enabled, stored.as_deref(), confirmed) {
+        return Err(Error::invalid(
+            "Set up two-step sign-in again. It is still needed.",
+        ));
     }
     let secret = sealing_secret(tx, stored)?.unwrap_or_default();
     let ok = verify_totp(&secret, code, tx.now()) || use_recovery_code(tx, user.id, code)?;
@@ -2943,8 +2964,12 @@ pub fn check_second_step(tx: &Tx, user_id: i64, code: &str) -> Result<bool> {
     if !enabled {
         return Ok(false);
     }
-    let secret = sealing_secret(tx, stored)?.unwrap_or_default();
-    if verify_totp(&secret, code, tx.now()) {
+    // When the secret cannot be opened (a key from another computer), recovery codes are still
+    // tried: they may hold the one-time code of a restore.
+    let secret = sealing_secret(tx, stored)?;
+    if let Some(secret) = secret.as_deref()
+        && verify_totp(secret, code, tx.now())
+    {
         tx.log(Change::new("login_2fa", "user", user_id, &username))?;
         return Ok(true);
     }

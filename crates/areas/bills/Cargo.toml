@@ -16,11 +16,14 @@ twb-clients = { path = "../clients" }
 twb-entities = { path = "../entities" }
 twb-expenses = { path = "../expenses" }
 twb-prices = { path = "../prices" }
+twb-settings = { path = "../settings" }
+twb-time = { path = "../time" }
+twb-stock = { path = "../stock" }
 twb-pdf = { path = "../../pdf" }
+base64.workspace = true
 
 [dev-dependencies]
 twb-core = { workspace = true, features = ["testing"] }
 tokio.workspace = true
-twb-settings = { path = "../settings" }
 twb-users = { path = "../users" }
 twb-approvals = { path = "../approvals" }

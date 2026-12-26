@@ -5264,6 +5264,7 @@ dependencies = [
 name = "twb-backup"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "libc",
  "rusqlite",
  "serde",
@@ -5272,6 +5273,7 @@ dependencies = [
  "ts-rs",
  "twb-core",
  "twb-schema",
+ "twb-users",
  "zip",
 ]
 
@@ -5316,6 +5318,7 @@ dependencies = [
 name = "twb-bills"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "rusqlite",
  "serde",
  "serde_json",
@@ -5329,7 +5332,9 @@ dependencies = [
  "twb-pdf",
  "twb-prices",
  "twb-settings",
+ "twb-stock",
  "twb-taxes",
+ "twb-time",
  "twb-users",
 ]
 
@@ -5525,12 +5530,27 @@ dependencies = [
 name = "twb-exchange"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "quick-xml 0.38.4",
  "rusqlite",
+ "rust_xlsxwriter",
  "serde",
  "serde_json",
  "tokio",
+ "tracing",
  "ts-rs",
+ "twb-clients",
  "twb-core",
+ "twb-expenses",
+ "twb-pdf",
+ "twb-prices",
+ "twb-projects",
+ "twb-settings",
+ "twb-tasks",
+ "twb-time",
+ "twb-users",
+ "zip",
 ]
 
 [[package]]
@@ -5672,6 +5692,7 @@ dependencies = [
  "tokio",
  "ts-rs",
  "twb-core",
+ "url",
 ]
 
 [[package]]
@@ -5731,12 +5752,17 @@ dependencies = [
 name = "twb-monitoring"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
+ "rand 0.8.8",
  "rusqlite",
  "serde",
  "serde_json",
  "tokio",
+ "tokio-stream",
+ "tracing",
  "ts-rs",
  "twb-core",
+ "url",
 ]
 
 [[package]]
@@ -6147,6 +6173,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "ts-rs",
+ "twb-apikeys",
  "twb-approvals",
  "twb-core",
  "twb-notes",

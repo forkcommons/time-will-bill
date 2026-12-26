@@ -104,6 +104,8 @@ pub struct WorkOptions {
     pub fees: Vec<twb_prices::fees::Fee>,
     pub expenses: Vec<twb_expenses::store::Expense>,
     pub goods: Vec<twb_prices::goods::Good>,
+    /// What to tell the person before the bill is made.
+    pub warnings: Vec<crate::step_one::Warning>,
 }
 
 pub fn options(r: &Reader, user: &User, choice: &FromWork) -> Result<WorkOptions> {
@@ -139,12 +141,23 @@ pub fn options(r: &Reader, user: &User, choice: &FromWork) -> Result<WorkOptions
         .into_iter()
         .filter(|f| choice.to.is_none_or(|to| f.fee_date <= to))
         .collect();
+    let warns = crate::step_one::warnings(
+        r,
+        choice.client_id,
+        &projects,
+        choice.from,
+        choice.to,
+        choice.project_ids.is_empty() || choice.no_project,
+        choice.no_project,
+        None,
+    )?;
     Ok(WorkOptions {
         entries,
         costs,
         fees,
         expenses,
         goods,
+        warnings: warns,
     })
 }
 
@@ -510,7 +523,6 @@ pub fn reissue(tx: &Tx, user: &User, id: i64, reason: &str) -> Result<Invoice> {
         let rows = q.query_map([id], |x| Ok((x.get(0)?, x.get(1)?)))?;
         Ok(rows.collect::<twb_core::rusqlite::Result<_>>()?)
     };
-    let costs = ids("SELECT id, invoice_item_id FROM project_costs WHERE invoice_id = ?1")?;
     let expenses = ids("SELECT id, NULL FROM expenses WHERE invoice_id = ?1")?;
 
     let mut copy = create_bill(
@@ -588,19 +600,13 @@ pub fn reissue(tx: &Tx, user: &User, id: i64, reason: &str) -> Result<Invoice> {
     // What stays billed moves to the draft first, so cancelling does not give it back.
     twb_prices::goods::hand_back(tx, id, Some(copy.id))?;
     twb_prices::fees::move_to(tx, copy.id, &lines)?;
-    for (cost, line) in costs {
-        tx.execute(
-            "UPDATE project_costs SET invoice_id = ?1, invoice_item_id = ?2 WHERE id = ?3",
-            params![copy.id, moved(line), cost],
-        )?;
-    }
+    let moved_lines: std::collections::BTreeMap<i64, i64> =
+        lines.iter().map(|(old, new)| (*old, *new)).collect();
+    twb_prices::costlines::move_to(tx, id, copy.id, &moved_lines)?;
     for (expense, _) in expenses {
         twb_expenses::invoice::mark_as_invoiced(tx, expense, copy.id)?;
     }
-    tx.execute(
-        "UPDATE client_prepaid_consumptions SET invoice_id = ?1 WHERE invoice_id = ?2",
-        params![copy.id, id],
-    )?;
+    twb_prices::prepaid::move_invoice(tx, id, copy.id)?;
     cancel_with(tx, id, &reason)?;
     // The same hours on the copied lines.
     for (line, entry, hours_billed) in links {

@@ -21,7 +21,7 @@ use crate::auth;
 use crate::db::{Actor, Reader, Tx};
 use crate::error::{Error, Result};
 use crate::modules;
-use crate::registry::{Need, Rule};
+use crate::registry::{IdempotencyStart, Need, Rule};
 use crate::time::Date;
 use crate::user::User;
 
@@ -30,7 +30,12 @@ const MAX_BODY: usize = 20 * 1024 * 1024;
 /// What stays open to a person who must change the password first (sign-out is an open door).
 const BEFORE_NEW_PASSWORD: [&str; 2] = ["/api/v1/me", "/api/v1/auth/change-password"];
 /// What stays open to an administrator who must set up the second step of sign-in first.
-const BEFORE_TWO_STEP: [&str; 3] = ["/api/v1/me", "/api/v1/profile/2fa", "/api/v1/live"];
+/// The password change comes first when the person must do both.
+const BEFORE_TWO_STEP: [&str; 3] = [
+    "/api/v1/me",
+    "/api/v1/auth/change-password",
+    "/api/v1/profile/2fa",
+];
 
 /// What a handler knows about the request. Take it as the first argument.
 #[derive(Clone)]
@@ -468,22 +473,32 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
             };
             let must_setup_2fa = match person {
                 Some(id) => {
-                    let required = r.registry().settings.contains_key("require_2fa_for_admins")
-                        && r.setting::<bool>("require_2fa_for_admins").unwrap_or(false);
-                    let admin = match &who {
-                        Who::Cookie(u, _) => u.is_admin,
-                        Who::Key(k) => k.user.is_admin,
-                        _ => false,
-                    };
-                    if required && admin {
-                        let enabled: bool = r.query_row(
-                            "SELECT two_factor_enabled FROM users WHERE id = ?1",
-                            [id],
-                            |x| x.get(0),
-                        )?;
-                        !enabled
+                    let (enabled, secret, confirmed): (
+                        bool,
+                        Option<String>,
+                        Option<crate::Instant>,
+                    ) = r.query_row(
+                        "SELECT two_factor_enabled, two_factor_secret, two_factor_confirmed_at
+                             FROM users WHERE id = ?1",
+                        [id],
+                        |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?)),
+                    )?;
+                    // A person whose second step was lost in a restore must set it up again,
+                    // whatever the office rule says.
+                    let reset_needed = enabled
+                        && (confirmed.is_none()
+                            || secret.as_deref() == Some(crate::TWO_FACTOR_RESET_MARKER));
+                    if reset_needed {
+                        true
                     } else {
-                        false
+                        let required = r.registry().settings.contains_key("require_2fa_for_admins")
+                            && r.setting::<bool>("require_2fa_for_admins")?;
+                        let admin = match &who {
+                            Who::Cookie(u, _) => u.is_admin,
+                            Who::Key(k) => k.user.is_admin,
+                            _ => false,
+                        };
+                        required && admin && !enabled
                     }
                 }
                 None => false,
@@ -625,27 +640,76 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
     }
 
     // A door that asks for it replays the saved reply of an API key when the same `Idempotency-Key`
-    // comes back, and keeps a successful reply for the next try.
+    // comes back with the same method, path and body.
     let hooks = app.registry().api_hooks;
-    let idem = match (need.idempotency, key_id, hooks) {
+    let mut idem = match (need.idempotency, key_id, hooks) {
         (Some(scope), Some(id), Some(h)) => {
-            (h.idempotency_key)(idempotency_header.as_deref()).map(|key| (scope, id, key, h))
+            (h.idempotency_key)(idempotency_header.as_deref()).map(|key| {
+                (
+                    scope,
+                    id,
+                    key,
+                    h,
+                    String::new(),
+                    String::new(),
+                    String::new(),
+                )
+            })
         }
         _ => None,
     };
-    if let Some((scope, id, key, hooks)) = &idem {
-        let (scope, id, key, hooks) = (*scope, *id, key.clone(), *hooks);
-        let saved = app
-            .read(move |r| (hooks.idempotency_lookup)(r, id, scope, &key))
+    if idem.is_some() {
+        let method = request.method().as_str().to_owned();
+        let path = request.uri().path().to_owned();
+        let (parts, body) = request.into_parts();
+        let bytes = to_bytes(body, MAX_BODY)
+            .await
+            .map_err(Error::internal)?
+            .to_vec();
+        let hash = sha256_hex(&bytes);
+        request = axum::extract::Request::from_parts(parts, Body::from(bytes));
+        if let Some(slot) = idem.as_mut() {
+            slot.4 = method;
+            slot.5 = path;
+            slot.6 = hash;
+        }
+    }
+    if let Some((scope, id, key, hooks, method, path, body_hash)) = idem.clone() {
+        let start = app
+            .write(move |tx| {
+                (hooks.idempotency_begin)(tx, id, scope, &key, &method, &path, &body_hash)
+            })
             .await?;
-        if let Some((status, body)) = saved {
-            let code = StatusCode::from_u16(status).unwrap_or(StatusCode::OK);
-            return Ok((
-                code,
-                [(header::CONTENT_TYPE, "application/json")],
-                Body::from(body),
-            )
-                .into_response());
+        match start {
+            IdempotencyStart::Replay(status, body) => {
+                let code = StatusCode::from_u16(status).unwrap_or(StatusCode::OK);
+                let reply = (
+                    code,
+                    [(header::CONTENT_TYPE, "application/json")],
+                    Body::from(body.to_string()),
+                )
+                    .into_response();
+                // The rights of now decide what money this replay shows.
+                return match user {
+                    Some(user) => Ok(filtered(reply, &app, &user, need.shows).await),
+                    None => Ok(reply),
+                };
+            }
+            IdempotencyStart::Conflict => {
+                return Err(Error::new(
+                    StatusCode::CONFLICT,
+                    "idempotency_in_progress",
+                    "A request with this Idempotency-Key is still running. Try again in a moment.",
+                ));
+            }
+            IdempotencyStart::Mismatch => {
+                return Err(Error::new(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "idempotency_mismatch",
+                    "This Idempotency-Key was used with a different request.",
+                ));
+            }
+            IdempotencyStart::Proceed => {}
         }
     }
 
@@ -661,35 +725,55 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
         shows: need.shows,
     };
     request.extensions_mut().insert(ctx);
-    let response = next.run(request).await;
-    let mut response = match user {
-        Some(user) => filtered(response, &app, &user, need.shows).await,
-        None => response,
-    };
-    if let (Some((scope, id, key, hooks)), true) = (&idem, response.status().is_success()) {
-        let (scope, id, key, hooks) = (*scope, *id, key.clone(), *hooks);
+    let mut response = next.run(request).await;
+    if let Some((scope, id, key, hooks, _, _, _)) = idem.clone() {
         let json = response
             .headers()
             .get(header::CONTENT_TYPE)
             .and_then(|v| v.to_str().ok())
             .is_some_and(|v| v.contains("json"));
-        if json {
+        if response.status().is_success() && json {
             let (mut parts, body) = response.into_parts();
             let bytes = to_bytes(body, usize::MAX).await.map_err(Error::internal)?;
-            if let Ok(value) = serde_json::from_slice::<Value>(&bytes) {
+            let saved = if let Ok(value) = serde_json::from_slice::<Value>(&bytes) {
                 let status = parts.status.as_u16();
-                let body_json = value.clone();
+                let reply_key = key.clone();
+                app.write(move |tx| {
+                    (hooks.idempotency_finish)(tx, id, scope, &reply_key, status, &value)
+                })
+                .await
+            } else {
+                Ok(())
+            };
+            if let Err(e) = saved {
+                tracing::warn!("the idempotency reply was not kept: {e}");
+                let abort_key = key.clone();
                 let _ = app
-                    .write(move |tx| {
-                        (hooks.idempotency_store)(tx, id, scope, &key, status, &body_json)
-                    })
+                    .write(move |tx| (hooks.idempotency_abort)(tx, id, scope, &abort_key))
                     .await;
             }
             parts.headers.remove(header::CONTENT_LENGTH);
             response = Response::from_parts(parts, Body::from(bytes));
+        } else {
+            // Errors are not kept: free the key for a new try.
+            let abort_key = key.clone();
+            let _ = app
+                .write(move |tx| (hooks.idempotency_abort)(tx, id, scope, &abort_key))
+                .await;
         }
     }
-    Ok(response)
+    Ok(match user {
+        Some(user) => filtered(response, &app, &user, need.shows).await,
+        None => response,
+    })
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 async fn guard(
@@ -771,23 +855,39 @@ async fn cors(State(app): State<App>, request: axum::extract::Request, next: Nex
         forwarded_host.as_deref(),
     );
     let mut response = next.run(request).await;
+    // The answer depends on the Origin header, also when no other site is allowed.
+    append_vary(response.headers_mut(), "Origin");
     if permitted
         && let Some(origin) = origin
         && let Ok(value) = header::HeaderValue::from_str(&origin)
     {
         let h = response.headers_mut();
         h.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, value);
-        h.insert(header::VARY, header::HeaderValue::from_static("Origin"));
         h.insert(
             header::ACCESS_CONTROL_ALLOW_METHODS,
             header::HeaderValue::from_static("GET, POST, PUT, PATCH, DELETE, OPTIONS"),
         );
         h.insert(
             header::ACCESS_CONTROL_ALLOW_HEADERS,
-            header::HeaderValue::from_static("Authorization, Content-Type, Accept, X-Request-ID"),
+            header::HeaderValue::from_static(
+                "Authorization, Content-Type, Accept, X-Request-ID, Idempotency-Key",
+            ),
         );
     }
     response
+}
+
+/// Adds `value` to `Vary` when it is not there yet; other values stay.
+fn append_vary(headers: &mut HeaderMap, value: &'static str) {
+    let present = headers.get_all(header::VARY).iter().any(|v| {
+        v.to_str().is_ok_and(|text| {
+            text.split(',')
+                .any(|part| part.trim().eq_ignore_ascii_case(value))
+        })
+    });
+    if !present {
+        headers.append(header::VARY, header::HeaderValue::from_static(value));
+    }
 }
 
 pub(crate) fn router(app: &App) -> Router {

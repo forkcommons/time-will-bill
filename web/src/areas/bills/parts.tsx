@@ -8,6 +8,7 @@ export const layouts = () => [
   { value: "person", label: t("One line per person") },
   { value: "task_person", label: t("One line per task and person") },
   { value: "detailed", label: t("One line per time entry") },
+  { value: "none", label: t("No hours lines") },
 ];
 
 export const vatCategories = () => [

@@ -445,6 +445,15 @@ struct NewExpense<'a> {
     notes: Option<&'a str>,
 }
 
+/// A title made from long place names stays inside the titles that expenses accept.
+fn cut_title(title: String) -> String {
+    if title.chars().count() > 200 {
+        title.chars().take(200).collect()
+    } else {
+        title
+    }
+}
+
 /// Creates the expense through the expenses area, the one owner of `expenses`.
 fn insert_expense(tx: &Tx, new: NewExpense<'_>) -> Result<i64> {
     let values = twb_expenses::store::ExpenseValues {
@@ -562,33 +571,36 @@ pub fn create_mileage(tx: &Tx, new: NewMileage) -> Result<MileageEntry> {
             entry.is_round_trip,
             &entry.currency_code,
         )?;
-        let title = format!(
-            "Mileage: {} to {}",
-            entry.start_location, entry.end_location
-        );
-        let description = format!(
-            "{}\nDistance: {} km @ {} {}/km",
-            entry.purpose, entry.total_distance_km, entry.rate_per_km, entry.currency_code
-        );
-        let expense_id = insert_expense(
-            tx,
-            NewExpense {
-                user_id: entry.user_id,
-                project_id: entry.project_id,
-                client_id: entry.client_id,
-                title: &title,
-                description: &description,
-                category: "travel",
-                amount: total,
-                currency_code: &entry.currency_code,
-                expense_date: entry.trip_date,
-                notes: None,
-            },
-        )?;
-        tx.execute(
-            "UPDATE mileage SET expense_id = ?1, updated_at = ?2 WHERE id = ?3",
-            params![expense_id, tx.now(), id],
-        )?;
+        // An expense of zero makes no sense, so the mileage entry stays without one.
+        if total > Dec4::ZERO {
+            let title = cut_title(format!(
+                "Mileage: {} to {}",
+                entry.start_location, entry.end_location
+            ));
+            let description = format!(
+                "{}\nDistance: {} km @ {} {}/km",
+                entry.purpose, entry.total_distance_km, entry.rate_per_km, entry.currency_code
+            );
+            let expense_id = insert_expense(
+                tx,
+                NewExpense {
+                    user_id: entry.user_id,
+                    project_id: entry.project_id,
+                    client_id: entry.client_id,
+                    title: &title,
+                    description: &description,
+                    category: "travel",
+                    amount: total,
+                    currency_code: &entry.currency_code,
+                    expense_date: entry.trip_date,
+                    notes: None,
+                },
+            )?;
+            tx.execute(
+                "UPDATE mileage SET expense_id = ?1, updated_at = ?2 WHERE id = ?3",
+                params![expense_id, tx.now(), id],
+            )?;
+        }
     }
     let entry = get_mileage(tx, id)?;
     tx.log(Change::created("mileage", id, &entry.purpose).after(&entry))?;
@@ -924,7 +936,7 @@ pub fn api_reject_mileage(tx: &Tx, user: &User, id: i64) -> Result<MileageEntry>
 
 pub fn reimburse_mileage(tx: &Tx, user: &User, id: i64) -> Result<MileageEntry> {
     admin_only(user)?;
-    let old = get_mileage(tx, id)?;
+    let old = visible_mileage(tx, user, id)?;
     if old.status != Status::Approved {
         return Err(Error::conflict(
             "Only approved mileage entries can be marked as reimbursed",
@@ -1447,34 +1459,37 @@ pub fn create_per_diem(tx: &Tx, new: NewPerDiem) -> Result<PerDiem> {
     let id = tx.last_insert_rowid();
     if new.create_expense {
         let claim = get_per_diem(tx, id)?;
-        let location = match &claim.city {
-            Some(city) => format!("{city}, {}", claim.country),
-            None => claim.country.clone(),
-        };
-        let title = format!("Per Diem: {location}");
-        let description = format!(
-            "{}\n{} to {} ({} days)",
-            claim.trip_purpose, claim.start_date, claim.end_date, claim.total_days
-        );
-        let expense_id = insert_expense(
-            tx,
-            NewExpense {
-                user_id: claim.user_id,
-                project_id: claim.project_id,
-                client_id: claim.client_id,
-                title: &title,
-                description: &description,
-                category: "meals",
-                amount: claim.calculated_amount,
-                currency_code: &claim.currency_code,
-                expense_date: claim.start_date,
-                notes: None,
-            },
-        )?;
-        tx.execute(
-            "UPDATE per_diems SET expense_id = ?1, updated_at = ?2 WHERE id = ?3",
-            params![expense_id, tx.now(), id],
-        )?;
+        // An expense of zero makes no sense, so the claim stays without one.
+        if claim.calculated_amount > Dec4::ZERO {
+            let location = match &claim.city {
+                Some(city) => format!("{city}, {}", claim.country),
+                None => claim.country.clone(),
+            };
+            let title = cut_title(format!("Per Diem: {location}"));
+            let description = format!(
+                "{}\n{} to {} ({} days)",
+                claim.trip_purpose, claim.start_date, claim.end_date, claim.total_days
+            );
+            let expense_id = insert_expense(
+                tx,
+                NewExpense {
+                    user_id: claim.user_id,
+                    project_id: claim.project_id,
+                    client_id: claim.client_id,
+                    title: &title,
+                    description: &description,
+                    category: "meals",
+                    amount: claim.calculated_amount,
+                    currency_code: &claim.currency_code,
+                    expense_date: claim.start_date,
+                    notes: None,
+                },
+            )?;
+            tx.execute(
+                "UPDATE per_diems SET expense_id = ?1, updated_at = ?2 WHERE id = ?3",
+                params![expense_id, tx.now(), id],
+            )?;
+        }
     }
     let claim = get_per_diem(tx, id)?;
     tx.log(Change::created("per_diem", id, &claim.trip_purpose).after(&claim))?;
@@ -1837,9 +1852,14 @@ pub fn api_reject_per_diem(tx: &Tx, user: &User, id: i64) -> Result<PerDiem> {
     Ok(claim)
 }
 
-/// Old `PerDiem.mark_as_reimbursed`.
+/// Old `PerDiem.mark_as_reimbursed`: only an approved claim.
 pub fn mark_per_diem_reimbursed(tx: &Tx, id: i64) -> Result<PerDiem> {
     let old = get_per_diem(tx, id)?;
+    if old.status != Status::Approved {
+        return Err(Error::conflict(
+            "Only approved per diem claims can be marked as reimbursed",
+        ));
+    }
     let now = tx.now();
     tx.execute(
         "UPDATE per_diems SET reimbursed = 1, reimbursed_at = ?1, status = 'reimbursed',
@@ -2400,6 +2420,10 @@ pub fn create_expense_from_track(
     rate_per_km: Option<Dec4>,
 ) -> Result<(ExpenseRef, MileageTrack)> {
     let old = owned_track(tx, user, id)?;
+    // The money of another person needs the right to see it.
+    if old.user_id != user.id && !(user.is_admin && user.see_prices()) {
+        return Err(Error::not_found("Track not found"));
+    }
     if old.ended_at.is_none() {
         return Err(
             Error::invalid("Tracking must be stopped before creating expense")
@@ -2418,13 +2442,13 @@ pub fn create_expense_from_track(
     check_exists(tx, "projects", "project_id", project_id)?;
     let rate = rate_per_km.unwrap_or(Dec4::from_raw(5000));
     let amount = distance_km.mul_round(rate, twb_core::currency_decimals("EUR"))?;
-    let title = format!(
+    let title = cut_title(format!(
         "Mileage: {} → {}",
         old.start_location
             .clone()
             .unwrap_or_else(|| "Start".to_owned()),
         old.end_location.clone().unwrap_or_else(|| "End".to_owned())
-    );
+    ));
     let notes = format!(
         "GPS tracked: {}km ({} miles)",
         distance_km,

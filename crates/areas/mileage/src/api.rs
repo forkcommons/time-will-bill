@@ -1156,9 +1156,15 @@ pub async fn reject_per_diem(
 
 /// `POST /api/v1/per-diems/{id}/reimburse`: an administrator marks an approved claim as reimbursed.
 pub async fn reimburse_per_diem(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
-    let _user = c.user()?;
+    let user = c.user()?;
     let claim = c
-        .write(move |tx| store::mark_per_diem_reimbursed(tx, id))
+        .write(move |tx| {
+            let old = store::get_per_diem(tx, id)?;
+            if !store::can_view_per_diem(&user, &old) {
+                return Err(Error::not_found("Per diem claim not found"));
+            }
+            store::mark_per_diem_reimbursed(tx, id)
+        })
         .await?;
     Ok(Json(
         json!({"message": "Per diem claim marked as reimbursed", "per_diem": claim}),

@@ -233,10 +233,19 @@ fn me_value(r: &Reader, user: &User) -> Result<Value> {
             ))
         },
     )?;
+    let (two_factor_secret, two_factor_confirmed): (Option<String>, Option<crate::Instant>) = r
+        .query_row(
+            "SELECT two_factor_secret, two_factor_confirmed_at FROM users WHERE id = ?1",
+            [user.id],
+            |x| Ok((x.get(0)?, x.get(1)?)),
+        )?;
     let needs_two_factor = {
+        let reset_needed = two_factor_enabled
+            && (two_factor_confirmed.is_none()
+                || two_factor_secret.as_deref() == Some(crate::TWO_FACTOR_RESET_MARKER));
         let required = r.registry().settings.contains_key("require_2fa_for_admins")
-            && r.setting::<bool>("require_2fa_for_admins").unwrap_or(false);
-        required && user.is_admin && !two_factor_enabled
+            && r.setting::<bool>("require_2fa_for_admins")?;
+        reset_needed || (required && user.is_admin && !two_factor_enabled)
     };
     let zone = r.zone_of(user)?.name();
     let own = |key: &str, value: Option<String>| -> Result<String> {

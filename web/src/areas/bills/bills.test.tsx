@@ -40,3 +40,12 @@ it("offers the unbilled work of the client, ticked", async () => {
   show("/invoices/new", "/invoices/new?client_id=1", <New />);
   expect(await screen.findByRole("checkbox", { name: "Call with the port office" })).toBeTruthy();
 });
+
+it("asks before it sends a printed number the client already has", async () => {
+  show("/invoices/:id", "/invoices/5", <Detail />);
+  fireEvent.click(await screen.findByRole("button", { name: "Mark sent" }));
+  expect(await screen.findByText("Number already used")).toBeTruthy();
+  expect(screen.getByText(/Send it out with the same number anyway/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Use the number anyway" }));
+  expect(await screen.findByText("Sent")).toBeTruthy();
+});

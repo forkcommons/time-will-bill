@@ -42,3 +42,15 @@ export interface Prefs {
 }
 export const PrefsContext = createContext<Prefs>({ theme: "system", setTheme: () => {}, language: "en", setLanguage: () => {} });
 export const usePrefs = () => useContext(PrefsContext);
+
+/** The server theme wins only when it changes from the one seen before. A new choice of this
+ * browser stays also while its save is on the way or fails offline. */
+export function newerServerTheme(
+  seen: Theme | null,
+  fromServer: Theme | undefined,
+): { adopt: boolean; seen: Theme | null } {
+  if (!fromServer) return { adopt: false, seen };
+  if (seen === null) return { adopt: false, seen: fromServer };
+  if (fromServer !== seen) return { adopt: true, seen: fromServer };
+  return { adopt: false, seen };
+}
