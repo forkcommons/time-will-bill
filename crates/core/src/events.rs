@@ -1,6 +1,8 @@
 //! Events written by `tx.event` go to the listeners and to the live screens after the commit. An event
 //! stays in the database until every listener took it, so nothing is lost when the program stops.
 
+use std::future::Future;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -9,7 +11,7 @@ use crate::auth;
 use crate::db::Reader;
 use crate::modules;
 use crate::registry::Rule;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::time::Instant;
 
 #[derive(Debug, Clone)]
@@ -139,6 +141,14 @@ pub(crate) fn may_hear(r: &Reader, token: &str, signal: Option<&Signal>) -> Resu
 
 const MAX_ATTEMPTS: i64 = 5;
 
+/// Runs a listener or a job in its own task, so that a panic in it is a failure like any other and
+/// does not end the loop that called it.
+pub(crate) async fn contained(work: impl Future<Output = Result<()>> + Send + 'static) -> Result<()> {
+    tokio::spawn(work)
+        .await
+        .unwrap_or_else(|e| Err(Error::internal(format!("the task stopped: {e}"))))
+}
+
 /// Gives waiting events to the listeners. Called by the background task; tests call it through `TestApp`.
 pub(crate) async fn dispatch(app: &App) -> Result<()> {
     let _one_at_a_time = app.dispatch_lock().lock().await;
@@ -192,7 +202,9 @@ pub(crate) async fn dispatch(app: &App) -> Result<()> {
                 .iter()
                 .filter(|l| l.matches(&event.name))
             {
-                if let Err(e) = (listener.run)(app.clone(), event.clone()).await {
+                let (run, app_for_it, event_for_it) =
+                    (listener.run.clone(), app.clone(), event.clone());
+                if let Err(e) = contained(async move { run(app_for_it, event_for_it).await }).await {
                     tracing::warn!("listener for {} failed: {e}", event.name);
                     failure = Some(e.message);
                 }

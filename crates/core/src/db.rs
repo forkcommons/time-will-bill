@@ -14,7 +14,7 @@ use std::time::Duration;
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 use serde::Serialize;
 use serde_json::Value;
-use tokio::sync::Semaphore;
+use tokio::sync::{Notify, Semaphore};
 
 use crate::error::{Error, Result};
 use crate::events::Audience;
@@ -60,7 +60,9 @@ struct Inner {
     path: PathBuf,
     writer: Mutex<Connection>,
     readers: Mutex<Vec<Connection>>,
-    permits: Semaphore,
+    permits: Arc<Semaphore>,
+    /// Told when a change wrote events.
+    wake: Arc<Notify>,
     shared: Arc<Shared>,
 }
 
@@ -115,7 +117,8 @@ impl Db {
             path,
             writer: Mutex::new(writer),
             readers: Mutex::new(readers),
-            permits: Semaphore::new(READERS),
+            permits: Arc::new(Semaphore::new(READERS)),
+            wake: Arc::default(),
             shared,
         })))
     }
@@ -129,9 +132,19 @@ impl Db {
         F: FnOnce(&Reader) -> Result<T> + Send + 'static,
         T: Send + 'static,
     {
-        let permit = self.0.permits.acquire().await.map_err(Error::internal)?;
+        // The permit goes into the task: a request that is dropped does not free the connection that the
+        // task still holds.
+        let permit = self
+            .0
+            .permits
+            .clone()
+            .acquire_owned()
+            .await
+            .map_err(Error::internal)?;
         let inner = self.0.clone();
-        let out = tokio::task::spawn_blocking(move || {
+        tokio::task::spawn_blocking(move || {
+            // Dropped last, after the connection is back.
+            let _permit = permit;
             let conn = inner
                 .readers
                 .lock()
@@ -151,13 +164,16 @@ impl Db {
                 shared: &inner.shared,
             })
         })
-        .await;
-        drop(permit);
-        out.map_err(Error::internal)?
+        .await
+        .map_err(Error::internal)?
     }
 
-    /// Returns the result and whether events were written.
-    pub(crate) async fn write<T, F>(&self, actor: Actor, f: F) -> Result<(T, bool)>
+    /// Told after each commit that wrote events.
+    pub(crate) fn wake(&self) -> Arc<Notify> {
+        self.0.wake.clone()
+    }
+
+    pub(crate) async fn write<T, F>(&self, actor: Actor, f: F) -> Result<T>
     where
         F: FnOnce(&Tx) -> Result<T> + Send + 'static,
         T: Send + 'static,
@@ -178,7 +194,11 @@ impl Db {
                 (f(&tx)?, tx.events.get())
             };
             transaction.commit()?;
-            Ok((value, events > 0))
+            // From inside the task: also when nobody waits for the result any more.
+            if events > 0 {
+                inner.wake.notify_one();
+            }
+            Ok(value)
         })
         .await
         .map_err(Error::internal)?

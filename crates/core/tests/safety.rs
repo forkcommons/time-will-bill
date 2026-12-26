@@ -354,3 +354,82 @@ async fn a_person_who_must_change_the_password_can_do_nothing_else() {
     assert_eq!(admin.post("/api/v1/auth/change-password", json!({})).await.status, 200);
     assert_eq!(admin.post("/api/v1/auth/logout", json!(null)).await.status, 204);
 }
+
+fn slow(ms: u64) {
+    std::thread::sleep(std::time::Duration::from_millis(ms));
+}
+
+#[tokio::test]
+async fn a_cancelled_request_keeps_its_connection_until_it_is_done() {
+    let app = TestApp::new(vec![]).await;
+    for _ in 0..4 {
+        let (started, wait) = tokio::sync::oneshot::channel();
+        let program = app.app.clone();
+        let task = tokio::spawn(async move {
+            program
+                .read(move |_| {
+                    let _ = started.send(());
+                    slow(200);
+                    Ok(())
+                })
+                .await
+        });
+        wait.await.unwrap();
+        task.abort();
+    }
+    assert!(app.app.read(|_| Ok(())).await.is_ok());
+}
+
+#[tokio::test]
+async fn a_cancelled_change_still_hands_on_its_events() {
+    let heard = std::sync::Arc::new(tokio::sync::Notify::new());
+    let ears = heard.clone();
+    let area = Area::new("e").events(&["e.made"]).listen("e.made", move |_, _| {
+        let ears = ears.clone();
+        async move {
+            ears.notify_one();
+            Ok(())
+        }
+    });
+    let app = TestApp::new(vec![area]).await;
+    app.app.start();
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    let (started, wait) = tokio::sync::oneshot::channel();
+    let program = app.app.clone();
+    let task = tokio::spawn(async move {
+        program
+            .write(move |tx| {
+                let _ = started.send(());
+                slow(200);
+                tx.event("e.made", json!({"id": 1}))
+            })
+            .await
+    });
+    wait.await.unwrap();
+    task.abort();
+    let told = tokio::time::timeout(std::time::Duration::from_secs(3), heard.notified()).await;
+    app.app.stop();
+    assert!(told.is_ok());
+}
+
+#[tokio::test]
+async fn a_listener_that_panics_does_not_stop_the_others() {
+    let heard = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let ears = heard.clone();
+    let area = Area::new("e")
+        .events(&["e.made"])
+        .listen("e.made", |_, _| async { panic!("a fault in a listener") })
+        .listen("e.made", move |_, event| {
+            let ears = ears.clone();
+            async move {
+                ears.lock().unwrap().push(event.payload["id"].as_i64().unwrap());
+                Ok(())
+            }
+        });
+    let app = TestApp::new(vec![area]).await;
+    for id in 1..3 {
+        app.write(move |tx| tx.event("e.made", json!({"id": id}))).await;
+        app.anonymous().get("/api/v1/health").await;
+    }
+    assert_eq!(*heard.lock().unwrap(), [1, 2]);
+}

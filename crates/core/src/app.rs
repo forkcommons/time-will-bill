@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use tokio::sync::{Notify, broadcast, watch};
+use tokio::sync::{broadcast, watch};
 
 use crate::auth::{RateLimit, random_token};
 use crate::db::{Actor, Db, Reader, Shared, Tx, open_writer};
@@ -33,7 +33,6 @@ struct Inner {
     shared: Arc<Shared>,
     options: Options,
     files: Files,
-    wake: Notify,
     dispatch: tokio::sync::Mutex<()>,
     live: broadcast::Sender<Signal>,
     stop: watch::Sender<bool>,
@@ -123,7 +122,6 @@ impl App {
             shared,
             files: Files::new(dir.join("files")),
             options,
-            wake: Notify::new(),
             dispatch: tokio::sync::Mutex::new(()),
             live: broadcast::Sender::new(256),
             stop: watch::Sender::new(false),
@@ -166,11 +164,7 @@ impl App {
         F: FnOnce(&Tx) -> Result<T> + Send + 'static,
         T: Send + 'static,
     {
-        let (value, events) = self.0.db.write(actor, f).await?;
-        if events {
-            self.0.wake.notify_one();
-        }
-        Ok(value)
+        self.0.db.write(actor, f).await
     }
 
     pub fn registry(&self) -> &Registry {
@@ -211,6 +205,7 @@ impl App {
     pub fn start(&self) {
         tokio::spawn(crate::jobs::runner(self.clone()));
         let app = self.clone();
+        let wake = app.0.db.wake();
         tokio::spawn(async move {
             let mut stop = app.stopped();
             loop {
@@ -218,7 +213,7 @@ impl App {
                     tracing::warn!("events: {e}");
                 }
                 tokio::select! {
-                    _ = app.0.wake.notified() => {}
+                    _ = wake.notified() => {}
                     _ = tokio::time::sleep(std::time::Duration::from_secs(30)) => {}
                     _ = stop.wait_for(|s| *s) => return,
                 }
