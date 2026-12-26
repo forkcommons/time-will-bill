@@ -5801,12 +5801,27 @@ dependencies = [
 name = "twb-onlinepay"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
+ "hmac 0.12.1",
  "rusqlite",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tokio",
  "ts-rs",
+ "twb-approvals",
+ "twb-bills",
+ "twb-clients",
  "twb-core",
+ "twb-entities",
+ "twb-expenses",
+ "twb-payments",
+ "twb-prices",
+ "twb-settings",
+ "twb-stock",
+ "twb-taxes",
+ "twb-users",
+ "url",
 ]
 
 [[package]]
