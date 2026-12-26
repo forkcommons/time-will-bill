@@ -24,7 +24,7 @@ import {
   useToast,
   type Field,
 } from "../../kit";
-import { clock, invalidateTimer, localParts, useNow, useTimeZone } from "./parts.tsx";
+import { clock, invalidateTimer, localParts, showNotice, useNow, useTimeZone, type SaveNotice } from "./parts.tsx";
 import type { Entry, FocusSession, TaskOption, TimerPage } from "./types/index.ts";
 
 interface PageData extends TimerPage {
@@ -111,7 +111,8 @@ export default function TimerPage() {
 
   const timerAction = async (path: string, body?: unknown) => {
     try {
-      await api.post(path, body);
+      const reply = await api.post<{ notice?: SaveNotice | null }>(path, body);
+      showNotice(toast, reply?.notice);
       await refresh();
     } catch (e) {
       toast((e as Error).message, { tone: "bad" });

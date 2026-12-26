@@ -135,6 +135,22 @@ export default function ProfileSettings() {
         { name: "has_other_employers", label: t("I also work for another employer"), type: "switch", help: t("If you also work for another employer, declare it here for compliance with cumulative hour limits.") },
         { name: "other_employers_note", label: t("Note (optional)"), type: "textarea", placeholder: t("e.g. part-time at another company") },
       ], s)}
+      {card(t("Attendance Compliance"), [
+        {
+          name: "compliance_jurisdiction_preset",
+          label: t("Attendance rules preset"),
+          type: "choice",
+          placeholder: t("Use the office setting"),
+          options: [
+            { value: "custom", label: t("Custom") },
+            { value: "belgium", label: t("Belgium (2027)") },
+            { value: "eu_generic", label: t("EU generic") },
+          ],
+          help: t("Use your own attendance rules instead of the office rules."),
+        },
+        { name: "compliance_standard_daily_hours", label: t("Standard daily hours"), type: "number", help: t("Leave blank to use the office setting. Between 1 and 12.") },
+        { name: "compliance_standard_weekly_hours", label: t("Standard weekly hours"), type: "number", help: t("Leave blank to use the office setting. Between 1 and 60.") },
+      ], s)}
       {card(t("Regional Settings"), [
         {
           name: "timezone",

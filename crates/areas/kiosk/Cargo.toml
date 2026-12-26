@@ -18,4 +18,5 @@ ts-rs.workspace = true
 [dev-dependencies]
 twb-core = { workspace = true, features = ["testing"] }
 twb-settings = { path = "../settings" }
+twb-sso = { path = "../sso" }
 tokio.workspace = true

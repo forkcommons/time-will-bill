@@ -66,7 +66,9 @@ export default function Timer() {
 
   const act = async (path: string) => {
     try {
-      await api.post(path);
+      const reply = await api.post<{ notice?: { level?: string; text?: string } | null } | null>(path, {});
+      const note = reply && typeof reply === "object" ? reply.notice : null;
+      if (note?.text) toast(note.text, { tone: note.level === "long_day" ? "bad" : "good" });
       await client.invalidateQueries({ queryKey: ["timer-status"] });
       setNow(Date.now());
     } catch (e) {

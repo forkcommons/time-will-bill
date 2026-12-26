@@ -427,6 +427,9 @@ async fn save_page(
                 tx.set_setting(s.key, &text)?;
             }
         }
+        if let Some(hook) = tx.registry().settings_saved() {
+            hook(tx, &id, &input)?;
+        }
         page_values(tx, &user, &settings)
     })
     .await

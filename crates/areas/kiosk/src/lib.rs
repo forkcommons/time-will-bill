@@ -10,7 +10,17 @@ pub fn area() -> Area {
     Area::new("kiosk")
         .module("kiosk")
         .routes(|r| {
-            r.get("/api/v1/kiosk/status", Need::signed_in(), api::kiosk_status)
+            r.get(
+                "/api/v1/kiosk/login/people",
+                Need::public("kiosk sign-in: the list of people before sign-in"),
+                api::kiosk_login_people,
+            )
+            .post(
+                "/api/v1/kiosk/login",
+                Need::public("kiosk sign-in"),
+                api::kiosk_login,
+            )
+            .get("/api/v1/kiosk/status", Need::signed_in(), api::kiosk_status)
                 .get("/api/kiosk/settings", Need::signed_in(), api::settings)
                 .get("/api/kiosk/warehouses", Need::signed_in(), api::warehouses)
                 .get("/api/kiosk/projects", Need::signed_in(), api::projects)
@@ -68,6 +78,8 @@ twb_core::export_types!(
     "kiosk",
     api::KioskSettings,
     api::KioskStatus,
+    api::KioskPerson,
+    api::KioskLoginPeople,
     api::WarehouseChoice,
     api::WarehouseList,
     api::ProjectChoice,

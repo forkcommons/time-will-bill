@@ -5657,6 +5657,7 @@ dependencies = [
  "ts-rs",
  "twb-core",
  "twb-settings",
+ "twb-sso",
  "twb-stock",
  "twb-time",
  "twb-workday",

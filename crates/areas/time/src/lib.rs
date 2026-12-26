@@ -269,6 +269,7 @@ twb_core::export_types!(
     api::TimerPageProject,
     api::TimerPageSettings,
     api::FormOptions,
+    api::BreakRule,
     api::CustomFieldChoice,
 );
 

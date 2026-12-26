@@ -11,12 +11,27 @@ use twb_core::axum::body::{Bytes, to_bytes};
 use twb_core::axum::extract::{FromRequest, Request};
 use twb_core::axum::http::{HeaderMap, StatusCode};
 use twb_core::rusqlite::{OptionalExtension, params};
-use twb_core::{Ctx, Date, Error, Instant, Json, Path, Query, Reader, Result, Upload, User};
+use twb_core::{Ctx, Date, Dec4, Error, Instant, Json, Path, Query, Reader, Result, Tx, Upload, User};
 
 use crate::extras;
 use crate::rules;
 use crate::store::{self, Entry, EntryPatch, NewEntry};
 use crate::timesheet;
+
+/// The note a registered area gives after hours were saved for this person (the overwork note).
+fn overwork_notice(tx: &Tx, owner_id: i64, day: Date) -> Result<Option<Value>> {
+    match tx.registry().save_note() {
+        Some(hook) => hook(tx, owner_id, day),
+        None => Ok(None),
+    }
+}
+
+fn with_notice(mut reply: Value, notice: Option<Value>) -> Value {
+    if let Some(note) = notice {
+        reply["notice"] = note;
+    }
+    reply
+}
 
 fn body_or_default<T: DeserializeOwned + Default>(bytes: &Bytes) -> Result<T> {
     let trimmed = bytes
@@ -168,7 +183,8 @@ pub struct StopInput {
 pub async fn timer_stop(c: Ctx, bytes: Bytes) -> Result<Json<Value>> {
     let user = c.user()?;
     let input: StopInput = body_or_default(&bytes)?;
-    let entry = c
+    let owner_id = user.id;
+    let (entry, notice) = c
         .write(move |tx| {
             let stop_time = match input
                 .stop_time
@@ -188,18 +204,27 @@ pub async fn timer_stop(c: Ctx, bytes: Bytes) -> Result<Json<Value>> {
                 }
                 None => None,
             };
-            store::stop_timer(tx, &user, input.entry_id, stop_time)
+            let entry = store::stop_timer(tx, &user, input.entry_id, stop_time)?;
+            let notice = if entry.user_id == owner_id {
+                overwork_notice(tx, owner_id, entry.work_date)?
+            } else {
+                None
+            };
+            Ok((entry, notice))
         })
         .await?;
     let project_name = entry.project.clone().or_else(|| entry.client.clone());
-    Ok(Json(json!({
-        "message": "Timer stopped successfully",
-        "success": true,
-        "time_entry": entry,
-        "duration": entry.duration_formatted,
-        "duration_formatted": entry.duration_formatted,
-        "project_name": project_name,
-    })))
+    Ok(Json(with_notice(
+        json!({
+            "message": "Timer stopped successfully",
+            "success": true,
+            "time_entry": entry,
+            "duration": entry.duration_formatted,
+            "duration_formatted": entry.duration_formatted,
+            "project_name": project_name,
+        }),
+        notice,
+    )))
 }
 
 pub async fn timer_pause(c: Ctx) -> Result<Json<Value>> {
@@ -988,7 +1013,7 @@ pub async fn entry_create(
         }
     }
     let actor_id = user.id;
-    let entry = c
+    let (entry, notice) = c
         .write(move |tx| {
             let owner_id = input.user_id.unwrap_or(actor_id);
             let times = resolve_times(tx, owner_id, &input)?;
@@ -1007,10 +1032,19 @@ pub async fn entry_create(
             new.paid = input.paid.unwrap_or(false);
             new.invoice_number = input.invoice_number.clone();
             new.custom_fields = input.custom_fields.clone();
-            store::save_entry(tx, &user, new)
+            let entry = store::save_entry(tx, &user, new)?;
+            let notice = if entry.user_id == actor_id {
+                overwork_notice(tx, actor_id, entry.work_date)?
+            } else {
+                None
+            };
+            Ok((entry, notice))
         })
         .await?;
-    let reply = json!({"message": "Time entry created successfully", "time_entry": entry});
+    let reply = with_notice(
+        json!({"message": "Time entry created successfully", "time_entry": entry}),
+        notice,
+    );
     if let Some(key) = idem_key {
         let body = reply.clone();
         let uid = actor_id;
@@ -1084,7 +1118,8 @@ pub async fn entry_update(
     Json(input): Json<EntryUpdateInput>,
 ) -> Result<Json<Value>> {
     let user = c.user()?;
-    let entry = c
+    let actor_id = user.id;
+    let (entry, notice) = c
         .write(move |tx| {
             let old = store::get(tx, id)?;
             let tz = owner_tz(tx, old.user_id)?;
@@ -1142,12 +1177,19 @@ pub async fn entry_update(
             {
                 return Err(Error::field("notes", "The notes are too long."));
             }
-            store::change_entry(tx, &user, id, patch)
+            let entry = store::change_entry(tx, &user, id, patch)?;
+            let notice = if entry.user_id == actor_id {
+                overwork_notice(tx, actor_id, entry.work_date)?
+            } else {
+                None
+            };
+            Ok((entry, notice))
         })
         .await?;
-    Ok(Json(
+    Ok(Json(with_notice(
         json!({"message": "Time entry updated successfully", "time_entry": entry}),
-    ))
+        notice,
+    )))
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -1801,6 +1843,37 @@ pub async fn entry_bulk_create(
     ))
 }
 
+/// The office break rule for the "Suggest" button of the manual hours screen
+/// (`break_after_hours_1/2`, `break_minutes_1/2` from the workday settings).
+#[derive(Debug, Clone, Serialize, TS)]
+pub struct BreakRule {
+    pub after_hours_1: Dec4,
+    pub minutes_1: i64,
+    pub after_hours_2: Dec4,
+    pub minutes_2: i64,
+}
+
+fn declared_setting<T: twb_core::settings::FromSetting>(
+    r: &twb_core::Reader,
+    key: &str,
+    default: T,
+) -> T {
+    if r.registry().settings.contains_key(key) {
+        r.setting::<T>(key).unwrap_or(default)
+    } else {
+        default
+    }
+}
+
+fn break_rule(r: &twb_core::Reader) -> BreakRule {
+    BreakRule {
+        after_hours_1: declared_setting(r, "break_after_hours_1", Dec4::from_raw(60_000)),
+        minutes_1: declared_setting(r, "break_minutes_1", 30),
+        after_hours_2: declared_setting(r, "break_after_hours_2", Dec4::from_raw(90_000)),
+        minutes_2: declared_setting(r, "break_minutes_2", 45),
+    }
+}
+
 #[derive(Debug, Serialize, TS)]
 pub struct FormOptions {
     pub projects: Vec<extras::ProjectChoice>,
@@ -1809,6 +1882,7 @@ pub struct FormOptions {
     pub templates: Vec<extras::TemplateChoice>,
     pub can_book_others: bool,
     pub rule: timesheet::DescriptionRule,
+    pub break_rule: BreakRule,
     pub client_custom_fields: Vec<CustomFieldChoice>,
 }
 
@@ -1834,6 +1908,7 @@ pub async fn entry_form_options(c: Ctx) -> Result<Json<FormOptions>> {
                 templates: extras::templates_for_user(r, user.id, 50)?,
                 can_book_others: user.is_admin,
                 rule: timesheet::description_rule(r)?,
+                break_rule: break_rule(r),
                 client_custom_fields: twb_notes::custom_fields::active(r, Some("client"))?
                     .into_iter()
                     .map(|d| CustomFieldChoice {
@@ -2006,18 +2081,22 @@ pub async fn timesheet_create_entry(
             new.notes = notes;
             new.source = "manual".to_owned();
             let entry = store::save_entry(tx, &user, new)?;
+            let notice = overwork_notice(tx, user.id, entry.work_date)?;
             let view = timesheet::day_view(tx, &user, day)?;
-            Ok(json!({
-                "success": true,
-                "entry_id": entry.id,
-                "running": false,
-                "entry": entry,
-                "overwork_level": view.overwork_level,
-                "day_seconds": view.day_seconds,
-                "day_total": view.day_total,
-                "week_seconds": view.week_seconds,
-                "week_total": view.week_total,
-            }))
+            Ok(with_notice(
+                json!({
+                    "success": true,
+                    "entry_id": entry.id,
+                    "running": false,
+                    "entry": entry,
+                    "overwork_level": view.overwork_level,
+                    "day_seconds": view.day_seconds,
+                    "day_total": view.day_total,
+                    "week_seconds": view.week_seconds,
+                    "week_total": view.week_total,
+                }),
+                notice,
+            ))
         })
         .await?;
     Ok((StatusCode::CREATED, Json(reply)))
@@ -2122,17 +2201,21 @@ pub async fn timesheet_update_entry(
                 }));
             }
             let saved = store::change_entry(tx, &user, id, patch)?;
+            let notice = overwork_notice(tx, user.id, saved.work_date)?;
             let view = timesheet::day_view(tx, &user, saved.work_date)?;
-            Ok(json!({
-                "success": true,
-                "entry_id": saved.id,
-                "entry": saved,
-                "overwork_level": view.overwork_level,
-                "day_seconds": view.day_seconds,
-                "day_total": view.day_total,
-                "week_seconds": view.week_seconds,
-                "week_total": view.week_total,
-            }))
+            Ok(with_notice(
+                json!({
+                    "success": true,
+                    "entry_id": saved.id,
+                    "entry": saved,
+                    "overwork_level": view.overwork_level,
+                    "day_seconds": view.day_seconds,
+                    "day_total": view.day_total,
+                    "week_seconds": view.week_seconds,
+                    "week_total": view.week_total,
+                }),
+                notice,
+            ))
         })
         .await?;
     Ok(Json(reply))

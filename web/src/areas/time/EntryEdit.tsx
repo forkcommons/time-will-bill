@@ -17,7 +17,7 @@ import {
   useToast,
   type Field,
 } from "../../kit";
-import { entriesApi, hm, localParts, parseDurationText, useTimeZone } from "./parts.tsx";
+import { entriesApi, hm, localParts, parseDurationText, showNotice, useTimeZone, type SaveNotice } from "./parts.tsx";
 import type { Entry, FormOptions, TaskOption } from "./types/index.ts";
 
 export default function EntryEditPage() {
@@ -164,12 +164,13 @@ export default function EntryEditPage() {
                 body.break_seconds = 0;
               }
             }
-            await api.patch(`${entriesApi}/${e.id}`, body);
+            const reply = await api.patch<{ notice?: SaveNotice | null }>(`${entriesApi}/${e.id}`, body);
             await Promise.all([
               client.invalidateQueries({ queryKey: ["time-entries"] }),
               client.invalidateQueries({ queryKey: ["timesheet"] }),
             ]);
             toast(t("Timer updated successfully"));
+            showNotice(toast, reply?.notice);
             await navigate(`/time-entries/${e.id}`);
           }}
         />

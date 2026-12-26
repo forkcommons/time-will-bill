@@ -6,7 +6,9 @@ use std::collections::BTreeSet;
 use serde::Serialize;
 use serde_json::{Value, json};
 use ts_rs::TS;
+use serde::Deserialize;
 use twb_core::axum::http::StatusCode;
+use twb_core::axum::response::{IntoResponse, Response};
 use twb_core::rusqlite::{OptionalExtension, params};
 use twb_core::{Ctx, Dec4, Error, Instant, Json, Reader, Result, User};
 
@@ -678,4 +680,199 @@ pub async fn end_workday(c: Ctx, Json(body): Json<Value>) -> Result<Json<EndWork
         })
         .await?;
     Ok(Json(reply))
+}
+
+// ---------------------------------------------------------------------------
+// Kiosk sign-in (old /kiosk/login): the grid of active people, then the password.
+// ---------------------------------------------------------------------------
+
+/// The `auth_method` of the office: none | local | oidc | ldap | saml | both | all.
+fn kiosk_auth_method(r: &Reader) -> String {
+    let raw = if r.registry().settings.contains_key("auth_method") {
+        r.setting::<String>("auth_method").unwrap_or_default()
+    } else {
+        String::new()
+    };
+    let value = raw.trim().to_lowercase();
+    match value.as_str() {
+        "none" | "local" | "oidc" | "ldap" | "saml" | "both" | "all" => value,
+        _ => "local".to_owned(),
+    }
+}
+
+/// Kiosk has no single sign-on path: OIDC-only and SAML-only offices are refused.
+fn kiosk_sso_only(method: &str) -> bool {
+    matches!(method, "oidc" | "saml")
+}
+
+/// The password is needed in every mode except `none` (trusted environments).
+fn kiosk_requires_password(method: &str) -> bool {
+    method != "none"
+}
+
+#[derive(Debug, Serialize, TS)]
+pub struct KioskPerson {
+    pub id: i64,
+    pub username: String,
+    pub display_name: String,
+}
+
+#[derive(Debug, Serialize, TS)]
+pub struct KioskLoginPeople {
+    pub enabled: bool,
+    pub sso_only: bool,
+    pub requires_password: bool,
+    pub people: Vec<KioskPerson>,
+}
+
+/// `GET /api/v1/kiosk/login/people`: the active people for the grid of the kiosk sign-in page.
+pub async fn kiosk_login_people(c: Ctx) -> Result<Json<KioskLoginPeople>> {
+    let info = c
+        .read(|r| {
+            let enabled = r.setting::<bool>("kiosk_mode_enabled").unwrap_or(false);
+            let method = kiosk_auth_method(r);
+            let sso_only = kiosk_sso_only(&method);
+            let requires_password = kiosk_requires_password(&method);
+            let mut people = Vec::new();
+            if enabled && !sso_only {
+                let mut q = r.prepare(
+                    "SELECT id, username, coalesce(nullif(trim(full_name), ''), username)
+                     FROM users WHERE is_active = 1 AND portal_only = 0
+                     ORDER BY username ASC LIMIT 500",
+                )?;
+                let rows = q.query_map([], |row| {
+                    Ok(KioskPerson {
+                        id: row.get(0)?,
+                        username: row.get(1)?,
+                        display_name: row.get(2)?,
+                    })
+                })?;
+                people = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+            }
+            Ok(KioskLoginPeople {
+                enabled,
+                sso_only,
+                requires_password,
+                people,
+            })
+        })
+        .await?;
+    Ok(Json(info))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct KioskLoginInput {
+    username: String,
+    #[serde(default)]
+    password: String,
+}
+
+/// `POST /api/v1/kiosk/login`: quick sign-in for the kiosk (never "remember").
+pub async fn kiosk_login(c: Ctx, Json(input): Json<KioskLoginInput>) -> Result<Response> {
+    let bad = |code: &'static str, message: &'static str| Error::new(StatusCode::FORBIDDEN, code, message);
+    let enabled = c
+        .read(|r| Ok(r.setting::<bool>("kiosk_mode_enabled").unwrap_or(false)))
+        .await?;
+    if !enabled {
+        return Err(bad(
+            "kiosk_disabled",
+            "Kiosk mode is not enabled. Please contact an administrator.",
+        ));
+    }
+    let method = c.read(|r| Ok(kiosk_auth_method(r))).await?;
+    if kiosk_sso_only(&method) {
+        return Err(bad(
+            "sso_only",
+            "Kiosk login is not available with SSO-only authentication.",
+        ));
+    }
+    let username = input.username.trim().to_lowercase();
+    if username.is_empty() {
+        return Err(Error::field("username", "Username is required"));
+    }
+    let wrong = || Error::new(StatusCode::UNAUTHORIZED, "wrong_login", "Invalid username or password");
+    let ip = c.ip;
+    let (attempt, delay) = c
+        .write({
+            let name = username.clone();
+            move |tx| {
+                twb_core::auth::check_attempts(tx, ip, &name)?;
+                twb_core::auth::record_failure(tx, ip, &name)?;
+                let attempt = tx.last_insert_rowid();
+                Ok((attempt, twb_core::auth::name_delay(tx, &name)?))
+            }
+        })
+        .await?;
+    twb_core::tokio::time::sleep(delay).await;
+    let name = username.clone();
+    let found: Option<(i64, Option<String>, bool, String)> = c
+        .read(move |r| {
+            let mut q = r.prepare(
+                "SELECT id, password_hash, is_active, role FROM users
+                 WHERE username = ?1 AND portal_only = 0",
+            )?;
+            let mut rows = q.query_map([name], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            })?;
+            Ok(rows.next().transpose()?)
+        })
+        .await?;
+    let Some((id, hash, active, role)) = found.filter(|f| f.2) else {
+        return Err(wrong());
+    };
+    let _ = active;
+    let needs_password = kiosk_requires_password(&method);
+    if needs_password {
+        let Some(hash) = hash else {
+            return Err(Error::new(
+                StatusCode::UNAUTHORIZED,
+                "wrong_login",
+                "No password is set for this account. Please set a password in your profile first.",
+            ));
+        };
+        let password = input.password.clone();
+        let right =
+            twb_core::tokio::task::spawn_blocking(move || twb_core::auth::verify_password(&password, Some(&hash)))
+                .await
+                .map_err(Error::internal)?;
+        if !right || input.password.is_empty() {
+            return Err(wrong());
+        }
+    } else if (role == "admin" || role == "super_admin") && hash.is_none() {
+        return Err(Error::new(
+            StatusCode::UNAUTHORIZED,
+            "wrong_login",
+            "Administrator accounts require a password before kiosk login.",
+        ));
+    }
+    let username_for_log = username.clone();
+    let (user, token) = c
+        .write(move |tx| {
+            tx.execute("DELETE FROM core_login_attempts WHERE id = ?1", [attempt])?;
+            tx.log(twb_core::Change::new("login", "user", id, &username_for_log).describe("Kiosk sign-in"))?;
+            let token = twb_core::auth::create_session(tx, id, false)?;
+            let user = User::load(tx, id)?.ok_or_else(wrong)?;
+            Ok((user, token))
+        })
+        .await?;
+    let cookie = twb_core::auth::session_cookie(&token, false, c.https);
+    let body = json!({
+        "ok": true,
+        "user": {
+            "id": user.id,
+            "username": user.username,
+            "name": user.display_name(),
+            "full_name": user.full_name,
+            "email": user.email,
+            "role": user.role,
+            "roles": user.roles,
+            "is_admin": user.is_admin,
+        },
+    });
+    let mut response = Json(body).into_response();
+    response.headers_mut().insert(
+        twb_core::axum::http::header::SET_COOKIE,
+        twb_core::axum::http::header::HeaderValue::from_str(&cookie).map_err(Error::internal)?,
+    );
+    Ok(response)
 }

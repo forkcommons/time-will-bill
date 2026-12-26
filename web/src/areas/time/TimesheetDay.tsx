@@ -19,7 +19,7 @@ import {
   t,
   useToast,
 } from "../../kit";
-import { addDays, dayName, hm, NewTaskDialog, overworkLabel, timesheetApi, todayIn, useNow, useTimeZone, weekdayName } from "./parts.tsx";
+import { addDays, dayName, hm, NewTaskDialog, overworkLabel, showNotice, timesheetApi, todayIn, useNow, useTimeZone, weekdayName, type SaveNotice } from "./parts.tsx";
 import type { Entry, TaskOption, TimesheetDay as DayView } from "./types/index.ts";
 
 function hmTicking(seconds: number): string {
@@ -113,7 +113,7 @@ export default function TimesheetDayPage() {
     setError("");
     try {
       if (editing) {
-        const reply = await api.patch<{ overwork_level: string | null; entry: Entry }>(`${timesheetApi}/entries/${editing.id}`, {
+        const reply = await api.patch<{ overwork_level: string | null; entry: Entry; notice?: SaveNotice | null }>(`${timesheetApi}/entries/${editing.id}`, {
           project_id: Number(projectId),
           task_id: Number(taskId || 0),
           notes,
@@ -121,8 +121,9 @@ export default function TimesheetDayPage() {
         });
         const over = overworkLabel(reply.overwork_level, dayName(reply.entry.work_date));
         toast(over ?? t("Saved."));
+        showNotice(toast, reply.notice);
       } else {
-        const reply = await api.post<{ overwork_level?: string | null; running?: boolean }>(`${timesheetApi}/entries`, {
+        const reply = await api.post<{ overwork_level?: string | null; running?: boolean; notice?: SaveNotice | null }>(`${timesheetApi}/entries`, {
           project_id: Number(projectId),
           task_id: Number(taskId || 0),
           notes,
@@ -131,6 +132,7 @@ export default function TimesheetDayPage() {
         });
         const over = overworkLabel(reply.overwork_level ?? null, data.is_today ? t("today") : dayName(data.day));
         toast(over ?? (reply.running ? t("Timer started.") : t("Saved.")));
+        showNotice(toast, reply.notice);
       }
       setDialogOpen(false);
       await Promise.all([

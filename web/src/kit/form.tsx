@@ -45,6 +45,8 @@ export interface Field {
   autoComplete?: string;
   /** textarea: the @ name help of this program's people. */
   mentions?: boolean;
+  /** A small button that fills this field from the other values (for example "Suggest"). */
+  suggest?: { label: string; value: (values: Values) => string };
   /** Shown only while this is true. */
   showIf?: (values: Values) => boolean;
 }
@@ -329,6 +331,11 @@ export function Form({ fields, values, onSubmit, submitLabel, cancelLabel, onCan
             {field.presets && (
               <div className="row presets">
                 {field.presets.map((p) => <Button key={p.value} small onClick={() => set(field.name, p.value)}>{p.label}</Button>)}
+              </div>
+            )}
+            {field.suggest && (
+              <div className="row presets">
+                <Button small onClick={() => set(field.name, field.suggest!.value(state))}>{field.suggest.label}</Button>
               </div>
             )}
             {help}
