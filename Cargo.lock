@@ -5614,7 +5614,9 @@ dependencies = [
  "serde_json",
  "tokio",
  "ts-rs",
+ "twb-clients",
  "twb-core",
+ "twb-tasks",
 ]
 
 [[package]]
@@ -5668,6 +5670,9 @@ dependencies = [
  "tokio",
  "ts-rs",
  "twb-core",
+ "twb-crm",
+ "twb-tasks",
+ "twb-time",
 ]
 
 [[package]]
