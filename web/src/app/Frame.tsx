@@ -1,0 +1,223 @@
+// The frame of every page: side menu, top bar, bottom bar on a phone, and the keys.
+import { Suspense, useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
+import { api } from "../kit/api.ts";
+import { useWidgets } from "../kit/area.ts";
+import { closeLive } from "../kit/live.ts";
+import { allowed, useMe } from "../kit/me.ts";
+import { MENU_GROUPS } from "../kit/menu.ts";
+import { Menu, useToast, type MenuItem } from "../kit/overlay.tsx";
+import { LANGUAGES, t } from "../kit/t.ts";
+import { Avatar, cx, Loading } from "../kit/ui.tsx";
+import { commands, menu, settingsPages } from "./areas.ts";
+import { KeysHelp, Palette } from "./Palette.tsx";
+import { store, stored, usePrefs, type Theme } from "./prefs.ts";
+
+const officeEntries = settingsPages
+  .filter((p) => p.scope === "office")
+  .map((p) => ({ id: p.id, group: "office" as const, label: p.title, to: `/settings/${p.id}`, permission: p.permission, module: p.module, phone: false }));
+
+function useEntries() {
+  const me = useMe();
+  return [...menu, ...officeEntries].filter((entry) => allowed(me, entry));
+}
+
+function SideMenu({ onNavigate }: { onNavigate: () => void }) {
+  const entries = useEntries();
+  const [closed, setClosed] = useState<string[]>(() => (stored("twb.groups") ?? "").split(",").filter(Boolean));
+  const toggle = (id: string) => {
+    const next = closed.includes(id) ? closed.filter((x) => x !== id) : [...closed, id];
+    setClosed(next);
+    store("twb.groups", next.join(","));
+  };
+  return (
+    <nav aria-label={t("Main menu")}>
+      {MENU_GROUPS.map((group) => {
+        const order: readonly string[] = group.order;
+        const rank = (id: string) => (order.indexOf(id) + 1 || order.length + 1);
+        const mine = entries.filter((e) => e.group === group.id).sort((a, b) => rank(a.id) - rank(b.id) || a.id.localeCompare(b.id));
+        if (!mine.length) return null;
+        const open = !closed.includes(group.id);
+        return (
+          <div key={group.id} className="menu-group">
+            <button type="button" aria-expanded={open} onClick={() => toggle(group.id)}>
+              {t(group.label)}
+              <span aria-hidden="true">{open ? "−" : "+"}</span>
+            </button>
+            {open && (
+              <ul>
+                {mine.map((entry) => (
+                  <li key={entry.id}>
+                    <NavLink to={entry.to} onClick={onNavigate}>{t(entry.label)}</NavLink>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        );
+      })}
+    </nav>
+  );
+}
+
+function PersonMenu() {
+  const me = useMe();
+  const { theme, setTheme, language, setLanguage } = usePrefs();
+  const client = useQueryClient();
+  const navigate = useNavigate();
+  const toast = useToast();
+  const [page, setPage] = useState<"main" | "language">("main");
+  const signOut = async () => {
+    try {
+      await api.post("/api/v1/auth/logout");
+      closeLive();
+      client.clear();
+      await navigate("/sign-in");
+    } catch (e) {
+      toast((e as Error).message, { tone: "bad" });
+    }
+  };
+  const themes: [Theme, string][] = [["light", t("Light")], ["dark", t("Dark")], ["system", t("Like the system")]];
+  const items: MenuItem[] = [
+    { label: t("Your settings"), to: "/settings" },
+    ...themes.map(([id, label]) => ({ label, checked: theme === id, onSelect: () => setTheme(id) })),
+    { label: t("Language: {name}", { name: LANGUAGES[language] ?? language }), onSelect: () => setPage("language") },
+    { label: t("Sign out"), onSelect: () => void signOut() },
+  ];
+  return (
+    <span className="row">
+      <Menu
+        className="person"
+        label={t("Your account")}
+        items={items}
+        button={
+          <>
+            <Avatar name={me.user.name} src={me.user.avatar_url} size={30} />
+            <span className="person-name" data-raw="">{me.user.name}</span>
+          </>
+        }
+      />
+      {page === "language" && (
+        <label className="filter">
+          <span className="sr-only">{t("Language")}</span>
+          <select autoFocus value={language} data-raw="" onBlur={() => setPage("main")} onChange={(e) => { setPage("main"); setLanguage(e.target.value); }}>
+            {Object.entries(LANGUAGES).map(([code, name]) => <option key={code} value={code}>{name}</option>)}
+          </select>
+        </label>
+      )}
+    </span>
+  );
+}
+
+/** Keys pressed one after the other ("g p") and Ctrl keys. */
+function useKeys(actions: { palette: () => void; help: () => void; fold: () => void }) {
+  const me = useMe();
+  const navigate = useNavigate();
+  const latest = useRef(actions);
+  useEffect(() => {
+    latest.current = actions;
+  });
+  useEffect(() => {
+    let buffer = "";
+    let timer = 0;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey;
+      const key = e.key.toLowerCase();
+      if (mod && (key === "k" || key === "/")) {
+        e.preventDefault();
+        return latest.current.palette();
+      }
+      const target = e.target as HTMLElement;
+      if (target.closest("input, textarea, select, [contenteditable], dialog")) return;
+      if (mod && key === "b") {
+        e.preventDefault();
+        return latest.current.fold();
+      }
+      if (mod || e.altKey) return;
+      if (e.key === "?") return latest.current.help();
+      if (e.key.length !== 1) return;
+      buffer = buffer ? `${buffer} ${key}` : key;
+      clearTimeout(timer);
+      timer = window.setTimeout(() => (buffer = ""), 1000);
+      const command = commands.find((c) => c.keys === buffer && allowed(me, c));
+      if (command) {
+        buffer = "";
+        void navigate(command.to);
+      }
+    };
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, [me, navigate]);
+}
+
+export function Frame() {
+  const me = useMe();
+  const entries = useEntries();
+  const location = useLocation();
+  const [folded, setFolded] = useState(() => stored("twb.folded") === "1");
+  const [drawer, setDrawer] = useState(false);
+  const [palette, setPalette] = useState(false);
+  const [help, setHelp] = useState(false);
+  const main = useRef<HTMLElement>(null);
+  const timers = useWidgets("topbar-timer");
+  const notices = useWidgets("topbar-notices");
+  const fold = () => {
+    if (matchMedia("(max-width: 56rem)").matches) return setDrawer((d) => !d);
+    setFolded((f) => {
+      store("twb.folded", f ? "0" : "1");
+      return !f;
+    });
+  };
+  useKeys({ palette: () => setPalette(true), help: () => setHelp(true), fold });
+
+  // A new page gets the focus, so that the keyboard and screen readers start there.
+  const last = useRef(location.pathname);
+  useEffect(() => {
+    if (last.current === location.pathname) return;
+    last.current = location.pathname;
+    setDrawer(false);
+    main.current?.focus();
+    window.scrollTo(0, 0);
+  }, [location.pathname]);
+
+  const phone = entries.filter((e) => e.phone).slice(0, 4);
+  return (
+    <div className={cx("frame", folded && "folded", drawer && "drawer")}>
+      <a className="skip" href="#main" onClick={(e) => { e.preventDefault(); main.current?.focus(); }}>{t("Skip to content")}</a>
+      <aside className="rail">
+        <Link to="/" className="brand">
+          <img src="/mark.svg" alt="" width="30" height="30" />
+          <span data-raw="">{me.settings.office_name || "Time Will Bill"}</span>
+        </Link>
+        <SideMenu onNavigate={() => setDrawer(false)} />
+      </aside>
+      {drawer && <button type="button" className="shade" aria-label={t("Close the menu")} onClick={() => setDrawer(false)} />}
+      <div className="page">
+        <header className="topbar">
+          <button type="button" className="icon-btn" aria-label={t("Show or hide the menu")} onClick={fold}>☰</button>
+          <button type="button" className="searchbox" onClick={() => setPalette(true)}>
+            <span>{t("Search")}</span>
+            <kbd>Ctrl+K</kbd>
+          </button>
+          <span className="grow" />
+          {timers.map((w) => <w.component key={w.id} />)}
+          {notices.map((w) => <w.component key={w.id} />)}
+          <button type="button" className="icon-btn help-btn" aria-label={t("Keys")} onClick={() => setHelp(true)}>?</button>
+          <PersonMenu />
+        </header>
+        <main id="main" ref={main} tabIndex={-1}>
+          <Suspense fallback={<Loading />}>
+            <Outlet />
+          </Suspense>
+        </main>
+      </div>
+      <nav className="bottom-bar" aria-label={t("Quick menu")}>
+        {phone.map((entry) => <NavLink key={entry.id} to={entry.to}>{t(entry.label)}</NavLink>)}
+        <button type="button" aria-expanded={drawer} onClick={() => setDrawer(!drawer)}>{t("Menu")}</button>
+      </nav>
+      <Palette open={palette} onClose={() => setPalette(false)} />
+      <KeysHelp open={help} onClose={() => setHelp(false)} />
+    </div>
+  );
+}
