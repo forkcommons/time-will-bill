@@ -3,6 +3,8 @@
 use serde::Deserialize;
 use ts_rs::TS;
 use twb_core::axum::http::StatusCode;
+use twb_core::axum::http::header;
+use twb_core::axum::response::IntoResponse;
 use twb_core::axum::response::Response;
 use twb_core::serde_json::{Value, json};
 use twb_core::table::ExportFormat;
@@ -936,6 +938,34 @@ pub async fn export_one(
 pub async fn public_bill(c: Ctx, Path(token): Path<String>) -> Result<Json<Value>> {
     let bill = c.read(move |r| view::public(r, &token)).await?;
     Ok(Json(json!({ "invoice": bill })))
+}
+
+/// The private link as a page.
+pub async fn public_bill_page(c: Ctx, Path(token): Path<String>) -> Result<Response> {
+    let address = token.clone();
+    let page = c
+        .read(move |r| {
+            let decimals = send::by_token(r, &token)?.decimals();
+            let bill = view::public(r, &token)?;
+            Ok(crate::public_page::html(&bill, decimals, &address))
+        })
+        .await?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        page,
+    )
+        .into_response())
+}
+
+pub async fn public_bill_css() -> Response {
+    (
+        [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
+        crate::public_page::CSS,
+    )
+        .into_response()
 }
 
 pub async fn public_pdf(c: Ctx, Path(token): Path<String>) -> Result<Response> {

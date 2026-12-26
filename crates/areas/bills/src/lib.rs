@@ -12,6 +12,7 @@ pub mod manage;
 pub mod math;
 pub mod numbering;
 pub mod pdf;
+pub mod public_page;
 pub mod send;
 pub mod sent;
 pub mod status;
@@ -199,6 +200,16 @@ pub fn area() -> Area {
                     "/api/v1/invoice-approvals/{id}/reject",
                     approvals("write:invoices"),
                     api::reject_approval,
+                )
+                .get(
+                    "/public/bills/{token}",
+                    Need::public("a client opens the bill by its private link"),
+                    api::public_bill_page,
+                )
+                .get(
+                    "/public/bill.css",
+                    Need::public("the style of the private bill page"),
+                    api::public_bill_css,
                 )
                 .get(
                     "/api/v1/public/bills/{token}",

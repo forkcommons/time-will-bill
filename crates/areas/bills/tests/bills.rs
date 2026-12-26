@@ -497,6 +497,10 @@ async fn a_private_link_shows_the_bill_until_it_is_switched_off() {
     assert!(!seen.json.to_string().contains("created_by"));
     assert_eq!(nobody.get(&format!("{public}/pdf")).await.status, 200);
     assert_eq!(nobody.get("/api/v1/public/bills/nothing").await.status, 404);
+    let page = nobody.get(&format!("/public/bills/{token}")).await;
+    assert_eq!(page.status, 200);
+    assert!(page.text().contains("Download PDF"), "{}", page.text());
+    assert_eq!(nobody.get("/public/bills/nothing").await.status, 404);
     assert_eq!(admin.delete(&link).await.status, 200);
     assert_eq!(nobody.get(&public).await.status, 404);
 }
