@@ -55,22 +55,39 @@ async fn dav_request(
     content_type: Option<&str>,
     body: Option<&[u8]>,
 ) -> Result<http::Reply> {
-    let mut request = http::Request::new(method, url)
-        .header("user-agent", "TimeTracker-CalDAV/1.0")
-        .header(
-            "authorization",
-            net::basic_auth(&creds.username, &creds.password),
-        );
-    for (name, value) in headers {
-        request = request.header(*name, *value);
+    net::send_with_retry(app, || {
+        let mut request = http::Request::new(method.clone(), url)
+            .header("user-agent", "TimeWillBill-CalDAV/1.0")
+            .header(
+                "authorization",
+                net::basic_auth(&creds.username, &creds.password),
+            );
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        if let Some(bytes) = body {
+            request = request.body(
+                content_type.unwrap_or("application/xml; charset=utf-8"),
+                bytes.to_vec(),
+            );
+        }
+        request
+    })
+    .await
+}
+
+fn status_error(what: &str, status: u16) -> Error {
+    match status {
+        401 => bad_reply(
+            "The CalDAV server refused the sign-in (HTTP 401). Check the username and password.",
+        ),
+        403 => bad_reply(
+            "The CalDAV server refused permission (HTTP 403). Check the rights on this calendar.",
+        ),
+        404 => bad_reply(&format!("The CalDAV {what} was not found (HTTP 404).")),
+        429 => bad_reply("The CalDAV server asked to slow down (HTTP 429). Try again later."),
+        _ => bad_reply(&format!("CalDAV server returned HTTP {status} for {what}.")),
     }
-    if let Some(bytes) = body {
-        request = request.body(
-            content_type.unwrap_or("application/xml; charset=utf-8"),
-            bytes.to_vec(),
-        );
-    }
-    app.send(request).await
 }
 
 async fn propfind(app: &App, creds: &Creds, url: &str, body: &str, depth: &str) -> Result<String> {
@@ -79,19 +96,13 @@ async fn propfind(app: &App, creds: &Creds, url: &str, body: &str, depth: &str) 
         creds,
         http::Method::from_bytes(b"PROPFIND").map_err(Error::internal)?,
         url,
-        &[
-            ("depth", depth),
-            ("content-type", "application/xml; charset=utf-8"),
-        ],
+        &[("depth", depth)],
         Some("application/xml; charset=utf-8"),
         Some(body.as_bytes()),
     )
     .await?;
     if !reply.ok() {
-        return Err(bad_reply(&format!(
-            "CalDAV server returned HTTP {} for PROPFIND.",
-            reply.status
-        )));
+        return Err(status_error("PROPFIND", reply.status));
     }
     let text = reply.text();
     if text.trim().is_empty() {
@@ -108,19 +119,13 @@ async fn report(app: &App, creds: &Creds, url: &str, body: &str, depth: &str) ->
         creds,
         http::Method::from_bytes(b"REPORT").map_err(Error::internal)?,
         url,
-        &[
-            ("depth", depth),
-            ("content-type", "application/xml; charset=utf-8"),
-        ],
+        &[("depth", depth)],
         Some("application/xml; charset=utf-8"),
         Some(body.as_bytes()),
     )
     .await?;
     if !reply.ok() {
-        return Err(bad_reply(&format!(
-            "CalDAV server returned HTTP {} for REPORT.",
-            reply.status
-        )));
+        return Err(status_error("REPORT", reply.status));
     }
     let text = reply.text();
     if text.trim().is_empty() {
@@ -142,8 +147,26 @@ pub async fn discover_calendars(
          <d:propfind xmlns:d=\"{DAV_NS}\"><d:prop><d:current-user-principal/></d:prop></d:propfind>"
     );
     let root = propfind(app, creds, &server_url, &principal_body, "0").await?;
-    let principal_href = ical::xml_href_under(&root, "current-user-principal")
-        .unwrap_or_else(|| "/.well-known/caldav".to_owned());
+    let principal_href = match ical::xml_href_under(&root, "current-user-principal") {
+        Some(href) => href,
+        None => {
+            // RFC 6764: when the server gives no principal, ask the host's well-known CalDAV address.
+            let origin = url::Url::parse(&server_url)
+                .ok()
+                .map(|u| {
+                    let mut base = u;
+                    base.set_path("/.well-known/caldav");
+                    base.set_query(None);
+                    base.set_fragment(None);
+                    base.to_string()
+                })
+                .ok_or_else(|| bad_reply("The CalDAV server address cannot be read."))?;
+            let well_known = propfind(app, creds, &origin, &principal_body, "0").await?;
+            ical::xml_href_under(&well_known, "current-user-principal").ok_or_else(|| {
+                bad_reply("Could not discover current-user-principal from CalDAV server. The server may not support CalDAV or the credentials may be incorrect.")
+            })?
+        }
+    };
     let principal_url = join_url(&server_url, &principal_href).ok_or_else(|| {
         bad_reply("The CalDAV server gave a principal address that cannot be read.")
     })?;
@@ -244,14 +267,17 @@ fn to_fetched(event: &ICalEvent) -> Option<FetchedEvent> {
     })
 }
 
-/// The VEVENTs of a calendar between two moments, with a `calendar-query` REPORT.
+/// The VEVENTs of a calendar between two moments, with a `calendar-query` REPORT. The server is
+/// asked to expand repeating events into instances (`CALDAV:expand`, RFC 4791 9.6.5), so a moved
+/// instance has the same `RECURRENCE-ID` as before and a deleted instance is simply absent.
 pub async fn fetch_events(
     app: &App,
     creds: &Creds,
     calendar_url: &str,
     time_min: Instant,
     time_max: Instant,
-) -> Result<Vec<FetchedEvent>> {
+    identity: Option<&str>,
+) -> Result<net::FetchResult> {
     if time_max <= time_min {
         return Err(Error::invalid("time_max_utc must be after time_min_utc"));
     }
@@ -261,25 +287,30 @@ pub async fn fetch_events(
     let body = format!(
         "<?xml version=\"1.0\" encoding=\"utf-8\" ?>\
          <c:calendar-query xmlns:d=\"{DAV_NS}\" xmlns:c=\"{CALDAV_NS}\">\
-         <d:prop><d:getetag/><c:calendar-data/></d:prop>\
+         <d:prop><d:getetag/><c:calendar-data>\
+         <c:expand start=\"{start}\" end=\"{end}\"/>\
+         </c:calendar-data></d:prop>\
          <c:filter><c:comp-filter name=\"VCALENDAR\"><c:comp-filter name=\"VEVENT\">\
          <c:time-range start=\"{start}\" end=\"{end}\"/>\
          </c:comp-filter></c:comp-filter></c:filter></c:calendar-query>"
     );
     let root = report(app, creds, &calendar_url, &body, "1").await?;
-    let mut out = Vec::new();
+    let mut events = Vec::new();
     for response in ical::xml_elements(&root, "response") {
         let Some(data) = ical::xml_inner(&response, "calendar-data") else {
             continue;
         };
         let ics = ical::xml_unescape(&data);
         for event in ical::parse_ical(&ics) {
+            if event.is_cancelled() || event.is_declined_for(identity) {
+                continue;
+            }
             if let Some(fetched) = to_fetched(&event) {
-                out.push(fetched);
+                events.push(fetched);
             }
         }
     }
-    Ok(out)
+    Ok(net::FetchResult::full(events))
 }
 
 fn standard_href(calendar_url: &str, uid: &str) -> String {
@@ -308,7 +339,7 @@ fn resolve_href(calendar_url: &str, uid: &str, href: Option<&str>) -> String {
             standard
         }
     } else {
-        join_url(calendar_url, href.trim_start_matches('/')).unwrap_or(standard)
+        join_url(calendar_url, href).unwrap_or(standard)
     }
 }
 
@@ -330,7 +361,7 @@ pub async fn create_or_update_event(
         creds,
         http::Method::PUT,
         &event_url,
-        &[("content-type", "text/calendar; charset=utf-8")],
+        &[],
         Some("text/calendar; charset=utf-8"),
         Some(ical_content.as_bytes()),
     )
@@ -344,14 +375,21 @@ pub async fn create_or_update_event(
             creds,
             http::Method::PUT,
             &standard,
-            &[("content-type", "text/calendar; charset=utf-8")],
+            &[],
             Some("text/calendar; charset=utf-8"),
             Some(ical_content.as_bytes()),
         )
         .await?;
-        return Ok(retry.ok());
+        return match retry.status {
+            200..=299 => Ok(true),
+            401 | 403 | 429 => Err(status_error("PUT", retry.status)),
+            _ => Ok(false),
+        };
     }
-    Ok(false)
+    match reply.status {
+        401 | 403 | 429 => Err(status_error("PUT", reply.status)),
+        _ => Ok(false),
+    }
 }
 
 pub async fn delete_event(
@@ -363,5 +401,8 @@ pub async fn delete_event(
 ) -> Result<bool> {
     let url = resolve_href(calendar_url, uid, event_href);
     let reply = dav_request(app, creds, http::Method::DELETE, &url, &[], None, None).await?;
+    if matches!(reply.status, 401 | 403 | 429) {
+        return Err(status_error("DELETE", reply.status));
+    }
     Ok(reply.ok() || reply.status == 404)
 }

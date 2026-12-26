@@ -124,10 +124,12 @@ pub const SYNC_INTERVAL_DEFAULT: i64 = 60;
 pub const LOOKBACK_DEFAULT: i64 = 90;
 pub const MAX_DAYS_BACK: i64 = 30;
 
-/// The scopes of the old Google Calendar connector.
+/// The smallest Google scopes that cover what we do: read and write events on the calendars
+/// (`calendar.events`), list the calendars to choose one (`calendar.calendarlist.readonly`) and
+/// read the account e-mail (`openid`, `email`). The old connector asked for `calendar.readonly`.
 pub const GOOGLE_SCOPES: &[&str] = &[
-    "https://www.googleapis.com/auth/calendar.readonly",
     "https://www.googleapis.com/auth/calendar.events",
+    "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
     "openid",
     "email",
 ];
@@ -483,22 +485,37 @@ pub fn ical_date(date: Date) -> String {
     date.format("%Y%m%d")
 }
 
-/// Reads `YYYYMMDDTHHMMSSZ`, `YYYYMMDDTHHMMSS` (with a zone or UTC) or `YYYY-MM-DDTHH:MM:SSZ`.
+/// The time zone for a name from Google (IANA) or Microsoft Graph (Windows names such as
+/// "Pacific Standard Time"), mapped through the CLDR table.
+pub fn resolved_zone(name: Option<&str>) -> Option<twb_core::Tz> {
+    let name = name?.trim();
+    if name.is_empty() {
+        return None;
+    }
+    let iana = crate::windows_zones::iana(name)?;
+    twb_core::time::zone(&iana).ok()
+}
+
+/// Reads `YYYYMMDDTHHMMSSZ`, `YYYYMMDDTHHMMSS` (with a zone or UTC) or RFC 3339
+/// (`2026-03-04T09:30:00Z`, with or without an offset, fractions and a zone name).
 pub fn parse_instant(text: &str, zone_name: Option<&str>) -> Option<Instant> {
     let text = text.trim();
     if text.is_empty() {
         return None;
     }
     if text.contains('-') && text.contains(':') {
-        // ISO 8601, as Google and Graph send it.
-        return Instant::parse(text).ok().or_else(|| {
-            let with_z = if text.ends_with('Z') || text.contains('+') {
-                text.to_owned()
-            } else {
-                format!("{text}Z")
-            };
-            Instant::parse(&with_z).ok()
-        });
+        let head = text.get(0..19)?;
+        let tail = text.get(19..).unwrap_or("");
+        let has_offset =
+            text.ends_with('Z') || text.ends_with('z') || tail.contains('+') || tail.contains('-');
+        if has_offset {
+            return Instant::parse(text).ok();
+        }
+        // No offset: the date and time are in the given zone, else UTC.
+        let date = Date::parse(head.get(0..10)?).ok()?;
+        let time = chrono::NaiveTime::parse_from_str(head.get(11..19)?, "%H:%M:%S").ok()?;
+        let zone = resolved_zone(zone_name).or_else(|| twb_core::time::zone("UTC").ok())?;
+        return Instant::from_local(date, time, zone).ok();
     }
     let bytes = text.as_bytes();
     if bytes.len() < 15 || !text.contains('T') {
@@ -514,8 +531,8 @@ pub fn parse_instant(text: &str, zone_name: Option<&str>) -> Option<Instant> {
     if utc {
         return Instant::from_local(date, time, utc_zone()?).ok();
     }
-    if let Some(name) = zone_name.and_then(|n| twb_core::time::zone(n).ok()) {
-        return Instant::from_local(date, time, name).ok();
+    if let Some(zone) = resolved_zone(zone_name) {
+        return Instant::from_local(date, time, zone).ok();
     }
     // A floating time is taken as UTC, as the old CalDAV connector did.
     Instant::from_local(date, time, utc_zone()?).ok()
