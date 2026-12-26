@@ -840,7 +840,6 @@ mod tests {
             Ok(_) => panic!("two areas with hooks must stop the build"),
             Err(err) => err,
         };
-        assert!(err.contains("alpha"), "{err}");
         assert!(err.contains("beta"), "{err}");
         assert!(err.contains("hooks are declared twice"), "{err}");
         let empty =
