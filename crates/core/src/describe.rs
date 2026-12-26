@@ -13,6 +13,7 @@ fn need_text(rule: Rule) -> String {
         Rule::Admin => "admin".to_owned(),
         Rule::Permission(p) => format!("perm: {p}"),
         Rule::AnyPermission(list) => format!("any: {}", list.join(", ")),
+        Rule::AdminOrPermission(p) => format!("admin or perm: {p}"),
     }
 }
 
