@@ -325,3 +325,32 @@ async fn a_price_setting_is_hidden_in_the_log_like_other_prices() {
         .await;
     assert_eq!((before, after), (json!({"shop_price": null}), json!({"shop_price": null})));
 }
+
+#[tokio::test]
+async fn a_person_who_must_change_the_password_can_do_nothing_else() {
+    let users = Area::new("users").routes(|r| {
+        r.post("/api/v1/auth/change-password", Need::signed_in(), || async { Json(json!({})) })
+    });
+    let app = TestApp::new(vec![open_doors(), users]).await;
+    let admin = app.admin().await;
+    let key = app.api_key(&admin, &["read:x"]).await;
+    let id = admin.user_id;
+    app.write(move |tx| {
+        tx.execute("UPDATE users SET password_change_required = 1 WHERE id = ?1", [id])?;
+        Ok(())
+    })
+    .await;
+    let refused = admin.get("/api/v1/openapi.json").await;
+    assert_eq!(
+        (refused.status, refused.json["code"].as_str()),
+        (403, Some("password_change_required"))
+    );
+    assert_eq!(admin.get("/api/v1/live").await.status, 403);
+    assert_eq!(admin.patch("/api/v1/me/settings", json!({"theme": "dark"})).await.status, 403);
+    // On an open door the person counts as nobody.
+    assert_eq!(admin.get("/api/v1/open").await.json["person"], json!(null));
+    assert_eq!(key.get("/api/v1/open-for-keys").await.json["person"], json!(null));
+    assert_eq!(admin.get("/api/v1/me").await.status, 200);
+    assert_eq!(admin.post("/api/v1/auth/change-password", json!({})).await.status, 200);
+    assert_eq!(admin.post("/api/v1/auth/logout", json!(null)).await.status, 204);
+}

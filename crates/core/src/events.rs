@@ -92,6 +92,14 @@ pub(crate) fn may_hear(r: &Reader, token: &str, signal: Option<&Signal>) -> Resu
     let Some((user, _)) = auth::session_user(r, token)? else {
         return Ok(None);
     };
+    let must_change: bool = r.query_row(
+        "SELECT password_change_required FROM users WHERE id = ?1",
+        [user.id],
+        |x| x.get(0),
+    )?;
+    if must_change {
+        return Ok(None);
+    }
     let Some(Signal::Event { message, audience }) = signal else {
         return Ok(Some(false));
     };

@@ -27,6 +27,9 @@ use crate::user::User;
 
 const MAX_BODY: usize = 20 * 1024 * 1024;
 
+/// What stays open to a person who must change the password first (sign-out is an open door).
+const BEFORE_NEW_PASSWORD: [&str; 2] = ["/api/v1/me", "/api/v1/auth/change-password"];
+
 /// What a handler knows about the request. Take it as the first argument.
 #[derive(Clone)]
 pub struct Ctx {
@@ -343,7 +346,7 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
     let proxy_app = app.clone();
     let extra = app.extra_proxies().to_vec();
     let public = matches!(need.rule, Rule::Public(_));
-    let (ip, https, who, disabled) = app
+    let (ip, https, who, disabled, must_change) = app
         .read(move |r| {
             let setting: String = r.setting("trusted_proxies")?;
             let proxies: Vec<&str> = setting
@@ -387,7 +390,20 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
             let address: String = r.setting("app_base_url")?;
             let https = (trusted && forwarded_https)
                 || address.trim().to_ascii_lowercase().starts_with("https://");
-            Ok((ip, https, who, disabled))
+            let person = match &who {
+                Who::Cookie(user, _) => Some(user.id),
+                Who::Key(key) => Some(key.user.id),
+                _ => None,
+            };
+            let must_change = match person {
+                Some(id) => r.query_row(
+                    "SELECT password_change_required FROM users WHERE id = ?1",
+                    [id],
+                    |x| x.get(0),
+                )?,
+                None => false,
+            };
+            Ok((ip, https, who, disabled, must_change))
         })
         .await?;
 
@@ -457,6 +473,16 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
             Some(Arc::new(key.user))
         }
     };
+
+    // Such a person is nobody on an open door, and has only two other doors.
+    let user = user.filter(|_| !(must_change && public));
+    if must_change && !public && !BEFORE_NEW_PASSWORD.contains(&request.uri().path()) {
+        return Err(Error::new(
+            StatusCode::FORBIDDEN,
+            "password_change_required",
+            "Change your password first.",
+        ));
+    }
 
     if !public {
         let user = user.as_ref().ok_or_else(Error::unauthorized)?;
