@@ -256,15 +256,48 @@ pub async fn update_item(
 ) -> Result<Json<Value>> {
     let user = c.user()?;
     let mut edit = item_edit(&body)?;
-    // A hidden price or cost comes back as null: sending that null back must not erase the value.
-    let sent_null = |key: &str| field(&body, key).is_none_or(Value::is_null);
-    if !user.see_prices() && sent_null("default_price") {
+    // A hidden price or cost comes back as null, an empty text or "0": sending that back must not
+    // erase the stored value.
+    let hidden_number = |key: &str| match field(&body, key) {
+        None | Some(Value::Null) => true,
+        Some(Value::String(s)) => {
+            let text = s.trim();
+            text.is_empty() || Dec4::parse(text).map(|v| v.is_zero()).unwrap_or(false)
+        }
+        Some(Value::Number(n)) => Dec4::parse(&n.to_string())
+            .map(|v| v.is_zero())
+            .unwrap_or(false),
+        Some(_) => false,
+    };
+    if !user.see_prices() && hidden_number("default_price") {
         edit.default_price = None;
     }
-    if !user.see_costs() && sent_null("default_cost") {
+    if !user.see_costs() && hidden_number("default_cost") {
         edit.default_cost = None;
     }
-    let item = c.write(move |tx| items::update(tx, id, edit)).await?;
+    let item = c
+        .write(move |tx| {
+            if !user.see_costs()
+                && let Some(links) = &mut edit.links
+            {
+                let old = suppliers::links_of_item(tx, id)?;
+                for link in links.iter_mut() {
+                    let hidden = link.unit_cost.is_none_or(|v| v.is_zero());
+                    if !hidden {
+                        continue;
+                    }
+                    if let Some(link_id) = link.id {
+                        let old_link = old
+                            .iter()
+                            .find(|o| o.id == link_id)
+                            .ok_or_else(|| Error::field("suppliers", "Supplier link not found."))?;
+                        link.unit_cost = old_link.unit_cost;
+                    }
+                }
+            }
+            items::update(tx, id, edit)
+        })
+        .await?;
     Ok(Json(
         json!({"message": "Stock item updated successfully", "item": item}),
     ))
@@ -1319,6 +1352,8 @@ fn parse_lines(body: &Value) -> Result<Vec<NewLine>> {
             return Err(Error::invalid("unit_cost must be zero or greater"));
         }
         lines.push(NewLine {
+            id: field_i64(entry, "id")
+                .map_err(|_| Error::invalid("Invalid purchase order payload"))?,
             stock_item_id: field_i64(entry, "stock_item_id")
                 .map_err(|_| Error::invalid("Invalid purchase order payload"))?,
             supplier_stock_item_id: field_i64(entry, "supplier_stock_item_id")
@@ -1472,24 +1507,54 @@ pub async fn update_purchase_order(
             None
         },
     };
-    // A hidden cost comes back as null: keep the stored line cost when null or empty is sent back.
-    if !user.see_costs()
-        && let Some(lines) = &mut edit.items
-    {
-        let old = c.read(move |r| purchase::get(r, id)).await?;
-        let raw = field(&body, "items").and_then(Value::as_array);
-        for (index, line) in lines.iter_mut().enumerate() {
-            let sent = raw
-                .and_then(|items| items.get(index))
-                .and_then(|item| field(item, "unit_cost"));
-            let hidden =
-                sent.is_none_or(|v| v.is_null() || v.as_str().is_some_and(|s| s.trim().is_empty()));
-            if hidden && let Some(old_line) = old.items.get(index) {
-                line.unit_cost = old_line.unit_cost;
+    // A hidden cost comes back as null, an empty text or "0": keep the stored cost of the line,
+    // matched by its id (the lines may be reordered or changed).
+    let hidden_costs: Option<Vec<bool>> = if !user.see_costs() {
+        field(&body, "items")
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .map(|item| match field(item, "unit_cost") {
+                        None | Some(Value::Null) => true,
+                        Some(Value::String(s)) => {
+                            let text = s.trim();
+                            text.is_empty()
+                                || Dec4::parse(text).map(|v| v.is_zero()).unwrap_or(false)
+                        }
+                        Some(Value::Number(n)) => Dec4::parse(&n.to_string())
+                            .map(|v| v.is_zero())
+                            .unwrap_or(false),
+                        Some(_) => false,
+                    })
+                    .collect()
+            })
+    } else {
+        None
+    };
+    let order = c
+        .write(move |tx| {
+            if let (Some(flags), Some(lines)) = (hidden_costs, edit.items.as_mut()) {
+                let old = purchase::get(tx, id)?;
+                for (line, hidden) in lines.iter_mut().zip(flags) {
+                    if !hidden {
+                        continue;
+                    }
+                    match line.id {
+                        Some(line_id) => {
+                            let old_line =
+                                old.items.iter().find(|o| o.id == line_id).ok_or_else(|| {
+                                    Error::field("items", "Purchase order line not found.")
+                                })?;
+                            line.unit_cost = old_line.unit_cost;
+                        }
+                        None => line.unit_cost = Dec4::ZERO,
+                    }
+                }
             }
-        }
-    }
-    let order = c.write(move |tx| purchase::update(tx, id, edit)).await?;
+            purchase::update(tx, id, edit)
+        })
+        .await?;
     Ok(Json(json!({
         "message": "Purchase order updated successfully",
         "purchase_order": order,

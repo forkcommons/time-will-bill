@@ -103,7 +103,10 @@ fn filter(project_id: i64, which: &Which) -> (String, Vec<Value>) {
     if let Some(id) = which.category_id {
         add("c.category_id = ?", Value::Integer(id));
     } else if let Some(c) = which.category.as_ref().filter(|c| !c.is_empty()) {
-        add("lower(c.category) = lower(?)", Value::Text(c.clone()));
+        add(
+            "twb_lower(c.category) = twb_lower(?)",
+            Value::Text(c.clone()),
+        );
     }
     if which
         .billable_only
@@ -253,7 +256,7 @@ pub(crate) fn category(
     text: Option<&str>,
     current: Option<i64>,
 ) -> Result<(Option<i64>, String)> {
-    let key = "coalesce(nullif(code, ''), lower(replace(name, ' ', '_')))";
+    let key = "coalesce(nullif(code, ''), twb_lower(replace(name, ' ', '_')))";
     if let Some(id) = id {
         return r
             .query_row(
@@ -269,7 +272,7 @@ pub(crate) fn category(
     let found: Option<(i64, String)> = r
         .query_row(
             &format!(
-                "SELECT id, {key} FROM expense_categories WHERE lower(code) = lower(?1) OR lower(name) = lower(?1) LIMIT 1"
+                "SELECT id, {key} FROM expense_categories WHERE twb_lower(code) = twb_lower(?1) OR twb_lower(name) = twb_lower(?1) LIMIT 1"
             ),
             [&value],
             |x| Ok((x.get(0)?, x.get(1)?)),
