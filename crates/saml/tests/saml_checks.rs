@@ -351,6 +351,111 @@ fn pending_request_id_can_only_be_used_once() {
 }
 
 #[test]
+fn signed_response_without_audience_is_refused() {
+    let settings = settings();
+    let mut store = MemoryStore::at_fixed(now());
+    let result = check(
+        &settings,
+        "response_no_audience.xml",
+        Some("_req-noaud-1"),
+        &mut store,
+    );
+    match result {
+        Err(Error::Saml(saml_rs::SamlError::AudienceMismatch { .. })) => {}
+        other => panic!("expected an audience refusal, got {other:?}"),
+    }
+}
+
+#[test]
+fn empty_mail_attribute_falls_back_to_name_id() {
+    let settings = settings();
+    let mut store = MemoryStore::at_fixed(now());
+    let login = check(
+        &settings,
+        "response_empty_mail.xml",
+        Some("_req-empty-1"),
+        &mut store,
+    )
+    .expect("empty mail response");
+    assert_eq!(login.claims().email.as_deref(), Some("alice@example.test"));
+}
+
+#[test]
+fn name_id_qualifiers_are_kept_for_logout() {
+    let settings = settings();
+    let mut store = MemoryStore::at_fixed(now());
+    let login = check(
+        &settings,
+        "response_nameid_qualifiers.xml",
+        Some("_req-qual-1"),
+        &mut store,
+    )
+    .expect("qualified NameID response");
+    assert_eq!(
+        login.name_id_name_qualifier.as_deref(),
+        Some("https://idp.example.test/ns")
+    );
+    assert_eq!(login.name_id_sp_name_qualifier.as_deref(), Some(SP_ENTITY));
+    assert_eq!(login.name_id_sp_provided_id.as_deref(), Some("local-alice"));
+
+    let options = LogoutOptions {
+        name_id: login.name_id.clone().unwrap_or_default(),
+        name_id_format: login.name_id_format.clone(),
+        name_id_name_qualifier: login.name_id_name_qualifier.clone(),
+        name_id_sp_name_qualifier: login.name_id_sp_name_qualifier.clone(),
+        name_id_sp_provided_id: login.name_id_sp_provided_id.clone(),
+        session_indexes: login.session_indexes.clone(),
+        binding: RequestBinding::Redirect,
+        relay_state: None,
+    };
+    let started = start_logout(&settings, &options, now()).expect("qualified logout");
+    let Delivery::Redirect { url } = started.delivery else {
+        panic!("expected redirect");
+    };
+    let xml = decode_redirect_saml(&url, "SAMLRequest");
+    assert!(xml.contains("NameQualifier=\"https://idp.example.test/ns\""));
+    assert!(xml.contains(&format!("SPNameQualifier=\"{SP_ENTITY}\"")));
+    assert!(xml.contains("SPProvidedID=\"local-alice\""));
+
+    let mut store = MemoryStore::at_fixed(now());
+    let query = data("logout_request_qualifiers_redirect.txt");
+    let request = check_logout_request(
+        &settings,
+        MessageInput::Redirect(query.trim()),
+        &mut store,
+        now(),
+    )
+    .expect("qualified logout request");
+    assert_eq!(
+        request.name_id_name_qualifier(),
+        Some("https://idp.example.test/ns")
+    );
+    assert_eq!(request.name_id_sp_name_qualifier(), Some(SP_ENTITY));
+    assert_eq!(request.name_id_sp_provided_id(), Some("local-alice"));
+    assert!(request.targets_session_with_name_id(
+        "alice@example.test",
+        Some(NAMEID_EMAIL),
+        Some("https://idp.example.test/ns"),
+        Some(SP_ENTITY),
+        Some("local-alice"),
+        &["_sess-valid-1".to_string()]
+    ));
+    assert!(!request.targets_session(
+        "alice@example.test",
+        Some(NAMEID_EMAIL),
+        &["_sess-valid-1".to_string()]
+    ));
+    assert!(!request.targets_session_with_name_id(
+        "alice@example.test",
+        Some(NAMEID_EMAIL),
+        Some("https://idp.example.test/ns"),
+        Some(SP_ENTITY),
+        Some("other-id"),
+        &["_sess-valid-1".to_string()]
+    ));
+}
+
+#[test]
 fn wrong_audience_is_refused() {
     let settings = settings();
     let mut store = MemoryStore::at_fixed(now());
@@ -475,7 +580,22 @@ fn assert_xsw_refused(name: &str, request_id: &str, want_assertions_signed: bool
     settings.want_assertions_signed = want_assertions_signed;
     let mut store = MemoryStore::at_fixed(now());
     let result = check(&settings, name, Some(request_id), &mut store);
-    assert_refused(result, name);
+    match result {
+        Ok(login) => panic!("{name} was accepted as {:?}", login.name_id),
+        Err(error) => {
+            // The refusal must come from signature/wrapping checks, not from a
+            // mismatched InResponseTo or bearer confirmation.
+            let wrong_reason = matches!(
+                error,
+                Error::Saml(saml_rs::SamlError::InResponseToMismatch { .. })
+                    | Error::Saml(saml_rs::SamlError::SubjectConfirmationInvalid { .. })
+            );
+            assert!(
+                !wrong_reason,
+                "{name} was refused for correlation: {error:?}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -572,6 +692,14 @@ fn sp_metadata_has_the_expected_values() {
     settings.want_assertions_signed = false;
     let metadata = sp_metadata(&settings, now()).expect("metadata");
     assert!(metadata.contains("WantAssertionsSigned=\"false\""));
+}
+
+#[test]
+fn sp_metadata_publishes_signed_authn_requests_when_set() {
+    let mut settings = settings();
+    settings.sign_authn_requests = true;
+    let metadata = sp_metadata(&settings, now()).expect("metadata");
+    assert!(metadata.contains("AuthnRequestsSigned=\"true\""));
 }
 
 #[test]
@@ -746,6 +874,14 @@ fn signed_post_authn_request_embeds_xml_signature() {
 }
 
 #[test]
+fn start_login_works_without_idp_certificate() {
+    let mut settings = settings();
+    settings.idp_x509_certs.clear();
+    let started = started_login(&settings, RequestBinding::Redirect, false, None);
+    assert!(matches!(started.delivery, Delivery::Redirect { .. }));
+}
+
+#[test]
 fn signed_authn_request_without_sp_key_is_refused() {
     let mut settings = settings();
     settings.sp_x509_cert = None;
@@ -905,6 +1041,9 @@ fn sp_initiated_logout_builds_signed_redirect_and_post() {
     let options = |binding| LogoutOptions {
         name_id: "alice@example.test".into(),
         name_id_format: Some(NAMEID_EMAIL.into()),
+        name_id_name_qualifier: None,
+        name_id_sp_name_qualifier: None,
+        name_id_sp_provided_id: None,
         session_indexes: vec!["_sess-valid-1".into()],
         binding,
         relay_state: Some("sp-logout-state".into()),
@@ -1034,12 +1173,48 @@ fn logout_response_for_another_request_is_refused() {
 }
 
 #[test]
+fn pending_logout_request_id_can_only_be_used_once() {
+    let settings = logout_settings();
+    let mut store = MemoryStore::at_fixed(now());
+    let mut snapshot = PendingLogoutRequestSnapshot::new("_logout-req-1", IDP_ENTITY, "redirect");
+    snapshot.relay_state = Some("sp-logout-state".into());
+    let pending = PendingLogoutRequest::from_snapshot(snapshot).expect("pending logout");
+    let first = data("logout_response_redirect.txt");
+    check_logout_response(
+        &settings,
+        &pending,
+        MessageInput::Redirect(first.trim()),
+        &mut store,
+        now(),
+    )
+    .expect("first logout response");
+    // A second, correctly signed response with the same InResponseTo and a
+    // new response ID must not reuse the pending LogoutRequest.
+    let second = data("logout_response_redirect_second.txt");
+    let result = check_logout_response(
+        &settings,
+        &pending,
+        MessageInput::Redirect(second.trim()),
+        &mut store,
+        now(),
+    );
+    match result {
+        Err(error) if error.is_replay() => {}
+        Err(other) => panic!("expected replay, got {other:?}"),
+        Ok(_) => panic!("a second logout response for the same pending request was accepted"),
+    }
+}
+
+#[test]
 fn logout_without_slo_urls_is_refused() {
     let mut settings = logout_settings();
     settings.sp_slo_url = None;
     let options = LogoutOptions {
         name_id: "alice@example.test".into(),
         name_id_format: Some(NAMEID_EMAIL.into()),
+        name_id_name_qualifier: None,
+        name_id_sp_name_qualifier: None,
+        name_id_sp_provided_id: None,
         session_indexes: vec!["_sess-valid-1".into()],
         binding: RequestBinding::Redirect,
         relay_state: None,

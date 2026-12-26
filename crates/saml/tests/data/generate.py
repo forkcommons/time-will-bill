@@ -144,29 +144,47 @@ def assertion_xml(
     assertion_id: str = "_assert-valid-1",
     recipient: str = SP_ACS,
     in_response_to: str | None = "_req-valid-1",
-    audience: str = SP_ENTITY,
+    audience: str | None = SP_ENTITY,
     not_before: str = "2026-01-15T11:59:00Z",
     not_on_or_after: str = "2026-01-15T12:04:00Z",
     issue_instant: str = "2026-01-15T11:59:30Z",
     session_index: str = "_sess-valid-1",
     issuer: str = IDP_ENTITY,
     name_id: str = "alice@example.test",
+    name_qualifier: str | None = None,
+    sp_name_qualifier: str | None = None,
+    sp_provided_id: str | None = None,
     mail: str = "alice@example.test",
     display_name: str = "Alice Example",
 ) -> str:
     irt = f' InResponseTo="{in_response_to}"' if in_response_to is not None else ""
+    qualifiers = ""
+    if name_qualifier is not None:
+        qualifiers += f' NameQualifier="{name_qualifier}"'
+    if sp_name_qualifier is not None:
+        qualifiers += f' SPNameQualifier="{sp_name_qualifier}"'
+    if sp_provided_id is not None:
+        qualifiers += f' SPProvidedID="{sp_provided_id}"'
+    if audience is None:
+        conditions = (
+            f'<saml:Conditions NotBefore="{not_before}" NotOnOrAfter="{not_on_or_after}"/>'
+        )
+    else:
+        conditions = (
+            f'<saml:Conditions NotBefore="{not_before}" NotOnOrAfter="{not_on_or_after}">'
+            f"<saml:AudienceRestriction><saml:Audience>{audience}</saml:Audience></saml:AudienceRestriction>"
+            "</saml:Conditions>"
+        )
     return (
         f'<saml:Assertion xmlns:saml="{NS_ASSERTION}" ID="{assertion_id}" Version="2.0" IssueInstant="{issue_instant}">'
         f"<saml:Issuer>{issuer}</saml:Issuer>"
         "<saml:Subject>"
-        f'<saml:NameID Format="{NAMEID_EMAIL}">{name_id}</saml:NameID>'
+        f'<saml:NameID Format="{NAMEID_EMAIL}"{qualifiers}>{name_id}</saml:NameID>'
         '<saml:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer">'
         f'<saml:SubjectConfirmationData NotOnOrAfter="{not_on_or_after}" Recipient="{recipient}"{irt}/>'
         "</saml:SubjectConfirmation>"
         "</saml:Subject>"
-        f'<saml:Conditions NotBefore="{not_before}" NotOnOrAfter="{not_on_or_after}">'
-        f"<saml:AudienceRestriction><saml:Audience>{audience}</saml:Audience></saml:AudienceRestriction>"
-        "</saml:Conditions>"
+        f"{conditions}"
         f'<saml:AuthnStatement AuthnInstant="{issue_instant}" SessionIndex="{session_index}" SessionNotOnOrAfter="2026-01-15T20:00:00Z">'
         "<saml:AuthnContext><saml:AuthnContextClassRef>urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport</saml:AuthnContextClassRef></saml:AuthnContext>"
         "</saml:AuthnStatement>"
@@ -326,7 +344,10 @@ def build_xsw_evils(
     base_response = sign_response_response(
         idp_key,
         idp_cert,
-        assertion_args={"assertion_id": "_assert-signed-1"},
+        assertion_args={
+            "assertion_id": "_assert-signed-1",
+            "in_response_to": "_req-valid-2",
+        },
         response_args={"response_id": "_resp-signed-1", "in_response_to": "_req-valid-2"},
     )
 
@@ -506,6 +527,39 @@ def build_logout(
         redirect_query("SAMLResponse", logout_response, idp_key, "sp-logout-state"),
     )
 
+    # Second LogoutResponse for the same pending request, with a new ID
+    # (proves the pending LogoutRequest ID itself is single-use).
+    logout_response_second = logout_response.replace(
+        'ID="_logout-resp-idp-1"', 'ID="_logout-resp-idp-r2"'
+    )
+    write(
+        "logout_response_redirect_second.txt",
+        redirect_query(
+            "SAMLResponse", logout_response_second, idp_key, "sp-logout-state"
+        ),
+    )
+
+    # IdP-initiated LogoutRequest whose NameID carries qualifiers.
+    qualifiers = (
+        f'NameQualifier="https://idp.example.test/ns" '
+        f'SPNameQualifier="{SP_ENTITY}" SPProvidedID="local-alice"'
+    )
+    logout_request_qualifiers = (
+        f'<samlp:LogoutRequest xmlns:samlp="{NS_PROTOCOL}" xmlns:saml="{NS_ASSERTION}" '
+        f'ID="_logout-req-idp-q1" Version="2.0" IssueInstant="2026-01-15T11:59:30Z" '
+        f'Destination="{SP_SLO}">'
+        f"<saml:Issuer>{IDP_ENTITY}</saml:Issuer>"
+        f'<saml:NameID Format="{NAMEID_EMAIL}" {qualifiers}>alice@example.test</saml:NameID>'
+        "<samlp:SessionIndex>_sess-valid-1</samlp:SessionIndex>"
+        "</samlp:LogoutRequest>"
+    )
+    write(
+        "logout_request_qualifiers_redirect.txt",
+        redirect_query(
+            "SAMLRequest", logout_request_qualifiers, idp_key, None
+        ),
+    )
+
     # Signed LogoutRequest over HTTP-POST.
     post_request = (
         f'<samlp:LogoutRequest xmlns:samlp="{NS_PROTOCOL}" xmlns:saml="{NS_ASSERTION}" '
@@ -656,6 +710,62 @@ def main() -> None:
         ),
     )
 
+    # 8c. Signed assertion that omits AudienceRestriction (must be refused).
+    write(
+        "response_no_audience.xml",
+        sign_assertion_response(
+            idp_key,
+            idp_cert,
+            assertion_args={
+                "assertion_id": "_assert-noaud-1",
+                "audience": None,
+                "in_response_to": "_req-noaud-1",
+            },
+            response_args={
+                "response_id": "_resp-noaud-1",
+                "in_response_to": "_req-noaud-1",
+            },
+        ),
+    )
+
+    # 8d. Empty mail attribute; Claims.email falls back to the NameID.
+    write(
+        "response_empty_mail.xml",
+        sign_assertion_response(
+            idp_key,
+            idp_cert,
+            assertion_args={
+                "assertion_id": "_assert-empty-1",
+                "in_response_to": "_req-empty-1",
+                "mail": "",
+            },
+            response_args={
+                "response_id": "_resp-empty-1",
+                "in_response_to": "_req-empty-1",
+            },
+        ),
+    )
+
+    # 8e. NameID with NameQualifier, SPNameQualifier, SPProvidedID.
+    write(
+        "response_nameid_qualifiers.xml",
+        sign_assertion_response(
+            idp_key,
+            idp_cert,
+            assertion_args={
+                "assertion_id": "_assert-qual-1",
+                "in_response_to": "_req-qual-1",
+                "name_qualifier": "https://idp.example.test/ns",
+                "sp_name_qualifier": SP_ENTITY,
+                "sp_provided_id": "local-alice",
+            },
+            response_args={
+                "response_id": "_resp-qual-1",
+                "in_response_to": "_req-qual-1",
+            },
+        ),
+    )
+
     # 9. Wrong audience.
     write(
         "response_wrong_audience.xml",
@@ -666,7 +776,7 @@ def main() -> None:
         ),
     )
 
-    # 10. Wrong recipient (and destination).
+    # 10. Wrong recipient in SubjectConfirmationData.
     write(
         "response_wrong_recipient.xml",
         sign_assertion_response(

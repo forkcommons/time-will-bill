@@ -50,6 +50,14 @@ pub struct Settings {
     /// accepted assertion must carry its own verified signature. When false,
     /// a signature on the Response is also enough.
     pub want_assertions_signed: bool,
+    /// Publish `AuthnRequestsSigned="true"` in [`sp_metadata`]. Set it to match
+    /// the [`LoginOptions::sign`] value used by [`start_login`]. The old
+    /// program sent unsigned requests; default `false`.
+    ///
+    /// [`sp_metadata`]: crate::sp_metadata
+    /// [`LoginOptions::sign`]: crate::LoginOptions::sign
+    /// [`start_login`]: crate::start_login
+    pub sign_authn_requests: bool,
     /// `SAML_CLOCK_SKEW_SECONDS`, default 120.
     pub clock_skew_seconds: u64,
     /// Accept IdP-initiated logins (a Response with no `InResponseTo`).
@@ -72,6 +80,7 @@ impl Default for Settings {
             idp_slo_url: None,
             idp_x509_certs: Vec::new(),
             want_assertions_signed: true,
+            sign_authn_requests: false,
             clock_skew_seconds: 120,
             allow_idp_initiated: true,
         }
@@ -96,6 +105,7 @@ impl fmt::Debug for Settings {
             .field("idp_slo_url", &self.idp_slo_url)
             .field("idp_x509_certs", &self.idp_x509_certs.len())
             .field("want_assertions_signed", &self.want_assertions_signed)
+            .field("sign_authn_requests", &self.sign_authn_requests)
             .field("clock_skew_seconds", &self.clock_skew_seconds)
             .field("allow_idp_initiated", &self.allow_idp_initiated)
             .finish()

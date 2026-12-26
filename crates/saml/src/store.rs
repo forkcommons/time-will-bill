@@ -12,8 +12,9 @@ use saml_rs::{ReplayCache, ReplayKey, SamlError};
 /// Why a one-use store could not record a key.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StoreError {
-    /// The key is already in the store and has not expired.
-    AlreadyUsed,
+    /// The key is already in the store and has not expired. The string is the
+    /// key that collided.
+    AlreadyUsed(String),
     /// The store could not be reached or is full.
     Unavailable(String),
 }
@@ -101,7 +102,7 @@ impl OneUseStore for MemoryStore {
         let now = (self.clock)();
         self.prune(now);
         if self.entries.contains_key(key) {
-            return Err(StoreError::AlreadyUsed);
+            return Err(StoreError::AlreadyUsed(key.to_string()));
         }
         if let Some(max) = self.max_entries {
             if self.entries.len() >= max {
@@ -117,7 +118,7 @@ impl OneUseStore for MemoryStore {
         self.prune(now);
         for (key, _) in entries {
             if self.entries.contains_key(*key) {
-                return Err(StoreError::AlreadyUsed);
+                return Err(StoreError::AlreadyUsed((*key).to_string()));
             }
         }
         if let Some(max) = self.max_entries {
@@ -149,7 +150,7 @@ impl ReplayCache for StoreAdapter<'_> {
         let cache_key = key.cache_key();
         match self.store.check_and_store(&cache_key, expires_at) {
             Ok(()) => Ok(()),
-            Err(StoreError::AlreadyUsed) => Err(SamlError::ReplayDetected { key }),
+            Err(StoreError::AlreadyUsed(_)) => Err(SamlError::ReplayDetected { key }),
             Err(StoreError::Unavailable(reason)) => {
                 Err(SamlError::replay_cache_unavailable(reason))
             }
@@ -161,15 +162,26 @@ impl ReplayCache for StoreAdapter<'_> {
         response: (ReplayKey, SystemTime),
         assertions: Vec<(ReplayKey, SystemTime)>,
     ) -> Result<(), SamlError> {
-        let mut keys: Vec<(String, SystemTime)> = Vec::with_capacity(1 + assertions.len());
-        for (key, expires_at) in assertions.iter().chain(std::iter::once(&response)) {
-            keys.push((key.cache_key(), *expires_at));
-        }
-        let entries: Vec<(&str, SystemTime)> =
-            keys.iter().map(|(key, exp)| (key.as_str(), *exp)).collect();
+        let fallback_key = response.0.clone();
+        let keys: Vec<(String, SystemTime, ReplayKey)> = assertions
+            .into_iter()
+            .chain(std::iter::once(response))
+            .map(|(key, expires_at)| (key.cache_key(), expires_at, key))
+            .collect();
+        let entries: Vec<(&str, SystemTime)> = keys
+            .iter()
+            .map(|(key, expires_at, _)| (key.as_str(), *expires_at))
+            .collect();
         match self.store.check_and_store_many(&entries) {
             Ok(()) => Ok(()),
-            Err(StoreError::AlreadyUsed) => Err(SamlError::ReplayDetected { key: response.0 }),
+            Err(StoreError::AlreadyUsed(collided)) => {
+                let key = keys
+                    .into_iter()
+                    .find(|(cache_key, _, _)| *cache_key == collided)
+                    .map(|(_, _, key)| key)
+                    .unwrap_or(fallback_key);
+                Err(SamlError::ReplayDetected { key })
+            }
             Err(StoreError::Unavailable(reason)) => {
                 Err(SamlError::replay_cache_unavailable(reason))
             }
@@ -206,7 +218,7 @@ mod tests {
         assert_eq!(store.check_and_store("assertion_id:_a", expires), Ok(()));
         assert_eq!(
             store.check_and_store("assertion_id:_a", expires),
-            Err(StoreError::AlreadyUsed)
+            Err(StoreError::AlreadyUsed("assertion_id:_a".to_string()))
         );
     }
 
@@ -227,7 +239,7 @@ mod tests {
         assert_eq!(store.check_and_store("a", expires), Ok(()));
         assert_eq!(
             store.check_and_store_many(&[("b", expires), ("a", expires)]),
-            Err(StoreError::AlreadyUsed)
+            Err(StoreError::AlreadyUsed("a".to_string()))
         );
         assert_eq!(store.check_and_store("b", expires), Ok(()));
     }

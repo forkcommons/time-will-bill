@@ -15,7 +15,7 @@
 //! - A signature on the Response or on the Assertion is accepted. When
 //!   [`Settings::want_assertions_signed`] is true (the old default), each
 //!   assertion must have its own signature.
-//! - Issuer, audience (when present), recipient, destination, time window with
+//! - Issuer, audience (required), recipient, destination, time window with
 //!   [`Settings::clock_skew_seconds`], `InResponseTo`, and replay are checked.
 //! - DOCTYPE and XML entities are refused; XML size, depth, and element count
 //!   are limited.
@@ -31,9 +31,10 @@ mod store;
 use std::time::SystemTime;
 
 use saml_rs::{
-    AcsEndpoint, AssertionSignaturePolicy, AuthnRequestSigningPolicy, CertificatePem, Credentials,
-    EntityId, IdpDescriptor, MetadataTrustPolicy, NameIdFormat, PrivateKeyPem, ServiceProvider,
-    SloEndpoint, SpConfig, SpValidationPolicy, X509Credential, XmlSignatureProfile,
+    AcsEndpoint, AssertionSignaturePolicy, AudienceValidationPolicy, AuthnRequestSigningPolicy,
+    CertificatePem, Credentials, EntityId, IdpDescriptor, MetadataTrustPolicy, NameIdFormat,
+    PrivateKeyPem, ServiceProvider, SloEndpoint, SpConfig, SpValidationPolicy, X509Credential,
+    XmlSignatureProfile,
 };
 
 pub use error::Error;
@@ -123,6 +124,7 @@ pub(crate) fn build_sp(
         AssertionSignaturePolicy::AllowUnsigned
     };
     policy.xml_signatures = XmlSignatureProfile::StrictRsaSha2;
+    policy.audience = AudienceValidationPolicy::RequireRestriction;
     policy.authn_request_signing = if sign_authn_requests {
         AuthnRequestSigningPolicy::Sign
     } else {
@@ -163,7 +165,12 @@ pub(crate) fn build_context(
     now: SystemTime,
 ) -> Result<Context, Error> {
     settings.check_idp_sso()?;
-    let certs = settings.check_idp_certs()?;
+    let certs: Vec<String> = settings
+        .idp_x509_certs
+        .iter()
+        .map(|cert| settings::certificate_base64(cert))
+        .filter(|cert| !cert.is_empty())
+        .collect();
     let (sp, acs, sp_slo) = build_sp(settings, sign_authn_requests, now)?;
 
     let metadata = build_idp_metadata(settings, &certs)?;

@@ -6,14 +6,14 @@ use std::time::{Duration, SystemTime};
 use saml_rs::constants::name_id_format;
 use saml_rs::{
     Inbound, LogoutRequest, LogoutSubject, NameId, NameIdFormat, PendingLogoutRequest,
-    PendingLogoutRequestSnapshot, Received, RelayState, ReplayPolicy, SamlValidationContext,
-    SessionIndex, Status,
+    PendingLogoutRequestSnapshot, Received, RelayState, ReplayPolicy, SamlError,
+    SamlValidationContext, SessionIndex, Status,
 };
 
 use crate::error::Error;
 use crate::login::{delivery_of, Delivery, RequestBinding};
 use crate::settings::Settings;
-use crate::store::{OneUseStore, StoreAdapter};
+use crate::store::{OneUseStore, StoreAdapter, StoreError};
 use crate::{build_context, Context};
 
 /// Fallback maximum age for an inbound LogoutRequest without `NotOnOrAfter`.
@@ -35,12 +35,33 @@ pub struct LogoutOptions {
     pub name_id: String,
     /// `NameID` format URI from the login, when present.
     pub name_id_format: Option<String>,
+    /// `NameID` `NameQualifier` from the login, when present.
+    pub name_id_name_qualifier: Option<String>,
+    /// `NameID` `SPNameQualifier` from the login, when present.
+    pub name_id_sp_name_qualifier: Option<String>,
+    /// `NameID` `SPProvidedID` from the login, when present.
+    pub name_id_sp_provided_id: Option<String>,
     /// At least one `SessionIndex` from the login.
     pub session_indexes: Vec<String>,
     /// Redirect or POST to the IdP.
     pub binding: RequestBinding,
-    /// RelayState to round-trip.
+    /// RelayState to round-trip. Limited to 80 UTF-8 bytes.
     pub relay_state: Option<String>,
+}
+
+impl Default for LogoutOptions {
+    fn default() -> Self {
+        Self {
+            name_id: String::new(),
+            name_id_format: None,
+            name_id_name_qualifier: None,
+            name_id_sp_name_qualifier: None,
+            name_id_sp_provided_id: None,
+            session_indexes: Vec::new(),
+            binding: RequestBinding::Redirect,
+            relay_state: None,
+        }
+    }
 }
 
 /// An SP-initiated LogoutRequest ready to send, plus the pending request to
@@ -86,6 +107,9 @@ pub struct InboundLogout {
     issuer: String,
     name_id: Option<String>,
     name_id_format: Option<String>,
+    name_id_name_qualifier: Option<String>,
+    name_id_sp_name_qualifier: Option<String>,
+    name_id_sp_provided_id: Option<String>,
     session_indexes: Vec<String>,
     destination: Option<String>,
     relay_state: Option<String>,
@@ -124,6 +148,21 @@ impl InboundLogout {
         self.name_id_format.as_deref()
     }
 
+    /// `NameID` `NameQualifier`, when present.
+    pub fn name_id_name_qualifier(&self) -> Option<&str> {
+        self.name_id_name_qualifier.as_deref()
+    }
+
+    /// `NameID` `SPNameQualifier`, when present.
+    pub fn name_id_sp_name_qualifier(&self) -> Option<&str> {
+        self.name_id_sp_name_qualifier.as_deref()
+    }
+
+    /// `NameID` `SPProvidedID`, when present.
+    pub fn name_id_sp_provided_id(&self) -> Option<&str> {
+        self.name_id_sp_provided_id.as_deref()
+    }
+
     /// `SessionIndex` values named by the request. Empty means every session
     /// of this subject at this IdP.
     pub fn session_indexes(&self) -> &[String] {
@@ -142,17 +181,46 @@ impl InboundLogout {
 
     /// True when the request names the saved login subject (same `NameID`
     /// including qualifiers, same format) and, if it lists session indexes,
-    /// one of the saved indexes.
+    /// one of the saved indexes. Use [`Self::targets_session_with_name_id`]
+    /// when the saved `NameID` had qualifiers.
     pub fn targets_session(
         &self,
         name_id: &str,
         name_id_format_uri: Option<&str>,
         session_indexes: &[String],
     ) -> bool {
+        self.targets_session_with_name_id(
+            name_id,
+            name_id_format_uri,
+            None,
+            None,
+            None,
+            session_indexes,
+        )
+    }
+
+    /// True when the request names a saved login subject with the given
+    /// `NameID` value, format, and qualifiers, and (if the request lists
+    /// session indexes) one of the saved indexes.
+    pub fn targets_session_with_name_id(
+        &self,
+        name_id: &str,
+        name_id_format_uri: Option<&str>,
+        name_qualifier: Option<&str>,
+        sp_name_qualifier: Option<&str>,
+        sp_provided_id: Option<&str>,
+        session_indexes: &[String],
+    ) -> bool {
         let Some(request_name_id) = self.received.message().name_id() else {
             return false;
         };
-        let wanted = name_id_with_format(name_id, name_id_format_uri);
+        let wanted = name_id_from_parts(
+            name_id,
+            name_id_format_uri,
+            name_qualifier,
+            sp_name_qualifier,
+            sp_provided_id,
+        );
         if !request_name_id.strongly_matches(&wanted) {
             return false;
         }
@@ -179,9 +247,12 @@ pub fn start_logout(
         ));
     }
     let peer = context.sp.identity_provider(&context.idp);
-    let mut subject = LogoutSubject::new(name_id_with_format(
+    let mut subject = LogoutSubject::new(name_id_from_parts(
         &options.name_id,
         options.name_id_format.as_deref(),
+        options.name_id_name_qualifier.as_deref(),
+        options.name_id_sp_name_qualifier.as_deref(),
+        options.name_id_sp_provided_id.as_deref(),
     ));
     let mut indexes = Vec::with_capacity(options.session_indexes.len());
     for index in &options.session_indexes {
@@ -211,22 +282,41 @@ pub fn check_logout_response(
     store: &mut dyn OneUseStore,
     now: SystemTime,
 ) -> Result<LogoutResult, Error> {
+    settings.check_idp_certs()?;
     let context = build_context(settings, false, now)?;
     let sp_slo = require_slo_settings(settings, &context)?;
-    let mut adapter = StoreAdapter::new(store, now);
-    let validation = SamlValidationContext::new(now, ReplayPolicy::RequireCache(&mut adapter))
-        .with_clock_skew(settings.clock_skew()?)
-        .with_replay_retention(Duration::from_secs(LOGOUT_REQUEST_MAX_AGE_SECONDS))
-        .with_recipient_endpoint(sp_slo);
-    let peer = context.sp.identity_provider(&context.idp);
-    let completed = match input {
-        MessageInput::Redirect(query) => peer
-            .finish_logout(pending, validation)
-            .redirect(query.to_string())?,
-        MessageInput::Post(fields) => peer
-            .finish_logout(pending, validation)
-            .inbound(Inbound::post_pairs(fields.to_vec()))?,
+    let completed = {
+        let mut adapter = StoreAdapter::new(store, now);
+        let validation = SamlValidationContext::new(now, ReplayPolicy::RequireCache(&mut adapter))
+            .with_clock_skew(settings.clock_skew()?)
+            .with_replay_retention(Duration::from_secs(LOGOUT_REQUEST_MAX_AGE_SECONDS))
+            .with_recipient_endpoint(sp_slo);
+        let peer = context.sp.identity_provider(&context.idp);
+        match input {
+            MessageInput::Redirect(query) => peer
+                .finish_logout(pending, validation)
+                .redirect(query.to_string())?,
+            MessageInput::Post(fields) => peer
+                .finish_logout(pending, validation)
+                .inbound(Inbound::post_pairs(fields.to_vec()))?,
+        }
     };
+    // Make the pending LogoutRequest ID single-use, like check_response does
+    // for the pending AuthnRequest.
+    let retention = Duration::from_secs(
+        settings
+            .clock_skew_seconds
+            .saturating_add(LOGOUT_REQUEST_MAX_AGE_SECONDS),
+    );
+    let expires_at = now.checked_add(retention).unwrap_or(now);
+    let key = format!("logout_request_id:{}", pending.request_id().as_str());
+    match store.check_and_store(&key, expires_at) {
+        Ok(()) => {}
+        Err(StoreError::AlreadyUsed(_)) => return Err(Error::AlreadyUsed),
+        Err(StoreError::Unavailable(reason)) => {
+            return Err(Error::Saml(SamlError::replay_cache_unavailable(reason)));
+        }
+    }
     Ok(LogoutResult {
         issuer: completed.peer_entity_id().as_str().to_string(),
         status_uri: completed.status().top_level().as_uri().to_string(),
@@ -244,6 +334,7 @@ pub fn check_logout_request(
     store: &mut dyn OneUseStore,
     now: SystemTime,
 ) -> Result<InboundLogout, Error> {
+    settings.check_idp_certs()?;
     let context = build_context(settings, false, now)?;
     let sp_slo = require_slo_settings(settings, &context)?;
     let mut adapter = StoreAdapter::new(store, now);
@@ -269,6 +360,18 @@ pub fn check_logout_request(
             .name_id()
             .and_then(|value| value.format())
             .map(|format| format.as_uri().to_string()),
+        name_id_name_qualifier: request
+            .name_id()
+            .and_then(|value| value.name_qualifier())
+            .map(str::to_string),
+        name_id_sp_name_qualifier: request
+            .name_id()
+            .and_then(|value| value.sp_name_qualifier())
+            .map(str::to_string),
+        name_id_sp_provided_id: request
+            .name_id()
+            .and_then(|value| value.sp_provided_id())
+            .map(str::to_string),
         session_indexes: request
             .session_indexes()
             .iter()
@@ -325,12 +428,27 @@ fn require_slo_settings(
     Ok(sp_slo)
 }
 
-fn name_id_with_format(value: &str, format: Option<&str>) -> NameId {
-    let name_id = NameId::new(value);
-    match format {
-        Some(uri) => name_id.with_format(name_id_format_from_uri(uri)),
-        None => name_id,
+fn name_id_from_parts(
+    value: &str,
+    format: Option<&str>,
+    name_qualifier: Option<&str>,
+    sp_name_qualifier: Option<&str>,
+    sp_provided_id: Option<&str>,
+) -> NameId {
+    let mut name_id = NameId::new(value);
+    if let Some(uri) = format {
+        name_id = name_id.with_format(name_id_format_from_uri(uri));
     }
+    if let Some(qualifier) = name_qualifier {
+        name_id = name_id.with_name_qualifier(qualifier);
+    }
+    if let Some(qualifier) = sp_name_qualifier {
+        name_id = name_id.with_sp_name_qualifier(qualifier);
+    }
+    if let Some(id) = sp_provided_id {
+        name_id = name_id.with_sp_provided_id(id);
+    }
+    name_id
 }
 
 fn name_id_format_from_uri(uri: &str) -> NameIdFormat {

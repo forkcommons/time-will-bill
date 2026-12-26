@@ -48,7 +48,9 @@ pub struct LoginOptions {
     pub binding: RequestBinding,
     /// Sign the AuthnRequest. The old program sent it unsigned.
     pub sign: bool,
-    /// RelayState to return. The old program put the `next` URL here.
+    /// RelayState to return. The old program put the `next` URL here. SAML
+    /// Bindings limits RelayState to 80 UTF-8 bytes; for a longer `next` URL,
+    /// keep it in the server-side session and send a short key here.
     pub relay_state: Option<String>,
 }
 
@@ -83,7 +85,7 @@ impl StartedLogin {
 /// It has the same entity ID, ACS URL, email NameID format, and assertion
 /// signature flag as the old program's python3-saml metadata.
 pub fn sp_metadata(settings: &Settings, now: SystemTime) -> Result<String, Error> {
-    let (sp, _acs, _slo) = build_sp(settings, false, now)?;
+    let (sp, _acs, _slo) = build_sp(settings, settings.sign_authn_requests, now)?;
     Ok(sp.metadata_xml().to_string())
 }
 
@@ -117,6 +119,12 @@ pub struct LoginResult {
     pub name_id: Option<String>,
     /// `NameID` format URI, when present.
     pub name_id_format: Option<String>,
+    /// `NameID` `NameQualifier`, when present.
+    pub name_id_name_qualifier: Option<String>,
+    /// `NameID` `SPNameQualifier`, when present.
+    pub name_id_sp_name_qualifier: Option<String>,
+    /// `NameID` `SPProvidedID`, when present.
+    pub name_id_sp_provided_id: Option<String>,
     /// Issuer from the verified assertion. It equals `SAML_IDP_ENTITY_ID`.
     pub issuer: String,
     /// Response `ID`.
@@ -183,6 +191,7 @@ pub fn check_response(
     store: &mut dyn OneUseStore,
     now: SystemTime,
 ) -> Result<LoginResult, Error> {
+    settings.check_idp_certs()?;
     let context = build_context(settings, false, now)?;
     let mut adapter = StoreAdapter::new(store, now);
     let peer = context.sp.identity_provider(&context.idp);
@@ -202,7 +211,7 @@ pub fn check_response(
             let key = format!("authn_request_id:{}", pending.request_id().as_str());
             match store.check_and_store(&key, expires_at) {
                 Ok(()) => {}
-                Err(StoreError::AlreadyUsed) => return Err(Error::AlreadyUsed),
+                Err(StoreError::AlreadyUsed(_)) => return Err(Error::AlreadyUsed),
                 Err(StoreError::Unavailable(reason)) => {
                     return Err(Error::Saml(SamlError::replay_cache_unavailable(reason)));
                 }
@@ -247,6 +256,15 @@ fn login_result_from(session: &SsoSession) -> LoginResult {
     LoginResult {
         name_id: name_id.map(|value| value.value().to_string()),
         name_id_format,
+        name_id_name_qualifier: name_id
+            .and_then(|value| value.name_qualifier())
+            .map(str::to_string),
+        name_id_sp_name_qualifier: name_id
+            .and_then(|value| value.sp_name_qualifier())
+            .map(str::to_string),
+        name_id_sp_provided_id: name_id
+            .and_then(|value| value.sp_provided_id())
+            .map(str::to_string),
         issuer: session.issuer().as_str().to_string(),
         response_id: session.response_id().as_str().to_string(),
         assertion_id: session.assertion_id().as_str().to_string(),
@@ -291,6 +309,7 @@ fn claims_from(result: &LoginResult) -> Claims {
     ];
 
     let email = first_attribute(&result.attributes, EMAIL_KEYS)
+        .filter(|value| !value.is_empty())
         .or_else(|| result.name_id.clone())
         .map(|value| value.trim().to_lowercase())
         .filter(|value| !value.is_empty());
