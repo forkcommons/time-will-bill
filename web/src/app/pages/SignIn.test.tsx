@@ -12,17 +12,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const renderSignIn = (routes: MockRoute[]) => {
-  localStorage.setItem("twb.language", "en");
-  vi.stubGlobal("fetch", mockFetch(routes));
-  const router = createMemoryRouter([{ path: "*", element: <SignIn /> }], { initialEntries: ["/sign-in"] });
-  return render(
-    <QueryClientProvider client={new QueryClient()}>
-      <RouterProvider router={router} />
-    </QueryClientProvider>,
-  );
-};
-
 const setupAndProviders: MockRoute[] = [
   ["GET", "/api/v1/setup/state", () => ok({ needed: false })],
 ];

@@ -200,9 +200,9 @@ fn check_numbers(
     Ok(())
 }
 
-/// A browser session needs `manage_webhooks`; an API key is checked by its token scope.
+/// A browser session needs `manage_webhooks`; an API key or OAuth token is checked by its scope.
 fn need_manage(c: &Ctx, user: &User) -> Result<()> {
-    if c.key_id.is_none() {
+    if !c.via_key {
         user.require("manage_webhooks")?;
     }
     Ok(())

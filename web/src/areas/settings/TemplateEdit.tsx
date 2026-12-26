@@ -66,7 +66,7 @@ function TemplateForm({ template }: { template: EmailTemplate }) {
       </Card>
       <Card title={t("Live preview")}>
         {preview.trim() ? (
-          <div className="mail-preview" data-testid="template-preview" dangerouslySetInnerHTML={{ __html: preview }} />
+          <div className="mail-preview" data-raw="" data-testid="template-preview" dangerouslySetInnerHTML={{ __html: preview }} />
         ) : (
           <p className="muted">{t("Type the template text to see it here.")}</p>
         )}
