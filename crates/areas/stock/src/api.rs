@@ -254,7 +254,16 @@ pub async fn update_item(
     Path(id): Path<i64>,
     Json(body): Json<Value>,
 ) -> Result<Json<Value>> {
-    let edit = item_edit(&body)?;
+    let user = c.user()?;
+    let mut edit = item_edit(&body)?;
+    // A hidden price or cost comes back as null: sending that null back must not erase the value.
+    let sent_null = |key: &str| field(&body, key).is_none_or(Value::is_null);
+    if !user.see_prices() && sent_null("default_price") {
+        edit.default_price = None;
+    }
+    if !user.see_costs() && sent_null("default_cost") {
+        edit.default_cost = None;
+    }
     let item = c.write(move |tx| items::update(tx, id, edit)).await?;
     Ok(Json(
         json!({"message": "Stock item updated successfully", "item": item}),
@@ -1441,7 +1450,8 @@ pub async fn update_purchase_order(
     Path(id): Path<i64>,
     Json(body): Json<Value>,
 ) -> Result<Json<Value>> {
-    let edit = OrderEdit {
+    let user = c.user()?;
+    let mut edit = OrderEdit {
         order_date: date_opt(&body, "order_date")?,
         expected_delivery_date: if has(&body, "expected_delivery_date") {
             Some(date_opt(&body, "expected_delivery_date")?)
@@ -1462,6 +1472,23 @@ pub async fn update_purchase_order(
             None
         },
     };
+    // A hidden cost comes back as null: keep the stored line cost when null or empty is sent back.
+    if !user.see_costs()
+        && let Some(lines) = &mut edit.items
+    {
+        let old = c.read(move |r| purchase::get(r, id)).await?;
+        let raw = field(&body, "items").and_then(Value::as_array);
+        for (index, line) in lines.iter_mut().enumerate() {
+            let sent = raw
+                .and_then(|items| items.get(index))
+                .and_then(|item| field(item, "unit_cost"));
+            let hidden =
+                sent.is_none_or(|v| v.is_null() || v.as_str().is_some_and(|s| s.trim().is_empty()));
+            if hidden && let Some(old_line) = old.items.get(index) {
+                line.unit_cost = old_line.unit_cost;
+            }
+        }
+    }
     let order = c.write(move |tx| purchase::update(tx, id, edit)).await?;
     Ok(Json(json!({
         "message": "Purchase order updated successfully",

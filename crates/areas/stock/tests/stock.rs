@@ -346,6 +346,35 @@ async fn prices_and_costs_are_hidden_without_permission() {
 }
 
 #[tokio::test]
+async fn a_null_price_sent_back_keeps_the_stored_value() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let item = new_item(
+        &admin,
+        json!({"sku": "A1", "name": "A", "default_cost": "4.00", "default_price": "10.00"}),
+    )
+    .await;
+    let item_id = item["id"].as_i64().unwrap();
+    let clerk = app
+        .with_permissions(&["view_inventory", "manage_stock_items"])
+        .await;
+    let seen = ok_json(clerk.get(&format!("{ITEMS}/{item_id}")).await, 200).await;
+    assert!(seen["item"]["default_price"].is_null());
+    // The clerk edits the name and sends the hidden prices back as null.
+    let reply = clerk
+        .put(
+            &format!("{ITEMS}/{item_id}"),
+            json!({"name": "Renamed", "default_price": null, "default_cost": null}),
+        )
+        .await;
+    assert_eq!(reply.status, 200, "{}", reply.json);
+    let after = ok_json(admin.get(&format!("{ITEMS}/{item_id}")).await, 200).await;
+    assert_eq!(after["item"]["name"], "Renamed");
+    assert_eq!(after["item"]["default_price"], json!(10));
+    assert_eq!(after["item"]["default_cost"], json!(4));
+}
+
+#[tokio::test]
 async fn suppliers_and_their_item_links_are_saved_and_deactivated() {
     let app = app().await;
     let admin = app.admin().await;

@@ -212,7 +212,7 @@ export default function PurchaseOrderFormPage() {
       supplier_stock_item_id: item.supplier_stock_item_id,
       description: item.description,
       quantity_ordered: String(item.quantity_ordered),
-      unit_cost: String(item.unit_cost),
+      unit_cost: item.unit_cost === null ? "" : String(item.unit_cost),
       warehouse_id: item.warehouse_id === null ? "" : String(item.warehouse_id),
       supplier_sku: item.supplier_sku ?? "",
     }));
