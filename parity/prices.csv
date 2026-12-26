@@ -1,0 +1,353 @@
+id,where,note
+F05285,test:twb-prices::prepaid_hours_draw_down_oldest_first_and_come_back_when_released,"choice table of the draft step; prepaid::preview gives the same facts per entry, the bill screen is in bills"
+F05286,column:client_prepaid_consumptions.allocation_month,
+F05287,column:client_prepaid_consumptions.client_id,
+F05288,column:client_prepaid_consumptions.created_at,
+F05289,column:client_prepaid_consumptions.id,
+F05290,column:client_prepaid_consumptions.invoice_id,
+F05291,column:client_prepaid_consumptions.seconds_consumed,
+F05292,column:client_prepaid_consumptions.time_entry_id,
+F05293,column:client_prepaid_consumptions.updated_at,
+F05294,test:twb-prices::prepaid_hours_draw_down_oldest_first_and_come_back_when_released,
+F05295,test:twb-prices::prepaid_hours_draw_down_oldest_first_and_come_back_when_released,
+F05296,test:twb-prices::prepaid_hours_draw_down_oldest_first_and_come_back_when_released,
+F05297,test:twb-prices::prepaid_hours_draw_down_oldest_first_and_come_back_when_released,
+F05298,test:twb-prices::without_a_plan_all_hours_are_billed_and_nothing_is_written,
+F05299,test:twb-prices::prepaid_hours_draw_down_oldest_first_and_come_back_when_released,
+F05300,test:twb-prices::prepaid_hours_draw_down_oldest_first_and_come_back_when_released,
+F05301,test:twb-prices::prepaid_hours_draw_down_oldest_first_and_come_back_when_released,"choice table of the draft step; prepaid::preview gives the same facts per entry, the bill screen is in bills"
+F05302,test:twb-prices::prepaid_hours_draw_down_oldest_first_and_come_back_when_released,
+F05303,test:twb-prices::prepaid_hours_draw_down_oldest_first_and_come_back_when_released,prepaid::release / used_elsewhere; the bill area calls them
+F05304,test:twb-prices::prepaid_hours_draw_down_oldest_first_and_come_back_when_released,
+F05305,test:twb-prices::prepaid_hours_draw_down_oldest_first_and_come_back_when_released,
+F05306,test:twb-prices::prepaid_hours_draw_down_oldest_first_and_come_back_when_released,
+F05307,test:twb-prices::prepaid_hours_draw_down_oldest_first_and_come_back_when_released,
+F05308,test:twb-prices::prepaid_hours_draw_down_oldest_first_and_come_back_when_released,
+F05309,test:twb-prices::prepaid_hours_draw_down_oldest_first_and_come_back_when_released,prepaid::release / used_elsewhere; the bill area calls them
+F05310,test:twb-prices::prepaid_hours_draw_down_oldest_first_and_come_back_when_released,the warning texts are shown by the bill area; prepaid::release_invoice and prepaid::preview give the hours and months
+F05311,test:twb-prices::prepaid_hours_draw_down_oldest_first_and_come_back_when_released,the warning texts are shown by the bill area; prepaid::release_invoice and prepaid::preview give the hours and months
+F05312,test:twb-prices::prepaid_hours_draw_down_oldest_first_and_come_back_when_released,
+F05313,test:twb-prices::prepaid_hours_draw_down_oldest_first_and_come_back_when_released,
+F05314,test:twb-prices::prepaid_hours_draw_down_oldest_first_and_come_back_when_released,
+F05315,column:client_prepaid_consumptions.id,
+F05316,route:DELETE /api/v1/project-costs/{id},
+F05317,route:GET /api/v1/currencies,
+F05318,route:GET /api/v1/exchange-rates,
+F05319,route:GET /api/v1/project-costs/{id},
+F05320,route:GET /api/v1/projects/{id}/costs,
+F05321,route:PUT /api/v1/currencies/{code};route:PATCH /api/v1/currencies/{code},
+F05322,route:PUT /api/v1/exchange-rates/{id};route:PATCH /api/v1/exchange-rates/{id},
+F05323,route:PUT /api/v1/project-costs/{id};route:PATCH /api/v1/project-costs/{id},
+F05324,route:POST /api/v1/currencies,
+F05325,route:POST /api/v1/exchange-rates,
+F05326,route:POST /api/v1/projects/{id}/costs,
+F05327,screen:/projects/:id/costs;test:twb-prices::a_wrong_cost_is_refused_with_the_field,
+F05328,screen:/projects/:id/costs;test:twb-prices::a_wrong_cost_is_refused_with_the_field,
+F05329,route:POST /api/v1/users/{id}/cost-rates/apply;test:twb-prices::only_an_admin_sets_what_a_person_costs_after_seeing_how_many_hours_change,
+F05330,route:POST /api/v1/projects/{id}/costs;screen:/projects/:id/costs,
+F05331,route:GET /api/v1/projects/{id}/costs,start_date and end_date filter the costs list
+F05332,merged:F04940,the per diem rate search belongs to mileage
+F05333,route:POST /api/v1/users/{id}/cost-rates/apply;test:twb-prices::only_an_admin_sets_what_a_person_costs_after_seeing_how_many_hours_change,
+F05334,route:POST /api/v1/currencies,
+F05335,route:POST /api/v1/exchange-rates,
+F05336,route:POST /api/v1/projects/{id}/costs;screen:/projects/:id/costs,
+F05337,merged:F03243,"rate override doors belong to projects, which calls lines::add"
+F05338,merged:F06876,draft cost form is the bill area; costlines::log_cost does the work
+F05339,merged:F06878,draft page of the bill area
+F05340,merged:F06884,draft page of the bill area; layouts in costlines::Layout
+F05341,route:PUT /api/v1/project-costs/{id};screen:/projects/:id/costs,
+F05342,merged:F09321,cost trends belong to budgets
+F05343,route:GET /api/v1/projects/{id}/costs;screen:/projects/:id/costs,"filters apply when chosen, no button"
+F05344,route:GET /api/v1/exchange-rates,
+F05345,route:GET /api/v1/projects/{id}/costs;screen:/projects/:id/costs,"filters apply when chosen, no button"
+F05346,route:POST /api/v1/users/{id}/cost-rates/preview,
+F05347,route:PUT /api/v1/project-costs/{id};screen:/projects/:id/costs,
+F05348,route:POST /api/v1/users/{id}/cost-rates/apply;test:twb-prices::only_an_admin_sets_what_a_person_costs_after_seeing_how_many_hours_change,
+F05349,route:POST /api/v1/users/{id}/cost-rates/preview,
+F05350,test:twb-prices::a_saved_price_stays_when_the_settings_change_and_is_saved_again_when_the_hour_moves,the time area must call snapshot::pin_new and pin_changed when it writes an entry
+F05351,kit:Money,font icons are gone with the old templates; amounts carry their currency sign
+F05352,kit:formatMoney,symbols and amounts are written by the screens
+F05353,kit:formatMoney,symbols and amounts are written by the screens
+F05354,column:invoices.currency_code,printed by the bill design of the design area
+F05355,route:POST /api/v1/projects/{id}/costs;screen:/projects/:id/costs,
+F05356,route:POST /api/v1/projects/{id}/costs;screen:/projects/:id/costs,
+F05357,merged:F03243,"rate override doors belong to projects, which calls lines::add"
+F05358,route:POST /api/v1/projects/{id}/costs;screen:/projects/:id/costs,
+F05359,merged:F00143,activity feed belongs to activity
+F05360,screen:/prices/costs,the confirm page is a dialog
+F05361,route:POST /api/v1/users/{id}/cost-rates/apply;test:twb-prices::only_an_admin_sets_what_a_person_costs_after_seeing_how_many_hours_change,
+F05362,merged:F02858,"rate override pages belong to projects, which calls lines::remove"
+F05363,route:GET /api/v1/projects/{id}/costs;screen:/projects/:id/costs,"filters apply when chosen, no button"
+F05364,route:PUT /api/v1/project-costs/{id};screen:/projects/:id/costs,
+F05365,route:POST /api/v1/prices/reprice;test:twb-prices::a_new_price_from_a_day_reaches_only_unbilled_hours_from_that_day,
+F05366,test:twb-prices::money_counts_billed_hours_rounded_per_hour_and_not_the_prepaid_part,grouping by day or month is done by the reports from the rows of money::labor_cost
+F05367,test:twb-prices::money_counts_billed_hours_rounded_per_hour_and_not_the_prepaid_part,grouping by day or month is done by the reports from the rows of money::billable_money
+F05368,test:twb-prices::money_counts_billed_hours_rounded_per_hour_and_not_the_prepaid_part,grouping by day or month is done by the reports from the rows of money::labor_cost
+F05369,test:twb-prices::money_counts_billed_hours_rounded_per_hour_and_not_the_prepaid_part,grouping by day or month is done by the reports from the rows of money::billable_money
+F05370,test:twb-prices::money_counts_billed_hours_rounded_per_hour_and_not_the_prepaid_part,grouping by day or month is done by the reports from the rows of money::labor_cost
+F05371,test:twb-prices::money_counts_billed_hours_rounded_per_hour_and_not_the_prepaid_part,grouping by day or month is done by the reports from the rows of money::billable_money
+F05372,merged:F08929,Harvest loader of the harvest area; it saves with fees::create_monthly or fees::create
+F05373,test:twb-prices::leaving_a_task_or_a_priced_place_drops_its_price_and_a_billed_hour_keeps_it,the time area must call snapshot::pin_changed
+F05374,merged:F09321,cost trends belong to budgets
+F05375,merged:F06832,repeating a cost is chosen on the draft page (bills) and stored by repeatbills
+F05376,merged:F09321,cost trends belong to budgets
+F05377,merged:F08648,paper size by money belongs to taxes
+F05378,test:twb-prices::costs_become_bill_lines_by_cost_category_or_in_one_and_come_off_again,costlines::to_regroup and plan_lines; the bill area writes the lines
+F05379,route:POST /api/v1/price-lists/person;test:twb-prices::a_new_price_in_a_list_ends_the_old_one_and_reprices_only_when_asked_from_a_day,lines::parse_hourly_rate and the same checks for every price list
+F05380,test:twb-prices::the_currency_lists_of_the_old_program_and_their_decimals,
+F05381,test:twb-prices::the_currency_lists_of_the_old_program_and_their_decimals,
+F05382,test:twb-prices::the_currency_lists_of_the_old_program_and_their_decimals,
+F05383,test:twb-prices::the_currency_lists_of_the_old_program_and_their_decimals,"MGA: core gives 2 decimals, the old list said 0 (see SHARED)"
+F05384,test:twb-prices::leaving_a_task_or_a_priced_place_drops_its_price_and_a_billed_hour_keeps_it,the time area must call snapshot::pin_changed
+F05385,test:twb-prices::leaving_a_task_or_a_priced_place_drops_its_price_and_a_billed_hour_keeps_it,the time area must call snapshot::pin_changed
+F05386,test:twb-prices::leaving_a_task_or_a_priced_place_drops_its_price_and_a_billed_hour_keeps_it,the time area must call snapshot::pin_changed
+F05387,route:POST /api/v1/prices/reprice;test:twb-prices::filling_in_missing_prices_leaves_saved_and_billed_hours_alone,a command line call became the only_missing switch of the admin screen
+F05388,column:currencies.code,
+F05389,column:currencies.created_at,
+F05390,column:currencies.decimal_places,
+F05391,column:currencies.is_active,
+F05392,column:currencies.name,
+F05393,column:currencies.symbol,
+F05394,column:currencies.updated_at,
+F05395,column:exchange_rates.base_code,
+F05396,column:exchange_rates.created_at,
+F05397,column:exchange_rates.date,
+F05398,column:exchange_rates.id,
+F05399,column:exchange_rates.quote_code,
+F05400,column:exchange_rates.rate,
+F05401,column:exchange_rates.source,
+F05402,column:exchange_rates.updated_at,
+F05403,column:extra_goods.billable,
+F05404,column:extra_goods.category,
+F05405,column:extra_goods.created_at,
+F05406,column:extra_goods.created_by,
+F05407,column:extra_goods.currency_code,
+F05408,column:extra_goods.description,
+F05409,column:extra_goods.id,
+F05410,column:extra_goods.invoice_id,
+F05411,column:extra_goods.name,
+F05412,column:extra_goods.project_id,
+F05413,column:extra_goods.quantity,
+F05414,column:extra_goods.sku,
+F05415,column:extra_goods.stock_item_id,
+F05416,column:extra_goods.total_amount,
+F05417,column:extra_goods.unit_price,
+F05418,column:extra_goods.updated_at,
+F05419,column:project_costs.amount,
+F05420,column:project_costs.billable,
+F05421,column:project_costs.category,
+F05422,column:project_costs.cost_date,
+F05423,column:project_costs.created_at,
+F05424,column:project_costs.currency_code,
+F05425,column:project_costs.description,
+F05426,column:project_costs.id,
+F05427,column:project_costs.invoice_id,
+F05428,column:project_costs.invoice_item_id,
+F05429,column:project_costs.invoiced,
+F05430,column:project_costs.notes,
+F05431,column:project_costs.project_id,
+F05432,column:project_costs.receipt_path,
+F05433,column:project_costs.recurring_cost_id,
+F05434,column:project_costs.updated_at,
+F05435,column:project_costs.user_id,
+F05436,column:project_fees.amount,
+F05437,column:project_fees.created_at,
+F05438,column:project_fees.created_by,
+F05439,column:project_fees.fee_date,
+F05440,column:project_fees.id,
+F05441,column:project_fees.invoice_id,
+F05442,column:project_fees.invoice_item_id,
+F05443,column:project_fees.name,
+F05444,column:project_fees.project_id,
+F05445,column:rate_overrides.created_at,
+F05446,column:rate_overrides.effective_from,
+F05447,column:rate_overrides.effective_to,
+F05448,column:rate_overrides.hourly_rate,
+F05449,column:rate_overrides.id,
+F05450,column:rate_overrides.project_id,
+F05451,column:rate_overrides.updated_at,
+F05452,column:rate_overrides.user_id,
+F05453,column:user_cost_rates.cost_rate,
+F05454,column:user_cost_rates.created_at,
+F05455,column:user_cost_rates.id,
+F05456,column:user_cost_rates.start_date,
+F05457,column:user_cost_rates.updated_at,
+F05458,column:user_cost_rates.user_id,
+F05459,test:twb-prices::money_counts_billed_hours_rounded_per_hour_and_not_the_prepaid_part,money::billable_money with a client or project filter plus fees; the client screen shows it
+F05460,test:twb-prices::goods_move_on_and_off_a_draft_and_a_cancelled_bill_hands_them_back,
+F05461,test:twb-prices::goods_move_on_and_off_a_draft_and_a_cancelled_bill_hands_them_back,
+F05462,test:twb-prices::goods_move_on_and_off_a_draft_and_a_cancelled_bill_hands_them_back,
+F05463,test:twb-prices::goods_move_on_and_off_a_draft_and_a_cancelled_bill_hands_them_back,
+F05464,test:twb-prices::money_counts_billed_hours_rounded_per_hour_and_not_the_prepaid_part,money::billable_money with a client or project filter plus fees; the client screen shows it
+F05465,test:twb-prices::a_project_cost_is_logged_listed_changed_and_deleted,
+F05466,test:twb-prices::a_project_cost_is_logged_listed_changed_and_deleted,
+F05467,test:twb-prices::a_project_cost_is_logged_listed_changed_and_deleted,
+F05468,test:twb-prices::a_project_cost_is_logged_listed_changed_and_deleted,
+F05469,test:twb-prices::a_project_cost_is_logged_listed_changed_and_deleted,
+F05470,test:twb-prices::a_recurring_cost_and_a_received_order_each_log_once,
+F05471,test:twb-prices::each_rule_wins_over_the_ones_below_it,
+F05472,test:twb-prices::copying_a_project_copies_its_prices,overlap rule checked when a line is added
+F05473,test:twb-prices::copying_a_project_copies_its_prices,overlap rule checked when a line is added
+F05474,test:twb-prices::each_rule_wins_over_the_ones_below_it,
+F05475,test:twb-prices::each_rule_wins_over_the_ones_below_it,
+F05476,test:twb-prices::costs_become_bill_lines_by_cost_category_or_in_one_and_come_off_again,
+F05477,merged:F09321,cost trends belong to budgets
+F05478,test:twb-prices::money_counts_billed_hours_rounded_per_hour_and_not_the_prepaid_part,
+F05479,test:twb-prices::money_counts_billed_hours_rounded_per_hour_and_not_the_prepaid_part,
+F05480,test:twb-prices::costs_become_bill_lines_by_cost_category_or_in_one_and_come_off_again,
+F05481,test:twb-prices::currencies_and_exchange_rates_are_kept_by_the_office_only,
+F05482,test:twb-prices::a_billed_fee_cannot_change_and_keeps_its_project_fixed,
+F05483,test:twb-prices::monthly_fees_keep_the_day_and_take_the_last_day_of_a_short_month,
+F05484,test:twb-prices::the_currency_lists_of_the_old_program_and_their_decimals,
+F05485,test:twb-prices::the_currency_lists_of_the_old_program_and_their_decimals,
+F05486,test:twb-prices::the_currency_is_the_projects_then_the_clients_then_the_offices,
+F05487,test:twb-prices::the_currency_is_the_projects_then_the_clients_then_the_offices,
+F05488,test:twb-prices::a_cost_row_saves_its_cost_on_the_hours_of_its_days_also_billed_ones_and_deleting_it_goes_back,
+F05489,test:twb-prices::a_billed_fee_cannot_change_and_keeps_its_project_fixed,
+F05490,test:twb-prices::costs_become_bill_lines_by_cost_category_or_in_one_and_come_off_again,costlines::to_regroup and plan_lines; the bill area writes the lines
+F05491,merged:F04804,reading a receipt belongs to expenses
+F05492,test:twb-prices::todays_rates_are_fetched_from_the_second_service_when_the_first_has_none,
+F05493,test:twb-prices::filling_in_missing_prices_leaves_saved_and_billed_hours_alone,
+F05494,test:twb-prices::a_recurring_cost_and_a_received_order_each_log_once,
+F05495,test:twb-prices::todays_rates_are_fetched_from_the_second_service_when_the_first_has_none,
+F05496,test:twb-prices::costs_become_bill_lines_by_cost_category_or_in_one_and_come_off_again,
+F05497,test:twb-prices::costs_become_bill_lines_by_cost_category_or_in_one_and_come_off_again,
+F05498,test:twb-prices::a_cost_logged_on_a_draft_takes_its_money_and_stays_inside_its_period,
+F05499,test:twb-prices::costs_become_bill_lines_by_cost_category_or_in_one_and_come_off_again,
+F05500,test:twb-prices::a_billed_fee_cannot_change_and_keeps_its_project_fixed,
+F05501,test:twb-prices::costs_become_bill_lines_by_cost_category_or_in_one_and_come_off_again,
+F05502,test:twb-prices::the_currency_is_the_projects_then_the_clients_then_the_offices,
+F05503,test:twb-prices::the_currency_is_the_projects_then_the_clients_then_the_offices,
+F05504,test:twb-prices::costs_become_bill_lines_by_cost_category_or_in_one_and_come_off_again,
+F05505,route:POST /api/v1/price-lists/person;test:twb-prices::a_new_price_in_a_list_ends_the_old_one_and_reprices_only_when_asked_from_a_day,lines::parse_hourly_rate and the same checks for every price list
+F05506,test:twb-prices::a_dated_line_holds_from_its_first_to_its_last_day_and_the_latest_start_wins,
+F05507,test:twb-prices::a_hand_made_cost_line_goes_down_by_what_came_off,
+F05508,test:twb-prices::costs_become_bill_lines_by_cost_category_or_in_one_and_come_off_again,costlines::to_regroup and plan_lines; the bill area writes the lines
+F05509,test:twb-prices::costs_become_bill_lines_by_cost_category_or_in_one_and_come_off_again,costlines::release; the bill area refreshes the lines
+F05510,test:twb-prices::costs_become_bill_lines_by_cost_category_or_in_one_and_come_off_again,
+F05511,test:twb-prices::a_billed_fee_cannot_change_and_keeps_its_project_fixed,
+F05512,test:twb-prices::costs_become_bill_lines_by_cost_category_or_in_one_and_come_off_again,
+F05513,test:twb-prices::a_saved_price_stays_when_the_settings_change_and_is_saved_again_when_the_hour_moves,the projects area must call snapshot::pin_moved after a bulk move
+F05514,route:POST /api/v1/prices/reprice;test:twb-prices::a_new_price_from_a_day_reaches_only_unbilled_hours_from_that_day,
+F05515,test:twb-prices::each_rule_wins_over_the_ones_below_it,
+F05516,test:twb-prices::a_cost_row_saves_its_cost_on_the_hours_of_its_days_also_billed_ones_and_deleting_it_goes_back,
+F05517,test:twb-prices::a_saved_price_counts_and_is_rounded_half_up_as_a_bill_line,
+F05518,test:twb-prices::goods_move_on_and_off_a_draft_and_a_cancelled_bill_hands_them_back,
+F05519,test:twb-prices::a_cost_row_saves_its_cost_on_the_hours_of_its_days_also_billed_ones_and_deleting_it_goes_back,
+F05520,test:twb-prices::a_saved_price_stays_when_the_settings_change_and_is_saved_again_when_the_hour_moves,the time area must call snapshot::pin_new and pin_changed when it writes an entry
+F05521,test:twb-prices::a_cost_row_saves_its_cost_on_the_hours_of_its_days_also_billed_ones_and_deleting_it_goes_back,
+F05522,test:twb-prices::a_billed_fee_cannot_change_and_keeps_its_project_fixed,
+F05523,test:twb-prices::the_currency_is_the_projects_then_the_clients_then_the_offices,
+F05524,test:twb-prices::costs_become_bill_lines_by_cost_category_or_in_one_and_come_off_again,
+F05525,test:twb-prices::todays_rates_are_fetched_from_the_second_service_when_the_first_has_none,
+F05526,test:twb-prices::goods_move_on_and_off_a_draft_and_a_cancelled_bill_hands_them_back,
+F05527,test:twb-prices::a_billed_fee_cannot_change_and_keeps_its_project_fixed,
+F05528,test:twb-prices::todays_rates_are_fetched_from_the_second_service_when_the_first_has_none,
+F05529,test:twb-prices::a_billed_fee_cannot_change_and_keeps_its_project_fixed,
+F05530,test:twb-prices::a_dated_line_holds_from_its_first_to_its_last_day_and_the_latest_start_wins,
+F05531,route:POST /api/v1/price-lists/person;test:twb-prices::a_new_price_in_a_list_ends_the_old_one_and_reprices_only_when_asked_from_a_day,lines::parse_hourly_rate and the same checks for every price list
+F05532,test:twb-prices::currencies_and_exchange_rates_are_kept_by_the_office_only,
+F05533,test:twb-prices::a_cost_row_saves_its_cost_on_the_hours_of_its_days_also_billed_ones_and_deleting_it_goes_back,
+F05534,test:twb-prices::money_counts_billed_hours_rounded_per_hour_and_not_the_prepaid_part,
+F05535,test:twb-prices::a_saved_price_stays_when_the_settings_change_and_is_saved_again_when_the_hour_moves,the time area must call snapshot::pin_new and pin_changed when it writes an entry
+F05536,test:twb-prices::a_billed_fee_cannot_change_and_keeps_its_project_fixed,
+F05537,route:POST /api/v1/price-lists/person;test:twb-prices::a_new_price_in_a_list_ends_the_old_one_and_reprices_only_when_asked_from_a_day,lines::parse_hourly_rate and the same checks for every price list
+F05538,merged:F00010,activity feed filters belong to activity
+F05539,route:POST /api/v1/projects/{id}/costs;screen:/projects/:id/costs,
+F05540,route:PUT /api/v1/project-costs/{id};screen:/projects/:id/costs,
+F05541,route:POST /api/v1/projects/{id}/costs;screen:/projects/:id/costs,
+F05542,route:PUT /api/v1/project-costs/{id};screen:/projects/:id/costs,
+F05543,route:POST /api/v1/projects/{id}/costs;screen:/projects/:id/costs,
+F05544,route:GET /api/v1/projects/{id}/costs;screen:/projects/:id/costs,"filters apply when chosen, no button"
+F05545,route:PUT /api/v1/project-costs/{id};screen:/projects/:id/costs,
+F05546,route:POST /api/v1/projects/{id}/costs;screen:/projects/:id/costs,
+F05547,route:PUT /api/v1/project-costs/{id};screen:/projects/:id/costs,
+F05548,route:POST /api/v1/projects/{id}/costs;screen:/projects/:id/costs,
+F05549,route:PUT /api/v1/project-costs/{id};screen:/projects/:id/costs,
+F05550,route:POST /api/v1/projects/{id}/costs;screen:/projects/:id/costs,
+F05551,route:PUT /api/v1/project-costs/{id};screen:/projects/:id/costs,
+F05552,merged:F00010,activity feed filters belong to activity
+F05553,route:GET /api/v1/projects/{id}/costs;screen:/projects/:id/costs,"filters apply when chosen, no button"
+F05554,merged:F00010,activity feed filters belong to activity
+F05555,route:POST /api/v1/projects/{id}/costs;screen:/projects/:id/costs,
+F05556,route:PUT /api/v1/project-costs/{id};screen:/projects/:id/costs,
+F05557,merged:F00010,activity feed filters belong to activity
+F05558,route:GET /api/v1/projects/{id}/costs;screen:/projects/:id/costs,"filters apply when chosen, no button"
+F05559,merged:F00143,activity feed belongs to activity
+F05560,route:GET /api/v1/projects/{id}/costs;screen:/projects/:id/costs,"filters apply when chosen, no button"
+F05561,route:POST /api/v1/users/{id}/cost-rates/apply;test:twb-prices::only_an_admin_sets_what_a_person_costs_after_seeing_how_many_hours_change,
+F05562,route:POST /api/v1/projects/{id}/costs;screen:/projects/:id/costs,
+F05563,route:DELETE /api/v1/project-costs/{id};screen:/projects/:id/costs,
+F05564,merged:F02858,"rate override pages belong to projects, which calls lines::remove"
+F05565,route:PUT /api/v1/project-costs/{id};screen:/projects/:id/costs,
+F05566,screen:/projects/:id/costs;test:twb-prices::a_wrong_cost_is_refused_with_the_field,
+F05567,test:twb-prices::a_saved_price_counts_and_is_rounded_half_up_as_a_bill_line,
+F05568,test:twb-prices::money_counts_billed_hours_rounded_per_hour_and_not_the_prepaid_part,
+F05569,test:twb-prices::money_counts_billed_hours_rounded_per_hour_and_not_the_prepaid_part,
+F05570,test:twb-prices::a_billed_fee_cannot_change_and_keeps_its_project_fixed,
+F05571,test:twb-prices::a_billed_fee_cannot_change_and_keeps_its_project_fixed,
+F05572,test:twb-prices::a_billed_fee_cannot_change_and_keeps_its_project_fixed,
+F05573,screen:/projects/:id/costs;test:twb-prices::a_wrong_cost_is_refused_with_the_field,
+F05574,test:twb-prices::a_cost_row_saves_its_cost_on_the_hours_of_its_days_also_billed_ones_and_deleting_it_goes_back,
+F05575,route:POST /api/v1/users/{id}/cost-rates/preview,
+F05576,test:twb-prices::a_cost_row_saves_its_cost_on_the_hours_of_its_days_also_billed_ones_and_deleting_it_goes_back,
+F05577,merged:F06128,error answers of the draft page are the bill area; costlines gives the codes
+F05578,test:twb-prices::the_currency_is_the_projects_then_the_clients_then_the_offices,"the draft, portal and printed bills read the currency with rules::currency_for"
+F05579,test:twb-prices::the_currency_is_the_projects_then_the_clients_then_the_offices,"the draft, portal and printed bills read the currency with rules::currency_for"
+F05580,merged:F08929,Harvest loader of the harvest area; currency codes are read by the loader
+F05581,test:twb-prices::the_currency_is_the_projects_then_the_clients_then_the_offices,
+F05582,test:twb-prices::a_cost_row_saves_its_cost_on_the_hours_of_its_days_also_billed_ones_and_deleting_it_goes_back,
+F05583,test:twb-prices::the_currency_is_the_projects_then_the_clients_then_the_offices,"the draft, portal and printed bills read the currency with rules::currency_for"
+F05584,merged:F06128,blocks of the draft page are the bill area; costlines::by_line and statuses give the data
+F05585,merged:F06128,blocks of the draft page are the bill area; costlines::by_line and statuses give the data
+F05586,test:twb-prices::a_cost_row_saves_its_cost_on_the_hours_of_its_days_also_billed_ones_and_deleting_it_goes_back,
+F05587,route:POST /api/v1/prices/reprice;test:twb-prices::a_new_price_from_a_day_reaches_only_unbilled_hours_from_that_day,
+F05588,test:twb-prices::a_cost_row_saves_its_cost_on_the_hours_of_its_days_also_billed_ones_and_deleting_it_goes_back,
+F05589,test:twb-prices::money_counts_billed_hours_rounded_per_hour_and_not_the_prepaid_part,
+F05590,test:twb-prices::a_cost_row_saves_its_cost_on_the_hours_of_its_days_also_billed_ones_and_deleting_it_goes_back,
+F05591,test:twb-prices::a_saved_price_stays_when_the_settings_change_and_is_saved_again_when_the_hour_moves,the time area must call snapshot::pin_new and pin_changed when it writes an entry
+F05592,test:twb-prices::a_cost_logged_on_a_draft_takes_its_money_and_stays_inside_its_period,projectcosts::of_user gives the rows to the export area
+F05593,merged:F04810,reading a receipt belongs to expenses
+F05594,route:POST /api/v1/prices/reprice;test:twb-prices::a_new_price_from_a_day_reaches_only_unbilled_hours_from_that_day,
+F05595,kit:formatMoney,symbols and amounts are written by the screens
+F05596,kit:formatMoney,symbols and amounts are written by the screens
+F05597,kit:formatMoney,symbols and amounts are written by the screens
+F05598,test:twb-prices::money_counts_billed_hours_rounded_per_hour_and_not_the_prepaid_part,grouping by day or month is done by the reports from the rows of money::labor_cost
+F05599,test:twb-prices::money_counts_billed_hours_rounded_per_hour_and_not_the_prepaid_part,grouping by day or month is done by the reports from the rows of money::billable_money
+F05600,test:twb-prices::money_counts_billed_hours_rounded_per_hour_and_not_the_prepaid_part,grouping by day or month is done by the reports from the rows of money::labor_cost
+F05601,test:twb-prices::money_counts_billed_hours_rounded_per_hour_and_not_the_prepaid_part,grouping by day or month is done by the reports from the rows of money::billable_money
+F05602,test:twb-prices::money_counts_billed_hours_rounded_per_hour_and_not_the_prepaid_part,grouping by day or month is done by the reports from the rows of money::labor_cost
+F05603,test:twb-prices::money_counts_billed_hours_rounded_per_hour_and_not_the_prepaid_part,grouping by day or month is done by the reports from the rows of money::billable_money
+F05604,screen:/projects/:id/costs;test:twb-prices::a_wrong_cost_is_refused_with_the_field,
+F05605,test:twb-prices::a_billed_fee_cannot_change_and_keeps_its_project_fixed,
+F05606,merged:F08928,Harvest loader of the harvest area; it saves with costs::set_cost_rate and lines::add
+F05607,merged:F08929,Harvest loader of the harvest area; it saves with fees::create_monthly or fees::create
+F05608,merged:F08928,Harvest loader of the harvest area; it saves with costs::set_cost_rate and lines::add
+F05609,test:twb-prices::money_counts_billed_hours_rounded_per_hour_and_not_the_prepaid_part,
+F05610,test:twb-prices::a_billed_fee_cannot_change_and_keeps_its_project_fixed,
+F05611,test:twb-prices::a_cost_row_saves_its_cost_on_the_hours_of_its_days_also_billed_ones_and_deleting_it_goes_back,
+F05612,test:twb-prices::a_cost_row_saves_its_cost_on_the_hours_of_its_days_also_billed_ones_and_deleting_it_goes_back,
+F05613,test:twb-prices::goods_move_on_and_off_a_draft_and_a_cancelled_bill_hands_them_back,
+F05614,test:twb-prices::leaving_a_task_or_a_priced_place_drops_its_price_and_a_billed_hour_keeps_it,the time area must call snapshot::pin_changed
+F05615,route:POST /api/v1/users/{id}/cost-rates/apply;test:twb-prices::only_an_admin_sets_what_a_person_costs_after_seeing_how_many_hours_change,
+F05616,merged:F03827,the tasks area parses its own field; price rules take 0 as a price
+F05617,merged:F09235,the profit report data of the reports area
+F05618,test:twb-prices::a_project_cost_is_logged_listed_changed_and_deleted,
+F05619,test:twb-prices::a_cost_is_the_latest_row_that_began_else_the_undated_row_else_unknown,
+F05620,test:twb-prices::the_currency_is_the_projects_then_the_clients_then_the_offices,
+F05621,test:twb-prices::a_saved_price_stays_when_the_settings_change_and_is_saved_again_when_the_hour_moves,the time area must call snapshot::pin_new and pin_changed when it writes an entry
+F05622,test:twb-prices::a_saved_price_stays_when_the_settings_change_and_is_saved_again_when_the_hour_moves,the time area must call snapshot::pin_new and pin_changed when it writes an entry
+F05623,test:twb-prices::a_cost_row_saves_its_cost_on_the_hours_of_its_days_also_billed_ones_and_deleting_it_goes_back,
+F05624,test:twb-prices::leaving_a_task_or_a_priced_place_drops_its_price_and_a_billed_hour_keeps_it,the time area must call snapshot::pin_changed
+F05625,test:twb-prices::a_cost_row_saves_its_cost_on_the_hours_of_its_days_also_billed_ones_and_deleting_it_goes_back,
+F05626,test:twb-prices::a_cost_row_saves_its_cost_on_the_hours_of_its_days_also_billed_ones_and_deleting_it_goes_back,
+F05627,setting:currency,
+F05628,perm:manage_project_costs,
+F05629,merged:F05627,the start value of the office currency is the setting itself
+F05630,column:currencies.code,
+F05631,column:exchange_rates.id,
+F05632,column:extra_goods.id,
+F05633,column:project_costs.id,
+F05634,column:project_fees.id,
+F05635,column:rate_overrides.id,
+F05636,column:user_cost_rates.id,
