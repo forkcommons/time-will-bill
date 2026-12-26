@@ -119,23 +119,36 @@ fn give_number(tx: &Tx, inv: &mut Invoice, change: &StatusChange, new: Status) -
 
 /// Marks the hours on the lines of an issued bill as paid with its number.
 pub(crate) fn mark_hours(tx: &Tx, inv: &Invoice) -> Result<usize> {
-    Ok(tx.execute(
-        "UPDATE time_entries SET paid = 1, invoice_number = ?1 WHERE id IN
-           (SELECT time_entry_id FROM invoice_time_links WHERE invoice_id = ?2
-             AND released_at IS NULL AND invoice_item_id IS NOT NULL)",
-        params![inv.invoice_number, inv.id],
-    )?)
+    let ids: Vec<i64> = {
+        let mut q = tx.prepare(
+            "SELECT time_entry_id FROM invoice_time_links WHERE invoice_id = ?1
+               AND released_at IS NULL AND invoice_item_id IS NOT NULL ORDER BY id",
+        )?;
+        let rows = q.query_map([inv.id], |x| x.get(0))?;
+        rows.collect::<twb_core::rusqlite::Result<_>>()?
+    };
+    twb_time::billing::mark_paid(tx, &inv.invoice_number, &ids)
 }
 
 /// Changes the status of a bill and does what goes with it.
 pub fn set(tx: &Tx, id: i64, change: &StatusChange) -> Result<Invoice> {
+    Ok(set_with_warnings(tx, id, change)?.0)
+}
+
+/// Changes the status of a bill and does what goes with it, and returns what the caller should
+/// tell the person (stock that could not be reserved or reduced).
+pub fn set_with_warnings(
+    tx: &Tx,
+    id: i64,
+    change: &StatusChange,
+) -> Result<(Invoice, Vec<String>)> {
     let mut inv = store::get(tx, id)?;
     let before = inv.clone();
     let new = Status::parse(change.new_status.trim())
         .ok_or_else(|| Error::field("new_status", "Unknown status."))?;
     let old = inv.status();
     if new == old {
-        return Ok(inv);
+        return Ok((inv, Vec::new()));
     }
     if matches!(new, Status::Draft | Status::Issued) && old != Status::Draft {
         return Err(
@@ -198,6 +211,21 @@ pub fn set(tx: &Tx, id: i64, change: &StatusChange) -> Result<Invoice> {
             params![day, change.payment_method, change.payment_reference, id],
         )?;
     }
+    // Stock: reserved lines are kept, and stock goes down when the office says so for sent or paid.
+    let mut warnings = Vec::new();
+    let reduce = (new == Status::Sent
+        && old != Status::Sent
+        && tx.setting::<bool>("inventory_reduce_on_invoice_sent")?)
+        || (new == Status::Paid
+            && old != Status::Paid
+            && tx.setting::<bool>("inventory_reduce_on_invoice_paid")?);
+    if reduce {
+        let actor = tx.actor().user_id;
+        warnings.extend(twb_stock::reservations::ensure_invoice_reservations(
+            tx, id, actor,
+        )?);
+        warnings.extend(twb_stock::reservations::reduce_for_invoice(tx, id, actor)?);
+    }
     let inv = store::get(tx, id)?;
     tx.log(
         Change::updated("invoice", id, &inv.invoice_number)
@@ -214,7 +242,7 @@ pub fn set(tx: &Tx, id: i64, change: &StatusChange) -> Result<Invoice> {
         // The copy of what went out.
         crate::sent::keep(tx, &inv, new.name())?;
     }
-    Ok(inv)
+    Ok((inv, warnings))
 }
 
 /// The money on a bill changed. `paid` is the amount paid now (`None`: the sum of the bill's

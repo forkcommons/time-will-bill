@@ -1,10 +1,13 @@
 //! Idempotency keys for API write retries, as `app/utils/api_idempotency.py`.
 //!
-//! A key belongs to one API key, one scope and one `Idempotency-Key` header. Its first reply is kept
-//! for 24 hours and sent again when the same key comes back. `POST /api/v1/time-entries` uses the
-//! scope `post:time_entries`.
+//! A key belongs to one API key, one scope and one `Idempotency-Key` header, and to one method,
+//! path and body. Its first reply is kept for 24 hours and sent again when the same call comes
+//! back. A second equal call while the first runs gets 409; the same key with another request
+//! gets 422. Errors are not kept.
 
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use twb_core::registry::IdempotencyStart;
 use twb_core::rusqlite::OptionalExtension;
 use twb_core::serde_json::{Value, json};
 use twb_core::{Reader, Result, Tx};
@@ -12,6 +15,8 @@ use twb_core::{Reader, Result, Tx};
 pub const TTL_SECONDS: i64 = 24 * 3600;
 pub const MAX_KEY_LEN: usize = 128;
 pub const SCOPE_POST_TIME_ENTRY: &str = "post:time_entries";
+/// A reserved key whose handler never finished is free again after this many seconds.
+const STALE_RESERVATION_SECONDS: i64 = 300;
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
@@ -31,48 +36,33 @@ pub fn normalize_key(header_value: Option<&str>) -> Option<String> {
     Some(text.to_owned())
 }
 
-/// A saved reply.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StoredReply {
-    pub status_code: u16,
-    pub body: String,
+/// The saved request and reply of one key, in `response_body`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Envelope {
+    method: String,
+    path: String,
+    body: String,
+    reply: Value,
 }
 
-/// `lookup_idempotent_response`: the saved reply, when it is younger than 24 hours.
-pub fn lookup(
-    r: &Reader,
-    api_token_id: i64,
-    scope: &str,
-    key: &str,
-) -> Result<Option<StoredReply>> {
-    let now = r.now();
-    let cutoff = now.add_seconds(-TTL_SECONDS);
-    let row: Option<(i64, String, twb_core::Instant)> = r
-        .query_row(
-            "SELECT response_status, response_body, created_at FROM api_idempotency_keys
-             WHERE api_token_id = ?1 AND scope = ?2 AND key_hash = ?3",
-            (api_token_id, scope, hash_key(key)),
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )
-        .optional()?;
-    Ok(row.and_then(|(status, body, created_at)| {
-        (created_at >= cutoff).then(|| StoredReply {
-            status_code: u16::try_from(status).unwrap_or(0),
-            body,
-        })
-    }))
+fn parse_envelope(text: &str) -> Option<Envelope> {
+    serde_json::from_str(text).ok()
 }
 
-/// `store_idempotent_response`: keeps a reply for 24 hours. An expired row with the same key is
-/// replaced; a fresh row keeps its first reply.
-pub fn store(
+/// Reserves the key for this call, or says what happened before:
+/// - the same method, path and body with a saved success: replay it;
+/// - the same key with another method, path or body: 422;
+/// - an equal call still running: 409;
+/// - nothing before, or a reservation left by a crash: the handler runs now.
+pub fn begin(
     tx: &Tx,
     api_token_id: i64,
     scope: &str,
     key: &str,
-    status_code: u16,
-    body: &Value,
-) -> Result<()> {
+    method: &str,
+    path: &str,
+    body_hash: &str,
+) -> Result<IdempotencyStart> {
     let now = tx.now();
     let cutoff = now.add_seconds(-TTL_SECONDS);
     let key_hash = hash_key(key);
@@ -81,25 +71,120 @@ pub fn store(
          WHERE api_token_id = ?1 AND scope = ?2 AND key_hash = ?3 AND created_at < ?4",
         (api_token_id, scope, &key_hash, cutoff),
     )?;
+    let row: Option<(i64, String, twb_core::Instant)> = tx
+        .query_row(
+            "SELECT response_status, response_body, created_at FROM api_idempotency_keys
+             WHERE api_token_id = ?1 AND scope = ?2 AND key_hash = ?3",
+            (api_token_id, scope, &key_hash),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()?;
+    if let Some((status, body, created_at)) = row {
+        if status == 0 {
+            let stale = created_at < now.add_seconds(-STALE_RESERVATION_SECONDS);
+            if !stale {
+                return Ok(IdempotencyStart::Conflict);
+            }
+            tx.execute(
+                "DELETE FROM api_idempotency_keys
+                 WHERE api_token_id = ?1 AND scope = ?2 AND key_hash = ?3",
+                (api_token_id, scope, &key_hash),
+            )?;
+        } else {
+            match parse_envelope(&body) {
+                Some(envelope)
+                    if envelope.method == method
+                        && envelope.path == path
+                        && envelope.body == body_hash =>
+                {
+                    return Ok(IdempotencyStart::Replay(
+                        u16::try_from(status).unwrap_or(200),
+                        envelope.reply,
+                    ));
+                }
+                Some(_) => return Ok(IdempotencyStart::Mismatch),
+                None => {
+                    tx.execute(
+                        "DELETE FROM api_idempotency_keys
+                         WHERE api_token_id = ?1 AND scope = ?2 AND key_hash = ?3",
+                        (api_token_id, scope, &key_hash),
+                    )?;
+                }
+            }
+        }
+    }
+    let placeholder = Envelope {
+        method: method.to_owned(),
+        path: path.to_owned(),
+        body: body_hash.to_owned(),
+        reply: Value::Null,
+    };
     tx.execute(
-        "INSERT OR IGNORE INTO api_idempotency_keys
+        "INSERT INTO api_idempotency_keys
              (api_token_id, scope, key_hash, response_status, response_body, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+         VALUES (?1, ?2, ?3, 0, ?4, ?5)",
         (
             api_token_id,
             scope,
             &key_hash,
-            i64::from(status_code),
-            serde_json::to_string(body)?,
+            serde_json::to_string(&placeholder)?,
             now,
+        ),
+    )?;
+    Ok(IdempotencyStart::Proceed)
+}
+
+/// Keeps the successful reply of a reserved key for 24 hours.
+pub fn finish(
+    tx: &Tx,
+    api_token_id: i64,
+    scope: &str,
+    key: &str,
+    status_code: u16,
+    reply: &Value,
+) -> Result<()> {
+    let key_hash = hash_key(key);
+    let current: Option<String> = tx
+        .query_row(
+            "SELECT response_body FROM api_idempotency_keys
+             WHERE api_token_id = ?1 AND scope = ?2 AND key_hash = ?3 AND response_status = 0",
+            (api_token_id, scope, &key_hash),
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(text) = current else {
+        return Ok(());
+    };
+    let mut envelope = parse_envelope(&text).unwrap_or(Envelope {
+        method: String::new(),
+        path: String::new(),
+        body: String::new(),
+        reply: Value::Null,
+    });
+    envelope.reply = reply.clone();
+    tx.execute(
+        "UPDATE api_idempotency_keys SET response_status = ?1, response_body = ?2
+         WHERE api_token_id = ?3 AND scope = ?4 AND key_hash = ?5 AND response_status = 0",
+        (
+            i64::from(status_code),
+            serde_json::to_string(&envelope)?,
+            api_token_id,
+            scope,
+            &key_hash,
         ),
     )?;
     Ok(())
 }
 
-/// `replay_response`: the JSON of a saved reply, also when it is only text.
-pub fn replay(reply: &StoredReply) -> Value {
-    serde_json::from_str(&reply.body).unwrap_or_else(|_| json!({"message": reply.body.clone()}))
+/// Frees a reserved key after a failed handler.
+pub fn abort(tx: &Tx, api_token_id: i64, scope: &str, key: &str) -> Result<()> {
+    let key_hash = hash_key(key);
+    tx.execute(
+        "DELETE FROM api_idempotency_keys
+         WHERE api_token_id = ?1 AND scope = ?2 AND key_hash = ?3 AND response_status = 0",
+        (api_token_id, scope, &key_hash),
+    )?;
+    Ok(())
 }
 
 /// Removes the saved replies older than 24 hours. Safe to call at any time.
@@ -111,24 +196,74 @@ pub fn cleanup(tx: &Tx) -> Result<usize> {
     )?)
 }
 
-/// [`lookup`] as the core route guard uses it: status and saved body.
-pub fn lookup_raw(
+/// Reads a saved reply for a test: status and the reply value.
+pub fn lookup(
     r: &Reader,
     api_token_id: i64,
     scope: &str,
     key: &str,
-) -> Result<Option<(u16, String)>> {
-    Ok(lookup(r, api_token_id, scope, key)?.map(|reply| (reply.status_code, reply.body)))
+    method: &str,
+    path: &str,
+    body_hash: &str,
+) -> Result<Option<(u16, Value)>> {
+    let cutoff = r.now().add_seconds(-TTL_SECONDS);
+    let row: Option<(i64, String, twb_core::Instant)> = r
+        .query_row(
+            "SELECT response_status, response_body, created_at FROM api_idempotency_keys
+             WHERE api_token_id = ?1 AND scope = ?2 AND key_hash = ?3",
+            (api_token_id, scope, hash_key(key)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()?;
+    Ok(row.and_then(|(status, body, created_at)| {
+        if status == 0 || created_at < cutoff {
+            return None;
+        }
+        parse_envelope(&body).and_then(|envelope| {
+            (envelope.method == method && envelope.path == path && envelope.body == body_hash)
+                .then(|| (u16::try_from(status).unwrap_or(200), envelope.reply))
+        })
+    }))
 }
 
-/// [`store`] as the core route guard uses it.
-pub fn store_json(
+/// [`begin`] as the core route guard uses it.
+pub fn begin_hook(
+    tx: &Tx,
+    api_token_id: i64,
+    scope: &str,
+    key: &str,
+    method: &str,
+    path: &str,
+    body_hash: &str,
+) -> Result<IdempotencyStart> {
+    begin(tx, api_token_id, scope, key, method, path, body_hash)
+}
+
+/// [`finish`] as the core route guard uses it.
+pub fn finish_hook(
     tx: &Tx,
     api_token_id: i64,
     scope: &str,
     key: &str,
     status_code: u16,
-    body: &serde_json::Value,
+    reply: &Value,
 ) -> Result<()> {
-    store(tx, api_token_id, scope, key, status_code, body)
+    finish(tx, api_token_id, scope, key, status_code, reply)
+}
+
+/// [`abort`] as the core route guard uses it.
+pub fn abort_hook(tx: &Tx, api_token_id: i64, scope: &str, key: &str) -> Result<()> {
+    abort(tx, api_token_id, scope, key)
+}
+
+/// A saved reply in the old shape, for code that reads one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredReply {
+    pub status_code: u16,
+    pub body: String,
+}
+
+/// `replay_response`: the JSON of a saved reply, also when it is only text.
+pub fn replay(reply: &StoredReply) -> Value {
+    serde_json::from_str(&reply.body).unwrap_or_else(|_| json!({"message": reply.body.clone()}))
 }

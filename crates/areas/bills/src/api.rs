@@ -2,6 +2,7 @@
 
 use serde::Deserialize;
 use ts_rs::TS;
+use twb_core::axum::extract::Request;
 use twb_core::axum::http::StatusCode;
 use twb_core::axum::http::header;
 use twb_core::axum::response::IntoResponse;
@@ -16,7 +17,7 @@ use crate::manage::{self, FromWork};
 use crate::status::{self, StatusChange};
 use crate::store::{self, Invoice};
 use crate::view::{self, Detail, ListFilter};
-use crate::{approve, hours, send, sent};
+use crate::{approve, body, extras, hours, images, send, sent};
 
 /// One write on a bill the person may see; the reply is the whole bill.
 async fn change<F>(c: &Ctx, id: i64, act: F) -> Result<Json<Value>>
@@ -483,8 +484,8 @@ pub async fn update_line(
     Json(body): Json<LineChange>,
 ) -> Result<Json<Value>> {
     change(&c, id, move |tx, _| {
-        draft::update_line(tx, id, line, &body)?;
-        Ok(Vec::new())
+        let (_, warnings) = draft::update_line(tx, id, line, &body)?;
+        Ok(warnings)
     })
     .await
 }
@@ -677,8 +678,8 @@ pub async fn set_status(
     Json(body): Json<StatusChange>,
 ) -> Result<Json<Value>> {
     change(&c, id, move |tx, _| {
-        status::set(tx, id, &body)?;
-        Ok(Vec::new())
+        let (_, warnings) = status::set_with_warnings(tx, id, &body)?;
+        Ok(warnings)
     })
     .await
 }
@@ -792,19 +793,26 @@ pub async fn email_history(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
     Ok(Json(json!({ "emails": emails })))
 }
 
-pub async fn resend_email(c: Ctx, Path((id, mail)): Path<(i64, i64)>) -> Result<Json<Value>> {
+pub async fn resend_email(
+    c: Ctx,
+    Path((id, mail)): Path<(i64, i64)>,
+    body: twb_core::axum::body::Bytes,
+) -> Result<Json<Value>> {
     mine(&c, id).await?;
     let (to, subject) = c.read(move |r| send::mail_of(r, id, mail)).await?;
-    send_email(
-        c,
-        Path(id),
-        Json(send::SendRequest {
-            recipient_email: Some(to),
-            subject: Some(subject),
-            ..Default::default()
-        }),
-    )
-    .await
+    let mut request: send::SendRequest = if body.is_empty() {
+        send::SendRequest::default()
+    } else {
+        twb_core::serde_json::from_slice(&body)
+            .map_err(|_| Error::invalid("Invalid request body."))?
+    };
+    if request.recipient_email.is_none() {
+        request.recipient_email = Some(to);
+    }
+    if request.subject.is_none() {
+        request.subject = Some(subject);
+    }
+    send_email(c, Path(id), Json(request)).await
 }
 
 pub async fn link(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
@@ -1045,4 +1053,833 @@ pub async fn public_pdf(c: Ctx, Path(token): Path<String>) -> Result<Response> {
     let out = crate::pdf::render(&c.app, id, false).await?;
     // Receipts and supplier bills are what the client is billed for, so they go along, as by mail.
     files::download(out.bytes, &format!("{}.pdf", out.number))
+}
+
+// ---------------------------------------------------------------------------
+// Costs, expenses, supplier bills, goods
+// ---------------------------------------------------------------------------
+
+async fn done_msg(
+    c: &Ctx,
+    id: i64,
+    act: impl FnOnce(&Tx, &User) -> Result<Vec<String>> + Send + 'static,
+    message: &'static str,
+    cleanup: Option<String>,
+) -> Result<Json<Value>> {
+    let user = c.user()?;
+    let result = c
+        .write(move |tx| {
+            store::visible(tx, &user, id)?;
+            let warnings = act(tx, &user)?;
+            let mut detail = view::detail(tx, id)?;
+            detail.warnings = warnings;
+            Ok(detail)
+        })
+        .await;
+    match result {
+        Ok(detail) => {
+            let mut out = reply(&detail)?.0;
+            out["message"] = json!(message);
+            Ok(Json(out))
+        }
+        Err(e) => {
+            if let Some(path) = cleanup {
+                let _ = c.app.files().delete(&path).await;
+            }
+            Err(e)
+        }
+    }
+}
+
+async fn stored_receipt(c: &Ctx, body: &body::Body, field: &str) -> Result<Option<String>> {
+    let Some(file) = body::find_file(&body.files, field) else {
+        return Ok(None);
+    };
+    let stored = twb_expenses::store::save_receipt(c.app.files(), &file.name, &file.bytes).await?;
+    Ok(Some(stored.path))
+}
+
+pub async fn not_logged(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
+    let user = c.user()?;
+    let rows = c
+        .read(move |r| {
+            let inv = store::visible(r, &user, id)?;
+            extras::not_logged(r, &inv)
+        })
+        .await?;
+    Ok(Json(json!({ "rows": rows })))
+}
+
+pub async fn log_cost(c: Ctx, Path(id): Path<i64>, req: Request) -> Result<Json<Value>> {
+    let body = body::read(req).await?;
+    let v = &body.value;
+    let repeat = body::text(v, "repeat").unwrap_or_else(|| "once".into());
+    let repeat = match repeat.to_ascii_lowercase().as_str() {
+        "monthly" => "monthly",
+        "monthly_ask" => "monthly_ask",
+        _ => "once",
+    }
+    .to_owned();
+    let new = extras::NewCost {
+        project_id: body::id(v, "project_id")?.unwrap_or(0),
+        description: body::text(v, "description").unwrap_or_default(),
+        category_id: body::id(v, "category_id")?,
+        category: body::text(v, "category"),
+        amount: body::amount(v, "amount")?,
+        cost_date: body::date(v, "cost_date", false)?
+            .ok_or_else(|| Error::field("cost_date", "This field is required."))?,
+        notes: body::text(v, "notes"),
+        repeat,
+        recurring_cost_id: body::id(v, "recurring_cost_id")?,
+        receipt_path: None,
+    };
+    let stored = stored_receipt(&c, &body, "receipt_file").await?;
+    let new = extras::NewCost {
+        receipt_path: stored.clone(),
+        ..new
+    };
+    let message = match new.repeat.as_str() {
+        "monthly" => {
+            "Cost logged and added to the invoice; it repeats every month with the same amount."
+        }
+        "monthly_ask" => {
+            "Cost logged and added to the invoice; every month's draft will ask for its amount."
+        }
+        _ => "Cost logged and added to the invoice.",
+    };
+    done_msg(
+        &c,
+        id,
+        move |tx, user| {
+            extras::log_cost(tx, user, id, &new)?;
+            Ok(Vec::new())
+        },
+        message,
+        stored,
+    )
+    .await
+}
+
+pub async fn log_expense(c: Ctx, Path(id): Path<i64>, req: Request) -> Result<Json<Value>> {
+    let user = c.user()?;
+    let body = body::read(req).await?;
+    let v = &body.value;
+    let paid_by = body::id(v, "user_id")?.unwrap_or(user.id);
+    let exists = c
+        .read(move |r| {
+            let found: Option<i64> = r
+                .query_row(
+                    "SELECT id FROM users WHERE id = ?1 AND is_active = 1",
+                    [paid_by],
+                    |x| x.get(0),
+                )
+                .ok();
+            if found.is_none() {
+                return Err(Error::field("user_id", "Choose who paid from the list."));
+            }
+            Ok(())
+        })
+        .await;
+    exists?;
+    let may_approve = user.is_admin || user.can_any(&["view_all_time_entries", "approve_expenses"]);
+    let new = extras::NewExpense {
+        user_id: paid_by,
+        project_id: body::id(v, "project_id")?,
+        title: body::text(v, "title").unwrap_or_default(),
+        category: body::text(v, "category").unwrap_or_default(),
+        amount: body::amount(v, "amount")?,
+        expense_date: body::date(v, "expense_date", false)?
+            .ok_or_else(|| Error::field("expense_date", "This field is required."))?,
+        notes: body::text(v, "notes"),
+        reimbursable: body::flag(v, "reimbursable"),
+        receipt_path: None,
+        approver_id: may_approve.then_some(user.id),
+    };
+    let stored = stored_receipt(&c, &body, "receipt_file").await?;
+    let new = extras::NewExpense {
+        receipt_path: stored.clone(),
+        ..new
+    };
+    done_msg(
+        &c,
+        id,
+        move |tx, _| {
+            extras::log_expense(tx, id, &new)?;
+            Ok(Vec::new())
+        },
+        "Expense logged and added to the invoice.",
+        stored,
+    )
+    .await
+}
+
+pub async fn log_missing_cost(c: Ctx, Path(id): Path<i64>, req: Request) -> Result<Json<Value>> {
+    let body = body::read(req).await?;
+    let v = &body.value;
+    let new = extras::MissingCost {
+        project_id: body::id(v, "project_id")?,
+        description: body::text(v, "description").unwrap_or_default(),
+        category_id: body::id(v, "category_id")?,
+        category: body::text(v, "category"),
+        recurring_cost_id: body::id(v, "recurring_cost_id")?,
+        amount: body::amount(v, "amount")?,
+        receipt_path: None,
+    };
+    let stored = stored_receipt(&c, &body, "receipt_file").await?;
+    let new = extras::MissingCost {
+        receipt_path: stored.clone(),
+        ..new
+    };
+    done_msg(
+        &c,
+        id,
+        move |tx, user| {
+            extras::log_missing_cost(tx, user, id, &new)?;
+            Ok(Vec::new())
+        },
+        "Cost logged and added to the invoice.",
+        stored,
+    )
+    .await
+}
+
+pub async fn make_missing_recurring(
+    c: Ctx,
+    Path(id): Path<i64>,
+    req: Request,
+) -> Result<Json<Value>> {
+    let body = body::read(req).await?;
+    let v = &body.value;
+    let amount = match body::amount(v, "amount") {
+        Ok(a) => a,
+        Err(_) => body::amount(v, "last_amount")?,
+    };
+    let new = extras::MissingCost {
+        project_id: body::id(v, "project_id")?,
+        description: body::text(v, "description").unwrap_or_default(),
+        category_id: body::id(v, "category_id")?,
+        category: body::text(v, "category"),
+        recurring_cost_id: body::id(v, "recurring_cost_id")?,
+        amount,
+        receipt_path: None,
+    };
+    done_msg(
+        &c,
+        id,
+        move |tx, user| {
+            extras::make_cost_recurring(tx, user, id, &new)?;
+            Ok(Vec::new())
+        },
+        "It now repeats every month from the next period; log this period's cost with +.",
+        None,
+    )
+    .await
+}
+
+pub async fn link_costs(c: Ctx, Path(id): Path<i64>, req: Request) -> Result<Json<Value>> {
+    let body = body::read(req).await?;
+    let v = &body.value;
+    let mut pairs: Vec<(i64, i64)> = Vec::new();
+    if let Some(items) = v.get("links").and_then(|l| l.as_array()) {
+        for item in items {
+            let cost = body::id(item, "cost_id")?
+                .or_else(|| body::id(item, "cost").ok().flatten())
+                .ok_or_else(|| Error::field("links", "Pick the line that bills each cost."))?;
+            let line = body::id(item, "line_id")?
+                .or_else(|| body::id(item, "line").ok().flatten())
+                .ok_or_else(|| Error::field("links", "Pick the line that bills each cost."))?;
+            pairs.push((cost, line));
+        }
+    }
+    if let Some(map) = v.as_object() {
+        for (key, value) in map {
+            if let Some(rest) = key.strip_prefix("line_for_") {
+                let cost: i64 = rest
+                    .parse()
+                    .map_err(|_| Error::field("links", "Pick the line that bills each cost."))?;
+                let line = match value {
+                    twb_core::serde_json::Value::String(s) => {
+                        let s = s.trim();
+                        if s.is_empty() {
+                            continue;
+                        }
+                        s.parse::<i64>().map_err(|_| {
+                            Error::field("links", "Pick the line that bills each cost.")
+                        })?
+                    }
+                    twb_core::serde_json::Value::Number(n) => n.as_i64().ok_or_else(|| {
+                        Error::field("links", "Pick the line that bills each cost.")
+                    })?,
+                    _ => continue,
+                };
+                pairs.push((cost, line));
+            }
+        }
+    }
+    let count = pairs.len();
+    done_msg(
+        &c,
+        id,
+        move |tx, _| {
+            extras::link_costs(tx, id, &pairs)?;
+            Ok(Vec::new())
+        },
+        "Costs linked to their lines.",
+        None,
+    )
+    .await
+    .map(|out| {
+        let mut value = out.0;
+        value["linked"] = json!(count);
+        Json(value)
+    })
+}
+
+pub async fn approve_expense(
+    c: Ctx,
+    Path(expense): Path<i64>,
+    req: Request,
+) -> Result<Json<Value>> {
+    let user = c.user()?;
+    let body = body::read(req).await?;
+    let v = &body.value;
+    let notes = body::text(v, "notes").or_else(|| body::text(v, "approval_notes"));
+    let user_check = user.clone();
+    let invoice_id: Option<i64> = c
+        .read(move |r| {
+            let expense = twb_expenses::store::get(r, expense)?;
+            if !twb_expenses::invoice::expense_visible(r, &user_check, &expense)? {
+                return Err(Error::forbidden());
+            }
+            if let Some(invoice) = expense.invoice_id {
+                store::visible(r, &user_check, invoice)?;
+            }
+            Ok(expense.invoice_id)
+        })
+        .await?;
+    let uid = user.id;
+    c.write(move |tx| extras::approve_expense(tx, &user, expense, notes.as_deref()))
+        .await?;
+    let _ = uid;
+    match invoice_id {
+        Some(id) => {
+            let detail = c.read(move |r| view::detail(r, id)).await?;
+            let mut out = reply(&detail)?.0;
+            out["message"] = json!("Expense approved.");
+            Ok(Json(out))
+        }
+        None => Ok(Json(
+            json!({"success": true, "message": "Expense approved."}),
+        )),
+    }
+}
+
+fn parse_good(v: &Value) -> Result<twb_prices::goods::GoodInput> {
+    let has = |k: &str| v.get(k).is_some();
+    let text_opt = |k: &str| -> Option<String> {
+        if has(k) {
+            Some(body::raw_text(v, k).unwrap_or_default())
+        } else {
+            None
+        }
+    };
+    let dec_opt = |k: &str| -> Result<Option<twb_core::Dec4>> {
+        if !has(k) {
+            return Ok(None);
+        }
+        match body::raw_text(v, k) {
+            None => Err(Error::field(k, "This field is required.")),
+            Some(s) if s.trim().is_empty() => Err(Error::field(k, "This field is required.")),
+            Some(s) => twb_core::Dec4::parse(s.trim())
+                .map(Some)
+                .map_err(|_| Error::field(k, "Invalid amount")),
+        }
+    };
+    let bool_opt = |k: &str| -> Option<bool> { has(k).then(|| body::flag(v, k)) };
+    let stock = if has("stock_item_id") {
+        Some(body::id(v, "stock_item_id")?)
+    } else {
+        None
+    };
+    Ok(twb_prices::goods::GoodInput {
+        name: text_opt("name"),
+        description: text_opt("description"),
+        category: text_opt("category"),
+        quantity: dec_opt("quantity")?,
+        unit_price: dec_opt("unit_price")?,
+        sku: text_opt("sku"),
+        billable: bool_opt("billable"),
+        currency_code: text_opt("currency_code"),
+        stock_item_id: stock,
+    })
+}
+
+pub async fn update_good(
+    c: Ctx,
+    Path((id, good)): Path<(i64, i64)>,
+    req: Request,
+) -> Result<Json<Value>> {
+    let body = body::read(req).await?;
+    let input = parse_good(&body.value)?;
+    done_msg(
+        &c,
+        id,
+        move |tx, _| {
+            extras::update_good(tx, id, good, &input)?;
+            Ok(Vec::new())
+        },
+        "Good saved.",
+        None,
+    )
+    .await
+}
+
+// ---------------------------------------------------------------------------
+// Supplier bills and receipts
+// ---------------------------------------------------------------------------
+
+fn file_name(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().unwrap_or(path)
+}
+
+pub async fn cost_bill(
+    c: Ctx,
+    Path((id, cost)): Path<(i64, i64)>,
+    req: Request,
+) -> Result<Response> {
+    let user = c.user()?;
+    if req.method() == twb_core::axum::http::Method::GET {
+        let (path, name) = c
+            .read(move |r| {
+                store::visible(r, &user, id)?;
+                let found = twb_prices::projectcosts::get(r, cost)?;
+                if found.invoice_id != Some(id) {
+                    return Err(Error::not_found("Cost not found."));
+                }
+                let path = found
+                    .receipt_path
+                    .ok_or_else(|| Error::not_found("There is no bill for this cost."))?;
+                let name = found.description;
+                Ok((path, name))
+            })
+            .await?;
+        return c
+            .app
+            .files()
+            .download(
+                &path,
+                &format!(
+                    "{}.{}",
+                    name,
+                    file_name(&path)
+                        .rsplit_once('.')
+                        .map(|(_, e)| e)
+                        .unwrap_or("pdf")
+                ),
+            )
+            .await;
+    }
+    let body = body::read(req).await?;
+    c.read(move |r| {
+        store::visible(r, &user, id)?;
+        let inv = store::get(r, id)?;
+        store::require_draft(&inv)?;
+        let found = twb_prices::projectcosts::get(r, cost)?;
+        if found.invoice_id != Some(id) {
+            return Err(Error::not_found("Cost not found."));
+        }
+        Ok(())
+    })
+    .await?;
+    let stored = stored_receipt(&c, &body, "receipt_file").await?;
+    let Some(stored) = stored else {
+        return Err(Error::field("receipt_file", "No file provided"));
+    };
+    let old_path = c
+        .read(move |r| {
+            let found = twb_prices::projectcosts::get(r, cost)?;
+            Ok(found.receipt_path)
+        })
+        .await?;
+    let cleanup = stored.clone();
+    let path_for_tx = stored.clone();
+    let result = c
+        .write(move |tx| {
+            let inv = store::get(tx, id)?;
+            store::require_draft(&inv)?;
+            twb_prices::projectcosts::set_receipt_path(tx, cost, Some(&path_for_tx))?;
+            let mut detail = view::detail(tx, id)?;
+            detail.warnings = Vec::new();
+            Ok(detail)
+        })
+        .await;
+    match result {
+        Ok(detail) => {
+            if let Some(old) = old_path {
+                let _ = c.app.files().delete(&old).await;
+            }
+            let mut out = reply(&detail)?.0;
+            out["message"] = json!("Bill saved.");
+            Ok(Json(out).into_response())
+        }
+        Err(e) => {
+            let _ = c.app.files().delete(&cleanup).await;
+            Err(e)
+        }
+    }
+}
+
+pub async fn expense_receipt(
+    c: Ctx,
+    Path((id, expense)): Path<(i64, i64)>,
+    req: Request,
+) -> Result<Response> {
+    let user = c.user()?;
+    let current: Option<String> = c
+        .read(move |r| {
+            store::visible(r, &user, id)?;
+            let found = twb_expenses::store::get(r, expense)?;
+            if found.invoice_id != Some(id) {
+                return Err(Error::not_found("Expense not found."));
+            }
+            Ok(found.receipt_path)
+        })
+        .await?;
+    if req.method() == twb_core::axum::http::Method::GET {
+        let Some(path) = current else {
+            return Err(Error::not_found("There is no receipt for this expense."));
+        };
+        let name = format!(
+            "receipt.{}",
+            file_name(&path)
+                .rsplit_once('.')
+                .map(|(_, e)| e)
+                .unwrap_or("pdf")
+        );
+        return c.app.files().download(&path, &name).await;
+    }
+    let body = body::read(req).await?;
+    c.read(move |r| {
+        let inv = store::get(r, id)?;
+        store::require_draft(&inv)?;
+        Ok(())
+    })
+    .await?;
+    let stored = stored_receipt(&c, &body, "receipt_file").await?;
+    let Some(stored) = stored else {
+        return Err(Error::field("receipt_file", "No file provided"));
+    };
+    let path_for_tx = stored.clone();
+    let cleanup = stored;
+    let old_path = current;
+    let result = c
+        .write(move |tx| {
+            let inv = store::get(tx, id)?;
+            store::require_draft(&inv)?;
+            let found = twb_expenses::store::get(tx, expense)?;
+            if found.invoice_id != Some(id) {
+                return Err(Error::not_found("Expense not found."));
+            }
+            twb_expenses::store::set_receipt_path(tx, expense, Some(&path_for_tx))?;
+            let mut detail = view::detail(tx, id)?;
+            detail.warnings = Vec::new();
+            Ok(detail)
+        })
+        .await;
+    match result {
+        Ok(detail) => {
+            if let Some(old) = old_path {
+                let _ = c.app.files().delete(&old).await;
+            }
+            let mut out = reply(&detail)?.0;
+            out["message"] = json!("Receipt saved.");
+            Ok(Json(out).into_response())
+        }
+        Err(e) => {
+            let _ = c.app.files().delete(&cleanup).await;
+            Err(e)
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Decorative pictures of a bill
+// ---------------------------------------------------------------------------
+
+fn dec_field(v: &Value, key: &str, default: twb_core::Dec4) -> Result<twb_core::Dec4> {
+    match v.get(key) {
+        None | Some(Value::Null) => Ok(default),
+        Some(Value::String(s)) if s.trim().is_empty() => Ok(default),
+        Some(w) => {
+            let text = match w {
+                Value::String(s) => s.trim().to_owned(),
+                Value::Number(n) => n.to_string(),
+                _ => return Err(Error::field(key, "Invalid number.")),
+            };
+            twb_core::Dec4::parse(&text).map_err(|_| Error::field(key, "Invalid number."))
+        }
+    }
+}
+
+fn opt_dec_field(v: &Value, key: &str) -> Result<Option<Option<twb_core::Dec4>>> {
+    if v.get(key).is_none() {
+        return Ok(None);
+    }
+    match v.get(key) {
+        None => Ok(None),
+        Some(Value::Null) => Ok(Some(None)),
+        Some(Value::String(s)) if s.trim().is_empty() => Ok(Some(None)),
+        Some(w) => {
+            let text = match w {
+                Value::String(s) => s.trim().to_owned(),
+                Value::Number(n) => n.to_string(),
+                _ => return Err(Error::field(key, "Invalid number.")),
+            };
+            twb_core::Dec4::parse(&text)
+                .map(|d| Some(Some(d)))
+                .map_err(|_| Error::field(key, "Invalid number."))
+        }
+    }
+}
+
+fn int_field(v: &Value, key: &str, default: i64) -> Result<i64> {
+    match v.get(key) {
+        None | Some(Value::Null) => Ok(default),
+        Some(Value::Number(n)) => n
+            .as_i64()
+            .ok_or_else(|| Error::field(key, "Invalid number.")),
+        Some(Value::String(s)) if s.trim().is_empty() => Ok(default),
+        Some(Value::String(s)) => s
+            .trim()
+            .parse::<i64>()
+            .map_err(|_| Error::field(key, "Invalid number.")),
+        Some(_) => Err(Error::field(key, "Invalid number.")),
+    }
+}
+
+pub async fn list_images(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
+    let user = c.user()?;
+    let found = c
+        .read(move |r| {
+            store::visible(r, &user, id)?;
+            images::list(r, id)
+        })
+        .await?;
+    Ok(Json(json!({ "images": found })))
+}
+
+pub async fn upload_image(c: Ctx, Path(id): Path<i64>, req: Request) -> Result<Json<Value>> {
+    let user = c.user()?;
+    let body = body::read(req).await?;
+    let v = &body.value;
+    let who = user.clone();
+    c.read(move |r| {
+        store::visible(r, &who, id)?;
+        Ok(())
+    })
+    .await?;
+    let file = body::find_file(&body.files, "file")
+        .or_else(|| body::find_file(&body.files, "image"))
+        .ok_or_else(|| Error::field("file", "No file provided"))?;
+    let stored = c
+        .app
+        .files()
+        .save(
+            "invoice_images",
+            &file.name,
+            &file.bytes,
+            twb_core::files::Rules::IMAGES,
+        )
+        .await?;
+    let new = images::NewImage {
+        filename: stored.name.clone(),
+        original_filename: file.name.clone(),
+        file_path: stored.path.clone(),
+        file_size: i64::try_from(stored.size).unwrap_or(0),
+        mime_type: Some(stored.mime.to_owned()),
+        position_x: dec_field(v, "position_x", twb_core::Dec4::ZERO)?,
+        position_y: dec_field(v, "position_y", twb_core::Dec4::ZERO)?,
+        width: opt_dec_field(v, "width")?.flatten(),
+        height: opt_dec_field(v, "height")?.flatten(),
+        opacity: dec_field(v, "opacity", twb_core::Dec4::from_int(1)?)?,
+        z_index: int_field(v, "z_index", 0)?,
+    };
+    let path = stored.path.clone();
+    let uid = user.id;
+    let result = c
+        .write(move |tx| {
+            store::visible(tx, &user, id)?;
+            images::create(tx, id, uid, &new)
+        })
+        .await;
+    match result {
+        Ok(image) => Ok(Json(json!({"success": true, "image": image}))),
+        Err(e) => {
+            let _ = c.app.files().delete(&path).await;
+            Err(e)
+        }
+    }
+}
+
+pub async fn update_image(
+    c: Ctx,
+    Path((id, image)): Path<(i64, i64)>,
+    req: Request,
+) -> Result<Json<Value>> {
+    let user = c.user()?;
+    let body = body::read(req).await?;
+    let v = &body.value;
+    let change = images::ImageChange {
+        position_x: (v.get("position_x").is_some() && v.get("position_x") != Some(&Value::Null))
+            .then(|| dec_field(v, "position_x", twb_core::Dec4::ZERO))
+            .transpose()?,
+        position_y: (v.get("position_y").is_some() && v.get("position_y") != Some(&Value::Null))
+            .then(|| dec_field(v, "position_y", twb_core::Dec4::ZERO))
+            .transpose()?,
+        width: opt_dec_field(v, "width")?,
+        height: opt_dec_field(v, "height")?,
+        opacity: (v.get("opacity").is_some() && v.get("opacity") != Some(&Value::Null))
+            .then(|| {
+                dec_field(
+                    v,
+                    "opacity",
+                    twb_core::Dec4::from_int(1).unwrap_or(twb_core::Dec4::ZERO),
+                )
+            })
+            .transpose()?,
+        z_index: (v.get("z_index").is_some() && v.get("z_index") != Some(&Value::Null))
+            .then(|| int_field(v, "z_index", 0))
+            .transpose()?,
+    };
+    let updated = c
+        .write(move |tx| {
+            store::visible(tx, &user, id)?;
+            images::update(tx, id, image, &change)
+        })
+        .await?;
+    Ok(Json(json!({"success": true, "image": updated})))
+}
+
+pub async fn delete_image(c: Ctx, Path((id, image)): Path<(i64, i64)>) -> Result<Json<Value>> {
+    let user = c.user()?;
+    let old = c
+        .write(move |tx| {
+            store::visible(tx, &user, id)?;
+            images::delete(tx, id, image)
+        })
+        .await?;
+    let _ = c.app.files().delete(&old.file_path).await;
+    Ok(Json(json!({"success": true})))
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct ImageQuery {
+    pub format: Option<String>,
+}
+
+pub async fn image_base64(
+    c: Ctx,
+    Path((id, image)): Path<(i64, i64)>,
+    Query(q): Query<ImageQuery>,
+    headers: twb_core::axum::http::HeaderMap,
+) -> Result<Response> {
+    let user = c.user()?;
+    let found = c
+        .read(move |r| {
+            store::visible(r, &user, id)?;
+            images::get(r, id, image)
+        })
+        .await?;
+    let bytes = c.app.files().read(&found.file_path).await?;
+    let wants_json = q.format.as_deref() == Some("json")
+        || headers
+            .get("accept")
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.to_ascii_lowercase().contains("application/json"));
+    if wants_json {
+        use base64::Engine;
+        let mime = found
+            .mime_type
+            .clone()
+            .unwrap_or_else(|| match found.file_extension.as_str() {
+                ".jpg" | ".jpeg" => "image/jpeg".into(),
+                ".png" => "image/png".into(),
+                ".gif" => "image/gif".into(),
+                ".webp" => "image/webp".into(),
+                ".svg" => "image/svg+xml".into(),
+                _ => "application/octet-stream".into(),
+            });
+        let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
+        return Ok(Json(json!({
+            "success": true,
+            "data_uri": format!("data:{mime};base64,{encoded}"),
+            "mime_type": mime,
+        }))
+        .into_response());
+    }
+    let name = found.original_filename.clone();
+    let response = twb_core::files::download(bytes, &name)?;
+    Ok(response)
+}
+
+// ---------------------------------------------------------------------------
+// Step 1 of a draft
+// ---------------------------------------------------------------------------
+
+pub async fn step_one_get(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
+    let user = c.user()?;
+    let out = c.read(move |r| crate::step_one::view(r, &user, id)).await?;
+    Ok(Json(json!(out)))
+}
+
+pub async fn step_one_update(
+    c: Ctx,
+    Path(id): Path<i64>,
+    Json(body): Json<crate::step_one::StepOneInput>,
+) -> Result<Json<Value>> {
+    let user = c.user()?;
+    let (detail, warnings) = c
+        .write(move |tx| {
+            let (_, warnings) = crate::step_one::update(tx, &user, id, &body)?;
+            let mut detail = view::detail(tx, id)?;
+            detail.warnings = warnings.clone();
+            Ok((detail, warnings))
+        })
+        .await?;
+    let mut out = reply(&detail)?.0;
+    out["message"] = json!("Invoice details saved.");
+    let _ = warnings;
+    Ok(Json(out))
+}
+
+/// `POST /api/v1/invoices/step-1/summary`: the warnings step 1 shows for these choices.
+pub async fn step_one_summary(
+    c: Ctx,
+    Json(body): Json<crate::step_one::StepOneInput>,
+) -> Result<Json<Value>> {
+    let user = c.user()?;
+    let Some(id) = body.invoice_id else {
+        return Ok(Json(json!({"warnings": []})));
+    };
+    let warns = c
+        .read(move |r| {
+            let inv = store::visible(r, &user, id)?;
+            let projects = body
+                .project_ids
+                .clone()
+                .unwrap_or_else(|| extras::draft_projects(r, &inv).unwrap_or_default());
+            crate::step_one::warnings(
+                r,
+                inv.client_id,
+                &projects,
+                body.from.or(inv.period_start),
+                body.to.or(inv.period_end),
+                body.client_entries,
+                body.no_project,
+                Some(inv.id),
+            )
+        })
+        .await?;
+    Ok(Json(json!({"warnings": warns})))
 }

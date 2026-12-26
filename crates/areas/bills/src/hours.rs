@@ -890,10 +890,7 @@ pub fn remove_entry(
     )?;
     release_dropped(tx, invoice, &[entry])?;
     if non_billable {
-        tx.execute(
-            "UPDATE time_entries SET billable = 0 WHERE id = ?1",
-            [entry],
-        )?;
+        twb_time::billing::set_billable(tx, &[entry], false)?;
     }
     let left: Vec<i64> = item
         .entry_ids()
@@ -952,11 +949,7 @@ pub fn release_time(tx: &Tx, invoice: i64, reason: &str) -> Result<usize> {
          WHERE invoice_id = ?3 AND released_at IS NULL",
         params![tx.now(), reason, invoice],
     )?;
-    tx.execute(
-        "UPDATE time_entries SET paid = 0, invoice_number = NULL
-         WHERE id IN (SELECT value FROM json_each(?1)) AND paid = 1 AND invoice_number = ?2",
-        params![twb_core::serde_json::to_string(&ids)?, inv.invoice_number],
-    )?;
+    twb_time::billing::release_paid(tx, &inv.invoice_number, &ids)?;
     twb_prices::costlines::release_invoice(tx, invoice)?;
     twb_prices::fees::release_invoice(tx, invoice)?;
     if cancelled {

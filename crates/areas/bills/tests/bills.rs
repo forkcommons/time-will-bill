@@ -16,6 +16,7 @@ async fn app() -> TestApp {
         twb_clients::area(),
         twb_prices::area(),
         twb_expenses::area(),
+        twb_stock::area(),
         twb_bills::area(),
     ])
     .await;
@@ -1041,4 +1042,381 @@ async fn cost_lines_are_grouped_again_without_losing_money() {
         .await,
         2
     );
+}
+
+#[tokio::test]
+async fn a_cost_and_an_expense_are_logged_and_approved_on_the_draft() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let bill = make(
+        &admin,
+        json!({ "client_id": 1, "project_id": 1, "tax_rate": "0" }),
+    )
+    .await;
+    let inv = id(&bill);
+    let cost = admin
+        .post(
+            &format!("{BASE}/{inv}/costs"),
+            json!({ "project_id": 1, "description": "Hosting fee", "category": "Software", "amount": "25", "cost_date": "2026-03-02" }),
+        )
+        .await;
+    assert_eq!(cost.status, 200, "{}", cost.json);
+    assert_eq!(
+        cost.json["invoice"]["costs"].as_array().map(|a| a.len()),
+        Some(1)
+    );
+    assert!(
+        cost.json["invoice"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|i| i["kind"] == "cost")
+    );
+    let expense = admin
+        .post(
+            &format!("{BASE}/{inv}/expenses"),
+            json!({ "title": "Taxi", "category": "Travel", "amount": "15", "expense_date": "2026-03-02" }),
+        )
+        .await;
+    assert_eq!(expense.status, 200, "{}", expense.json);
+    let expenses = expense.json["invoice"]["expenses"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert_eq!(expenses.len(), 1);
+    let eid = expenses[0]["id"].as_i64().unwrap();
+    // The person who may approve logs it: it is approved at once.
+    assert_eq!(expenses[0]["status"], "approved");
+    assert_eq!(money(&expense.json["invoice"]["total_amount"]), 40.0);
+    let other = app.member().await;
+    let refused = other
+        .post(
+            &format!("/api/v1/invoices/expenses/{eid}/approve"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(refused.status, 403, "{}", refused.json);
+    // A pending one waits until an approver says yes.
+    app.write(move |tx| {
+        tx.execute(
+            "UPDATE expenses SET status = 'pending', approved_by = NULL, approved_at = NULL WHERE id = ?1",
+            [eid],
+        )?;
+        Ok(())
+    })
+    .await;
+    let approved = admin
+        .post(
+            &format!("/api/v1/invoices/expenses/{eid}/approve"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(approved.status, 200, "{}", approved.json);
+    assert_eq!(
+        approved.json["invoice"]["expenses"][0]["status"],
+        "approved"
+    );
+}
+
+#[tokio::test]
+async fn receipts_go_into_the_pdf() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let bill = make(
+        &admin,
+        json!({ "client_id": 1, "project_id": 1, "tax_rate": "0" }),
+    )
+    .await;
+    let inv = id(&bill);
+    let base = admin.get(&format!("{BASE}/{inv}/pdf")).await;
+    assert_eq!(base.status, 200);
+    let stored = app
+        .app
+        .files()
+        .save(
+            "receipts",
+            "receipt.pdf",
+            &base.body,
+            twb_core::files::Rules::DOCUMENTS,
+        )
+        .await
+        .expect("store the receipt");
+    let expense = admin
+        .post(
+            &format!("{BASE}/{inv}/expenses"),
+            json!({ "title": "Taxi", "category": "Travel", "amount": "15", "expense_date": "2026-03-02" }),
+        )
+        .await;
+    assert_eq!(expense.status, 200, "{}", expense.json);
+    let eid = expense.json["invoice"]["expenses"][0]["id"]
+        .as_i64()
+        .unwrap();
+    let path = stored.path.clone();
+    app.write(move |tx| {
+        tx.execute(
+            "UPDATE expenses SET receipt_path = ?1 WHERE id = ?2",
+            params![path, eid],
+        )?;
+        Ok(())
+    })
+    .await;
+    let patched = admin
+        .patch(&format!("{BASE}/{inv}"), json!({ "attach_receipts": true }))
+        .await;
+    assert_eq!(patched.status, 200, "{}", patched.json);
+    let with_receipt = admin.get(&format!("{BASE}/{inv}/pdf")).await;
+    assert_eq!(with_receipt.status, 200);
+    assert!(with_receipt.body.starts_with(b"%PDF"));
+    assert!(
+        with_receipt.body.len() > base.body.len() + 200,
+        "the receipt pages are added to the bill PDF"
+    );
+}
+
+#[tokio::test]
+async fn stock_is_reserved_on_a_draft_line_and_reduced_when_sent() {
+    let app = app().await;
+    let admin = app.admin().await;
+    app.write(|tx| {
+        tx.set_setting("inventory_auto_reserve_on_invoice", "true")?;
+        tx.execute(
+            "INSERT INTO stock_items (id, sku, name, unit, is_active, is_trackable, currency_code, created_at, updated_at, created_by)
+             VALUES (1, 'CHAIR-1', 'Chair', 'pcs', 1, 1, 'EUR', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', 1)",
+            [],
+        )?;
+        tx.execute(
+            "INSERT INTO warehouses (id, name, code, is_active, created_at, updated_at, created_by)
+             VALUES (1, 'Main', 'MAIN', 1, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', 1)",
+            [],
+        )?;
+        tx.execute(
+            "INSERT INTO warehouse_stock (warehouse_id, stock_item_id, quantity_on_hand, quantity_reserved, created_at, updated_at)
+             VALUES (1, 1, 100000, 0, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+            [],
+        )?;
+        Ok(())
+    })
+    .await;
+    let bill = make(
+        &admin,
+        json!({ "client_id": 1, "project_id": 1, "tax_rate": "0", "lines": [
+            { "description": "Chair", "quantity": "2", "unit_price": "50" }
+        ] }),
+    )
+    .await;
+    let inv = id(&bill);
+    let line = bill["items"][0]["id"].as_i64().unwrap();
+    let put = admin
+        .put(
+            &format!("{BASE}/{inv}/lines/{line}"),
+            json!({ "stock_item_id": 1, "warehouse_id": 1, "quantity": "2" }),
+        )
+        .await;
+    assert_eq!(put.status, 200, "{}", put.json);
+    assert_eq!(put.json["invoice"]["items"][0]["stock_left"], 8.0);
+    let reserved = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT coalesce(sum(quantity), 0) FROM stock_reservations WHERE reservation_type = 'invoice'
+                 AND reservation_id = ?1 AND status = 'reserved'",
+                [inv],
+                |x| x.get::<_, i64>(0),
+            )?)
+        })
+        .await;
+    assert_eq!(reserved, 20000, "two pieces reserved");
+    let put3 = admin
+        .put(
+            &format!("{BASE}/{inv}/lines/{line}"),
+            json!({ "quantity": "3" }),
+        )
+        .await;
+    assert_eq!(put3.status, 200, "{}", put3.json);
+    let reserved3 = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT coalesce(sum(quantity), 0) FROM stock_reservations WHERE reservation_type = 'invoice'
+                 AND reservation_id = ?1 AND status = 'reserved'",
+                [inv],
+                |x| x.get::<_, i64>(0),
+            )?)
+        })
+        .await;
+    assert_eq!(reserved3, 30000, "three pieces reserved");
+    let (code, body) = status(&admin, inv, "sent").await;
+    assert_eq!(code, 200, "{body}");
+    let on_hand = app
+        .read(|r| {
+            Ok(r.query_row(
+                "SELECT quantity_on_hand FROM warehouse_stock WHERE warehouse_id = 1 AND stock_item_id = 1",
+                [],
+                |x| x.get::<_, i64>(0),
+            )?)
+        })
+        .await;
+    assert_eq!(on_hand, 70000, "three pieces left the warehouse");
+    let fulfilled = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT count(*) FROM stock_reservations WHERE reservation_type = 'invoice'
+                 AND reservation_id = ?1 AND status = 'fulfilled'",
+                [inv],
+                |x| x.get::<_, i64>(0),
+            )?)
+        })
+        .await;
+    assert_eq!(fulfilled, 1);
+}
+
+#[tokio::test]
+async fn a_draft_goes_back_to_step_one_and_hours_are_collected_again() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let first = entry(&app, admin.user_id, 1, "2026-02-10", 3600).await;
+    let second = entry(&app, admin.user_id, 1, "2026-02-20", 3600).await;
+    let made = admin
+        .post(
+            &format!("{BASE}/from-work"),
+            json!({ "client_id": 1, "project_ids": [1], "from": "2026-02-01", "to": "2026-02-28",
+                    "time_entry_ids": [first, second], "tax_rate": "0" }),
+        )
+        .await;
+    assert_eq!(made.status, 201, "{}", made.json);
+    let inv = id(&made.json["invoice"]);
+    let view = admin.get(&format!("{BASE}/{inv}/step-1")).await;
+    assert_eq!(view.status, 200, "{}", view.json);
+    assert_eq!(view.json["project_ids"], json!([1]));
+    assert_eq!(view.json["from"], "2026-02-01");
+    assert_eq!(view.json["to"], "2026-02-28");
+    let saved = admin
+        .post(
+            &format!("{BASE}/{inv}/step-1"),
+            json!({ "project_ids": [1], "from": "2026-02-15", "to": "2026-02-28",
+                    "hours_layout": "task", "issue_date": "2026-03-04", "due_date": "2026-04-03", "tax_rate": "0" }),
+        )
+        .await;
+    assert_eq!(saved.status, 200, "{}", saved.json);
+    let lines = saved.json["invoice"]["items"].as_array().unwrap();
+    let entries: Vec<i64> = lines
+        .iter()
+        .flat_map(|l| l["entries"].as_array().cloned().unwrap_or_default())
+        .map(|e| e["id"].as_i64().unwrap())
+        .collect();
+    assert!(entries.contains(&second));
+    assert!(
+        !entries.contains(&first),
+        "the hour before the new period goes back to unbilled"
+    );
+}
+
+#[tokio::test]
+async fn an_email_sent_with_a_template_carries_its_html() {
+    let app = app().await;
+    let admin = app.admin().await;
+    app.write(|tx| {
+        tx.execute(
+            "INSERT INTO invoice_templates (id, name, html, css, is_default, created_at, updated_at)
+             VALUES (1, 'Friendly', '<p>Hello {{ invoice.client_name }}, {{ custom_message }}</p>', 'p { color: red; }', 0, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+            [],
+        )?;
+        Ok(())
+    })
+    .await;
+    let bill = make(
+        &admin,
+        json!({ "client_id": 1, "project_id": 1, "tax_rate": "0" }),
+    )
+    .await;
+    let inv = id(&bill);
+    let sent = admin
+        .post(
+            &format!("{BASE}/{inv}/send-email"),
+            json!({ "recipient_email": "client@example.test", "email_template_id": 1, "custom_message": "See you soon" }),
+        )
+        .await;
+    assert_eq!(sent.status, 200, "{}", sent.json);
+    let mails = app.mails().await;
+    assert_eq!(mails.len(), 1);
+    let html = mails[0].html.clone().unwrap_or_default();
+    assert!(html.contains("Hello Acme, See you soon"), "{html}");
+    assert!(html.contains("color: red"));
+}
+
+#[tokio::test]
+async fn a_good_on_the_draft_is_edited() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let bill = make(
+        &admin,
+        json!({ "client_id": 1, "project_id": 1, "tax_rate": "0" }),
+    )
+    .await;
+    let inv = id(&bill);
+    let added = admin
+        .post(
+            &format!("{BASE}/{inv}/goods"),
+            json!({ "name": "Printer", "quantity": "1", "unit_price": "100", "category": "product" }),
+        )
+        .await;
+    assert_eq!(added.status, 200, "{}", added.json);
+    let good = added.json["invoice"]["goods"][0]["id"].as_i64().unwrap();
+    let saved = admin
+        .post(
+            &format!("{BASE}/{inv}/goods/{good}"),
+            json!({ "name": "Printer XL", "quantity": "2", "unit_price": "120", "category": "product" }),
+        )
+        .await;
+    assert_eq!(saved.status, 200, "{}", saved.json);
+    assert_eq!(saved.json["invoice"]["goods"][0]["name"], "Printer XL");
+    assert_eq!(money(&saved.json["invoice"]["total_amount"]), 240.0);
+}
+
+#[tokio::test]
+async fn a_line_taken_off_the_draft_frees_its_stock_reservation() {
+    let app = app().await;
+    let admin = app.admin().await;
+    app.write(|tx| {
+        tx.set_setting("inventory_auto_reserve_on_invoice", "true")?;
+        tx.execute(
+            "INSERT INTO stock_items (id, sku, name, unit, is_active, is_trackable, currency_code, created_at, updated_at, created_by)
+             VALUES (1, 'DESK-1', 'Desk', 'pcs', 1, 1, 'EUR', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', 1)",
+            [],
+        )?;
+        tx.execute(
+            "INSERT INTO warehouses (id, name, code, is_active, created_at, updated_at, created_by)
+             VALUES (1, 'Main', 'MAIN', 1, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', 1)",
+            [],
+        )?;
+        Ok(())
+    })
+    .await;
+    let bill = make(
+        &admin,
+        json!({ "client_id": 1, "project_id": 1, "tax_rate": "0", "lines": [
+            { "description": "Desk", "quantity": "1", "unit_price": "200" }
+        ] }),
+    )
+    .await;
+    let inv = id(&bill);
+    let line = bill["items"][0]["id"].as_i64().unwrap();
+    let put = admin
+        .put(
+            &format!("{BASE}/{inv}/lines/{line}"),
+            json!({ "stock_item_id": 1, "warehouse_id": 1 }),
+        )
+        .await;
+    assert_eq!(put.status, 200, "{}", put.json);
+    let gone = admin.delete(&format!("{BASE}/{inv}/lines/{line}")).await;
+    assert_eq!(gone.status, 200, "{}", gone.json);
+    let reserved = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT count(*) FROM stock_reservations WHERE reservation_type = 'invoice'
+                 AND reservation_id = ?1 AND status = 'reserved'",
+                [inv],
+                |x| x.get::<_, i64>(0),
+            )?)
+        })
+        .await;
+    assert_eq!(reserved, 0, "no reservation stays after the line is gone");
 }

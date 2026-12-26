@@ -199,6 +199,8 @@ pub fn create(
         .max(1);
     let billable = bool_field(body, "billable", true);
     let is_active = bool_field(body, "is_active", true);
+    let ask_amount = bool_field(body, "ask_amount", false);
+    let start_date = date_field_opt(body, "start_date", "start date")?.unwrap_or(next_run_date);
     let currency = match body.get("currency_code").and_then(|v| v.as_str()) {
         Some(text) if !text.trim().is_empty() => text.trim().to_ascii_uppercase(),
         _ => crate::currency_for(tx, Some(project_id), None)?,
@@ -211,8 +213,8 @@ pub fn create(
     tx.execute(
         "INSERT INTO recurring_project_costs (project_id, user_id, description, category, category_id, amount,
              billable, currency_code, frequency, interval, next_run_date, start_date, end_date, is_active,
-             created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11, ?12, ?13, ?14, ?14)",
+             ask_amount, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?16)",
         params![
             project_id,
             user.id,
@@ -225,8 +227,10 @@ pub fn create(
             frequency,
             interval,
             next_run_date,
+            start_date,
             end_date,
             is_active,
+            ask_amount,
             now,
         ],
     )?;
@@ -234,6 +238,38 @@ pub fn create(
     let cost = find(tx, id)?.ok_or_else(|| Error::internal("recurring cost not saved"))?;
     tx.log(Change::created("recurring_project_cost", id, &cost.description).after(&cost))?;
     Ok(cost)
+}
+
+/// After a cost of this recurring one was logged for the period that ends at `end`: an asking one
+/// remembers the amount, and `next_run_date` moves past the period (never back).
+pub fn after_logged(tx: &Tx, id: i64, amount: Option<Dec4>, end: Date) -> Result<()> {
+    let Some(rec) = find(tx, id)? else {
+        return Ok(());
+    };
+    let amount = if rec.ask_amount {
+        amount.unwrap_or(rec.amount)
+    } else {
+        rec.amount
+    };
+    let mut day = rec.next_run_date;
+    if frequency_ok(&rec.frequency) {
+        let anchor = rec.start_date.unwrap_or(rec.next_run_date);
+        for _ in 0..10000 {
+            if day > end {
+                break;
+            }
+            match next_run_date(&rec.frequency, rec.interval, day, anchor) {
+                Ok(next) if next > day => day = next,
+                _ => break,
+            }
+        }
+    }
+    tx.execute(
+        "UPDATE recurring_project_costs SET amount = ?1, next_run_date = ?2, last_generated_at = ?3,
+             updated_at = ?3 WHERE id = ?4",
+        params![amount, day, tx.now(), id],
+    )?;
+    Ok(())
 }
 
 pub fn update(tx: &Tx, user: &User, id: i64, body: &serde_json::Value) -> Result<RecurringCost> {

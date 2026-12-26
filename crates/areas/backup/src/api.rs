@@ -3,9 +3,13 @@
 //! /admin/backup/delete/<filename>, /admin/restore, /api/backup/restore.
 
 use serde::Deserialize;
+use twb_core::axum::body::to_bytes;
 use twb_core::axum::extract::{FromRequest, Multipart, Request};
 use twb_core::axum::http::StatusCode;
 use twb_core::axum::response::Response;
+use twb_core::rusqlite::OptionalExtension;
+use twb_core::serde_json::Value;
+use twb_core::web::Upload;
 use twb_core::{Ctx, Error, Json, Path, Query, Result};
 
 use crate::store::{
@@ -61,10 +65,99 @@ pub async fn delete(c: Ctx, Path(filename): Path<String>) -> Result<Json<DeleteR
     Ok(Json(store::delete(&c.app, &filename).await?))
 }
 
+/// The secret key choice of a restore: the old `secret.key` file, or go on without it.
+async fn read_options(req: Request) -> Result<store::RestoreOptions> {
+    let is_form = req
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.to_ascii_lowercase().starts_with("multipart/form-data"));
+    if is_form {
+        let upload = <Upload as FromRequest<()>>::from_request(req, &()).await?;
+        let without_key = upload.fields.get("without_key").is_some_and(|v| {
+            matches!(
+                v.trim().to_ascii_lowercase().as_str(),
+                "1" | "true" | "yes" | "on"
+            )
+        });
+        let secret_key = upload
+            .files
+            .iter()
+            .find(|f| f.field == "secret_key" && !f.bytes.is_empty() && f.bytes.len() <= 1024)
+            .map(|f| f.bytes.clone());
+        return Ok(store::RestoreOptions {
+            secret_key,
+            without_key,
+        });
+    }
+    let bytes = to_bytes(req.into_body(), 1024 * 1024)
+        .await
+        .map_err(|_| Error::invalid("The body could not be read."))?;
+    if bytes.is_empty() {
+        return Ok(store::RestoreOptions::default());
+    }
+    let value: Value = serde_json::from_slice(&bytes)
+        .map_err(|_| Error::invalid("The body is not valid JSON."))?;
+    let without_key = value
+        .get("without_key")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    Ok(store::RestoreOptions {
+        secret_key: None,
+        without_key,
+    })
+}
+
 /// `POST /api/v1/backups/{filename}/restore`: restore from a backup in the backup folder.
-pub async fn restore_existing(c: Ctx, Path(filename): Path<String>) -> Result<Json<RestoreReply>> {
+pub async fn restore_existing(
+    c: Ctx,
+    Path(filename): Path<String>,
+    req: Request,
+) -> Result<Json<RestoreReply>> {
     let _user = c.user()?;
-    Ok(Json(store::restore_existing(&c.app, &filename).await?))
+    let options = read_options(req).await?;
+    Ok(Json(
+        store::restore_existing_with(&c.app, &filename, options).await?,
+    ))
+}
+
+/// `POST /api/v1/backups/secret-key`: an administrator downloads `secret.key` after typing the
+/// password again. Keep it in another place: a backup holds only its fingerprint.
+pub async fn secret_key(c: Ctx, Json(input): Json<Value>) -> Result<Json<Value>> {
+    let user = c.user()?;
+    let id = user.id;
+    let password = input
+        .get("password")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    let hash: Option<String> = c
+        .read(move |r| {
+            Ok(
+                r.query_row("SELECT password_hash FROM users WHERE id = ?1", [id], |x| {
+                    x.get(0)
+                })
+                .optional()?
+                .flatten(),
+            )
+        })
+        .await?;
+    let ok = twb_core::tokio::task::spawn_blocking(move || {
+        twb_core::auth::verify_password(&password, hash.as_deref())
+    })
+    .await
+    .map_err(Error::internal)?;
+    if !ok {
+        return Err(Error::field("password", "The password is not right."));
+    }
+    let path = c.app.data_dir().join("secret.key");
+    let bytes = std::fs::read(&path)
+        .map_err(|_| Error::internal("secret.key is missing or cannot be read"))?;
+    use base64::Engine;
+    Ok(Json(serde_json::json!({
+        "filename": "secret.key",
+        "content_base64": base64::engine::general_purpose::STANDARD.encode(bytes),
+    })))
 }
 
 /// `POST /api/v1/backups/restore`: restore from an uploaded backup archive (`backup_file` or `file`).
@@ -81,12 +174,13 @@ pub async fn restore_upload(c: Ctx, req: Request) -> Result<Json<RestoreReply>> 
         )
     };
     // Keep room for the database, its safety copy and the files that come back.
-    let free = store::free_bytes(&dir);
+    // Without the free space the upload does not start.
+    let free = store::free_bytes(&dir)?;
     let db_size = std::fs::metadata(c.app.database_path())
         .map(|m| m.len())
         .unwrap_or(0);
     let reserve = db_size.saturating_mul(2).saturating_add(32 * 1024 * 1024);
-    let limit = free.map(|f| f.saturating_sub(reserve)).unwrap_or(u64::MAX);
+    let limit = free.saturating_sub(reserve);
     if limit == 0 {
         return Err(too_big());
     }
@@ -105,17 +199,42 @@ pub async fn restore_upload(c: Ctx, req: Request) -> Result<Json<RestoreReply>> 
         .take(16)
         .collect();
     let temp = dir.join(format!("restore_{suffix}.zip"));
+    // The upload file goes away at every end, also a failed one.
+    struct TempRestoreFile(std::path::PathBuf);
+    impl Drop for TempRestoreFile {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+    let _temp_guard = TempRestoreFile(temp.clone());
     let read = async {
         let mut form = Multipart::from_request(req, &())
             .await
             .map_err(|_| Error::invalid("The upload could not be read."))?;
         let mut chosen: Option<String> = None;
+        let mut secret_key: Option<Vec<u8>> = None;
+        let mut without_key = false;
         while let Some(mut field) = form
             .next_field()
             .await
             .map_err(|_| Error::invalid("The upload could not be read."))?
         {
             let field_name = field.name().unwrap_or_default().to_owned();
+            if field_name == "without_key" {
+                let text = field.text().await.unwrap_or_default();
+                without_key = matches!(
+                    text.trim().to_ascii_lowercase().as_str(),
+                    "1" | "true" | "yes" | "on"
+                );
+                continue;
+            }
+            if field_name == "secret_key" {
+                let bytes = field.bytes().await.unwrap_or_default();
+                if !bytes.is_empty() && bytes.len() <= 1024 {
+                    secret_key = Some(bytes.to_vec());
+                }
+                continue;
+            }
             let Some(file_name) = field.file_name().map(str::to_owned) else {
                 continue;
             };
@@ -140,25 +259,18 @@ pub async fn restore_upload(c: Ctx, req: Request) -> Result<Json<RestoreReply>> 
                 std::io::Write::write_all(&mut out, &chunk).map_err(Error::internal)?;
             }
             chosen = Some(file_name);
-            if preferred {
-                break;
-            }
         }
-        Ok::<Option<String>, Error>(chosen)
+        Ok::<Option<(String, Option<Vec<u8>>, bool)>, Error>(
+            chosen.map(|name| (name, secret_key, without_key)),
+        )
     }
     .await;
-    let chosen = match read {
-        Ok(chosen) => chosen,
-        Err(e) => {
-            let _ = std::fs::remove_file(&temp);
-            return Err(e);
-        }
+    let (file_name, secret_key, without_key) =
+        read?.ok_or_else(|| Error::invalid("No backup file provided"))?;
+    let options = store::RestoreOptions {
+        secret_key,
+        without_key,
     };
-    let Some(file_name) = chosen else {
-        let _ = std::fs::remove_file(&temp);
-        return Err(Error::invalid("No backup file provided"));
-    };
-    let reply = store::restore_from_file(&c.app, &file_name, &temp).await;
-    let _ = std::fs::remove_file(&temp);
+    let reply = store::restore_from_file_with(&c.app, &file_name, &temp, options, None).await;
     Ok(Json(reply?))
 }
