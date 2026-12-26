@@ -1,0 +1,69 @@
+id,where,note
+F08888,route:GET /api/harvest-move-in/status;route:GET /api/v1/harvest-move-in/status;test:twb-harvest::fetch_check_load_and_zip_work_against_a_stand_in_harvest,the old API status address and the new one give the same reply
+F08889,route:POST /api/import/harvest;test:twb-harvest::a_non_admin_cannot_use_the_move_in_doors,old address answers 410 and points to the Move in from Harvest page
+F08890,route:POST /api/v1/harvest-move-in/fetch;test:twb-harvest::wrong_input_and_order_are_refused_with_plain_text,"reply has status, error, message, ok and started"
+F08891,route:POST /api/v1/harvest-move-in/fetch;test:twb-harvest::fetch_check_load_and_zip_work_against_a_stand_in_harvest,account_id and token are the input
+F08892,route:POST /api/v1/harvest-move-in/load;test:twb-harvest::fetch_check_load_and_zip_work_against_a_stand_in_harvest,bring-in alias of load
+F08893,route:POST /api/v1/harvest-move-in/check;test:twb-harvest::fetch_check_load_and_zip_work_against_a_stand_in_harvest,
+F08894,route:POST /api/v1/harvest-move-in/fetch;test:twb-harvest::fetch_check_load_and_zip_work_against_a_stand_in_harvest,copy alias of fetch
+F08895,route:POST /api/v1/harvest-move-in/fetch;test:twb-harvest::fetch_check_load_and_zip_work_against_a_stand_in_harvest,
+F08896,route:POST /api/v1/harvest-move-in/load;test:twb-harvest::fetch_check_load_and_zip_work_against_a_stand_in_harvest,load alias
+F08897,route:POST /api/v1/harvest-move-in/start-over;test:twb-harvest::start_over_removes_an_unloaded_copy_and_the_status,reset alias of start-over
+F08898,route:POST /api/v1/harvest-move-in/retry-files;test:twb-harvest::missing_files_are_shown_and_retried,
+F08899,route:POST /api/v1/harvest-move-in/fetch;test:twb-harvest::fetch_check_load_and_zip_work_against_a_stand_in_harvest,start alias of fetch
+F08900,route:POST /api/v1/harvest-move-in/start-over;test:twb-harvest::start_over_removes_an_unloaded_copy_and_the_status,
+F08901,none: the new program has no demo mode. the old Flask DEMO_MODE flag does not exist,old Flask before_request guard
+F08902,screen:/harvest-move-in,Bring it in button
+F08903,screen:/harvest-move-in,Check button
+F08904,screen:/harvest-move-in,Copy my data button
+F08905,screen:/harvest-move-in;route:GET /api/v1/harvest-move-in/bill-pdfs.zip;test:twb-harvest::fetch_check_load_and_zip_work_against_a_stand_in_harvest,Download old bill PDFs (ZIP) button and door
+F08906,screen:/harvest-move-in,Start over button
+F08907,screen:/harvest-move-in,Try the missing files again button
+F08908,route:POST /api/v1/harvest-move-in/fetch;test:twb-harvest::a_wrong_token_fails_with_plain_text,a failed job answers with status failed and a plain error text
+F08909,route:GET /api/v1/harvest-move-in/status;test:twb-harvest::a_dead_running_job_shows_stopped_and_can_retry,"status running, stopped or failed"
+F08910,route:POST /api/v1/harvest-move-in/fetch;test:twb-harvest::fetch_check_load_and_zip_work_against_a_stand_in_harvest,"stand-in refuses a wrong Authorization, Harvest-Account-Id or User-Agent"
+F08911,screen:/harvest-move-in;test:twb-harvest::a_dead_running_job_shows_stopped_and_can_retry,"screen shows running, stopped and failed banners"
+F08912,route:POST /api/v1/harvest-move-in/fetch;test:twb-harvest::fetch_check_load_and_zip_work_against_a_stand_in_harvest,old Flask CLI command; copy is made by the screen and API now
+F08913,route:POST /api/v1/harvest-move-in/load;test:twb-harvest::fetch_check_load_and_zip_work_against_a_stand_in_harvest,old Flask CLI command; load is made by the screen and API now
+F08914,none: old hidden Flask CLI child command. the new program runs the step in the server process and writes the same status files,hidden command
+F08915,column:harvest_import_map.account_id;test:twb-harvest::load_imports_the_harvest_export_and_reports_it,
+F08916,column:harvest_import_map.created_at;test:twb-harvest::load_imports_the_harvest_export_and_reports_it,
+F08917,column:harvest_import_map.data;test:twb-harvest::a_rate_above_four_decimals_is_kept_in_the_map_and_warns,full value kept in data when a rate has more than 4 decimals
+F08918,column:harvest_import_map.harvest_id;test:twb-harvest::load_imports_the_harvest_export_and_reports_it,
+F08919,column:harvest_import_map.id;test:twb-harvest::load_imports_the_harvest_export_and_reports_it,
+F08920,column:harvest_import_map.kind;test:twb-harvest::load_imports_the_harvest_export_and_reports_it,
+F08921,column:harvest_import_map.local_id;test:twb-harvest::load_imports_the_harvest_export_and_reports_it,
+F08922,route:POST /api/v1/harvest-move-in/fetch;test:twb-harvest::fetch_check_load_and_zip_work_against_a_stand_in_harvest,fetch_all in crate module fetch
+F08923,route:POST /api/v1/harvest-move-in/fetch;route:POST /api/v1/harvest-move-in/retry-files;test:twb-harvest::missing_files_are_shown_and_retried,fetch_files in crate module files
+F08924,none: old Flask CLI registration. the commands are the move-in screen and API doors now,Flask-only registration
+F08925,test:twb-harvest::fetch_check_load_and_zip_work_against_a_stand_in_harvest,crate module fetch
+F08926,test:twb-harvest::missing_files_are_shown_and_retried,crate module files
+F08927,route:GET /api/v1/harvest-move-in/status;test:twb-harvest::a_dead_running_job_shows_stopped_and_can_retry,crate module jobs
+F08928,test:twb-harvest::load_imports_the_harvest_export_and_reports_it,crate module load
+F08929,test:twb-harvest::rate_windows_cost_rates_tasks_and_invoice_money_match_harvest,crate module money
+F08930,screen:/harvest-move-in;route:POST /api/v1/harvest-move-in/fetch,Account ID field
+F08931,screen:/harvest-move-in;route:POST /api/v1/harvest-move-in/fetch,Token field
+F08932,screen:/harvest-move-in;route:POST /api/v1/harvest-move-in/fetch,copy form posts the move-in fetch door
+F08933,test:twb-harvest::rate_windows_cost_rates_tasks_and_invoice_money_match_harvest,billed_project_harvest_ids in money.rs
+F08934,test:twb-harvest::a_rate_above_four_decimals_is_kept_in_the_map_and_warns,decimal reading in load.rs and money.rs
+F08935,test:twb-harvest::load_imports_the_harvest_export_and_reports_it,difference rows of the report view
+F08936,test:twb-harvest::fetch_check_load_and_zip_work_against_a_stand_in_harvest,stand-in users/me has access_roles administrator
+F08937,route:POST /api/v1/harvest-move-in/fetch;test:twb-harvest::fetch_check_load_and_zip_work_against_a_stand_in_harvest,company base_uri must be an HTTPS harvestapp.com address
+F08938,route:POST /api/v1/harvest-move-in/check;test:twb-harvest::wrong_input_and_order_are_refused_with_plain_text,job reply with ok and error
+F08939,test:twb-harvest::fetch_check_load_and_zip_work_against_a_stand_in_harvest,created_rows order and counts in the view
+F08940,test:twb-harvest::fetch_check_load_and_zip_work_against_a_stand_in_harvest,map_value fallback for a year key in the view
+F08941,route:POST /api/v1/harvest-move-in/fetch;test:twb-harvest::wrong_input_and_order_are_refused_with_plain_text,JSON input of the doors
+F08942,route:GET /api/v1/harvest-move-in/status;test:twb-harvest::start_over_removes_an_unloaded_copy_and_the_status,job root under the data folder
+F08943,route:GET /api/v1/harvest-move-in/status;test:twb-harvest::fetch_check_load_and_zip_work_against_a_stand_in_harvest,"status payload with can_check, can_load and reports"
+F08944,screen:/harvest-move-in;route:GET /api/v1/harvest-move-in/status,the screen polls the status door
+F08945,screen:/harvest-move-in;test:twb-harvest::fetch_check_load_and_zip_work_against_a_stand_in_harvest,money numbers shown with two decimals
+F08946,screen:/harvest-move-in;test:twb-harvest::fetch_check_load_and_zip_work_against_a_stand_in_harvest,numbers shown without exponent notation
+F08947,screen:/harvest-move-in,page GET /admin/harvest-move-in
+F08948,route:GET /api/v1/harvest-move-in/bill-pdfs.zip;screen:/harvest-move-in;test:twb-harvest::fetch_check_load_and_zip_work_against_a_stand_in_harvest,bill-pdfs.zip
+F08949,route:GET /api/v1/harvest-move-in/bill-pdfs.zip;screen:/harvest-move-in;test:twb-harvest::fetch_check_load_and_zip_work_against_a_stand_in_harvest,download-bill-pdfs alias
+F08950,route:GET /api/v1/harvest-move-in/status;route:GET /api/harvest-move-in/status,old status page address
+F08951,screen:/harvest-move-in,page GET /harvest-move-in
+F08952,screen:/harvest-move-in,"screen script parts are React state in Harvest.tsx: polling, posting and disabled actions while running"
+F08953,route:POST /api/v1/harvest-move-in/fetch;screen:/harvest-move-in,old CLI environment variable; the account number is typed on the screen
+F08954,route:POST /api/v1/harvest-move-in/fetch;screen:/harvest-move-in,old CLI environment variable; the token is typed on the screen
+F08955,column:harvest_import_map.account_id;column:harvest_import_map.kind;column:harvest_import_map.harvest_id;column:harvest_import_map.local_id;column:harvest_import_map.data;test:twb-harvest::load_imports_the_harvest_export_and_reports_it,harvest_import_map

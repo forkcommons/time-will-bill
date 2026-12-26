@@ -1698,3 +1698,51 @@ async fn the_compliance_module_doors_carry_their_old_permissions_and_scopes() {
     // The whole area has its name and exports its types.
     assert_eq!(twb_belgium::area().name, "belgium");
 }
+
+#[tokio::test]
+async fn saving_the_belgium_preset_in_the_settings_applies_its_rules() {
+    let app = app().await;
+    let boss = app.admin().await;
+    let saved = boss
+        .put(
+            "/api/v1/settings/time_entry",
+            json!({
+                "compliance_jurisdiction_preset": "belgium",
+                "compliance_standard_daily_hours": 10,
+                "compliance_standard_weekly_hours": 45,
+                "compliance_enabled": false,
+                "daily_hour_limit": 7
+            }),
+        )
+        .await;
+    assert_eq!(saved.status, 200, "{}", saved.json);
+    let over = boss.get("/api/v1/belgium/compliance").await;
+    assert_eq!(over.json["enabled"], true, "{}", over.json);
+    assert_eq!(over.json["jurisdiction_preset"], "belgium");
+    assert_eq!(over.json["standard_daily_hours"], 8);
+    assert_eq!(over.json["standard_weekly_hours"], 38);
+    assert_eq!(over.json["break_after_hours"], 6);
+    assert_eq!(over.json["min_break_minutes"], 15);
+    assert_eq!(over.json["min_daily_rest_hours"], 11);
+    assert_eq!(over.json["retention_years"], 10);
+    assert_eq!(over.json["require_workday_registration"], true);
+    let page = boss.get("/api/v1/settings/time_entry").await;
+    assert_eq!(page.json["daily_hour_limit"], 10);
+    assert_eq!(page.json["weekly_hour_limit"], 48);
+
+    // Any other preset saves what was sent.
+    let saved = boss
+        .put(
+            "/api/v1/settings/time_entry",
+            json!({
+                "compliance_jurisdiction_preset": "custom",
+                "compliance_standard_daily_hours": 7.5
+            }),
+        )
+        .await;
+    assert_eq!(saved.status, 200, "{}", saved.json);
+    assert_eq!(saved.json["compliance_standard_daily_hours"], 7.5);
+    let over = boss.get("/api/v1/belgium/compliance").await;
+    assert_eq!(over.json["jurisdiction_preset"], "custom");
+    assert_eq!(over.json["standard_daily_hours"], 7.5);
+}

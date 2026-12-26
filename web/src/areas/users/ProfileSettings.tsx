@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, Card, ErrorBox, Form, LANGUAGES, LinkButton, Loading, PageHead, Stack, t, useToast, type Field, type Values } from "../../kit";
 import type { ProfileSettings as Settings } from "./types/index.ts";
@@ -6,6 +7,125 @@ const zones = (): string[] => {
   const intl = Intl as unknown as { supportedValuesOf?: (key: string) => string[] };
   return intl.supportedValuesOf?.("timeZone") ?? ["UTC", "Europe/Amsterdam", "Europe/Rome", "America/New_York", "Asia/Tokyo"];
 };
+
+
+/** The browser push switch: asks the browser, subscribes with the program's VAPID key, saves the row. */
+function browserPushSupported(): boolean {
+  return (
+    typeof navigator !== "undefined" &&
+    "serviceWorker" in navigator &&
+    "PushManager" in window &&
+    "Notification" in window
+  );
+}
+
+function urlBase64ToUint8Array(base64: string): Uint8Array<ArrayBuffer> {
+  const padding = "=".repeat((4 - (base64.length % 4)) % 4);
+  const normal = (base64 + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const raw = window.atob(normal);
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out;
+}
+
+function BrowserPush() {
+  const [supported] = useState(browserPushSupported);
+  const [subscribed, setSubscribed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const config = useQuery({
+    queryKey: ["push", "config"],
+    queryFn: () => api.get<{ enabled: boolean; public_key: string }>("/api/v1/push/config"),
+    retry: false,
+    enabled: supported,
+  });
+
+  useEffect(() => {
+    if (!supported) return;
+    let stale = false;
+    const check = async () => {
+      try {
+        const registration = await navigator.serviceWorker.register("/service-worker.js");
+        await navigator.serviceWorker.ready;
+        const existing = await registration.pushManager.getSubscription();
+        if (!stale) setSubscribed(Boolean(existing));
+      } catch {
+        if (!stale) setMessage(t("Browser notifications are not ready on this device."));
+      }
+    };
+    void check();
+    return () => {
+      stale = true;
+    };
+  }, [supported]);
+
+  const toggle = async (on: boolean) => {
+    if (busy) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      const registration = await navigator.serviceWorker.ready;
+      if (on) {
+        const permission = await Notification.requestPermission();
+        if (permission !== "granted") {
+          setMessage(t("Permission for notifications was not given. Allow it in the browser settings and try again."));
+          return;
+        }
+        const key = config.data?.public_key ?? "";
+        if (!key) {
+          setMessage(t("Browser notifications are not ready yet. Reload the page and try again."));
+          return;
+        }
+        const subscription = await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(key),
+        });
+        const json = subscription.toJSON();
+        await api.post("/api/push/subscribe", {
+          endpoint: subscription.endpoint,
+          keys: json.keys ?? {},
+        });
+        setSubscribed(true);
+      } else {
+        const subscription = await registration.pushManager.getSubscription();
+        if (subscription) {
+          await api.post("/api/push/unsubscribe", { endpoint: subscription.endpoint }).catch(() => {});
+          await subscription.unsubscribe();
+        }
+        setSubscribed(false);
+      }
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : t("Something went wrong. Please try again."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Card title={t("Browser notifications")}>
+      <Stack gap="small">
+        {supported ? (
+          <label className="check switch">
+            <input
+              type="checkbox"
+              role="switch"
+              checked={subscribed}
+              disabled={busy}
+              onChange={(e) => void toggle(e.target.checked)}
+            />
+            <span>{t("Send browser push notifications to this device")}</span>
+          </label>
+        ) : (
+          <p className="muted">{t("This browser cannot receive push notifications. Use a newer browser or add the program to your home screen.")}</p>
+        )}
+        <p className="muted">
+          {t("You get a message when somebody names you in a chat message or a comment, and for the reminders you turned on above.")}
+        </p>
+        {message && <p role="alert" className="field-error">{message}</p>}
+      </Stack>
+    </Card>
+  );
+}
 
 export default function ProfileSettings() {
   const client = useQueryClient();
@@ -135,6 +255,23 @@ export default function ProfileSettings() {
         { name: "has_other_employers", label: t("I also work for another employer"), type: "switch", help: t("If you also work for another employer, declare it here for compliance with cumulative hour limits.") },
         { name: "other_employers_note", label: t("Note (optional)"), type: "textarea", placeholder: t("e.g. part-time at another company") },
       ], s)}
+      {card(t("Attendance Compliance"), [
+        {
+          name: "compliance_jurisdiction_preset",
+          label: t("Attendance rules preset"),
+          type: "choice",
+          placeholder: t("Use the office setting"),
+          options: [
+            { value: "custom", label: t("Custom") },
+            { value: "belgium", label: t("Belgium (2027)") },
+            { value: "eu_generic", label: t("EU generic") },
+          ],
+          help: t("Use your own attendance rules instead of the office rules."),
+        },
+        { name: "compliance_standard_daily_hours", label: t("Standard daily hours"), type: "number", help: t("Leave blank to use the office setting. Between 1 and 12.") },
+        { name: "compliance_standard_weekly_hours", label: t("Standard weekly hours"), type: "number", help: t("Leave blank to use the office setting. Between 1 and 60.") },
+      ], s)}
+      <BrowserPush />
       {card(t("Regional Settings"), [
         {
           name: "timezone",

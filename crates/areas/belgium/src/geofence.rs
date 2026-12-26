@@ -392,10 +392,7 @@ pub fn update(tx: &Tx, id: i64, change: GeofenceChange) -> Result<Geofence> {
 /// their location but lose the link, as the old program did.
 pub fn delete(tx: &Tx, id: i64) -> Result<()> {
     let old = get(tx, id)?;
-    tx.execute(
-        "UPDATE workday_sessions SET geofence_id = NULL WHERE geofence_id = ?1",
-        [id],
-    )?;
+    twb_workday::store::clear_geofence(tx, id)?;
     tx.execute("DELETE FROM geofences WHERE id = ?1", [id])?;
     tx.log(Change::deleted("geofence", id, &old.name).before(&old))?;
     tx.event("geofence.deleted", json!({"id": id, "name": old.name}))

@@ -41,7 +41,28 @@ const SETTINGS: &[Setting] = &[
         "allow_private_addresses",
         false,
         "Allow calls to addresses in your own network",
-    ),
+    )
+    .admin_only(),
+    Setting::int(
+        crate::perf::SLOW_QUERY_KEY,
+        "0",
+        "Log slower SQL statements than milliseconds (0 = off)",
+    )
+    .range(0, 600_000)
+    .admin_only(),
+    Setting::int(
+        crate::perf::SLOW_REQUEST_KEY,
+        "0",
+        "Log slower requests than milliseconds (0 = off)",
+    )
+    .range(0, 600_000)
+    .admin_only(),
+    Setting::bool(
+        crate::perf::QUERY_PROFILE_KEY,
+        false,
+        "Count SQL statements for the slow request log",
+    )
+    .admin_only(),
     Setting::bool("mail_enabled", false, "Send mail"),
     Setting::text("mail_server", "", "Mail server"),
     Setting::int("mail_port", "587", "Mail server port").range(1, 65_535),
@@ -50,11 +71,23 @@ const SETTINGS: &[Setting] = &[
     Setting::text("mail_username", "", "Mail user name"),
     Setting::secret("mail_password", "Mail password"),
     Setting::text("mail_default_sender", "", "Sender address"),
+    Setting::text("vapid_public_key", "", "Browser push public key").public(),
+    Setting::secret("vapid_private_key", "Browser push private key"),
+    Setting::text("vapid_contact_email", "", "Browser push contact address"),
 ];
 
 pub(crate) fn core_area() -> Area {
     Area::new("core")
         .settings(SETTINGS)
+        .settings_page("network", &["allow_private_addresses"])
+        .settings_page(
+            "diagnostics",
+            &[
+                crate::perf::SLOW_QUERY_KEY,
+                crate::perf::SLOW_REQUEST_KEY,
+                crate::perf::QUERY_PROFILE_KEY,
+            ],
+        )
         .routes(|r| {
             r.get(
                 "/api/v1/health",
@@ -91,6 +124,7 @@ pub(crate) fn core_area() -> Area {
                 Need::admin(),
                 retry_event,
             )
+            .get("/api/v1/push/config", Need::signed_in(), push_config)
             .get("/api/v1/openapi.json", Need::signed_in(), openapi)
         })
         .job(Job::every("core.mail", 30, |app| async move {
@@ -254,6 +288,28 @@ fn me_value(r: &Reader, user: &User) -> Result<Value> {
             None => r.setting(key),
         }
     };
+    // A person without a language of their own sees the default language of the office.
+    let language = match user
+        .language
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+    {
+        Some(code) => code.to_owned(),
+        None => {
+            let office: String = if r.registry().settings.contains_key("default_locale") {
+                r.setting("default_locale")?
+            } else {
+                String::new()
+            };
+            let office = office.trim();
+            if office.is_empty() {
+                "en".to_owned()
+            } else {
+                office.to_owned()
+            }
+        }
+    };
     for (key, value) in [
         ("office_name", json!(r.setting::<String>("company_name")?)),
         ("timezone", json!(zone)),
@@ -262,7 +318,7 @@ fn me_value(r: &Reader, user: &User) -> Result<Value> {
         ("week_start_day", json!(user.week_start_day)),
         // The old program has no other way to write hours.
         ("hours_format", json!("decimal")),
-        ("language", json!(user.language.as_deref().unwrap_or("en"))),
+        ("language", json!(language)),
         ("theme", json!(user.theme.as_deref().unwrap_or("system"))),
     ] {
         settings.insert(key.to_owned(), value);
@@ -359,7 +415,28 @@ fn page_of(r: &Reader, user: &User, id: &str) -> Result<Vec<Setting>> {
     for s in settings.iter().filter(|s| !s.person) {
         user.require(s.changed_by)?;
     }
+    if !settings.is_empty() && settings.iter().all(|s| s.admin_only) && !user.is_admin {
+        return Err(admin_only_error());
+    }
     Ok(settings)
+}
+
+fn admin_only_error() -> Error {
+    Error::new(
+        StatusCode::FORBIDDEN,
+        "forbidden",
+        "Only an administrator can change this setting.",
+    )
+}
+
+/// The current value of a setting as the text a form sends back.
+fn current_text(r: &Reader, user: &User, s: &Setting) -> Result<String> {
+    let values = page_values(r, user, std::slice::from_ref(s))?;
+    Ok(match values.get(s.key).cloned().unwrap_or(Value::Null) {
+        Value::String(text) => text,
+        Value::Null => String::new(),
+        other => other.to_string(),
+    })
 }
 
 /// Values by name: switches as true/false, numbers as numbers. A secret is never sent back.
@@ -427,7 +504,19 @@ async fn save_page(
                 Value::Bool(_) | Value::Number(_) => value.to_string(),
                 _ => return Err(Error::field(s.key, "This is not a value.")),
             };
-            if s.kind == Kind::Secret && text.is_empty() {
+            if s.admin_only && !user.is_admin {
+                let unchanged = if s.kind == Kind::Secret {
+                    matches!(value, Value::String(t) if t.is_empty())
+                } else {
+                    text == current_text(tx, &user, s)?
+                };
+                if unchanged {
+                    continue;
+                }
+                return Err(admin_only_error());
+            }
+            // An empty secret keeps the saved one; a null clears it (the Clear button).
+            if s.kind == Kind::Secret && matches!(value, Value::String(t) if t.is_empty()) {
                 continue;
             }
             if s.person {
@@ -435,6 +524,9 @@ async fn save_page(
             } else {
                 tx.set_setting(s.key, &text)?;
             }
+        }
+        if let Some(hook) = tx.registry().settings_saved() {
+            hook(tx, &id, &input)?;
         }
         page_values(tx, &user, &settings)
     })
@@ -461,6 +553,15 @@ async fn forgot(headers: HeaderMap, Json(_input): Json<Forgot>) -> Result<Respon
 async fn me(c: Ctx) -> Result<Json<Value>> {
     let user = c.user()?;
     c.read(move |r| me_value(r, &user)).await.map(Json)
+}
+
+/// The VAPID public key for the browser push subscription of the person's settings page.
+async fn push_config(c: Ctx) -> Result<Json<Value>> {
+    let _ = c.user()?;
+    let public = c
+        .write(|tx| Ok(crate::push::ensure_keys(tx)?.public))
+        .await?;
+    Ok(Json(json!({"enabled": true, "public_key": public})))
 }
 
 /// The reply after sign-in: the cookie and the same content as `GET /api/v1/me`.
@@ -640,16 +741,6 @@ async fn login(c: Ctx, headers: HeaderMap, Json(input): Json<Login>) -> Result<R
         })
         .await?;
     let wanted_token = input.token;
-    if found.is_none() {
-        // Self-registration when the office allows it and the person types a new name with a password.
-        return self_register(c, username, input.password, wanted_token).await;
-    }
-    let hash = found.as_ref().and_then(|f| f.1.clone());
-    let password = input.password;
-    let right =
-        tokio::task::spawn_blocking(move || auth::verify_password(&password, hash.as_deref()))
-            .await
-            .map_err(Error::internal)?;
     let wrong = || {
         Error::new(
             StatusCode::UNAUTHORIZED,
@@ -657,12 +748,63 @@ async fn login(c: Ctx, headers: HeaderMap, Json(input): Json<Login>) -> Result<R
             "Wrong user name or password.",
         )
     };
-    let Some((id, _, may, two_step, provider)) = found.filter(|_| right) else {
+    let hash = found.as_ref().and_then(|f| f.1.clone());
+    let password = input.password.clone();
+    let right =
+        tokio::task::spawn_blocking(move || auth::verify_password(&password, hash.as_deref()))
+            .await
+            .map_err(Error::internal)?;
+    // A person whose local password matched and who may sign in locally; and any such person at all
+    // (the second is for the last administrator, when the outside sign-in service is lost).
+    let local_matched = found.as_ref().filter(|f| right && f.2).map(|f| f.0);
+    let local_id = found
+        .as_ref()
+        .filter(|f| right && f.2 && (f.4 == "local" || f.4 == "ldap"))
+        .map(|f| f.0);
+    // Another way of signing in (LDAP) may check the name and password.
+    let mut outside: Option<i64> = None;
+    if let Some(check) = c.app.registry().login_check {
+        match check(
+            c.app.clone(),
+            username.clone(),
+            input.password.clone(),
+            local_matched,
+            right,
+        )
+        .await?
+        {
+            crate::registry::LoginCheck::NotHandled => {}
+            crate::registry::LoginCheck::Refused => return Err(wrong()),
+            crate::registry::LoginCheck::Verified(id) => outside = Some(id),
+        }
+    }
+    let (id, two_step) = if let Some(id) = outside {
+        let state: Option<(bool, bool)> = c
+            .read(move |r| {
+                Ok(r.query_row(
+                    "SELECT is_active, two_factor_enabled FROM users WHERE id = ?1",
+                    [id],
+                    |x| Ok((x.get(0)?, x.get(1)?)),
+                )
+                .optional()?)
+            })
+            .await?;
+        let Some((active, two_step)) = state else {
+            return Err(wrong());
+        };
+        if !active {
+            return Err(wrong());
+        }
+        (id, two_step)
+    } else if let Some(id) = local_id {
+        let two_step = found.as_ref().is_some_and(|f| f.3);
+        (id, two_step)
+    } else if found.is_none() {
+        // Self-registration when the office allows it and the person types a new name with a password.
+        return self_register(c, username, input.password, wanted_token).await;
+    } else {
         return Err(wrong());
     };
-    if !may {
-        return Err(wrong());
-    }
     if two_step {
         let Some(code) = input
             .code
@@ -717,10 +859,6 @@ async fn login(c: Ctx, headers: HeaderMap, Json(input): Json<Login>) -> Result<R
             )
             .and_field("code", "This code is not right."));
         }
-    }
-    // A provider other than local cannot sign in with a local password.
-    if provider != "local" && provider != "ldap" {
-        return Err(wrong());
     }
     let remember = input.remember;
     let actor = crate::db::Actor {
@@ -880,6 +1018,15 @@ async fn logout(c: Ctx, headers: HeaderMap) -> Result<Response> {
         c.app.recheck_live();
     }
     let gone = auth::session_cookie("", false, c.https);
+    // Sign out of the sign-in service too, when an area registered one (OIDC end session).
+    let redirect = match c.app.registry().logout_target {
+        Some(target) => target(c.app.clone()).await.ok().flatten(),
+        None => None,
+    };
+    if let Some(url) = redirect {
+        let body = Json(json!({"ok": true, "redirect": url}));
+        return Ok(([(header::SET_COOKIE, gone)], body).into_response());
+    }
     Ok(([(header::SET_COOKIE, gone)], StatusCode::NO_CONTENT).into_response())
 }
 

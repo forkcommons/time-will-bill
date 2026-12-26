@@ -558,6 +558,44 @@ fn build_new_message(input: PostMessageInput, v1: bool) -> Result<NewMessage> {
     })
 }
 
+/// Browser push to the people named in a chat message (old `notify_mentions`; best-effort).
+async fn notify_mention_push(c: &Ctx, channel_id: i64, sender_name: &str, mentions: &[i64]) {
+    if mentions.is_empty() {
+        return;
+    }
+    let sender_id = match c.user() {
+        Ok(user) => user.id,
+        Err(_) => return,
+    };
+    let mentions = mentions.to_vec();
+    let recipients = match c
+        .read(move |r| store::mention_push_recipients(r, channel_id, sender_id, &mentions))
+        .await
+    {
+        Ok(found) => found,
+        Err(error) => {
+            tracing::warn!("chat mention recipients failed: {error}");
+            return;
+        }
+    };
+    let (channel_name, users) = recipients;
+    if users.is_empty() {
+        return;
+    }
+    let payload = json!({
+        "kind": "mention",
+        "title": "You were mentioned",
+        "message": format!("{sender_name} mentioned you in {channel_name}"),
+        "type": "info",
+        "action": {"url": format!("/chat/channels/{channel_id}"), "label": "Open Team Chat"},
+    });
+    for uid in users {
+        if let Err(error) = twb_core::push::send_to_user(&c.app, uid, &payload).await {
+            tracing::warn!("chat mention push for user {uid} failed: {error}");
+        }
+    }
+}
+
 pub async fn post_message(
     c: Ctx,
     Path(channel_id): Path<i64>,
@@ -565,9 +603,13 @@ pub async fn post_message(
 ) -> Result<(StatusCode, Json<Value>)> {
     let user = c.user()?;
     let new = build_new_message(input, false)?;
+    let sender_name = user.display_name().to_owned();
     let posted = c
         .write(move |tx| store::post_message(tx, &user, channel_id, new))
         .await?;
+    if let Posted::Message(message) = &posted {
+        notify_mention_push(&c, channel_id, &sender_name, &message.mentions).await;
+    }
     Ok(match posted {
         Posted::Message(message) => (
             StatusCode::CREATED,
@@ -599,6 +641,7 @@ pub async fn post_message_v1(
         ));
     }
     let new = build_new_message(input, true)?;
+    let sender_name = user.display_name().to_owned();
     let posted = c
         .write(move |tx| {
             let channel = store::require_channel(tx, channel_id)?;
@@ -611,6 +654,9 @@ pub async fn post_message_v1(
             store::post_message(tx, &user, channel_id, new)
         })
         .await?;
+    if let Posted::Message(message) = &posted {
+        notify_mention_push(&c, channel_id, &sender_name, &message.mentions).await;
+    }
     Ok(match posted {
         Posted::Message(message) => (StatusCode::CREATED, Json(json!({ "message": message }))),
         Posted::Ephemeral(note) => (

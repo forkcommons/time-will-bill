@@ -112,6 +112,29 @@ impl Client {
         content_type: &str,
         body: Vec<u8>,
     ) -> Reply {
+        let reply = self.send_inner(method, path, content_type, body).await;
+        self.app.wait_for_hooks().await;
+        reply
+    }
+
+    /// The same, without waiting for the hooks that run after the reply (to time a slow hook).
+    pub async fn send_without_waiting(
+        &self,
+        method: Method,
+        path: &str,
+        content_type: &str,
+        body: Vec<u8>,
+    ) -> Reply {
+        self.send_inner(method, path, content_type, body).await
+    }
+
+    async fn send_inner(
+        &self,
+        method: Method,
+        path: &str,
+        content_type: &str,
+        body: Vec<u8>,
+    ) -> Reply {
         let chosen_host = self
             .headers
             .iter()
@@ -393,6 +416,12 @@ impl TestApp {
     pub async fn run_job(&self, name: &str) {
         crate::jobs::run_job(&self.app, name).await.expect("job");
         crate::events::dispatch(&self.app).await.expect("events");
+        self.app.wait_for_hooks().await;
+    }
+
+    /// Waits until the hooks that run after replies have finished.
+    pub async fn wait_for_hooks(&self) {
+        self.app.wait_for_hooks().await;
     }
 
     /// Starts a server that plays every other program: all calls of `app.send` go to it, with their path.

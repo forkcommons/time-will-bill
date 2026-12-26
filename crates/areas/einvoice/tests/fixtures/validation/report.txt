@@ -1,0 +1,41 @@
+E-invoice XML checks with the official schemas and rules
+Checked: 2026-12-26 (Windows, Python lxml 6.2.1, Saxon-HE 12.5, Java 21)
+
+Sample XML files in this folder come from:
+  cargo run -p twb-einvoice --example samples -- <folder>
+
+Schemas and rules read on 2026-12-26:
+- FatturaPA 1.2.1 XSD: tests/fixtures/fatturapa/Schema_del_file_xml_FatturaPA_versione_1.2.1.xsd
+  (copied from the old program's tests/fixtures/fatturapa; xmldsig import rewritten to the local file)
+- UBL 2.1 XSD: https://docs.oasis-open.org/ubl/os-UBL-2.1/UBL-2.1.zip (xsd/maindoc/UBL-Invoice-2.1.xsd 2013-11-04)
+- Peppol BIS Billing 3.0 Schematron (2026-11 release 3.1.0):
+  https://raw.githubusercontent.com/OpenPeppol/peppol-bis-invoice-3/master/rules/sch/PEPPOL-EN16931-UBL.sch
+  https://raw.githubusercontent.com/OpenPeppol/peppol-bis-invoice-3/master/rules/sch/CEN-EN16931-UBL.sch
+  https://raw.githubusercontent.com/OpenPeppol/peppol-bis-invoice-3/master/rules/sch/CEN-EN16931-CII.sch
+  Compiled with Schematron ISO skeleton (trunk/schematron/code) and run with Saxon-HE.
+- XRechnung 3.0.2 Schematron 2.6.0:
+  https://github.com/itplr-kosit/xrechnung-schematron/releases/download/v2.6.0/xrechnung-3.0.2-schematron-2.6.0.zip
+  (schematron/ubl/XRechnung-UBL-validation.xsl, run with Saxon-HE)
+- Factur-X 1.09 EN 16931 XSD and XSLT (akretion/factur-x repository, xsd_and_schematron/facturx-en16931):
+  Factur-X_EN16931.xsd, FACTUR-X_EN16931.xslt (+ codedb)
+
+Results:
+- fatturapa.xml against FatturaPA 1.2.1 XSD: PASS
+- peppol_ubl.xml against UBL 2.1 Invoice XSD: PASS
+- peppol_ubl.xml against PEPPOL-EN16931-UBL.sch: 0 failed asserts (peppol_svrl.xml)
+- peppol_ubl.xml against CEN-EN16931-UBL.sch: 0 failed asserts (peppol_cen_svrl.xml)
+- xrechnung.xml against UBL 2.1 Invoice XSD: PASS
+- xrechnung.xml against XRechnung-UBL-validation.xsl: 0 failed asserts, 1 information
+  BR-DE-TMP-32 (suggests a delivery date or billing period; the sample invoice has none) (xrechnung_svrl.xml)
+- cii.xml against Factur-X EN 16931 XSD: PASS
+- cii.xml against CEN-EN16931-CII.sch: 0 failed asserts (cii_cen_svrl.xml)
+- cii.xml against FACTUR-X_EN16931.xslt: 1 failed assert FX-SCH-A-000556 and 1 warning
+  PEPPOL-EN16931-R008 (empty ApplicableHeaderTradeDelivery element, as the old program wrote it).
+  Doubt: the akretion codedb for FX-SCH-A-000556 lists only 'urn:cen.eu:en16931:2017' as the
+  allowed guideline ID, while the Factur-X 1.0 EN 16931 guideline ID used by the old program is
+  'urn:cen.eu:en16931:2017#compliant#urn:factur-x.eu:1p0:en16931'. We keep the Factur-X value.
+
+Note: the old program's UBL had the PostalAddress order AddressLine before CityName/PostalZone,
+put BIC in FinancialInstitution/ID inside FinancialInstitutionBranch, put the endpoint scheme as
+PartyLegalEntity/CompanyID for any 4-digit scheme, and omitted payment means on plain Peppol
+invoices. Those failed the official XSD/Schematron checks; the new builder fixes them.

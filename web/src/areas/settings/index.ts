@@ -1,10 +1,13 @@
 import { msg } from "../../kit/t.ts";
 import type { Area } from "../../kit/area.ts";
 import { lookFields, notificationFields, officeFields } from "./pages.ts";
+import { diagnosticsPage, networkPage } from "./corePages.ts";
 
 export const routes: Area["routes"] = [
   { path: "/admin", permission: "manage_settings", load: () => import("./Admin.tsx") },
   { path: "/settings/office", permission: "manage_settings", load: () => import("./Office.tsx") },
+  { path: "/settings/network", permission: "admin", load: () => import("./Network.tsx") },
+  { path: "/settings/diagnostics", permission: "admin", load: () => import("./Diagnostics.tsx") },
   { path: "/settings/modules", permission: "manage_settings", load: () => import("./Modules.tsx") },
   { path: "/settings/email", permission: "manage_settings", load: () => import("./Email.tsx") },
   { path: "/settings/email-templates", permission: "manage_settings", load: () => import("./Templates.tsx") },
@@ -41,6 +44,8 @@ export const commands: Area["commands"] = [
 export const settingsPages: Area["settingsPages"] = [
   { id: "notifications", title: msg("Notifications"), intro: msg("Choose which mails the program sends you."), scope: "you", path: "/api/v1/settings/notifications", fields: notificationFields },
   { id: "look", title: msg("Look"), intro: msg("Choose the theme, the accent colour and the size of the letters."), scope: "you", path: "/api/v1/settings/look", fields: lookFields },
+  networkPage,
+  diagnosticsPage,
 ];
 
 // Kept so that the office screen can build its first tab with the current time zone and currency.

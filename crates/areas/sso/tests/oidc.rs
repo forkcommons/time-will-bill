@@ -109,6 +109,7 @@ async fn discovery(State(state): State<Arc<Mutex<StandIn>>>) -> Response {
             "token_endpoint": format!("{issuer}/token"),
             "jwks_uri": format!("{issuer}/jwks"),
             "userinfo_endpoint": format!("{issuer}/userinfo"),
+            "end_session_endpoint": format!("{issuer}/end-session"),
             "scopes_supported": ["openid", "profile", "email", "groups"],
             "response_types_supported": ["code"],
             "grant_types_supported": ["authorization_code"],
@@ -771,4 +772,99 @@ async fn oidc_admin_doors_show_debug_test_wizard_user_details_and_refresh_job() 
     let tested = ok_json(reply, 200).await;
     assert_eq!(tested["success"], false);
     let _: Option<Client> = None;
+}
+
+#[tokio::test]
+async fn sign_out_also_ends_the_session_at_the_oidc_provider() {
+    let app = app().await;
+    let admin = app.admin().await;
+    configure_oidc(&app).await;
+    set(
+        &app,
+        "oidc_post_logout_redirect_uri",
+        "https://app.example.test/signed-out",
+    )
+    .await;
+    let state = new_state(signing_key());
+    app.stand_in(stand_in_router(state.clone())).await;
+    let reply = admin.post("/api/v1/auth/logout", json!(null)).await;
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    let redirect = reply.json["redirect"]
+        .as_str()
+        .expect("redirect")
+        .to_owned();
+    assert!(
+        redirect.starts_with("https://localhost/end-session?"),
+        "{redirect}"
+    );
+    assert!(
+        redirect.contains("post_logout_redirect_uri=https%3A%2F%2Fapp.example.test%2Fsigned-out"),
+        "{redirect}"
+    );
+    assert_eq!(admin.get("/api/v1/me").await.status, 401);
+
+    // Without the post-logout address, the local sign-out is all (and no provider is called).
+    set(&app, "oidc_post_logout_redirect_uri", "").await;
+    let member = app.member().await;
+    let reply = member.post("/api/v1/auth/logout", json!(null)).await;
+    assert_eq!(reply.status, 204, "{}", reply.text());
+}
+
+#[tokio::test]
+async fn the_last_administrator_keeps_a_local_password_when_the_sso_server_is_lost() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let member = app.member().await;
+    let hash = twb_core::auth::hash_password("a-local-password").expect("hash");
+    for id in [admin.user_id, member.user_id] {
+        let hash = hash.clone();
+        app.write(move |tx| {
+            tx.execute(
+                "UPDATE users SET password_hash = ?1 WHERE id = ?2",
+                twb_core::rusqlite::params![hash, id],
+            )?;
+            Ok(())
+        })
+        .await;
+    }
+    let admin_name = admin.username.clone();
+    let member_name = member.username.clone();
+    // OIDC only, with no provider reachable: the last administrator still gets in locally.
+    set(&app, "auth_method", "oidc").await;
+    let anonymous = app.anonymous();
+    let refused = anonymous
+        .post(
+            "/api/v1/auth/login",
+            json!({"username": &member_name, "password": "a-local-password"}),
+        )
+        .await;
+    assert_eq!(refused.status, 401, "{}", refused.text());
+    let allowed = anonymous
+        .post(
+            "/api/v1/auth/login",
+            json!({"username": &admin_name, "password": "a-local-password"}),
+        )
+        .await;
+    assert_eq!(allowed.status, 200, "{}", allowed.text());
+    assert!(session_token(&allowed).is_some());
+
+    // LDAP only, with the LDAP server unreachable: the same rule holds.
+    set(&app, "auth_method", "ldap").await;
+    set(&app, "ldap_host", "127.0.0.1").await;
+    set(&app, "ldap_port", "1").await;
+    set(&app, "ldap_timeout", "1").await;
+    let allowed = anonymous
+        .post(
+            "/api/v1/auth/login",
+            json!({"username": &admin_name, "password": "a-local-password"}),
+        )
+        .await;
+    assert_eq!(allowed.status, 200, "{}", allowed.text());
+    let refused = anonymous
+        .post(
+            "/api/v1/auth/login",
+            json!({"username": &member_name, "password": "a-local-password"}),
+        )
+        .await;
+    assert_eq!(refused.status, 401, "{}", refused.text());
 }

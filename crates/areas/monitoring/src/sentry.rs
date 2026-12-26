@@ -258,9 +258,6 @@ pub async fn flush(app: &App) -> Result<usize> {
         .await?;
     let mut sent = 0usize;
     for (id, payload, attempts) in pending {
-        if app.stopping() {
-            break;
-        }
         let event: Value = serde_json::from_str(&payload).map_err(Error::internal)?;
         let envelope = build_envelope(&dsn, now, &event)?;
         let request = Request::post(&dsn.envelope_url)

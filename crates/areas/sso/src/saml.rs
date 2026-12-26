@@ -289,19 +289,11 @@ pub async fn acs(c: Ctx, headers: HeaderMap, bytes: Bytes) -> Result<Response> {
             let Some(user_id) = provision.user_id else {
                 return Ok(AcsOutcome::Failed(provision.error.unwrap_or("saml_failed")));
             };
-            let active: bool = tx.query_row(
-                "SELECT is_active FROM users WHERE id = ?1",
-                [user_id],
-                |r| r.get(0),
-            )?;
-            if !active {
+            if !twb_users::external::is_user_active(tx, user_id)? {
                 return Ok(AcsOutcome::Failed("inactive"));
             }
             let token = auth::create_session(tx, user_id, true)?;
-            let username: String =
-                tx.query_row("SELECT username FROM users WHERE id = ?1", [user_id], |r| {
-                    r.get(0)
-                })?;
+            let username = twb_users::external::username_of(tx, user_id)?;
             tx.log(twb_core::Change::new("login", "user", user_id, username))?;
             Ok(AcsOutcome::SignedIn { token })
         })

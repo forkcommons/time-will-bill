@@ -1,0 +1,5 @@
+[
+  {"id": 2001, "_user_id": 102, "amount": 40.00, "start_date": "2024-01-01", "end_date": null},
+  {"id": 2002, "_user_id": 101, "amount": 50.00, "start_date": "2024-01-01", "end_date": null},
+  {"id": 2003, "_user_id": 103, "amount": 30.00, "start_date": "2024-01-01", "end_date": null}
+]

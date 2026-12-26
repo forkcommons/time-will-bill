@@ -52,6 +52,8 @@ export interface SearchHit {
 
 export interface Area {
   routes: AreaRoute[];
+  /** Pages used before sign-in (for example the kiosk sign-in page): they get no frame. */
+  publicRoutes?: AreaRoute[];
   menu: MenuEntry[];
   commands: Command[];
   widgets?: Widget[];

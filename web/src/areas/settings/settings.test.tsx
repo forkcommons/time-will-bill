@@ -5,6 +5,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { mockFetch, ok } from "../../../mock/handle.ts";
 import { MeContext, ToastProvider, type Me } from "../../kit";
 import System from "./System.tsx";
+import Network from "./Network.tsx";
+import Diagnostics from "./Diagnostics.tsx";
 import { mock } from "./mock.ts";
 
 const me: Me = {
@@ -44,4 +46,27 @@ it("shows the proxy warning and failed events with Try again", async () => {
   expect(screen.getByText("not now")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: /Try again/ }));
   expect(await screen.findByText("The event is ready to try again.")).toBeTruthy();
+});
+
+it("shows the network and diagnostics pages for administrators with plain words", async () => {
+  vi.stubGlobal("fetch", mockFetch(mock()));
+  const renderPage = (element: React.ReactNode, id: string) => {
+    const router = createMemoryRouter([{ path: `/settings/${id}`, element }], { initialEntries: [`/settings/${id}`] });
+    return render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MeContext.Provider value={me}>
+          <ToastProvider>
+            <RouterProvider router={router} />
+          </ToastProvider>
+        </MeContext.Provider>
+      </QueryClientProvider>,
+    );
+  };
+  renderPage(<Network />, "network");
+  expect(await screen.findByText("Allow calls to addresses in your own network")).toBeTruthy();
+  expect(screen.getByText(/Turn it on only when you trust those servers/)).toBeTruthy();
+  cleanup();
+  renderPage(<Diagnostics />, "diagnostics");
+  expect(await screen.findByText("Log SQL statements slower than milliseconds (0 = off)")).toBeTruthy();
+  expect(screen.getByText(/never the values/)).toBeTruthy();
 });

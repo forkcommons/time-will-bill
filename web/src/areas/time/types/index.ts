@@ -1,5 +1,6 @@
 // Written by `cargo test export_types`. Do not edit.
 export type { BillingState } from "./BillingState.ts";
+export type { BreakRule } from "./BreakRule.ts";
 export type { BulkResult } from "./BulkResult.ts";
 export type { ClientChoice } from "./ClientChoice.ts";
 export type { Copied } from "./Copied.ts";

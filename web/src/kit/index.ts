@@ -10,6 +10,7 @@ export * from "./format.ts";
 export * from "./keys.ts";
 export * from "./live.ts";
 export * from "./me.ts";
+export * from "./mentions.tsx";
 export * from "./menu.ts";
 export * from "./misc.tsx";
 export * from "./overlay.tsx";

@@ -207,6 +207,10 @@ pub struct ProfileSettings {
     pub has_other_employers: bool,
     pub other_employers_note: Option<String>,
     pub other_employers_declared_at: Option<Instant>,
+    /// Personal attendance compliance overrides (empty: the office setting).
+    pub compliance_jurisdiction_preset: Option<String>,
+    pub compliance_standard_daily_hours: Option<Dec4>,
+    pub compliance_standard_weekly_hours: Option<Dec4>,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -1886,7 +1890,8 @@ pub fn profile_settings(r: &Reader, user_id: i64) -> Result<ProfileSettings> {
                 time_rounding_minimum_minutes, pomodoro_length, pomodoro_short_break, pomodoro_long_break,
                 pomodoro_long_break_interval, standard_hours_per_day, standard_hours_per_week,
                 overtime_calculation_mode, overtime_include_weekends, daily_hour_limit_override,
-                weekly_hour_limit_override, has_other_employers, other_employers_note, other_employers_declared_at
+                weekly_hour_limit_override, has_other_employers, other_employers_note, other_employers_declared_at,
+                compliance_jurisdiction_preset, compliance_standard_daily_hours, compliance_standard_weekly_hours
          FROM users WHERE id = ?1",
         [user_id],
         |x| {
@@ -1942,6 +1947,9 @@ pub fn profile_settings(r: &Reader, user_id: i64) -> Result<ProfileSettings> {
                 has_other_employers: x.get(48)?,
                 other_employers_note: x.get(49)?,
                 other_employers_declared_at: x.get(50)?,
+                compliance_jurisdiction_preset: x.get(51)?,
+                compliance_standard_daily_hours: x.get::<_, Option<i64>>(52)?.map(Dec4::from_raw),
+                compliance_standard_weekly_hours: x.get::<_, Option<i64>>(53)?.map(Dec4::from_raw),
             })
         },
     )?;
@@ -1970,8 +1978,9 @@ fn write_profile_settings(tx: &Tx, id: i64, s: &ProfileSettings) -> Result<()> {
              standard_hours_per_week = ?43, overtime_calculation_mode = ?44,
              overtime_include_weekends = ?45, daily_hour_limit_override = ?46,
              weekly_hour_limit_override = ?47, has_other_employers = ?48, other_employers_note = ?49,
-             other_employers_declared_at = ?50
-         WHERE id = ?51",
+             other_employers_declared_at = ?50, compliance_jurisdiction_preset = ?51,
+             compliance_standard_daily_hours = ?52, compliance_standard_weekly_hours = ?53
+         WHERE id = ?54",
         params![
             s.full_name,
             s.email,
@@ -2023,6 +2032,9 @@ fn write_profile_settings(tx: &Tx, id: i64, s: &ProfileSettings) -> Result<()> {
             s.has_other_employers,
             s.other_employers_note,
             s.other_employers_declared_at,
+            s.compliance_jurisdiction_preset,
+            s.compliance_standard_daily_hours.map(Dec4::raw),
+            s.compliance_standard_weekly_hours.map(Dec4::raw),
             id
         ],
     )?;
@@ -2310,6 +2322,34 @@ pub fn update_profile_settings(
                 }
             }
             "other_employers_note" => s.other_employers_note = as_opt_text(value),
+            "compliance_jurisdiction_preset" => {
+                s.compliance_jurisdiction_preset = as_opt_text(value)
+                    .filter(|v| matches!(v.as_str(), "custom" | "belgium" | "eu_generic"));
+            }
+            "compliance_standard_daily_hours" => match as_opt_dec(key, value)? {
+                Some(v) => {
+                    if v < Dec4::parse("1")? || v > Dec4::parse("12")? {
+                        return Err(Error::field(
+                            "compliance_standard_daily_hours",
+                            "Standard daily hours must be between 1 and 12",
+                        ));
+                    }
+                    s.compliance_standard_daily_hours = Some(v);
+                }
+                None => s.compliance_standard_daily_hours = None,
+            },
+            "compliance_standard_weekly_hours" => match as_opt_dec(key, value)? {
+                Some(v) => {
+                    if v < Dec4::parse("1")? || v > Dec4::parse("60")? {
+                        return Err(Error::field(
+                            "compliance_standard_weekly_hours",
+                            "Standard weekly hours must be between 1 and 60",
+                        ));
+                    }
+                    s.compliance_standard_weekly_hours = Some(v);
+                }
+                None => s.compliance_standard_weekly_hours = None,
+            },
             _ => {}
         }
     }
