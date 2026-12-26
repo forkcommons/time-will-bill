@@ -10,8 +10,8 @@ use ts_rs::TS;
 use twb_core::rusqlite::{OptionalExtension, Row, params};
 use twb_core::table::{Column, ExportFormat, Table};
 use twb_core::{
-    Change, Date, Dec4, Error, Filter, Instant, ListQuery, ListSpec, Page, Reader, Result, Tx,
-    User, auth, list, modules,
+    Audience, Change, Date, Dec4, Error, Filter, Instant, ListQuery, ListSpec, Page, Reader,
+    Result, Tx, User, auth, list, modules,
 };
 
 use crate::rules;
@@ -877,7 +877,7 @@ pub fn user_choices(r: &Reader, q: Option<&str>) -> Result<Vec<UserChoice>> {
     let like = format!("%{}%", q.unwrap_or("").trim().to_lowercase());
     let mut stmt = r.prepare(
         "SELECT id, username, coalesce(nullif(trim(full_name), ''), username) FROM users
-         WHERE is_active = 1 AND (lower(username) LIKE ?1 OR lower(coalesce(full_name, '')) LIKE ?1)
+         WHERE is_active = 1 AND (twb_lower(username) LIKE ?1 OR twb_lower(coalesce(full_name, '')) LIKE ?1)
          ORDER BY username LIMIT 200",
     )?;
     let rows = stmt.query_map([like], |x| {
@@ -1083,9 +1083,10 @@ pub fn create_user(tx: &Tx, actor: &User, new: NewUser) -> Result<UserRow> {
     }
     let row = get_user(tx, id)?;
     tx.log(Change::created("user", id, &row.username).after(&row))?;
-    tx.event(
+    tx.event_for(
         "user.created",
         json!({"id": id, "username": row.username, "role": legacy_role}),
+        &Audience::new().user(id).or_can("view_users"),
     )?;
     if new.invite {
         send_invite(tx, id)?;
@@ -1271,9 +1272,10 @@ pub fn update_user(tx: &Tx, actor: &User, id: i64, edit: UserEdit) -> Result<Use
             .before(&old)
             .after(&row),
     )?;
-    tx.event(
+    tx.event_for(
         "user.updated",
         json!({"id": id, "username": row.username, "role": row.role}),
+        &Audience::new().user(id).or_can("view_users"),
     )?;
     Ok(row)
 }
@@ -1296,9 +1298,10 @@ pub fn set_active(tx: &Tx, actor: &User, id: i64, active: bool) -> Result<UserRo
             .before(&old)
             .after(&row),
     )?;
-    tx.event(
+    tx.event_for(
         "user.updated",
         json!({"id": id, "username": row.username, "role": row.role, "is_active": active}),
+        &Audience::new().user(id).or_can("view_users"),
     )?;
     let _ = actor;
     Ok(row)
@@ -1343,9 +1346,10 @@ pub fn set_user_roles(tx: &Tx, actor: &User, target_id: i64, names: &[String]) -
             .before(&old)
             .after(&row),
     )?;
-    tx.event(
+    tx.event_for(
         "user.updated",
         json!({"id": target_id, "username": row.username, "role": row.role}),
+        &Audience::new().user(target_id).or_can("view_users"),
     )?;
     Ok(row)
 }
@@ -1398,7 +1402,11 @@ pub fn delete_user(tx: &Tx, actor: &User, id: i64) -> Result<()> {
     tx.execute("DELETE FROM api_tokens WHERE user_id = ?1", [id])?;
     tx.execute("DELETE FROM users WHERE id = ?1", [id])?;
     tx.log(Change::deleted("user", id, &row.username).before(&row))?;
-    tx.event("user.deleted", json!({"id": id, "username": row.username}))
+    tx.event_for(
+        "user.deleted",
+        json!({"id": id, "username": row.username}),
+        &Audience::new().user(id).or_can("view_users"),
+    )
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -3030,7 +3038,7 @@ pub fn users_table(
                 .replace('_', "\\_")
         );
         conditions.push(
-            "(u.username LIKE ? ESCAPE '\\' OR u.full_name LIKE ? ESCAPE '\\' OR u.email LIKE ? ESCAPE '\\')"
+            "(twb_lower(u.username) LIKE twb_lower(?) ESCAPE '\\' OR twb_lower(u.full_name) LIKE twb_lower(?) ESCAPE '\\' OR twb_lower(u.email) LIKE twb_lower(?) ESCAPE '\\')"
                 .to_owned(),
         );
         for _ in 0..3 {

@@ -31,7 +31,7 @@ sudo ./install.sh
 ```
 
 The service starts now and starts again at every boot.
-Its data is in `/var/lib/twb`. It runs as the user `twb` with limits. It listens only on `127.0.0.1:8088`.
+Its data is in `/var/lib/twb`. It runs as the user `twb` with limits. It listens only on `127.0.0.1:8088`, and trusts `127.0.0.1` as its proxy.
 
 ## 2. Install Caddy
 
@@ -65,7 +65,14 @@ If an old Caddyfile was there, the script saves a copy next to it with `.bak.` a
 ## 5. Finish setup in the browser
 
 Open `https://time.example.com` in a browser.
-The first page makes the first sign-in (the admin) and the business name. Only this computer can open the first setup page, unless the log gives a one-time code.
+The first page makes the first sign-in (the admin) and the business name.
+If the browser shows only the sign-in page, or the program asks for a setup code, get the one-time setup link on this computer (as the service user `twb`):
+
+```bash
+sudo -u twb twb setup-link --data /var/lib/twb
+```
+
+Open that link in the browser. The code is behind the `#`, so it is not sent to the server as a path.
 
 ## Good to know
 

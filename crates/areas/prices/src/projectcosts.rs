@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use twb_core::rusqlite::types::Value;
 use twb_core::rusqlite::{OptionalExtension, Row, params, params_from_iter};
-use twb_core::{Change, Date, Dec4, Error, Instant, Reader, Result, Tx, User};
+use twb_core::{Audience, Change, Date, Dec4, Error, Instant, Reader, Result, Tx, User};
 
 #[derive(Debug, Clone, Serialize, TS)]
 pub struct ProjectCost {
@@ -342,9 +342,10 @@ pub fn create(tx: &Tx, project_id: i64, user_id: i64, input: &CostInput) -> Resu
     )?;
     let cost = get(tx, tx.last_insert_rowid())?;
     tx.log(Change::created("project_cost", cost.id, &cost.description).after(&cost))?;
-    tx.event(
+    tx.event_for(
         "project_cost.created",
         serde_json::json!({"id": cost.id, "project_id": project_id}),
+        &Audience::new().project(project_id),
     )?;
     Ok(cost)
 }
@@ -443,9 +444,10 @@ pub fn update(tx: &Tx, user: &User, id: i64, input: &CostInput) -> Result<Projec
             .before(&old)
             .after(&cost),
     )?;
-    tx.event(
+    tx.event_for(
         "project_cost.updated",
         serde_json::json!({"id": id, "project_id": cost.project_id}),
+        &Audience::new().project(cost.project_id),
     )?;
     Ok(cost)
 }
@@ -464,9 +466,10 @@ pub fn delete(tx: &Tx, user: &User, id: i64) -> Result<()> {
     }
     tx.execute("DELETE FROM project_costs WHERE id = ?1", [id])?;
     tx.log(Change::deleted("project_cost", id, &old.description).before(&old))?;
-    tx.event(
+    tx.event_for(
         "project_cost.deleted",
         serde_json::json!({"id": id, "project_id": old.project_id}),
+        &Audience::new().project(old.project_id),
     )
 }
 

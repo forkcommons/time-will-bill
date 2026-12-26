@@ -206,8 +206,8 @@ pub fn area() -> Area {
             "quarterly_budget",
             "yearly_budget",
             "spent",
-            "budget",
-            "remaining",
+            "budget_amount",
+            "remaining_amount",
             "utilization_percent",
         ])
         .events(&[

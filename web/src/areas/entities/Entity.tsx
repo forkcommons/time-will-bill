@@ -100,7 +100,7 @@ function entityFields(record: EntityRecord): Field[] {
       name: "number_format",
       label: t("Number format"),
       type: "text",
-      placeholder: "INV-{YYYY}-{SEQ}",
+      placeholder: t("INV-{YYYY}-{SEQ}", { YYYY: "{YYYY}", SEQ: "{SEQ}" }),
     },
     { name: "printed_format", label: t("Printed as"), type: "text" },
     {

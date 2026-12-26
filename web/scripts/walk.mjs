@@ -5,8 +5,9 @@
 // Then every src/areas/<area>/walk.ts makes the rows that the sample addresses need.
 // without it, the screens are built and served with the pretend program on a free port.
 // TWB_SHOTS=<directory> keeps a picture of every page.
+// `npm run walk -- <area> <area>` walks only the pages of these areas. TWB_SIDE=<number>: pages side by side (4).
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium } from "playwright";
 
@@ -27,6 +28,8 @@ const WAYS = [
   { name: "dark", theme: "dark", viewport: { width: 1280, height: 850 } },
   { name: "phone", theme: "light", viewport: { width: 375, height: 760 } },
 ];
+const only = process.argv.slice(2);
+const SIDE = Number(process.env.TWB_SIDE ?? 4);
 const failures = [];
 const browser = await chromium.launch();
 
@@ -80,8 +83,8 @@ async function visit(page, path, way, data) {
   page.on("console", onConsole).on("pageerror", onError).on("requestfailed", onFailed).on("response", onResponse);
   try {
     await page.goto(base + path);
-    await page.locator("h1").first().waitFor({ timeout: 10000 });
-    await page.waitForFunction(() => !document.querySelector(".loading:not([role=tabpanel] .loading)"), null, { timeout: 10000 });
+    await page.locator("h1").first().waitFor({ timeout: 20000 });
+    await page.waitForFunction(() => !document.querySelector(".loading:not([role=tabpanel] .loading)"), null, { timeout: 20000 });
     await page.evaluate(() => document.fonts.ready);
     await page.waitForTimeout(150);
     for (const text of await page.evaluate(untranslated, [...data])) fail(`text without t(): ${text}`);
@@ -179,19 +182,31 @@ try {
       localStorage.setItem("twb.theme", theme);
     }, way.theme);
     if (process.env.TWB_USER) await signIn(context);
-    const page = await context.newPage();
-    const data = new Set();
     if (!paths.length) {
+      const page = await context.newPage();
       await page.goto(`${base}/`);
       await page.locator("h1").first().waitFor();
       paths = await page.evaluate(() => window.twbRoutes);
       paths = [...paths, "/sign-in"];
+      if (only.length) {
+        // A route is written in the index.ts of its area, as its path or as its sample.
+        const text = only.map((area) => readFileSync(`src/areas/${area}/index.ts`, "utf8")).join("\n");
+        paths = paths.filter((path) => text.includes(`"${path}"`));
+      }
+      for (const path of paths.filter((path) => path.includes(":"))) failures.push(`${path}: the route needs a "sample" address`);
+      paths = paths.filter((path) => !path.includes(":"));
+      await page.close();
     }
-    for (const path of paths) {
-      if (path.includes(":")) failures.push(`${path}: the route needs a "sample" address`);
-      else await visit(page, path, way, data);
-    }
+    const left = [...paths];
+    await Promise.all(Array.from({ length: SIDE }, async () => {
+      const page = await context.newPage();
+      const data = new Set();
+      for (let path = left.shift(); path !== undefined; path = left.shift()) await visit(page, path, way, data);
+      await page.close();
+    }));
     if (server) {
+      const page = await context.newPage();
+      const data = new Set();
       await context.request.post("/api/v1/mock", { headers: { "X-TWB": "1" }, data: { setup_needed: true } });
       await visit(page, "/setup", way, data);
       await context.request.post("/api/v1/mock", { headers: { "X-TWB": "1" }, data: { setup_needed: false } });
