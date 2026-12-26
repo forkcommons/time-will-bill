@@ -1,0 +1,107 @@
+id,where,note
+F10329,route:POST /api/v1/calendar-integrations/caldav;screen:/calendar/integrations/caldav;test:twb-calsync::caldav_setup_validates_input_and_saves_secrets_sealed,"server_url, username, password, calendar_url, calendar_name, default_project_id, verify_ssl, auto_sync, sync_direction, sync_interval, lookback_days as before"
+F10330,route:GET /api/v1/calendar-integrations/google/callback;test:twb-calsync::google_oauth_connect_callback_sync_refresh_and_disconnect,"state, error, code; success answers 302 back to the screen as the old route"
+F10331,screen:/calendar/integrations,Connect Google Calendar in the empty state
+F10332,screen:/calendar/integrations;route:GET /api/v1/calendar-integrations/google/connect,Connect Google Calendar; the door gives the Google authorization address
+F10333,screen:/calendar/integrations;screen:/calendar/integrations/:id;route:DELETE /api/v1/calendar-integrations/{id};route:POST /api/v1/calendar-integrations/{id}/disconnect,asks first and says what is lost
+F10334,screen:/calendar/integrations/caldav;screen:/calendar/integrations/:id;route:POST /api/v1/calendar-integrations/caldav,
+F10335,screen:/calendar/integrations/caldav;screen:/calendar/integrations/:id;route:POST /api/v1/calendar-integrations/{id}/test;test:twb-calsync::caldav_test_connection_and_export_with_redirect_and_leave_removal,
+F10336,test:twb-calsync::caldav_test_connection_and_export_with_redirect_and_leave_removal,core::http follows redirects of a PUT (307 keeps method and body); a 404 on a stored href retries the standard URL
+F10337,route:GET /api/v1/exchange-rates,currency exchange history belongs to the prices area
+F10338,route:PUT /api/v1/calendar-integrations/{id};test:twb-calsync::google_oauth_connect_callback_sync_refresh_and_disconnect,"old names import, export, both are accepted and stored as the three calendar_to_time_tracker / time_tracker_to_calendar / bidirectional values"
+F10339,route:PUT /api/v1/calendar-integrations/{id};test:twb-calsync::caldav_sync_proposes_meetings_and_accept_creates_one_time_entry_never_twice,
+F10340,route:PUT /api/v1/calendar-integrations/{id};test:twb-calsync::google_oauth_connect_callback_sync_refresh_and_disconnect,
+F10341,job:sync_calendar_integrations;test:twb-calsync::the_clock_job_syncs_due_connections_only,the job saves ok/synced/errors as last_sync_status and calendar_sync_events rows per connection
+F10342,route:POST /api/v1/calendar-integrations/{id}/sync;screen:/calendar/integrations/:id;test:twb-calsync::caldav_sync_proposes_meetings_and_accept_creates_one_time_entry_never_twice,"reply has success, message, sync_event, integration_id, sync_event_id and time_entry_id; the history keeps the rows"
+F10343,route:GET /api/v1/calendar-integrations/google/connect;test:twb-calsync::google_oauth_connect_callback_sync_refresh_and_disconnect,the four scopes of the old google_calendar_connector
+F10344,route:GET /api/v1/calendar-integrations/google/connect;test:twb-calsync::google_oauth_connect_callback_sync_refresh_and_disconnect,"the legacy Google scope list is covered by the connector scopes (calendar.readonly, calendar.events, openid, email)"
+F10345,route:GET /api/v1/calendar-integrations/outlook/connect;test:twb-calsync::outlook_oauth_graph_sync_leave_export_and_refresh,"Calendars.ReadWrite, offline_access, User.Read"
+F10346,test:twb-pdf::design_renders_every_element_kind_and_property,"PDF template vertical alignment is a PDF design property in crates/pdf, not calendar sync"
+F10347,screen:/calendar/integrations/caldav;screen:/calendar/integrations/:id,"three values: calendar_to_time_tracker, time_tracker_to_calendar, bidirectional"
+F10348,column:calendar_integrations.access_token,sealed with core::seal; a CalDAV password lives here as the old model stored it
+F10349,column:calendar_integrations.calendar_id,
+F10350,column:calendar_integrations.calendar_name,
+F10351,column:calendar_integrations.created_at,
+F10352,column:calendar_integrations.id,
+F10353,column:calendar_integrations.is_active,
+F10354,column:calendar_integrations.last_sync_at,
+F10355,column:calendar_integrations.last_sync_error,
+F10356,column:calendar_integrations.last_sync_status,
+F10357,column:calendar_integrations.provider,
+F10358,column:calendar_integrations.refresh_token,sealed with core::seal
+F10359,column:calendar_integrations.sync_settings,json
+F10360,column:calendar_integrations.token_expires_at,
+F10361,column:calendar_integrations.updated_at,
+F10362,column:calendar_integrations.user_id,
+F10363,column:calendar_sync_events.calendar_event_id,
+F10364,column:calendar_sync_events.created_at,
+F10365,column:calendar_sync_events.direction,to_calendar or from_calendar
+F10366,column:calendar_sync_events.error_message,
+F10367,column:calendar_sync_events.event_type,sync and time_entry_created
+F10368,column:calendar_sync_events.id,
+F10369,column:calendar_sync_events.integration_id,
+F10370,column:calendar_sync_events.status,"synced, partial, failed"
+F10371,column:calendar_sync_events.synced_at,
+F10372,column:calendar_sync_events.time_entry_id,set by an accepted meeting and by export history
+F10373,none: file lock of the old Harvest move job scripts. harvest is not built; core jobs run inside the program with app.stopping(),
+F10374,none: Flask static bundle URL helper of the old pages. the new screens are built by Vite and loaded by the app frame,
+F10375,none: JSON scratch file writer of the old Harvest move scripts. the harvest area is not built and the new program keeps data in SQLite transactions,
+F10376,screen:/settings/office;test:twb-calsync::calendar_settings_are_admin_only_and_secrets_never_come_back,the time zone list comes from the browser (Intl.supportedValuesOf) in the settings screen
+F10377,route:GET /api/v1/exchange-rates,exchange rates history lives in the prices area
+F10378,job:sync_calendar_integrations;test:twb-calsync::the_clock_job_syncs_due_connections_only,"now every provider, due by auto_sync and sync_interval (15 minutes at the least)"
+F10379,route:POST /api/v1/calendar-integrations/{id}/sync;route:POST /api/v1/calendar-proposals/{id}/accept;test:twb-calsync::caldav_sync_proposes_meetings_and_accept_creates_one_time_entry_never_twice,"records the sync result, integration last_sync_* and calendar_sync_events"
+F10380,route:POST /api/v1/calendar-integrations/{id}/sync;screen:/calendar/integrations/:id;test:twb-calsync::the_clock_job_syncs_due_connections_only,"rules live in store.rs, sync.rs and the provider modules of the crate"
+F10381,screen:/calendar/integrations/caldav;screen:/calendar/integrations/:id;test:twb-calsync::the_clock_job_syncs_due_connections_only,
+F10382,screen:/calendar/integrations/caldav;screen:/calendar/integrations/:id;screen:/calendar/integrations/ics,
+F10383,screen:/calendar/integrations/caldav;route:POST /api/v1/calendar-integrations/caldav,
+F10384,screen:/calendar/integrations/caldav;screen:/calendar/integrations/:id;route:POST /api/v1/calendar-integrations/caldav,active project check as the old setup
+F10385,screen:/calendar/integrations/caldav;screen:/calendar/integrations/:id;route:POST /api/v1/calendar-integrations/caldav,"1 to 365, default 90"
+F10386,route:GET /api/v1/settings/calsync;setting:outlook_calendar_client_id,
+F10387,route:GET /api/v1/settings/calsync;setting:outlook_calendar_client_secret,sealed
+F10388,route:GET /api/v1/settings/calsync;setting:outlook_calendar_tenant_id,empty means common
+F10389,route:GET /api/v1/settings/calsync;setting:outlook_email_client_id,
+F10390,route:GET /api/v1/settings/calsync;setting:outlook_email_client_secret,sealed
+F10391,screen:/calendar/integrations/caldav;screen:/calendar/integrations/:id;route:POST /api/v1/calendar-integrations/caldav;test:twb-calsync::caldav_setup_validates_input_and_saves_secrets_sealed,
+F10392,screen:/calendar/integrations/caldav;route:POST /api/v1/calendar-integrations/caldav,http(s) and blocked-host check as before
+F10393,screen:/calendar/integrations/caldav;screen:/calendar/integrations/:id,
+F10394,screen:/calendar/integrations/caldav;screen:/calendar/integrations/:id,15 to 1440 minutes
+F10395,screen:/calendar/integrations/caldav;screen:/calendar/integrations/:id;route:POST /api/v1/calendar-integrations/caldav,
+F10396,screen:/calendar/integrations/caldav;screen:/calendar/integrations/:id;route:POST /api/v1/calendar-integrations/caldav,stored; core::http always verifies TLS today (SHARED in the report)
+F10397,screen:/calendar/integrations/caldav;route:POST /api/v1/calendar-integrations/caldav,
+F10398,screen:/calendar/integrations;route:POST /api/v1/calendar-integrations/{id}/disconnect;route:DELETE /api/v1/calendar-integrations/{id},
+F10399,route:PUT /api/v1/calendar-integrations/{id};test:twb-calsync::google_oauth_connect_callback_sync_refresh_and_disconnect,settings are the typed SyncSettings of the connection
+F10400,setting:outlook_email_client_id;setting:outlook_email_client_secret;test:twb-calsync::outlook_email_connector_makes_the_authorisation_url_and_groups_threads,old env fallback is the office settings outlook_email_client_id/secret
+F10401,test:twb-calsync::an_icalendar_event_is_read_and_written;test:twb-calsync::caldav_sync_proposes_meetings_and_accept_creates_one_time_entry_never_twice,
+F10402,test:twb-calsync::caldav_setup_validates_input_and_saves_secrets_sealed;test:twb-calsync::google_oauth_connect_callback_sync_refresh_and_disconnect,secrets are opened with core::seal instead of a local decrypt helper
+F10403,test:twb-calsync::caldav_setup_validates_input_and_saves_secrets_sealed;test:twb-calsync::google_oauth_connect_callback_sync_refresh_and_disconnect,secrets are sealed with core::seal
+F10404,test:twb-calsync::caldav_test_connection_and_export_with_redirect_and_leave_removal,
+F10405,test:twb-calsync::xml_elements_find_nested_tags;test:twb-calsync::caldav_test_connection_and_export_with_redirect_and_leave_removal,
+F10406,test:twb-calsync::an_icalendar_event_is_read_and_written;test:twb-calsync::caldav_test_connection_and_export_with_redirect_and_leave_removal,
+F10407,test:twb-calsync::caldav_sync_proposes_meetings_and_accept_creates_one_time_entry_never_twice,
+F10408,setting:outlook_calendar_tenant_id;test:twb-calsync::outlook_oauth_graph_sync_leave_export_and_refresh,empty tenant means common
+F10409,test:twb-calsync::xml_elements_find_nested_tags;test:twb-calsync::caldav_test_connection_and_export_with_redirect_and_leave_removal,namespaces are matched by tag name
+F10410,test:twb-calsync::an_icalendar_event_is_read_and_written;test:twb-calsync::google_oauth_connect_callback_sync_refresh_and_disconnect,
+F10411,test:twb-calsync::caldav_test_connection_and_export_with_redirect_and_leave_removal,three PROPFIND calls of discovery
+F10412,test:twb-calsync::google_oauth_connect_callback_sync_refresh_and_disconnect;test:twb-calsync::outlook_oauth_graph_sync_leave_export_and_refresh,refreshes five minutes before the end and saves the new token sealed
+F10413,test:twb-calsync::caldav_test_connection_and_export_with_redirect_and_leave_removal,all calls go through core::http
+F10414,test:twb-calsync::caldav_sync_proposes_meetings_and_accept_creates_one_time_entry_never_twice,the work date of an accepted meeting is the local date of its start; core Instant/Date/Tz
+F10415,test:twb-calsync::caldav_test_connection_and_export_with_redirect_and_leave_removal,
+F10416,setting:google_calendar_client_id;route:GET /api/v1/settings/calsync,old env GOOGLE_CLIENT_ID becomes this office setting
+F10417,setting:google_calendar_client_secret;route:GET /api/v1/settings/calsync,sealed
+F10418,setting:outlook_calendar_client_id;route:GET /api/v1/settings/calsync,old env OUTLOOK_CLIENT_ID becomes this office setting
+F10419,setting:outlook_calendar_client_secret;route:GET /api/v1/settings/calsync,sealed
+F10420,setting:outlook_calendar_tenant_id;route:GET /api/v1/settings/calsync,
+F10421,route:POST /api/v1/calendar-integrations/caldav;route:POST /api/v1/calendar-integrations/{id}/sync;route:POST /api/v1/calendar-integrations/{id}/test;test:twb-calsync::caldav_test_connection_and_export_with_redirect_and_leave_removal,crates/areas/calsync/src/caldav.rs
+F10422,route:POST /api/v1/calendar-integrations/{id}/sync;test:twb-calsync::caldav_sync_proposes_meetings_and_accept_creates_one_time_entry_never_twice,crates/areas/calsync/src/caldav.rs
+F10423,route:GET /api/v1/calendar-integrations/outlook/connect;route:POST /api/v1/calendar-integrations/{id}/sync;test:twb-calsync::outlook_oauth_graph_sync_leave_export_and_refresh,crates/areas/calsync/src/outlook.rs
+F10424,setting:outlook_email_client_id;setting:outlook_email_client_secret;test:twb-calsync::outlook_email_connector_makes_the_authorisation_url_and_groups_threads,"OAuth, test connection and recent threads in crates/areas/calsync/src/outlook_email.rs; saving them into CRM email_threads belongs to crm/links, not built yet"
+F10425,route:GET /_ready,readiness probe lives in the settings area
+F10426,none: old Flask redirect to the static manifest file. the new program is its own app frame and has no static manifest URL,
+F10427,setting:outlook_calendar_client_id,"old environment variable, now the office setting"
+F10428,setting:outlook_calendar_client_secret,"old environment variable, now the office setting"
+F10429,setting:outlook_email_client_id,"old environment variable, now the office setting"
+F10430,setting:outlook_email_client_secret,"old environment variable, now the office setting"
+F10431,setting:outlook_calendar_tenant_id,"old environment variable, now the office setting"
+F10432,column:calendar_integrations.id,
+F10433,column:calendar_sync_events.id,
+F10434,job:sync_calendar_integrations;test:twb-calsync::the_clock_job_syncs_due_connections_only,old 30 minute Google job now runs every minute and syncs each connection when auto_sync is on and its interval (15 to 1440 minutes) passed
