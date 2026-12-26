@@ -1,0 +1,13 @@
+{
+  "name": "Time Will Bill",
+  "short_name": "TimeWillBill",
+  "binary": "twb",
+  "version": "0.1.0",
+  "publisher": "Fork Commons",
+  "default_port": 8088,
+  "windows_service_name": "TimeWillBill",
+  "linux_user": "twb",
+  "linux_group": "twb",
+  "linux_data_dir": "/var/lib/twb",
+  "macos_bundle_id": "org.forkcommons.timewillbill"
+}
