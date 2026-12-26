@@ -2,7 +2,13 @@
 
 use serde_json::json;
 use twb_core::rusqlite::params;
-use twb_core::{App, Result};
+use twb_core::{App, Audience, Result};
+
+fn owner_audience(user_id: i64) -> Audience {
+    Audience::new()
+        .user(user_id)
+        .or_can("view_all_time_entries")
+}
 
 use crate::rules;
 use crate::store;
@@ -49,7 +55,7 @@ pub async fn check(app: App) -> Result<()> {
                     "UPDATE time_entries SET idle_notified_at = ?1, updated_at = ?1 WHERE id = ?2",
                     params![now, entry.id],
                 )?;
-                tx.event(
+                tx.event_for(
                     "time_entry.idle_timeout",
                     json!({
                         "id": entry.id, "entry_id": entry.id, "timer_id": entry.id, "user_id": entry.user_id,
@@ -62,6 +68,7 @@ pub async fn check(app: App) -> Result<()> {
                             "Your timer has been idle. Confirm you are still working or it will be flagged for review."
                         }
                     }),
+                    &owner_audience(entry.user_id),
                 )?;
                 continue;
             }
@@ -77,32 +84,35 @@ pub async fn check(app: App) -> Result<()> {
                     idle_minutes,
                 );
                 store::stop_entry_at(tx, &entry, stop_at)?;
-                tx.event(
+                tx.event_for(
                     "time_entry.idle_prompt_resolved",
                     json!({
                         "id": entry.id, "entry_id": entry.id, "user_id": entry.user_id,
                         "notified_at": notified, "answer": "timeout", "stopped": true
                     }),
+                    &owner_audience(entry.user_id),
                 )?;
             } else if entry.idle_flagged_at.is_none() {
                 tx.execute(
                     "UPDATE time_entries SET idle_flagged_at = ?1, updated_at = ?1 WHERE id = ?2",
                     params![now, entry.id],
                 )?;
-                tx.event(
+                tx.event_for(
                     "time_entry.needs_review",
                     json!({
                         "id": entry.id, "entry_id": entry.id, "timer_id": entry.id, "user_id": entry.user_id,
                         "reason": "idle_needs_review",
                         "message": "Your timer kept running while you were idle and now needs review. Trim it to your last activity or keep the time."
                     }),
+                    &owner_audience(entry.user_id),
                 )?;
-                tx.event(
+                tx.event_for(
                     "time_entry.idle_prompt_resolved",
                     json!({
                         "id": entry.id, "entry_id": entry.id, "user_id": entry.user_id,
                         "notified_at": notified, "answer": "timeout", "stopped": false
                     }),
+                    &owner_audience(entry.user_id),
                 )?;
             } else if auto_stop_hours > 0 {
                 let flagged = entry.idle_flagged_at.unwrap_or(now);
@@ -119,12 +129,13 @@ pub async fn check(app: App) -> Result<()> {
                         "UPDATE time_entries SET idle_flagged_at = ?1, updated_at = ?1 WHERE id = ?2",
                         params![now, entry.id],
                     )?;
-                    tx.event(
+                    tx.event_for(
                         "time_entry.idle_prompt_resolved",
                         json!({
                             "id": entry.id, "entry_id": entry.id, "user_id": entry.user_id,
                             "notified_at": notified, "answer": "timeout", "stopped": true
                         }),
+                        &owner_audience(entry.user_id),
                     )?;
                 }
             }

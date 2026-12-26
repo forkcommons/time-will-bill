@@ -142,7 +142,7 @@ pub struct TimerStartInput {
 pub async fn timer_start(c: Ctx, bytes: Bytes) -> Result<(StatusCode, Json<Value>)> {
     let user = c.user()?;
     let input: TimerStartInput = body_or_default(&bytes)?;
-    if input.project_id.is_none() && input.client_id.is_none() {
+    if input.project_id.is_none() && input.client_id.is_none() && input.template_id.is_none() {
         return Err(Error::field(
             "project_id",
             "Either project_id or client_id must be provided",
@@ -730,7 +730,7 @@ fn where_clause(f: &Filters, values: &mut Vec<twb_core::rusqlite::types::Value>)
         parts.push("t.end_time IS NOT NULL".to_owned());
     }
     if let Some(search) = &f.search {
-        parts.push("(t.notes LIKE ? ESCAPE '\\' OR t.tags LIKE ? ESCAPE '\\' OR p.name LIKE ? ESCAPE '\\' OR k.name LIKE ? ESCAPE '\\')".to_owned());
+        parts.push("(twb_lower(t.notes) LIKE twb_lower(?) ESCAPE '\\' OR twb_lower(t.tags) LIKE twb_lower(?) ESCAPE '\\' OR twb_lower(p.name) LIKE twb_lower(?) ESCAPE '\\' OR twb_lower(k.name) LIKE twb_lower(?) ESCAPE '\\')".to_owned());
         let like = format!(
             "%{}%",
             search
@@ -751,7 +751,7 @@ fn where_clause(f: &Filters, values: &mut Vec<twb_core::rusqlite::types::Value>)
         }
     }
     if let Some(tag) = &f.tag {
-        parts.push("t.tags LIKE ? ESCAPE '\\'".to_owned());
+        parts.push("twb_lower(t.tags) LIKE twb_lower(?) ESCAPE '\\'".to_owned());
         let like = format!(
             "%{}%",
             tag.replace('\\', "\\\\")
@@ -1254,11 +1254,16 @@ pub async fn entry_update(
         .write(move |tx| {
             let old = store::get(tx, id)?;
             let tz = owner_tz(tx, old.user_id)?;
+            let can_schedule = rules::may_edit_schedule(&user, old.user_id);
             let mut patch = EntryPatch {
-                project_id: input.project_id,
-                client_id: input.client_id,
-                task_id: input.task_id,
-                break_seconds: input.break_seconds,
+                project_id: if can_schedule { input.project_id } else { None },
+                client_id: if can_schedule { input.client_id } else { None },
+                task_id: if can_schedule { input.task_id } else { None },
+                break_seconds: if can_schedule {
+                    input.break_seconds
+                } else {
+                    None
+                },
                 notes: text_patch(input.notes),
                 tags: text_patch(input.tags),
                 billable: input.billable,
@@ -1269,22 +1274,24 @@ pub async fn entry_update(
                 reason: input.reason.clone(),
                 ..EntryPatch::default()
             };
-            if let Some(raw) = input
-                .start_time
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
+            if can_schedule
+                && let Some(raw) = input
+                    .start_time
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
             {
                 patch.start_time = Some(
                     store::parse_instant(raw, tz)
                         .map_err(|_| Error::field("start_time", "Invalid start_time"))?,
                 );
             }
-            if let Some(raw) = input
-                .end_time
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
+            if can_schedule
+                && let Some(raw) = input
+                    .end_time
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
             {
                 patch.end_time = Some(
                     store::parse_instant(raw, tz)
@@ -1751,7 +1758,7 @@ pub async fn entry_import_csv(c: Ctx, req: Request) -> Result<Json<Value>> {
                         continue;
                     }
                 };
-                if !store::may_track(tx, &owner, project_id).unwrap_or(false) {
+                if !store::may_track(tx, &owner, project_id)? {
                     fail("no access to project", &mut errors, &mut failed);
                     continue;
                 }
@@ -1961,7 +1968,7 @@ pub async fn entry_bulk_create(
                 new.notes = input.notes.clone();
                 new.tags = input.tags.clone();
                 new.source = "bulk".to_owned();
-                new.billable = Some(input.billable.unwrap_or(true));
+                new.billable = input.billable;
                 created.push(store::save_entry(tx, &user, new)?);
             }
             Ok(created)
@@ -2258,13 +2265,14 @@ pub async fn timesheet_update_entry(
             if entry.user_id != user.id {
                 return Err(Error::not_found("Time entry not found"));
             }
+            let can_schedule = rules::may_edit_schedule(&user, entry.user_id);
             let mut patch = EntryPatch::default();
             let mut changed = false;
             let project_id = input.project_id.unwrap_or(entry.project_id.unwrap_or(0));
             if project_id == 0 {
                 return Err(Error::field("project_id", "Choose a project"));
             }
-            if input.project_id.is_some() && entry.project_id != Some(project_id) {
+            if can_schedule && input.project_id.is_some() && entry.project_id != Some(project_id) {
                 let owner = User::load(tx, user.id)?.unwrap_or_else(|| (*user).clone());
                 if !store::may_track(tx, &owner, project_id)? {
                     return Err(store::forbidden("You do not have access to this project"));
@@ -2272,7 +2280,7 @@ pub async fn timesheet_update_entry(
                 patch.project_id = Some(project_id);
                 changed = true;
             }
-            if let Some(task) = input.task_id {
+            if can_schedule && let Some(task) = input.task_id {
                 let task_id = match task {
                     Some(0) | None => None,
                     Some(other) => check_task_belongs(tx, project_id, Some(other))?,
@@ -2285,7 +2293,7 @@ pub async fn timesheet_update_entry(
                 changed = true;
             }
             let hours_raw = input.hours.clone().unwrap_or_default().trim().to_owned();
-            if !hours_raw.is_empty() && !entry.is_active {
+            if can_schedule && !hours_raw.is_empty() && !entry.is_active {
                 let seconds = rules::parse_hours(&hours_raw).ok_or_else(|| {
                     store::bad("invalid_hours", "Enter hours as 1:30, 1.5 or 90m")
                 })?;

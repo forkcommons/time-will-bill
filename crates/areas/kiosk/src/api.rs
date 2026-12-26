@@ -171,8 +171,10 @@ pub struct ProjectList {
 }
 
 pub async fn projects(c: Ctx) -> Result<Json<ProjectList>> {
+    let user = c.user()?;
     let projects = c
-        .read(|r| {
+        .read(move |r| {
+            let allowed = user.time_project_ids(r)?;
             let mut q = r.prepare(
                 "SELECT p.id, p.name, c.name FROM projects p LEFT JOIN clients c ON c.id = p.client_id
                  WHERE p.status = 'active' ORDER BY p.name COLLATE NOCASE",
@@ -184,8 +186,13 @@ pub async fn projects(c: Ctx) -> Result<Json<ProjectList>> {
                     client_name: x.get(2)?,
                 })
             })?;
+            let projects: Vec<ProjectChoice> = rows
+                .collect::<twb_core::rusqlite::Result<_>>()?;
             Ok(ProjectList {
-                projects: rows.collect::<twb_core::rusqlite::Result<_>>()?,
+                projects: projects
+                    .into_iter()
+                    .filter(|p| allowed.as_ref().is_none_or(|ids| ids.contains(&p.id)))
+                    .collect(),
             })
         })
         .await?;
@@ -537,7 +544,7 @@ pub async fn start_timer(c: Ctx, Json(body): Json<Value>) -> Result<Json<StartTi
             if status.as_deref() != Some("active") {
                 return Err(bad("Invalid or inactive project"));
             }
-            let allowed = twb_time::store::may_track(tx, &user, project_id).unwrap_or(false);
+            let allowed = twb_time::store::may_track(tx, &user, project_id)?;
             if !allowed {
                 return Err(Error::new(
                     StatusCode::FORBIDDEN,
