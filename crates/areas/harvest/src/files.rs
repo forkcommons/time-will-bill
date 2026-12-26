@@ -500,6 +500,9 @@ pub async fn fetch_files_with_delay_scale(
 
     let mut seen_invoices: HashSet<String> = HashSet::new();
     for row in &invoices {
+        if app.stopping() {
+            return Err(FetchError("Interrupted while downloading files".to_owned()));
+        }
         let Some(obj) = row.as_object() else {
             counts.invoice_pdfs.failed += 1;
             unindexed_failures += 1;
@@ -567,6 +570,9 @@ pub async fn fetch_files_with_delay_scale(
 
     let mut seen_receipts: HashSet<String> = HashSet::new();
     for row in &expenses {
+        if app.stopping() {
+            return Err(FetchError("Interrupted while downloading files".to_owned()));
+        }
         let Some(obj) = row.as_object() else {
             counts.receipts.failed += 1;
             unindexed_failures += 1;

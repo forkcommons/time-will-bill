@@ -38,6 +38,8 @@ struct Stand {
     paginate: Arc<Mutex<bool>>,
     fail_invoice_key: Arc<Mutex<Option<String>>>,
     fail_receipt: Arc<Mutex<bool>>,
+    server_error_once: Arc<Mutex<bool>>,
+    foreign_next: Arc<Mutex<bool>>,
 }
 
 impl Stand {
@@ -47,6 +49,8 @@ impl Stand {
             paginate: Arc::new(Mutex::new(false)),
             fail_invoice_key: Arc::new(Mutex::new(None)),
             fail_receipt: Arc::new(Mutex::new(false)),
+            server_error_once: Arc::new(Mutex::new(false)),
+            foreign_next: Arc::new(Mutex::new(false)),
         }
     }
 }
@@ -152,6 +156,13 @@ async fn api_resource(
                 .into_response();
         }
     }
+    {
+        let mut once = stand.server_error_once.lock().unwrap();
+        if *once {
+            *once = false;
+            return (StatusCode::INTERNAL_SERVER_ERROR, "busy").into_response();
+        }
+    }
     if let Some(per_page) = query.get("per_page")
         && per_page != "2000"
     {
@@ -213,9 +224,14 @@ async fn api_resource(
                         .into_response();
                 }
                 let first = rows.drain(..1).collect::<Vec<_>>();
+                let next = if *stand.foreign_next.lock().unwrap() {
+                    "https://elsewhere.example.test/v2/clients?page=2&per_page=2000"
+                } else {
+                    "https://api.harvestapp.com/v2/clients?page=2&per_page=2000"
+                };
                 return twb_core::axum::Json(json!({
                     "clients": first,
-                    "links": {"next": "https://api.harvestapp.com/v2/clients?page=2&per_page=2000"}
+                    "links": {"next": next}
                 }))
                 .into_response();
             }
@@ -621,4 +637,38 @@ async fn a_dead_running_job_shows_stopped_and_can_retry() {
         status.json["message"],
         "The job stopped before it finished."
     );
+}
+
+#[tokio::test]
+async fn fetch_retries_a_server_error_and_refuses_a_foreign_next_link() {
+    let first_app = app().await;
+    let stand = Stand::new();
+    *stand.server_error_once.lock().unwrap() = true;
+    first_app.stand_in(stand_router(stand)).await;
+    let dir = std::env::temp_dir().join(format!("twb-harvest-fetch-retry-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let manifest =
+        twb_harvest::fetch::fetch_all_with_delay_scale(&first_app.app, ACCOUNT, TOKEN, &dir, 0.0)
+            .await
+            .expect("the 500 is tried again");
+    assert_eq!(manifest["complete"], true);
+    let _ = std::fs::remove_dir_all(&dir);
+
+    let app2 = app().await;
+    let stand2 = Stand::new();
+    *stand2.paginate.lock().unwrap() = true;
+    *stand2.foreign_next.lock().unwrap() = true;
+    app2.stand_in(stand_router(stand2)).await;
+    let dir2 =
+        std::env::temp_dir().join(format!("twb-harvest-fetch-foreign-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir2);
+    let error =
+        twb_harvest::fetch::fetch_all_with_delay_scale(&app2.app, ACCOUNT, TOKEN, &dir2, 0.0)
+            .await
+            .expect_err("a next link outside the API origin is refused");
+    assert!(
+        error.to_string().contains("outside the Harvest API origin"),
+        "{error}"
+    );
+    let _ = std::fs::remove_dir_all(&dir2);
 }
