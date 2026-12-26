@@ -272,7 +272,7 @@ export default function CodeEditor() {
                   <p className="muted">{t("Click a name to put it where the cursor is.")}</p>
                   <div className="row wrap">
                     {(help.data?.variables ?? []).map((v) => (
-                      <Button key={v.code} small title={v.hint} onClick={() => insert(v.code.includes("(") || v.code === "rows" ? `{{ ${v.code} }}` : `{{ ${v.code} }}`)}>
+                      <Button key={v.code} small title={v.hint} onClick={() => insert(v.code === "rows" ? "{% for row in rows %}\n  {{ row.description }} {{ money(row.total) }}\n{% endfor %}" : `{{ ${v.code} }}`)}>
                         <span data-raw="">{v.code}</span>
                       </Button>
                     ))}

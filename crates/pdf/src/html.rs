@@ -1801,6 +1801,52 @@ fn rewrite_font_declarations(text: &str, aliases: &BTreeMap<String, String>) -> 
     out
 }
 
+/// `@page { size: Tabloid; }` is the same sheet as CSS `Ledger` (fulgur's name).
+fn fix_page_size_names(css: &str) -> String {
+    let mut out = String::with_capacity(css.len());
+    let lower = css.to_ascii_lowercase();
+    let mut i = 0;
+    while let Some(rel) = lower[i..].find("size") {
+        let start = i + rel;
+        let before_ok = start == 0
+            || !(css.as_bytes()[start - 1].is_ascii_alphanumeric()
+                || css.as_bytes()[start - 1] == b'-'
+                || css.as_bytes()[start - 1] == b'_');
+        if before_ok {
+            let mut k = start + 4;
+            let bytes = css.as_bytes();
+            while k < bytes.len() && bytes[k].is_ascii_whitespace() {
+                k += 1;
+            }
+            if k < bytes.len() && bytes[k] == b':' {
+                out.push_str(&css[i..k + 1]);
+                let value_start = k + 1;
+                let mut ws = value_start;
+                while ws < bytes.len() && bytes[ws].is_ascii_whitespace() {
+                    ws += 1;
+                }
+                out.push_str(&css[value_start..ws]);
+                let word_end = ws
+                    + lower[ws..]
+                        .find(|c: char| !c.is_ascii_alphanumeric() && c != '-')
+                        .unwrap_or(lower.len() - ws);
+                let word = &css[ws..word_end];
+                if word.eq_ignore_ascii_case("tabloid") {
+                    out.push_str("Ledger");
+                } else {
+                    out.push_str(word);
+                }
+                i = word_end;
+                continue;
+            }
+        }
+        out.push_str(&css[i..start + 4]);
+        i = start + 4;
+    }
+    out.push_str(&css[i..]);
+    out
+}
+
 fn process_css(css: &str, aliases: &mut BTreeMap<String, String>) -> String {
     let without_faces = extract_font_faces(css, aliases);
     rewrite_font_declarations(&without_faces, aliases)
@@ -1900,7 +1946,7 @@ fn process_document_css(html: &str, aliases: &mut BTreeMap<String, String>) -> S
         let content_end = content_start + close_rel;
         out.push_str(&html[i..content_start]);
         let css = &html[content_start..content_end];
-        out.push_str(&process_css(css, aliases));
+        out.push_str(&fix_page_size_names(&process_css(css, aliases)));
         out.push_str("</style>");
         i = content_end + "</style>".len();
     }
