@@ -1,0 +1,139 @@
+// npm run walk: opens every page of every area, light, dark and 375 px wide.
+// TWB_URL=http://127.0.0.1:port walks a running program (with TWB_USER and TWB_PASSWORD to sign in);
+// without it, the screens are built and served with the pretend program on a free port.
+// TWB_SHOTS=<directory> keeps a picture of every page.
+import { spawnSync } from "node:child_process";
+import { mkdirSync } from "node:fs";
+import AxeBuilder from "@axe-core/playwright";
+import { chromium } from "playwright";
+
+let base = process.env.TWB_URL?.replace(/\/$/, "");
+let server = null;
+if (!base) {
+  const built = spawnSync(process.execPath, ["node_modules/vite/bin/vite.js", "build", "--outDir", "dist-walk", "--logLevel", "warn"], { stdio: "inherit", env: { ...process.env, VITE_KIT: "1" } });
+  if (built.status !== 0) process.exit(1);
+  const { startMockServer } = await import("../mock/server.ts");
+  server = await startMockServer("dist-walk");
+  base = server.url;
+}
+const shots = process.env.TWB_SHOTS;
+if (shots) mkdirSync(shots, { recursive: true });
+
+const WAYS = [
+  { name: "light", theme: "light", viewport: { width: 1280, height: 850 } },
+  { name: "dark", theme: "dark", viewport: { width: 1280, height: 850 } },
+  { name: "phone", theme: "light", viewport: { width: 375, height: 760 } },
+];
+const failures = [];
+const browser = await chromium.launch();
+
+/** Every text that came from the server is data, not a text of the screens. */
+function strings(value, out) {
+  if (typeof value === "string") out.add(value);
+  else if (value && typeof value === "object") Object.values(value).forEach((v) => strings(v, out));
+}
+
+/** Visible texts and labels that did not come from t() (which the walk marks with ⟦ ⟧). */
+function untranslated(data) {
+  const known = [...data].filter((s) => s.length > 1).sort((a, b) => b.length - a.length);
+  const bare = (text) => {
+    let rest = text;
+    while (/⟦[^⟦⟧]*⟧/.test(rest)) rest = rest.replace(/⟦[^⟦⟧]*⟧/g, "");
+    for (const s of known) rest = rest.split(s).join("");
+    return /\p{L}{2,}/u.test(rest.replace(/Time Will Bill|Ctrl\+\w/g, "")) ? text.trim() : null;
+  };
+  const skip = "script, style, time, kbd, [data-fmt], [data-raw], [data-raw] *, [data-fmt] *, select[data-raw] *";
+  const found = new Set();
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const parent = node.parentElement;
+    if (!parent || parent.closest(skip) || !parent.checkVisibility()) continue;
+    // An option of a list of currencies or time zones is a code.
+    if (parent.tagName === "OPTION" && parent.value === node.textContent) continue;
+    const text = bare(node.textContent ?? "");
+    if (text) found.add(text);
+  }
+  for (const el of document.body.querySelectorAll("[aria-label], [placeholder], [title]:not(title), img[alt]")) {
+    if (el.closest("[data-raw], [data-fmt]") || el.matches("[data-fmt]")) continue;
+    for (const name of ["aria-label", "placeholder", "title", "alt"]) {
+      const text = el.getAttribute(name) && bare(el.getAttribute(name));
+      if (text) found.add(`${name}="${text}"`);
+    }
+  }
+  return [...found];
+}
+
+async function visit(page, path, way, data) {
+  const problems = [];
+  const fail = (text) => problems.push(text);
+  const onConsole = (m) => m.type() === "error" && fail(`console: ${m.text()}`);
+  const onError = (e) => fail(`page error: ${e.message}`);
+  // Leaving a page cuts what is still open (live updates); that is not a failure.
+  const onFailed = (r) => !/ERR_ABORTED/.test(r.failure()?.errorText ?? "") && fail(`request failed: ${r.url()}`);
+  const onResponse = async (r) => {
+    if (r.status() >= 400) return fail(`reply ${r.status()}: ${new URL(r.url()).pathname}`);
+    if (r.url().includes("/api/") && r.headers()["content-type"]?.includes("json")) strings(await r.json().catch(() => null), data);
+  };
+  page.on("console", onConsole).on("pageerror", onError).on("requestfailed", onFailed).on("response", onResponse);
+  try {
+    await page.goto(base + path);
+    await page.locator("h1").first().waitFor({ timeout: 10000 });
+    await page.waitForFunction(() => !document.querySelector(".loading:not([role=tabpanel] .loading)"), null, { timeout: 10000 });
+    await page.evaluate(() => document.fonts.ready);
+    await page.waitForTimeout(150);
+    for (const text of await page.evaluate(untranslated, [...data])) fail(`text without t(): ${text}`);
+    const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    if (wide > 1) fail(`scrolls sideways by ${wide}px`);
+    const axe = await new AxeBuilder({ page }).analyze();
+    for (const v of axe.violations.filter((v) => v.impact === "serious" || v.impact === "critical")) {
+      fail(`axe ${v.id}: ${v.help} — ${v.nodes.slice(0, 3).map((n) => n.target.join(" ")).join("; ")}`);
+    }
+    if (shots) await page.screenshot({ path: `${shots}/${way.name}${path.replace(/\W+/g, "_") || "_"}.png`, fullPage: true });
+  } catch (e) {
+    fail(String(e.message ?? e).split("\n")[0]);
+  }
+  page.removeAllListeners();
+  for (const problem of new Set(problems)) failures.push(`${way.name} ${path}: ${problem}`);
+}
+
+try {
+  let paths = [];
+  for (const way of WAYS) {
+    const context = await browser.newContext({ viewport: way.viewport, reducedMotion: "reduce", baseURL: base });
+    await context.addInitScript((theme) => {
+      localStorage.setItem("twb.pseudo", "1");
+      localStorage.setItem("twb.theme", theme);
+    }, way.theme);
+    if (process.env.TWB_USER) {
+      const reply = await context.request.post("/api/v1/auth/login", { headers: { "X-TWB": "1" }, data: { username: process.env.TWB_USER, password: process.env.TWB_PASSWORD } });
+      if (!reply.ok()) throw new Error(`Sign-in failed: ${reply.status()}`);
+    }
+    const page = await context.newPage();
+    const data = new Set();
+    if (!paths.length) {
+      await page.goto(`${base}/`);
+      await page.locator("h1").first().waitFor();
+      paths = await page.evaluate(() => window.twbRoutes);
+      paths = [...paths, "/sign-in"];
+    }
+    for (const path of paths) {
+      if (path.includes(":")) failures.push(`${path}: the route needs a "sample" address`);
+      else await visit(page, path, way, data);
+    }
+    if (server) {
+      await context.request.post("/api/v1/mock", { headers: { "X-TWB": "1" }, data: { setup_needed: true } });
+      await visit(page, "/setup", way, data);
+      await context.request.post("/api/v1/mock", { headers: { "X-TWB": "1" }, data: { setup_needed: false } });
+    }
+    await context.close();
+  }
+  console.log(`Walked ${paths.length + (server ? 1 : 0)} pages in ${WAYS.length} ways.`);
+} finally {
+  await browser.close();
+  server?.close();
+}
+if (failures.length) {
+  console.error(`${failures.length} failures:\n${failures.join("\n")}`);
+  process.exit(1);
+}
+console.log("No failures.");
