@@ -1,5 +1,7 @@
 //! Area `bills`. Not built yet: see crates/areas/README.md.
 
+pub mod math;
+
 use twb_core::Area;
 
 pub fn area() -> Area {
