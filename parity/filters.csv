@@ -1,0 +1,42 @@
+id,where,note
+F14115,route:DELETE /api/v1/saved-filters/{id};test:twb-filters::a_saved_filter_is_kept_for_its_owner_and_scope,old /api/filters/<id> DELETE
+F14116,route:DELETE /api/v1/saved-filters/{id};test:twb-filters::a_saved_filter_is_kept_for_its_owner_and_scope,old /api/saved-filters/<id> DELETE
+F14117,route:DELETE /api/v1/saved-filters/{id};test:twb-filters::a_filter_can_be_read_when_shared,old /api/v1/saved-filters/<id> DELETE
+F14118,route:GET /api/v1/saved-filters;test:twb-filters::a_saved_filter_is_kept_for_its_owner_and_scope,old /api/filters; ?scope=
+F14119,route:GET /api/v1/saved-filters/{id};test:twb-filters::a_saved_filter_is_kept_for_its_owner_and_scope,old /api/filters/<id>
+F14120,route:GET /api/v1/saved-filters;test:twb-filters::a_saved_filter_is_kept_for_its_owner_and_scope,"old /api/v1/saved-filters; page, per_page"
+F14121,route:GET /api/v1/saved-filters/{id};test:twb-filters::a_filter_can_be_read_when_shared,private other person: 404; shared: 200
+F14122,route:GET /api/v1/saved-filters;route:POST /api/v1/saved-filters;test:twb-filters::a_saved_filter_is_kept_for_its_owner_and_scope,old /api/saved-filters GET/POST
+F14123,route:PUT /api/v1/saved-filters/{id};route:PATCH /api/v1/saved-filters/{id};test:twb-filters::a_saved_filter_is_kept_for_its_owner_and_scope,PUT and PATCH
+F14124,route:POST /api/v1/saved-filters;test:twb-filters::a_wrong_input_is_refused,old /api/filters POST
+F14125,route:POST /api/v1/saved-filters;test:twb-filters::a_saved_filter_is_kept_for_its_owner_and_scope,old /api/v1/saved-filters POST
+F14126,route:PUT /api/v1/saved-filters/{id};test:twb-filters::a_saved_filter_is_kept_for_its_owner_and_scope,old /api/filters/<id> PUT
+F14127,route:POST /api/v1/saved-filters;test:twb-filters::a_wrong_input_is_refused,"payload, is_shared, name, scope; duplicates 409"
+F14128,route:POST /api/v1/saved-filters;test:twb-filters::a_saved_filter_is_kept_for_its_owner_and_scope,is_shared
+F14129,route:DELETE /api/v1/saved-filters/{id};test:twb-filters::a_saved_filter_is_kept_for_its_owner_and_scope,user agent recorded by core tx.log in audit_logs
+F14130,route:DELETE /api/v1/saved-filters/{id};test:twb-filters::a_filter_can_be_read_when_shared,user agent recorded by core tx.log in audit_logs
+F14131,test:twb-filters::saved_filter_payload_and_tag_filter_narrow_time_entries;merged:F03954,"saved_filter_id, tag, user_id, project_id handled by filters::store::entry_filter; paging belongs to the time entries list"
+F14132,route:GET /api/v1/saved-filters;test:twb-filters::a_saved_filter_is_kept_for_its_owner_and_scope,scope query
+F14133,route:GET /api/v1/saved-filters;test:twb-filters::a_saved_filter_is_kept_for_its_owner_and_scope,"page, per_page; reply has filters and pagination as old"
+F14134,route:POST /api/v1/saved-filters;test:twb-filters::a_wrong_input_is_refused,"payload, is_shared, name, scope"
+F14135,route:PUT /api/v1/saved-filters/{id};test:twb-filters::a_saved_filter_is_kept_for_its_owner_and_scope,"payload, is_shared, name, scope"
+F14136,route:DELETE /api/v1/saved-filters/{id};screen:/filters;test:twb-filters::a_saved_filter_is_kept_for_its_owner_and_scope,old web form delete
+F14137,screen:/filters,Apply filter link goes to the page of the scope with the payload as query
+F14138,screen:/filters,Delete on each filter card
+F14139,screen:/filters,Go to Reports on the empty state
+F14140,route:GET /api/v1/saved-filters;test:twb-filters::a_saved_filter_is_kept_for_its_owner_and_scope,saved filter fields in the API and export
+F14141,column:saved_filters.created_at,
+F14142,column:saved_filters.id,
+F14143,column:saved_filters.is_shared,
+F14144,column:saved_filters.name,
+F14145,column:saved_filters.payload,
+F14146,column:saved_filters.scope,
+F14147,column:saved_filters.updated_at,
+F14148,column:saved_filters.user_id,
+F14149,screen:/filters;route:DELETE /api/v1/saved-filters/{id};test:twb-filters::a_saved_filter_is_kept_for_its_owner_and_scope,old web form delete
+F14150,test:twb-filters::a_saved_filter_is_kept_for_its_owner_and_scope,store::export_of_user for the export area
+F14151,test:twb-filters::a_saved_filter_is_kept_for_its_owner_and_scope,"exported filter dict: id, user_id, name, scope, payload, is_shared, created_at"
+F14152,screen:/filters;route:GET /api/v1/saved-filters,"old GET /filters: grouped by scope, newest first"
+F14153,setting:ui_show_saved_filters;test:twb-filters::the_person_setting_switches_the_saved_filters_menu,person setting read at /api/v1/settings/filters and in /api/v1/me
+F14154,screen:/filters,applyFilter opens the target page with the payload as query
+F14155,column:saved_filters.id;column:saved_filters.name;column:saved_filters.user_id,table saved_filters

@@ -1,0 +1,208 @@
+id,where,note
+F03335,route:DELETE /api/v1/comments/{id};test:twb-notes::only_the_author_or_an_admin_edits_and_deletes_a_comment,"old /api/v1/comments/<id>; soft delete keeps replies, 403 for another author"
+F03336,route:GET /api/v1/comments;test:twb-notes::comments_attach_to_one_project_task_or_quote,old /api/comments (session); now one /api/v1 door
+F03337,route:GET /api/v1/comments/{id};test:twb-notes::comments_attach_to_one_project_task_or_quote,old /api/comments/<id>; hidden project: 404
+F03338,route:GET /api/v1/comments/recent;test:twb-notes::comments_can_be_found_by_recent_and_by_author,old /api/comments/recent; limited to projects the person may see
+F03339,route:GET /api/v1/comments/user/{user_id};test:twb-notes::comments_can_be_found_by_recent_and_by_author,old /api/comments/user/<id>; own or admin only
+F03340,route:GET /api/v1/tags;test:twb-notes::tags_are_the_distinct_tags_of_the_person,"old /api/tags; distinct tags of the person's last 500 entries, sorted, limit 30 max 100"
+F03341,route:GET /api/v1/comments;test:twb-notes::comments_attach_to_one_project_task_or_quote,"old /api/v1/comments; now also quote_id, include_replies, include_internal"
+F03342,route:PUT /api/v1/comments/{id};test:twb-notes::only_the_author_or_an_admin_edits_and_deletes_a_comment,PUT and PATCH; own comment or admin
+F03343,route:POST /api/v1/comments;test:twb-notes::comments_attach_to_one_project_task_or_quote,also accepts quote_id and is_internal as the old web route
+F03344,merged:F14823,chat attachment upload belongs to the chat area
+F03345,route:POST /api/v1/comments;test:twb-notes::a_comment_needs_content_and_exactly_one_target,"project_id, task_id, parent_id, content"
+F03346,route:POST /api/v1/comments;test:twb-notes::a_comment_needs_content_and_exactly_one_target,"project_id, task_id, quote_id, parent_id, content, is_internal"
+F03347,route:POST /api/v1/custom-field-definitions;test:twb-notes::custom_field_definitions_are_managed_by_settings_permission,"order, is_mandatory, is_active, field_key, label, description, entity_type"
+F03348,route:POST /api/v1/link-templates;test:twb-notes::link_templates_validate_and_render,"order, is_active, name, description, url_template, icon, field_key"
+F03349,merged:F02348,client note create belongs to the clients area
+F03350,merged:F12782,client portal document download belongs to the portal area
+F03351,merged:F06104,invoice notes and terms belong to the bills area
+F03352,route:PUT /api/v1/comments/{id};test:twb-notes::only_the_author_or_an_admin_edits_and_deletes_a_comment,"content, trimmed, empty refused"
+F03353,route:PUT /api/v1/custom-field-definitions/{id};test:twb-notes::custom_field_definitions_are_managed_by_settings_permission,all fields; partial update allowed
+F03354,route:PUT /api/v1/link-templates/{id};test:twb-notes::link_templates_validate_and_render,all fields; partial update allowed
+F03355,merged:F02760,client note edit belongs to the clients area
+F03356,merged:F09896,report builder custom field values belong to the ownreports area
+F03357,route:GET /api/v1/comments/recent;test:twb-notes::comments_can_be_found_by_recent_and_by_author,limit query
+F03358,merged:F02299,recent client notes belong to the clients area
+F03359,route:GET /api/v1/comments/user/{user_id};test:twb-notes::comments_can_be_found_by_recent_and_by_author,limit query
+F03360,merged:F02300,client notes by user belong to the clients area
+F03361,route:GET /api/v1/comments;test:twb-notes::comments_attach_to_one_project_task_or_quote,"project_id, task_id"
+F03362,route:GET /api/v1/comments;test:twb-notes::comments_attach_to_one_project_task_or_quote,"project_id, task_id, quote_id, include_replies, include_internal"
+F03363,merged:F02302,client notes list belongs to the clients area
+F03364,route:PUT /api/v1/comments/{id};test:twb-notes::only_the_author_or_an_admin_edits_and_deletes_a_comment,content
+F03365,merged:F07803,quote attachment upload belongs to the quotes area
+F03366,merged:F14858,chat attachment upload reply belongs to the chat area
+F03367,route:DELETE /api/v1/custom-field-definitions/{id};screen:/settings/custom-fields;test:twb-notes::custom_field_definitions_are_managed_by_settings_permission,also removes the value from clients
+F03368,route:DELETE /api/v1/link-templates/{id};screen:/settings/link-templates;test:twb-notes::link_templates_validate_and_render,
+F03369,route:POST /api/v1/comments/{id}/attachments;screen:/comments;test:twb-notes::attachments_are_checked_kept_downloaded_and_removed,multipart file; 10 MB; old extension list
+F03370,route:DELETE /api/v1/comments/{id};screen:/comments;test:twb-notes::a_comment_with_replies_is_cleared_and_the_others_are_removed,
+F03371,route:DELETE /api/v1/comments/attachments/{id};screen:/comments;test:twb-notes::attachments_are_checked_kept_downloaded_and_removed,
+F03372,route:POST /api/v1/comments;screen:/comments;test:twb-notes::comments_attach_to_one_project_task_or_quote,
+F03373,screen:/settings/custom-fields;route:POST /api/v1/comments,Create Custom Field button on the list
+F03374,screen:/settings/link-templates;route:POST /api/v1/comments,Create Link Template button on the list
+F03375,screen:/comments;route:POST /api/v1/comments/{id}/attachments,Add Attachment
+F03376,screen:/comments;route:POST /api/v1/comments,Add Comment
+F03377,screen:/comments;route:POST /api/v1/comments,Add First Comment
+F03378,screen:/comments;route:PUT /api/v1/comments/{id},inline edit; Cancel goes back to the comment
+F03379,screen:/comments;route:PUT /api/v1/comments/{id},Cancel edit
+F03380,screen:/comments;route:POST /api/v1/comments,Cancel new comment
+F03381,screen:/comments;route:PUT /api/v1/comments/{id},Cancel edit
+F03382,screen:/settings/custom-fields;route:POST /api/v1/comments,Create Custom Field
+F03383,screen:/settings/link-templates;route:POST /api/v1/comments,Create Link Template
+F03384,screen:/settings/custom-fields;route:DELETE /api/v1/custom-field-definitions/{id},Delete custom field
+F03385,screen:/settings/link-templates;route:DELETE /api/v1/link-templates/{id},Delete link template
+F03386,screen:/comments;route:DELETE /api/v1/comments/{id},Delete comment
+F03387,screen:/comments;route:PUT /api/v1/comments/{id},Edit comment
+F03388,screen:/comments;route:POST /api/v1/comments,Post Comment
+F03389,screen:/comments;route:POST /api/v1/comments,Reply
+F03390,screen:/settings/custom-fields;route:PUT /api/v1/custom-field-definitions/{id},Save custom field
+F03391,screen:/settings/link-templates;route:PUT /api/v1/link-templates/{id},Save link template
+F03392,screen:/comments;route:PUT /api/v1/comments/{id},Save comment
+F03393,screen:/comments;route:PUT /api/v1/comments/{id},Save Changes in inline edit
+F03394,screen:/comments;route:POST /api/v1/comments/{id}/attachments,Upload attachment
+F03395,screen:/comments;route:GET /api/v1/comments/attachments/{id}/download,attachment link shows original_filename
+F03396,test:twb-notes::a_mention_note_has_the_old_shape,"payload: kind, title, message, type, action, comment_id, target_type"
+F03397,route:GET /api/v1/comments/{id};test:twb-notes::comments_attach_to_one_project_task_or_quote,"id, user_id, content, created_at and the other to_dict keys"
+F03398,route:POST /api/v1/comments;test:twb-notes::comments_attach_to_one_project_task_or_quote,"success, message, comment, comment_id, user_id, project_id, task_id, quote_id"
+F03399,route:POST /api/v1/comments;test:twb-notes::a_comment_needs_content_and_exactly_one_target,"project, task, quote"
+F03400,merged:F12782,"client, project attachment types belong to the portal area"
+F03401,merged:F09896,"success, field_name, values belong to the ownreports area"
+F03402,test:twb-notes::file_helpers_show_the_old_text,".doc, .docx, .txt, .rtf, .xls, .xlsx"
+F03403,test:twb-notes::file_helpers_show_the_old_text,".jpg, .jpeg, .png, .gif, .webp, .svg"
+F03404,test:twb-notes::attachment_urls_are_kept_safe,"rejects ., .. and other traversal parts"
+F03405,test:twb-notes::attachment_urls_are_kept_safe,"http, https only; rejects other schemes"
+F03406,screen:/settings/custom-fields;test:twb-notes::custom_field_definitions_are_managed_by_settings_permission,"client, project, task, time_entry"
+F03407,screen:/settings/custom-fields;test:twb-notes::custom_field_definitions_are_managed_by_settings_permission,entity_type choice on the form
+F03408,column:comment_attachments.comment_id,
+F03409,column:comment_attachments.file_path,
+F03410,column:comment_attachments.file_size,
+F03411,column:comment_attachments.filename,
+F03412,column:comment_attachments.id,
+F03413,column:comment_attachments.mime_type,
+F03414,column:comment_attachments.original_filename,
+F03415,column:comment_attachments.uploaded_at,
+F03416,column:comment_attachments.uploaded_by,
+F03417,column:comments.client_contact_id,
+F03418,column:comments.content,
+F03419,column:comments.created_at,
+F03420,column:comments.id,
+F03421,column:comments.is_client_comment,
+F03422,column:comments.is_internal,
+F03423,column:comments.parent_id,
+F03424,column:comments.project_id,
+F03425,column:comments.quote_id,
+F03426,column:comments.task_id,
+F03427,column:comments.updated_at,
+F03428,column:comments.user_id,
+F03429,column:custom_field_definitions.created_at,
+F03430,column:custom_field_definitions.created_by,
+F03431,column:custom_field_definitions.description,
+F03432,column:custom_field_definitions.entity_type,
+F03433,column:custom_field_definitions.field_key,
+F03434,column:custom_field_definitions.id,
+F03435,column:custom_field_definitions.is_active,
+F03436,column:custom_field_definitions.is_mandatory,
+F03437,column:custom_field_definitions.label,
+F03438,column:custom_field_definitions.order,
+F03439,column:custom_field_definitions.updated_at,
+F03440,column:link_templates.created_at,
+F03441,column:link_templates.created_by,
+F03442,column:link_templates.description,
+F03443,column:link_templates.field_key,
+F03444,column:link_templates.icon,
+F03445,column:link_templates.id,
+F03446,column:link_templates.is_active,
+F03447,column:link_templates.name,
+F03448,column:link_templates.order,
+F03449,column:link_templates.updated_at,
+F03450,column:link_templates.url_template,
+F03451,route:DELETE /api/v1/comments/{id};test:twb-notes::only_the_author_or_an_admin_edits_and_deletes_a_comment,own or admin
+F03452,route:PUT /api/v1/comments/{id};test:twb-notes::only_the_author_or_an_admin_edits_and_deletes_a_comment,own or admin
+F03453,route:DELETE /api/v1/comments/{id};test:twb-notes::a_comment_with_replies_is_cleared_and_the_others_are_removed,replies: text cleared to [Comment deleted]; else row deleted
+F03454,route:PUT /api/v1/comments/{id};test:twb-notes::only_the_author_or_an_admin_edits_and_deletes_a_comment,"trimmed, empty refused, updated_at moves"
+F03455,route:GET /api/v1/comments/recent;test:twb-notes::comments_can_be_found_by_recent_and_by_author,"newest first, limited to visible projects"
+F03456,route:GET /api/v1/comments/user/{user_id};test:twb-notes::comments_can_be_found_by_recent_and_by_author,"newest first, optional limit"
+F03457,route:GET /api/v1/comments/{id};test:twb-notes::comments_attach_to_one_project_task_or_quote,parent_id is set
+F03458,route:GET /api/v1/comments/{id};test:twb-notes::comments_attach_to_one_project_task_or_quote,number of replies
+F03459,route:GET /api/v1/comments/{id};test:twb-notes::comments_attach_to_one_project_task_or_quote,"project name, task name or quote title"
+F03460,route:GET /api/v1/comments/{id};test:twb-notes::comments_attach_to_one_project_task_or_quote,"project, task or quote"
+F03461,route:GET /api/v1/comments/attachments/{id}/download;test:twb-notes::attachments_are_checked_kept_downloaded_and_removed,download_url
+F03462,test:twb-notes::file_helpers_show_the_old_text,file_extension
+F03463,test:twb-notes::file_helpers_show_the_old_text,file_size_display
+F03464,test:twb-notes::file_helpers_show_the_old_text,file_size_kb
+F03465,test:twb-notes::file_helpers_show_the_old_text,file_size_mb
+F03466,route:GET /api/v1/comments/{id};test:twb-notes::attachments_are_checked_kept_downloaded_and_removed,attachments in uploaded order
+F03467,test:twb-notes::file_helpers_show_the_old_text,is_document
+F03468,test:twb-notes::file_helpers_show_the_old_text,is_image
+F03469,test:twb-notes::file_helpers_show_the_old_text,is_pdf
+F03470,route:GET /api/v1/custom-field-definitions;test:twb-notes::custom_fields_apply_and_read_back,active definitions ordered by order and label
+F03471,test:twb-notes::custom_fields_apply_and_read_back,active definition by field_key
+F03472,test:twb-notes::custom_fields_apply_and_read_back,active mandatory definitions
+F03473,test:twb-notes::link_templates_validate_and_render,active templates ordered by order and name
+F03474,test:twb-notes::link_templates_render_both_placeholders,render_url supports {value} and %value%
+F03475,test:twb-notes::custom_fields_apply_and_read_back,apply_from_dict merge or replace
+F03476,test:twb-notes::custom_fields_apply_and_read_back,"apply_from_form reads custom_field_<key>, mandatory check"
+F03477,route:POST /api/v1/comments;test:twb-notes::comments_attach_to_one_project_task_or_quote,create_comment service
+F03478,test:twb-notes::custom_fields_apply_and_read_back,definitions_by_key
+F03479,route:DELETE /api/v1/comments/{id};test:twb-notes::a_comment_with_replies_is_cleared_and_the_others_are_removed,delete_comment service
+F03480,test:twb-notes::custom_fields_apply_and_read_back,get_definitions for an entity type
+F03481,route:GET /api/v1/comments;test:twb-notes::comments_attach_to_one_project_task_or_quote,replies are in the comment list by parent_id
+F03482,test:twb-notes::attachment_urls_are_kept_safe,sanitize_attachment_url
+F03483,test:twb-notes::mentions_are_noticed_by_mail_once,mail to mentioned users on comment create
+F03484,test:twb-notes::custom_fields_apply_and_read_back,serialize_for_api returns the custom fields map
+F03485,test:twb-notes::attachment_urls_are_kept_safe,rules::sanitize_attachment_url
+F03486,route:GET /api/v1/comments;test:twb-notes::comments_attach_to_one_project_task_or_quote,comment data access lives in comments.rs
+F03487,route:POST /api/v1/comments;test:twb-notes::comments_attach_to_one_project_task_or_quote,comment business logic lives in comments.rs
+F03488,test:twb-notes::custom_fields_apply_and_read_back,custom field helpers live in custom_fields.rs
+F03489,screen:/comments;route:PUT /api/v1/comments/{id},content
+F03490,screen:/comments;route:POST /api/v1/comments,content
+F03491,screen:/comments;route:PUT /api/v1/comments/{id},content
+F03492,test:twb-notes::custom_fields_apply_and_read_back,custom_field_<key> in apply_from_form
+F03493,screen:/settings/custom-fields;route:POST /api/v1/custom-field-definitions,description
+F03494,screen:/settings/link-templates;route:POST /api/v1/link-templates,description
+F03495,screen:/settings/custom-fields;route:POST /api/v1/custom-field-definitions,entity_type
+F03496,screen:/settings/custom-fields;route:POST /api/v1/custom-field-definitions,field_key
+F03497,screen:/settings/link-templates;route:POST /api/v1/link-templates,field_key
+F03498,screen:/comments;route:POST /api/v1/comments/{id}/attachments,file
+F03499,screen:/settings/link-templates;route:POST /api/v1/link-templates,icon
+F03500,screen:/settings/custom-fields;route:POST /api/v1/custom-field-definitions,is_active
+F03501,screen:/settings/link-templates;route:POST /api/v1/link-templates,is_active
+F03502,screen:/settings/custom-fields;route:POST /api/v1/custom-field-definitions,is_mandatory
+F03503,screen:/settings/custom-fields;route:POST /api/v1/custom-field-definitions,label
+F03504,screen:/settings/link-templates;route:POST /api/v1/link-templates,name
+F03505,screen:/settings/custom-fields;route:POST /api/v1/custom-field-definitions,order
+F03506,screen:/settings/link-templates;route:POST /api/v1/link-templates,order
+F03507,screen:/settings/link-templates;route:POST /api/v1/link-templates,url_template
+F03508,screen:/comments;route:PUT /api/v1/comments/{id};test:twb-notes::only_the_author_or_an_admin_edits_and_deletes_a_comment,edit comment
+F03509,screen:/comments;route:POST /api/v1/comments;test:twb-notes::comments_attach_to_one_project_task_or_quote,reply form
+F03510,screen:/comments;route:POST /api/v1/comments;test:twb-notes::comments_attach_to_one_project_task_or_quote,new comment form
+F03511,screen:/comments;route:DELETE /api/v1/comments/attachments/{id};test:twb-notes::attachments_are_checked_kept_downloaded_and_removed,delete attachment
+F03512,screen:/comments;route:PUT /api/v1/comments/{id};test:twb-notes::only_the_author_or_an_admin_edits_and_deletes_a_comment,edit comment
+F03513,screen:/comments;route:POST /api/v1/comments/{id}/attachments;test:twb-notes::attachments_are_checked_kept_downloaded_and_removed,upload attachment
+F03514,screen:/settings/custom-fields;route:DELETE /api/v1/custom-field-definitions/{id};test:twb-notes::custom_field_definitions_are_managed_by_settings_permission,delete custom field
+F03515,screen:/settings/custom-fields;route:POST /api/v1/custom-field-definitions;test:twb-notes::custom_field_definitions_are_managed_by_settings_permission,custom field form
+F03516,screen:/settings/link-templates;route:DELETE /api/v1/link-templates/{id};test:twb-notes::link_templates_validate_and_render,delete link template
+F03517,screen:/settings/link-templates;route:POST /api/v1/link-templates;test:twb-notes::link_templates_validate_and_render,link template form
+F03518,test:twb-notes::a_mention_note_has_the_old_shape,_build_note payload
+F03519,route:GET /api/v1/comments/{id};test:twb-notes::comments_attach_to_one_project_task_or_quote,_comment_to_dict
+F03520,test:twb-notes::custom_fields_apply_and_read_back,custom_fields::filter_by_custom_fields and matching_clients for unpaid hours
+F03521,test:twb-notes::custom_fields_apply_and_read_back,_form_value
+F03522,merged:F04420,text wrapping in the time entries PDF belongs to the time area
+F03523,merged:F15061,chat attachment serving belongs to the chat area
+F03524,merged:F11027,chat system messages belong to the chat area
+F03525,screen:/settings/custom-fields;route:GET /api/v1/custom-field-definitions,old /admin/custom-field-definitions
+F03526,screen:/settings/link-templates;route:GET /api/v1/link-templates,old /admin/link-templates
+F03527,route:GET /api/v1/comments/attachments/{id}/download;screen:/comments;test:twb-notes::attachments_are_checked_kept_downloaded_and_removed,old /comments/attachments/<id>/download
+F03528,screen:/settings/custom-fields;route:PUT /api/v1/custom-field-definitions/{id};test:twb-notes::custom_field_definitions_are_managed_by_settings_permission,old edit page
+F03529,screen:/settings/custom-fields;route:POST /api/v1/custom-field-definitions;test:twb-notes::custom_field_definitions_are_managed_by_settings_permission,old create page
+F03530,screen:/settings/link-templates;route:PUT /api/v1/link-templates/{id};test:twb-notes::link_templates_validate_and_render,old edit page
+F03531,screen:/settings/link-templates;route:POST /api/v1/link-templates;test:twb-notes::link_templates_validate_and_render,old create page
+F03532,screen:/comments;route:PUT /api/v1/comments/{id};test:twb-notes::only_the_author_or_an_admin_edits_and_deletes_a_comment,old edit page; inline edit on /comments
+F03533,setting:other_employers_note;column:users.other_employers_note;test:twb-notes::the_person_setting_keeps_the_other_employers_note,person setting stored in users.other_employers_note
+F03534,screen:/comments,"edit, reply, delete and attachment toggles are inline on /comments"
+F03535,column:comment_attachments.id;column:comment_attachments.comment_id,table comment_attachments
+F03536,column:comments.id;column:comments.content,table comments
+F03537,column:custom_field_definitions.id;column:custom_field_definitions.field_key,table custom_field_definitions
+F03538,column:link_templates.id;column:link_templates.name,table link_templates
+F03539,event:comment.created;test:twb-notes::only_the_author_or_an_admin_edits_and_deletes_a_comment,
+F03540,event:comment.deleted;test:twb-notes::only_the_author_or_an_admin_edits_and_deletes_a_comment,
+F03541,event:comment.updated;test:twb-notes::only_the_author_or_an_admin_edits_and_deletes_a_comment,
