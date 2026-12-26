@@ -14,7 +14,6 @@ use crate::data;
 use crate::datev::{self, DatevInvoice};
 use crate::fatturapa;
 use crate::inbound;
-use crate::model::ECreditNote;
 use crate::parties;
 use crate::records::{self, PeppolTransmission, SdiTransmission};
 use crate::service;
@@ -68,15 +67,6 @@ async fn seen(c: &Ctx, id: i64) -> Result<()> {
 
 fn refuse_second_tax(inv: &twb_bills::store::Invoice) -> Result<()> {
     if inv.tax2_rate.is_some() || !inv.tax2_amount.is_zero() {
-        return Err(Error::invalid(
-            "Electronic invoices cannot carry a second tax. Remove the second tax before exporting.",
-        ));
-    }
-    Ok(())
-}
-
-fn refuse_credit_second_tax(cn: &ECreditNote) -> Result<()> {
-    if cn.tax2_rate.is_some() || !cn.tax2_amount.is_zero() {
         return Err(Error::invalid(
             "Electronic invoices cannot carry a second tax. Remove the second tax before exporting.",
         ));
@@ -145,104 +135,6 @@ pub async fn export_fatturapa(c: Ctx, Path(id): Path<i64>) -> Result<Response> {
     let (xml, filename, _sha) =
         fatturapa::build_fatturapa_xml(&ctx.data, &ctx.office, client, &progressivo)?;
     files::download(xml.into_bytes(), &filename)
-}
-
-// ---------------------------------------------------------------------------
-// Credit note exports
-// ---------------------------------------------------------------------------
-
-async fn credit_context(c: &Ctx, cn_id: i64) -> Result<(service::InvoiceContext, ECreditNote)> {
-    let user = c.user()?;
-    let invoice_id: i64 = c
-        .read(move |r| {
-            r.query_row(
-                "SELECT invoice_id FROM credit_notes WHERE id = ?1",
-                [cn_id],
-                |x| x.get(0),
-            )
-            .map_err(|_| Error::not_found("Credit note not found"))
-        })
-        .await?;
-    let ctx = service::invoice_context(&c.app, invoice_id).await?;
-    let inv = c
-        .read(move |r| twb_bills::store::visible(r, &user, invoice_id))
-        .await?;
-    let _ = inv;
-    let invoice_for_read = ctx.invoice.clone();
-    let credit: Option<ECreditNote> = c
-        .read(move |r| data::credit_note_data(r, cn_id, &invoice_for_read))
-        .await?;
-    let credit = credit.ok_or_else(|| Error::not_found("Credit note not found"))?;
-    Ok((ctx, credit))
-}
-
-pub async fn export_credit_note_ubl(c: Ctx, Path(cn_id): Path<i64>) -> Result<Response> {
-    let (ctx, credit) = credit_context(&c, cn_id).await?;
-    refuse_credit_second_tax(&credit)?;
-    refuse_second_tax(&ctx.invoice)?;
-    let supplier = parties::peppol_sender(&ctx.office).unwrap_or_else(|_| crate::model::Party {
-        endpoint_id: ctx.office.peppol_sender_endpoint_id.trim().to_owned(),
-        endpoint_scheme_id: {
-            let s = ctx.office.peppol_sender_scheme_id.trim();
-            if s.is_empty() {
-                "0088".to_owned()
-            } else {
-                s.to_owned()
-            }
-        },
-        name: {
-            let n = ctx.office.company_name.trim();
-            if n.is_empty() {
-                "Supplier".to_owned()
-            } else {
-                n.to_owned()
-            }
-        },
-        tax_id: {
-            let t = ctx.office.company_tax_id.trim();
-            if t.is_empty() {
-                None
-            } else {
-                Some(t.to_owned())
-            }
-        },
-        ..Default::default()
-    });
-    let customer = match ctx.client.as_ref() {
-        Some(client) => parties::peppol_recipient(&ctx.data, client)
-            .map(|(p, _, _)| p)
-            .unwrap_or_else(|_| crate::model::Party::default()),
-        None => crate::model::Party::default(),
-    };
-    let customer = if customer.endpoint_id.is_empty() {
-        crate::model::Party {
-            endpoint_id: ctx.data.buyer_reference.clone().unwrap_or_default(),
-            endpoint_scheme_id: "0088".to_owned(),
-            name: if ctx.data.client_name.trim().is_empty() {
-                "Customer".to_owned()
-            } else {
-                ctx.data.client_name.clone()
-            },
-            ..customer
-        }
-    } else {
-        customer
-    };
-    let (xml, _doc_id) = ubl::build_credit_note(&credit, &ctx.data, &supplier, &customer)?;
-    let filename = format!("credit-note-{}-ubl.xml", credit.number);
-    files::download(xml.into_bytes(), &filename)
-}
-
-pub async fn export_credit_note_fatturapa(c: Ctx, Path(cn_id): Path<i64>) -> Result<Response> {
-    let (ctx, credit) = credit_context(&c, cn_id).await?;
-    refuse_credit_second_tax(&credit)?;
-    refuse_second_tax(&ctx.invoice)?;
-    let Some(client) = ctx.client.as_ref() else {
-        return Err(Error::invalid("Invoice must be linked to a client."));
-    };
-    let (bytes, filename) =
-        fatturapa::build_fatturapa_credit_note_xml(&credit, &ctx.data, &ctx.office, client)?;
-    files::download(bytes, &filename)
 }
 
 // ---------------------------------------------------------------------------

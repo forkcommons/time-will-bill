@@ -168,17 +168,6 @@ pub fn area() -> Area {
                     inv_write(),
                     api::refresh_sdi,
                 )
-                // Credit note exports
-                .get(
-                    "/api/v1/credit-notes/{id}/ubl",
-                    inv_read(),
-                    api::export_credit_note_ubl,
-                )
-                .get(
-                    "/api/v1/credit-notes/{id}/fatturapa",
-                    inv_read(),
-                    api::export_credit_note_fatturapa,
-                )
                 // Peppol inbox
                 .get(
                     "/api/v1/peppol-inbox",
