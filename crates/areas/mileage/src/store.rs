@@ -469,7 +469,8 @@ fn insert_expense(tx: &Tx, new: NewExpense<'_>) -> Result<i64> {
         unit_price: None,
         payment_method: None,
         payment_date: None,
-        billable: false,
+        // A mileage or per diem expense is meant to go on a bill (old decision, compare item 4).
+        billable: true,
         reimbursable: true,
         project_id: new.project_id,
         client_id: new.client_id,

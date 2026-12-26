@@ -128,6 +128,26 @@ async fn a_project_is_made_with_its_type_and_its_totals() {
     );
 }
 
+/// A 0 rate on a project is "not set": the reply is null, as the old program showed it (compare
+/// item 11).
+#[tokio::test]
+async fn a_zero_hourly_rate_is_shown_as_not_set() {
+    let app = TestApp::new(vec![twb_projects::area(), twb_prices::area()]).await;
+    let admin = app.admin().await;
+    let client_id = add_client(&app, "Harbour", true).await;
+    let id = new_project(
+        &admin,
+        json!({"name": "Free", "client_id": client_id, "billing_type": "hourly", "hourly_rate": 0}),
+    )
+    .await;
+    let got = admin.get(&format!("/api/v1/projects/{id}")).await;
+    assert_eq!(got.status, 200, "{}", got.json);
+    assert_eq!(got.json["project"]["hourly_rate"], Value::Null);
+    let listed = admin.get("/api/v1/projects?per_page=100").await;
+    assert_eq!(listed.json["items"][0]["hourly_rate"], Value::Null);
+    assert_eq!(listed.json["projects"][0]["hourly_rate"], Value::Null);
+}
+
 #[tokio::test]
 async fn a_wrong_input_is_refused() {
     let app = TestApp::new(vec![twb_projects::area(), twb_prices::area()]).await;

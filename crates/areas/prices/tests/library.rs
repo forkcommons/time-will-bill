@@ -283,7 +283,7 @@ async fn costs_become_bill_lines_by_cost_category_or_in_one_and_come_off_again()
     assert_eq!(texts(Layout::ByCategory)[1].1, m("12.5"));
     assert_eq!(
         texts(Layout::OneLine),
-        [("Expenses".to_string(), m("17.5"))]
+        [("Project costs".to_string(), m("17.5"))]
     );
     assert_eq!(Layout::parse(" By_Category "), Some(Layout::ByCategory));
 
@@ -479,10 +479,14 @@ async fn copying_a_project_copies_its_prices() {
         effective_from: Some("2026-01-01".into()),
         ..LineInput::default()
     };
+    // Overlapping price lines on a project are taken; the one that starts latest wins on a day.
+    let added = run(&app, move |tx| lines::add(tx, List::Project, Some(2), &again)).await;
+    assert_eq!(added.hourly_rate, Dec4::parse("1").unwrap());
     assert_eq!(
-        app.db_write_err(move |tx| lines::add(tx, List::Project, Some(2), &again))
-            .await,
-        "validation_error"
+        app.read(|r| lines::lines(r, List::Project, Some(2)))
+            .await
+            .len(),
+        2
     );
 }
 

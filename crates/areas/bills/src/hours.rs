@@ -72,6 +72,19 @@ pub fn entries(r: &Reader, ids: &[i64]) -> Result<Vec<BillEntry>> {
     Ok(rows.collect::<twb_core::rusqlite::Result<_>>()?)
 }
 
+/// The entries a line shows now: its links that were not given back (a cancelled bill gave all of
+/// them back, so it shows none).
+pub fn line_entries(r: &Reader, item_id: i64) -> Result<Vec<BillEntry>> {
+    let mut q = r.prepare(
+        "SELECT time_entry_id FROM invoice_time_links
+         WHERE invoice_item_id = ?1 AND released_at IS NULL ORDER BY id",
+    )?;
+    let ids: Vec<i64> = q
+        .query_map([item_id], |x| x.get(0))?
+        .collect::<twb_core::rusqlite::Result<_>>()?;
+    entries(r, &ids)
+}
+
 /// Where the hours of a bill may come from.
 #[derive(Debug, Clone, Default)]
 pub struct Reach {
@@ -240,14 +253,10 @@ pub fn layout_for(
     layout: Option<&str>,
     template: Option<&str>,
 ) -> Result<(Layout, String)> {
-    if let Some(problem) = lines::template_problem(template) {
+    if lines::template_problem(template).is_some() {
         return Err(Error::field(
             "line_template",
-            if problem == "too_long" {
-                "The line text is too long."
-            } else {
-                "The line text has an unknown placeholder. Use {date}, {project}, {task}, {person} or {note}."
-            },
+            "The line text has an unknown placeholder. Use {date}, {project}, {task}, {person} or {note}.",
         ));
     }
     let asked = match layout.map(str::trim).filter(|s| !s.is_empty()) {
@@ -615,10 +624,7 @@ pub fn add_entries(
         }
     }
     if !short.is_empty() {
-        out.warnings.push(format!(
-            "{} time entries are too short for a line (0.00 h). They stay unbilled.",
-            short.len()
-        ));
+        out.warnings.push(lines::short_entries_message(short.len()));
     }
     set_layout(tx, invoice, layout, &template)?;
     Ok(out)

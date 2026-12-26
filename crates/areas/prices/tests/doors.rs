@@ -1154,22 +1154,50 @@ async fn rate_overrides_follow_their_rules() {
     assert_eq!(patched.status, 200);
     assert_eq!(patched.json["rate_override"]["hourly_rate"], 130);
 
-    // Overlap refused, non-overlap allowed.
+    // Overlapping project overrides are taken; the one that starts latest wins on a day.
     let overlap = boss
         .post(
             base,
             json!({"user_id": other.user_id, "hourly_rate": 110, "effective_from": "2024-06-01", "effective_to": "2024-12-31"}),
         )
         .await;
-    assert_eq!(overlap.status, 400);
-    assert!(overlap.json["fields"]["effective_from"].as_str().is_some());
+    assert_eq!(overlap.status, 201, "{}", overlap.json);
+    let on_day = |user_id: i64, day: &str| {
+        let app = &app;
+        let day = twb_core::Date::parse(day).unwrap();
+        let query = twb_prices::PriceQuery {
+            user_id,
+            project_id: Some(1),
+            client_id: Some(1),
+            task_id: None,
+            work_date: day,
+        };
+        async move {
+            app.read(move |r| twb_prices::price_for(r, &query))
+                .await
+                .rate
+                .map(|r| r.to_string())
+        }
+    };
+    assert_eq!(
+        on_day(other.user_id, "2024-06-15").await.as_deref(),
+        Some("110")
+    );
+    assert_eq!(
+        on_day(other.user_id, "2024-05-15").await.as_deref(),
+        Some("130")
+    );
     let next = boss
         .post(
             base,
-            json!({"user_id": other.user_id, "hourly_rate": 110, "effective_from": "2024-07-01", "effective_to": "2024-12-31"}),
+            json!({"user_id": other.user_id, "hourly_rate": 111, "effective_from": "2024-07-01", "effective_to": "2024-12-31"}),
         )
         .await;
-    assert_eq!(next.status, 201);
+    assert_eq!(next.status, 201, "{}", next.json);
+    assert_eq!(
+        on_day(other.user_id, "2024-07-15").await.as_deref(),
+        Some("111")
+    );
 
     let negative = boss.post(base, json!({"hourly_rate": -5})).await;
     assert_eq!(negative.status, 400);
