@@ -185,6 +185,9 @@ const profileSettings: ProfileSettings = {
   has_other_employers: false,
   other_employers_note: null,
   other_employers_declared_at: null,
+  compliance_jurisdiction_preset: null,
+  compliance_standard_daily_hours: null,
+  compliance_standard_weekly_hours: null,
 };
 
 function profileView() {

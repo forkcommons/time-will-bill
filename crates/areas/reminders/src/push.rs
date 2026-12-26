@@ -1,45 +1,16 @@
 //! The browser push job (old `smart_reminder_push` / `send_smart_reminder_push_notifications`):
-//! sends the actionable smart notices of a person to the browser push subscriptions of the person,
-//! with the Web Push protocol (RFC 8030, RFC 8291, RFC 8292). Without VAPID keys it does nothing,
-//! as the old program did without its VAPID settings.
+//! builds the actionable smart notices of a person and sends them with the one push sender of
+//! core (`twb_core::push`, RFC 8030, RFC 8291, RFC 8292). Without VAPID keys nothing is sent,
+//! as in the old program without its VAPID settings; the settings page makes the keys at first use.
 
-use aes_gcm::aead::Aead;
-use aes_gcm::{Aes128Gcm, KeyInit};
-use base64::Engine;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use hkdf::Hkdf;
-use p256::ecdh::EphemeralSecret;
-use p256::ecdsa::{Signature, SigningKey, signature::Signer};
+use p256::SecretKey;
 use p256::elliptic_curve::Generate;
-use p256::elliptic_curve::sec1::ToSec1Point;
 use serde_json::{Value, json};
-use sha2::Sha256;
-use twb_core::rusqlite::{OptionalExtension, params};
-use twb_core::{App, Error, Result, User};
+use twb_core::rusqlite::OptionalExtension;
+use twb_core::{App, Error, Instant, Result, User};
 
 const RECORD_SIZE: u32 = 4096;
-const TTL_SECONDS: &str = "2419200";
 const JWT_SECONDS: i64 = 12 * 3600;
-
-struct Subscription {
-    id: i64,
-    endpoint: String,
-    p256dh: String,
-    auth: String,
-}
-
-fn decode_b64(text: &str) -> Option<Vec<u8>> {
-    let text = text.trim();
-    URL_SAFE_NO_PAD
-        .decode(text)
-        .or_else(|_| base64::engine::general_purpose::STANDARD_NO_PAD.decode(text))
-        .or_else(|_| URL_SAFE_NO_PAD.decode(text.trim_end_matches('=')))
-        .ok()
-}
-
-fn encode_b64(bytes: &[u8]) -> String {
-    URL_SAFE_NO_PAD.encode(bytes)
-}
 
 fn random_bytes<const N: usize>() -> Result<[u8; N]> {
     let mut out = [0u8; N];
@@ -50,49 +21,14 @@ fn random_bytes<const N: usize>() -> Result<[u8; N]> {
 /// The encrypted body of one Web Push message (RFC 8291, `aes128gcm` content coding):
 /// header (salt, record size, key id length, ephemeral public key) and ciphertext.
 pub fn encrypt_web_push(payload: &[u8], ua_public: &[u8], auth: &[u8]) -> Result<Vec<u8>> {
-    let bad = |what: &str| Error::internal(format!("web push key: {what}"));
-    let remote = p256::PublicKey::from_sec1_bytes(ua_public).map_err(|_| bad("p256dh"))?;
-    let ephemeral = EphemeralSecret::generate();
-    let as_public = ephemeral.public_key().to_sec1_point(false);
-    let as_public_bytes = as_public.as_bytes();
-    let shared = ephemeral.diffie_hellman(&remote);
-    let shared_bytes = shared.raw_secret_bytes();
-
-    // RFC 8291: IKM = HKDF(salt=auth_secret, ikm=ecdh_secret, info="WebPush: info\0"||ua_pub||as_pub)
-    let mut key_info = Vec::with_capacity(6 + 65 + 65);
-    key_info.extend_from_slice(b"WebPush: info\0");
-    key_info.extend_from_slice(ua_public);
-    key_info.extend_from_slice(as_public_bytes);
-    let extract = Hkdf::<Sha256>::new(Some(auth), shared_bytes.as_slice());
-    let mut ikm = [0u8; 32];
-    extract
-        .expand(&key_info, &mut ikm)
-        .map_err(|_| bad("ikm"))?;
-
+    let sender = SecretKey::generate();
+    let sender_bytes: [u8; 32] = sender.to_bytes().into();
     let salt = random_bytes::<16>()?;
-    let prk = Hkdf::<Sha256>::new(Some(&salt), &ikm);
-    let mut cek = [0u8; 16];
-    prk.expand(b"Content-Encoding: aes128gcm\0", &mut cek)
-        .map_err(|_| bad("cek"))?;
-    let mut nonce = [0u8; 12];
-    prk.expand(b"Content-Encoding: nonce\0", &mut nonce)
-        .map_err(|_| bad("nonce"))?;
-
-    let mut plaintext = payload.to_vec();
-    plaintext.push(0x02);
-    let cipher = Aes128Gcm::new_from_slice(&cek).map_err(|_| bad("cipher"))?;
-    let nonce_arr = aes_gcm::Nonce::<aes_gcm::aes::cipher::consts::U12>::try_from(&nonce[..])
-        .map_err(|_| bad("nonce"))?;
-    let ciphertext = cipher
-        .encrypt(&nonce_arr, plaintext.as_slice())
-        .map_err(|_| Error::internal("web push encrypt failed"))?;
-
-    let mut body = Vec::with_capacity(16 + 4 + 1 + 65 + ciphertext.len());
-    body.extend_from_slice(&salt);
-    body.extend_from_slice(&RECORD_SIZE.to_be_bytes());
-    body.push(as_public_bytes.len() as u8);
-    body.extend_from_slice(as_public_bytes);
-    body.extend_from_slice(&ciphertext);
+    let body = twb_core::push::encrypt_with(&sender_bytes, ua_public, auth, &salt, payload)?;
+    if body.len() < 21 + 65 || body[20] as usize != 65 {
+        return Err(Error::internal("web push body is too short"));
+    }
+    let _ = RECORD_SIZE;
     Ok(body)
 }
 
@@ -104,63 +40,13 @@ pub fn vapid_header(
     contact: &str,
     now_unix: i64,
 ) -> Result<String> {
-    let url = twb_core::http::Url::parse(endpoint)
-        .map_err(|_| Error::internal("web push endpoint is not a URL"))?;
-    let aud = url.origin().ascii_serialization();
-    let header = encode_b64(br#"{"typ":"JWT","alg":"ES256"}"#);
-    let claims = json!({
-        "aud": aud,
-        "exp": now_unix + JWT_SECONDS,
-        "sub": format!("mailto:{contact}"),
-    });
-    let claims = encode_b64(serde_json::to_string(&claims)?.as_bytes());
-    let input = format!("{header}.{claims}");
-    let key = SigningKey::from_slice(private_key)
-        .map_err(|_| Error::internal("vapid private key is not a P-256 key"))?;
-    let signature: Signature = key.sign(input.as_bytes());
-    let sig_bytes = signature.to_bytes();
-    let jwt = format!("{input}.{}", encode_b64(sig_bytes.as_ref()));
-    Ok(format!("vapid t={jwt}, k={public_key_b64}"))
-}
-
-async fn subscriptions_of(app: &App, user_id: i64) -> Result<Vec<Subscription>> {
-    app.read(move |r| {
-        let mut q = r.prepare(
-            "SELECT id, endpoint, keys FROM push_subscriptions WHERE user_id = ?1 ORDER BY id",
-        )?;
-        let rows = q.query_map([user_id], |x| {
-            Ok((
-                x.get::<_, i64>(0)?,
-                x.get::<_, String>(1)?,
-                x.get::<_, String>(2)?,
-            ))
-        })?;
-        let mut out = Vec::new();
-        for row in rows {
-            let (id, endpoint, keys) = row?;
-            let parsed: Value = serde_json::from_str(&keys).unwrap_or_else(|_| json!({}));
-            let p256dh = parsed
-                .get("p256dh")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned();
-            let auth = parsed
-                .get("auth")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned();
-            if !p256dh.is_empty() && !auth.is_empty() {
-                out.push(Subscription {
-                    id,
-                    endpoint,
-                    p256dh,
-                    auth,
-                });
-            }
-        }
-        Ok(out)
-    })
-    .await
+    let keys = twb_core::push::Vapid {
+        public: public_key_b64.trim().to_owned(),
+        private: private_key.to_vec(),
+        contact: contact.trim().to_owned(),
+    };
+    let _ = JWT_SECONDS;
+    twb_core::push::vapid_authorization(&keys, endpoint, Instant::from_unix(now_unix))
 }
 
 async fn candidate_users(app: &App) -> Result<Vec<i64>> {
@@ -188,48 +74,13 @@ fn note_payload(note: &twb_frame::notify::Notice) -> Value {
 }
 
 /// The job: every active person with smart reminders on gets the actionable notices on all of
-/// their push subscriptions. Safe to run again: a notice the person dismissed is not built again
-/// by `build_for_user`.
+/// their push subscriptions through the sender in core. Safe to run again: a notice the person
+/// dismissed is not built again by `build_for_user`.
 pub async fn smart_reminder_push(app: App) -> Result<()> {
-    let (public_key, private_key, contact) = {
-        let app = app.clone();
-        app.read(|r| {
-            let public: String = r.setting("vapid_public_key").unwrap_or_default();
-            let private: String = r.secret_setting("vapid_private_key").unwrap_or_default();
-            let contact: String = r.setting("vapid_contact_email").unwrap_or_default();
-            let sender: String = r.setting("mail_default_sender").unwrap_or_default();
-            let public = public.trim().to_owned();
-            let private = private.trim().to_owned();
-            let contact = if contact.trim().is_empty() {
-                sender.trim().to_owned()
-            } else {
-                contact.trim().to_owned()
-            };
-            Ok((public, private, contact))
-        })
-        .await?
-    };
-    // The old program skipped the job quietly without its VAPID keys.
-    if public_key.is_empty() || private_key.is_empty() {
-        return Ok(());
-    }
-    let Some(private_bytes) = decode_b64(&private_key) else {
-        tracing::warn!("smart reminder push: the VAPID private key cannot be read");
-        return Ok(());
-    };
-    let contact = if contact.is_empty() {
-        "noreply@example.invalid".to_owned()
-    } else {
-        contact
-    };
     let users = candidate_users(&app).await?;
     for user_id in users {
         if app.stopping() {
             break;
-        }
-        let subscriptions = subscriptions_of(&app, user_id).await?;
-        if subscriptions.is_empty() {
-            continue;
         }
         let payloads: Vec<Value> = {
             let app = app.clone();
@@ -249,84 +100,12 @@ pub async fn smart_reminder_push(app: App) -> Result<()> {
             })
             .await?
         };
-        if payloads.is_empty() {
-            continue;
-        }
-        let now_unix = app.read(|r| Ok(r.now().unix())).await?;
         for payload in &payloads {
-            let bytes = serde_json::to_vec(payload)?;
-            for sub in &subscriptions {
-                if app.stopping() {
-                    break;
-                }
-                let Some(ua_public) = decode_b64(&sub.p256dh) else {
-                    tracing::warn!("push subscription {}: p256dh cannot be read", sub.id);
-                    continue;
-                };
-                let Some(auth) = decode_b64(&sub.auth) else {
-                    tracing::warn!("push subscription {}: auth secret cannot be read", sub.id);
-                    continue;
-                };
-                let body = match encrypt_web_push(&bytes, &ua_public, &auth) {
-                    Ok(body) => body,
-                    Err(error) => {
-                        tracing::warn!("push subscription {}: {error}", sub.id);
-                        continue;
-                    }
-                };
-                let authorization = match vapid_header(
-                    &sub.endpoint,
-                    &private_bytes,
-                    &public_key,
-                    &contact,
-                    now_unix,
-                ) {
-                    Ok(value) => value,
-                    Err(error) => {
-                        tracing::warn!("smart reminder push: {error}");
-                        return Ok(());
-                    }
-                };
-                let request = twb_core::http::Request::post(&sub.endpoint)
-                    .header("Authorization", authorization)
-                    .header("TTL", TTL_SECONDS)
-                    .header("Content-Encoding", "aes128gcm")
-                    .header("Urgency", "normal")
-                    .body("application/octet-stream", body);
-                match app.send(request).await {
-                    Ok(reply) if reply.ok() => {
-                        let id = sub.id;
-                        let _ = app
-                            .write(move |tx| {
-                                tx.execute(
-                                    "UPDATE push_subscriptions SET last_used_at = ?1 WHERE id = ?2",
-                                    params![tx.now(), id],
-                                )?;
-                                Ok(())
-                            })
-                            .await;
-                    }
-                    Ok(reply) if reply.status == 404 || reply.status == 410 => {
-                        // The browser dropped this subscription (RFC 8030): forget it.
-                        let id = sub.id;
-                        let _ = app
-                            .write(move |tx| {
-                                tx.execute("DELETE FROM push_subscriptions WHERE id = ?1", [id])?;
-                                Ok(())
-                            })
-                            .await;
-                    }
-                    Ok(reply) => {
-                        tracing::warn!(
-                            "push subscription {}: the push service answered {}",
-                            sub.id,
-                            reply.status
-                        );
-                    }
-                    Err(error) => {
-                        tracing::warn!("push subscription {}: {error}", sub.id);
-                    }
-                }
+            if app.stopping() {
+                break;
+            }
+            if let Err(error) = twb_core::push::send_to_user(&app, user_id, payload).await {
+                tracing::warn!("smart reminder push for user {user_id} failed: {error}");
             }
         }
     }
@@ -353,10 +132,19 @@ pub async fn subscription_count(app: &App, user_id: i64) -> Result<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use aes_gcm::aead::Aead;
+    use aes_gcm::{Aes128Gcm, KeyInit};
+    use base64::Engine;
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
     use hkdf::Hkdf;
     use p256::SecretKey;
-    use p256::elliptic_curve::sec1::FromSec1Point;
+    use p256::ecdsa::SigningKey;
+    use p256::elliptic_curve::sec1::{FromSec1Point, ToSec1Point};
     use sha2::Sha256;
+
+    fn encode_b64(bytes: &[u8]) -> String {
+        URL_SAFE_NO_PAD.encode(bytes)
+    }
 
     /// Reads a Web Push message back as the browser does (RFC 8291, receiver side).
     #[test]
@@ -421,8 +209,7 @@ mod tests {
         .unwrap();
         let (scheme, rest) = header.split_once(' ').unwrap();
         assert_eq!(scheme, "vapid");
-        let (t, k) = rest.split_once(',').unwrap();
-        assert_eq!(t.trim(), format!("t={}", t.trim().trim_start_matches("t=")));
+        let (t, k) = rest.split_once(", ").unwrap();
         assert_eq!(k.trim(), format!("k={public_b64}"));
         let jwt = t.trim().trim_start_matches("t=");
         let mut parts = jwt.split('.');

@@ -5399,6 +5399,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "tracing",
  "ts-rs",
  "twb-core",
  "twb-notes",
@@ -5426,6 +5427,7 @@ dependencies = [
 name = "twb-core"
 version = "0.1.0"
 dependencies = [
+ "aes-gcm",
  "argon2",
  "axum",
  "base64 0.22.1",
@@ -5435,6 +5437,7 @@ dependencies = [
  "hmac 0.12.1",
  "ipnet",
  "lettre",
+ "p256",
  "rand 0.8.8",
  "reqwest",
  "rusqlite",
@@ -5627,6 +5630,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "tracing",
  "ts-rs",
  "twb-core",
 ]
@@ -5724,6 +5728,7 @@ dependencies = [
  "ts-rs",
  "twb-core",
  "twb-settings",
+ "twb-sso",
  "twb-stock",
  "twb-time",
  "twb-workday",
@@ -5820,6 +5825,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "tracing",
  "ts-rs",
  "twb-core",
 ]

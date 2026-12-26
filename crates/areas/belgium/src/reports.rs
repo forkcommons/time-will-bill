@@ -1141,3 +1141,20 @@ pub async fn gps_tracks_api(c: Ctx, Query(q): Query<ReportQuery>) -> Result<Json
 pub async fn gps_tracks_handler(c: Ctx, q: Query<ReportQuery>) -> Result<Json<Value>> {
     gps_tracks_api(c, q).await
 }
+
+/// After a settings page is saved: choosing the Belgium rule set applies all of its rules.
+pub fn settings_saved(
+    tx: &Tx,
+    _page: &str,
+    input: &twb_core::serde_json::Map<String, twb_core::serde_json::Value>,
+) -> Result<()> {
+    let belgium = input
+        .get("compliance_jurisdiction_preset")
+        .and_then(twb_core::serde_json::Value::as_str)
+        .map(str::trim)
+        == Some("belgium");
+    if belgium {
+        apply_belgium_preset(tx)?;
+    }
+    Ok(())
+}

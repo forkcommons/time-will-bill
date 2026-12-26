@@ -699,3 +699,117 @@ async fn a_person_can_hide_the_kiosk_menu_switch() {
     );
     assert_eq!(bob.get(page).await.json["ui_show_kiosk"], true);
 }
+
+#[tokio::test]
+async fn kiosk_sign_in_lists_people_checks_the_password_and_refuses_sso_only() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let member = app.member().await;
+    let hash = twb_core::auth::hash_password("kiosk-pass").expect("hash");
+    for id in [admin.user_id, member.user_id] {
+        let hash = hash.clone();
+        app.write(move |tx| {
+            tx.execute(
+                "UPDATE users SET password_hash = ?1 WHERE id = ?2",
+                params![hash, id],
+            )?;
+            Ok(())
+        })
+        .await;
+    }
+    let anonymous = app.anonymous();
+
+    // Kiosk mode is off by default.
+    let reply = anonymous
+        .post(
+            "/api/v1/kiosk/login",
+            json!({"username": &member.username, "password": "kiosk-pass"}),
+        )
+        .await;
+    assert_eq!(reply.status, 403);
+    let people = anonymous.get("/api/v1/kiosk/login/people").await.json;
+    assert_eq!(people["enabled"], false);
+    assert_eq!(people["people"], json!([]));
+
+    app.write(|tx| tx.set_setting("kiosk_mode_enabled", "true"))
+        .await;
+    let people = anonymous.get("/api/v1/kiosk/login/people").await.json;
+    assert_eq!(people["enabled"], true);
+    assert_eq!(people["sso_only"], false);
+    assert_eq!(people["requires_password"], true);
+    let names: Vec<String> = people["people"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["username"].as_str().unwrap().to_owned())
+        .collect();
+    assert!(names.contains(&admin.username));
+    assert!(names.contains(&member.username));
+
+    // A wrong password is refused; the right one starts a session (no "remember").
+    let reply = anonymous
+        .post(
+            "/api/v1/kiosk/login",
+            json!({"username": &member.username, "password": "wrong"}),
+        )
+        .await;
+    assert_eq!(reply.status, 401);
+    let reply = anonymous
+        .post(
+            "/api/v1/kiosk/login",
+            json!({"username": &member.username, "password": "kiosk-pass"}),
+        )
+        .await;
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    let cookie = reply
+        .headers
+        .get("set-cookie")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_owned();
+    assert!(cookie.starts_with("twb_session="));
+    assert!(!cookie.contains("Max-Age"), "{cookie}");
+    let token = cookie
+        .split(';')
+        .next()
+        .unwrap()
+        .trim_start_matches("twb_session=")
+        .to_owned();
+    let signed_in = app
+        .anonymous()
+        .with_header("cookie", format!("twb_session={token}"));
+    assert_eq!(signed_in.get("/api/v1/me").await.status, 200);
+
+    // SSO-only sign-in has no kiosk path (the sso area declares auth_method).
+    let sso_app = TestApp::new(vec![
+        twb_settings::area(),
+        twb_kiosk::area(),
+        twb_sso::area(),
+    ])
+    .await;
+    let sso_admin = sso_app.admin().await;
+    let hash = twb_core::auth::hash_password("kiosk-pass").expect("hash");
+    let sso_id = sso_admin.user_id;
+    sso_app
+        .write(move |tx| {
+            tx.execute(
+                "UPDATE users SET password_hash = ?1 WHERE id = ?2",
+                params![hash, sso_id],
+            )?;
+            tx.set_setting("kiosk_mode_enabled", "true")?;
+            tx.set_setting("auth_method", "oidc")
+        })
+        .await;
+    let anonymous = sso_app.anonymous();
+    let people = anonymous.get("/api/v1/kiosk/login/people").await.json;
+    assert_eq!(people["sso_only"], true);
+    assert_eq!(people["people"], json!([]));
+    let reply = anonymous
+        .post(
+            "/api/v1/kiosk/login",
+            json!({"username": &sso_admin.username, "password": "kiosk-pass"}),
+        )
+        .await;
+    assert_eq!(reply.status, 403);
+    assert_eq!(reply.json["code"], "sso_only");
+}

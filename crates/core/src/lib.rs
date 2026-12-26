@@ -21,6 +21,7 @@ mod module_data;
 pub mod modules;
 mod perf;
 mod private;
+pub mod push;
 pub mod registry;
 pub mod seal;
 mod seed;
@@ -47,7 +48,7 @@ pub use hooks::{HookFuture, Hooks, OutsideCall, ReplyHeaders, RequestInfo, Serve
 pub use list::{Filter, ListQuery, ListSpec, Page, list};
 pub use mail::Mail;
 pub use registry::{
-    Area, Job, JobSummary, Need, Permission, Routes, Schedule, SecondStep, SettingsPage,
+    Area, Job, JobSummary, LoginCheck, Need, Permission, Routes, Schedule, SecondStep, SettingsPage,
 };
 pub use settings::Setting;
 pub use time::{Clock, Date, Instant, Tz};

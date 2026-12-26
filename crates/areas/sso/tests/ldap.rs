@@ -947,3 +947,50 @@ async fn ldap_uses_tls_for_ldaps_and_starttls_and_checks_the_certificate() {
         .await;
     assert_eq!(reply.status, 200, "{}", reply.text());
 }
+
+#[tokio::test]
+async fn the_login_door_asks_ldap_and_gives_an_api_token() {
+    let app = app().await;
+    let _ = app.admin().await;
+    let server = start_ldap("plain", base_state()).await;
+    configure_ldap(&app, server.port).await;
+    set(&app, "ldap_admin_group", "admins").await;
+    let anonymous = app.anonymous();
+    let reply = anonymous
+        .post(
+            "/api/v1/auth/login",
+            json!({"username": "alice", "password": "good", "token": true}),
+        )
+        .await;
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    let token = reply.json["token"].as_str().expect("api token").to_owned();
+    assert!(token.starts_with("tt_"));
+    assert!(session_token(&reply).is_some());
+    let me = ok_json(
+        client_with_session(&app, &session_token(&reply).unwrap())
+            .get("/api/v1/me")
+            .await,
+        200,
+    )
+    .await;
+    assert_eq!(me["user"]["username"], "alice");
+    assert_eq!(me["user"]["auth_provider"], "ldap");
+
+    // The API token works as a bearer token.
+    let bearer = app
+        .anonymous()
+        .with_header("authorization", format!("Bearer {token}"))
+        .without_header("x-twb");
+    let reply = bearer.get("/api/v1/users/me").await;
+    assert_eq!(reply.status, 200, "{}", reply.text());
+
+    // A wrong password is the same generic refusal.
+    let reply = anonymous
+        .post(
+            "/api/v1/auth/login",
+            json!({"username": "alice", "password": "wrong"}),
+        )
+        .await;
+    assert_eq!(reply.status, 401);
+    assert_eq!(reply.json["error"], "Wrong user name or password.");
+}

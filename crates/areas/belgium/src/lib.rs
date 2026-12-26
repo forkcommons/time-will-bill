@@ -160,6 +160,8 @@ pub fn area() -> Area {
             &["overwork_notes", "compliance_royal_decree_config"],
         )
         .events(&["geofence.created", "geofence.updated", "geofence.deleted"])
+        .save_note(overwork::save_note)
+        .settings_saved(reports::settings_saved)
 }
 
 twb_core::export_types!(

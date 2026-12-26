@@ -2,6 +2,7 @@
 //! that belong to a person (forgot password, reset, invitation, second step with recovery codes).
 
 pub mod api;
+pub mod external;
 pub mod rules;
 pub mod store;
 pub mod totp;
