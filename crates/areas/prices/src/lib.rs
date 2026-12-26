@@ -1,6 +1,13 @@
-//! Area `prices`. Not built yet: see crates/areas/README.md.
+//! Area `prices`: what an hour costs the client and the office, the money it is in, prepaid hours,
+//! project costs, fixed fees and goods.
 
-use twb_core::{Area, Date, Dec4, Error, Result};
+pub mod rules;
+
+use twb_core::{Area, Date, Dec4, Result};
+
+pub use rules::{
+    bill_rate, currency_for, default_currency_for_client, entry_rate, office_currency,
+};
 
 pub fn area() -> Area {
     Area::new("prices")
@@ -25,14 +32,16 @@ pub struct Price {
     pub source: &'static str,
 }
 
-/// The price of one hour that the client pays. FIXED SIGNATURE; the rules are not built yet, it returns an error.
-pub fn price_for(_c: &rusqlite::Connection, _q: &PriceQuery) -> Result<Price> {
-    Err(Error::internal("twb_prices::price_for is not built yet"))
+/// The price of one hour that the client pays. The order of the rules: see [`rules`].
+/// The price is as stored; [`bill_rate`] rounds it the way a bill line keeps it.
+pub fn price_for(c: &rusqlite::Connection, q: &PriceQuery) -> Result<Price> {
+    rules::price_for(c, q)
 }
 
-/// What one hour of this person costs the office. FIXED SIGNATURE; not built yet, it returns an error.
-pub fn cost_for(_c: &rusqlite::Connection, _user_id: i64, _day: Date) -> Result<Option<Dec4>> {
-    Err(Error::internal("twb_prices::cost_for is not built yet"))
+/// What one hour of this person costs the office on that day: the latest row that has begun, else
+/// the row without a date, else unknown (`None`, never 0).
+pub fn cost_for(c: &rusqlite::Connection, user_id: i64, day: Date) -> Result<Option<Dec4>> {
+    rules::cost_for(c, user_id, day)
 }
 
 #[cfg(test)]
