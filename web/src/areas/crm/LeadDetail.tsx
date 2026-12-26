@@ -150,17 +150,19 @@ export default function LeadDetail() {
           />
         </Card>
         <Card title={t("Notes")}>
-          {item.notes ? <p data-raw="" style={{ whiteSpace: "pre-wrap" }}>{item.notes}</p> : <p className="muted">{t("No notes yet")}</p>}
-          {item.tags.length > 0 && (
-            <>
-              <h3>{t("Tags")}</h3>
-              <div className="row">
-                {item.tags.map((tag) => (
-                  <Badge key={tag}>{tag}</Badge>
-                ))}
+          <Stack gap="small">
+            {item.notes ? <p data-raw="" style={{ whiteSpace: "pre-wrap" }}>{item.notes}</p> : <p className="muted">{t("No notes yet")}</p>}
+            {item.tags.length > 0 && (
+              <div>
+                <h3>{t("Tags")}</h3>
+                <div className="row">
+                  {item.tags.map((tag) => (
+                    <Badge key={tag}>{tag}</Badge>
+                  ))}
+                </div>
               </div>
-            </>
-          )}
+            )}
+          </Stack>
         </Card>
       </Grid>
 
