@@ -164,6 +164,17 @@ fn safety_copy(conn: &Connection, file: &Path) -> Result<PathBuf, Error> {
         n += 1;
         copy = file.with_file_name(format!("{name}.before-{stamp}-{n}"));
     }
+    // An empty file is allowed, and it keeps the rights that it was made with.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&copy)
+            .map_err(|e| Error::Sql(rusqlite::Error::ToSqlConversionFailure(Box::new(e))))?;
+    }
     conn.execute("VACUUM INTO ?1", [copy.to_string_lossy().as_ref()])?;
     Ok(copy)
 }

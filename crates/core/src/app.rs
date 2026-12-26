@@ -14,6 +14,7 @@ use crate::error::{Error, Result};
 use crate::events::LiveMessage;
 use crate::files::Files;
 use crate::mail::Mail;
+use crate::private;
 use crate::registry::{Area, Registry};
 use crate::seal::Sealer;
 use crate::time::{Clock, Instant};
@@ -59,11 +60,8 @@ fn saved_code(dir: &std::path::Path) -> Option<String> {
 
 /// A file that only the user of the program can read.
 fn write_private(path: &std::path::Path, text: &str) -> Result<()> {
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    std::io::Write::write_all(&mut options.open(path)?, text.as_bytes())?;
+    let mut file = private::new_file().truncate(true).open(path)?;
+    std::io::Write::write_all(&mut file, text.as_bytes())?;
     Ok(())
 }
 
@@ -93,11 +91,14 @@ impl App {
         clock: Clock,
     ) -> Result<App> {
         let dir = options.data_dir.clone();
-        std::fs::create_dir_all(&dir)?;
+        private::folder(&dir)?;
+        private::tighten(&dir);
         let mut all = vec![crate::doors::core_area()];
         all.extend(areas);
         let mut registry = Registry::build(all).map_err(Error::internal)?;
         let path = dir.join("twb.db");
+        // Made here, so that SQLite gives its other files the same rights.
+        private::new_file().truncate(false).open(&path)?;
         let mut writer = open_writer(&path)?;
         let report = twb_schema::migrate(&mut writer, Some(&path)).map_err(|e| {
             let mut error = Error::internal(&e);

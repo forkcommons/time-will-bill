@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+mod private;
 mod app;
 pub mod auth;
 pub mod db;

@@ -156,6 +156,12 @@ fn print_setup_link(data: Option<PathBuf>) -> Result<(), String> {
 }
 
 async fn run(args: Args) -> Result<(), String> {
+    // Everything that is made from here on (database, logs, files) is for this user alone.
+    #[cfg(unix)]
+    // SAFETY: only sets the file mode mask of this process.
+    unsafe {
+        libc::umask(0o077);
+    }
     let data_dir = data_folder(args.data)?;
     std::fs::create_dir_all(&data_dir)
         .map_err(|e| format!("cannot make {}: {e}", data_dir.display()))?;

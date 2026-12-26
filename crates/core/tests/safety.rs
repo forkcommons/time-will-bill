@@ -190,3 +190,38 @@ async fn the_setup_link_stays_the_same_after_a_restart() {
     drop(again);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn only_the_user_of_the_program_can_read_the_data_folder() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("twb-modes-{}", std::process::id()));
+    let options = Options {
+        data_dir: dir.clone(),
+        trusted_proxies: vec![],
+    };
+    let app = App::open(options.clone(), vec![]).await.unwrap();
+    let mode = |path: &std::path::Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    let kept = app
+        .files()
+        .save("test", "a.txt", b"text", files::Rules::DOCUMENTS)
+        .await
+        .unwrap();
+    let file = app.files().path(&kept.path).unwrap();
+    for folder in [&dir, &dir.join("files"), &dir.join("files/test")] {
+        assert_eq!(mode(folder), 0o700, "{}", folder.display());
+    }
+    for name in ["twb.db", "twb.db-wal", "twb.db-shm", "secret.key", "setup.code"] {
+        assert_eq!(mode(&dir.join(name)), 0o600, "{name}");
+    }
+    assert_eq!(mode(&file), 0o600);
+    drop(app);
+    // A data folder from before is closed at the next start.
+    for (path, open) in [(dir.clone(), 0o755), (dir.join("twb.db"), 0o644), (file.clone(), 0o644)] {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(open)).unwrap();
+    }
+    let again = App::open(options, vec![]).await.unwrap();
+    assert_eq!((mode(&dir), mode(&dir.join("twb.db")), mode(&file)), (0o700, 0o600, 0o600));
+    drop(again);
+    let _ = std::fs::remove_dir_all(&dir);
+}

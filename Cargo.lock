@@ -5867,6 +5867,7 @@ name = "twb-server"
 version = "0.1.0"
 dependencies = [
  "directories",
+ "libc",
  "open",
  "reqwest",
  "rust-embed",
