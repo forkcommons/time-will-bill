@@ -28,7 +28,7 @@ import {
   useToast,
   type Values,
 } from "../../kit";
-import { billableLabel, Confirm, optionsApi, PriorityBadge, StatusBadge, tasksApi } from "./parts.tsx";
+import { billableLabel, Confirm, optionsApi, PriorityBadge, statusLabel, StatusBadge, tasksApi } from "./parts.tsx";
 import type { SiblingTask, TaskDetail, TaskOptions } from "./types/index.ts";
 
 function ChecklistAdd({ taskId, onAdded }: { taskId: number; onAdded: () => Promise<void> }) {
@@ -98,7 +98,7 @@ export default function TaskDetailPage() {
   const changeStatus = async (status: string) => {
     await api.post(`${tasksApi}/${task.id}/status`, { status });
     await refresh();
-    toast(t("Task status updated to {status}", { status }));
+    toast(t("Task status updated to {status}", { status: statusLabel(status) }));
   };
   const removeTask = async () => {
     await api.del(`${tasksApi}/${task.id}`);

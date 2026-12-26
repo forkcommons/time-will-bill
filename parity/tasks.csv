@@ -1,0 +1,410 @@
+id,where,note
+F03542,route:DELETE /api/v1/tasks/{id},
+F03543,route:GET /api/deadlines/upcoming;route:GET /api/v1/tasks/deadlines,old path kept; the clean path is /api/v1/tasks/deadlines
+F03544,route:GET /api/projects/{project_id}/tasks,
+F03545,route:GET /api/tasks,
+F03546,route:GET /api/tasks/{id},
+F03547,route:GET /api/v1/tasks,
+F03548,route:GET /api/v1/tasks/{id},
+F03549,route:PUT /api/v1/tasks/{id};route:PATCH /api/v1/tasks/{id},
+F03550,route:POST /api/tasks/create,
+F03551,route:POST /api/v1/tasks,
+F03552,route:PUT /api/tasks/{id}/status,
+F03553,route:POST /api/v1/tasks;route:PUT /api/v1/tasks/{id},"assignee_ids, assignee_id, assigned_to; array or comma list"
+F03554,column:tasks.name;column:tasks.priority;column:tasks.estimated_hours,"project templates area parses task_names[], task_priorities[], task_hours[] into these columns (projecttemplates crate not built yet)"
+F03555,column:time_entries.task_id;column:tasks.project_id,time area checks the task belongs to the project
+F03556,route:POST /api/v1/tasks/{id}/checklist;test:twb-tasks::a_task_keeps_its_fields_checklist_dependencies_and_assignees,text
+F03557,route:POST /api/v1/tasks/{id}/dependencies;test:twb-tasks::a_task_keeps_its_fields_checklist_dependencies_and_assignees,"depends_on_id, dependency_type"
+F03558,route:PUT /api/tasks/{id}/status;route:POST /api/v1/tasks/{id}/status,
+F03559,route:POST /api/v1/tasks/bulk-assign;test:twb-tasks::bulk_actions_update_skip_and_count,
+F03560,route:POST /api/v1/tasks/bulk-delete;test:twb-tasks::bulk_actions_update_skip_and_count,
+F03561,route:POST /api/v1/tasks/bulk-due-date;test:twb-tasks::bulk_actions_update_skip_and_count,
+F03562,route:POST /api/v1/tasks/bulk-priority;test:twb-tasks::bulk_actions_update_skip_and_count,
+F03563,route:POST /api/v1/tasks/bulk-status;test:twb-tasks::bulk_actions_update_skip_and_count,
+F03564,route:POST /api/v1/projects/{project_id}/milestones;test:twb-tasks::milestones_follow_tasks_and_edit_rights,
+F03565,route:POST /api/v1/projects/{project_id}/milestones,old project API door now posts to the milestones door
+F03566,route:POST /api/v1/tasks;test:twb-tasks::a_task_keeps_its_fields_checklist_dependencies_and_assignees,
+F03567,route:POST /api/v1/tasks;screen:/tasks/new;test:twb-tasks::a_task_keeps_its_fields_checklist_dependencies_and_assignees,"next= is followed by the create screen for /kanban, /gantt, /tasks, /projects"
+F03568,route:POST /api/tasks/create;test:twb-tasks::the_old_json_doors_keep_their_shapes,JSON body
+F03569,route:DELETE /api/v1/tasks/{id},the user agent is kept in the audit log
+F03570,route:POST /api/v1/tasks/checklist/{item_id}/edit,
+F03571,route:PUT /api/v1/milestones/{id},
+F03572,route:PUT /api/v1/tasks/{id};screen:/tasks/:id/edit,
+F03573,column:issues.task_id;column:tasks.id,issues area links its issue to a task
+F03574,route:GET /api/v1/tasks;test:twb-tasks::the_list_filters_sorts_and_counts,
+F03575,route:GET /api/v1/tasks;screen:/tasks;test:twb-tasks::the_list_filters_sorts_and_counts,
+F03576,route:GET /api/tasks;route:GET /api/projects/{project_id}/tasks,
+F03577,route:GET /api/v1/tasks;screen:/tasks;test:twb-tasks::the_list_filters_sorts_and_counts,?mine=1 tab My Tasks; task_type=assigned|created
+F03578,route:POST /api/v1/tasks/{id}/checklist/reorder,
+F03579,column:tasks.completed_at;column:tasks.status,reports area counts finished tasks by these columns
+F03580,column:time_entries.task_id;column:tasks.name,reports area sums hours per task
+F03581,route:POST /api/v1/tasks/{id}/priority;test:twb-tasks::bulk_actions_update_skip_and_count,
+F03582,route:POST /api/v1/tasks/{id}/status;test:twb-tasks::status_changes_follow_the_rules_and_announce_events,
+F03583,route:DELETE /api/v1/milestones/{id};screen:/projects/:projectId/milestones,
+F03584,route:POST /api/v1/tasks/{id}/assign;test:twb-tasks::a_task_keeps_its_fields_checklist_dependencies_and_assignees,
+F03585,route:POST /api/v1/tasks/{id}/checklist,
+F03586,route:POST /api/v1/tasks/{id}/checklist/reorder,
+F03587,route:DELETE /api/v1/tasks/{id},
+F03588,route:POST /api/v1/tasks/{id}/dependencies,
+F03589,route:DELETE /api/v1/tasks/{id}/dependencies/{dep_id},
+F03590,route:POST /api/v1/tasks/{id}/priority,
+F03591,route:POST /api/v1/tasks/{id}/status,
+F03592,route:POST /api/v1/tasks/bulk-assign,
+F03593,route:POST /api/v1/tasks/bulk-delete,
+F03594,route:POST /api/v1/tasks/bulk-move-project,
+F03595,route:POST /api/v1/tasks/bulk-priority,
+F03596,route:POST /api/v1/tasks/bulk-status,
+F03597,route:POST /api/v1/tasks/bulk-due-date,
+F03598,route:POST /api/v1/tasks/checklist/{item_id}/delete,
+F03599,route:POST /api/v1/tasks/checklist/{item_id}/edit,
+F03600,route:POST /api/v1/tasks/checklist/{item_id}/toggle,
+F03601,test:twb-tasks::a_task_keeps_its_fields_checklist_dependencies_and_assignees,assignees are written in the same transaction; no SQLAlchemy flush hook
+F03602,screen:/tasks,pagination
+F03603,screen:/tasks/:id,checklist add
+F03604,screen:/tasks,apply filters
+F03605,screen:/tasks,bulk assign
+F03606,screen:/tasks,bulk assign
+F03607,screen:/tasks/:id,back to task
+F03608,screen:/tasks,back to tasks
+F03609,screen:/tasks,bulk actions
+F03610,screen:/tasks/new,cancel
+F03611,screen:/projects/:projectId/milestones/new;screen:/milestones/:id/edit,cancel
+F03612,screen:/tasks,cancel
+F03613,screen:/tasks,bulk change status
+F03614,screen:/tasks,clear filters: Show everything
+F03615,screen:/tasks/new,close
+F03616,screen:/tasks/:id,complete
+F03617,screen:/tasks/new,create task
+F03618,screen:/tasks/new,create task
+F03619,screen:/tasks,create task
+F03620,screen:/tasks,empty list action
+F03621,screen:/projects/:projectId/milestones,delete milestone
+F03622,screen:/tasks,bulk delete
+F03623,screen:/tasks,bulk delete
+F03624,screen:/tasks/:id,delete task
+F03625,screen:/tasks/:id,delete task
+F03626,screen:/tasks/:id,entries are listed; editing and deleting a time entry belongs to the time area (not built)
+F03627,screen:/milestones/:id/edit;screen:/projects/:projectId/milestones,edit milestone
+F03628,screen:/tasks/:id,edit task
+F03629,route:GET /api/v1/tasks/export;screen:/tasks,export CSV
+F03630,screen:/tasks,bulk move to project
+F03631,screen:/tasks,bulk move to project
+F03632,screen:/projects/:projectId/milestones,new milestone
+F03633,screen:/tasks/new,menu and command c t
+F03634,screen:/tasks/new,new task
+F03635,screen:/tasks,next page
+F03636,screen:/tasks/:id,pause
+F03637,screen:/tasks,previous page
+F03638,screen:/tasks/:id,remove dependency
+F03639,screen:/tasks/:id,reopen
+F03640,screen:/projects/:projectId/milestones/new;screen:/milestones/:id/edit,save milestone
+F03641,screen:/tasks/:id,start
+F03642,screen:/tasks/:id,time entries are listed; the timer is the time area (not built)
+F03643,screen:/tasks/:id,the timer is the time area (not built)
+F03644,screen:/tasks,link to tasks of the project and milestone
+F03645,screen:/tasks,filters
+F03646,screen:/tasks,filters
+F03647,screen:/tasks,bulk change status
+F03648,screen:/tasks/:id/edit,update task
+F03649,screen:/tasks,My Tasks tab
+F03650,screen:/tasks/:id,view details
+F03651,route:GET /api/v1/tasks/{id};screen:/tasks/:id,the mail links to the task screen
+F03652,test:twb-tasks::saving_through_the_public_api_creates_and_updates_a_task,the chat area will create a task through twb_tasks::save_task (chat crate not built yet)
+F03653,event:task.assigned;column:task_assignees.task_id;column:task_assignees.user_id,workflows area assigns through the assignee rows
+F03654,column:push_subscriptions.id,push delivery belongs to the phone area
+F03655,column:tasks.name;column:tasks.id,harvest area imports tasks into these columns
+F03656,event:task.status_changed;event:task.completed,chat integration listens to these events
+F03657,event:task.status_changed;event:task.completed,chat integration reads the event payload
+F03658,route:GET /api/v1/tasks;column:tasks.priority,AI suggestions read active tasks
+F03659,route:GET /api/v1/tasks/{id};route:GET /api/v1/tasks,the task shape for the AI helper
+F03660,event:task.status_changed;event:task.completed,"payload has user_id, task_id, project_id, old_status, new_status, task"
+F03661,column:tasks.status;column:tasks.project_id,client report area sums tasks by status and project
+F03662,route:GET /api/v1/tasks/{id},the export area uses the same task shape
+F03663,route:PUT /api/tasks/{id}/status;test:twb-tasks::status_changes_follow_the_rules_and_announce_events,
+F03664,route:POST /api/v1/tasks/bulk-priority;test:twb-tasks::bulk_actions_update_skip_and_count,
+F03665,route:POST /api/v1/tasks/bulk-status;test:twb-tasks::bulk_actions_update_skip_and_count,
+F03666,column:tasks.status,the Gantt area derives progress from the task status
+F03667,route:POST /api/v1/tasks;test:twb-tasks::a_wrong_input_is_refused,
+F03668,route:POST /api/v1/tasks;test:twb-tasks::a_task_keeps_its_fields_checklist_dependencies_and_assignees,
+F03669,route:POST /api/tasks/create,the old modal posted JSON too; the new create screen posts the same door
+F03670,route:PUT /api/v1/milestones/{id};test:twb-tasks::milestones_follow_tasks_and_edit_rights,
+F03671,route:PUT /api/v1/tasks/{id};test:twb-tasks::a_wrong_input_is_refused,
+F03672,route:PUT /api/v1/tasks/{id};test:twb-tasks::status_changes_follow_the_rules_and_announce_events,
+F03673,test:twb-tasks::a_task_keeps_its_fields_checklist_dependencies_and_assignees;route:GET /api/v1/tasks/{id},
+F03674,test:twb-tasks::a_task_keeps_its_fields_checklist_dependencies_and_assignees;route:GET /api/v1/tasks/{id},
+F03675,route:GET /api/v1/tasks;test:twb-tasks::the_list_filters_sorts_and_counts,"reply has items, tasks, total and pagination"
+F03676,route:POST /api/v1/tasks/{id}/status;test:twb-tasks::status_changes_follow_the_rules_and_announce_events,
+F03677,route:GET /api/v1/tasks;test:twb-tasks::the_list_filters_sorts_and_counts,?mine=1&task_type=assigned|created
+F03678,route:GET /api/v1/tasks;test:twb-tasks::the_list_filters_sorts_and_counts,active and open exclude done and cancelled
+F03679,test:twb-tasks::status_changes_follow_the_rules_and_announce_events;column:tasks.started_at,
+F03680,route:PUT /api/v1/tasks/{id};test:twb-tasks::editing_replaces_assignees_merges_custom_fields_and_clears_values,
+F03681,route:POST /api/v1/tasks/{id}/status;test:twb-tasks::status_changes_follow_the_rules_and_announce_events,
+F03682,screen:/tasks/new,"next= is followed only for /kanban, /gantt, /tasks, /projects"
+F03683,route:GET /api/v1/tasks;test:twb-tasks::the_list_filters_sorts_and_counts,
+F03684,"none:the new program has no donation or support prompts (ARCHITECTURE.md, Rules for screens)",
+F03685,"none:developer seed list of the old program only, not a program function",
+F03686,column:tasks.status;screen:/tasks;test:twb-tasks::status_changes_follow_the_rules_and_announce_events,
+F03687,column:task_dependencies.dependency_type;test:twb-tasks::a_task_keeps_its_fields_checklist_dependencies_and_assignees,
+F03688,column:milestones.status;test:twb-tasks::milestones_follow_tasks_and_edit_rights,
+F03689,column:tasks.status;test:twb-tasks::status_changes_follow_the_rules_and_announce_events,includes on_hold in the last fallback
+F03690,screen:/tasks,bulk status dialog
+F03691,screen:/tasks/new,
+F03692,screen:/tasks/:id/edit,
+F03693,screen:/tasks,
+F03694,screen:/tasks,
+F03695,screen:/tasks,
+F03696,screen:/tasks,
+F03697,screen:/tasks,
+F03698,screen:/tasks,command palette entry to Tasks
+F03699,column:milestones.created_at,
+F03700,column:milestones.created_by,
+F03701,column:milestones.description,
+F03702,column:milestones.due_date,
+F03703,column:milestones.id,
+F03704,column:milestones.name,
+F03705,column:milestones.project_id,
+F03706,column:milestones.status,
+F03707,column:milestones.updated_at,
+F03708,column:task_assignees.created_at,
+F03709,column:task_assignees.id,
+F03710,column:task_assignees.task_id,
+F03711,column:task_assignees.user_id,
+F03712,column:task_checklist_items.created_at,
+F03713,column:task_checklist_items.id,
+F03714,column:task_checklist_items.is_done,
+F03715,column:task_checklist_items.position,
+F03716,column:task_checklist_items.task_id,
+F03717,column:task_checklist_items.text,
+F03718,column:task_checklist_items.updated_at,
+F03719,column:task_dependencies.created_at,
+F03720,column:task_dependencies.dependency_type,
+F03721,column:task_dependencies.depends_on_id,
+F03722,column:task_dependencies.id,
+F03723,column:task_dependencies.task_id,
+F03724,column:tasks.color,
+F03725,column:tasks.completed_at,
+F03726,column:tasks.created_at,
+F03727,column:tasks.created_by,
+F03728,column:tasks.custom_fields,
+F03729,column:tasks.description,
+F03730,column:tasks.due_date,
+F03731,column:tasks.estimated_hours,
+F03732,column:tasks.external_ref,
+F03733,column:tasks.hourly_rate,
+F03734,column:tasks.id,plus default_billable (line 6 of the plan)
+F03735,column:tasks.milestone_id,
+F03736,column:tasks.name,
+F03737,column:tasks.priority,
+F03738,column:tasks.project_id,
+F03739,column:tasks.started_at,
+F03740,column:tasks.status,
+F03741,column:tasks.tags,
+F03742,column:tasks.updated_at,
+F03743,column:comments.task_id,comments of a task; the notes area owns comments
+F03744,route:GET /api/v1/projects/{project_id}/milestones;test:twb-tasks::milestones_follow_tasks_and_edit_rights,
+F03745,route:PUT /api/v1/milestones/{id};test:twb-tasks::milestones_follow_tasks_and_edit_rights,status completed
+F03746,route:GET /api/v1/projects/{project_id}/milestones;test:twb-tasks::milestones_follow_tasks_and_edit_rights,
+F03747,route:GET /api/v1/projects/{project_id}/milestones;test:twb-tasks::milestones_follow_tasks_and_edit_rights,
+F03748,route:GET /api/v1/projects/{project_id}/milestones;test:twb-tasks::milestones_follow_tasks_and_edit_rights,
+F03749,test:twb-tasks::a_task_keeps_its_fields_checklist_dependencies_and_assignees,
+F03750,test:twb-tasks::a_task_keeps_its_fields_checklist_dependencies_and_assignees;column:task_assignees.user_id,
+F03751,test:twb-tasks::a_task_keeps_its_fields_checklist_dependencies_and_assignees;route:GET /api/v1/tasks/{id},
+F03752,route:GET /api/v1/tasks;test:twb-tasks::the_list_filters_sorts_and_counts,the assigned_to filter
+F03753,route:GET /api/v1/tasks/{id};test:twb-tasks::a_task_keeps_its_fields_checklist_dependencies_and_assignees,
+F03754,route:GET /api/v1/tasks/{id};test:twb-tasks::a_task_keeps_its_fields_checklist_dependencies_and_assignees,
+F03755,route:GET /api/v1/tasks/{id};test:twb-tasks::a_task_keeps_its_fields_checklist_dependencies_and_assignees,
+F03756,route:POST /api/v1/tasks/{id}/status;test:twb-tasks::status_changes_follow_the_rules_and_announce_events,
+F03757,route:GET /api/v1/tasks/{id};test:twb-tasks::a_task_keeps_its_fields_checklist_dependencies_and_assignees,
+F03758,route:GET /api/v1/tasks/{id};test:twb-tasks::a_task_keeps_its_fields_checklist_dependencies_and_assignees,
+F03759,route:GET /api/v1/tasks/{id};test:twb-tasks::a_task_keeps_its_fields_checklist_dependencies_and_assignees,
+F03760,route:POST /api/v1/tasks/{id}/status;test:twb-tasks::status_changes_follow_the_rules_and_announce_events,
+F03761,route:GET /api/v1/tasks/{id};test:twb-tasks::a_task_keeps_its_fields_checklist_dependencies_and_assignees,
+F03762,route:GET /api/v1/tasks;route:GET /api/projects/{project_id}/tasks,
+F03763,route:GET /api/v1/tasks;test:twb-tasks::the_list_filters_sorts_and_counts,
+F03764,test:twb-tasks::a_task_keeps_its_fields_checklist_dependencies_and_assignees,
+F03765,test:twb-tasks::only_own_tasks_are_seen_and_another_row_is_not_found,
+F03766,test:twb-tasks::a_task_keeps_its_fields_checklist_dependencies_and_assignees,
+F03767,route:POST /api/v1/tasks/{id}/status;test:twb-tasks::status_changes_follow_the_rules_and_announce_events,
+F03768,route:POST /api/v1/tasks/{id}/status;test:twb-tasks::status_changes_follow_the_rules_and_announce_events,
+F03769,route:GET /api/v1/tasks/{id};test:twb-tasks::a_task_keeps_its_fields_checklist_dependencies_and_assignees,
+F03770,route:GET /api/v1/tasks/{id};test:twb-tasks::a_task_keeps_its_fields_checklist_dependencies_and_assignees,
+F03771,test:twb-tasks::a_task_keeps_its_fields_checklist_dependencies_and_assignees,
+F03772,route:POST /api/v1/tasks/{id}/assign;test:twb-tasks::editing_replaces_assignees_merges_custom_fields_and_clears_values,
+F03773,route:POST /api/v1/tasks/{id}/assign;test:twb-tasks::a_task_keeps_its_fields_checklist_dependencies_and_assignees,
+F03774,route:POST /api/v1/tasks/{id}/status;test:twb-tasks::status_changes_follow_the_rules_and_announce_events,
+F03775,route:GET /api/v1/tasks/{id};test:twb-tasks::a_task_keeps_its_fields_checklist_dependencies_and_assignees,
+F03776,test:twb-tasks::a_task_keeps_its_fields_checklist_dependencies_and_assignees,
+F03777,test:twb-tasks::a_task_keeps_its_fields_checklist_dependencies_and_assignees,
+F03778,test:twb-tasks::a_task_keeps_its_fields_checklist_dependencies_and_assignees,
+F03779,route:POST /api/v1/tasks/bulk-due-date;route:PUT /api/v1/tasks/{id};test:twb-tasks::bulk_actions_update_skip_and_count,
+F03780,route:POST /api/v1/tasks/{id}/priority;test:twb-tasks::bulk_actions_update_skip_and_count,
+F03781,route:POST /api/v1/tasks/{id}/dependencies;test:twb-tasks::a_task_keeps_its_fields_checklist_dependencies_and_assignees,
+F03782,route:GET /api/v1/tasks;column:tasks.id,the calendar area draws tasks from this table
+F03783,test:twb-tasks::assigning_mails_only_people_who_want_it;event:task.assigned,
+F03784,test:twb-tasks::assigning_mails_only_people_who_want_it;setting:notification_task_assigned,
+F03785,column:tasks.status,the Gantt area derives progress from the task status
+F03786,job:check_task_deadlines;test:twb-tasks::the_deadline_job_warns_once_a_day_and_upcoming_lists_near_deadlines,
+F03787,route:POST /api/v1/tasks;test:twb-tasks::saving_through_the_public_api_creates_and_updates_a_task;test:twb-tasks::a_task_keeps_its_fields_checklist_dependencies_and_assignees,
+F03788,route:GET /api/v1/tasks;test:twb-tasks::the_list_filters_sorts_and_counts,
+F03789,route:GET /api/v1/tasks;test:twb-tasks::the_list_filters_sorts_and_counts,
+F03790,column:comments.task_id,comments of a task; the notes area owns comments
+F03791,route:GET /api/v1/tasks;route:GET /api/projects/{project_id}/tasks;test:twb-tasks::the_old_json_doors_keep_their_shapes,
+F03792,column:time_entries.duration_seconds;test:twb-tasks::a_task_keeps_its_fields_checklist_dependencies_and_assignees,
+F03793,column:comments.task_id,comments of a task; the notes area owns comments
+F03794,screen:/tasks/new;screen:/tasks,
+F03795,route:GET /api/v1/tasks/{id};test:twb-tasks::a_task_keeps_its_fields_checklist_dependencies_and_assignees,
+F03796,route:GET /api/v1/tasks/{id};test:twb-tasks::status_changes_follow_the_rules_and_announce_events,
+F03797,screen:/tasks/new;screen:/tasks;route:GET /api/v1/tasks/options,
+F03798,route:GET /api/v1/tasks/{id};test:twb-tasks::a_task_keeps_its_fields_checklist_dependencies_and_assignees,
+F03799,route:GET /api/v1/tasks;test:twb-tasks::the_list_filters_sorts_and_counts,
+F03800,"none:the new program has no donation or support prompts (ARCHITECTURE.md, Rules for screens)",
+F03801,route:POST /api/v1/tasks;route:PUT /api/v1/tasks/{id};test:twb-tasks::editing_replaces_assignees_merges_custom_fields_and_clears_values,
+F03802,route:GET /api/v1/projects/{project_id}/milestones;column:milestones.id,client notification of a milestone belongs to the portal area (not built)
+F03803,job:check_task_deadlines,the tasks job is declared in the area registry
+F03804,route:PUT /api/v1/tasks/{id};test:twb-tasks::only_own_tasks_are_seen_and_another_row_is_not_found,
+F03805,route:GET /api/v1/tasks;test:twb-tasks::the_list_filters_sorts_and_counts,
+F03806,test:twb-tasks::assigning_mails_only_people_who_want_it;setting:notification_task_assigned,
+F03807,route:GET /api/v1/tasks;test:twb-tasks::the_list_filters_sorts_and_counts,
+F03808,route:GET /api/v1/tasks;test:twb-tasks::the_list_filters_sorts_and_counts,
+F03809,"none:no usage statistics in the new program (ARCHITECTURE.md, Rules for screens)",
+F03810,route:PUT /api/v1/tasks/{id};test:twb-tasks::editing_replaces_assignees_merges_custom_fields_and_clears_values,
+F03811,job:check_task_deadlines,the tasks job is declared in the area registry
+F03812,route:GET /api/v1/tasks;test:twb-tasks::a_task_keeps_its_fields_checklist_dependencies_and_assignees,the store module reads and writes the task tables
+F03813,route:POST /api/v1/tasks;test:twb-tasks::saving_through_the_public_api_creates_and_updates_a_task,
+F03814,screen:/tasks/new,assignee_ids
+F03815,screen:/tasks/:id/edit,assignee_ids
+F03816,screen:/tasks/new,color
+F03817,screen:/tasks/:id/edit,color
+F03818,screen:/tasks/:id,depends_on_id
+F03819,screen:/projects/:projectId/milestones/new;screen:/milestones/:id/edit,description
+F03820,screen:/tasks/new,description
+F03821,screen:/tasks/:id/edit,description
+F03822,screen:/projects/:projectId/milestones/new;screen:/milestones/:id/edit,due_date
+F03823,screen:/tasks/new,due_date
+F03824,screen:/tasks/:id/edit,due_date
+F03825,screen:/tasks/new,estimated_hours
+F03826,screen:/tasks/:id/edit,estimated_hours
+F03827,screen:/tasks/new,hourly_rate
+F03828,screen:/tasks/:id/edit,hourly_rate
+F03829,screen:/tasks/:id/edit,milestone_id
+F03830,screen:/tasks,milestone_id
+F03831,screen:/tasks/new;route:POST /api/tasks/create,name
+F03832,screen:/projects/:projectId/milestones/new;screen:/milestones/:id/edit,name
+F03833,screen:/tasks/new,name
+F03834,screen:/tasks/:id/edit,name
+F03835,screen:/tasks,overdue
+F03836,screen:/tasks,overdue
+F03837,screen:/tasks/new,priority
+F03838,screen:/tasks/:id/edit,priority
+F03839,screen:/tasks,priority
+F03840,screen:/tasks,priority
+F03841,screen:/tasks/new;route:POST /api/tasks/create,project_id
+F03842,screen:/tasks/new,project_id
+F03843,screen:/tasks/:id/edit,project_id
+F03844,screen:/tasks,project_id
+F03845,screen:/tasks,search
+F03846,screen:/tasks,search
+F03847,screen:/projects/:projectId/milestones/new;screen:/milestones/:id/edit,status
+F03848,screen:/tasks/new,status
+F03849,screen:/tasks/:id/edit,status
+F03850,screen:/tasks,status
+F03851,screen:/tasks,status
+F03852,screen:/tasks/new,tags
+F03853,screen:/tasks/:id/edit,tags
+F03854,screen:/tasks,tags
+F03855,screen:/tasks,tags
+F03856,screen:/tasks,task_type
+F03857,screen:/tasks/:id,text (checklist add)
+F03858,screen:/tasks/new,inline create modal is the create screen now
+F03859,screen:/tasks,filters
+F03860,screen:/tasks,filters
+F03861,screen:/tasks/:id,checklist add
+F03862,screen:/projects/:projectId/milestones/new;screen:/milestones/:id/edit,
+F03863,screen:/tasks/new;route:POST /api/v1/tasks,
+F03864,screen:/tasks/:id/edit;route:PUT /api/v1/tasks/{id},
+F03865,screen:/projects/:projectId/milestones;route:DELETE /api/v1/milestones/{id},
+F03866,screen:/tasks/:id;route:POST /api/v1/tasks/{id}/dependencies,
+F03867,screen:/tasks;route:POST /api/v1/tasks/bulk-assign,
+F03868,screen:/tasks;route:POST /api/v1/tasks/bulk-delete,
+F03869,screen:/tasks;route:POST /api/v1/tasks/bulk-move-project,
+F03870,screen:/tasks;route:POST /api/v1/tasks/bulk-status,
+F03871,screen:/tasks/:id;route:DELETE /api/v1/tasks/{id},
+F03872,screen:/tasks/:id;route:DELETE /api/v1/tasks/{id}/dependencies/{dep_id},
+F03873,screen:/tasks/:id;route:POST /api/v1/tasks/{id}/status,
+F03874,screen:/tasks/:id,entries are listed; deleting a time entry is the time area (not built)
+F03875,screen:/tasks,stopping the timer is the time area (not built)
+F03876,event:task.assigned;column:task_assignees.user_id,workflows area assigns through the assignee rows
+F03877,route:POST /api/v1/tasks;test:twb-tasks::saving_through_the_public_api_creates_and_updates_a_task,
+F03878,job:check_task_deadlines,the registry declares the jobs
+F03879,test:twb-tasks::a_task_keeps_its_fields_checklist_dependencies_and_assignees,
+F03880,route:PUT /api/v1/tasks/{id};test:twb-tasks::only_own_tasks_are_seen_and_another_row_is_not_found,
+F03881,route:POST /api/v1/tasks/{id}/dependencies,
+F03882,route:GET /api/v1/tasks/{id};test:twb-tasks::a_task_keeps_its_fields_checklist_dependencies_and_assignees,
+F03883,column:push_subscriptions.id,push delivery belongs to the phone area
+F03884,column:time_entries.task_id;column:tasks.hourly_rate,the time area picks the task price
+F03885,column:tasks.completed_at;column:tasks.status,the leaderboard area counts finished tasks
+F03886,column:tasks.name;column:tasks.external_ref,harvest area imports tasks
+F03887,route:PUT /api/v1/tasks/{id};route:POST /api/v1/tasks/bulk-move-project,refuses a move when other people have time on the task
+F03888,column:time_entries.task_id,entry rate helper of the time and bills areas
+F03889,column:time_entries.task_id,entry rate helper of the time and bills areas
+F03890,event:task.status_changed;event:task.completed,chat integration listens to these events
+F03891,route:POST /api/v1/tasks;route:POST /api/v1/tasks/{id}/assign,
+F03892,route:POST /api/v1/projects/{project_id}/milestones;test:twb-tasks::milestones_follow_tasks_and_edit_rights,
+F03893,"none:old APScheduler HH:MM string parsing, replaced by registry job schedules and typed settings",
+F03894,column:tasks.name;column:tasks.priority;column:tasks.estimated_hours,project templates area parses tasks for templates (not built yet)
+F03895,route:GET /api/v1/tasks;column:tasks.status,AI suggestions read active tasks
+F03896,route:GET /api/v1/tasks/options;column:custom_field_definitions.field_key,
+F03897,route:GET /api/v1/tasks/{id};route:GET /api/v1/tasks,
+F03898,column:time_entries.task_id;column:tasks.project_id,
+F03899,column:time_entries.task_id,entry rate helper of the time area
+F03900,column:tasks.name,harvest area
+F03901,column:tasks.name;column:time_entries.task_id,the bills area prints the task name on a bill line
+F03902,event:task.status_changed;event:task.completed,payload keys of the workflow bridge
+F03903,column:tasks.hourly_rate,the bills area uses the task price
+F03904,column:tasks.status;column:tasks.project_id,the client report area sums tasks
+F03905,route:GET /api/v1/tasks/{id},the export area uses the task shape
+F03906,column:time_entries.task_id,
+F03907,route:GET /api/v1/tasks/{id};test:twb-tasks::only_own_tasks_are_seen_and_another_row_is_not_found,
+F03908,route:POST /api/v1/tasks;test:twb-tasks::a_wrong_input_is_refused,
+F03909,route:GET /api/v1/tasks;test:twb-tasks::the_list_filters_sorts_and_counts,
+F03910,screen:/tasks/new,command c t in index.ts
+F03911,screen:/tasks,command g t in index.ts
+F03912,test:twb-tasks::the_doors_are_closed_without_sign_in_key_scope_or_module,area module tasks (a core module: always on)
+F03913,screen:/projects/:projectId/milestones,
+F03914,screen:/tasks,
+F03915,screen:/tasks/:id,
+F03916,route:GET /api/v1/tasks/export;screen:/tasks,
+F03917,screen:/tasks,My Tasks tab (?mine=1)
+F03918,screen:/tasks,Overdue filter (?overdue=1); a manager sees all overdue tasks
+F03919,screen:/tasks,the list applies the search and filters on Enter and on typing
+F03920,screen:/milestones/:id/edit;route:PUT /api/v1/milestones/{id},
+F03921,screen:/projects/:projectId/milestones/new;route:POST /api/v1/projects/{project_id}/milestones,
+F03922,screen:/tasks/:id/edit;route:PUT /api/v1/tasks/{id},
+F03923,screen:/tasks/new;route:POST /api/v1/tasks,
+F03924,perm:assign_tasks;route:POST /api/v1/tasks/{id}/assign,
+F03925,perm:create_tasks;test:twb-tasks::only_own_tasks_are_seen_and_another_row_is_not_found,a viewer may not create a task
+F03926,perm:delete_all_tasks;route:DELETE /api/v1/tasks/{id},
+F03927,perm:delete_own_tasks;test:twb-tasks::only_own_tasks_are_seen_and_another_row_is_not_found,
+F03928,perm:edit_all_tasks;route:PUT /api/v1/tasks/{id},
+F03929,perm:edit_own_tasks;test:twb-tasks::editing_replaces_assignees_merges_custom_fields_and_clears_values,
+F03930,perm:view_all_tasks;test:twb-tasks::only_own_tasks_are_seen_and_another_row_is_not_found,
+F03931,perm:view_own_tasks;test:twb-tasks::only_own_tasks_are_seen_and_another_row_is_not_found,
+F03932,setting:notification_task_assigned;test:twb-tasks::assigning_mails_only_people_who_want_it,
+F03933,setting:notification_task_comments,shown on the Task notifications page in Your settings
+F03934,screen:/tasks/new,
+F03935,screen:/tasks/:id/edit,
+F03936,screen:/tasks,
+F03937,screen:/tasks,
+F03938,screen:/tasks/:id,
+F03939,column:milestones.id,
+F03940,column:task_assignees.id,
+F03941,column:task_checklist_items.id,
+F03942,column:task_dependencies.id,
+F03943,column:tasks.id,
+F03944,job:check_task_deadlines;test:twb-tasks::the_deadline_job_warns_once_a_day_and_upcoming_lists_near_deadlines,
+F03945,event:task.assigned;test:twb-tasks::every_change_is_logged_and_announced,
+F03946,event:task.completed;test:twb-tasks::status_changes_follow_the_rules_and_announce_events,
+F03947,event:task.created;test:twb-tasks::every_change_is_logged_and_announced,
+F03948,event:task.deleted;test:twb-tasks::every_change_is_logged_and_announced,
+F03949,event:task.status_changed;test:twb-tasks::status_changes_follow_the_rules_and_announce_events,
+F03950,event:task.updated;test:twb-tasks::every_change_is_logged_and_announced,
