@@ -1,18 +1,21 @@
 //! The running program: database, registry, clock, files, events, mail, outside calls.
 
+use std::collections::BTreeSet;
 use std::net::IpAddr;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-use tokio::sync::{Notify, broadcast, watch};
+use tokio::sync::{broadcast, watch};
 
 use crate::auth::{RateLimit, random_token};
 use crate::db::{Actor, Db, Reader, Shared, Tx, open_writer};
 use crate::error::{Error, Result};
-use crate::events::LiveMessage;
+use crate::events::Signal;
 use crate::files::Files;
 use crate::mail::Mail;
+use crate::private;
 use crate::registry::{Area, Registry};
 use crate::seal::Sealer;
 use crate::time::{Clock, Instant};
@@ -31,13 +34,15 @@ struct Inner {
     shared: Arc<Shared>,
     options: Options,
     files: Files,
-    wake: Notify,
     dispatch: tokio::sync::Mutex<()>,
-    live: broadcast::Sender<LiveMessage>,
+    live: broadcast::Sender<Signal>,
+    /// The background tasks, so that a stop can wait for them.
+    tasks: Mutex<Vec<tokio::task::JoinHandle<()>>>,
     stop: watch::Sender<bool>,
     has_user: AtomicBool,
     setup_code: String,
     limit: RateLimit,
+    unknown_proxies: Mutex<BTreeSet<IpAddr>>,
     mail_sink: Mutex<Option<Sink>>,
     stand_in: Mutex<Option<String>>,
 }
@@ -45,6 +50,30 @@ struct Inner {
 /// Cheap to clone; all clones are the same program.
 #[derive(Clone)]
 pub struct App(Arc<Inner>);
+
+/// In the data folder while the first setup is open; `twb setup-link` prints what is in it.
+pub const SETUP_LINK_FILE: &str = "setup.link";
+const SETUP_CODE_FILE: &str = "setup.code";
+
+fn saved_code(dir: &std::path::Path) -> Option<String> {
+    let code = std::fs::read_to_string(dir.join(SETUP_CODE_FILE)).ok()?;
+    Some(code.trim().to_owned()).filter(|c| c.len() >= 20)
+}
+
+/// A file that only the user of the program can read.
+fn write_private(path: &std::path::Path, text: &str) -> Result<()> {
+    let mut file = private::new_file().truncate(true).open(path)?;
+    std::io::Write::write_all(&mut file, text.as_bytes())?;
+    Ok(())
+}
+
+fn proxy_warning(peer: IpAddr) -> String {
+    format!(
+        "A proxy at {peer} sends requests, but it is not in the list of trusted proxies. All visitors \
+         look like this one address, so they share one limit on wrong sign-ins. Add the address to \
+         the trusted proxies."
+    )
+}
 
 fn columns(c: &rusqlite::Connection, table: &str) -> Result<std::collections::HashSet<String>> {
     let mut q = c.prepare("SELECT name FROM pragma_table_info(?1)")?;
@@ -64,11 +93,14 @@ impl App {
         clock: Clock,
     ) -> Result<App> {
         let dir = options.data_dir.clone();
-        std::fs::create_dir_all(&dir)?;
+        private::folder(&dir)?;
+        private::tighten(&dir);
         let mut all = vec![crate::doors::core_area()];
         all.extend(areas);
         let mut registry = Registry::build(all).map_err(Error::internal)?;
         let path = dir.join("twb.db");
+        // Made here, so that SQLite gives its other files the same rights.
+        private::new_file().truncate(false).open(&path)?;
         let mut writer = open_writer(&path)?;
         let report = twb_schema::migrate(&mut writer, Some(&path)).map_err(|e| {
             let mut error = Error::internal(&e);
@@ -93,22 +125,23 @@ impl App {
             shared,
             files: Files::new(dir.join("files")),
             options,
-            wake: Notify::new(),
             dispatch: tokio::sync::Mutex::new(()),
             live: broadcast::Sender::new(256),
             stop: watch::Sender::new(false),
             has_user: AtomicBool::new(false),
-            setup_code: random_token()[..10].to_owned(),
+            setup_code: saved_code(&dir).unwrap_or_else(|| random_token()[..20].to_owned()),
+            tasks: Mutex::default(),
             limit: RateLimit::default(),
+            unknown_proxies: Mutex::default(),
             mail_sink: Mutex::new(None),
             stand_in: Mutex::new(None),
         }));
         app.write(crate::seed::seed).await?;
-        if !app.has_user().await? {
-            tracing::info!(
-                "first start: from another computer, the setup needs this code: {}",
-                app.0.setup_code
-            );
+        if app.has_user().await? {
+            app.end_setup();
+        } else {
+            write_private(&dir.join(SETUP_CODE_FILE), &app.0.setup_code)?;
+            tracing::info!("first start: `twb setup-link` prints the link for the setup");
         }
         Ok(app)
     }
@@ -135,11 +168,7 @@ impl App {
         F: FnOnce(&Tx) -> Result<T> + Send + 'static,
         T: Send + 'static,
     {
-        let (value, events) = self.0.db.write(actor, f).await?;
-        if events {
-            self.0.wake.notify_one();
-        }
-        Ok(value)
+        self.0.db.write(actor, f).await
     }
 
     pub fn registry(&self) -> &Registry {
@@ -178,21 +207,29 @@ impl App {
 
     /// Starts the clock jobs and the delivery of events.
     pub fn start(&self) {
-        tokio::spawn(crate::jobs::runner(self.clone()));
+        let jobs = tokio::spawn(crate::jobs::runner(self.clone()));
         let app = self.clone();
-        tokio::spawn(async move {
+        let wake = app.0.db.wake();
+        let events = tokio::spawn(async move {
             let mut stop = app.stopped();
             loop {
                 if let Err(e) = crate::events::dispatch(&app).await {
                     tracing::warn!("events: {e}");
                 }
+                // Sooner when a listener is to be tried again.
+                let mut pause = 30;
+                if let Ok(Some(at)) = crate::events::next_try(&app).await {
+                    pause = at.seconds_since(app.now()).clamp(1, pause);
+                }
                 tokio::select! {
-                    _ = app.0.wake.notified() => {}
-                    _ = tokio::time::sleep(std::time::Duration::from_secs(30)) => {}
+                    _ = wake.notified() => {}
+                    _ = tokio::time::sleep(std::time::Duration::from_secs(pause as u64)) => {}
                     _ = stop.wait_for(|s| *s) => return,
                 }
             }
         });
+        let mut tasks = self.0.tasks.lock().unwrap_or_else(|e| e.into_inner());
+        tasks.extend([jobs, events]);
     }
 
     /// Ends jobs and open live connections.
@@ -200,25 +237,59 @@ impl App {
         self.0.stop.send_replace(true);
     }
 
+    /// [`App::stop`], and then waits until the work in hand is done: the running jobs, the event
+    /// and the mail that are being handed on. At most 10 seconds.
+    pub async fn shutdown(&self) {
+        self.stop();
+        let tasks = std::mem::take(&mut *self.0.tasks.lock().unwrap_or_else(|e| e.into_inner()));
+        let all = async {
+            for task in tasks {
+                let _ = task.await;
+            }
+        };
+        if tokio::time::timeout(Duration::from_secs(10), all)
+            .await
+            .is_err()
+        {
+            tracing::warn!("stopped with work still running; it is done again at the next start");
+        }
+    }
+
     /// Returns when `stop` was called.
     pub async fn stop_requested(&self) {
         let _ = self.stopped().wait_for(|s| *s).await;
+    }
+
+    /// True after [`App::stop`]: a job with many items stops between two of them.
+    pub fn stopping(&self) -> bool {
+        *self.0.stop.borrow()
+    }
+
+    /// Wakes the delivery of events.
+    pub(crate) fn wake(&self) {
+        self.0.db.wake().notify_one();
     }
 
     pub(crate) fn stopped(&self) -> watch::Receiver<bool> {
         self.0.stop.subscribe()
     }
 
+    /// Call after a person was archived, signed out or lost rights: open live streams look again at
+    /// once (they also do so by themselves every few seconds).
+    pub fn recheck_live(&self) {
+        self.send_live(Signal::Check);
+    }
+
     pub(crate) fn dispatch_lock(&self) -> &tokio::sync::Mutex<()> {
         &self.0.dispatch
     }
 
-    pub(crate) fn send_live(&self, message: LiveMessage) {
+    pub(crate) fn send_live(&self, signal: Signal) {
         // Nobody listening is not an error.
-        let _ = self.0.live.send(message);
+        let _ = self.0.live.send(signal);
     }
 
-    pub(crate) fn live(&self) -> broadcast::Receiver<LiveMessage> {
+    pub(crate) fn live(&self) -> broadcast::Receiver<Signal> {
         self.0.live.subscribe()
     }
 
@@ -233,9 +304,33 @@ impl App {
         Ok(found)
     }
 
-    /// The one-time code for a setup from another computer.
+    /// The one-time code that the first setup needs.
     pub(crate) fn setup_code(&self) -> &str {
         &self.0.setup_code
+    }
+
+    /// The link for the first setup of the program at `base` (`http://host:port`), also written to
+    /// [`SETUP_LINK_FILE`] in the data folder. `None` when the first admin exists. The code is behind
+    /// the `#`: a browser does not send that part to any server.
+    pub fn setup_link(&self, base: &str) -> Result<Option<String>> {
+        if self.0.has_user.load(Ordering::Relaxed) {
+            return Ok(None);
+        }
+        let link = format!(
+            "{}/setup#code={}",
+            base.trim_end_matches('/'),
+            self.0.setup_code
+        );
+        write_private(&self.data_dir().join(SETUP_LINK_FILE), &link)?;
+        Ok(Some(link))
+    }
+
+    /// The code and the link end when the first admin exists.
+    pub(crate) fn end_setup(&self) {
+        self.0.has_user.store(true, Ordering::Relaxed);
+        for name in [SETUP_CODE_FILE, SETUP_LINK_FILE] {
+            let _ = std::fs::remove_file(self.data_dir().join(name));
+        }
     }
 
     pub(crate) fn limit(&self) -> &RateLimit {
@@ -270,6 +365,28 @@ impl App {
     #[cfg(any(test, feature = "testing"))]
     pub(crate) fn set_stand_in(&self, url: String) {
         *self.0.stand_in.lock().unwrap_or_else(|e| e.into_inner()) = Some(url);
+    }
+
+    /// A peer that is not a trusted proxy sent forwarded headers. Said once for each address.
+    pub(crate) fn note_unknown_proxy(&self, peer: IpAddr) {
+        let mut seen = self
+            .0
+            .unknown_proxies
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if seen.len() < 20 && seen.insert(peer) {
+            tracing::warn!("{}", proxy_warning(peer));
+        }
+    }
+
+    /// What is wrong with how the program is set up, in words for the system page.
+    pub fn warnings(&self) -> Vec<String> {
+        let seen = self
+            .0
+            .unknown_proxies
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        seen.iter().map(|ip| proxy_warning(*ip)).collect()
     }
 
     /// True when the peer is one of the proxies.

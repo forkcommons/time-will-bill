@@ -2,6 +2,7 @@
 //! and the settings and jobs that the base needs.
 
 use std::convert::Infallible;
+use std::time::Duration;
 
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
@@ -9,11 +10,13 @@ use axum::response::{IntoResponse, Response};
 use rusqlite::OptionalExtension;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use tokio::sync::broadcast::error::RecvError;
 
 use crate::auth;
 use crate::db::{Change, Reader};
-use crate::dec::Dec4;
+use crate::dec::{Dec4, is_currency};
 use crate::error::{Error, Result};
+use crate::events::{self, Signal};
 use crate::modules;
 use crate::registry::{Area, Job, Need};
 use crate::settings::{Kind, Setting};
@@ -23,8 +26,8 @@ use crate::web::{Ctx, Json, Path, cookie};
 
 const SETTINGS: &[Setting] = &[
     Setting::text("company_name", "", "Office name").public(),
-    Setting::text("timezone", "Europe/Rome", "Time zone of the office").public(),
-    Setting::text("currency", "EUR", "Currency").public(),
+    Setting::timezone("timezone", "Europe/Rome", "Time zone of the office").public(),
+    Setting::currency("currency", "EUR", "Currency").public(),
     Setting::text("date_format", "YYYY-MM-DD", "Date format").public(),
     Setting::choice("time_format", &["24h", "12h"], "24h", "Time format").public(),
     Setting::text("app_base_url", "", "Web address of the program"),
@@ -41,7 +44,7 @@ const SETTINGS: &[Setting] = &[
     ),
     Setting::bool("mail_enabled", false, "Send mail"),
     Setting::text("mail_server", "", "Mail server"),
-    Setting::int("mail_port", "587", "Mail server port"),
+    Setting::int("mail_port", "587", "Mail server port").range(1, 65_535),
     Setting::bool("mail_use_tls", true, "Use STARTTLS"),
     Setting::bool("mail_use_ssl", false, "Use TLS from the start"),
     Setting::text("mail_username", "", "Mail user name"),
@@ -65,7 +68,8 @@ pub(crate) fn core_area() -> Area {
             )
             .post(
                 "/api/v1/setup",
-                Need::public("makes the first admin; local or with the code").before_setup(),
+                Need::public("makes the first admin; needs the code of the setup link")
+                    .before_setup(),
                 setup,
             )
             .post("/api/v1/auth/login", Need::public("sign-in"), login)
@@ -81,6 +85,12 @@ pub(crate) fn core_area() -> Area {
             .get("/api/v1/settings/{page}", Need::signed_in(), read_page)
             .put("/api/v1/settings/{page}", Need::signed_in(), save_page)
             .get("/api/v1/live", Need::signed_in(), live)
+            .get("/api/v1/system/status", Need::admin(), system_status)
+            .post(
+                "/api/v1/system/events/{id}/retry",
+                Need::admin(),
+                retry_event,
+            )
             .get("/api/v1/openapi.json", Need::signed_in(), openapi)
         })
         .job(Job::every("core.mail", 30, |app| async move {
@@ -105,23 +115,44 @@ pub(crate) fn core_area() -> Area {
 }
 
 async fn health(c: Ctx) -> Result<Json<Value>> {
-    let now = c
+    let (now, failed) = c
         .read(|r| {
-            r.query_row("SELECT 1", [], |_| Ok(()))?;
-            Ok(r.now())
+            // Events that were given up: the system page shows them.
+            let failed: i64 = r.query_row(
+                "SELECT count(DISTINCT event_id) FROM core_deliveries WHERE given_up_at IS NOT NULL",
+                [],
+                |x| x.get(0),
+            )?;
+            Ok((r.now(), failed))
         })
         .await?;
     // `status` and `timestamp` as the old program.
     Ok(Json(
-        json!({"status": "healthy", "timestamp": now, "version": env!("CARGO_PKG_VERSION")}),
+        json!({"status": "healthy", "timestamp": now, "version": env!("CARGO_PKG_VERSION"),
+               "failed_events": failed}),
     ))
+}
+
+/// What an admin must know about the program itself, for the system page.
+async fn system_status(c: Ctx) -> Result<Json<Value>> {
+    let failed = c.read(events::given_up).await?;
+    Ok(Json(
+        json!({"warnings": c.app.warnings(), "failed_events": failed}),
+    ))
+}
+
+async fn retry_event(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
+    let found = c.write(move |tx| events::try_again(tx, id)).await?;
+    if !found {
+        return Err(Error::not_found("There is no such failed event."));
+    }
+    c.app.wake();
+    Ok(Json(json!({"ok": true})))
 }
 
 async fn setup_state(c: Ctx) -> Result<Json<Value>> {
     let needed = !c.app.has_user().await?;
-    Ok(Json(
-        json!({"needed": needed, "code_required": needed && !c.local}),
-    ))
+    Ok(Json(json!({"needed": needed, "code_required": needed})))
 }
 
 fn need_header(headers: &HeaderMap) -> Result<()> {
@@ -317,7 +348,7 @@ fn page_values(r: &Reader, user: &User, settings: &[Setting]) -> Result<Value> {
             } else {
                 r.setting::<Dec4>(s.key)?
             }),
-            Kind::Text | Kind::Choice(_) => {
+            Kind::Text | Kind::TimeZone | Kind::Currency | Kind::Choice(_) => {
                 json!(if person {
                     r.person_setting::<String>(user.id, s.key)?
                 } else {
@@ -350,6 +381,10 @@ async fn save_page(
             let Some(value) = input.get(s.key) else {
                 continue;
             };
+            // A hidden price was sent to the screen as null: it stays.
+            if value.is_null() && tx.hidden_from(s.key, &user) {
+                continue;
+            }
             let text = match value {
                 Value::String(t) => t.clone(),
                 Value::Null => String::new(),
@@ -432,7 +467,7 @@ async fn setup(c: Ctx, headers: HeaderMap, Json(input): Json<Setup>) -> Result<R
     if c.app.has_user().await? {
         return Err(done());
     }
-    if !c.local && input.code.as_deref().map(str::trim) != Some(c.app.setup_code()) {
+    if input.code.as_deref().map(str::trim) != Some(c.app.setup_code()) {
         let ip = c.ip;
         c.write(move |tx| {
             auth::check_attempts(tx, ip, "setup")?;
@@ -441,7 +476,7 @@ async fn setup(c: Ctx, headers: HeaderMap, Json(input): Json<Setup>) -> Result<R
         .await?;
         return Err(Error::field(
             "code",
-            "Enter the code from the log file of the program.",
+            "Open the setup link of the program, or enter the code at its end.",
         ));
     }
     let username = clean_username(&input.username);
@@ -458,7 +493,7 @@ async fn setup(c: Ctx, headers: HeaderMap, Json(input): Json<Setup>) -> Result<R
         .unwrap_or_else(|| "EUR".into())
         .trim()
         .to_ascii_uppercase();
-    if currency.len() != 3 || !currency.bytes().all(|b| b.is_ascii_uppercase()) {
+    if !is_currency(&currency) {
         return Err(Error::field(
             "currency",
             "Enter a currency code, like EUR or USD.",
@@ -494,6 +529,7 @@ async fn setup(c: Ctx, headers: HeaderMap, Json(input): Json<Setup>) -> Result<R
             Ok((id, auth::create_session(tx, id, false)?))
         })
         .await?;
+    c.app.end_setup();
     let mut response = signed_in(&c, id, token, false, None).await?;
     *response.status_mut() = StatusCode::CREATED;
     Ok(response)
@@ -532,12 +568,13 @@ fn declared_setting(r: &Reader, key: &str) -> Option<Setting> {
     r.registry().settings.get(key).copied()
 }
 
+/// The names that are kept for administrators; none unless the office lists some.
 fn admin_usernames(r: &Reader) -> Vec<String> {
     if declared_setting(r, "admin_usernames").is_none() {
-        return vec!["admin".to_owned()];
+        return Vec::new();
     }
     r.setting::<String>("admin_usernames")
-        .unwrap_or_else(|_| "admin".to_owned())
+        .unwrap_or_default()
         .split(',')
         .map(|u| u.trim().to_lowercase())
         .filter(|u| !u.is_empty())
@@ -549,13 +586,15 @@ async fn login(c: Ctx, headers: HeaderMap, Json(input): Json<Login>) -> Result<R
     let username: String = clean_username(&input.username).chars().take(100).collect();
     let (name, ip) = (username.clone(), c.ip);
     // The try is counted before the password is checked, so that many at once do not get past the limit.
-    let attempt = c
+    let (attempt, delay) = c
         .write(move |tx| {
             auth::check_attempts(tx, ip, &name)?;
             auth::record_failure(tx, ip, &name)?;
-            Ok(tx.last_insert_rowid())
+            let attempt = tx.last_insert_rowid();
+            Ok((attempt, auth::name_delay(tx, &name)?))
         })
         .await?;
+    tokio::time::sleep(delay).await;
     let name = username.clone();
     let found: Option<(i64, Option<String>, bool, bool, String)> = c
         .read(move |r| {
@@ -662,7 +701,11 @@ async fn login(c: Ctx, headers: HeaderMap, Json(input): Json<Login>) -> Result<R
             let api_token = if wanted_token {
                 let user = User::load(tx, id)?.ok_or_else(Error::unauthorized)?;
                 let scopes = app_login_scopes(&user);
-                let list: Vec<&str> = scopes.split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
+                let list: Vec<&str> = scopes
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .collect();
                 let name = format!("App login - {}", user.username);
                 let expires = Some(tx.now().add_seconds(90 * 86_400));
                 let (_, plain) = auth::create_api_token(tx, id, &name, &list, expires)?;
@@ -677,7 +720,12 @@ async fn login(c: Ctx, headers: HeaderMap, Json(input): Json<Login>) -> Result<R
 }
 
 /// Makes the first account of a person who types a new name in sign-in, when the office allows it.
-async fn self_register(c: Ctx, username: String, password: String, wanted_token: bool) -> Result<Response> {
+async fn self_register(
+    c: Ctx,
+    username: String,
+    password: String,
+    wanted_token: bool,
+) -> Result<Response> {
     let allowed = c
         .read(|r| {
             Ok(declared_setting(r, "allow_self_register").is_some()
@@ -722,23 +770,19 @@ async fn self_register(c: Ctx, username: String, password: String, wanted_token:
     if reserved {
         return Err(wrong());
     }
-    let (admins, self_register) = c
-        .read(|r| Ok((admin_usernames(r), r.setting::<bool>("allow_self_register").unwrap_or(false))))
-        .await?;
-    if !self_register {
+    // A name that is kept for administrators cannot be taken: an account that a person made alone
+    // is never an admin, and must not look like one to a later rule that goes by the name.
+    if c.read(|r| Ok(admin_usernames(r)))
+        .await?
+        .contains(&username)
+    {
         return Err(wrong());
     }
     let password_for_hash = password;
     let hash = tokio::task::spawn_blocking(move || auth::hash_password(&password_for_hash))
         .await
         .map_err(Error::internal)??;
-    let role_name = if admins.contains(&username) {
-        "admin"
-    } else {
-        "user"
-    };
     let name_for_log = username.clone();
-    let role_for_tx = role_name.to_owned();
     let (id, token, api_token) = c
         .write(move |tx| {
             let taken: bool = tx.query_row(
@@ -758,19 +802,19 @@ async fn self_register(c: Ctx, username: String, password: String, wanted_token:
                 .optional()?;
             tx.execute(
                 "INSERT INTO users (username, role, password_hash, created_at, standard_hours_per_day)
-                 VALUES (?1, ?2, ?3, ?4, coalesce(?5, 80000))",
-                rusqlite::params![&username, &role_for_tx, hash, tx.now(), hours],
+                 VALUES (?1, 'user', ?2, ?3, coalesce(?4, 80000))",
+                rusqlite::params![&username, hash, tx.now(), hours],
             )?;
             let id = tx.last_insert_rowid();
             tx.execute(
-                "INSERT OR IGNORE INTO user_roles (user_id, role_id, assigned_at) SELECT ?1, id, ?2 FROM roles WHERE name = ?3",
-                (id, tx.now(), &role_for_tx),
+                "INSERT OR IGNORE INTO user_roles (user_id, role_id, assigned_at) SELECT ?1, id, ?2 FROM roles WHERE name = 'user'",
+                (id, tx.now()),
             )?;
             tx.log(Change::created("user", id, &name_for_log).describe("Signed up at sign-in"))?;
             if tx.registry().events.contains("user.created") {
                 tx.event(
                     "user.created",
-                    json!({"id": id, "username": username, "role": role_for_tx}),
+                    json!({"id": id, "username": username, "role": "user"}),
                 )?;
             }
             let session = auth::create_session(tx, id, false)?;
@@ -796,37 +840,62 @@ async fn logout(c: Ctx, headers: HeaderMap) -> Result<Response> {
     need_header(&headers)?;
     if let Some(token) = cookie(&headers, auth::SESSION_COOKIE) {
         c.write(move |tx| auth::end_session(tx, &token)).await?;
+        c.app.recheck_live();
     }
     let gone = auth::session_cookie("", false, c.https);
     Ok(([(header::SET_COOKIE, gone)], StatusCode::NO_CONTENT).into_response())
 }
 
+/// How often an open stream looks again whether its session still holds.
+const LIVE_CHECK: Duration = Duration::from_secs(5);
+
 /// Unnamed server-sent events: `data: {"event":"weekly_goal.created","data":{"id":7}}`. The screen loads again
-/// what it shows.
-async fn live(c: Ctx) -> Response {
-    let (send, receive) = tokio::sync::mpsc::channel::<Result<SseEvent, Infallible>>(64);
-    let mut messages = c.app.live();
+/// what it shows. Who is told what: [`crate::events::Audience`]. The stream ends with the session.
+async fn live(c: Ctx, headers: HeaderMap) -> Result<Response> {
+    let token = cookie(&headers, auth::SESSION_COOKIE).ok_or_else(Error::unauthorized)?;
+    let (send, receive) =
+        tokio::sync::mpsc::channel::<std::result::Result<SseEvent, Infallible>>(64);
+    let mut signals = c.app.live();
     let mut stop = c.app.stopped();
+    let app = c.app.clone();
     tokio::spawn(async move {
+        let mut again = tokio::time::interval(LIVE_CHECK);
         loop {
-            let text = tokio::select! {
-                m = messages.recv() => match m {
-                    Ok(m) => serde_json::to_string(&m).unwrap_or_default(),
+            let (signal, lagged) = tokio::select! {
+                m = signals.recv() => match m {
+                    Ok(signal) => (Some(signal), false),
                     // Some were missed: load everything again.
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => r#"{"event":"reload","data":null}"#.to_owned(),
-                    Err(_) => return,
+                    Err(RecvError::Lagged(_)) => (None, true),
+                    Err(RecvError::Closed) => return,
                 },
+                _ = again.tick() => (None, false),
                 _ = stop.wait_for(|s| *s) => return,
                 _ = send.closed() => return,
+            };
+            let (token, asked) = (token.clone(), signal.clone());
+            let told = app
+                .read(move |r| events::may_hear(r, &token, asked.as_ref()))
+                .await;
+            let Ok(Some(told)) = told else {
+                return;
+            };
+            let text = match signal {
+                Some(Signal::Event { message, .. }) if told => {
+                    serde_json::to_string(&message).unwrap_or_default()
+                }
+                _ if lagged => r#"{"event":"reload","data":null}"#.to_owned(),
+                _ => continue,
             };
             if send.send(Ok(SseEvent::default().data(text))).await.is_err() {
                 return;
             }
         }
     });
-    Sse::new(tokio_stream::wrappers::ReceiverStream::new(receive))
-        .keep_alive(KeepAlive::default())
-        .into_response()
+    Ok(
+        Sse::new(tokio_stream::wrappers::ReceiverStream::new(receive))
+            .keep_alive(KeepAlive::default())
+            .into_response(),
+    )
 }
 
 async fn openapi(c: Ctx) -> Json<Value> {

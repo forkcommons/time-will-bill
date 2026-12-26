@@ -119,13 +119,13 @@ pub fn user_can_reset_password_for(actor: &User, target: &User) -> Result<()> {
     Ok(())
 }
 
-/// `ADMIN_USERNAMES` of the office setting, default "admin".
+/// `ADMIN_USERNAMES` of the office setting: names kept for administrators, none by default.
 pub fn admin_usernames(r: &Reader) -> Vec<String> {
     if !r.registry().settings.contains_key("admin_usernames") {
-        return vec!["admin".to_owned()];
+        return Vec::new();
     }
     r.setting::<String>("admin_usernames")
-        .unwrap_or_else(|_| "admin".to_owned())
+        .unwrap_or_default()
         .split(',')
         .map(clean_username)
         .filter(|u| !u.is_empty())

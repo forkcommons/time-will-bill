@@ -11,12 +11,15 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use rusqlite::functions::FunctionFlags;
+use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 use serde::Serialize;
 use serde_json::Value;
-use tokio::sync::Semaphore;
+use tokio::sync::{Notify, Semaphore};
 
 use crate::error::{Error, Result};
+use crate::events::Audience;
 use crate::mail::Mail;
 use crate::registry::Registry;
 use crate::seal::Sealer;
@@ -59,7 +62,9 @@ struct Inner {
     path: PathBuf,
     writer: Mutex<Connection>,
     readers: Mutex<Vec<Connection>>,
-    permits: Semaphore,
+    permits: Arc<Semaphore>,
+    /// Told when a change wrote events.
+    wake: Arc<Notify>,
     shared: Arc<Shared>,
 }
 
@@ -69,7 +74,21 @@ pub struct Db(Arc<Inner>);
 fn configure(c: &Connection) -> rusqlite::Result<()> {
     c.busy_timeout(Duration::from_secs(10))?;
     c.pragma_update(None, "foreign_keys", true)?;
-    Ok(())
+    add_functions(c)
+}
+
+/// `twb_lower(text)`: small letters in every language. SQLite's own `lower` and `LIKE` know only a to z.
+fn add_functions(c: &Connection) -> rusqlite::Result<()> {
+    let flags = FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC;
+    c.create_scalar_function("twb_lower", 1, flags, |x| {
+        Ok(match x.get_raw(0) {
+            ValueRef::Null => None,
+            ValueRef::Text(t) => Some(String::from_utf8_lossy(t).to_lowercase()),
+            ValueRef::Integer(i) => Some(i.to_string()),
+            ValueRef::Real(f) => Some(f.to_string()),
+            ValueRef::Blob(_) => None,
+        })
+    })
 }
 
 pub(crate) fn open_writer(path: &Path) -> rusqlite::Result<Connection> {
@@ -114,7 +133,8 @@ impl Db {
             path,
             writer: Mutex::new(writer),
             readers: Mutex::new(readers),
-            permits: Semaphore::new(READERS),
+            permits: Arc::new(Semaphore::new(READERS)),
+            wake: Arc::default(),
             shared,
         })))
     }
@@ -128,9 +148,19 @@ impl Db {
         F: FnOnce(&Reader) -> Result<T> + Send + 'static,
         T: Send + 'static,
     {
-        let permit = self.0.permits.acquire().await.map_err(Error::internal)?;
+        // The permit goes into the task: a request that is dropped does not free the connection that the
+        // task still holds.
+        let permit = self
+            .0
+            .permits
+            .clone()
+            .acquire_owned()
+            .await
+            .map_err(Error::internal)?;
         let inner = self.0.clone();
-        let out = tokio::task::spawn_blocking(move || {
+        tokio::task::spawn_blocking(move || {
+            // Dropped last, after the connection is back.
+            let _permit = permit;
             let conn = inner
                 .readers
                 .lock()
@@ -150,13 +180,16 @@ impl Db {
                 shared: &inner.shared,
             })
         })
-        .await;
-        drop(permit);
-        out.map_err(Error::internal)?
+        .await
+        .map_err(Error::internal)?
     }
 
-    /// Returns the result and whether events were written.
-    pub(crate) async fn write<T, F>(&self, actor: Actor, f: F) -> Result<(T, bool)>
+    /// Told after each commit that wrote events.
+    pub(crate) fn wake(&self) -> Arc<Notify> {
+        self.0.wake.clone()
+    }
+
+    pub(crate) async fn write<T, F>(&self, actor: Actor, f: F) -> Result<T>
     where
         F: FnOnce(&Tx) -> Result<T> + Send + 'static,
         T: Send + 'static,
@@ -177,7 +210,11 @@ impl Db {
                 (f(&tx)?, tx.events.get())
             };
             transaction.commit()?;
-            Ok((value, events > 0))
+            // From inside the task: also when nobody waits for the result any more.
+            if events > 0 {
+                inner.wake.notify_one();
+            }
+            Ok(value)
         })
         .await
         .map_err(Error::internal)?
@@ -237,6 +274,13 @@ impl Reader<'_> {
 
     pub fn seal(&self, text: &str) -> Result<String> {
         self.shared.sealer.seal(text)
+    }
+
+    /// True when this key is a price or a cost that the person may not see.
+    pub(crate) fn hidden_from(&self, key: &str, user: &User) -> bool {
+        let r = &self.shared.registry;
+        (!user.see_prices() && r.all_price_keys.contains(key))
+            || (!user.see_costs() && r.all_cost_keys.contains(key))
     }
 
     /// Sets hidden prices and costs to `null` in a value that did not come straight from a route of the
@@ -405,14 +449,27 @@ impl Tx<'_> {
     /// Something that others react to. Listeners and the live screens get it after the commit, at least
     /// once. Put an `id` in the payload; never a secret.
     pub fn event(&self, name: &str, payload: Value) -> Result<()> {
+        self.event_for(name, payload, &Audience::default())
+    }
+
+    /// [`Tx::event`] that the live screens tell only to some people, such as the owner of a row.
+    pub fn event_for(&self, name: &str, payload: Value, audience: &Audience) -> Result<()> {
         if !self.shared.registry.events.contains(name) {
             return Err(Error::internal(format!(
                 "event {name} is not declared in an area"
             )));
         }
         self.execute(
-            "INSERT INTO core_events (name, payload, actor_id, created_at) VALUES (?1, ?2, ?3, ?4)",
-            rusqlite::params![name, payload.to_string(), self.actor.user_id, self.now()],
+            "INSERT INTO core_events (name, payload, actor_id, created_at, audience) VALUES (?1, ?2, ?3, ?4, ?5)",
+            rusqlite::params![
+                name,
+                payload.to_string(),
+                self.actor.user_id,
+                self.now(),
+                (*audience != Audience::default())
+                    .then(|| serde_json::to_string(audience))
+                    .transpose()?
+            ],
         )?;
         self.events.set(self.events.get() + 1);
         Ok(())

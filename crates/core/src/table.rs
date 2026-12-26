@@ -220,7 +220,7 @@ impl Table {
                 // Text is written as text, never as a formula. Excel itself keeps numbers as doubles.
                 match row.get(*i).unwrap_or(&Cell::Empty) {
                     Cell::Empty => continue,
-                    Cell::Text(t) => sheet.write_string(line, column, t),
+                    Cell::Text(t) => sheet.write_string(line, column, fit_cell(t)),
                     Cell::Number(n) => sheet.write_number_with_format(
                         line,
                         column,
@@ -279,6 +279,25 @@ impl Table {
             ),
         }
     }
+}
+
+/// Excel takes no more than 32,767 characters in a cell (counted as UTF-16, as Excel does).
+fn fit_cell(text: &str) -> std::borrow::Cow<'_, str> {
+    const MAX: usize = 32_767;
+    if text.encode_utf16().count() <= MAX {
+        return text.into();
+    }
+    let mut left = MAX - 1;
+    let mut cut: String = text
+        .chars()
+        .take_while(|c| {
+            let fits = c.len_utf16() <= left;
+            left = left.saturating_sub(c.len_utf16());
+            fits
+        })
+        .collect();
+    cut.push('…');
+    cut.into()
 }
 
 #[cfg(test)]

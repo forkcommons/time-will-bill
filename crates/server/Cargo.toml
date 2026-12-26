@@ -88,6 +88,9 @@ twb-workday = { path = "../areas/workday" }
 twb-workflows = { path = "../areas/workflows" }
 # end of areas
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 twb-core = { workspace = true, features = ["testing"] }
 reqwest.workspace = true

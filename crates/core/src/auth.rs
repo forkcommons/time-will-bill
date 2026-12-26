@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 use std::net::IpAddr;
 use std::sync::Mutex;
+use std::time::Duration;
 
 use argon2::Argon2;
 use argon2::password_hash::{
@@ -31,7 +32,12 @@ pub const MIN_PASSWORD: usize = 8;
 const SESSION_SECONDS: i64 = 24 * 3600;
 const REMEMBER_SECONDS: i64 = 365 * 24 * 3600;
 const WINDOW_SECONDS: i64 = 60;
+/// Wrong tries in a window for one name from one address.
 const MAX_FAILURES: i64 = 5;
+/// Wrong tries in a window from one address, for any names. Higher: an office may be behind one address.
+const MAX_FAILURES_PER_ADDRESS: i64 = 30;
+const DELAY_STEP_MS: i64 = 250;
+const MAX_DELAY_MS: i64 = 3000;
 
 /// Slow on purpose: call it outside `db.write` (hash first, then store).
 pub fn hash_password(password: &str) -> Result<String> {
@@ -179,20 +185,35 @@ pub(crate) fn touch_session(tx: &Tx, token: &str, user_id: i64) -> Result<()> {
     Ok(())
 }
 
-/// 429 after 5 wrong tries in a minute, from one address or for one name.
+/// 429 after 5 wrong tries in a minute for one name from one address, or after 30 from one address.
+/// Tries from other addresses never lock a name: see [`name_delay`].
 pub fn check_attempts(r: &Reader, ip: Option<IpAddr>, username: &str) -> Result<()> {
     let since = r.now().add_seconds(-WINDOW_SECONDS);
-    let count: i64 = r.query_row(
-        "SELECT max((SELECT count(*) FROM core_login_attempts WHERE created_at > ?1 AND ip_address = ?2),
-                    (SELECT count(*) FROM core_login_attempts WHERE created_at > ?1 AND username = ?3))",
-        (since, ip.map(|i| i.to_string()).unwrap_or_default(), username),
-        |x| x.get(0),
+    let ip = ip.map(|i| i.to_string()).unwrap_or_default();
+    let (here, address): (i64, i64) = r.query_row(
+        "SELECT count(*) FILTER (WHERE username = ?3), count(*) FROM core_login_attempts
+         WHERE created_at > ?1 AND ip_address = ?2",
+        (since, ip, username),
+        |x| Ok((x.get(0)?, x.get(1)?)),
     )?;
-    if count >= MAX_FAILURES {
+    if here >= MAX_FAILURES || address >= MAX_FAILURES_PER_ADDRESS {
         Err(Error::too_many(WINDOW_SECONDS as u64))
     } else {
         Ok(())
     }
+}
+
+/// How long to wait before a try for this name is checked: nothing for the first 5 of a minute, then
+/// longer with each, at most 3 seconds. Sleep outside `db.write`.
+pub fn name_delay(r: &Reader, username: &str) -> Result<Duration> {
+    let since = r.now().add_seconds(-WINDOW_SECONDS);
+    let count: i64 = r.query_row(
+        "SELECT count(*) FROM core_login_attempts WHERE created_at > ?1 AND username = ?2",
+        (since, username),
+        |x| x.get(0),
+    )?;
+    let ms = ((count - MAX_FAILURES) * DELAY_STEP_MS).clamp(0, MAX_DELAY_MS);
+    Ok(Duration::from_millis(ms as u64))
 }
 
 pub fn record_failure(tx: &Tx, ip: Option<IpAddr>, username: &str) -> Result<()> {

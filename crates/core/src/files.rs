@@ -9,6 +9,7 @@ use axum::response::Response;
 
 use crate::auth::random_token;
 use crate::error::{Error, Result};
+use crate::private;
 
 /// What an upload may be.
 #[derive(Debug, Clone, Copy)]
@@ -173,8 +174,14 @@ impl Files {
         }
         let path = format!("{folder}/{}.{ext}", &random_token()[..32]);
         let full = self.path(&path)?;
-        tokio::fs::create_dir_all(self.root.join(folder)).await?;
-        tokio::fs::write(full, bytes).await?;
+        private::folder(&self.root)?;
+        private::folder(&self.root.join(folder))?;
+        let mut file = tokio::fs::OpenOptions::from(private::new_file())
+            .truncate(true)
+            .open(full)
+            .await?;
+        tokio::io::AsyncWriteExt::write_all(&mut file, bytes).await?;
+        tokio::io::AsyncWriteExt::flush(&mut file).await?;
         Ok(Stored {
             path,
             name,

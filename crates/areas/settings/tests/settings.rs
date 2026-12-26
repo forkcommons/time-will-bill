@@ -36,7 +36,7 @@ async fn first_start_creates_the_admin_and_sets_the_office() {
     let reply = nobody
         .post(
             "/api/v1/setup",
-            json!({"office_name": "Office One", "username": "chief", "password": "a good long password", "currency": "USD", "timezone": "Europe/Rome"}),
+            json!({"office_name": "Office One", "username": "chief", "password": "a good long password", "currency": "USD", "timezone": "Europe/Rome", "code": app.setup_code()}),
         )
         .await;
     assert_eq!(reply.status, 201, "{}", reply.json);

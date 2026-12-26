@@ -234,7 +234,7 @@ pub fn area() -> Area {
                 "Allow people to create an account when they sign in",
             )
             .public(),
-            Setting::text("admin_usernames", "admin", "User names of administrators"),
+            Setting::text("admin_usernames", "", "User names of administrators"),
             Setting::int(
                 "password_reset_token_max_age_seconds",
                 "3600",

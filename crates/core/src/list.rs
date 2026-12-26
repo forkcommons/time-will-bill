@@ -119,10 +119,40 @@ impl<T: Serialize> Page<T> {
     }
 }
 
-fn order(spec: &ListSpec, user: &User, sort: Option<&str>) -> Result<String> {
+/// The last words of every order, so that rows that sort the same keep one order from page to page:
+/// the row of the first table (when it has one) and then the first column.
+fn tie_break(r: &Reader, spec: &ListSpec) -> String {
+    let mut words = spec.from.split_whitespace();
+    let table = words.next().unwrap_or("").trim_end_matches(',');
+    let alias = match words.next() {
+        Some(w) if w.eq_ignore_ascii_case("as") => words.next(),
+        Some(w)
+            if [
+                "join", "left", "inner", "cross", "natural", "right", "full", "indexed", "not",
+            ]
+            .iter()
+            .any(|k| w.eq_ignore_ascii_case(k)) =>
+        {
+            None
+        }
+        other => other,
+    };
+    let name = alias.map_or(table, |a| a.trim_end_matches(','));
+    let row = format!("{name}.rowid");
+    // A view or a part in brackets has no rowid.
+    if r.prepare(&format!("SELECT {row} FROM {} LIMIT 0", spec.from))
+        .is_ok()
+    {
+        format!("{row}, 1")
+    } else {
+        "1".to_owned()
+    }
+}
+
+fn order(spec: &ListSpec, user: &User, sort: Option<&str>, last: &str) -> Result<String> {
     let wanted = sort.filter(|s| !s.is_empty()).unwrap_or(spec.default_sort);
     if wanted.is_empty() {
-        return Ok(String::new());
+        return Ok(format!(" ORDER BY {last}"));
     }
     let (name, direction) = match wanted.strip_prefix('-') {
         Some(n) => (n, "DESC"),
@@ -134,7 +164,7 @@ fn order(spec: &ListSpec, user: &User, sort: Option<&str>) -> Result<String> {
         .or_else(|| find(spec.price_sort).filter(|_| user.see_prices()))
         .or_else(|| find(spec.cost_sort).filter(|_| user.see_costs()))
         .ok_or_else(|| Error::field("sort", "This list cannot be sorted like that."))?;
-    Ok(format!(" ORDER BY {column} {direction}"))
+    Ok(format!(" ORDER BY {column} {direction}, {last}"))
 }
 
 /// One page of rows and the number of all rows that fit.
@@ -161,7 +191,7 @@ pub fn list<T>(
         let any: Vec<String> = spec
             .search
             .iter()
-            .map(|c| format!("{c} LIKE ? ESCAPE '\\'"))
+            .map(|c| format!("twb_lower({c}) LIKE twb_lower(?) ESCAPE '\\'"))
             .collect();
         filter.clauses.push(any.join(" OR "));
         filter
@@ -183,7 +213,7 @@ pub fn list<T>(
         "SELECT {} FROM {} WHERE {condition}{} LIMIT {per_page} OFFSET {}",
         spec.select,
         spec.from,
-        order(spec, user, query.sort.as_deref())?,
+        order(spec, user, query.sort.as_deref(), &tie_break(r, spec))?,
         (page as u64 - 1) * per_page as u64
     );
     let mut statement = r.prepare(&sql)?;

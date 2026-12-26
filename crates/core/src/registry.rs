@@ -220,6 +220,9 @@ impl Job {
 #[derive(Clone)]
 pub(crate) struct Listener {
     pub pattern: &'static str,
+    /// Under this name the database knows what the listener took: "area:pattern", with "#2" and so
+    /// on for more of the same.
+    pub name: String,
     pub run: Arc<dyn Fn(App, Event) -> BoxFuture + Send + Sync>,
 }
 
@@ -311,7 +314,8 @@ impl Area {
         self
     }
 
-    /// JSON keys of this area that show a price or an amount. Hidden without `see_prices`.
+    /// JSON keys of this area that show a price or an amount. Hidden without `see_prices`, in the replies
+    /// of every area: a price key name is a price everywhere.
     pub fn price_keys(mut self, keys: &[&'static str]) -> Area {
         self.price_keys.extend_from_slice(keys);
         self
@@ -330,8 +334,18 @@ impl Area {
         F: Fn(App, Event) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<()>> + Send + 'static,
     {
+        let same = self
+            .listeners
+            .iter()
+            .filter(|l| l.pattern == pattern)
+            .count();
+        let name = match same {
+            0 => format!("{}:{pattern}", self.name),
+            n => format!("{}:{pattern}#{}", self.name, n + 1),
+        };
         self.listeners.push(Listener {
             pattern,
+            name,
             run: Arc::new(move |app, e| Box::pin(run(app, e))),
         });
         self
@@ -349,15 +363,17 @@ const ALWAYS_PRICE: [&str; 6] = [
 ];
 const ALWAYS_COST: [&str; 4] = ["cost_rate", "cost_amount", "labor_cost", "cost_per_hour"];
 
-/// The hidden keys of the routes of one area.
-pub(crate) struct Keys {
-    pub price: HashSet<&'static str>,
-    pub cost: HashSet<&'static str>,
+/// Who is told about the events of one area on the live screens.
+#[derive(Clone)]
+pub(crate) struct EventArea {
+    pub module: Option<&'static str>,
+    /// The rules of its reading doors. With none, only admins are told.
+    pub readers: Vec<Rule>,
 }
 
 /// All areas together.
 pub struct Registry {
-    pub(crate) routes: Vec<(Route, Arc<Keys>, &'static str)>,
+    pub(crate) routes: Vec<(Route, &'static str)>,
     pub permissions: BTreeMap<&'static str, Permission>,
     pub settings: BTreeMap<&'static str, Setting>,
     pub settings_pages: BTreeMap<&'static str, SettingsPage>,
@@ -365,6 +381,7 @@ pub struct Registry {
     pub(crate) jobs: Vec<Job>,
     pub events: BTreeSet<&'static str>,
     pub(crate) listeners: Vec<Listener>,
+    pub(crate) event_areas: BTreeMap<&'static str, EventArea>,
     pub(crate) all_price_keys: HashSet<&'static str>,
     pub(crate) all_cost_keys: HashSet<&'static str>,
     pub(crate) settings_columns: HashSet<String>,
@@ -383,6 +400,7 @@ impl Registry {
             jobs: Vec::new(),
             events: BTreeSet::new(),
             listeners: Vec::new(),
+            event_areas: BTreeMap::new(),
             all_price_keys: ALWAYS_PRICE.into(),
             all_cost_keys: ALWAYS_COST.into(),
             settings_columns: HashSet::new(),
@@ -443,7 +461,19 @@ impl Registry {
                 }
                 r.jobs.push(job);
             }
+            // Who may use the area: who may read one of its doors.
+            let readers = EventArea {
+                module: area.module,
+                readers: area
+                    .routes
+                    .0
+                    .iter()
+                    .filter(|x| x.method == "GET")
+                    .map(|x| x.need.rule)
+                    .collect(),
+            };
             for e in area.events {
+                r.event_areas.insert(e, readers.clone());
                 if !r.events.insert(e) {
                     return Err(format!("{name}: event {e} is declared twice"));
                 }
@@ -451,13 +481,6 @@ impl Registry {
             r.listeners.extend(area.listeners);
             r.all_price_keys.extend(&area.price_keys);
             r.all_cost_keys.extend(&area.cost_keys);
-            let mut keys = Keys {
-                price: ALWAYS_PRICE.into(),
-                cost: ALWAYS_COST.into(),
-            };
-            keys.price.extend(&area.price_keys);
-            keys.cost.extend(&area.cost_keys);
-            let keys = Arc::new(keys);
             for mut route in area.routes.0 {
                 if route.stand_in && of_areas.contains(&(route.method, route.path)) {
                     continue;
@@ -478,7 +501,7 @@ impl Registry {
                     return Err(format!("{name}: there is no module {id}"));
                 }
                 used.push((name, route.need.rule));
-                r.routes.push((route, keys.clone(), name));
+                r.routes.push((route, name));
             }
         }
         for page in r.settings_pages.values() {

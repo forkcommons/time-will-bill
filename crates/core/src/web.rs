@@ -21,11 +21,14 @@ use crate::auth;
 use crate::db::{Actor, Reader, Tx};
 use crate::error::{Error, Result};
 use crate::modules;
-use crate::registry::{Keys, Need, Rule};
+use crate::registry::{Need, Rule};
 use crate::time::Date;
 use crate::user::User;
 
 const MAX_BODY: usize = 20 * 1024 * 1024;
+
+/// What stays open to a person who must change the password first (sign-out is an open door).
+const BEFORE_NEW_PASSWORD: [&str; 2] = ["/api/v1/me", "/api/v1/auth/change-password"];
 
 /// What a handler knows about the request. Take it as the first argument.
 #[derive(Clone)]
@@ -209,7 +212,7 @@ pub(crate) fn hide_keys(
 }
 
 /// The price filter on a finished reply.
-async fn filtered(response: Response, keys: &Keys, user: &User) -> Response {
+async fn filtered(response: Response, app: &App, user: &User) -> Response {
     let json = response
         .headers()
         .get(header::CONTENT_TYPE)
@@ -225,9 +228,9 @@ async fn filtered(response: Response, keys: &Keys, user: &User) -> Response {
         let mut value: Value = serde_json::from_slice(&bytes)?;
         hide_keys(
             &mut value,
-            &keys.price,
+            &app.registry().all_price_keys,
             user.see_prices(),
-            &keys.cost,
+            &app.registry().all_cost_keys,
             user.see_costs(),
         );
         Ok(serde_json::to_vec(&value)?)
@@ -296,7 +299,6 @@ fn is_local(peer: IpAddr, headers: &HeaderMap) -> bool {
 struct Door {
     app: App,
     need: Need,
-    keys: Arc<Keys>,
 }
 
 enum Who {
@@ -325,16 +327,26 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
     let local = is_local(peer, headers);
     let key = api_key(headers);
     let session = cookie(headers, auth::SESSION_COOKIE);
-    let forwarded_for = header_text(headers, "x-forwarded-for").map(str::to_owned);
+    // Every line of the header: each proxy may add one of its own.
+    let forwarded_for = headers
+        .get_all("x-forwarded-for")
+        .iter()
+        .map(|v| v.to_str().unwrap_or("?"))
+        .collect::<Vec<_>>()
+        .join(",");
     let forwarded_https =
         header_text(headers, "x-forwarded-proto").is_some_and(|v| v.trim() == "https");
     let user_agent =
         header_text(headers, "user-agent").map(|v| v.chars().take(300).collect::<String>());
     let has_csrf_header = headers.contains_key(auth::CSRF_HEADER);
 
+    let is_forwarded = ["x-forwarded-for", "x-real-ip", "forwarded"]
+        .iter()
+        .any(|h| headers.contains_key(*h));
+    let proxy_app = app.clone();
     let extra = app.extra_proxies().to_vec();
     let public = matches!(need.rule, Rule::Public(_));
-    let (ip, https, who, disabled) = app
+    let (ip, https, who, disabled, must_change) = app
         .read(move |r| {
             let setting: String = r.setting("trusted_proxies")?;
             let proxies: Vec<&str> = setting
@@ -343,15 +355,18 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
                 .filter(|s| !s.is_empty())
                 .collect();
             let trusted = App::is_proxy(peer, &proxies);
+            if is_forwarded && !trusted {
+                proxy_app.note_unknown_proxy(peer);
+            }
             let mut ip = peer;
             if trusted {
                 // The address nearest to us that is not itself a proxy.
-                for hop in forwarded_for.as_deref().unwrap_or("").rsplit(',') {
+                for hop in forwarded_for.rsplit(',') {
                     let Ok(address) = hop.trim().parse::<IpAddr>() else {
                         break;
                     };
-                    ip = address;
-                    if !App::is_proxy(address, &proxies) {
+                    ip = address.to_canonical();
+                    if !App::is_proxy(ip, &proxies) {
                         break;
                     }
                 }
@@ -371,7 +386,24 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
             };
             let disabled: String = r.setting("disabled_module_ids")?;
             let disabled: BTreeSet<String> = serde_json::from_str(&disabled).unwrap_or_default();
-            Ok((ip, trusted && forwarded_https, who, disabled))
+            // An https web address means a proxy in front, also one that is not listed.
+            let address: String = r.setting("app_base_url")?;
+            let https = (trusted && forwarded_https)
+                || address.trim().to_ascii_lowercase().starts_with("https://");
+            let person = match &who {
+                Who::Cookie(user, _) => Some(user.id),
+                Who::Key(key) => Some(key.user.id),
+                _ => None,
+            };
+            let must_change = match person {
+                Some(id) => r.query_row(
+                    "SELECT password_change_required FROM users WHERE id = ?1",
+                    [id],
+                    |x| x.get(0),
+                )?,
+                None => false,
+            };
+            Ok((ip, https, who, disabled, must_change))
         })
         .await?;
 
@@ -391,7 +423,7 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
                 *request.method(),
                 Method::GET | Method::HEAD | Method::OPTIONS
             );
-            if change && !public && !has_csrf_header {
+            if change && !has_csrf_header {
                 return Err(Error::new(
                     StatusCode::FORBIDDEN,
                     "missing_header",
@@ -405,7 +437,15 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
             }
             Some(Arc::from(user))
         }
-        Who::Key(key) if public => Some(Arc::new(key.user)),
+        // On an open door a key is a person only when the door takes keys and this one has the scope.
+        Who::Key(key)
+            if public
+                && !need
+                    .token
+                    .is_some_and(|s| auth::scope_allows(&key.scopes, s)) =>
+        {
+            None
+        }
         Who::Key(key) => {
             let Some(scope) = need.token else {
                 return Err(Error::new(
@@ -436,6 +476,16 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
             Some(Arc::new(key.user))
         }
     };
+
+    // Such a person is nobody on an open door, and has only two other doors.
+    let user = user.filter(|_| !(must_change && public));
+    if must_change && !public && !BEFORE_NEW_PASSWORD.contains(&request.uri().path()) {
+        return Err(Error::new(
+            StatusCode::FORBIDDEN,
+            "password_change_required",
+            "Change your password first.",
+        ));
+    }
 
     if !public {
         let user = user.as_ref().ok_or_else(Error::unauthorized)?;
@@ -473,7 +523,7 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
     }
 
     let ctx = Ctx {
-        app,
+        app: app.clone(),
         user: user.clone(),
         ip: Some(ip),
         user_agent,
@@ -484,7 +534,7 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
     request.extensions_mut().insert(ctx);
     let response = next.run(request).await;
     Ok(match user {
-        Some(user) => filtered(response, &door.keys, &user).await,
+        Some(user) => filtered(response, &app, &user).await,
         None => response,
     })
 }
@@ -502,11 +552,10 @@ async fn guard(
 
 pub(crate) fn router(app: &App) -> Router {
     let mut router: Router<App> = Router::new();
-    for (route, keys, _) in &app.registry().routes {
+    for (route, _) in &app.registry().routes {
         let door = Arc::new(Door {
             app: app.clone(),
             need: route.need,
-            keys: keys.clone(),
         });
         router = router.route(
             route.path,
