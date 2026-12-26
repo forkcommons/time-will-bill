@@ -202,6 +202,18 @@ fn me_value(r: &Reader, user: &User) -> Result<Value> {
     ] {
         settings.insert(key.to_owned(), value);
     }
+    // The menu switches of each person (`ui_show_*`), so that the frame hides what they turned off.
+    for s in r
+        .registry()
+        .settings
+        .values()
+        .filter(|s| s.person && s.key.starts_with("ui_show_"))
+    {
+        settings.insert(
+            s.key.to_owned(),
+            json!(r.person_setting::<bool>(user.id, s.key)?),
+        );
+    }
     Ok(json!({
         "user": {
             "id": user.id,

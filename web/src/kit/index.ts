@@ -7,6 +7,7 @@ export * from "./choose.tsx";
 export * from "./dnd.tsx";
 export * from "./form.tsx";
 export * from "./format.ts";
+export * from "./keys.ts";
 export * from "./live.ts";
 export * from "./me.ts";
 export * from "./menu.ts";
