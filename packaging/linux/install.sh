@@ -93,3 +93,13 @@ fi
 
 echo "Time Will Bill is installed and running on http://127.0.0.1:${PORT}"
 echo "Data folder: $DATA_DIR"
+if command -v runuser >/dev/null 2>&1; then
+  link="$(runuser -u twb -- /usr/bin/twb setup-link --data "$DATA_DIR" 2>/dev/null || true)"
+elif command -v sudo >/dev/null 2>&1; then
+  link="$(sudo -u twb /usr/bin/twb setup-link --data "$DATA_DIR" 2>/dev/null || true)"
+else
+  link=""
+fi
+if [ -n "$link" ]; then
+  echo "First setup link: $link"
+fi

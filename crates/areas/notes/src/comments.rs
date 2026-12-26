@@ -5,7 +5,7 @@ use ts_rs::TS;
 use twb_core::files::Stored;
 use twb_core::rusqlite::types::Value as Sql;
 use twb_core::rusqlite::{OptionalExtension, Row, params, params_from_iter};
-use twb_core::{Change, Error, Instant, Mail, Reader, Result, Tx, User, serde_json::json};
+use twb_core::{Audience, Change, Error, Instant, Mail, Reader, Result, Tx, User, serde_json::json};
 
 use crate::rules;
 
@@ -371,6 +371,47 @@ fn clean(content: &str) -> Result<String> {
     Ok(text.to_owned())
 }
 
+
+/// Who is told on the live screens about a change of this comment: the people who may see
+/// the project it belongs to (a quote without a project: its maker).
+fn comment_audience(
+    r: &Reader,
+    project_id: Option<i64>,
+    task_id: Option<i64>,
+    quote_id: Option<i64>,
+) -> Result<Audience> {
+    if let Some(id) = project_id {
+        return Ok(Audience::new().project(id));
+    }
+    if let Some(id) = task_id {
+        let project: Option<i64> = r
+            .query_row("SELECT project_id FROM tasks WHERE id = ?1", [id], |x| {
+                x.get(0)
+            })
+            .optional()?
+            .flatten();
+        if let Some(project) = project {
+            return Ok(Audience::new().project(project));
+        }
+    }
+    if let Some(id) = quote_id {
+        let found: Option<(Option<i64>, i64)> = r
+            .query_row(
+                "SELECT project_id, created_by FROM quotes WHERE id = ?1",
+                [id],
+                |x| Ok((x.get(0)?, x.get(1)?)),
+            )
+            .optional()?;
+        if let Some((Some(project), _)) = found {
+            return Ok(Audience::new().project(project));
+        }
+        if let Some((None, created_by)) = found {
+            return Ok(Audience::new().user(created_by));
+        }
+    }
+    Ok(Audience::new())
+}
+
 pub fn create(tx: &Tx, user: &User, new: NewComment) -> Result<Comment> {
     let content = clean(&new.content)?;
     let targets = [
@@ -435,7 +476,13 @@ pub fn create(tx: &Tx, user: &User, new: NewComment) -> Result<Comment> {
             ))
             .after(&comment),
     )?;
-    tx.event(
+    let audience = comment_audience(
+        tx,
+        comment.project_id,
+        comment.task_id,
+        comment.quote_id,
+    )?;
+    tx.event_for(
         "comment.created",
         json!({
             "id": comment.id,
@@ -445,6 +492,7 @@ pub fn create(tx: &Tx, user: &User, new: NewComment) -> Result<Comment> {
             "quote_id": comment.quote_id,
             "target_type": comment.target_type,
         }),
+        &audience,
     )?;
     notify_mentions(tx, &comment, user)?;
     Ok(comment)
@@ -466,7 +514,13 @@ pub fn update(tx: &Tx, user: &User, id: i64, content: &str) -> Result<Comment> {
             .before(&old)
             .after(&comment),
     )?;
-    tx.event(
+    let audience = comment_audience(
+        tx,
+        comment.project_id,
+        comment.task_id,
+        comment.quote_id,
+    )?;
+    tx.event_for(
         "comment.updated",
         json!({
             "id": id,
@@ -475,6 +529,7 @@ pub fn update(tx: &Tx, user: &User, id: i64, content: &str) -> Result<Comment> {
             "task_id": comment.task_id,
             "quote_id": comment.quote_id,
         }),
+        &audience,
     )?;
     Ok(comment)
 }
@@ -508,7 +563,8 @@ pub fn delete(tx: &Tx, user: &User, id: i64) -> Result<Vec<String>> {
         tx.execute("DELETE FROM comments WHERE id = ?1", [id])?;
         tx.log(Change::deleted("comment", id, &old.target_name).before(&old))?;
     }
-    tx.event(
+    let audience = comment_audience(tx, old.project_id, old.task_id, old.quote_id)?;
+    tx.event_for(
         "comment.deleted",
         json!({
             "id": id,
@@ -517,6 +573,7 @@ pub fn delete(tx: &Tx, user: &User, id: i64) -> Result<Vec<String>> {
             "task_id": old.task_id,
             "quote_id": old.quote_id,
         }),
+        &audience,
     )?;
     Ok(files)
 }

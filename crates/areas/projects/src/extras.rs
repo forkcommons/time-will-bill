@@ -5,7 +5,7 @@ use serde_json::json;
 use ts_rs::TS;
 use twb_core::axum::http::StatusCode;
 use twb_core::rusqlite::{Connection, OptionalExtension, params};
-use twb_core::{Change, Date, Dec4, Error, Instant, Reader, Result, Tx, User};
+use twb_core::{Audience, Change, Date, Dec4, Error, Instant, Reader, Result, Tx, User};
 
 use crate::rules;
 use crate::store;
@@ -1663,9 +1663,10 @@ pub fn insert_attachment(
         Change::created("project_attachment", id, new.original_filename.to_owned())
             .after(&attachment),
     )?;
-    tx.event(
+    tx.event_for(
         "project.attachment.uploaded",
         json!({"id": attachment.id, "project_id": project_id, "attachment_id": attachment.id}),
+        &Audience::new().project(project_id),
     )?;
     Ok(attachment)
 }
@@ -1686,9 +1687,10 @@ pub fn delete_attachment(tx: &Tx, user: &User, id: i64) -> Result<(i64, String)>
         .unwrap_or_default();
     tx.execute("DELETE FROM project_attachments WHERE id = ?1", [id])?;
     tx.log(Change::deleted("project_attachment", id, &item.original_filename).before(&item))?;
-    tx.event(
+    tx.event_for(
         "project.attachment.deleted",
         json!({"id": id, "project_id": item.project_id, "attachment_id": id}),
+        &Audience::new().project(item.project_id),
     )?;
     Ok((item.project_id, path))
 }

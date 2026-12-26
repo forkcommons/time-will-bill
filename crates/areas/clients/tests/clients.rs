@@ -1826,3 +1826,22 @@ async fn an_invoice_from_unbilled_time_needs_the_bills_area() {
         .await;
     assert_eq!(reply.status, 200, "{}", reply.json);
 }
+
+#[tokio::test]
+async fn client_events_go_only_to_people_who_may_see_that_client() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let client = make_client(&admin, "Harbour").await;
+    let id = client["id"].as_i64().unwrap();
+    let text: String = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT audience FROM core_events WHERE name = 'client.created' ORDER BY id DESC LIMIT 1",
+                [],
+                |x| x.get(0),
+            )?)
+        })
+        .await;
+    let audience: Value = serde_json::from_str(&text).expect("an audience");
+    assert_eq!(audience["client_id"], json!(id), "{audience}");
+}

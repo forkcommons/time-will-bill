@@ -691,6 +691,8 @@ twb_core::export_types!(
     api::ThemeVar,
     api::LookReply,
     api::LookInput,
+    twb_core::SystemStatus,
+    twb_core::FailedEvent,
     twb_core::Page<store::EmailTemplate>,
     twb_core::ListQuery,
 );

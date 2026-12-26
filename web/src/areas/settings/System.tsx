@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, Badge, Button, Card, Data, DateText, ErrorBox, Facts, Grid, Loading, Num, PageHead, Row, Stack, StatTile, t, useMe, useToast } from "../../kit";
-import type { JobInfo, Logs, SystemInfo, VersionCheck } from "./types/index.ts";
+import type { FailedEvent, JobInfo, Logs, SystemInfo, SystemStatus, VersionCheck } from "./types/index.ts";
 
 function VersionCard() {
   const me = useMe();
@@ -99,6 +99,82 @@ function JobsCard({ jobs }: { jobs: JobInfo[] }) {
   );
 }
 
+function SystemStatusCard() {
+  const me = useMe();
+  const client = useQueryClient();
+  const toast = useToast();
+  const [retrying, setRetrying] = useState(0);
+  const q = useQuery({
+    queryKey: ["system-status"],
+    queryFn: () => api.get<SystemStatus>("/api/v1/system/status"),
+    enabled: me.user.is_admin,
+  });
+  if (!me.user.is_admin) return null;
+  const retry = async (event: FailedEvent) => {
+    setRetrying(event.id);
+    try {
+      await api.post(`/api/v1/system/events/${event.id}/retry`, {});
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ["system-status"] }),
+        client.invalidateQueries({ queryKey: ["system"] }),
+      ]);
+      toast(t("The event is ready to try again."));
+    } catch (problem) {
+      toast((problem as Error).message, { tone: "bad" });
+    } finally {
+      setRetrying(0);
+    }
+  };
+  const warnings = q.data?.warnings ?? [];
+  const failed = q.data?.failed_events ?? [];
+  return (
+    <Card title={t("Problems and failed events")}>
+      <ErrorBox error={q.error} retry={() => void q.refetch()} />
+      {q.isPending && <Loading />}
+      {q.data && warnings.length === 0 && failed.length === 0 && (
+        <p className="muted">{t("No problems found.")}</p>
+      )}
+      {warnings.length > 0 && (
+        <Stack gap="small">
+          <h3>{t("Warnings")}</h3>
+          <ul>{warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>
+        </Stack>
+      )}
+      {failed.length > 0 && (
+        <Stack gap="small">
+          <h3>{t("Events that were given up")}</h3>
+          <table className="cards">
+            <thead>
+              <tr>
+                <th scope="col">{t("Event")}</th>
+                <th scope="col">{t("Listener")}</th>
+                <th scope="col">{t("Error")}</th>
+                <th scope="col">{t("When")}</th>
+                <th scope="col" className="end">{t("Action")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {failed.map((event) => (
+                <tr key={`${event.id}-${event.listener}`}>
+                  <td data-label={t("Event")}><Data>{event.name}</Data></td>
+                  <td data-label={t("Listener")}><Data>{event.listener}</Data></td>
+                  <td data-label={t("Error")}><Data>{event.error ?? "—"}</Data></td>
+                  <td data-label={t("When")}><DateText value={event.at} /></td>
+                  <td data-label={t("Action")} className="end">
+                    <Button small disabled={retrying === event.id} onClick={() => void retry(event)} aria-label={`${t("Try again")} ${event.name}`}>
+                      {t("Try again")}
+                    </Button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Stack>
+      )}
+    </Card>
+  );
+}
+
 export default function System() {
   const q = useQuery({ queryKey: ["system"], queryFn: () => api.get<SystemInfo>("/api/v1/system") });
   const logs = useQuery({ queryKey: ["system-logs"], queryFn: () => api.get<Logs>("/api/v1/system/logs", { lines: 200 }) });
@@ -128,6 +204,7 @@ export default function System() {
             />
           </Card>
           <VersionCard />
+          <SystemStatusCard />
           <JobsCard jobs={q.data.jobs} />
         </>
       )}

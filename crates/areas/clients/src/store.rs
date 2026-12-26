@@ -7,8 +7,8 @@ use ts_rs::TS;
 use twb_core::rusqlite::{OptionalExtension, Row, params};
 use twb_core::serde_json::{Value, json};
 use twb_core::{
-    Change, Date, Dec4, Error, Filter, Instant, ListQuery, ListSpec, Page, Reader, Result, Tx,
-    User, list,
+    Audience, Change, Date, Dec4, Error, Filter, Instant, ListQuery, ListSpec, Page, Reader,
+    Result, Tx, User, list,
 };
 
 use crate::rules::{self, ClientStatus};
@@ -526,9 +526,10 @@ pub fn create(tx: &Tx, user: &User, new: NewClient) -> Result<Client> {
     let id = tx.last_insert_rowid();
     let client = read_client(tx, id, user)?.ok_or_else(|| Error::internal("client vanished"))?;
     tx.log(Change::created("client", id, &client.name).after(&client))?;
-    tx.event(
+    tx.event_for(
         "client.created",
         json!({"id": id, "client_id": id, "user_id": user.id}),
+        &Audience::new().client(id),
     )?;
     Ok(client)
 }
@@ -754,9 +755,10 @@ pub fn update(tx: &Tx, user: &User, id: i64, edit: ClientEdit) -> Result<(Client
             .before(&before)
             .after(&after),
     )?;
-    tx.event(
+    tx.event_for(
         "client.updated",
         json!({"id": id, "client_id": id, "user_id": user.id}),
+        &Audience::new().client(id),
     )?;
     Ok((after, cascaded))
 }
@@ -789,13 +791,15 @@ pub fn set_status(tx: &Tx, user: &User, id: i64, status: ClientStatus) -> Result
         ClientStatus::Active => "client.activated",
         ClientStatus::Inactive => "client.archived",
     };
-    tx.event(
+    tx.event_for(
         name,
         json!({"id": id, "client_id": id, "user_id": user.id, "status": status.as_str()}),
+        &Audience::new().client(id),
     )?;
-    tx.event(
+    tx.event_for(
         "client.updated",
         json!({"id": id, "client_id": id, "user_id": user.id}),
+        &Audience::new().client(id),
     )?;
     Ok(after)
 }
@@ -843,9 +847,10 @@ pub fn delete(tx: &Tx, user: &User, id: i64) -> Result<Vec<String>> {
     )?;
     tx.execute("DELETE FROM clients WHERE id = ?1", [id])?;
     tx.log(Change::deleted("client", id, &stored.name).before(&before))?;
-    tx.event(
+    tx.event_for(
         "client.deleted",
         json!({"id": id, "client_id": id, "user_id": user.id}),
+        &Audience::new().client(id),
     )?;
     Ok(files)
 }
@@ -930,10 +935,11 @@ pub fn bulk_status(tx: &Tx, user: &User, ids: &[i64], status: ClientStatus) -> R
                     .before(&before)
                     .after(&after),
             )?;
-            tx.event(
-                "client.updated",
-                json!({"id": id, "client_id": id, "user_id": user.id, "status": status.as_str()}),
-            )?;
+            tx.event_for(
+        "client.updated",
+        json!({"id": id, "client_id": id, "user_id": user.id, "status": status.as_str()}),
+        &Audience::new().client(id),
+    )?;
         }
         out.updated += 1;
     }
@@ -1107,9 +1113,10 @@ pub fn create_attachment(tx: &Tx, new: NewAttachment, user: &User) -> Result<Att
     tx.log(
         Change::created("client_attachment", id, &attachment.original_filename).after(&attachment),
     )?;
-    tx.event(
+    tx.event_for(
         "client.attachment.uploaded",
         json!({"id": id, "client_id": new.client_id, "attachment_id": id, "user_id": user.id}),
+        &Audience::new().client(new.client_id),
     )?;
     let _ = user;
     Ok(attachment)
@@ -1128,9 +1135,10 @@ pub fn delete_attachment(tx: &Tx, user: &User, id: i64) -> Result<(String, Strin
     if let Some(a) = &before {
         tx.log(Change::deleted("client_attachment", id, &a.original_filename).before(a))?;
     }
-    tx.event(
+    tx.event_for(
         "client.attachment.deleted",
         json!({"id": id, "client_id": client_id, "attachment_id": id, "user_id": user.id}),
+        &Audience::new().client(client_id),
     )?;
     Ok((path, name))
 }
@@ -1421,9 +1429,10 @@ pub fn create_note(
     let id = tx.last_insert_rowid();
     let note = note_by_id(tx, user, id)?.ok_or_else(|| Error::internal("note vanished"))?;
     tx.log(Change::created("client_note", id, &note.client_name).after(&note))?;
-    tx.event(
+    tx.event_for(
         "client_note.created",
         json!({"id": id, "client_id": client_id, "user_id": user.id}),
+        &Audience::new().client(client_id),
     )?;
     let _ = client;
     Ok(note)
@@ -1475,9 +1484,10 @@ pub fn update_note(
             .before(&old)
             .after(&note),
     )?;
-    tx.event(
+    tx.event_for(
         "client_note.updated",
         json!({"id": id, "client_id": note.client_id, "user_id": user.id}),
+        &Audience::new().client(note.client_id),
     )?;
     Ok(note)
 }
@@ -1486,9 +1496,10 @@ pub fn delete_note(tx: &Tx, user: &User, id: i64) -> Result<()> {
     let (old, _) = editable_note(tx, user, id, true)?;
     tx.execute("DELETE FROM client_notes WHERE id = ?1", [id])?;
     tx.log(Change::deleted("client_note", id, &old.client_name).before(&old))?;
-    tx.event(
+    tx.event_for(
         "client_note.deleted",
         json!({"id": id, "client_id": old.client_id, "user_id": user.id}),
+        &Audience::new().client(old.client_id),
     )
 }
 
@@ -1517,9 +1528,10 @@ pub fn toggle_note_important(
             .before(&old)
             .after(&note),
     )?;
-    tx.event(
+    tx.event_for(
         "client_note.importance_toggled",
         json!({"id": note_id, "client_id": client_id, "is_important": important, "user_id": user.id}),
+        &Audience::new().client(client_id),
     )?;
     Ok(note)
 }
@@ -1743,9 +1755,10 @@ pub fn create_contact(tx: &Tx, user: &User, client_id: i64, f: ContactFields) ->
     }
     let contact = contact_by_id(tx, id)?.ok_or_else(|| Error::internal("contact vanished"))?;
     tx.log(Change::created("contact", id, &contact.full_name).after(&contact))?;
-    tx.event(
+    tx.event_for(
         "contact.created",
         json!({"id": id, "client_id": client_id, "user_id": user.id}),
+        &Audience::new().client(client_id),
     )?;
     let _ = client;
     Ok(contact)
@@ -1843,9 +1856,10 @@ pub fn update_contact(tx: &Tx, user: &User, id: i64, edit: ContactEdit) -> Resul
             .before(&old)
             .after(&contact),
     )?;
-    tx.event(
+    tx.event_for(
         "contact.updated",
         json!({"id": id, "client_id": contact.client_id, "user_id": user.id}),
+        &Audience::new().client(contact.client_id),
     )?;
     Ok(contact)
 }
@@ -1862,9 +1876,10 @@ pub fn delete_contact(tx: &Tx, user: &User, id: i64) -> Result<Contact> {
             .before(&old)
             .after(&contact),
     )?;
-    tx.event(
+    tx.event_for(
         "contact.deleted",
         json!({"id": id, "client_id": contact.client_id, "user_id": user.id}),
+        &Audience::new().client(contact.client_id),
     )?;
     Ok(contact)
 }
@@ -2211,9 +2226,10 @@ pub fn send_message(tx: &Tx, user: &User, client_id: i64, body: &str) -> Result<
     )?;
     let id = tx.last_insert_rowid();
     let msg = message_by_id(tx, id)?.ok_or_else(|| Error::internal("message vanished"))?;
-    tx.event(
+    tx.event_for(
         "client_message.sent",
         json!({"id": id, "client_id": client_id, "user_id": user.id}),
+        &Audience::new().client(client_id),
     )?;
     Ok(msg)
 }

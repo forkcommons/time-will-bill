@@ -167,6 +167,8 @@ export function mock(): MockRoute[] {
     }],
     ["POST", "/api/v1/email-templates/:id/send-test", () => ok({ success: true, message: "Test email sent successfully to test@example.test" })],
     ["GET", "/api/v1/system", () => ok(system())],
+    ["GET", "/api/v1/system/status", () => ok({ warnings: [], failed_events: [] })],
+    ["POST", "/api/v1/system/events/:id/retry", () => ok({ ok: true })),
     ["GET", "/api/v1/system/logs", () => ok({ file: "twb.2026-03-04.log", items: ["10:00:00 INFO Time Will Bill runs", "09:59:00 INFO job core.mail ran"] })],
     ["POST", "/api/v1/system/jobs/:name/run", ({ params }) => {
       const job = jobs.find((j) => j.name === params.name);

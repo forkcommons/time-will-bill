@@ -10,7 +10,8 @@ use ts_rs::TS;
 use twb_core::rusqlite::types::Value as SqlValue;
 use twb_core::rusqlite::{self, OptionalExtension, Row, params, params_from_iter};
 use twb_core::{
-    App, Change, Date, Dec4, Error, Instant, ListQuery, Mail, Page, Reader, Result, Tx, User,
+    App, Audience, Change, Date, Dec4, Error, Instant, ListQuery, Mail, Page, Reader, Result, Tx,
+    User,
 };
 
 use crate::rules::{
@@ -1445,9 +1446,17 @@ fn emit_status_events(tx: &Tx, task: &Task, old_status: &str, actor_id: i64) -> 
         "new_status": task.status,
         "task": event_task(task),
     });
-    tx.event("task.status_changed", payload.clone())?;
+    tx.event_for(
+        "task.status_changed",
+        payload.clone(),
+        &Audience::new().project(task.project_id),
+    )?;
     if task.status == "done" {
-        tx.event("task.completed", payload)?;
+        tx.event_for(
+            "task.completed",
+            payload,
+            &Audience::new().project(task.project_id),
+        )?;
     }
     Ok(())
 }
@@ -1510,10 +1519,11 @@ pub fn change_priority(tx: &Tx, user: &User, id: i64, priority: Priority) -> Res
             .before(&old_task)
             .after(&task),
     )?;
-    tx.event(
+    tx.event_for(
         "task.updated",
         json!({"id": id, "task_id": id, "project_id": task.project_id, "user_id": user.id, "task": event_task(&task)}),
-    )?;
+        &Audience::new().project(task.project_id),
+        )?;
     Ok(task)
 }
 
@@ -1646,9 +1656,9 @@ fn create(tx: &Tx, user: Option<&User>, new: NewTask) -> Result<Task> {
             ))
             .after(&task),
     )?;
-    tx.event(
-        "task.created",
-        json!({
+    tx.event_for(
+            "task.created",
+            json!({
             "id": id,
             "task_id": id,
             "project_id": p.id,
@@ -1657,9 +1667,10 @@ fn create(tx: &Tx, user: Option<&User>, new: NewTask) -> Result<Task> {
             "user_id": user.map(|u| u.id),
             "task": event_task(&task),
         }),
-    )?;
+            &Audience::new().project(p.id),
+            )?;
     if !assignee_ids.is_empty() {
-        tx.event(
+        tx.event_for(
             "task.assigned",
             json!({
                 "id": id,
@@ -1669,7 +1680,8 @@ fn create(tx: &Tx, user: Option<&User>, new: NewTask) -> Result<Task> {
                 "assignee_ids": assignee_ids,
                 "task": event_task(&task),
             }),
-        )?;
+            &Audience::new().project(p.id),
+            )?;
         if let Some(actor) = user {
             notify_assigned(tx, &task, actor, &assignee_ids)?;
         }
@@ -1852,7 +1864,11 @@ fn update(tx: &Tx, user: Option<&User>, id: i64, edit: TaskEdit) -> Result<Task>
         payload["old_project_id"] = json!(old.project_id);
         payload["new_project_id"] = json!(task.project_id);
     }
-    tx.event("task.updated", payload)?;
+    tx.event_for(
+        "task.updated",
+        payload,
+        &Audience::new().project(task.project_id),
+    )?;
     if status_changed {
         let actor_id = user.map(|u| u.id).unwrap_or(0);
         emit_status_events(tx, &task, &old.status, actor_id)?;
@@ -1860,7 +1876,7 @@ fn update(tx: &Tx, user: Option<&User>, id: i64, edit: TaskEdit) -> Result<Task>
     if let Some(diff) = diff
         && diff.changed
     {
-        tx.event(
+        tx.event_for(
             "task.assigned",
             json!({
                 "id": id,
@@ -1870,7 +1886,8 @@ fn update(tx: &Tx, user: Option<&User>, id: i64, edit: TaskEdit) -> Result<Task>
                 "assignee_ids": task.assignee_ids,
                 "task": event_task(&task),
             }),
-        )?;
+            &Audience::new().project(task.project_id),
+            )?;
         if let Some(actor) = user {
             notify_assigned(tx, &task, actor, &diff.added)?;
         }
@@ -1915,9 +1932,9 @@ pub fn assign(tx: &Tx, user: &User, id: i64, ids: &[i64]) -> Result<Task> {
             .before(&old_task)
             .after(&task),
     )?;
-    tx.event(
-        "task.assigned",
-        json!({
+    tx.event_for(
+            "task.assigned",
+            json!({
             "id": id,
             "task_id": id,
             "project_id": task.project_id,
@@ -1925,7 +1942,8 @@ pub fn assign(tx: &Tx, user: &User, id: i64, ids: &[i64]) -> Result<Task> {
             "assignee_ids": task.assignee_ids,
             "task": event_task(&task),
         }),
-    )?;
+            &Audience::new().project(task.project_id),
+            )?;
     notify_assigned(tx, &task, user, &diff.added)?;
     Ok(task)
 }
@@ -1967,10 +1985,11 @@ pub fn delete(tx: &Tx, user: &User, id: i64) -> Result<()> {
             .describe(format!("Deleted task \"{}\"", old_task.name))
             .before(&old_task),
     )?;
-    tx.event(
+    tx.event_for(
         "task.deleted",
         json!({"id": id, "task_id": id, "project_id": old_task.project_id, "user_id": user.id}),
-    )?;
+        &Audience::new().project(old_task.project_id),
+        )?;
     Ok(())
 }
 
@@ -3004,9 +3023,9 @@ pub async fn deadline_check(app: App) -> Result<()> {
     app.write(move |tx| {
         for (task_id, uid) in plan {
             let task = get(tx, task_id, today)?;
-            tx.event(
-                "task.deadline_approaching",
-                json!({
+            tx.event_for(
+            "task.deadline_approaching",
+            json!({
                     "id": task_id,
                     "user_id": uid,
                     "task_id": task_id,
@@ -3015,6 +3034,7 @@ pub async fn deadline_check(app: App) -> Result<()> {
                     "new_status": task.status,
                     "task": event_task(&task),
                 }),
+            &Audience::new().project(task.project_id),
             )?;
         }
         Ok(())
@@ -3276,9 +3296,10 @@ pub fn bulk_delete(tx: &Tx, user: &User, ids: &[i64]) -> Result<BulkOutcome> {
                 .describe(format!("Deleted task \"{}\"", old_task.name))
                 .before(&old_task),
         )?;
-        tx.event(
-            "task.deleted",
-            json!({"id": id, "task_id": id, "project_id": old_task.project_id, "user_id": user.id}),
+        tx.event_for(
+        "task.deleted",
+        json!({"id": id, "task_id": id, "project_id": old_task.project_id, "user_id": user.id}),
+        &Audience::new().project(old_task.project_id),
         )?;
         outcome.updated += 1;
     }
@@ -3358,9 +3379,10 @@ pub fn bulk_priority(tx: &Tx, user: &User, ids: &[i64], priority: Priority) -> R
                 .before(&old_task)
                 .after(&task),
         )?;
-        tx.event(
-            "task.updated",
-            json!({"id": id, "task_id": id, "project_id": task.project_id, "user_id": user.id, "task": event_task(&task)}),
+        tx.event_for(
+        "task.updated",
+        json!({"id": id, "task_id": id, "project_id": task.project_id, "user_id": user.id, "task": event_task(&task)}),
+        &Audience::new().project(task.project_id),
         )?;
         let _ = raw;
         outcome.updated += 1;
@@ -3394,9 +3416,10 @@ pub fn bulk_due_date(tx: &Tx, user: &User, ids: &[i64], due_date: Date) -> Resul
                 .before(&old_task)
                 .after(&task),
         )?;
-        tx.event(
-            "task.updated",
-            json!({"id": id, "task_id": id, "project_id": task.project_id, "user_id": user.id, "task": event_task(&task)}),
+        tx.event_for(
+        "task.updated",
+        json!({"id": id, "task_id": id, "project_id": task.project_id, "user_id": user.id, "task": event_task(&task)}),
+        &Audience::new().project(task.project_id),
         )?;
         outcome.updated += 1;
     }
@@ -3442,7 +3465,7 @@ pub fn bulk_assign(tx: &Tx, user: &User, ids: &[i64], assignee_ids: &[i64]) -> R
                 .before(&old_task)
                 .after(&task),
         )?;
-        tx.event(
+        tx.event_for(
             "task.assigned",
             json!({
                 "id": id,
@@ -3452,7 +3475,8 @@ pub fn bulk_assign(tx: &Tx, user: &User, ids: &[i64], assignee_ids: &[i64]) -> R
                 "assignee_ids": task.assignee_ids,
                 "task": event_task(&task),
             }),
-        )?;
+            &Audience::new().project(task.project_id),
+            )?;
         notify_assigned(tx, &task, user, &diff.added)?;
         outcome.updated += 1;
     }
@@ -3521,7 +3545,7 @@ pub fn bulk_move_project(
                 .before(&old_task)
                 .after(&task),
         )?;
-        tx.event(
+        tx.event_for(
             "task.updated",
             json!({
                 "id": id,
@@ -3532,7 +3556,8 @@ pub fn bulk_move_project(
                 "user_id": user.id,
                 "task": event_task(&task),
             }),
-        )?;
+            &Audience::new().project(project_id),
+            )?;
         outcome.updated += 1;
     }
     let _ = new_project;

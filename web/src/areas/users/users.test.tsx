@@ -2,10 +2,11 @@ import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { mockFetch } from "../../../mock/handle.ts";
+import { mockFetch, ok } from "../../../mock/handle.ts";
 import { MeContext, ToastProvider, type Me } from "../../kit";
 import List from "./List.tsx";
 import ProfileSettings from "./ProfileSettings.tsx";
+import ChangePassword from "./ChangePassword.tsx";
 import RoleForm from "./RoleForm.tsx";
 import TwoFactor from "./TwoFactor.tsx";
 import { mock } from "./mock.ts";
@@ -79,4 +80,43 @@ it("opens the reset password page from a link", async () => {
   fireEvent.change(screen.getByLabelText("Confirm password", { exact: false }), { target: { value: "new-password-1" } });
   fireEvent.click(screen.getByRole("button", { name: "Update password" }));
   expect(await screen.findByText("Your password has been updated. You can now sign in.")).toBeTruthy();
+});
+
+it("changes a required password from /me, not from /profile", async () => {
+  const forced: Me = {
+    ...me,
+    user: {
+      id: 1,
+      username: "sam",
+      name: "Sam Example",
+      is_admin: false,
+      password_change_required: true,
+      has_password: true,
+      auth_provider: "local",
+    },
+  };
+  vi.stubGlobal(
+    "fetch",
+    mockFetch([
+      ["GET", "/api/v1/me", () => ok(forced)],
+      ["POST", "/api/v1/auth/change-password", () => ok({ ok: true })],
+    ]),
+  );
+  const router = createMemoryRouter([{ path: "/change-password", element: <ChangePassword /> }], { initialEntries: ["/change-password"] });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MeContext.Provider value={forced}>
+        <ToastProvider>
+          <RouterProvider router={router} />
+        </ToastProvider>
+      </MeContext.Provider>
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("You must change your password before continuing.")).toBeTruthy();
+  expect(await screen.findByLabelText("Current Password", { exact: false })).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Current Password", { exact: false }), { target: { value: "a-test-password" } });
+  fireEvent.change(screen.getByLabelText("New Password", { exact: false }), { target: { value: "new-password-1" } });
+  fireEvent.change(screen.getByLabelText("Confirm New Password", { exact: false }), { target: { value: "new-password-1" } });
+  fireEvent.click(screen.getByRole("button", { name: "Change Password" }));
+  expect(await screen.findByText("Password changed successfully. You can now continue.")).toBeTruthy();
 });

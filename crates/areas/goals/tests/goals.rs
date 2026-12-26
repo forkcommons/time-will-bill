@@ -326,3 +326,24 @@ async fn each_person_sets_the_own_menu_entry() {
         json!({"ui_show_weekly_goals": true})
     );
 }
+
+#[tokio::test]
+async fn goal_events_go_only_to_the_owner() {
+    let app = app().await;
+    let ann = app.member().await;
+    let id = new_goal(&ann, json!({"target_hours": 40})).await;
+    ann.put(&format!("{BASE}/{id}"), json!({"target_hours": 35}))
+        .await;
+    assert_eq!(ann.delete(&format!("{BASE}/{id}")).await.status, 204);
+    let rows: Vec<String> = app
+        .read(|r| {
+            let mut q = r.prepare("SELECT audience FROM core_events WHERE name LIKE 'weekly_goal.%' ORDER BY id")?;
+            Ok(q.query_map([], |x| x.get(0))?.collect::<twb_core::rusqlite::Result<_>>()?)
+        })
+        .await;
+    assert_eq!(rows.len(), 3);
+    for text in rows {
+        let audience: Value = serde_json::from_str(&text).expect("an audience");
+        assert_eq!(audience["user_id"], json!(ann.user_id), "{audience}");
+    }
+}

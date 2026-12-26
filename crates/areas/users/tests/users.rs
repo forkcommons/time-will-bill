@@ -1425,3 +1425,32 @@ async fn an_invitation_mails_a_link_to_set_the_password() {
     assert_eq!(again.status, 200, "{}", again.json);
     assert_eq!(app.mails().await.len(), 2);
 }
+
+#[tokio::test]
+async fn user_events_go_only_to_people_who_may_see_users_and_to_the_person() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let id = create_user(
+        &admin,
+        json!({"username": "scoped", "password": "a-test-password", "role": "user"}),
+    )
+    .await;
+    let update = admin
+        .put(&format!("{USERS}/{id}"), json!({"full_name": "Scoped Person"}))
+        .await;
+    assert_eq!(update.status, 200, "{}", update.json);
+    let rows: Vec<String> = app
+        .read(move |r| {
+            let mut q = r.prepare(
+                "SELECT audience FROM core_events WHERE name LIKE 'user.%' AND json_extract(payload, '$.id') = ?1 ORDER BY id",
+            )?;
+            Ok(q.query_map([id], |x| x.get(0))?.collect::<twb_core::rusqlite::Result<_>>()?)
+        })
+        .await;
+    assert_eq!(rows.len(), 2);
+    for text in rows {
+        let audience: Value = serde_json::from_str(&text).expect("an audience");
+        assert_eq!(audience["user_id"], json!(id), "{audience}");
+        assert_eq!(audience["or_permission"], "view_users");
+    }
+}

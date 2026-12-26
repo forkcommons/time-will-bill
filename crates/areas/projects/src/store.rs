@@ -6,7 +6,7 @@ use ts_rs::TS;
 use twb_core::axum::http::StatusCode;
 use twb_core::rusqlite::{Connection, OptionalExtension, Row, params};
 use twb_core::{
-    Change, Date, Dec4, Error, Filter, Instant, ListQuery, ListSpec, Page, Reader, Result, Tx,
+    Audience, Change, Date, Dec4, Error, Filter, Instant, ListQuery, ListSpec, Page, Reader, Result, Tx,
     User, list,
 };
 
@@ -796,9 +796,10 @@ pub fn create(tx: &Tx, user: &User, new: NewProject) -> Result<Project> {
     let raw = raw_by_id(tx, id)?.ok_or_else(|| Error::internal("project was not saved"))?;
     let project = project_view(tx, raw, user)?;
     tx.log(Change::created("project", id, &project.name).after(&project))?;
-    tx.event(
+    tx.event_for(
         "project.created",
         json!({"id": id, "project_id": id, "client_id": client_id}),
+        &Audience::new().project(id),
     )?;
     Ok(project)
 }
@@ -990,14 +991,23 @@ pub fn update(tx: &Tx, user: &User, id: i64, edit: Edit) -> Result<Project> {
             .after(&project),
     )?;
     if old_raw.status != Status::Archived && status == Status::Archived {
-        tx.event(
-            "project.archived",
-            json!({"id": id, "project_id": id, "reason": project.archived_reason}),
-        )?;
+        tx.event_for(
+        "project.archived",
+        json!({"id": id, "project_id": id, "reason": project.archived_reason}),
+        &Audience::new().project(id),
+    )?;
     } else if old_raw.status == Status::Archived && status != Status::Archived {
-        tx.event("project.unarchived", json!({"id": id, "project_id": id}))?;
+        tx.event_for(
+        "project.unarchived",
+        json!({"id": id, "project_id": id}),
+        &Audience::new().project(id),
+    )?;
     } else {
-        tx.event("project.updated", json!({"id": id, "project_id": id}))?;
+        tx.event_for(
+        "project.updated",
+        json!({"id": id, "project_id": id}),
+        &Audience::new().project(id),
+    )?;
     }
     Ok(project)
 }
@@ -1025,9 +1035,10 @@ pub fn archive(tx: &Tx, user: &User, id: i64, reason: Option<String>) -> Result<
             .before(&before)
             .after(&project),
     )?;
-    tx.event(
+    tx.event_for(
         "project.archived",
         json!({"id": id, "project_id": id, "reason": project.archived_reason}),
+        &Audience::new().project(id),
     )?;
     Ok(project)
 }
@@ -1054,7 +1065,11 @@ pub fn unarchive(tx: &Tx, user: &User, id: i64) -> Result<Project> {
             .before(&before)
             .after(&project),
     )?;
-    tx.event("project.unarchived", json!({"id": id, "project_id": id}))?;
+    tx.event_for(
+        "project.unarchived",
+        json!({"id": id, "project_id": id}),
+        &Audience::new().project(id),
+    )?;
     Ok(project)
 }
 
@@ -1097,9 +1112,17 @@ pub fn set_status(tx: &Tx, user: &User, id: i64, status: Status) -> Result<Proje
             .after(&project),
     )?;
     if before.status == Status::Archived && status != Status::Archived {
-        tx.event("project.unarchived", json!({"id": id, "project_id": id}))?;
+        tx.event_for(
+        "project.unarchived",
+        json!({"id": id, "project_id": id}),
+        &Audience::new().project(id),
+    )?;
     } else {
-        tx.event("project.updated", json!({"id": id, "project_id": id}))?;
+        tx.event_for(
+        "project.updated",
+        json!({"id": id, "project_id": id}),
+        &Audience::new().project(id),
+    )?;
     }
     Ok(project)
 }
@@ -1178,7 +1201,11 @@ pub fn delete(tx: &Tx, user: &User, id: i64) -> Result<()> {
     delete_children(tx, id)?;
     tx.execute("DELETE FROM projects WHERE id = ?1", [id])?;
     tx.log(Change::deleted("project", id, &project.name).before(&project))?;
-    tx.event("project.deleted", json!({"id": id, "project_id": id}))?;
+    tx.event_for(
+        "project.deleted",
+        json!({"id": id, "project_id": id}),
+        &Audience::new().project(id),
+    )?;
     Ok(())
 }
 
@@ -1294,9 +1321,10 @@ pub fn set_members(
             .describe(format!("Changed who may track time on \"{}\"", raw.name))
             .after(&after),
     )?;
-    tx.event(
+    tx.event_for(
         "project.updated",
         json!({"id": project_id, "project_id": project_id}),
+        &Audience::new().project(project_id),
     )?;
     Ok(after)
 }
@@ -1557,9 +1585,10 @@ pub fn duplicate(tx: &Tx, user: &User, id: i64) -> Result<Project> {
             .describe(format!("Copied project \"{}\"", source.name))
             .after(&project),
     )?;
-    tx.event(
+    tx.event_for(
         "project.created",
         json!({"id": new_id, "project_id": new_id, "client_id": source.client_id, "copied_from": id}),
+        &Audience::new().project(new_id),
     )?;
     Ok(project)
 }

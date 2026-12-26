@@ -60,6 +60,13 @@ pub struct TestApp {
     _dir: TempDir,
 }
 
+impl Drop for TestApp {
+    fn drop(&mut self) {
+        // Windows cannot remove a database file that is still open.
+        self.app.close_database();
+    }
+}
+
 #[derive(Debug)]
 pub struct Reply {
     pub status: u16,
@@ -105,10 +112,15 @@ impl Client {
         content_type: &str,
         body: Vec<u8>,
     ) -> Reply {
-        let mut request = Request::builder()
-            .method(method)
-            .uri(path)
-            .header("host", "localhost");
+        let chosen_host = self
+            .headers
+            .iter()
+            .any(|(name, _)| name.eq_ignore_ascii_case("host"));
+        let mut builder = Request::builder().method(method).uri(path);
+        if !chosen_host {
+            builder = builder.header("host", "localhost");
+        }
+        let mut request = builder;
         for (name, value) in &self.headers {
             request = request.header(*name, value);
         }

@@ -1,0 +1,47 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { createMemoryRouter, RouterProvider } from "react-router";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { mockFetch, ok } from "../../../mock/handle.ts";
+import { MeContext, ToastProvider, type Me } from "../../kit";
+import System from "./System.tsx";
+import { mock } from "./mock.ts";
+
+const me: Me = {
+  user: { id: 1, username: "sam", name: "Sam Example", is_admin: true },
+  permissions: [],
+  modules: [],
+  settings: {},
+};
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+it("shows the proxy warning and failed events with Try again", async () => {
+  const routes = mock().filter(([method, path]) => !(method === "GET" && path === "/api/v1/system/status") && !(method === "POST" && path === "/api/v1/system/events/:id/retry"));
+  routes.push(
+    ["GET", "/api/v1/system/status", () => ok({
+      warnings: ["A proxy at 127.0.0.1 sends requests, but it is not in the list of trusted proxies."],
+      failed_events: [{ id: 4, name: "invoice.paid", at: "2026-03-04T10:00:00Z", listener: "activity:*", error: "not now" }],
+    })],
+    ["POST", "/api/v1/system/events/:id/retry", () => ok({ ok: true })],
+  );
+  vi.stubGlobal("fetch", mockFetch(routes));
+  const router = createMemoryRouter([{ path: "/settings/system", element: <System /> }], { initialEntries: ["/settings/system"] });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MeContext.Provider value={me}>
+        <ToastProvider>
+          <RouterProvider router={router} />
+        </ToastProvider>
+      </MeContext.Provider>
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText(/A proxy at 127.0.0.1/)).toBeTruthy();
+  expect(await screen.findByText("invoice.paid")).toBeTruthy();
+  expect(screen.getByText("not now")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /Try again/ }));
+  expect(await screen.findByText("The event is ready to try again.")).toBeTruthy();
+});

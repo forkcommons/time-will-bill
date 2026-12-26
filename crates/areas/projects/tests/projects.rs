@@ -1849,3 +1849,26 @@ async fn export_has_the_old_columns_in_order() {
     assert!(text.contains("Export Me"));
     assert!(text.contains("PO-1"));
 }
+
+#[tokio::test]
+async fn project_events_go_only_to_people_who_may_see_the_project() {
+    let app = TestApp::new(vec![twb_projects::area()]).await;
+    let admin = app.admin().await;
+    let client_id = add_client(&app, "Harbour", true).await;
+    let id = new_project(
+        &admin,
+        json!({"name": "Scoped", "client_id": client_id}),
+    )
+    .await;
+    let text: String = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT audience FROM core_events WHERE name = 'project.created' AND json_extract(payload, '$.project_id') = ?1",
+                [id],
+                |x| x.get(0),
+            )?)
+        })
+        .await;
+    let audience: Value = serde_json::from_str(&text).expect("an audience");
+    assert_eq!(audience["project_id"], json!(id), "{audience}");
+}

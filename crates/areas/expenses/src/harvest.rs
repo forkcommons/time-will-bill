@@ -7,7 +7,7 @@ use std::path::{Component, Path, PathBuf};
 use serde::Serialize;
 use twb_core::rusqlite::{OptionalExtension, params};
 use twb_core::serde_json::{Value, json};
-use twb_core::{Change, Date, Dec4, Error, Reader, Result, Tx, files};
+use twb_core::{Audience,Change, Date, Dec4, Error, Reader, Result, Tx, files};
 
 use crate::categories::{self, CategoryValues};
 use crate::store;
@@ -710,9 +710,12 @@ pub fn load_expenses(
                 .describe("Loaded an expense from Harvest")
                 .after(&expense),
         )?;
-        tx.event(
+        tx.event_for(
             "expense.created",
             json!({"id": id, "user_id": user_id, "source": "harvest"}),
+            &Audience::new()
+                .user(user_id)
+                .or_can("view_all_time_entries"),
         )?;
         load.map.insert(map_key.clone(), id);
         load.map_data.insert(

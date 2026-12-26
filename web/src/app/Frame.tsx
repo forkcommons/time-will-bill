@@ -1,7 +1,7 @@
 // The frame of every page: side menu, top bar, bottom bar on a phone, and the keys.
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
+import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { api } from "../kit/api.ts";
 import { useWidgets } from "../kit/area.ts";
 import { eventToKey, isTyping, ownKey, type ShortcutConfig } from "../kit/keys.ts";
@@ -248,6 +248,10 @@ export function Frame() {
     window.scrollTo(0, 0);
   }, [location.pathname]);
 
+  // A person who must change the password first can open no other page.
+  if (me.user.password_change_required === true && location.pathname !== "/change-password") {
+    return <Navigate to="/change-password" replace />;
+  }
   const phone = PHONE_BAR.flatMap((id) => entries.filter((e) => e.id === id));
   return (
     <div className={cx("frame", folded && "folded", drawer && "drawer")}>
