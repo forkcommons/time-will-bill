@@ -3,9 +3,11 @@ import { useEffect, useState, type KeyboardEvent } from "react";
 import { useNavigate } from "react-router";
 import type { SearchHit } from "../kit/area.ts";
 import { allowed, useMe } from "../kit/me.ts";
+import { formatKeyDisplay, ownKey } from "../kit/keys.ts";
 import { Dialog, useToast } from "../kit/overlay.tsx";
 import { t } from "../kit/t.ts";
 import { commands, menu, searches } from "./areas.ts";
+import { entryAllowed } from "./visible.ts";
 
 interface Choice {
   label: string;
@@ -42,7 +44,7 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
   }, [text]);
 
   const places = [...commands, ...menu]
-    .filter((x) => allowed(me, x))
+    .filter((x) => entryAllowed(me, x))
     .map((x): Choice => ({ label: t(x.label), to: x.to, run: "run" in x ? x.run : undefined, data: false }));
   const hits = [
     ...places.filter((p, i) => p.label.toLowerCase().includes(text.trim().toLowerCase()) && (!p.to || places.findIndex((x) => x.to === p.to) === i)),
@@ -77,22 +79,22 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
   );
 }
 
-export function KeysHelp({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function KeysHelp({ open, onClose, overrides = {} }: { open: boolean; onClose: () => void; overrides?: Record<string, string> }) {
   const me = useMe();
   const rows: [string, string][] = [
-    ["Ctrl+K", t("Search and go to")],
-    ["?", t("Keys")],
-    ["Ctrl+B", t("Show or hide the menu")],
-    ["Ctrl+D", t("Light or dark")],
+    [formatKeyDisplay(ownKey(overrides, "global_command_palette", "ctrl+k")), t("Search and go to")],
+    [formatKeyDisplay(ownKey(overrides, "help_shortcuts_panel", "shift+/")), t("Keys")],
+    [formatKeyDisplay(ownKey(overrides, "global_sidebar", "ctrl+b")), t("Show or hide the menu")],
+    [formatKeyDisplay(ownKey(overrides, "appearance_dark_mode", "ctrl+d")), t("Light or dark")],
     ["Esc", t("Close")],
-    ...commands.filter((c) => c.keys && allowed(me, c)).map((c): [string, string] => [c.keys!, t(c.label)]),
+    ...commands.filter((c) => c.keys && allowed(me, c)).map((c): [string, string] => [formatKeyDisplay(ownKey(overrides, c.id, c.keys!)), t(c.label)]),
   ];
   return (
     <Dialog open={open} title={t("Keys")} onClose={onClose}>
       <table>
         <tbody>
-          {rows.map(([key, label]) => (
-            <tr key={key}>
+          {rows.map(([key, label], i) => (
+            <tr key={`${key}-${i}`}>
               <th scope="row"><kbd>{key}</kbd></th>
               <td>{label}</td>
             </tr>
