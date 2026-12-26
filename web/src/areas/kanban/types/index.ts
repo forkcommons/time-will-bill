@@ -7,6 +7,7 @@ export type { Column } from "./Column.ts";
 export type { ColumnChangeInput } from "./ColumnChangeInput.ts";
 export type { ColumnInput } from "./ColumnInput.ts";
 export type { ColumnSpec } from "./ColumnSpec.ts";
+export type { Options } from "./Options.ts";
 export type { ProjectOption } from "./ProjectOption.ts";
 export type { ReorderInput } from "./ReorderInput.ts";
 export type { SaveTemplateInput } from "./SaveTemplateInput.ts";

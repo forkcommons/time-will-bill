@@ -120,6 +120,24 @@ pub struct Which {
     project_id: Option<i64>,
 }
 
+pub async fn options(c: Ctx) -> Result<Json<store::Options>> {
+    let user = c.user()?;
+    let options = c.read(move |r| store::options(r, &user)).await?;
+    Ok(Json(options))
+}
+
+pub async fn get_column(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
+    let user = c.user()?;
+    let column = c
+        .read(move |r| {
+            let column = store::get_column(r, id)?;
+            check_column_access(r, &user, column.project_id)?;
+            Ok(column)
+        })
+        .await?;
+    Ok(Json(json!({ "column": column })))
+}
+
 /// The old session door `GET /api/kanban/columns`: active columns, else global, else the defaults.
 pub async fn old_columns(c: Ctx, Query(q): Query<Which>) -> Result<Json<Value>> {
     let project_id = q.project_id;

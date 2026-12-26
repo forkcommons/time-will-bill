@@ -820,6 +820,12 @@ pub struct BoardTask {
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
+pub struct Options {
+    pub projects: Vec<ProjectOption>,
+    pub users: Vec<UserOption>,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
 pub struct Board {
     pub columns: Vec<Column>,
     pub tasks: Vec<BoardTask>,
@@ -855,6 +861,40 @@ fn assignees_for(r: &Reader, ids: &[i64]) -> Result<HashMap<i64, Vec<BoardAssign
         map.entry(task_id).or_default().push(assignee);
     }
     Ok(map)
+}
+
+/// Active projects this person may see, and active people, for the filters and forms.
+pub fn options(r: &Reader, user: &User) -> Result<Options> {
+    let scope = user.scope(r)?;
+    let condition = scope.projects("p.id");
+    let mut q = r.prepare(&format!(
+        "SELECT p.id, p.name FROM projects p WHERE p.status = 'active' AND ({condition})
+         ORDER BY p.last_used_at IS NULL, p.last_used_at DESC, p.name ASC"
+    ))?;
+    let projects = q
+        .query_map([], |row| {
+            Ok(ProjectOption {
+                id: row.get(0)?,
+                name: row.get(1)?,
+            })
+        })?
+        .collect::<twb_core::rusqlite::Result<Vec<_>>>()?;
+    drop(q);
+    let mut q = r.prepare(
+        "SELECT id, username, full_name FROM users WHERE is_active = 1 ORDER BY full_name, username",
+    )?;
+    let users = q
+        .query_map([], |row| {
+            let username: String = row.get(1)?;
+            let full_name: Option<String> = row.get(2)?;
+            Ok(UserOption {
+                id: row.get(0)?,
+                display_name: twb_tasks::store::display_name(&username, full_name.as_deref()),
+                username,
+            })
+        })?
+        .collect::<twb_core::rusqlite::Result<Vec<_>>>()?;
+    Ok(Options { projects, users })
 }
 
 /// The columns and tasks the board shows, for the project and people filters.
@@ -978,36 +1018,7 @@ pub fn board(r: &Reader, user: &User, project_ids: &[i64], user_ids: &[i64]) -> 
         });
     }
 
-    let scope = user.scope(r)?;
-    let condition = scope.projects("p.id");
-    let mut q = r.prepare(&format!(
-        "SELECT p.id, p.name FROM projects p WHERE p.status = 'active' AND ({condition})
-         ORDER BY p.last_used_at IS NULL, p.last_used_at DESC, p.name ASC"
-    ))?;
-    let projects = q
-        .query_map([], |row| {
-            Ok(ProjectOption {
-                id: row.get(0)?,
-                name: row.get(1)?,
-            })
-        })?
-        .collect::<twb_core::rusqlite::Result<Vec<_>>>()?;
-    drop(q);
-    let mut q = r.prepare(
-        "SELECT id, username, full_name FROM users WHERE is_active = 1 ORDER BY full_name, username",
-    )?;
-    let users = q
-        .query_map([], |row| {
-            let username: String = row.get(1)?;
-            let full_name: Option<String> = row.get(2)?;
-            Ok(UserOption {
-                id: row.get(0)?,
-                display_name: twb_tasks::store::display_name(&username, full_name.as_deref()),
-                username,
-            })
-        })?
-        .collect::<twb_core::rusqlite::Result<Vec<_>>>()?;
-    drop(q);
+    let Options { projects, users } = options(r, user)?;
     let active_timer_task_id: Option<i64> = r
         .query_row(
             "SELECT task_id FROM time_entries WHERE user_id = ?1 AND end_time IS NULL AND task_id IS NOT NULL

@@ -28,6 +28,8 @@ pub fn area() -> Area {
                 Need::signed_in().token("read:tasks"),
                 api::board,
             )
+            // The choices of the board and column screens.
+            .get("/api/v1/kanban/options", Need::signed_in(), api::options)
             // The old session door of the kanban board.
             .get("/api/kanban/columns", Need::signed_in(), api::old_columns)
             // The old API v1 doors.
@@ -40,6 +42,11 @@ pub fn area() -> Area {
                 "/api/v1/kanban/columns",
                 manage().token("write:tasks"),
                 api::create_column,
+            )
+            .get(
+                "/api/v1/kanban/columns/{id}",
+                manage().token("read:tasks"),
+                api::get_column,
             )
             .put(
                 "/api/v1/kanban/columns/{id}",
@@ -114,6 +121,7 @@ twb_core::export_types!(
     store::BoardAssignee,
     store::ProjectOption,
     store::UserOption,
+    store::Options,
     api::ColumnInput,
     api::ColumnChangeInput,
     api::ReorderInput,
