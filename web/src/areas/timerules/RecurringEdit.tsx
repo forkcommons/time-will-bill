@@ -77,7 +77,7 @@ export default function RecurringEditPage() {
       name: "weekdays",
       label: t("Days of the week"),
       type: "text" as const,
-      placeholder: "mon,wed,fri",
+      placeholder: t("mon,wed,fri"),
       help: t("Short names of the days, like mon,wed,fri. Leave empty for every day."),
     },
     { name: "start_time_local", label: t("Start time"), type: "time" as const, required: true },
