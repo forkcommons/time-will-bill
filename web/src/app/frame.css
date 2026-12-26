@@ -45,3 +45,31 @@ main { flex: 1; inline-size: 100%; max-inline-size: 80rem; padding: clamp(1rem, 
   .topbar { padding-inline: 0.5rem; }
 }
 @media print { .frame { display: block; } main { padding: 0; } }
+
+/* Frame additions: offline bar, notices bell, running timer, shortcut rows. */
+.offline-bar { padding: 0.45rem 1rem; border-block-end: 1px solid var(--line); background: var(--warn-bg); color: var(--warn); font-weight: 600; text-align: center; }
+.notice-btn { position: relative; }
+.notice-count { padding: 0 0.35rem; font-size: 0.7rem; line-height: 1.3; }
+.notice-item { padding-inline-start: 0.75rem; border-inline-start: 3px solid var(--line); }
+.notice-item p { margin-block: 0.25rem 0.5rem; }
+.timer-widget { flex-wrap: nowrap; gap: 0.2rem; }
+.timer-elapsed { font: 700 0.85rem var(--body); font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; }
+.timer-dot { inline-size: 0.55rem; block-size: 0.55rem; border-radius: 50%; background: var(--good); }
+.timer-dot[data-paused="true"] { background: var(--warn); }
+.timer-btn { min-inline-size: 2rem; min-block-size: 2rem; padding: 0.15rem; }
+.timer-start { color: var(--accent); }
+.shortcut-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; padding-block: 0.4rem; border-block-end: 1px solid var(--line); }
+.shortcut-row:last-child { border-block-end: 0; }
+.shortcut-row .grow { min-inline-size: 12rem; }
+.shortcut-row kbd { display: inline-block; min-inline-size: 4.5rem; text-align: center; }
+
+@media (max-width: 40rem) {
+  .searchbox { inline-size: auto; min-block-size: 2.5rem; padding-inline: 0.6rem; }
+  .topbar { gap: 0.2rem; }
+  .timer-elapsed { font-size: 0.78rem; }
+  .timer-btn { min-inline-size: 1.9rem; min-block-size: 1.9rem; }
+}
+@media print {
+  .offline-bar, .shade, .skip { display: none !important; }
+  main { max-inline-size: none; }
+}

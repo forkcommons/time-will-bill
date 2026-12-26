@@ -333,3 +333,32 @@ async fn live_updates_are_not_compressed() {
     );
     server.abort();
 }
+
+#[twb_core::tokio::test]
+async fn a_self_made_account_never_becomes_admin() {
+    let app = TestApp::new(twb_server::areas()).await;
+    app.admin().await;
+    app.write(|tx| tx.set_setting("allow_self_register", "true"))
+        .await;
+    let default = app
+        .read(|r| r.setting::<String>("admin_usernames"))
+        .await;
+    assert_eq!(default, "", "no name is an administrator name by itself");
+    let sign_up = |name: &str| {
+        serde_json::json!({"username": name, "password": "a-test-password"})
+    };
+    let made = app
+        .anonymous()
+        .post("/api/v1/auth/login", sign_up("admin"))
+        .await;
+    assert_eq!(made.status, 200, "{}", made.json);
+    assert_eq!(made.json["user"]["is_admin"], false);
+    // A name that is kept for administrators cannot be taken at all.
+    app.write(|tx| tx.set_setting("admin_usernames", "boss"))
+        .await;
+    let refused = app
+        .anonymous()
+        .post("/api/v1/auth/login", sign_up("Boss"))
+        .await;
+    assert_eq!(refused.status, 401, "{}", refused.json);
+}

@@ -5183,6 +5183,7 @@ dependencies = [
  "tokio",
  "ts-rs",
  "twb-core",
+ "twb-goals",
 ]
 
 [[package]]
@@ -5231,6 +5232,8 @@ dependencies = [
  "tokio",
  "ts-rs",
  "twb-core",
+ "twb-schema",
+ "zip",
 ]
 
 [[package]]
@@ -5267,6 +5270,7 @@ dependencies = [
  "tokio",
  "ts-rs",
  "twb-core",
+ "twb-taxes",
 ]
 
 [[package]]
@@ -5471,6 +5475,7 @@ dependencies = [
 name = "twb-frame"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "rusqlite",
  "serde",
  "serde_json",
@@ -5949,10 +5954,12 @@ dependencies = [
 name = "twb-settings"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "rusqlite",
  "serde",
  "serde_json",
  "tokio",
+ "tracing",
  "ts-rs",
  "twb-core",
 ]

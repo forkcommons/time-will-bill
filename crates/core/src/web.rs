@@ -494,6 +494,7 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
             Rule::Admin if user.is_admin => {}
             Rule::Permission(p) if user.can(p) => {}
             Rule::AnyPermission(list) if user.can_any(list) => {}
+            Rule::AdminOrPermission(p) if user.is_admin || user.can(p) => {}
             _ => return Err(Error::forbidden()),
         }
     }

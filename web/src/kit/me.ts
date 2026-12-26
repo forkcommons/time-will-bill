@@ -3,6 +3,8 @@ import { createContext, useContext } from "react";
 import type { FormatSettings } from "./format.ts";
 
 export interface Settings extends FormatSettings {
+  /** Menu switches (`ui_show_*`) and other person settings that the program sends. */
+  [key: string]: unknown;
   office_name?: string;
   language?: string;
   theme?: "light" | "dark" | "system";

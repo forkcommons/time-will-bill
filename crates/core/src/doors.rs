@@ -7,6 +7,7 @@ use std::time::Duration;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
+use rusqlite::OptionalExtension;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::broadcast::error::RecvError;
@@ -233,6 +234,18 @@ fn me_value(r: &Reader, user: &User) -> Result<Value> {
     ] {
         settings.insert(key.to_owned(), value);
     }
+    // The menu switches of each person (`ui_show_*`), so that the frame hides what they turned off.
+    for s in r
+        .registry()
+        .settings
+        .values()
+        .filter(|s| s.person && s.key.starts_with("ui_show_"))
+    {
+        settings.insert(
+            s.key.to_owned(),
+            json!(r.person_setting::<bool>(user.id, s.key)?),
+        );
+    }
     Ok(json!({
         "user": {
             "id": user.id,
@@ -415,10 +428,21 @@ async fn me(c: Ctx) -> Result<Json<Value>> {
 }
 
 /// The reply after sign-in: the cookie and the same content as `GET /api/v1/me`.
-async fn signed_in(c: &Ctx, user_id: i64, token: String, remember: bool) -> Result<Response> {
-    let me = c
+async fn signed_in(
+    c: &Ctx,
+    user_id: i64,
+    token: String,
+    remember: bool,
+    api_token: Option<String>,
+) -> Result<Response> {
+    let mut me = c
         .read(move |r| me_value(r, &User::load(r, user_id)?.ok_or_else(Error::unauthorized)?))
         .await?;
+    if let Some(text) = api_token
+        && let Some(object) = me.as_object_mut()
+    {
+        object.insert("token".to_owned(), Value::String(text));
+    }
     let cookie = auth::session_cookie(&token, remember, c.https);
     Ok(([(header::SET_COOKIE, cookie)], Json(me)).into_response())
 }
@@ -506,7 +530,7 @@ async fn setup(c: Ctx, headers: HeaderMap, Json(input): Json<Setup>) -> Result<R
         })
         .await?;
     c.app.end_setup();
-    let mut response = signed_in(&c, id, token, false).await?;
+    let mut response = signed_in(&c, id, token, false, None).await?;
     *response.status_mut() = StatusCode::CREATED;
     Ok(response)
 }
@@ -520,6 +544,41 @@ struct Login {
     /// The code of the second step, sent after the reply `{"second_step": true}`.
     #[serde(default)]
     code: Option<String>,
+    /// The caller (the phone app, tools) asks for an API token in the reply, as the old API v1 did.
+    #[serde(default)]
+    token: bool,
+}
+
+/// Scopes of a token made by sign-in: never admin scopes for a person who is not an admin.
+fn app_login_scopes(user: &User) -> String {
+    if user.is_admin {
+        return "admin:all".to_owned();
+    }
+    if user.portal_only || (user.client_portal_enabled && user.client_id.is_some()) {
+        return "read:invoices,read:payments,read:clients,read:projects".to_owned();
+    }
+    "read:projects,write:projects,read:time_entries,write:time_entries,read:invoices,write:invoices,\
+     read:clients,write:clients,read:tasks,write:tasks,read:payments,write:payments,\
+     read:contacts,write:contacts,read:expenses,write:expenses,read:reports"
+        .to_owned()
+}
+
+/// The office setting, when the area that declares it is in this program.
+fn declared_setting(r: &Reader, key: &str) -> Option<Setting> {
+    r.registry().settings.get(key).copied()
+}
+
+/// The names that are kept for administrators; none unless the office lists some.
+fn admin_usernames(r: &Reader) -> Vec<String> {
+    if declared_setting(r, "admin_usernames").is_none() {
+        return Vec::new();
+    }
+    r.setting::<String>("admin_usernames")
+        .unwrap_or_default()
+        .split(',')
+        .map(|u| u.trim().to_lowercase())
+        .filter(|u| !u.is_empty())
+        .collect()
 }
 
 async fn login(c: Ctx, headers: HeaderMap, Json(input): Json<Login>) -> Result<Response> {
@@ -537,13 +596,18 @@ async fn login(c: Ctx, headers: HeaderMap, Json(input): Json<Login>) -> Result<R
         .await?;
     tokio::time::sleep(delay).await;
     let name = username.clone();
-    let found: Option<(i64, Option<String>, bool, bool)> = c
+    let found: Option<(i64, Option<String>, bool, bool, String)> = c
         .read(move |r| {
-            let mut q = r.prepare("SELECT id, password_hash, is_active = 1 AND portal_only = 0, two_factor_enabled FROM users WHERE username = ?1")?;
-            let mut rows = q.query_map([name], |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?, x.get(3)?)))?;
+            let mut q = r.prepare("SELECT id, password_hash, is_active = 1 AND portal_only = 0, two_factor_enabled, auth_provider FROM users WHERE username = ?1")?;
+            let mut rows = q.query_map([name], |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?, x.get(3)?, x.get(4)?)))?;
             Ok(rows.next().transpose()?)
         })
         .await?;
+    let wanted_token = input.token;
+    if found.is_none() {
+        // Self-registration when the office allows it and the person types a new name with a password.
+        return self_register(c, username, input.password, wanted_token).await;
+    }
     let hash = found.as_ref().and_then(|f| f.1.clone());
     let password = input.password;
     let right =
@@ -557,7 +621,7 @@ async fn login(c: Ctx, headers: HeaderMap, Json(input): Json<Login>) -> Result<R
             "Wrong user name or password.",
         )
     };
-    let Some((id, _, may, two_step)) = found.filter(|_| right) else {
+    let Some((id, _, may, two_step, provider)) = found.filter(|_| right) else {
         return Err(wrong());
     };
     if !may {
@@ -572,11 +636,33 @@ async fn login(c: Ctx, headers: HeaderMap, Json(input): Json<Login>) -> Result<R
             .map(str::to_owned)
         else {
             // The password was right: this was not a wrong try.
+            let name = username.clone();
+            let temp = if wanted_token {
+                let until = c.app.now().add_seconds(300).unix();
+                Some(
+                    c.write(move |tx| tx.seal(&format!("api_2fa:{id}:{until}")))
+                        .await?,
+                )
+            } else {
+                None
+            };
             c.write(move |tx| {
                 tx.execute("DELETE FROM core_login_attempts WHERE id = ?1", [attempt])?;
+                let _ = name;
                 Ok(())
             })
             .await?;
+            if let Some(temp_token) = temp {
+                return Ok((
+                    StatusCode::FORBIDDEN,
+                    Json(json!({
+                        "requires_2fa": true,
+                        "temp_token": temp_token,
+                        "error": "Two-factor authentication required",
+                    })),
+                )
+                    .into_response());
+            }
             return Ok(Json(json!({"second_step": true})).into_response());
         };
         // Never a session with the password alone.
@@ -596,20 +682,150 @@ async fn login(c: Ctx, headers: HeaderMap, Json(input): Json<Login>) -> Result<R
             .and_field("code", "This code is not right."));
         }
     }
+    // A provider other than local cannot sign in with a local password.
+    if provider != "local" && provider != "ldap" {
+        return Err(wrong());
+    }
     let remember = input.remember;
     let actor = crate::db::Actor {
         user_id: Some(id),
         ..c.actor()
     };
-    let token = c
+    let username_for_log = username.clone();
+    let (token, api_token) = c
         .app
         .write_as(actor, move |tx| {
             tx.execute("DELETE FROM core_login_attempts WHERE id = ?1", [attempt])?;
-            tx.log(Change::new("login", "user", id, username))?;
-            auth::create_session(tx, id, remember)
+            tx.log(Change::new("login", "user", id, username_for_log))?;
+            let session = auth::create_session(tx, id, remember)?;
+            let api_token = if wanted_token {
+                let user = User::load(tx, id)?.ok_or_else(Error::unauthorized)?;
+                let scopes = app_login_scopes(&user);
+                let list: Vec<&str> = scopes.split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
+                let name = format!("App login - {}", user.username);
+                let expires = Some(tx.now().add_seconds(90 * 86_400));
+                let (_, plain) = auth::create_api_token(tx, id, &name, &list, expires)?;
+                Some(plain)
+            } else {
+                None
+            };
+            Ok((session, api_token))
         })
         .await?;
-    signed_in(&c, id, token, remember).await
+    signed_in(&c, id, token, remember, api_token).await
+}
+
+/// Makes the first account of a person who types a new name in sign-in, when the office allows it.
+async fn self_register(c: Ctx, username: String, password: String, wanted_token: bool) -> Result<Response> {
+    let allowed = c
+        .read(|r| {
+            Ok(declared_setting(r, "allow_self_register").is_some()
+                && r.setting::<bool>("allow_self_register").unwrap_or(false))
+        })
+        .await?;
+    let wrong = || {
+        Error::new(
+            StatusCode::UNAUTHORIZED,
+            "wrong_login",
+            "Wrong user name or password.",
+        )
+    };
+    if !allowed {
+        return Err(wrong());
+    }
+    check_username(&username)?;
+    if !password.is_empty() && password.chars().count() < auth::MIN_PASSWORD {
+        return Err(Error::field(
+            "password",
+            "Password must be at least 8 characters long.",
+        ));
+    }
+    if password.is_empty() {
+        return Err(Error::field(
+            "password",
+            "Password is required to create an account.",
+        ));
+    }
+    let reserved: bool = c
+        .read({
+            let name = username.clone();
+            move |r| {
+                Ok(r.query_row(
+                    "SELECT EXISTS (SELECT 1 FROM deleted_usernames WHERE username = ?1)",
+                    [name],
+                    |x| x.get(0),
+                )?)
+            }
+        })
+        .await?;
+    if reserved {
+        return Err(wrong());
+    }
+    // A name that is kept for administrators cannot be taken: an account that a person made alone
+    // is never an admin, and must not look like one to a later rule that goes by the name.
+    if c
+        .read(|r| Ok(admin_usernames(r)))
+        .await?
+        .contains(&username)
+    {
+        return Err(wrong());
+    }
+    let password_for_hash = password;
+    let hash = tokio::task::spawn_blocking(move || auth::hash_password(&password_for_hash))
+        .await
+        .map_err(Error::internal)??;
+    let name_for_log = username.clone();
+    let (id, token, api_token) = c
+        .write(move |tx| {
+            let taken: bool = tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM users WHERE username = ?1)",
+                [&username],
+                |x| x.get(0),
+            )?;
+            if taken {
+                return Err(wrong());
+            }
+            let hours: Option<i64> = tx
+                .query_row(
+                    "SELECT default_daily_working_hours FROM settings ORDER BY id LIMIT 1",
+                    [],
+                    |x| x.get(0),
+                )
+                .optional()?;
+            tx.execute(
+                "INSERT INTO users (username, role, password_hash, created_at, standard_hours_per_day)
+                 VALUES (?1, 'user', ?2, ?3, coalesce(?4, 80000))",
+                rusqlite::params![&username, hash, tx.now(), hours],
+            )?;
+            let id = tx.last_insert_rowid();
+            tx.execute(
+                "INSERT OR IGNORE INTO user_roles (user_id, role_id, assigned_at) SELECT ?1, id, ?2 FROM roles WHERE name = 'user'",
+                (id, tx.now()),
+            )?;
+            tx.log(Change::created("user", id, &name_for_log).describe("Signed up at sign-in"))?;
+            if tx.registry().events.contains("user.created") {
+                tx.event(
+                    "user.created",
+                    json!({"id": id, "username": username, "role": "user"}),
+                )?;
+            }
+            let session = auth::create_session(tx, id, false)?;
+            let api_token = if wanted_token {
+                let user = User::load(tx, id)?.ok_or_else(Error::unauthorized)?;
+                let scopes = app_login_scopes(&user);
+                let list: Vec<&str> = scopes.split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
+                let name = format!("App login - {}", user.username);
+                let expires = Some(tx.now().add_seconds(90 * 86_400));
+                let (_, plain) = auth::create_api_token(tx, id, &name, &list, expires)?;
+                Some(plain)
+            } else {
+                None
+            };
+            Ok((id, session, api_token))
+        })
+        .await?;
+    // The name exists now; a second try with the same name is a normal sign-in.
+    signed_in(&c, id, token, false, api_token).await
 }
 
 async fn logout(c: Ctx, headers: HeaderMap) -> Result<Response> {

@@ -129,6 +129,7 @@ pub(crate) fn may_hear(r: &Reader, token: &str, signal: Option<&Signal>) -> Resu
             Rule::SignedIn => true,
             Rule::Permission(p) => user.can(p),
             Rule::AnyPermission(list) => user.can_any(list),
+            Rule::AdminOrPermission(p) => user.can(p),
             Rule::Admin | Rule::Public(_) => false,
         });
     let mut may = uses

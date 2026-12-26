@@ -87,6 +87,7 @@ const fromAreas: RouteObject[] = areaRoutes.map((route) => ({
 
 const SignIn = lazy(() => import("./pages/SignIn.tsx"));
 const Setup = lazy(() => import("./pages/Setup.tsx"));
+const ResetPassword = lazy(() => import("./pages/ResetPassword.tsx"));
 const bare = (Screen: ComponentType) => (
   <Suspense fallback={<Loading />}>
     <Screen />
@@ -99,6 +100,7 @@ const kit: RouteObject[] = import.meta.env.DEV || import.meta.env.VITE_KIT ? [{ 
 const all: RouteObject[] = [
   { path: "/sign-in", element: bare(SignIn), errorElement: <Broken /> },
   { path: "/setup", element: bare(Setup), errorElement: <Broken /> },
+  { path: "/reset-password/:token", element: bare(ResetPassword), errorElement: <Broken /> },
   ...kit,
   {
     path: "/",

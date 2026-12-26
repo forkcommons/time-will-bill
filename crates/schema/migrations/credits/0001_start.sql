@@ -14,8 +14,8 @@ CREATE TABLE credit_notes (
     tax_amount INTEGER DEFAULT 0, -- dec4
     tax2_amount INTEGER DEFAULT 0, -- dec4
     total_amount INTEGER DEFAULT 0, -- dec4
-    tax_rate TEXT DEFAULT 0,
-    tax2_rate TEXT,
+    tax_rate INTEGER DEFAULT 0, -- dec4
+    tax2_rate INTEGER, -- dec4
     tax2_compound INTEGER NOT NULL DEFAULT 0 CHECK (tax2_compound IN (0,1)), -- bool
     vat_category TEXT,
     notes TEXT
@@ -30,7 +30,7 @@ CREATE TABLE credit_note_items (
     quantity INTEGER NOT NULL DEFAULT 10000, -- dec4
     unit_price INTEGER NOT NULL DEFAULT 0, -- dec4
     total_amount INTEGER NOT NULL DEFAULT 0, -- dec4
-    tax_rate TEXT,
+    tax_rate INTEGER, -- dec4
     tax2_applies INTEGER NOT NULL DEFAULT 1 CHECK (tax2_applies IN (0,1)), -- bool
     vat_category TEXT,
     discount_percent INTEGER DEFAULT 0, -- dec4

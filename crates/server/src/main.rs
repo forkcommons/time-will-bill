@@ -239,6 +239,9 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     if args.describe {
+        tracing_subscriber::fmt()
+            .with_writer(std::io::stderr)
+            .init();
         return match twb_core::describe::describe(twb_server::areas()) {
             Ok(v) => {
                 println!("{v:#}");

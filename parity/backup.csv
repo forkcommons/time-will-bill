@@ -1,0 +1,97 @@
+id,where,note
+F00156,route:POST /api/v1/backups/restore;test:twb-backup::restore_brings_back_the_database_and_the_files,field backup_file or file; admin/manage_backups
+F00157,route:POST /api/v1/migration/wizard/{wizard_id}/execute;test:twb-backup::the_migration_wizard_stub_takes_a_source_and_needs_the_module,old stub endpoint kept
+F00158,route:POST /api/v1/migration/wizard/{wizard_id}/preview;test:twb-backup::the_migration_wizard_stub_takes_a_source_and_needs_the_module,old stub endpoint kept
+F00159,route:POST /api/v1/migration/wizard/start;test:twb-backup::the_migration_wizard_stub_takes_a_source_and_needs_the_module,old stub endpoint kept
+F00160,merged:F00164,restore is synchronous now; no token or progress poll
+F00161,route:POST /api/v1/migration/wizard/start;test:twb-backup::the_migration_wizard_stub_takes_a_source_and_needs_the_module,
+F00162,route:POST /api/v1/backups;screen:/backups;test:twb-backup::a_backup_holds_the_database_settings_and_files_and_can_be_downloaded,the screen creates the archive then downloads it
+F00163,route:DELETE /api/v1/backups/{filename};screen:/backups;test:twb-backup::a_backup_holds_the_database_settings_and_files_and_can_be_downloaded,
+F00164,route:POST /api/v1/backups/{filename}/restore;route:POST /api/v1/backups/restore;screen:/backups;test:twb-backup::restore_brings_back_the_database_and_the_files,
+F00165,screen:/backups;screen:/backups/restore;kit:ConfirmDelete,
+F00166,screen:/backups,
+F00167,screen:/backups,
+F00168,screen:/backups;kit:ConfirmDelete,
+F00169,screen:/backups;route:GET /api/v1/backups/{filename}/download,
+F00170,screen:/backups,
+F00171,screen:/backups;kit:ConfirmDelete,
+F00172,screen:/backups/restore;kit:Form,
+F00173,test:twb-backup::a_backup_holds_the_database_settings_and_files_and_can_be_downloaded,SQLite only; the new program has one SQLite file
+F00174,test:twb-backup::a_backup_holds_the_database_settings_and_files_and_can_be_downloaded,"manifest.json has created_at, db_type, alembic_revision (null), app_version"
+F00175,route:POST /api/v1/backups/json;test:twb-backup::the_json_data_backup_has_the_rows_and_keeps_secrets_out,JSON backup metadata and rows; secret columns left out
+F00176,route:POST /api/v1/backups;test:twb-backup::a_backup_holds_the_database_settings_and_files_and_can_be_downloaded,
+F00177,none: old Flask/Docker bootstrap of a default admin. the new program has the first-start setup and super_admin in core,
+F00178,route:GET /api/v1/backups;test:twb-backup::a_backup_holds_the_database_settings_and_files_and_can_be_downloaded,"name, path, size, created and size_mb"
+F00179,test:twb-backup::stored_paths_stay_in_the_folder_and_old_roles_still_work,core reads the old role column and role rows directly; no migration report is needed
+F00180,test:twb-backup::restore_brings_back_the_database_and_the_files,SQLite only; the new program has one SQLite file
+F00181,none: old Flask startup flag SKIP_CREATE_ALL. the new program migrates the schema on open,
+F00182,none: old Flask startup flag DISABLE_LEGACY_MIGRATIONS. the new program migrates the schema on open,
+F00183,none: old Flask startup flag ENABLE_LEGACY_MIGRATIONS. the new program migrates the schema on open,
+F00184,route:POST /api/v1/migration/wizard/start;test:twb-backup::the_migration_wizard_stub_takes_a_source_and_needs_the_module,"toggl, harvest, csv"
+F00185,route:POST /api/v1/backups;test:twb-backup::a_backup_holds_the_database_settings_and_files_and_can_be_downloaded,old Flask CLI command; the archive is made by the screen and API
+F00186,route:POST /api/v1/backups;test:twb-backup::a_backup_holds_the_database_settings_and_files_and_can_be_downloaded,old CLI database copy; the archive holds the database snapshot
+F00187,route:POST /api/v1/backups/{filename}/restore;route:POST /api/v1/backups/restore;test:twb-backup::restore_brings_back_the_database_and_the_files,old CLI command; restore is made by the screen and API
+F00188,none: Flask-Migrate CLI command. the new schema migrates on open,
+F00189,none: Flask-Migrate CLI command. the new schema migrates on open,
+F00190,none: Flask CLI init. the new program creates and migrates the data folder on start,
+F00191,none: Flask-Migrate helper command. not part of the new program,
+F00192,route:POST /api/v1/backups;screen:/backups;test:twb-backup::a_backup_holds_the_database_settings_and_files_and_can_be_downloaded,"manifest, db.sqlite, settings.json, files/"
+F00193,route:POST /api/v1/backups/json;test:twb-backup::the_json_data_backup_has_the_rows_and_keeps_secrets_out,JSON data backup of the old export tables
+F00194,route:POST /api/v1/backups;test:twb-backup::a_backup_holds_the_database_settings_and_files_and_can_be_downloaded,
+F00195,route:DELETE /api/v1/backups/{filename};test:twb-backup::a_backup_holds_the_database_settings_and_files_and_can_be_downloaded,
+F00196,none: old Docker/demo bootstrap of a default admin. the new program has the first-start setup,
+F00197,setting:backup_folder;test:twb-backup::a_backup_holds_the_database_settings_and_files_and_can_be_downloaded,default is the backups folder in the data folder
+F00198,none: Flask request-greenlet flag. restore is synchronous in the new program,
+F00199,route:GET /api/v1/backups;test:twb-backup::a_backup_holds_the_database_settings_and_files_and_can_be_downloaded,
+F00200,test:twb-backup::stored_paths_stay_in_the_folder_and_old_roles_still_work,core reads the old role column and role rows directly
+F00201,test:twb-backup::stored_paths_stay_in_the_folder_and_old_roles_still_work,core reads the old role column and role rows directly
+F00202,none: legacy Flask schema patch. the tables are in the schema migrations,
+F00203,test:twb-backup::stored_paths_stay_in_the_folder_and_old_roles_still_work,no migration is needed; core reads both role formats
+F00204,test:twb-backup::settings_and_the_daily_job_make_and_prune_backups;job:scheduled_backup,
+F00205,test:twb-backup::stored_paths_stay_in_the_folder_and_old_roles_still_work,core::files::Files::path keeps stored upload paths inside the files folder
+F00206,route:POST /api/v1/backups/{filename}/restore;route:POST /api/v1/backups/restore;test:twb-backup::restore_brings_back_the_database_and_the_files,also refuses foreign or damaged databases
+F00207,none: legacy Flask table patches. the tables are in the schema migrations,
+F00208,job:scheduled_backup;test:twb-backup::settings_and_the_daily_job_make_and_prune_backups,runs once a day at the backup_time setting
+F00209,none: SQLAlchemy session helper. core db.write commits the transaction,
+F00210,none: SQLAlchemy session helper. core db.read runs a snapshot query,
+F00211,none: old Flask startup flag SKIP_CREATE_ALL. schema is always migrated on open,
+F00212,none: old Flask startup flag. schema is always migrated on open,
+F00213,route:POST /api/v1/backups;test:twb-backup::a_backup_holds_the_database_settings_and_files_and_can_be_downloaded,old backup module replaced by the backup crate
+F00214,route:GET /api/v1/backups;test:twb-backup::a_backup_holds_the_database_settings_and_files_and_can_be_downloaded,
+F00215,none: Flask startup bootstrap. the new program has first-start setup in core,
+F00216,none: SQLAlchemy session wrapper. core db read/write transactions,
+F00217,none: legacy Flask table patches. the tables are in the schema migrations,
+F00218,test:twb-backup::stored_paths_stay_in_the_folder_and_old_roles_still_work,both role formats are read by core; no migration helper
+F00219,screen:/backups/restore;route:POST /api/v1/backups/restore,field backup_file or file
+F00220,screen:/backups;kit:ConfirmDelete,
+F00221,screen:/backups;route:POST /api/v1/backups,
+F00222,screen:/backups/restore;route:POST /api/v1/backups/restore;kit:Form,
+F00223,test:twb-backup::a_backup_holds_the_database_settings_and_files_and_can_be_downloaded,files/ folder in the archive
+F00224,screen:/backups,the harvest move-in screen links to Backup Settings and the backups page
+F00225,test:twb-backup::a_backup_holds_the_database_settings_and_files_and_can_be_downloaded,always SQLite; manifest db_type is sqlite
+F00226,test:twb-backup::a_backup_holds_the_database_settings_and_files_and_can_be_downloaded,manifest keeps alembic_revision as null
+F00227,setting:backup_folder;test:twb-backup::a_backup_holds_the_database_settings_and_files_and_can_be_downloaded,
+F00228,test:twb-backup::restore_brings_back_the_database_and_the_files,restored files are merged; files not in the archive stay
+F00229,test:twb-backup::a_backup_holds_the_database_settings_and_files_and_can_be_downloaded,file name timestamp comes from the office clock
+F00230,test:twb-backup::a_backup_holds_the_database_settings_and_files_and_can_be_downloaded,add_directory skips the backup folder when it is inside files
+F00231,test:twb-backup::restore_brings_back_the_database_and_the_files;test:twb-backup::a_backup_holds_the_database_settings_and_files_and_can_be_downloaded,"rusqlite online backup API for the snapshot, the restore and the safety copy"
+F00232,test:twb-backup::a_backup_holds_the_database_settings_and_files_and_can_be_downloaded,uploads live in the files folder of the data folder
+F00233,test:twb-backup::a_backup_holds_the_database_settings_and_files_and_can_be_downloaded,manifest.json
+F00234,setting:backup_retention_days;test:twb-backup::settings_and_the_daily_job_make_and_prune_backups,
+F00235,setting:backup_time;test:twb-backup::settings_and_the_daily_job_make_and_prune_backups,
+F00236,route:GET /api/v1/backups/{filename}/download;screen:/backups,
+F00237,screen:/backups,
+F00238,screen:/backups;kit:Dialog,Escape closes the confirm dialogs
+F00239,screen:/backups/restore;route:POST /api/v1/backups/restore,
+F00240,perm:manage_backups;route:GET /api/v1/backups,
+F00241,screen:/backups;kit:ConfirmDelete,confirm delete and confirm restore dialogs
+F00242,screen:/backups/restore;kit:Form,"file choice, confirmation switch and submit state"
+F00243,setting:backup_folder,old environment variable became the office setting backup_folder
+F00244,setting:backup_folder,old environment variable became the office setting backup_folder
+F00245,setting:backup_retention_days,old environment variable became the office setting
+F00246,setting:backup_time,old environment variable became the office setting
+F00247,none: old Flask startup flag DISABLE_LEGACY_MIGRATIONS. schema is always migrated on open,
+F00248,none: old Flask startup flag ENABLE_LEGACY_MIGRATIONS. schema is always migrated on open,
+F00249,none: PostgreSQL connection setting. the new program uses one SQLite file,
+F00250,none: old Flask startup flag SKIP_CREATE_ALL. schema is always migrated on open,
+F00251,job:scheduled_backup;test:twb-backup::settings_and_the_daily_job_make_and_prune_backups,runs once a day at the configured backup_time and prunes past retention

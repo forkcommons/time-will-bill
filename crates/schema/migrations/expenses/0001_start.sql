@@ -11,7 +11,7 @@ CREATE TABLE expense_categories (
     budget_threshold_percent INTEGER NOT NULL DEFAULT 80,
     requires_receipt INTEGER NOT NULL DEFAULT 1 CHECK (requires_receipt IN (0,1)), -- bool
     requires_approval INTEGER NOT NULL DEFAULT 1 CHECK (requires_approval IN (0,1)), -- bool
-    default_tax_rate TEXT,
+    default_tax_rate INTEGER, -- dec4
     is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0,1)), -- bool
     created_at TEXT NOT NULL, -- instant
     updated_at TEXT NOT NULL -- instant
@@ -30,7 +30,7 @@ CREATE TABLE expenses (
     amount INTEGER NOT NULL, -- dec4
     currency_code TEXT NOT NULL DEFAULT 'EUR',
     tax_amount INTEGER DEFAULT 0, -- dec4
-    tax_rate TEXT DEFAULT 0,
+    tax_rate INTEGER DEFAULT 0, -- dec4
     payment_method TEXT,
     payment_date TEXT, -- date
     status TEXT NOT NULL DEFAULT 'pending',

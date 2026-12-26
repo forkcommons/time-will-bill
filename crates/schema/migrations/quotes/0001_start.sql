@@ -19,7 +19,7 @@ CREATE TABLE quotes (
     description TEXT,
     status TEXT NOT NULL DEFAULT 'draft',
     subtotal INTEGER NOT NULL DEFAULT 0, -- dec4
-    tax_rate TEXT NOT NULL DEFAULT 0,
+    tax_rate INTEGER NOT NULL DEFAULT 0, -- dec4
     tax_amount INTEGER NOT NULL DEFAULT 0, -- dec4
     total_amount INTEGER NOT NULL DEFAULT 0, -- dec4
     currency_code TEXT NOT NULL DEFAULT 'EUR',
@@ -101,7 +101,7 @@ CREATE TABLE quote_templates (
     name TEXT NOT NULL,
     description TEXT,
     template_data TEXT,
-    default_tax_rate TEXT DEFAULT 0,
+    default_tax_rate INTEGER DEFAULT 0, -- dec4
     default_currency_code TEXT DEFAULT 'EUR',
     default_payment_terms TEXT,
     default_terms TEXT,
