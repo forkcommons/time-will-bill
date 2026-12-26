@@ -5500,6 +5500,12 @@ dependencies = [
  "tokio",
  "ts-rs",
  "twb-core",
+ "twb-entities",
+ "twb-expenses",
+ "twb-pdf",
+ "twb-prices",
+ "twb-settings",
+ "twb-taxes",
 ]
 
 [[package]]
@@ -5531,12 +5537,27 @@ dependencies = [
 name = "twb-exchange"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "quick-xml 0.38.4",
  "rusqlite",
+ "rust_xlsxwriter",
  "serde",
  "serde_json",
  "tokio",
+ "tracing",
  "ts-rs",
+ "twb-clients",
  "twb-core",
+ "twb-expenses",
+ "twb-pdf",
+ "twb-prices",
+ "twb-projects",
+ "twb-settings",
+ "twb-tasks",
+ "twb-time",
+ "twb-users",
+ "zip",
 ]
 
 [[package]]
