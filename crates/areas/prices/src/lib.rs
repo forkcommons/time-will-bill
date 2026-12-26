@@ -1,6 +1,7 @@
 //! Area `prices`: what an hour costs the client and the office, the money it is in, prepaid hours,
 //! project costs, fixed fees and goods.
 
+pub mod access;
 pub mod api;
 pub mod costlines;
 pub mod costs;
@@ -11,10 +12,11 @@ pub mod lines;
 pub mod money;
 pub mod prepaid;
 pub mod projectcosts;
+pub mod recurring;
 pub mod rules;
 pub mod snapshot;
 
-use twb_core::{Area, Date, Dec4, Need, Result};
+use twb_core::{Area, Date, Dec4, Job, Need, Result, Tx};
 
 pub use rules::{
     bill_rate, currency_for, default_currency_for_client, entry_rate, office_currency,
@@ -33,6 +35,99 @@ pub fn area() -> Area {
                 .put("/api/v1/project-costs/{id}", WRITE, api::update_cost)
                 .patch("/api/v1/project-costs/{id}", WRITE, api::update_cost)
                 .delete("/api/v1/project-costs/{id}", WRITE, api::delete_cost)
+                .get(
+                    "/api/v1/projects/{id}/recurring-costs",
+                    READ,
+                    api::list_recurring,
+                )
+                .post(
+                    "/api/v1/projects/{id}/recurring-costs",
+                    WRITE,
+                    api::create_recurring,
+                )
+                .post(
+                    "/api/v1/projects/{id}/recurring-costs/{rid}/generate-now",
+                    WRITE,
+                    api::generate_recurring_now,
+                )
+                .get("/api/v1/recurring-costs/{id}", READ, api::get_recurring)
+                .put("/api/v1/recurring-costs/{id}", WRITE, api::update_recurring)
+                .patch("/api/v1/recurring-costs/{id}", WRITE, api::update_recurring)
+                .delete("/api/v1/recurring-costs/{id}", WRITE, api::delete_recurring)
+                .get("/api/v1/projects/{id}/goods", READ, api::list_goods)
+                .post("/api/v1/projects/{id}/goods", WRITE, api::create_good)
+                .put(
+                    "/api/v1/projects/{id}/goods/{good_id}",
+                    WRITE,
+                    api::update_good,
+                )
+                .patch(
+                    "/api/v1/projects/{id}/goods/{good_id}",
+                    WRITE,
+                    api::update_good,
+                )
+                .delete(
+                    "/api/v1/projects/{id}/goods/{good_id}",
+                    WRITE,
+                    api::delete_good,
+                )
+                .post("/api/v1/projects/{id}/fees", WRITE, api::create_fee)
+                .post(
+                    "/api/v1/projects/{id}/fees/monthly",
+                    WRITE,
+                    api::create_monthly_fees,
+                )
+                .put(
+                    "/api/v1/projects/{id}/fees/{fee_id}",
+                    WRITE,
+                    api::update_fee,
+                )
+                .patch(
+                    "/api/v1/projects/{id}/fees/{fee_id}",
+                    WRITE,
+                    api::update_fee,
+                )
+                .delete(
+                    "/api/v1/projects/{id}/fees/{fee_id}",
+                    WRITE,
+                    api::delete_fee,
+                )
+                .get(
+                    "/api/v1/projects/{id}/rate-overrides",
+                    READ,
+                    api::list_rate_overrides,
+                )
+                .post(
+                    "/api/v1/projects/{id}/rate-overrides",
+                    WRITE,
+                    api::create_rate_override,
+                )
+                .get("/api/v1/rate-overrides/{id}", READ, api::get_rate_override)
+                .put(
+                    "/api/v1/rate-overrides/{id}",
+                    WRITE,
+                    api::update_rate_override,
+                )
+                .patch(
+                    "/api/v1/rate-overrides/{id}",
+                    WRITE,
+                    api::update_rate_override,
+                )
+                .delete(
+                    "/api/v1/rate-overrides/{id}",
+                    WRITE,
+                    api::delete_rate_override,
+                )
+                .get(
+                    "/api/v1/projects/{id}/reprice-unbilled",
+                    WRITE,
+                    api::reprice_project_preview,
+                )
+                .post(
+                    "/api/v1/projects/{id}/reprice-unbilled",
+                    WRITE,
+                    api::reprice_project_apply,
+                )
                 .get(
                     "/api/v1/price-lists/people",
                     Need::admin(),
@@ -143,6 +238,22 @@ pub fn area() -> Area {
             "project_cost.updated",
             "project_cost.deleted",
         ])
+        .job(Job::daily(
+            "prices.recurring_costs",
+            2,
+            0,
+            api::recurring_costs_job,
+        ))
+}
+
+/// Removes the price rows of a project that is deleted (costs, repeating costs, goods, fees, lines).
+pub fn forget_project(tx: &Tx, project_id: i64) -> Result<()> {
+    projectcosts::delete_for_project(tx, project_id)?;
+    recurring::delete_for_project(tx, project_id)?;
+    goods::delete_for_project(tx, project_id)?;
+    fees::delete_for_project(tx, project_id)?;
+    lines::delete_project_lines(tx, project_id)?;
+    Ok(())
 }
 
 twb_core::export_types!(
@@ -156,13 +267,24 @@ twb_core::export_types!(
     api::PrepaidState,
     api::CurrencyChoice,
     api::FetchInput,
+    api::RateOverrideInput,
+    api::RateOverrideChange,
     projectcosts::CostInput,
+    projectcosts::ProjectCost,
     costs::CostRow,
     costs::CostEffect,
     snapshot::Repriced,
     fx::ExchangeRate,
     fx::RateInput,
     fx::CurrencyInput,
+    fees::Fee,
+    fees::FeeInput,
+    goods::Good,
+    goods::GoodInput,
+    lines::Line,
+    lines::LineInput,
+    lines::RateOverride,
+    recurring::RecurringCost,
 );
 
 /// What is needed to find the price of one hour of work.

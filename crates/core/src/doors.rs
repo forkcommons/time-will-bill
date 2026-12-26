@@ -662,7 +662,11 @@ async fn login(c: Ctx, headers: HeaderMap, Json(input): Json<Login>) -> Result<R
             let api_token = if wanted_token {
                 let user = User::load(tx, id)?.ok_or_else(Error::unauthorized)?;
                 let scopes = app_login_scopes(&user);
-                let list: Vec<&str> = scopes.split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
+                let list: Vec<&str> = scopes
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .collect();
                 let name = format!("App login - {}", user.username);
                 let expires = Some(tx.now().add_seconds(90 * 86_400));
                 let (_, plain) = auth::create_api_token(tx, id, &name, &list, expires)?;
@@ -677,7 +681,12 @@ async fn login(c: Ctx, headers: HeaderMap, Json(input): Json<Login>) -> Result<R
 }
 
 /// Makes the first account of a person who types a new name in sign-in, when the office allows it.
-async fn self_register(c: Ctx, username: String, password: String, wanted_token: bool) -> Result<Response> {
+async fn self_register(
+    c: Ctx,
+    username: String,
+    password: String,
+    wanted_token: bool,
+) -> Result<Response> {
     let allowed = c
         .read(|r| {
             Ok(declared_setting(r, "allow_self_register").is_some()
@@ -723,7 +732,12 @@ async fn self_register(c: Ctx, username: String, password: String, wanted_token:
         return Err(wrong());
     }
     let (admins, self_register) = c
-        .read(|r| Ok((admin_usernames(r), r.setting::<bool>("allow_self_register").unwrap_or(false))))
+        .read(|r| {
+            Ok((
+                admin_usernames(r),
+                r.setting::<bool>("allow_self_register").unwrap_or(false),
+            ))
+        })
         .await?;
     if !self_register {
         return Err(wrong());

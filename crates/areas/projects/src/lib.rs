@@ -7,7 +7,7 @@ pub mod rules;
 pub mod store;
 pub mod views;
 
-use twb_core::{Area, Job, Need, Result};
+use twb_core::{Area, Need, Result};
 
 pub fn area() -> Area {
     Area::new("projects")
@@ -56,16 +56,6 @@ pub fn area() -> Area {
                     api::entries_overview,
                 )
                 .get(
-                    "/api/v1/projects/{id}/reprice-unbilled",
-                    write(),
-                    api::reprice_preview,
-                )
-                .post(
-                    "/api/v1/projects/{id}/reprice-unbilled",
-                    write(),
-                    api::reprice_apply,
-                )
-                .get(
                     "/api/v1/projects/{id}/milestones",
                     read(),
                     api::list_milestones,
@@ -74,111 +64,6 @@ pub fn area() -> Area {
                     "/api/v1/projects/{id}/milestones",
                     write(),
                     api::create_milestone,
-                )
-                .get(
-                    "/api/v1/projects/{id}/rate-overrides",
-                    read(),
-                    api::list_rate_overrides,
-                )
-                .post(
-                    "/api/v1/projects/{id}/rate-overrides",
-                    write(),
-                    api::create_rate_override,
-                )
-                .get(
-                    "/api/v1/rate-overrides/{id}",
-                    read(),
-                    api::get_rate_override,
-                )
-                .put(
-                    "/api/v1/rate-overrides/{id}",
-                    write(),
-                    api::update_rate_override,
-                )
-                .patch(
-                    "/api/v1/rate-overrides/{id}",
-                    write(),
-                    api::update_rate_override,
-                )
-                .delete(
-                    "/api/v1/rate-overrides/{id}",
-                    write(),
-                    api::delete_rate_override,
-                )
-                .get("/api/v1/projects/{id}/costs", read(), api::list_costs)
-                .post("/api/v1/projects/{id}/costs", write(), api::create_cost)
-                .get("/api/v1/project-costs/{id}", read(), api::get_cost)
-                .put("/api/v1/project-costs/{id}", write(), api::update_cost)
-                .patch("/api/v1/project-costs/{id}", write(), api::update_cost)
-                .delete("/api/v1/project-costs/{id}", write(), api::delete_cost)
-                .get(
-                    "/api/v1/projects/{id}/recurring-costs",
-                    read(),
-                    api::list_recurring,
-                )
-                .post(
-                    "/api/v1/projects/{id}/recurring-costs",
-                    write(),
-                    api::create_recurring,
-                )
-                .post(
-                    "/api/v1/projects/{id}/recurring-costs/{rid}/generate-now",
-                    write(),
-                    api::generate_recurring_now,
-                )
-                .get("/api/v1/recurring-costs/{id}", read(), api::get_recurring)
-                .put(
-                    "/api/v1/recurring-costs/{id}",
-                    write(),
-                    api::update_recurring,
-                )
-                .patch(
-                    "/api/v1/recurring-costs/{id}",
-                    write(),
-                    api::update_recurring,
-                )
-                .delete(
-                    "/api/v1/recurring-costs/{id}",
-                    write(),
-                    api::delete_recurring,
-                )
-                .get("/api/v1/projects/{id}/goods", read(), api::list_goods)
-                .post("/api/v1/projects/{id}/goods", write(), api::create_good)
-                .put(
-                    "/api/v1/projects/{id}/goods/{good_id}",
-                    write(),
-                    api::update_good,
-                )
-                .patch(
-                    "/api/v1/projects/{id}/goods/{good_id}",
-                    write(),
-                    api::update_good,
-                )
-                .delete(
-                    "/api/v1/projects/{id}/goods/{good_id}",
-                    write(),
-                    api::delete_good,
-                )
-                .post("/api/v1/projects/{id}/fees", write(), api::create_fee)
-                .post(
-                    "/api/v1/projects/{id}/fees/monthly",
-                    write(),
-                    api::create_monthly_fees,
-                )
-                .put(
-                    "/api/v1/projects/{id}/fees/{fee_id}",
-                    write(),
-                    api::update_fee,
-                )
-                .patch(
-                    "/api/v1/projects/{id}/fees/{fee_id}",
-                    write(),
-                    api::update_fee,
-                )
-                .delete(
-                    "/api/v1/projects/{id}/fees/{fee_id}",
-                    write(),
-                    api::delete_fee,
                 )
                 .get(
                     "/api/v1/projects/{id}/attachments",
@@ -218,17 +103,11 @@ pub fn area() -> Area {
             "total_project_value",
             "amount",
             "total_amount",
-            "old_amount",
-            "new_amount",
             "fees_total",
+            "goods_total",
+            "goods_billable_total",
         ])
         .cost_keys(&["total_costs", "total_billable_costs", "billable_costs"])
-        .job(Job::daily(
-            "projects.recurring_costs",
-            2,
-            0,
-            api::recurring_costs_job,
-        ))
 }
 
 /// May this person track time on this project? (Line 43.)
@@ -244,13 +123,6 @@ twb_core::export_types!(
     api::ProjectChange,
     store::ProjectMember,
     store::MemberInput,
-    extras::RateOverride,
-    api::RateOverrideInput,
-    api::RateOverrideChange,
-    extras::Cost,
-    extras::RecurringCost,
-    extras::Good,
-    extras::Fee,
     extras::Attachment,
     extras::Milestone,
     views::Pagination,
@@ -264,11 +136,13 @@ twb_core::export_types!(
     views::Dashboard,
     views::DayGroup,
     views::EntriesOverview,
-    store::RepriceResult,
     api::ClientOption,
     api::CustomFieldDef,
     api::PersonOption,
     api::ExpenseCategoryOption,
+    twb_prices::projectcosts::ProjectCost,
+    twb_prices::fees::Fee,
+    twb_prices::lines::RateOverride,
     twb_core::Page<store::Project>,
     twb_core::ListQuery,
 );
