@@ -7,6 +7,7 @@ export type { DataReply } from "./DataReply.ts";
 export type { Event } from "./Event.ts";
 export type { OptionsReply } from "./OptionsReply.ts";
 export type { ProjectChoice } from "./ProjectChoice.ts";
+export type { RecurringBlock } from "./RecurringBlock.ts";
 export type { TaskChoice } from "./TaskChoice.ts";
 export type { TodaySummary } from "./TodaySummary.ts";
 export type { TypeColors } from "./TypeColors.ts";

@@ -5291,12 +5291,16 @@ dependencies = [
 name = "twb-calendar"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "rusqlite",
  "serde",
  "serde_json",
  "tokio",
  "ts-rs",
  "twb-core",
+ "twb-settings",
+ "twb-time",
+ "twb-timeoff",
 ]
 
 [[package]]

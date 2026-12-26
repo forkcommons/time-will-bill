@@ -1,0 +1,65 @@
+id,where,note
+F03271,route:GET /api/search;test:twb-search::global_search_finds_projects_tasks_clients_and_entries,
+F03272,route:GET /api/v1/settings/keyboard-shortcuts;test:twb-frame::shortcut_keys_are_validated_and_kept_for_each_person,the frame area owns keyboard shortcuts
+F03273,route:GET /api/users/search;test:twb-search::the_mention_list_has_active_people_only,old /api/users/search path kept
+F03274,route:GET /api/v1/search;test:twb-search::global_search_finds_projects_tasks_clients_and_entries,
+F03275,route:POST /api/v1/settings/keyboard-shortcuts;test:twb-frame::shortcut_keys_are_validated_and_kept_for_each_person,the frame area owns keyboard shortcuts
+F03276,route:POST /api/v1/settings/keyboard-shortcuts/reset;test:twb-frame::shortcut_keys_are_validated_and_kept_for_each_person,the frame area owns keyboard shortcuts
+F03277,route:POST /api/v1/settings/keyboard-shortcuts;test:twb-frame::shortcut_keys_are_validated_and_kept_for_each_person,the frame area owns keyboard shortcuts
+F03278,route:GET /api/chat/search;test:twb-search::team_chat_search_returns_only_messages_of_my_channels,reads the chat tables with SQL; the chat area is not built
+F03279,route:GET /api/search;test:twb-search::global_search_finds_projects_tasks_clients_and_entries,
+F03280,route:GET /api/v1/search;test:twb-search::global_search_finds_projects_tasks_clients_and_entries,
+F03281,route:GET /api/v1/team-chat/search;test:twb-search::team_chat_search_returns_only_messages_of_my_channels,
+F03282,route:GET /api/v1/search/entries;test:twb-search::the_old_search_page_lists_my_finished_entries,
+F03283,route:GET /api/v1/settings/keyboard-shortcuts;test:twb-frame::shortcut_keys_are_validated_and_kept_for_each_person,the frame loads the shortcuts for the whole program
+F03284,kit:Dialog,the frame dialog has a close button
+F03285,kit:Dialog,the keys dialog closes with Escape
+F03286,screen:/settings/keyboard-shortcuts,
+F03287,kit:Menu,general settings are reached from the person menu
+F03288,screen:/settings/keyboard-shortcuts,
+F03289,screen:/settings/keyboard-shortcuts,
+F03290,kit:Dialog,the top bar search opens the search dialog
+F03291,none:keyboard shortcut usage statistics are not in the new program (no usage statistics),
+F03292,screen:/settings/keyboard-shortcuts,
+F03293,route:GET /api/chat/search;test:twb-search::team_chat_search_returns_only_messages_of_my_channels,"has_file: 1, true, yes"
+F03294,route:GET /api/v1/settings/keyboard-shortcuts;test:twb-frame::shortcut_keys_are_validated_and_kept_for_each_person,
+F03295,route:GET /api/v1/search;test:twb-search::global_search_finds_projects_tasks_clients_and_entries,
+F03296,route:GET /api/v1/team-chat/search;test:twb-search::team_chat_search_returns_only_messages_of_my_channels,"has_file: 1, true, yes"
+F03297,test:twb-search::team_chat_search_returns_only_messages_of_my_channels,an admin may search a public or private channel
+F03298,test:twb-frame::shortcut_keys_are_validated_and_kept_for_each_person;route:GET /api/v1/settings/keyboard-shortcuts,the frame area owns keyboard shortcuts
+F03299,test:twb-search::the_old_search_utility_still_answers,
+F03300,test:twb-frame::shortcut_keys_are_validated_and_kept_for_each_person;route:GET /api/v1/settings/keyboard-shortcuts,
+F03301,test:twb-frame::shortcut_keys_are_validated_and_kept_for_each_person,
+F03302,route:GET /api/v1/search;test:twb-search::global_search_finds_projects_tasks_clients_and_entries,
+F03303,route:GET /api/chat/search;test:twb-search::team_chat_search_returns_only_messages_of_my_channels,
+F03304,test:twb-frame::shortcut_keys_are_validated_and_kept_for_each_person,
+F03305,route:GET /api/v1/search;test:twb-search::global_search_finds_projects_tasks_clients_and_entries,
+F03306,route:GET /api/v1/settings/keyboard-shortcuts;test:twb-frame::shortcut_keys_are_validated_and_kept_for_each_person,
+F03307,test:twb-search::the_old_search_utility_still_answers,
+F03308,screen:/search,
+F03309,"none:LDAP group search base helper, LDAP belongs to the sso area (not built)",
+F03310,route:GET /api/v1/settings/keyboard-shortcuts;test:twb-frame::shortcut_keys_are_validated_and_kept_for_each_person,
+F03311,test:twb-search::the_types_and_the_limit_follow_the_old_rules;route:GET /api/v1/search,
+F03312,"none:LDAP user search base helper, LDAP belongs to the sso area (not built)",
+F03313,route:GET /api/v1/settings/keyboard-shortcuts;test:twb-frame::shortcut_keys_are_validated_and_kept_for_each_person,ctrl+k opens the search dialog in the frame
+F03314,route:GET /api/v1/settings/keyboard-shortcuts;test:twb-frame::shortcut_keys_are_validated_and_kept_for_each_person,
+F03315,route:GET /api/v1/settings/keyboard-shortcuts;test:twb-frame::shortcut_keys_are_validated_and_kept_for_each_person,
+F03316,screen:/search,
+F03317,screen:/settings/keyboard-shortcuts,
+F03318,kit:Dialog,the search palette of the frame handles these keys in web/src/app/Palette.tsx
+F03319,screen:/search,search page with the kit search box
+F03320,test:twb-frame::shortcut_keys_are_validated_and_kept_for_each_person,the frame handles the global keys
+F03321,kit:Dialog,the keys dialog closes with Escape
+F03322,kit:SearchChoice,search and choose with the keyboard
+F03323,column:users.keyboard_shortcuts_overrides;route:GET /api/v1/settings/keyboard-shortcuts,
+F03324,kit:Dialog,the search palette of the frame in web/src/app/Palette.tsx
+F03325,kit:SearchChoice;screen:/search,the kit search choose and the search page
+F03326,test:twb-frame::shortcut_keys_are_validated_and_kept_for_each_person;kit:Dialog,
+F03327,kit:SearchChoice,filterable combobox with keyboard keys
+F03328,kit:Dialog,the search palette of the frame in web/src/app/Palette.tsx
+F03329,kit:SearchChoice;screen:/search,
+F03330,test:twb-frame::shortcut_keys_are_validated_and_kept_for_each_person;kit:Dialog,
+F03331,screen:/settings/keyboard-shortcuts,
+F03332,kit:Dialog,
+F03333,kit:SearchChoice,
+F03334,kit:DataTable;kit:Dialog;kit:Button,"bulk bar, dialogs and button states of the kit"

@@ -983,6 +983,13 @@ pub async fn options(c: Ctx) -> Result<Json<OptionsReply>> {
     Ok(Json(reply))
 }
 
+/// GET /api/v1/calendar/recurring-blocks: the recurring time blocks of the person, read only.
+pub async fn recurring_blocks(c: Ctx) -> Result<Json<Value>> {
+    let user = c.user()?;
+    let blocks = c.read(move |r| store::recurring_blocks(r, user.id)).await?;
+    Ok(Json(json!({"blocks": blocks})))
+}
+
 /// GET /api/summary/today
 pub async fn summary_today(c: Ctx) -> Result<Json<store::TodaySummary>> {
     let user = c.user()?;

@@ -441,117 +441,58 @@ pub struct OverlayItem {
     pub extra: Value,
 }
 
-fn date_range_items(
-    item_id: i64,
-    name: &str,
-    start: Date,
-    end: Date,
-    item_type: &str,
-    color: &str,
-    extra: Value,
-) -> Vec<OverlayItem> {
-    let mut items = Vec::new();
-    let mut day = start;
-    while day <= end {
-        let next = day.add_days(1);
-        items.push(OverlayItem {
-            id: format!("{item_type}_{item_id}_{day}"),
-            title: name.to_owned(),
-            start: format!("{day}T00:00:00Z"),
-            end: format!("{next}T00:00:00Z"),
-            all_day: true,
-            color: color.to_owned(),
-            item_type: item_type.to_owned(),
-            extra: extra.clone(),
-        });
-        day = next;
+fn overlay_from_calendar(item: &twb_timeoff::store::CalendarItem) -> OverlayItem {
+    let mut extra = serde_json::Map::new();
+    if let Some(id) = item.holiday_id {
+        extra.insert("holiday_id".to_owned(), json!(id));
     }
-    items
+    if let Some(region) = &item.region {
+        extra.insert("region".to_owned(), json!(region));
+    }
+    if let Some(id) = item.request_id {
+        extra.insert("request_id".to_owned(), json!(id));
+    }
+    if let Some(status) = &item.status {
+        extra.insert("status".to_owned(), json!(status));
+    }
+    if let Some(leave) = &item.leave_type {
+        extra.insert("leave_type".to_owned(), json!(leave));
+    }
+    OverlayItem {
+        id: item.id.clone(),
+        title: item.title.clone(),
+        start: item.start.to_string(),
+        end: item.end.to_string(),
+        all_day: item.all_day,
+        color: item.color.clone(),
+        item_type: item.item_type.clone(),
+        extra: Value::Object(extra),
+    }
 }
 
-/// Enabled company holidays between two days, one item for each day.
+/// Enabled company holidays between two days, one item for each day (from the timeoff area).
 pub fn holidays_in_range(r: &Reader, start: Date, end: Date) -> Result<Vec<OverlayItem>> {
-    let mut q = r.prepare(
-        "SELECT id, name, start_date, end_date, region FROM company_holidays
-         WHERE enabled = 1 AND end_date >= ?1 AND start_date <= ?2 ORDER BY start_date, id",
-    )?;
-    let rows = q.query_map(params![start, end], |x| {
-        Ok((
-            x.get::<_, i64>(0)?,
-            x.get::<_, String>(1)?,
-            x.get::<_, Date>(2)?,
-            x.get::<_, Date>(3)?,
-            x.get::<_, Option<String>>(4)?,
-        ))
-    })?;
-    let mut items = Vec::new();
-    for row in rows {
-        let (id, name, from, to, region) = row?;
-        let mut extra = json!({"holiday_id": id});
-        if let Some(region) = region {
-            extra["region"] = json!(region);
-        }
-        items.extend(date_range_items(
-            id,
-            &name,
-            from.max(start),
-            to.min(end),
-            "holiday",
-            rules::HOLIDAY_COLOR,
-            extra,
-        ));
-    }
-    Ok(items)
+    Ok(
+        twb_timeoff::store::get_holidays_for_calendar(r, start, end)?
+            .iter()
+            .map(overlay_from_calendar)
+            .collect(),
+    )
 }
 
-/// Time off of one person in the range: approved, submitted and draft requests.
+/// Time off of one person in the range: approved, submitted and draft requests (from the timeoff area).
 pub fn time_off_in_range(
     r: &Reader,
     user_id: i64,
     start: Date,
     end: Date,
 ) -> Result<Vec<OverlayItem>> {
-    let mut q = r.prepare(
-        "SELECT q.id, q.start_date, q.end_date, q.status, l.name
-         FROM time_off_requests q LEFT JOIN leave_types l ON l.id = q.leave_type_id
-         WHERE q.user_id = ?1 AND q.end_date >= ?2 AND q.start_date <= ?3
-           AND q.status IN ('approved', 'submitted', 'draft')
-         ORDER BY q.start_date, q.id",
-    )?;
-    let rows = q.query_map(params![user_id, start, end], |x| {
-        Ok((
-            x.get::<_, i64>(0)?,
-            x.get::<_, Date>(1)?,
-            x.get::<_, Date>(2)?,
-            x.get::<_, String>(3)?,
-            x.get::<_, Option<String>>(4)?,
-        ))
-    })?;
-    let mut items = Vec::new();
-    for row in rows {
-        let (id, from, to, status, leave_name) = row?;
-        let leave_name = leave_name.unwrap_or_else(|| "Time off".to_owned());
-        let title = if status == "approved" {
-            leave_name.clone()
-        } else {
-            format!("{leave_name} ({status})")
-        };
-        let color = if status == "approved" {
-            rules::TIME_OFF_COLOR
-        } else {
-            rules::TIME_OFF_PENDING_COLOR
-        };
-        items.extend(date_range_items(
-            id,
-            &title,
-            from.max(start),
-            to.min(end),
-            "time_off",
-            color,
-            json!({"request_id": id, "status": status, "leave_type": leave_name}),
-        ));
-    }
-    Ok(items)
+    Ok(
+        twb_timeoff::store::get_time_off_for_calendar(r, user_id, start, end)?
+            .iter()
+            .map(overlay_from_calendar)
+            .collect(),
+    )
 }
 
 // ---------------------------------------------------------------- choices of the screens
@@ -716,4 +657,69 @@ pub fn today_summary(r: &Reader, user: &User) -> Result<TodaySummary> {
         hours: Dec4::hours_from_seconds(seconds)?.round_to(2)?,
         projects,
     })
+}
+
+// ---------------------------------------------------------------- recurring blocks (read only)
+
+/// A recurring time block of the person. The old program only showed them in the calendar modal;
+/// their table and their doors belong to the timerules area (not built yet). See the report.
+#[derive(Debug, Clone, Serialize, TS)]
+pub struct RecurringBlock {
+    pub id: i64,
+    pub user_id: i64,
+    pub project_id: i64,
+    pub task_id: Option<i64>,
+    pub name: String,
+    pub recurrence: String,
+    pub weekdays: Option<String>,
+    pub start_time_local: String,
+    pub end_time_local: String,
+    pub starts_on: Option<Date>,
+    pub ends_on: Option<Date>,
+    pub is_active: bool,
+    pub notes: Option<String>,
+    pub tags: Option<String>,
+    pub billable: bool,
+    pub last_generated_at: Option<Instant>,
+    pub created_at: Instant,
+    pub updated_at: Instant,
+    pub project_name: Option<String>,
+    pub task_name: Option<String>,
+}
+
+pub fn recurring_blocks(r: &Reader, user_id: i64) -> Result<Vec<RecurringBlock>> {
+    let mut q = r.prepare(
+        "SELECT b.id, b.user_id, b.project_id, b.task_id, b.name, b.recurrence, b.weekdays,
+                b.start_time_local, b.end_time_local, b.starts_on, b.ends_on, b.is_active,
+                b.notes, b.tags, b.billable, b.last_generated_at, b.created_at, b.updated_at,
+                p.name, k.name
+         FROM recurring_blocks b LEFT JOIN projects p ON p.id = b.project_id
+             LEFT JOIN tasks k ON k.id = b.task_id
+         WHERE b.user_id = ?1 ORDER BY b.created_at DESC, b.id DESC",
+    )?;
+    let rows = q.query_map([user_id], |x| {
+        Ok(RecurringBlock {
+            id: x.get(0)?,
+            user_id: x.get(1)?,
+            project_id: x.get(2)?,
+            task_id: x.get(3)?,
+            name: x.get(4)?,
+            recurrence: x.get(5)?,
+            weekdays: x.get(6)?,
+            start_time_local: x.get(7)?,
+            end_time_local: x.get(8)?,
+            starts_on: x.get(9)?,
+            ends_on: x.get(10)?,
+            is_active: x.get(11)?,
+            notes: x.get(12)?,
+            tags: x.get(13)?,
+            billable: x.get(14)?,
+            last_generated_at: x.get(15)?,
+            created_at: x.get(16)?,
+            updated_at: x.get(17)?,
+            project_name: x.get(18)?,
+            task_name: x.get(19)?,
+        })
+    })?;
+    Ok(rows.collect::<twb_core::rusqlite::Result<_>>()?)
 }
