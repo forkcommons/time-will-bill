@@ -24,7 +24,7 @@ pub use create::{NewBill, NewLine, create_bill};
 pub use hours::{add_entries as add_unbilled, release_time};
 pub use status::set as status;
 
-use twb_core::{Area, Job, Need};
+use twb_core::{Area, Job, Need, Setting};
 
 const fn read() -> Need {
     Need::signed_in().token("read:invoices")
@@ -41,6 +41,14 @@ const fn approvals(token: &'static str) -> Need {
 pub fn area() -> Area {
     Area::new("bills")
         .module("invoices")
+        .settings(&[
+            Setting::bool("ui_show_invoices", true, "Show Invoices").person(),
+            Setting::bool("ui_show_invoice_approvals", true, "Show Invoice Approvals").person(),
+        ])
+        .settings_page(
+            "invoices",
+            &["ui_show_invoices", "ui_show_invoice_approvals"],
+        )
         .price_keys(&[
             "subtotal",
             "tax2_amount",
