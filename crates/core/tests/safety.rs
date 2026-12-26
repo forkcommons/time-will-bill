@@ -91,3 +91,15 @@ async fn a_key_is_a_person_on_an_open_door_only_with_the_scope_of_the_door() {
     assert_eq!(other.get("/api/v1/open-for-keys").await.json["person"], json!(null));
     assert_eq!(key.get("/api/v1/open-for-keys").await.json["person"], member.user_id);
 }
+
+#[tokio::test]
+async fn a_change_on_an_open_door_needs_the_header_when_there_is_a_session() {
+    let app = TestApp::new(vec![open_doors()]).await;
+    let member = app.member().await;
+    let forged = member.clone().without_header("x-twb");
+    assert_eq!(forged.post("/api/v1/open", json!({})).await.status, 403);
+    assert_eq!(forged.get("/api/v1/open").await.status, 200);
+    assert_eq!(member.post("/api/v1/open", json!({})).await.status, 200);
+    let nobody = app.anonymous().without_header("x-twb");
+    assert_eq!(nobody.post("/api/v1/open", json!({})).await.status, 200);
+}

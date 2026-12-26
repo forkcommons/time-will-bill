@@ -400,7 +400,7 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
                 *request.method(),
                 Method::GET | Method::HEAD | Method::OPTIONS
             );
-            if change && !public && !has_csrf_header {
+            if change && !has_csrf_header {
                 return Err(Error::new(
                     StatusCode::FORBIDDEN,
                     "missing_header",
