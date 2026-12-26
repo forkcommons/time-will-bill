@@ -14,7 +14,7 @@ CREATE TABLE billing_entities (
     number_format TEXT,
     number_counter INTEGER NOT NULL DEFAULT 0,
     default_vat_category TEXT,
-    default_tax_rate TEXT,
+    default_tax_rate INTEGER, -- dec4
     default_vat_exemption_code TEXT,
     default_vat_exemption_reason TEXT,
     default_terms TEXT,

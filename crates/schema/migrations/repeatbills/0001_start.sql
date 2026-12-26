@@ -12,8 +12,8 @@ CREATE TABLE recurring_invoices (
     client_email TEXT,
     client_address TEXT,
     due_date_days INTEGER NOT NULL DEFAULT 30,
-    tax_rate TEXT NOT NULL DEFAULT 0,
-    tax2_rate TEXT,
+    tax_rate INTEGER NOT NULL DEFAULT 0, -- dec4
+    tax2_rate INTEGER, -- dec4
     tax2_compound INTEGER NOT NULL DEFAULT 0 CHECK (tax2_compound IN (0,1)), -- bool
     currency_code TEXT NOT NULL DEFAULT 'EUR',
     notes TEXT,
