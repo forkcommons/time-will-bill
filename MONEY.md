@@ -7,3 +7,5 @@ The old program is the reference, except for these faults that tools/compare fou
 5. Tax is rounded once per rate group; the tax total is the sum of the printed rows. If that differs from the old total, the printed rows win, so a reader can add up the bill by hand.
 6. A milestone changes its status when its tasks are done.
 7. Time rounded down to zero stays as the old one does it (0 hours, not on a bill), but the timesheet says so.
+8. Clock change nights: hours are the time that really passed. 01:30 to 03:30 in the night the clock goes forward is 1 hour, in the night it goes back 3 hours. (Old: 2 hours both; a running timer and a typed entry must agree.)
+9. A cancelled or written-off bill owes nothing: its outstanding amount is 0. Its stored totals stay as they were printed. (Old: kept the old amount in its reply.)

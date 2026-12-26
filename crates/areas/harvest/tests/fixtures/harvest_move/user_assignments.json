@@ -1,0 +1,22 @@
+[
+  {
+    "id": 501,
+    "project": {"id": 402, "name": "People Billing"},
+    "user": {"id": 102, "name": "Alice Active"},
+    "is_active": true,
+    "is_project_manager": false,
+    "use_default_rates": true,
+    "hourly_rate": null,
+    "budget": 1000.00
+  },
+  {
+    "id": 502,
+    "project": {"id": 402, "name": "People Billing"},
+    "user": {"id": 101, "name": "Admin Person"},
+    "is_active": true,
+    "is_project_manager": true,
+    "use_default_rates": false,
+    "hourly_rate": 140.00,
+    "budget": 500.00
+  }
+]
