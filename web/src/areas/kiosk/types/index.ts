@@ -1,7 +1,6 @@
 // Written by `cargo test export_types`. Do not edit.
 export type { AdjustReply } from "./AdjustReply.ts";
 export type { BarcodeReply } from "./BarcodeReply.ts";
-export type { Empty } from "./Empty.ts";
 export type { EndWorkdayReply } from "./EndWorkdayReply.ts";
 export type { KioskItem } from "./KioskItem.ts";
 export type { KioskSettings } from "./KioskSettings.ts";

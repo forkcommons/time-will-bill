@@ -127,6 +127,17 @@ pub fn area() -> Area {
                 "notification_missed_clock_in",
             ],
         )
+        .events(&[
+            "workday.started",
+            "workday.ended",
+            "workday.break_started",
+            "workday.break_ended",
+            "workday.resolved",
+            "workday.correction_requested",
+            "workday.correction_reviewed",
+            "working_time_violation.created",
+            "working_time_violation.updated",
+        ])
         .job(Job::every(
             "process_missed_clock_in",
             3600,

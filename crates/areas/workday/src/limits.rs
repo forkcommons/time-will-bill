@@ -2,7 +2,7 @@
 //! `app/models/working_time_violation.py`).
 
 use twb_core::rusqlite::{OptionalExtension, params};
-use twb_core::{Change, Date, Dec4, Error, Reader, Result, Tx};
+use twb_core::{Audience, Change, Date, Dec4, Error, Reader, Result, Tx};
 
 use crate::model::{VIOLATION_SELECT, Violation, violation_from_row};
 use crate::store;
@@ -147,6 +147,11 @@ pub fn get_or_create_violation(
         get_violation(tx, id)?.ok_or_else(|| Error::internal("violation was not saved"))?;
     let name = format!("{period_type} {period_start}");
     tx.log(Change::created("working_time_violation", id, name).after(&violation))?;
+    tx.event_for(
+        "working_time_violation.created",
+        serde_json::json!({"id": id, "user_id": user_id}),
+        &Audience::new().user(user_id),
+    )?;
     Ok(violation)
 }
 
@@ -226,6 +231,11 @@ pub fn submit_justification(
         .before(&old)
         .after(&saved),
     )?;
+    tx.event_for(
+        "working_time_violation.updated",
+        serde_json::json!({"id": saved.id, "user_id": saved.user_id}),
+        &Audience::new().user(saved.user_id),
+    )?;
     Ok(saved)
 }
 
@@ -250,6 +260,11 @@ pub fn acknowledge_violation(tx: &Tx, violation_id: i64, admin_user_id: i64) -> 
         .describe("Acknowledged a working time violation")
         .before(&old)
         .after(&saved),
+    )?;
+    tx.event_for(
+        "working_time_violation.updated",
+        serde_json::json!({"id": saved.id, "user_id": saved.user_id}),
+        &Audience::new().user(saved.user_id),
     )?;
     Ok(saved)
 }

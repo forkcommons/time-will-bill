@@ -10,7 +10,7 @@
 use serde_json::{Value, json};
 use twb_core::axum::http::StatusCode;
 use twb_core::rusqlite::{OptionalExtension, params};
-use twb_core::{Change, Date, Dec4, Error, Instant, Reader, Result, Tx, Tz, User};
+use twb_core::{Audience, Change, Date, Dec4, Error, Instant, Reader, Result, Tx, Tz, User};
 
 use crate::model::{
     AttendanceBreak, BREAK_COLUMNS, CORRECTION_COLUMNS, ComplianceSettings, Correction,
@@ -515,6 +515,11 @@ pub fn start_workday(
         )
         .after(&session),
     )?;
+    tx.event_for(
+        "workday.started",
+        json!({"id": session.id, "user_id": user_id}),
+        &Audience::new().user(user_id),
+    )?;
     Ok((session, period))
 }
 
@@ -731,7 +736,13 @@ pub fn start_break(
     )?;
     let id = tx.last_insert_rowid();
     recalculate_totals(tx, period.attendance_day_id)?;
-    find_break(tx, id)?.ok_or_else(|| Error::internal("break was not saved"))
+    let saved = find_break(tx, id)?.ok_or_else(|| Error::internal("break was not saved"))?;
+    tx.event_for(
+        "workday.break_started",
+        json!({"id": saved.id, "user_id": user_id}),
+        &Audience::new().user(user_id),
+    )?;
+    Ok(saved)
 }
 
 /// Old `AttendanceComplianceService.end_break`.
@@ -748,7 +759,13 @@ pub fn end_break(tx: &Tx, user_id: i64, at_time: Option<Instant>) -> Result<Atte
     }
     end_break_row(tx, brk.id, now)?;
     recalculate_totals(tx, brk.attendance_day_id)?;
-    find_break(tx, brk.id)?.ok_or_else(|| Error::internal("break disappeared"))
+    let saved = find_break(tx, brk.id)?.ok_or_else(|| Error::internal("break disappeared"))?;
+    tx.event_for(
+        "workday.break_ended",
+        json!({"id": saved.id, "user_id": user_id}),
+        &Audience::new().user(user_id),
+    )?;
+    Ok(saved)
 }
 
 /// Old `get_status`.
@@ -1376,6 +1393,11 @@ pub fn review_correction(
                 .before(&correction)
                 .after(&saved),
         )?;
+        tx.event_for(
+            "workday.correction_reviewed",
+            json!({"id": saved.id, "user_id": saved.requested_by}),
+            &Audience::new().user(saved.requested_by),
+        )?;
         return Ok(ReviewOutcome {
             correction: saved,
             applied: false,
@@ -1394,6 +1416,11 @@ pub fn review_correction(
             .describe("Approved and applied attendance correction")
             .before(&correction)
             .after(&saved),
+    )?;
+    tx.event_for(
+        "workday.correction_reviewed",
+        json!({"id": saved.id, "user_id": saved.requested_by}),
+        &Audience::new().user(saved.requested_by),
     )?;
     Ok(ReviewOutcome {
         correction: saved,

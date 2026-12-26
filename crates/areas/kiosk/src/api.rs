@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{Value, json};
 use ts_rs::TS;
 use twb_core::axum::http::StatusCode;
@@ -807,7 +807,3 @@ pub async fn end_workday(c: Ctx, Json(body): Json<Value>) -> Result<Json<EndWork
         .await?;
     Ok(Json(reply))
 }
-
-/// A simple body for the doors that take no field; kept so that a client can send `{}`.
-#[derive(Debug, Default, Deserialize, TS)]
-pub struct Empty {}

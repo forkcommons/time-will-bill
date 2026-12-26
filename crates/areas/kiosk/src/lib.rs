@@ -84,5 +84,4 @@ twb_core::export_types!(
     api::WorkdayStatusReply,
     api::StartWorkdayReply,
     api::EndWorkdayReply,
-    api::Empty,
 );

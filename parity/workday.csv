@@ -1,0 +1,147 @@
+id,where,note
+F12985,route:GET /api/v1/workday/status;test:twb-workday::a_workday_starts_ends_and_sums_the_day,
+F12986,route:POST /api/v1/workday/auto-closed/{session_id}/resolve;test:twb-workday::an_auto_closed_session_is_confirmed_or_corrected,
+F12987,route:POST /api/v1/workday/end;test:twb-workday::a_workday_starts_ends_and_sums_the_day,
+F12988,route:POST /api/v1/workday/start;test:twb-workday::a_workday_starts_ends_and_sums_the_day,
+F12989,route:POST /api/v1/workday/corrections/{id}/review;test:twb-workday::a_correction_request_waits_for_an_admin,approve/reject/action fields as the old form parser
+F12990,route:POST /api/v1/workday/start;test:twb-workday::a_geofence_warns_or_blocks_a_clock_in,"latitude, longitude, accuracy_m on start and end"
+F12991,route:POST /api/v1/workday/auto-closed/{session_id}/resolve;test:twb-workday::an_auto_closed_session_is_confirmed_or_corrected,
+F12992,route:POST /api/v1/workday/end;test:twb-workday::a_leave_time_must_be_after_the_start_and_not_in_the_future,
+F12993,route:POST /api/v1/workday/start;test:twb-workday::a_workday_starts_ends_and_sums_the_day,
+F12994,screen:/workday;route:POST /api/v1/workday/end;test:twb-workday::a_leave_time_must_be_after_the_start_and_not_in_the_future,
+F12995,route:POST /api/v1/workday/corrections/request;test:twb-workday::a_correction_request_waits_for_an_admin,
+F12996,route:POST /api/v1/workday/auto-closed/{session_id}/resolve;test:twb-workday::an_auto_closed_session_is_confirmed_or_corrected,
+F12997,route:POST /api/v1/workday/break/start;test:twb-workday::a_break_is_taken_inside_the_workday,
+F12998,screen:/workday;route:POST /api/v1/workday/start,
+F12999,route:POST /api/v1/workday/violations/{id}/justify;screen:/workday/violations;test:twb-workday::a_working_time_violation_is_created_and_justified,
+F13000,route:GET /api/v1/workday/history;screen:/workday;test:twb-workday::a_workday_starts_ends_and_sums_the_day,
+F13001,route:POST /api/v1/workday/corrections/{id}/review;screen:/workday/corrections,
+F13002,route:POST /api/v1/workday/admin/violations/{id}/acknowledge;screen:/workday/violations-admin,
+F13003,route:POST /api/v1/workday/auto-closed/{session_id}/resolve,
+F13004,route:POST /api/v1/workday/break/end;screen:/workday,
+F13005,route:POST /api/v1/workday/break/start;screen:/workday,
+F13006,route:POST /api/v1/workday/corrections/request;screen:/workday,
+F13007,route:POST /api/v1/workday/end;screen:/workday,
+F13008,route:POST /api/v1/workday/start;screen:/workday,
+F13009,screen:/workday/violations-admin,
+F13010,screen:/workday/violations-admin,filter tab
+F13011,screen:/workday/violations-admin,filter tab
+F13012,screen:/workday/corrections,
+F13013,screen:/workday,Workday widget and the attendance page
+F13014,screen:/workday/violations,
+F13015,kit:Dialog;screen:/workday,the auto-closed dialog of the Workday widget has the Close button of Dialog
+F13016,kit:Dialog;screen:/workday,the overnight dialog of the Workday widget has the Close button of Dialog
+F13017,screen:/workday,
+F13018,screen:/workday,
+F13019,screen:/workday,button of the overnight dialog of the Workday widget
+F13020,screen:/workday,link of the Workday widget
+F13021,screen:/workday,
+F13022,screen:/workday/violations-admin,filter tab
+F13023,screen:/workday,
+F13024,screen:/workday/corrections,
+F13025,screen:/workday,button of the auto-closed dialog of the Workday widget
+F13026,screen:/workday,
+F13027,screen:/workday,button of the auto-closed dialog of the Workday widget
+F13028,screen:/workday,button of the overnight dialog of the Workday widget
+F13029,screen:/workday,
+F13030,screen:/workday,button of the overnight dialog of the Workday widget
+F13031,screen:/workday/violations,
+F13032,screen:/workday,
+F13033,screen:/workday/violations,
+F13034,screen:/workday/violations-admin,filter tab
+F13035,screen:/workday,button of the auto-closed dialog of the Workday widget
+F13036,route:POST /api/v1/workday/corrections/{id}/review;test:twb-workday::a_correction_request_waits_for_an_admin,
+F13037,route:POST /api/v1/workday/auto-closed/{session_id}/resolve;test:twb-workday::an_auto_closed_session_is_confirmed_or_corrected,
+F13038,route:POST /api/v1/workday/end;test:twb-workday::a_geofence_warns_or_blocks_a_clock_in,
+F13039,route:POST /api/v1/workday/start;test:twb-workday::a_geofence_warns_or_blocks_a_clock_in,
+F13040,route:POST /api/v1/workday/start;test:twb-workday::a_workday_starts_ends_and_sums_the_day,
+F13041,route:POST /api/v1/workday/end;test:twb-workday::a_workday_starts_ends_and_sums_the_day,
+F13042,route:POST /api/v1/workday/end;test:twb-workday::a_leave_time_must_be_after_the_start_and_not_in_the_future,
+F13043,route:POST /api/v1/workday/auto-closed/{session_id}/resolve;test:twb-workday::an_auto_closed_session_is_confirmed_or_corrected,
+F13044,route:POST /api/v1/workday/start;test:twb-workday::a_workday_starts_ends_and_sums_the_day,
+F13045,column:workday_sessions.accuracy_m,
+F13046,column:workday_sessions.auto_close_confirmed_at,
+F13047,column:workday_sessions.auto_closed,
+F13048,column:workday_sessions.created_at,
+F13049,column:workday_sessions.duration_seconds,
+F13050,column:workday_sessions.end_time,
+F13051,column:workday_sessions.geofence_id,
+F13052,column:workday_sessions.geofence_status,
+F13053,column:workday_sessions.id,
+F13054,column:workday_sessions.latitude,
+F13055,column:workday_sessions.longitude,
+F13056,column:workday_sessions.notes,
+F13057,column:workday_sessions.source,
+F13058,column:workday_sessions.start_time,
+F13059,column:workday_sessions.updated_at,
+F13060,column:workday_sessions.user_id,
+F13061,route:GET /api/v1/timer/status;column:time_entries.break_seconds;test:twb-workday::a_workday_starts_ends_and_sums_the_day,the time area holds break_seconds and break_formatted of TimeEntry
+F13062,route:GET /api/v1/workday/status;test:twb-workday::a_workday_starts_ends_and_sums_the_day,
+F13063,test:twb-workday::the_widget_shows_an_overnight_session_and_the_hours,dates use the time zone of the person; UTC instants replace naive datetimes
+F13064,route:POST /api/v1/workday/end;test:twb-workday::an_auto_closed_session_is_confirmed_or_corrected,
+F13065,route:GET /api/v1/workday/compliance;test:twb-workday::the_widget_shows_an_overnight_session_and_the_hours,
+F13066,route:GET /api/v1/workday/status;route:GET /api/v1/workday/compliance,
+F13067,route:GET /api/v1/workday/status;test:twb-workday::a_workday_starts_ends_and_sums_the_day,
+F13068,route:GET /api/v1/workday/widget;test:twb-workday::the_widget_shows_an_overnight_session_and_the_hours,
+F13069,route:GET /api/v1/workday/widget;test:twb-workday::the_widget_shows_an_overnight_session_and_the_hours,
+F13070,route:GET /api/v1/workday/status;route:GET /api/v1/workday/compliance,
+F13071,route:POST /api/v1/workday/start;test:twb-workday::a_second_workday_cannot_start_while_one_is_open,
+F13072,route:POST /api/v1/workday/start;test:twb-workday::a_workday_starts_ends_and_sums_the_day,
+F13073,route:POST /api/v1/workday/end;test:twb-workday::a_workday_starts_ends_and_sums_the_day,
+F13074,route:POST /api/v1/workday/end;test:twb-workday::a_leave_time_must_be_after_the_start_and_not_in_the_future,
+F13075,route:GET /api/v1/workday/widget;test:twb-workday::a_working_time_violation_is_created_and_justified,
+F13076,route:GET /api/v1/workday/widget;test:twb-workday::the_widget_shows_an_overnight_session_and_the_hours,
+F13077,route:GET /api/v1/workday/widget;test:twb-workday::an_auto_closed_session_is_confirmed_or_corrected,
+F13078,route:GET /api/v1/workday/widget;test:twb-workday::the_missed_clock_in_reminder_mails_once_a_day,
+F13079,route:POST /api/v1/workday/auto-closed/{session_id}/resolve;test:twb-workday::an_auto_closed_session_is_confirmed_or_corrected,
+F13080,route:POST /api/v1/workday/end;test:twb-workday::a_leave_time_must_be_after_the_start_and_not_in_the_future,
+F13081,job:process_missed_clock_in;test:twb-workday::the_missed_clock_in_reminder_mails_once_a_day,
+F13082,job:process_missed_clock_in;test:twb-workday::the_missed_clock_in_reminder_mails_once_a_day;test:twb-workday::a_holiday_or_approved_time_off_skips_the_missed_clock_in_reminder,
+F13083,route:POST /api/v1/workday/start;test:twb-workday::a_workday_starts_ends_and_sums_the_day,
+F13084,route:POST /api/v1/workday/start;route:POST /api/v1/workday/end;test:twb-workday::a_workday_starts_ends_and_sums_the_day,the workday session service rules live in the workday store
+F13085,screen:/workday,end_time field of the auto-closed dialog of the Workday widget
+F13086,screen:/workday,end_time field of the overnight dialog of the Workday widget
+F13087,screen:/workday,end_time field of the change dialog
+F13088,screen:/workday/violations,
+F13089,screen:/workday,
+F13090,screen:/workday,
+F13091,screen:/workday/corrections,
+F13092,screen:/workday,
+F13093,screen:/workday,
+F13094,route:POST /api/v1/workday/admin/violations/{id}/acknowledge;screen:/workday/violations-admin,
+F13095,route:POST /api/v1/workday/corrections/{id}/review;screen:/workday/corrections,
+F13096,route:POST /api/v1/workday/break/end;screen:/workday,
+F13097,route:POST /api/v1/workday/end;screen:/workday,
+F13098,route:POST /api/v1/workday/end;screen:/workday,overnight dialog of the Workday widget
+F13099,route:POST /api/v1/workday/corrections/request;screen:/workday,
+F13100,route:POST /api/v1/workday/auto-closed/{session_id}/resolve;screen:/workday,auto-closed dialog of the Workday widget
+F13101,route:POST /api/v1/workday/break/start;screen:/workday,
+F13102,route:POST /api/v1/workday/start;screen:/workday,
+F13103,route:POST /api/v1/workday/violations/{id}/justify;screen:/workday/violations,
+F13104,route:POST /api/v1/workday/corrections/{id}/review;test:twb-workday::a_correction_request_waits_for_an_admin,
+F13105,route:POST /api/v1/workday/start;test:twb-workday::a_geofence_warns_or_blocks_a_clock_in,
+F13106,route:POST /api/v1/workday/start;test:twb-workday::a_workday_starts_ends_and_sums_the_day,
+F13107,route:GET /api/v1/workday/status;test:twb-workday::a_switched_off_module_refuses_the_doors,module workday gates every door of the area
+F13108,setting:auto_break_after_hours;test:twb-workday::an_auto_break_is_taken_off_after_six_hours_without_a_break,"declared by the settings area, used here"
+F13109,setting:auto_break_duration_minutes;test:twb-workday::an_auto_break_is_taken_off_after_six_hours_without_a_break,"declared by the settings area, used here"
+F13110,setting:auto_break_enabled;test:twb-workday::an_auto_break_is_taken_off_after_six_hours_without_a_break,"declared by the settings area, used here"
+F13111,setting:break_after_hours_1;test:twb-workday::the_break_rules_and_reminders_are_settings_of_the_office_and_the_person,settings page workday_breaks
+F13112,setting:break_after_hours_2;test:twb-workday::the_break_rules_and_reminders_are_settings_of_the_office_and_the_person,settings page workday_breaks
+F13113,setting:break_minutes_1;test:twb-workday::the_break_rules_and_reminders_are_settings_of_the_office_and_the_person,settings page workday_breaks
+F13114,setting:break_minutes_2;test:twb-workday::the_break_rules_and_reminders_are_settings_of_the_office_and_the_person,settings page workday_breaks
+F13115,screen:/workday/corrections,
+F13116,screen:/workday/violations-admin,
+F13117,screen:/workday,
+F13118,route:GET /api/v1/workday/compliance;screen:/workday,
+F13119,screen:/workday/violations,
+F13120,screen:/workday/violations;route:GET /api/v1/workday/violations/{id},the justification is a dialog of the list screen
+F13121,setting:notification_missed_clock_in;test:twb-workday::the_missed_clock_in_reminder_mails_once_a_day,settings page workday
+F13122,setting:smart_notify_break_interval_minutes;test:twb-workday::the_break_rules_and_reminders_are_settings_of_the_office_and_the_person,settings page workday
+F13123,setting:smart_notify_break_reminder;test:twb-workday::the_break_rules_and_reminders_are_settings_of_the_office_and_the_person,settings page workday
+F13124,setting:smart_notify_missed_clock_in;test:twb-workday::the_break_rules_and_reminders_are_settings_of_the_office_and_the_person,settings page workday
+F13125,setting:smart_notify_missed_clock_in_at;test:twb-workday::the_break_rules_and_reminders_are_settings_of_the_office_and_the_person,settings page workday
+F13126,screen:/workday;kit:Dialog,dismiss of the auto-closed dialog of the Workday widget
+F13127,screen:/workday;kit:Dialog,dismiss of the overnight dialog of the Workday widget
+F13128,setting:smart_notify_missed_clock_in_at;test:twb-workday::the_missed_clock_in_reminder_mails_once_a_day,the old config default 09:30 is the built-in fallback; a person may override it
+F13129,column:workday_sessions.id;route:GET /api/v1/workday/status;test:twb-workday::a_workday_starts_ends_and_sums_the_day,
+F13130,job:process_missed_clock_in;test:twb-workday::the_missed_clock_in_reminder_mails_once_a_day,"every hour, the old cron minute 0"

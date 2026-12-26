@@ -5576,6 +5576,9 @@ dependencies = [
  "tokio",
  "ts-rs",
  "twb-core",
+ "twb-settings",
+ "twb-time",
+ "twb-workday",
 ]
 
 [[package]]
@@ -6116,12 +6119,15 @@ dependencies = [
 name = "twb-workday"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "rusqlite",
  "serde",
  "serde_json",
  "tokio",
  "ts-rs",
+ "twb-approvals",
  "twb-core",
+ "twb-settings",
 ]
 
 [[package]]

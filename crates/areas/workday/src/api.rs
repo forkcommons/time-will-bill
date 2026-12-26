@@ -414,6 +414,7 @@ pub async fn widget(c: Ctx) -> Result<Json<Widget>> {
 
 #[derive(Debug, Serialize, TS)]
 pub struct HistoryDay {
+    pub id: i64,
     pub work_date: Date,
     pub status: String,
     pub leave_type_name: Option<String>,
@@ -432,6 +433,7 @@ pub struct HistoryDay {
 impl HistoryDay {
     fn new(day: Day, warnings: Vec<Warning>) -> HistoryDay {
         HistoryDay {
+            id: day.id,
             work_date: day.work_date,
             status: day.status,
             leave_type_name: day.leave_type_name,
