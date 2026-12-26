@@ -143,6 +143,22 @@ impl Client {
         }
     }
 
+    /// The body of a reply that does not end, such as `/api/v1/live`, to be read piece by piece.
+    pub async fn stream(&self, path: &str) -> axum::body::BodyDataStream {
+        let mut request = Request::builder().uri(path).header("host", "localhost");
+        for (name, value) in &self.headers {
+            request = request.header(*name, value);
+        }
+        let response = self
+            .router
+            .clone()
+            .oneshot(request.body(Body::empty()).expect("request"))
+            .await
+            .expect("reply");
+        assert_eq!(response.status().as_u16(), 200);
+        response.into_body().into_data_stream()
+    }
+
     pub async fn get(&self, path: &str) -> Reply {
         self.send(Method::GET, path, "", Vec::new()).await
     }

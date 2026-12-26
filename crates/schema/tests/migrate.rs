@@ -66,6 +66,7 @@ fn an_upgrade_of_an_existing_database_makes_a_copy_first() {
         .unwrap();
     assert_eq!(id, 7);
     assert!(copy.prepare("SELECT x FROM one").is_err());
+    drop((copy, c));
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -106,4 +107,29 @@ fn rows_that_point_to_nothing_stop_the_upgrade() {
         Err(Error::ForeignKeys(_))
     ));
     assert!(twb_schema::tables(&c).unwrap().is_empty());
+}
+
+#[test]
+fn a_lower_number_that_arrives_later_is_still_applied() {
+    let mut c = Connection::open_in_memory().unwrap();
+    let late = Migration {
+        area: "b",
+        version: 2,
+        name: "0002_b.sql",
+        sql: "ALTER TABLE two ADD COLUMN y TEXT;",
+    };
+    let higher = Migration {
+        area: "a",
+        version: 3,
+        name: "0003_a.sql",
+        sql: "ALTER TABLE one ADD COLUMN z TEXT;",
+    };
+    migrate_with(&mut c, None, &[ONE, TWO, higher]).unwrap();
+    assert_eq!(
+        migrate_with(&mut c, None, &[ONE, TWO, late, higher])
+            .unwrap()
+            .applied,
+        1
+    );
+    assert!(c.prepare("SELECT y FROM two").is_ok());
 }

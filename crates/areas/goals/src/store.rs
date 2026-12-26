@@ -3,7 +3,10 @@
 use serde::Serialize;
 use ts_rs::TS;
 use twb_core::rusqlite::{OptionalExtension, Row, params};
-use twb_core::{Change, Date, Dec4, Error, Instant, Reader, Result, Tx, User};
+use twb_core::{
+    Change, Date, Dec4, Error, Filter, Instant, ListQuery, ListSpec, Page, Reader, Result, Tx,
+    User, list,
+};
 
 use crate::rules::{self, Status};
 
@@ -103,23 +106,44 @@ pub fn get(r: &Reader, id: i64) -> Result<Goal> {
     find(r, id)?.ok_or_else(|| Error::not_found("Weekly goal not found"))
 }
 
-/// The goals of a person, newest week first; all of them without a `limit`.
-pub fn of_user(
+/// One page of the goals of the person, newest week first unless `?sort=` says else.
+pub fn page(
     r: &Reader,
-    user_id: i64,
+    user: &User,
     status: Option<Status>,
-    limit: Option<i64>,
-    offset: i64,
-) -> Result<Vec<Goal>> {
+    query: &ListQuery,
+) -> Result<Page<Goal>> {
+    const SPEC: ListSpec = ListSpec {
+        select: COLUMNS,
+        from: "weekly_time_goals",
+        sort: &[
+            ("week_start_date", "week_start_date"),
+            ("target_hours", "target_hours"),
+            ("status", "status"),
+        ],
+        default_sort: "-week_start_date",
+        ..ListSpec::DEFAULT
+    };
+    let mut filter = Filter::new();
+    filter.bind("user_id = ?", user.id);
+    if let Some(status) = status {
+        filter.bind("status = ?", status.as_str().to_owned());
+    }
+    let today = r.today()?;
+    list(r, user, &SPEC, query, filter, |row| {
+        read_goal(r, row, today)
+    })
+}
+
+/// The goals of a person, newest week first; all of them without a `limit`.
+pub fn of_user(r: &Reader, user_id: i64, limit: Option<i64>) -> Result<Vec<Goal>> {
     let today = r.today()?;
     let mut q = r.prepare(&format!(
-        "SELECT {COLUMNS} FROM weekly_time_goals WHERE user_id = ?1 AND (?2 IS NULL OR status = ?2)
-         ORDER BY week_start_date DESC, id DESC LIMIT ?3 OFFSET ?4"
+        "SELECT {COLUMNS} FROM weekly_time_goals WHERE user_id = ?1 ORDER BY week_start_date DESC, id DESC LIMIT ?2"
     ))?;
-    let rows = q.query_map(
-        params![user_id, status, limit.unwrap_or(-1), offset],
-        |row| read_goal(r, row, today),
-    )?;
+    let rows = q.query_map(params![user_id, limit.unwrap_or(-1)], |row| {
+        read_goal(r, row, today)
+    })?;
     Ok(rows.collect::<twb_core::rusqlite::Result<_>>()?)
 }
 

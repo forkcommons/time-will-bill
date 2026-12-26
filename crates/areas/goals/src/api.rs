@@ -5,7 +5,7 @@ use ts_rs::TS;
 use twb_core::axum::http::StatusCode;
 use twb_core::serde_json::{Value, json};
 use twb_core::{
-    Ctx, Date, Dec4, Error, Instant, Json, ListQuery, Page, Path, Query, Reader, Result,
+    Ctx, Date, Dec4, Error, Instant, Json, ListQuery, Path, Query, Reader, Result,
     list::MAX_PER_PAGE,
 };
 
@@ -107,7 +107,7 @@ async fn read_fresh<T: Send + 'static>(
 pub async fn list(
     c: Ctx,
     Query(which): Query<Which>,
-    Query(page): Query<ListQuery>,
+    Query(mut query): Query<ListQuery>,
 ) -> Result<Json<Value>> {
     let user = c.user()?;
     let status = which
@@ -117,22 +117,11 @@ pub async fn list(
         .filter(|s| !s.is_empty())
         .map(Status::parse)
         .transpose()?;
-    let per_page = which
-        .limit
-        .or(page.per_page)
-        .unwrap_or(MAX_PER_PAGE)
-        .clamp(1, MAX_PER_PAGE);
-    let number = page.page.unwrap_or(1).max(1);
+    query.per_page = which.limit.or(query.per_page).or(Some(MAX_PER_PAGE));
     let reply = read_fresh(&c, move |r| {
-        let offset = (number as i64 - 1) * per_page as i64;
-        let items = store::of_user(r, user.id, status, Some(per_page as i64), offset)?;
-        let total = r.query_row(
-            "SELECT count(*) FROM weekly_time_goals WHERE user_id = ?1 AND (?2 IS NULL OR status = ?2)",
-            twb_core::rusqlite::params![user.id, status],
-            |x| x.get(0),
-        )?;
-        let goals = items.clone();
-        Ok((Page { items, total, page: number, per_page }.also_as("weekly_goals")?, goals))
+        let page = store::page(r, &user, status, &query)?;
+        let goals = page.items.clone();
+        Ok((page.also_as("weekly_goals")?, goals))
     })
     .await?;
     Ok(Json(reply))
@@ -194,7 +183,7 @@ pub struct Weeks {
 pub async fn stats(c: Ctx, Query(q): Query<Weeks>) -> Result<Json<GoalStats>> {
     let user = c.user()?;
     let stats = read_fresh(&c, move |r| {
-        let goals = store::of_user(r, user.id, None, q.weeks.map(i64::from), 0)?;
+        let goals = store::of_user(r, user.id, q.weeks.map(i64::from))?;
         Ok((statistics(&goals)?, goals))
     })
     .await?;

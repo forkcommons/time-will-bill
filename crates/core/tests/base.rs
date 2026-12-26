@@ -3,6 +3,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use tokio_stream::StreamExt;
 use twb_core::axum::http::StatusCode;
 use twb_core::axum::response::Response;
 use twb_core::serde_json::{Value, json};
@@ -355,7 +356,7 @@ async fn settings_are_typed_and_secrets_are_sealed() {
 async fn events_reach_listeners_and_live_screens() {
     let (app, heard) = app().await;
     let member = app.member().await;
-    assert_eq!(member.get("/api/v1/live").await.status, 200);
+    let mut screen = member.stream("/api/v1/live").await;
     assert_eq!(app.anonymous().get("/api/v1/live").await.status, 401);
     assert_eq!(
         member
@@ -365,6 +366,16 @@ async fn events_reach_listeners_and_live_screens() {
         204
     );
     member.get("/api/v1/me").await;
+    let frame = tokio::time::timeout(std::time::Duration::from_secs(5), screen.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    // The name and the id only, never the whole payload.
+    assert_eq!(
+        std::str::from_utf8(&frame).unwrap(),
+        "data: {\"name\":\"thing.made\",\"id\":7}\n\n"
+    );
     assert_eq!(*heard.lock().unwrap(), [7]);
     assert_eq!(
         app.events().await,

@@ -24,7 +24,7 @@ def describe(file):
         # Windows PowerShell writes redirected output as UTF-16.
         text = raw.decode("utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig")
     else:
-        run = subprocess.run(["cargo", "run", "-q", "-p", "twb-server", "--", "--describe"], cwd=ROOT,
+        run = subprocess.run(["cargo", "run", "-q", "-j", "6", "-p", "twb-server", "--", "--describe"], cwd=ROOT,
                              capture_output=True, encoding="utf-8")
         if run.returncode:
             sys.exit("twb --describe failed:\n" + run.stderr[-3000:])
@@ -124,6 +124,10 @@ def main():
                 kinds.add(kind)
                 if kind == "none":
                     ok = len(target) > 0
+                elif kind == "test":
+                    # The crate may be written twb-goals or twb_goals.
+                    crate, _, test = target.partition("::")
+                    ok = f"{crate.replace('_', '-')}::{test}" in known["test"]
                 elif kind == "screen":
                     ok = shape(target) in known["screen"]
                 else:

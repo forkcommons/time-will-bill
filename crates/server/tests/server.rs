@@ -23,6 +23,25 @@ fn get(url: &str) -> (u16, String, reqwest::header::HeaderMap) {
     })
 }
 
+/// A POST as it comes through a proxy.
+fn post_from_outside(url: &str, body: &serde_json::Value) -> u16 {
+    let runtime = twb_core::tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let request = client
+            .post(url)
+            .header("x-twb", "1")
+            .header("x-forwarded-for", "192.0.2.9");
+        let request = request
+            .header("content-type", "application/json")
+            .body(body.to_string());
+        request.send().await.unwrap().status().as_u16()
+    })
+}
+
 #[test]
 fn every_area_of_the_list_has_its_crate_and_is_registered() {
     let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/areas.json");
@@ -124,10 +143,24 @@ fn the_program_starts_and_answers_with_safe_headers() {
             page.contains("<html") || page.contains("<!doctype"),
             "{page}"
         );
-        assert!(
-            data.join("twb.db").exists()
-                && data.join("secret.key").exists()
-                && data.join("logs").is_dir()
+        assert!(data.join("twb.db").exists() && data.join("secret.key").exists());
+
+        // The code in the log opens the setup to someone who is not at this computer.
+        let code = (0..100)
+            .find_map(|_| {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                std::fs::read_dir(data.join("logs")).unwrap().find_map(|f| {
+                    let text = std::fs::read_to_string(f.unwrap().path()).unwrap();
+                    let after = text.split("needs this code: ").nth(1)?;
+                    Some(after.split_whitespace().next()?.to_owned())
+                })
+            })
+            .expect("the log has the code");
+        let setup = serde_json::json!({"company_name": "A Test Office", "username": "owner",
+            "password": "a-test-password", "code": code});
+        assert_eq!(
+            post_from_outside(&format!("{url}/api/v1/setup"), &setup),
+            201
         );
     }));
     // Only the process that was started here.
