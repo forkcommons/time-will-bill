@@ -79,7 +79,9 @@ pub async fn import(c: Ctx, upload: Upload) -> Result<(StatusCode, Json<ImportRe
     ))
 }
 
-fn int_or_text<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Option<i64>, D::Error> {
+fn int_or_text<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Option<i64>, D::Error> {
     use serde::de::Error as _;
     let value = Value::deserialize(d)?;
     match value {

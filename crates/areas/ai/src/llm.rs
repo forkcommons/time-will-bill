@@ -259,7 +259,7 @@ pub fn config(r: &Reader) -> Result<AiConfig> {
 }
 
 pub fn is_enabled(r: &Reader) -> Result<bool> {
-    Ok(r.setting::<bool>("ai_enabled")?)
+    r.setting::<bool>("ai_enabled")
 }
 
 impl AiConfig {
@@ -489,10 +489,7 @@ pub fn extract_actions(content: &str) -> Vec<Action> {
                     .get("label")
                     .and_then(Value::as_str)
                     .map(str::to_owned),
-                payload: object
-                    .get("payload")
-                    .cloned()
-                    .unwrap_or_else(|| json!({})),
+                payload: object.get("payload").cloned().unwrap_or_else(|| json!({})),
             });
         }
         // The old helper stops at the first block that holds an actions list.
@@ -560,7 +557,9 @@ pub fn parse_datetime(value: Option<&Value>) -> Option<Instant> {
         }
     }
     if let Ok(date) = chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d") {
-        return Some(Instant::from_unix(date.and_hms_opt(0, 0, 0)?.and_utc().timestamp()));
+        return Some(Instant::from_unix(
+            date.and_hms_opt(0, 0, 0)?.and_utc().timestamp(),
+        ));
     }
     None
 }
@@ -658,9 +657,7 @@ pub async fn summarize(
                 ));
             }
             let loaded = c.read(move |r| User::load(r, id)).await?;
-            loaded.ok_or_else(|| {
-                ai_error(StatusCode::NOT_FOUND, "not_found", "User not found.")
-            })?
+            loaded.ok_or_else(|| ai_error(StatusCode::NOT_FOUND, "not_found", "User not found."))?
         }
         _ => user.clone(),
     };
@@ -836,8 +833,7 @@ pub async fn confirm_action(c: &Ctx, user: &User, action: &Value) -> Result<Conf
                 .filter(|m| *m != 0)
                 .unwrap_or(60)
                 .max(1);
-            let end_time =
-                parse_datetime(payload.get("end_time")).unwrap_or(now);
+            let end_time = parse_datetime(payload.get("end_time")).unwrap_or(now);
             let start_time = parse_datetime(payload.get("start_time"))
                 .unwrap_or_else(|| end_time.add_seconds(-duration_minutes * 60));
             if end_time < start_time {
@@ -858,14 +854,8 @@ pub async fn confirm_action(c: &Ctx, user: &User, action: &Value) -> Result<Conf
                         .filter(|s| !s.is_empty())
                 })
                 .unwrap_or("");
-            let tags = payload
-                .get("tags")
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            let billable = payload
-                .get("billable")
-                .map(python_truthy)
-                .unwrap_or(true);
+            let tags = payload.get("tags").and_then(Value::as_str).unwrap_or("");
+            let billable = payload.get("billable").map(python_truthy).unwrap_or(true);
             let notes = notes.to_owned();
             let tags = tags.to_owned();
             let actor = user.clone();

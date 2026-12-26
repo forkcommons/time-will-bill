@@ -78,6 +78,7 @@ async fn seed_work(app: &TestApp, user_id: i64) -> Seed {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn entry(
     app: &TestApp,
     user_id: i64,
@@ -139,19 +140,38 @@ async fn provider_reply(
     if model == "slow" {
         tokio::time::sleep(std::time::Duration::from_millis(1800)).await;
     }
-    let fields_ok = !model.is_empty()
-        && body
-            .get("messages")
-            .and_then(Value::as_array)
-            .is_some_and(|m| !m.is_empty())
-        && body
-            .get("temperature")
-            .and_then(Value::as_f64)
-            .is_some()
-        && body
-            .get("max_tokens")
-            .and_then(Value::as_u64)
-            .is_some();
+    let headers_ok = headers
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.to_ascii_lowercase().starts_with("application/json"))
+        && headers
+            .get("accept")
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.contains("application/json"));
+    let keys_ok = body.as_object().is_some_and(|o| {
+        o.keys()
+            .all(|k| ["model", "messages", "temperature", "max_tokens"].contains(&k.as_str()))
+    });
+    let messages_ok = body
+        .get("messages")
+        .and_then(Value::as_array)
+        .is_some_and(|list| {
+            !list.is_empty()
+                && list.iter().all(|m| {
+                    m.as_object().is_some_and(|o| {
+                        o.get("role")
+                            .and_then(Value::as_str)
+                            .is_some_and(|r| matches!(r, "system" | "user" | "assistant"))
+                            && o.contains_key("content")
+                    })
+                })
+        });
+    let fields_ok = headers_ok
+        && keys_ok
+        && messages_ok
+        && !model.is_empty()
+        && body.get("temperature").and_then(Value::as_f64).is_some()
+        && body.get("max_tokens").and_then(Value::as_u64).is_some();
     let auth_ok = state
         .auth
         .as_ref()
@@ -248,7 +268,9 @@ async fn the_ai_helper_is_off_until_the_office_turns_it_on() {
     assert_eq!(preview.json["code"], "ai_disabled");
     assert_eq!(preview.json["error_code"], "ai_disabled");
     assert_eq!(preview.json["ok"], false);
-    let chat = member.post("/api/ai/chat", json!({"prompt": "Hello"})).await;
+    let chat = member
+        .post("/api/ai/chat", json!({"prompt": "Hello"}))
+        .await;
     assert_eq!(chat.status, 503, "{}", chat.json);
     let confirm = member
         .post(
@@ -273,8 +295,28 @@ async fn context_preview_needs_the_flag_and_shows_the_context() {
     let app = app().await;
     let member = app.member().await;
     let seed = seed_work(&app, member.user_id).await;
-    entry(&app, member.user_id, seed.project, Some(seed.task), "2026-03-02", 8, 3600, "First pass").await;
-    entry(&app, member.user_id, seed.project, Some(seed.task), "2026-03-03", 9, 7200, "Second pass").await;
+    entry(
+        &app,
+        member.user_id,
+        seed.project,
+        Some(seed.task),
+        "2026-03-02",
+        8,
+        3600,
+        "First pass",
+    )
+    .await;
+    entry(
+        &app,
+        member.user_id,
+        seed.project,
+        Some(seed.task),
+        "2026-03-03",
+        9,
+        7200,
+        "Second pass",
+    )
+    .await;
     configure(&app, "ollama", "", "", "").await;
 
     let reply = member.get("/api/ai/context-preview").await;
@@ -300,6 +342,17 @@ async fn context_preview_needs_the_flag_and_shows_the_context() {
     assert_eq!(context["assigned_tasks"][0]["project_name"], "Acme work");
     assert_eq!(context["projects"][0]["client"], "Acme");
     assert_eq!(context["projects"][0]["actual_hours"], json!(3));
+    // The full context has the deterministic suggestions; the preview keeps eight of each list.
+    let built = app
+        .read(move |r| {
+            let user = twb_core::User::load(r, member.user_id)?
+                .ok_or_else(|| twb_core::Error::not_found("no user"))?;
+            twb_ai::context::build(r, &user, None, 40)
+        })
+        .await;
+    assert_eq!(built.deterministic_suggestions.len(), 1);
+    assert_eq!(built.deterministic_suggestions[0].kind, "pattern");
+    assert_eq!(built.user.username, member.username);
 
     let key = app.api_key(&member, &["read:ai"]).await;
     let v1 = key.get("/api/v1/ai/context-preview").await;
@@ -315,7 +368,14 @@ async fn test_connection_and_chat_call_the_provider_with_the_old_request() {
     let app = app().await;
     let admin = app.admin().await;
     let member = app.member().await;
-    configure(&app, "openai", "https://api.example.test", "gpt-test", "sk-test").await;
+    configure(
+        &app,
+        "openai",
+        "https://api.example.test",
+        "gpt-test",
+        "sk-test",
+    )
+    .await;
     let seen = stand_in(&app, Some("Bearer sk-test")).await;
 
     let tested = admin.post("/api/ai/test", json!({})).await;
@@ -328,17 +388,28 @@ async fn test_connection_and_chat_call_the_provider_with_the_old_request() {
     assert_eq!(refused.status, 403, "{}", refused.json);
 
     let chat = member
-        .post("/api/ai/chat", json!({"prompt": "What next?", "history": [{"role": "user", "content": "hi"}]}))
+        .post(
+            "/api/ai/chat",
+            json!({"prompt": "What next?", "history": [{"role": "user", "content": "hi"}]}),
+        )
         .await;
     assert_eq!(chat.status, 200, "{}", chat.json);
     assert_eq!(chat.json["ok"], true);
-    assert!(chat.json["reply"].as_str().unwrap().contains("Here is what I found"));
+    assert!(
+        chat.json["reply"]
+            .as_str()
+            .unwrap()
+            .contains("Here is what I found")
+    );
     let actions = chat.json["actions"].as_array().unwrap();
     assert_eq!(actions.len(), 2);
     assert_eq!(actions[0]["type"], "start_timer");
     assert_eq!(actions[0]["label"], "Start timer on Acme");
     assert_eq!(actions[0]["payload"]["project_id"], 1);
-    assert_eq!(chat.json["context_preview"]["summary"]["open_task_count"], 0);
+    assert_eq!(
+        chat.json["context_preview"]["summary"]["open_task_count"],
+        0
+    );
     assert_eq!(chat.json["provider"]["model"], "gpt-test");
 
     let calls = seen.lock().expect("seen").clone();
@@ -348,8 +419,18 @@ async fn test_connection_and_chat_call_the_provider_with_the_old_request() {
     assert_eq!(call["body"]["model"], "gpt-test");
     let messages = call["body"]["messages"].as_array().unwrap();
     assert!(messages.len() >= 4);
-    assert!(messages[0]["content"].as_str().unwrap().contains("Supported action types are create_time_entry"));
-    assert!(messages[1]["content"].as_str().unwrap().starts_with("Time Will Bill context:"));
+    assert!(
+        messages[0]["content"]
+            .as_str()
+            .unwrap()
+            .contains("Supported action types are create_time_entry")
+    );
+    assert!(
+        messages[1]["content"]
+            .as_str()
+            .unwrap()
+            .starts_with("Time Will Bill context:")
+    );
     assert_eq!(messages[2], json!({"role": "user", "content": "hi"}));
     assert_eq!(messages.last().unwrap()["content"], "What next?");
     assert_eq!(call["body"]["max_tokens"], 700);
@@ -372,22 +453,49 @@ async fn test_connection_and_chat_call_the_provider_with_the_old_request() {
 async fn provider_errors_keep_their_status_and_codes() {
     let app = app().await;
     let member = app.member().await;
-    configure(&app, "openai", "https://api.example.test", "error-401", "sk-test").await;
+    configure(
+        &app,
+        "openai",
+        "https://api.example.test",
+        "error-401",
+        "sk-test",
+    )
+    .await;
     let _seen = stand_in(&app, Some("Bearer sk-test")).await;
-    let reply = member.post("/api/ai/chat", json!({"prompt": "Hello"})).await;
+    let reply = member
+        .post("/api/ai/chat", json!({"prompt": "Hello"}))
+        .await;
     assert_eq!(reply.status, 401, "{}", reply.json);
     assert_eq!(reply.json["code"], "ai_provider_error");
     assert_eq!(reply.json["error_code"], "ai_provider_error");
 
-    configure(&app, "openai", "https://api.example.test", "error-429", "sk-test").await;
-    let reply = member.post("/api/ai/chat", json!({"prompt": "Hello"})).await;
+    configure(
+        &app,
+        "openai",
+        "https://api.example.test",
+        "error-429",
+        "sk-test",
+    )
+    .await;
+    let reply = member
+        .post("/api/ai/chat", json!({"prompt": "Hello"}))
+        .await;
     assert_eq!(reply.status, 429, "{}", reply.json);
     assert_eq!(reply.json["code"], "ai_provider_error");
 
-    configure(&app, "openai", "https://api.example.test", "slow", "sk-test").await;
+    configure(
+        &app,
+        "openai",
+        "https://api.example.test",
+        "slow",
+        "sk-test",
+    )
+    .await;
     app.write(|tx| tx.set_setting("ai_timeout_seconds", "1"))
         .await;
-    let reply = member.post("/api/ai/chat", json!({"prompt": "Hello"})).await;
+    let reply = member
+        .post("/api/ai/chat", json!({"prompt": "Hello"}))
+        .await;
     assert_eq!(reply.status, 504, "{}", reply.json);
     assert_eq!(reply.json["code"], "ai_timeout");
 }
@@ -397,11 +505,20 @@ async fn an_empty_prompt_and_a_missing_key_are_refused() {
     let app = app().await;
     let member = app.member().await;
     configure(&app, "openai", "https://api.example.test", "gpt-test", "").await;
-    let no_key = member.post("/api/ai/chat", json!({"prompt": "Hello"})).await;
+    let no_key = member
+        .post("/api/ai/chat", json!({"prompt": "Hello"}))
+        .await;
     assert_eq!(no_key.status, 400, "{}", no_key.json);
     assert_eq!(no_key.json["code"], "ai_missing_api_key");
 
-    configure(&app, "openai", "https://api.example.test", "gpt-test", "sk-test").await;
+    configure(
+        &app,
+        "openai",
+        "https://api.example.test",
+        "gpt-test",
+        "sk-test",
+    )
+    .await;
     let _seen = stand_in(&app, Some("Bearer sk-test")).await;
     let empty = member.post("/api/ai/chat", json!({"prompt": "   "})).await;
     assert_eq!(empty.status, 400, "{}", empty.json);
@@ -413,7 +530,9 @@ async fn a_local_model_needs_the_private_addresses_setting() {
     let app = app().await;
     let member = app.member().await;
     configure(&app, "ollama", "", "", "").await;
-    let reply = member.post("/api/ai/chat", json!({"prompt": "Hello"})).await;
+    let reply = member
+        .post("/api/ai/chat", json!({"prompt": "Hello"}))
+        .await;
     assert_eq!(reply.status, 400, "{}", reply.json);
     assert_eq!(reply.json["code"], "private_address");
 }
@@ -479,15 +598,32 @@ async fn confirmed_actions_start_a_timer_and_create_an_entry() {
         .await;
     assert_eq!(summary.status, 200, "{}", summary.json);
     assert_eq!(summary.json["summary"], "All good");
+    // The API-key door adds success and keeps the old result.
+    let key = app.api_key(&member, &["write:ai"]).await;
+    let v1_summary = key
+        .post(
+            "/api/v1/ai/actions/confirm",
+            json!({"action": {"type": "summary", "payload": {"text": "All good"}}}),
+        )
+        .await;
+    assert_eq!(v1_summary.status, 200, "{}", v1_summary.json);
+    assert_eq!(v1_summary.json["success"], true);
+    assert_eq!(v1_summary.json["summary"], "All good");
 
     let unsupported = member
-        .post("/api/ai/actions/confirm", json!({"action": {"type": "delete_everything"}}))
+        .post(
+            "/api/ai/actions/confirm",
+            json!({"action": {"type": "delete_everything"}}),
+        )
         .await;
     assert_eq!(unsupported.status, 400, "{}", unsupported.json);
     assert_eq!(unsupported.json["code"], "unsupported_action");
 
     let no_project = member
-        .post("/api/ai/actions/confirm", json!({"action": {"type": "start_timer", "payload": {}}}))
+        .post(
+            "/api/ai/actions/confirm",
+            json!({"action": {"type": "start_timer", "payload": {}}}),
+        )
         .await;
     assert_eq!(no_project.status, 400, "{}", no_project.json);
     assert_eq!(no_project.json["code"], "validation_error");
@@ -501,7 +637,10 @@ async fn confirmed_actions_start_a_timer_and_create_an_entry() {
         )
         .await;
     assert_eq!(backwards.status, 400, "{}", backwards.json);
-    assert_eq!(backwards.json["error"], "End time must be after start time.");
+    assert_eq!(
+        backwards.json["error"],
+        "End time must be after start time."
+    );
 }
 
 #[tokio::test]
@@ -543,9 +682,36 @@ async fn summarize_entries_checks_the_range_and_permission() {
     let admin = app.admin().await;
     let member = app.member().await;
     let seed = seed_work(&app, member.user_id).await;
-    entry(&app, member.user_id, seed.project, Some(seed.task), "2026-03-02", 8, 7200, "Work A").await;
-    entry(&app, member.user_id, seed.project, Some(seed.task), "2026-03-03", 9, 3600, "Work B").await;
-    configure(&app, "openai", "https://api.example.test", "gpt-test", "sk-test").await;
+    entry(
+        &app,
+        member.user_id,
+        seed.project,
+        Some(seed.task),
+        "2026-03-02",
+        8,
+        7200,
+        "Work A",
+    )
+    .await;
+    entry(
+        &app,
+        member.user_id,
+        seed.project,
+        Some(seed.task),
+        "2026-03-03",
+        9,
+        3600,
+        "Work B",
+    )
+    .await;
+    configure(
+        &app,
+        "openai",
+        "https://api.example.test",
+        "gpt-test",
+        "sk-test",
+    )
+    .await;
     let seen = stand_in(&app, Some("Bearer sk-test")).await;
     let key = app.api_key(&member, &["read:ai"]).await;
 
@@ -565,9 +731,7 @@ async fn summarize_entries_checks_the_range_and_permission() {
     assert_eq!(reply.json["date_range"]["start"], "2026-03-01T00:00:00Z");
     assert_eq!(reply.json["date_range"]["end"], "2026-03-04T23:59:59Z");
     let calls = seen.lock().expect("seen").clone();
-    let prompt = calls
-        .last()
-        .unwrap()["body"]["messages"][1]["content"]
+    let prompt = calls.last().unwrap()["body"]["messages"][1]["content"]
         .as_str()
         .unwrap();
     assert!(prompt.contains("Total hours: 3"));
@@ -583,7 +747,10 @@ async fn summarize_entries_checks_the_range_and_permission() {
         )
         .await;
     assert_eq!(refused.status, 403, "{}", refused.json);
-    assert_eq!(refused.json["error"], "You cannot summarize another user's entries.");
+    assert_eq!(
+        refused.json["error"],
+        "You cannot summarize another user's entries."
+    );
     let admin_key = app.api_key(&admin, &["read:ai"]).await;
     let allowed = admin_key
         .post(
@@ -624,7 +791,10 @@ async fn summarize_entries_checks_the_range_and_permission() {
         .post("/api/v1/ai/summarize-entries", json!({"date_range": []}))
         .await;
     assert_eq!(not_object.status, 400, "{}", not_object.json);
-    assert_eq!(not_object.json["error"], "date_range with start and end is required.");
+    assert_eq!(
+        not_object.json["error"],
+        "date_range with start and end is required."
+    );
 }
 
 #[tokio::test]
@@ -632,10 +802,47 @@ async fn suggest_returns_deterministic_and_rich_items() {
     let app = app().await;
     let member = app.member().await;
     let seed = seed_work(&app, member.user_id).await;
-    entry(&app, member.user_id, seed.project, Some(seed.task), "2026-03-02", 8, 3600, "Write docs").await;
-    entry(&app, member.user_id, seed.project, Some(seed.task), "2026-03-03", 9, 7200, "Write docs more").await;
-    entry(&app, member.user_id, seed.project, Some(seed.task), "2026-03-04", 8, 1800, "Write docs today").await;
-    configure(&app, "openai", "https://api.example.test", "gpt-test", "sk-test").await;
+    entry(
+        &app,
+        member.user_id,
+        seed.project,
+        Some(seed.task),
+        "2026-03-02",
+        8,
+        3600,
+        "Write docs",
+    )
+    .await;
+    entry(
+        &app,
+        member.user_id,
+        seed.project,
+        Some(seed.task),
+        "2026-03-03",
+        9,
+        7200,
+        "Write docs more",
+    )
+    .await;
+    entry(
+        &app,
+        member.user_id,
+        seed.project,
+        Some(seed.task),
+        "2026-03-04",
+        8,
+        1800,
+        "Write docs today",
+    )
+    .await;
+    configure(
+        &app,
+        "openai",
+        "https://api.example.test",
+        "gpt-test",
+        "sk-test",
+    )
+    .await;
     let _seen = stand_in(&app, Some("Bearer sk-test")).await;
 
     let reply = member.get("/api/ai/suggest").await;
@@ -664,7 +871,10 @@ async fn suggest_returns_deterministic_and_rich_items() {
     let rich = member.get("/api/ai/suggest?rich=yes").await;
     assert_eq!(rich.status, 200, "{}", rich.json);
     let items = rich.json["suggestions"].as_array().unwrap();
-    let ai_item = items.iter().find(|i| i["source"] == "ai").expect("rich item");
+    let ai_item = items
+        .iter()
+        .find(|i| i["source"] == "ai")
+        .expect("rich item");
     assert_eq!(ai_item["project_id"], 1);
     assert_eq!(ai_item["project_name"], "Acme work");
     assert_eq!(ai_item["task_id"], Value::Null);
@@ -675,10 +885,23 @@ async fn suggest_returns_deterministic_and_rich_items() {
     assert!(!items.iter().any(|i| i["project_id"] == 999));
 
     // A provider error leaves the deterministic suggestions in place, as before.
-    configure(&app, "openai", "https://api.example.test", "error-401", "sk-test").await;
+    configure(
+        &app,
+        "openai",
+        "https://api.example.test",
+        "error-401",
+        "sk-test",
+    )
+    .await;
     let fallback = member.get("/api/ai/suggest?rich=1").await;
     assert_eq!(fallback.status, 200, "{}", fallback.json);
-    assert!(fallback.json["suggestions"].as_array().unwrap().iter().all(|i| i["source"] == "deterministic"));
+    assert!(
+        fallback.json["suggestions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|i| i["source"] == "deterministic")
+    );
 }
 
 #[tokio::test]
@@ -709,23 +932,99 @@ async fn suggestions_cover_deadlines_time_of_day_and_project_keywords() {
         Ok(())
     })
     .await;
-    entry(&app, member.user_id, seed.project, Some(2), "2026-03-04", 10, 3600, "Started the report").await;
-    entry(&app, member.user_id, seed.project, Some(seed.task), "2026-03-03", 8, 3600, "Design work").await;
-    entry(&app, member.user_id, seed.project, Some(seed.task), "2026-03-02", 8, 3600, "Design work two").await;
-    entry(&app, member.user_id, seed.project, Some(3), "2026-03-02", 9, 3600, "Busy three work").await;
-    entry(&app, member.user_id, seed.project, Some(3), "2026-03-03", 9, 3600, "Busy three more").await;
-    entry(&app, member.user_id, seed.project, Some(4), "2026-03-02", 17, 3600, "Busy four work").await;
-    entry(&app, member.user_id, seed.project, Some(4), "2026-03-03", 17, 3600, "Busy four more").await;
+    entry(
+        &app,
+        member.user_id,
+        seed.project,
+        Some(2),
+        "2026-03-04",
+        10,
+        3600,
+        "Started the report",
+    )
+    .await;
+    entry(
+        &app,
+        member.user_id,
+        seed.project,
+        Some(seed.task),
+        "2026-03-03",
+        8,
+        3600,
+        "Design work",
+    )
+    .await;
+    entry(
+        &app,
+        member.user_id,
+        seed.project,
+        Some(seed.task),
+        "2026-03-02",
+        8,
+        3600,
+        "Design work two",
+    )
+    .await;
+    entry(
+        &app,
+        member.user_id,
+        seed.project,
+        Some(3),
+        "2026-03-02",
+        9,
+        3600,
+        "Busy three work",
+    )
+    .await;
+    entry(
+        &app,
+        member.user_id,
+        seed.project,
+        Some(3),
+        "2026-03-03",
+        9,
+        3600,
+        "Busy three more",
+    )
+    .await;
+    entry(
+        &app,
+        member.user_id,
+        seed.project,
+        Some(4),
+        "2026-03-02",
+        17,
+        3600,
+        "Busy four work",
+    )
+    .await;
+    entry(
+        &app,
+        member.user_id,
+        seed.project,
+        Some(4),
+        "2026-03-03",
+        17,
+        3600,
+        "Busy four more",
+    )
+    .await;
 
     let suggestions = app
         .read(move |r| twb_ai::suggest::get_time_entry_suggestions(r, member.user_id, 10))
         .await;
-    let deadline = suggestions.iter().find(|s| s.kind == "deadline").expect("deadline");
+    let deadline = suggestions
+        .iter()
+        .find(|s| s.kind == "deadline")
+        .expect("deadline");
     assert_eq!(deadline.task_id, Some(2));
     assert_eq!(deadline.urgency.as_deref(), Some("high"));
     assert_eq!(deadline.confidence, twb_core::Dec4::parse("0.9").unwrap());
     assert_eq!(deadline.reason, "Deadline in 1 days");
-    assert_eq!(deadline.suggested_duration, twb_core::Dec4::from_int(4).unwrap());
+    assert_eq!(
+        deadline.suggested_duration,
+        twb_core::Dec4::from_int(4).unwrap()
+    );
     let pattern = suggestions
         .iter()
         .find(|s| s.kind == "pattern" && s.task_id == Some(seed.task))
@@ -733,18 +1032,33 @@ async fn suggestions_cover_deadlines_time_of_day_and_project_keywords() {
     assert_eq!(pattern.task_id, Some(seed.task));
     assert_eq!(pattern.confidence, twb_core::Dec4::parse("0.2").unwrap());
     assert_eq!(pattern.reason, "You've logged time here 2 times recently");
+    assert_eq!(
+        pattern.suggested_duration,
+        twb_core::Dec4::from_int(1).unwrap()
+    );
     // The entry at 10:00 UTC matches the 10:00 office hour.
-    let time_pattern = suggestions.iter().find(|s| s.kind == "time_pattern").expect("time pattern");
-    assert_eq!(time_pattern.reason, "You usually work on Acme work around this time");
+    let time_pattern = suggestions
+        .iter()
+        .find(|s| s.kind == "time_pattern")
+        .expect("time pattern");
+    assert_eq!(
+        time_pattern.reason,
+        "You usually work on Acme work around this time"
+    );
 
     let project = app
-        .read(move |r| twb_ai::suggest::get_project_suggestion(r, "Please rebuild the website", member.user_id))
+        .read(move |r| {
+            twb_ai::suggest::get_project_suggestion(r, "Please rebuild the website", member.user_id)
+        })
         .await
         .expect("project guess");
     assert_eq!(project.project_id, 1);
     assert_eq!(project.project_name, "Acme work");
     assert_eq!(project.confidence, twb_core::Dec4::parse("0.4").unwrap());
-    assert_eq!(project.reason, "Keyword match with project name/description");
+    assert_eq!(
+        project.reason,
+        "Keyword match with project name/description"
+    );
     let none = app
         .read(move |r| twb_ai::suggest::get_project_suggestion(r, "zzzz qqqq", member.user_id))
         .await;
@@ -756,10 +1070,42 @@ async fn notes_suggestions_are_recent_unique_and_scoped_to_a_project() {
     let app = app().await;
     let member = app.member().await;
     let seed = seed_work(&app, member.user_id).await;
-    entry(&app, member.user_id, seed.project, None, "2026-03-02", 8, 3600, "First pass through the annexes").await;
-    entry(&app, member.user_id, seed.project, None, "2026-03-03", 9, 3600, "first pass through the annexes").await;
-    entry(&app, member.user_id, seed.project, None, "2026-03-03", 10, 3600, "  ").await;
-    let reply = member.get("/api/timer/notes-suggestions?project_id=1").await;
+    entry(
+        &app,
+        member.user_id,
+        seed.project,
+        None,
+        "2026-03-02",
+        8,
+        3600,
+        "First pass through the annexes",
+    )
+    .await;
+    entry(
+        &app,
+        member.user_id,
+        seed.project,
+        None,
+        "2026-03-03",
+        9,
+        3600,
+        "first pass through the annexes",
+    )
+    .await;
+    entry(
+        &app,
+        member.user_id,
+        seed.project,
+        None,
+        "2026-03-03",
+        10,
+        3600,
+        "  ",
+    )
+    .await;
+    let reply = member
+        .get("/api/timer/notes-suggestions?project_id=1")
+        .await;
     assert_eq!(reply.status, 200, "{}", reply.json);
     assert_eq!(reply.json["ok"], true);
     assert_eq!(
@@ -774,7 +1120,14 @@ async fn notes_suggestions_are_recent_unique_and_scoped_to_a_project() {
 async fn a_receipt_is_read_by_the_chosen_ai_and_nothing_is_saved() {
     let app = app().await;
     let member = app.member().await;
-    configure(&app, "openai", "https://api.example.test", "gpt-test", "sk-test").await;
+    configure(
+        &app,
+        "openai",
+        "https://api.example.test",
+        "gpt-test",
+        "sk-test",
+    )
+    .await;
     let seen = stand_in(&app, Some("Bearer sk-test")).await;
 
     let reply = member
@@ -853,7 +1206,9 @@ async fn a_receipt_is_read_by_the_chosen_ai_and_nothing_is_saved() {
         .await;
     assert_eq!(pdf.status, 400, "{}", pdf.json);
 
-    let empty = member.post("/api/v1/ai/read-receipt", json!({"text": " "})).await;
+    let empty = member
+        .post("/api/v1/ai/read-receipt", json!({"text": " "}))
+        .await;
     assert_eq!(empty.status, 400, "{}", empty.json);
 
     // Nothing was saved by reading.
@@ -876,7 +1231,11 @@ async fn receipt_reading_needs_the_ai_helper() {
 
 #[tokio::test]
 async fn the_categorizer_and_reply_parsers_keep_the_old_rules() {
-    let text = twb_ai::categorize::categorize_time_entry(Some("Fix code bug in the API"), Some("Website"), None);
+    let text = twb_ai::categorize::categorize_time_entry(
+        Some("Fix code bug in the API"),
+        Some("Website"),
+        None,
+    );
     assert_eq!(text.category, "development");
     assert_eq!(text.confidence, twb_core::Dec4::parse("1").unwrap());
     assert!(text.all_matches["development"] >= 3);
@@ -900,7 +1259,8 @@ async fn the_categorizer_and_reply_parsers_keep_the_old_rules() {
     assert_eq!(batch[&7].category, "documentation");
     assert_eq!(batch[&8].category, "support");
 
-    let score = twb_ai::categorize::calculate_match_score("design review", "Design review", None).unwrap();
+    let score =
+        twb_ai::categorize::calculate_match_score("design review", "Design review", None).unwrap();
     assert_eq!(score, twb_core::Dec4::parse("1").unwrap());
     let zero = twb_ai::categorize::calculate_match_score("write docs", "Website", None).unwrap();
     assert_eq!(zero, twb_core::Dec4::ZERO);
@@ -940,6 +1300,18 @@ async fn the_categorizer_and_reply_parsers_keep_the_old_rules() {
         twb_ai::llm::extract_actions("```json\n{\"actions\": []}\n```").len(),
         0
     );
+    assert_eq!(
+        twb_ai::suggest::confidence_label(twb_core::Dec4::parse("0.7").unwrap()),
+        "high"
+    );
+    assert_eq!(
+        twb_ai::suggest::confidence_label(twb_core::Dec4::parse("0.4").unwrap()),
+        "medium"
+    );
+    assert_eq!(
+        twb_ai::suggest::confidence_label(twb_core::Dec4::parse("0.39").unwrap()),
+        "low"
+    );
 }
 
 #[tokio::test]
@@ -947,10 +1319,22 @@ async fn categorization_helpers_find_projects_tasks_and_user_patterns() {
     let app = app().await;
     let member = app.member().await;
     let seed = seed_work(&app, member.user_id).await;
-    entry(&app, member.user_id, seed.project, Some(seed.task), "2026-03-02", 8, 3600, "Fix code bug").await;
+    entry(
+        &app,
+        member.user_id,
+        seed.project,
+        Some(seed.task),
+        "2026-03-02",
+        8,
+        3600,
+        "Fix code bug",
+    )
+    .await;
 
     let project = app
-        .read(move |r| twb_ai::categorize::suggest_project_for_entry(r, "website redesign", member.user_id))
+        .read(move |r| {
+            twb_ai::categorize::suggest_project_for_entry(r, "website redesign", member.user_id)
+        })
         .await
         .expect("project guess");
     assert_eq!(project.project_id, 1);
@@ -975,7 +1359,10 @@ async fn receipt_reply_parsing_takes_fenced_json_and_stays_a_guess() {
         "Here is the receipt:\n```json\n{\"vendor\":\"  Café X \",\"date\":\"04/03/2026\",\"total\":\"12,50\",\"currency\":\"eur\",\"items\":[{\"description\":\"Tea\",\"amount\":2.5},{\"bad\":1}]}\n```",
     );
     assert_eq!(data.vendor.as_deref(), Some("Café X"));
-    assert_eq!(data.date, Some(twb_core::Date::parse("2026-03-04").unwrap()));
+    assert_eq!(
+        data.date,
+        Some(twb_core::Date::parse("2026-03-04").unwrap())
+    );
     assert_eq!(data.total, Some(twb_core::Dec4::parse("12.5").unwrap()));
     assert_eq!(data.currency, "EUR");
     assert_eq!(data.items.len(), 1);
@@ -1009,8 +1396,6 @@ async fn the_ai_settings_page_is_office_only() {
     assert_eq!(saved.status, 200, "{}", saved.json);
     // A secret is never sent back.
     assert_eq!(saved.json["ai_api_key"], "");
-    let secret = app
-        .read(|r| Ok(r.secret_setting("ai_api_key")?))
-        .await;
+    let secret = app.read(|r| r.secret_setting("ai_api_key")).await;
     assert_eq!(secret, "sk-sealed");
 }

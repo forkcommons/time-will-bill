@@ -1,9 +1,9 @@
 //! Bank statements and matching, through the real doors.
 
+use twb_core::Dec4;
 use twb_core::rusqlite::params;
 use twb_core::serde_json::{Value, json};
 use twb_core::testing::{Client, TestApp};
-use twb_core::Dec4;
 
 const BASE: &str = "/api/v1/bank";
 
@@ -47,7 +47,12 @@ async fn seed_invoice(
     .await
 }
 
-async fn import(who: &Client, name: &str, bytes: Vec<u8>, account: Option<&str>) -> twb_core::testing::Reply {
+async fn import(
+    who: &Client,
+    name: &str,
+    bytes: Vec<u8>,
+    account: Option<&str>,
+) -> twb_core::testing::Reply {
     let mut body = Vec::new();
     let boundary = "----twbbankboundary";
     body.extend_from_slice(
@@ -152,9 +157,20 @@ async fn bad_or_empty_statements_are_refused_or_reported() {
     let admin = app.admin().await;
     let bad = import(&admin, "bad.xml", b"<Document><Ntry>".to_vec(), None).await;
     assert_eq!(bad.status, 400, "{}", bad.json);
-    assert!(bad.json["error"].as_str().unwrap().contains("Invalid CAMT.053 XML"));
+    assert!(
+        bad.json["error"]
+            .as_str()
+            .unwrap()
+            .contains("Invalid CAMT.053 XML")
+    );
 
-    let empty = import(&admin, "empty.csv", b"date,amount\nnot a date,10\n".to_vec(), None).await;
+    let empty = import(
+        &admin,
+        "empty.csv",
+        b"date,amount\nnot a date,10\n".to_vec(),
+        None,
+    )
+    .await;
     assert_eq!(empty.status, 200, "{}", empty.json);
     assert_eq!(empty.json["imported"], 0);
     assert_eq!(empty.json["message"], "No transactions found in file");
@@ -218,7 +234,10 @@ async fn confirming_a_match_records_the_payment_and_marks_the_bill_paid() {
     assert_eq!(payment["payment_date"], "2026-03-04");
     assert_eq!(payment["received_by"], admin.user_id);
     assert!(payment["id"].as_i64().is_some());
-    assert_eq!(reply.json["transaction"]["matched_payment_id"], payment["id"]);
+    assert_eq!(
+        reply.json["transaction"]["matched_payment_id"],
+        payment["id"]
+    );
 
     let stored: (String, String, i64) = app
         .read(move |r| {
@@ -312,7 +331,8 @@ async fn a_partial_payment_leaves_the_bill_open_and_a_draft_is_numbered_and_paid
 async fn a_cancelled_bill_or_missing_bill_is_refused() {
     let app = app().await;
     let admin = app.admin().await;
-    let cancelled = seed_invoice(&app, admin.user_id, "INV-400", "cancelled", "100", "unpaid").await;
+    let cancelled =
+        seed_invoice(&app, admin.user_id, "INV-400", "cancelled", "100", "unpaid").await;
     let ids = import_csv(&app, &admin, None).await;
     let txn = ids[0];
     let reply = admin
@@ -372,7 +392,10 @@ async fn only_an_admin_may_use_the_bank_doors() {
         let list = who.get(&format!("{BASE}/transactions")).await;
         assert_eq!(list.status, 403, "{}", list.json);
         let confirm = who
-            .post(&format!("{BASE}/transactions/1/confirm"), json!({"invoice_id": 1}))
+            .post(
+                &format!("{BASE}/transactions/1/confirm"),
+                json!({"invoice_id": 1}),
+            )
             .await;
         assert_eq!(confirm.status, 403, "{}", confirm.json);
     }

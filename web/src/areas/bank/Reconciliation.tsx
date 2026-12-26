@@ -53,7 +53,7 @@ function RowActions({ row }: { row: QueueItem }) {
     try {
       await api.post<ConfirmReply>(`${bankApi}/transactions/${row.id}/confirm`, { invoice_id: Number(chosen) });
       toast(t("Payment recorded and transaction matched"));
-      await client.invalidateQueries({ queryKey: ["bank"] });
+      await client.invalidateQueries({ predicate: (q) => typeof q.queryKey[0] === "string" && q.queryKey[0].startsWith("bank") });
     } catch (error) {
       toast((error as Error).message, { tone: "bad" });
     }
@@ -62,7 +62,7 @@ function RowActions({ row }: { row: QueueItem }) {
     try {
       await api.post<IgnoreReply>(`${bankApi}/transactions/${row.id}/ignore`, {});
       toast(t("Transaction ignored"));
-      await client.invalidateQueries({ queryKey: ["bank"] });
+      await client.invalidateQueries({ predicate: (q) => typeof q.queryKey[0] === "string" && q.queryKey[0].startsWith("bank") });
     } catch (error) {
       toast((error as Error).message, { tone: "bad" });
     }

@@ -30,7 +30,9 @@ pub struct BankTransaction {
     pub updated_at: Instant,
 }
 
-fn read_transaction(row: &twb_core::rusqlite::Row<'_>) -> twb_core::rusqlite::Result<BankTransaction> {
+fn read_transaction(
+    row: &twb_core::rusqlite::Row<'_>,
+) -> twb_core::rusqlite::Result<BankTransaction> {
     Ok(BankTransaction {
         id: row.get(0)?,
         account_label: row.get(1)?,
@@ -98,7 +100,11 @@ pub fn list_queue(r: &Reader, status: Option<&str>) -> Result<Vec<BankTransactio
 }
 
 /// `suggest_matches`: open bills within the amount tolerance, scored as the old service scored them.
-pub fn suggestions_for(r: &Reader, txn: &BankTransaction, limit: usize) -> Result<Vec<MatchSuggestion>> {
+pub fn suggestions_for(
+    r: &Reader,
+    txn: &BankTransaction,
+    limit: usize,
+) -> Result<Vec<MatchSuggestion>> {
     let mut q = r.prepare(
         "SELECT i.id, i.invoice_number, i.client_name, coalesce(i.total_amount, 0),
                 coalesce(i.late_fee_amount, 0), coalesce(i.amount_paid, 0),
@@ -121,10 +127,7 @@ pub fn suggestions_for(r: &Reader, txn: &BankTransaction, limit: usize) -> Resul
     })?;
     for row in mapped {
         let (id, number, client, total, late_fee, paid, credits, currency) = row?;
-        let open = total
-            .add(late_fee)?
-            .sub(paid)?
-            .sub(credits)?;
+        let open = total.add(late_fee)?.sub(paid)?.sub(credits)?;
         candidates.push(rules::InvoiceCandidate {
             invoice_id: id,
             invoice_number: number,
@@ -183,7 +186,8 @@ pub fn import_rows(tx: &Tx, rows: Vec<ParsedRow>) -> Result<Vec<BankTransaction>
             ],
         )?;
         let id = tx.last_insert_rowid();
-        let txn = find(tx, id)?.ok_or_else(|| Error::internal("a saved bank line was not found"))?;
+        let txn =
+            find(tx, id)?.ok_or_else(|| Error::internal("a saved bank line was not found"))?;
         tx.log(Change::created("bank_transaction", id, label(&txn)).after(&txn))?;
         created.push(txn);
     }
@@ -272,21 +276,12 @@ fn invoice_row(r: &Reader, id: i64) -> Result<Option<InvoiceRow>> {
 
 /// `confirm_match`: create a completed bank payment for the bill, then mark the line matched.
 /// The bill becomes paid when the money covers it. A draft gets its number first, as before.
-pub fn confirm_match(
-    tx: &Tx,
-    user: &User,
-    txn_id: i64,
-    invoice_id: i64,
-) -> Result<ConfirmReply> {
+pub fn confirm_match(tx: &Tx, user: &User, txn_id: i64, invoice_id: i64) -> Result<ConfirmReply> {
     let Some(txn) = find(tx, txn_id)? else {
-        return Err(
-            Error::not_found("Bank transaction not found").with("error_code", "not_found"),
-        );
+        return Err(Error::not_found("Bank transaction not found").with("error_code", "not_found"));
     };
     if txn.match_status != "pending" {
-        return Err(
-            Error::conflict("Transaction is not pending").with("error_code", "not_pending"),
-        );
+        return Err(Error::conflict("Transaction is not pending").with("error_code", "not_pending"));
     }
     let Some(invoice) = invoice_row(tx, invoice_id)? else {
         return Err(Error::not_found("Invoice not found").with("error_code", "invalid_invoice"));
@@ -301,7 +296,7 @@ pub fn confirm_match(
     let pay_amount = rules::abs(txn.amount);
     if pay_amount <= Dec4::ZERO {
         return Err(
-            Error::invalid("Amount must be greater than zero").with("error_code", "invalid_amount"),
+            Error::invalid("Amount must be greater than zero").with("error_code", "invalid_amount")
         );
     }
     let currency = if txn.currency.trim().is_empty() {
@@ -329,8 +324,12 @@ pub fn confirm_match(
     let payment_id = tx.last_insert_rowid();
     let payment = payment_view(tx, payment_id)?;
     tx.log(
-        Change::created("payment", payment_id, format!("Payment for invoice {}", invoice.invoice_number))
-            .after(&payment),
+        Change::created(
+            "payment",
+            payment_id,
+            format!("Payment for invoice {}", invoice.invoice_number),
+        )
+        .after(&payment),
     )?;
 
     let total_paid: Dec4 = tx.query_row(
@@ -373,7 +372,8 @@ pub fn confirm_match(
              matched_payment_id = ?2, updated_at = ?3 WHERE id = ?4",
         params![invoice_id, payment_id, now, txn_id],
     )?;
-    let updated = find(tx, txn_id)?.ok_or_else(|| Error::internal("the bank line was not found"))?;
+    let updated =
+        find(tx, txn_id)?.ok_or_else(|| Error::internal("the bank line was not found"))?;
     tx.log(
         Change::updated("bank_transaction", txn_id, label(&updated))
             .before(&txn)
@@ -397,9 +397,7 @@ pub struct IgnoreReply {
 /// `ignore_transaction`: a pending or ignored line becomes ignored; a matched one cannot.
 pub fn ignore_transaction(tx: &Tx, txn_id: i64) -> Result<IgnoreReply> {
     let Some(txn) = find(tx, txn_id)? else {
-        return Err(
-            Error::not_found("Bank transaction not found").with("error_code", "not_found"),
-        );
+        return Err(Error::not_found("Bank transaction not found").with("error_code", "not_found"));
     };
     if txn.match_status == "matched" {
         return Err(Error::conflict("Cannot ignore a matched transaction")
@@ -409,7 +407,8 @@ pub fn ignore_transaction(tx: &Tx, txn_id: i64) -> Result<IgnoreReply> {
         "UPDATE bank_transactions SET match_status = 'ignored', updated_at = ?1 WHERE id = ?2",
         params![tx.now(), txn_id],
     )?;
-    let updated = find(tx, txn_id)?.ok_or_else(|| Error::internal("the bank line was not found"))?;
+    let updated =
+        find(tx, txn_id)?.ok_or_else(|| Error::internal("the bank line was not found"))?;
     tx.log(
         Change::updated("bank_transaction", txn_id, label(&updated))
             .before(&txn)

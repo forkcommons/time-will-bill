@@ -41,9 +41,7 @@ const CATEGORY_PATTERNS: &[(&str, &[&str], &[&str])] = &[
     ),
     (
         "meeting",
-        &[
-            "meeting", "call", "discuss", "review", "standup", "sync",
-        ],
+        &["meeting", "call", "discuss", "review", "standup", "sync"],
         &[],
     ),
     (
@@ -65,9 +63,7 @@ const CATEGORY_PATTERNS: &[(&str, &[&str], &[&str])] = &[
     ),
     (
         "support",
-        &[
-            "support", "help", "ticket", "issue", "customer", "client",
-        ],
+        &["support", "help", "ticket", "issue", "customer", "client"],
         &["support", "helpdesk"],
     ),
     (
@@ -203,8 +199,7 @@ pub fn calculate_match_score(
     let mut score = if desc_words.is_empty() {
         Dec4::ZERO
     } else {
-        Dec4::from_int(common)?
-            .div_to(Dec4::from_int(desc_words.len() as i64)?, 4)?
+        Dec4::from_int(common)?.div_to(Dec4::from_int(desc_words.len() as i64)?, 4)?
     };
     if entity_text.contains(&description) || description.contains(&name.to_lowercase()) {
         score = score.add(Dec4::from_raw(3000))?;
@@ -280,11 +275,12 @@ pub fn suggest_task_for_entry(
     description: &str,
     project_id: i64,
 ) -> Result<Option<TaskGuess>> {
-    let mut q = r.prepare(
-        "SELECT id, name, coalesce(description, '') FROM tasks WHERE project_id = ?1",
-    )?;
+    let mut q =
+        r.prepare("SELECT id, name, coalesce(description, '') FROM tasks WHERE project_id = ?1")?;
     let tasks: Vec<(i64, String, String)> = q
-        .query_map([project_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+        .query_map([project_id], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        })?
         .collect::<twb_core::rusqlite::Result<_>>()?;
     let threshold = Dec4::parse("0.3").expect("0.3");
     let mut best: Option<(i64, String, Dec4)> = None;
@@ -326,13 +322,14 @@ pub fn learn_from_user_patterns(r: &Reader, user_id: i64) -> Result<Learned> {
          LEFT JOIN tasks k ON k.id = e.task_id
          WHERE e.user_id = ?1 LIMIT 1000",
     )?;
-    let rows: Vec<(
+    type LearnedRow = (
         i64,
         Option<String>,
         Option<i64>,
         Option<String>,
         Option<String>,
-    )> = q
+    );
+    let rows: Vec<LearnedRow> = q
         .query_map([user_id], |row| {
             Ok((
                 row.get(0)?,

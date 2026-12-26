@@ -59,7 +59,14 @@ const REFERENCE_ALIASES: &[&str] = &[
     "narration",
     "memo",
 ];
-const COUNTERPARTY_ALIASES: &[&str] = &["counterparty", "name", "payer", "payee", "counterpart", "party"];
+const COUNTERPARTY_ALIASES: &[&str] = &[
+    "counterparty",
+    "name",
+    "payer",
+    "payee",
+    "counterpart",
+    "party",
+];
 const CURRENCY_ALIASES: &[&str] = &["currency", "ccy", "curr"];
 
 fn normalize_header(name: &str) -> String {
@@ -70,10 +77,7 @@ fn normalize_header(name: &str) -> String {
 }
 
 pub fn map_csv_headers(fieldnames: &[String]) -> CsvHeaders {
-    let normalized: Vec<String> = fieldnames
-        .iter()
-        .map(|f| normalize_header(f))
-        .collect();
+    let normalized: Vec<String> = fieldnames.iter().map(|f| normalize_header(f)).collect();
     let pick = |aliases: &[&str]| -> Option<String> {
         for (index, norm) in normalized.iter().enumerate() {
             if aliases.contains(&norm.as_str()) {
@@ -233,8 +237,8 @@ pub fn parse_camt053(
     account_label: Option<&str>,
     today: Date,
 ) -> Result<Vec<ParsedRow>> {
-    let document = roxmltree::Document::parse(content)
-        .map_err(|_| Error::invalid("Invalid CAMT.053 XML"))?;
+    let document =
+        roxmltree::Document::parse(content).map_err(|_| Error::invalid("Invalid CAMT.053 XML"))?;
     let mut rows = Vec::new();
     for ntry in document
         .descendants()
@@ -271,10 +275,11 @@ pub fn parse_camt053(
                 if let Some(text) = node_text(node) {
                     references.push(text.to_owned());
                 }
-            } else if local == "Nm" && counterparty.is_none() {
-                if let Some(text) = node_text(node) {
-                    counterparty = Some(text.to_owned());
-                }
+            } else if local == "Nm"
+                && counterparty.is_none()
+                && let Some(text) = node_text(node)
+            {
+                counterparty = Some(text.to_owned());
             }
         }
         let Some((raw_amount, ccy)) = amount_text else {
@@ -351,7 +356,8 @@ pub fn suggest_matches(
     let amount = abs(amount);
     let low = amount.sub(tolerance).unwrap_or(Dec4::MIN);
     let high = amount.add(tolerance).unwrap_or(Dec4::MAX);
-    let haystack = format!("{} {}", reference.unwrap_or(""), counterparty.unwrap_or("")).to_lowercase();
+    let haystack =
+        format!("{} {}", reference.unwrap_or(""), counterparty.unwrap_or("")).to_lowercase();
     let tokens: Vec<&str> = Regex::new(r"\W+")
         .expect("the word splitter is fixed")
         .split(&haystack)
@@ -363,12 +369,10 @@ pub fn suggest_matches(
             continue;
         }
         let targets = [invoice.outstanding_amount, invoice.total_amount];
-        let in_range = targets
-            .iter()
-            .any(|target| {
-                let target = abs(*target);
-                target >= low && target <= high
-            });
+        let in_range = targets.iter().any(|target| {
+            let target = abs(*target);
+            target >= low && target <= high
+        });
         if !in_range {
             continue;
         }
@@ -377,14 +381,13 @@ pub fn suggest_matches(
         if !number.is_empty() && haystack.contains(&number) {
             score = score.add(Dec4::from_int(5).expect("five")).unwrap_or(score);
         } else if !number.is_empty() && tokens.iter().any(|token| number.contains(token)) {
-            score = score.add(Dec4::from_int(3).expect("three")).unwrap_or(score);
+            score = score
+                .add(Dec4::from_int(3).expect("three"))
+                .unwrap_or(score);
         }
         let best_diff = targets
             .iter()
-            .map(|target| {
-                let difference = abs(abs(*target).sub(amount).unwrap_or(Dec4::MAX));
-                difference
-            })
+            .map(|target| abs(abs(*target).sub(amount).unwrap_or(Dec4::MAX)))
             .min()
             .unwrap_or(Dec4::MAX);
         let one = Dec4::from_int(1).expect("one");
@@ -435,11 +438,38 @@ mod tests {
     }
 
     #[test]
-    fn a_csv_line_needs_a_date_and_an_amount() {
-        let rows = parse_csv(
-            "date;amount;reference\n2026-03-04;12,50;INV-1\n",
-            None,
+    fn dates_and_amounts_are_read_in_the_old_formats() {
+        for text in [
+            "2026-03-04",
+            "04/03/2026",
+            "04-03-2026",
+            "20260304",
+            "2026-03-04T12:30:00",
+        ] {
+            let day = parse_date(text).unwrap_or_else(|| panic!("{text}"));
+            assert_eq!(day.year(), 2026, "{text}");
+            assert_eq!(day.month(), 3, "{text}");
+            assert_eq!(day.day(), 4, "{text}");
+        }
+        // Day comes before month, as the old parser tried it first.
+        assert_eq!(
+            parse_date("03/04/2026").unwrap(),
+            Date::parse("2026-04-03").unwrap()
         );
+        assert!(parse_date("not a date").is_none());
+        assert!(parse_date("").is_none());
+        assert_eq!(
+            parse_amount("1 234,56").unwrap(),
+            Dec4::parse("1234.56").unwrap()
+        );
+        assert_eq!(parse_amount("12.50").unwrap(), Dec4::parse("12.5").unwrap());
+        assert_eq!(parse_amount("  "), None);
+        assert_eq!(parse_amount("abc"), None);
+    }
+
+    #[test]
+    fn a_csv_line_needs_a_date_and_an_amount() {
+        let rows = parse_csv("date;amount;reference\n2026-03-04;12,50;INV-1\n", None);
         // Semicolon is not the delimiter of the old program.
         assert!(rows.unwrap().is_empty());
 

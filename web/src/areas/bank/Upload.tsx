@@ -19,7 +19,7 @@ export default function BankUpload() {
     const label = String(values.account_label ?? "").trim();
     if (label) form.append("account_label", label);
     const reply = await api.post<ImportReply>(`${bankApi}/import`, form);
-    await client.invalidateQueries({ queryKey: ["bank"] });
+    await client.invalidateQueries({ predicate: (q) => typeof q.queryKey[0] === "string" && q.queryKey[0].startsWith("bank") });
     toast(reply.imported > 0 ? t("{count} transactions imported", { count: reply.imported }) : t("No transactions found in file"));
     await navigate("/payments/reconciliation");
   };

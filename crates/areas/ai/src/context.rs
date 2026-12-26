@@ -145,13 +145,12 @@ pub fn entry_view(entry: &twb_time::store::Entry) -> ContextEntry {
 }
 
 /// `build_context`. `limit` empty: the office context limit.
-pub fn build(
-    r: &Reader,
-    user: &User,
-    limit: Option<i64>,
-    context_limit: i64,
-) -> Result<Context> {
-    let configured = if context_limit <= 0 { 40 } else { context_limit };
+pub fn build(r: &Reader, user: &User, limit: Option<i64>, context_limit: i64) -> Result<Context> {
+    let configured = if context_limit <= 0 {
+        40
+    } else {
+        context_limit
+    };
     let limit = limit.unwrap_or(configured).clamp(5, 100);
 
     let mut q = r.prepare(&format!(
@@ -166,9 +165,7 @@ pub fn build(
             let mut active = r.prepare(&format!(
                 "{ENTRY_COLUMNS} WHERE t.user_id = ?1 AND t.end_time IS NULL ORDER BY t.id ASC LIMIT 1"
             ))?;
-            active
-                .query_row([user.id], read_entry)
-                .optional()?
+            active.query_row([user.id], read_entry).optional()?
         }
     };
 

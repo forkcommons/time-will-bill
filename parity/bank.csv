@@ -1,0 +1,54 @@
+id,where,note
+F12145,route:POST /api/v1/bank/transactions/{id}/confirm;test:twb-bank::a_cancelled_bill_or_missing_bill_is_refused,invoice_id in the JSON body; 400 when empty
+F12146,route:GET /api/v1/bank/transactions;test:twb-bank::a_csv_statement_is_imported_and_listed_newest_first,status defaults to pending; empty lists all
+F12147,route:POST /api/v1/bank/import;test:twb-bank::a_csv_statement_is_imported_and_listed_newest_first;screen:/payments/reconciliation/upload,multipart statement file and account_label
+F12148,route:POST /api/v1/bank/transactions/{id}/confirm;test:twb-bank::confirming_a_match_records_the_payment_and_marks_the_bill_paid;screen:/payments/reconciliation,"old page action; admin only, module payments"
+F12149,route:POST /api/v1/bank/transactions/{id}/ignore;test:twb-bank::ignore_marks_a_line_and_keeps_matched_lines;screen:/payments/reconciliation,"old page action; admin only, module payments"
+F12150,merged:F05738,bill design template name buyer.bank_info (client custom field bank_details) belongs to the design/bills PDF area; still not wired in bills/pdf (see report)
+F12151,screen:/payments/reconciliation;kit:LinkButton,Upload Statement button
+F12152,screen:/payments/reconciliation;kit:Button;test:twb-bank::confirming_a_match_records_the_payment_and_marks_the_bill_paid,Confirm button
+F12153,screen:/payments/reconciliation;kit:Button;test:twb-bank::ignore_marks_a_line_and_keeps_matched_lines,Ignore button
+F12154,screen:/payments/reconciliation/upload;kit:Form;test:twb-bank::a_csv_statement_is_imported_and_listed_newest_first,Import button
+F12155,test:twb-bank::headers_are_found_by_any_known_alias,"date, amount, reference, counterparty, currency aliases"
+F12156,route:POST /api/v1/bank/transactions/{id}/confirm;test:twb-bank::confirming_a_match_records_the_payment_and_marks_the_bill_paid,"success, message, transaction, payment; errors keep error_code"
+F12157,route:POST /api/v1/bank/transactions/{id}/ignore;test:twb-bank::ignore_marks_a_line_and_keeps_matched_lines,"success, message, transaction"
+F12158,test:twb-bank::a_debit_entry_is_negative_and_dates_fall_back_to_today,DBIT/DEBIT becomes a negative amount
+F12159,test:twb-bank::a_debit_entry_is_negative_and_dates_fall_back_to_today,Amt and CdtDbtInd by local XML name
+F12160,test:twb-bank::a_debit_entry_is_negative_and_dates_fall_back_to_today,"account_label, booking_date, amount, currency, counterparty, reference, raw_payload"
+F12161,test:twb-bank::a_csv_line_needs_a_date_and_an_amount;test:twb-bank::a_csv_statement_is_imported_and_listed_newest_first,"account_label, booking_date, amount, currency, counterparty, reference, raw_payload"
+F12162,route:GET /api/v1/bank/transactions;test:twb-bank::pending_lines_carry_scored_suggestions,"invoice_id, invoice_number, client_name, total_amount, outstanding_amount, currency, score"
+F12163,test:twb-bank::a_debit_entry_is_negative_and_dates_fall_back_to_today,BookgDt and ValDt
+F12164,test:twb-bank::a_debit_entry_is_negative_and_dates_fall_back_to_today,"EndToEndId, AcctSvcrRef, TxId, MndtId, Ref"
+F12165,column:bank_transactions.account_label,
+F12166,column:bank_transactions.amount,
+F12167,column:bank_transactions.booking_date,
+F12168,column:bank_transactions.counterparty,
+F12169,column:bank_transactions.created_at,
+F12170,column:bank_transactions.currency,
+F12171,column:bank_transactions.id,
+F12172,column:bank_transactions.match_status,
+F12173,column:bank_transactions.matched_invoice_id,
+F12174,column:bank_transactions.matched_payment_id,
+F12175,column:bank_transactions.raw_payload,
+F12176,column:bank_transactions.reference,
+F12177,column:bank_transactions.updated_at,
+F12178,route:POST /api/v1/bank/transactions/{id}/confirm;test:twb-bank::confirming_a_match_records_the_payment_and_marks_the_bill_paid,"creates the payment, updates the bill and marks the line matched; payments area is empty, so the payment row is written here (SHARED)"
+F12179,route:POST /api/v1/bank/transactions/{id}/ignore;test:twb-bank::ignore_marks_a_line_and_keeps_matched_lines,
+F12180,route:GET /api/v1/bank/transactions;test:twb-bank::a_csv_statement_is_imported_and_listed_newest_first,"newest booking date first, then newest id"
+F12181,test:twb-bank::a_debit_entry_is_negative_and_dates_fall_back_to_today;test:twb-bank::bad_xml_is_refused,Ntry credit/debit entries and references
+F12182,test:twb-bank::a_csv_line_needs_a_date_and_an_amount,"flexible headers, bad rows skipped"
+F12183,test:twb-bank::pending_lines_carry_scored_suggestions;test:twb-bank::scores_prefer_the_invoice_number_in_the_reference_then_the_closer_amount,"amount +/- 0.05 on outstanding or total, reference score and closeness"
+F12184,test:twb-bank::confirming_a_match_records_the_payment_and_marks_the_bill_paid,rules in bank::rules and bank::store
+F12185,route:POST /api/v1/bank/import;test:twb-bank::a_csv_statement_is_imported_and_listed_newest_first;screen:/payments/reconciliation/upload,
+F12186,route:POST /api/v1/bank/transactions/{id}/confirm;test:twb-bank::a_cancelled_bill_or_missing_bill_is_refused;screen:/payments/reconciliation,
+F12187,route:POST /api/v1/bank/import;test:twb-bank::bad_or_empty_statements_are_refused_or_reported;screen:/payments/reconciliation/upload,
+F12188,screen:/payments/reconciliation/upload;kit:Form,upload form posts to POST /api/v1/bank/import
+F12189,screen:/payments/reconciliation;route:POST /api/v1/bank/transactions/{id}/confirm,confirm form per pending row
+F12190,screen:/payments/reconciliation;route:POST /api/v1/bank/transactions/{id}/ignore,ignore form per pending row
+F12191,test:twb-bank::a_debit_entry_is_negative_and_dates_fall_back_to_today,XML local name via roxmltree tag_name().name()
+F12192,test:twb-bank::headers_are_found_by_any_known_alias,
+F12193,test:twb-bank::dates_and_amounts_are_read_in_the_old_formats,"space, thousands comma and decimal mark"
+F12194,test:twb-bank::dates_and_amounts_are_read_in_the_old_formats,"YYYY-MM-DD, DD/MM/YYYY, DD-MM-YYYY, US and compact forms"
+F12195,screen:/payments/reconciliation;route:GET /api/v1/bank/transactions,admin only; module payments
+F12196,screen:/payments/reconciliation/upload;route:POST /api/v1/bank/import,admin only; module payments
+F12197,column:bank_transactions.id;test:twb-bank::an_imported_line_is_logged,bank_transactions table; imports and changes are logged

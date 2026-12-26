@@ -70,13 +70,19 @@ fn min_one(value: Dec4) -> Dec4 {
 }
 
 fn project_name(r: &Reader, id: i64) -> Result<Option<String>> {
-    Ok(r.query_row("SELECT name FROM projects WHERE id = ?1", [id], |x| x.get(0))
-        .optional()?)
+    Ok(
+        r.query_row("SELECT name FROM projects WHERE id = ?1", [id], |x| {
+            x.get(0)
+        })
+        .optional()?,
+    )
 }
 
 fn task_name(r: &Reader, id: i64) -> Result<Option<String>> {
-    Ok(r.query_row("SELECT name FROM tasks WHERE id = ?1", [id], |x| x.get(0))
-        .optional()?)
+    Ok(
+        r.query_row("SELECT name FROM tasks WHERE id = ?1", [id], |x| x.get(0))
+            .optional()?,
+    )
 }
 
 /// `_analyze_recent_patterns`: the project/task pairs of the last 30 days, most often first.
@@ -95,7 +101,8 @@ fn recent_patterns(r: &Reader, user_id: i64) -> Result<Vec<Suggestion>> {
     if entries.is_empty() {
         return Ok(Vec::new());
     }
-    let mut counted: Vec<((Option<i64>, Option<i64>), i64)> = Vec::new();
+    type PairCount = ((Option<i64>, Option<i64>), i64);
+    let mut counted: Vec<PairCount> = Vec::new();
     for (project_id, task_id, _) in &entries {
         let key = (*project_id, *task_id);
         match counted.iter_mut().find(|(k, _)| *k == key) {
@@ -103,7 +110,7 @@ fn recent_patterns(r: &Reader, user_id: i64) -> Result<Vec<Suggestion>> {
             None => counted.push((key, 1)),
         }
     }
-    counted.sort_by(|a, b| b.1.cmp(&a.1));
+    counted.sort_by_key(|a| std::cmp::Reverse(a.1));
     let mut out = Vec::new();
     for ((project_id, task_id), count) in counted.into_iter().take(3) {
         let Some(project_id) = project_id else {
@@ -156,7 +163,8 @@ fn active_tasks(r: &Reader, user_id: i64) -> Result<Vec<Suggestion>> {
          WHERE t.status IN ('todo', 'in_progress')
          ORDER BY t.priority DESC, t.created_at DESC LIMIT 5",
     )?;
-    let tasks: Vec<(i64, String, i64, Option<String>, String, Option<Dec4>)> = q
+    type ActiveTaskRow = (i64, String, i64, Option<String>, String, Option<Dec4>);
+    let tasks: Vec<ActiveTaskRow> = q
         .query_map([user_id], |row| {
             Ok((
                 row.get(0)?,
@@ -264,7 +272,15 @@ fn deadlines(r: &Reader, user_id: i64) -> Result<Vec<Suggestion>> {
          WHERE t.status IN ('todo', 'in_progress') AND t.due_date IS NOT NULL AND t.due_date <= ?2
          ORDER BY t.due_date ASC LIMIT 3",
     )?;
-    let tasks: Vec<(i64, String, i64, Option<String>, twb_core::Date, Option<Dec4>)> = q
+    type DeadlineTaskRow = (
+        i64,
+        String,
+        i64,
+        Option<String>,
+        twb_core::Date,
+        Option<Dec4>,
+    );
+    let tasks: Vec<DeadlineTaskRow> = q
         .query_map(twb_core::rusqlite::params![user_id, upcoming], |row| {
             Ok((
                 row.get(0)?,
@@ -318,7 +334,11 @@ fn deduplicate(suggestions: Vec<Suggestion>) -> Vec<Suggestion> {
 }
 
 /// `get_time_entry_suggestions`: the four sources together, deduplicated and ranked.
-pub fn get_time_entry_suggestions(r: &Reader, user_id: i64, limit: usize) -> Result<Vec<Suggestion>> {
+pub fn get_time_entry_suggestions(
+    r: &Reader,
+    user_id: i64,
+    limit: usize,
+) -> Result<Vec<Suggestion>> {
     let mut all = Vec::new();
     all.extend(recent_patterns(r, user_id)?.into_iter().take(limit));
     all.extend(active_tasks(r, user_id)?.into_iter().take(limit));
@@ -443,7 +463,10 @@ pub fn get_project_suggestion(
                 }
             }
         }
-        if best.as_ref().is_none_or(|(_, best_score, _)| score > *best_score) {
+        if best
+            .as_ref()
+            .is_none_or(|(_, best_score, _)| score > *best_score)
+        {
             best = Some((id, score, name));
         }
     }

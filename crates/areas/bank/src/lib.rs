@@ -17,11 +17,7 @@ pub fn area() -> Area {
                 ADMIN,
                 api::confirm,
             )
-            .post(
-                "/api/v1/bank/transactions/{id}/ignore",
-                ADMIN,
-                api::ignore,
-            )
+            .post("/api/v1/bank/transactions/{id}/ignore", ADMIN, api::ignore)
     })
 }
 

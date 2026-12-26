@@ -181,7 +181,11 @@ fn mime_of(name: &str) -> Option<&'static str> {
 const INSTRUCTIONS: &str = "Read this receipt. Return only a JSON object with keys: vendor (string or null), date (YYYY-MM-DD or null), total (number or null), tax (number or null), subtotal (number or null), currency (three-letter code), items (array of {\"description\": string, \"amount\": number}). Use null when a value is not clear. Do not invent values.";
 
 /// Reads a receipt picture or text with the configured provider and returns the guess.
-pub async fn read_receipt(c: &Ctx, _user: &User, input: ReceiptInput<'_>) -> Result<ReadReceiptReply> {
+pub async fn read_receipt(
+    c: &Ctx,
+    _user: &User,
+    input: ReceiptInput<'_>,
+) -> Result<ReadReceiptReply> {
     let cfg = c.read(llm::config).await?;
     cfg.ensure_enabled()?;
     let (user_content, raw_input) = match input {
@@ -193,7 +197,10 @@ pub async fn read_receipt(c: &Ctx, _user: &User, input: ReceiptInput<'_>) -> Res
                     "Paste the receipt text or choose a picture.",
                 ));
             }
-            (json!(format!("{INSTRUCTIONS}\n\nReceipt text:\n{text}")), text.to_owned())
+            (
+                json!(format!("{INSTRUCTIONS}\n\nReceipt text:\n{text}")),
+                text.to_owned(),
+            )
         }
         ReceiptInput::Image { name, bytes } => {
             let Some(mime) = mime_of(name) else {

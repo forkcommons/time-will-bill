@@ -50,7 +50,9 @@ async fn preview(c: &Ctx, user: &User) -> Result<ContextReply> {
 pub async fn context_preview(c: Ctx) -> Result<Json<Value>> {
     let user = c.user()?;
     let reply = preview(&c, &user).await?;
-    Ok(Json(json!({"ok": true, "context": reply.context, "provider": reply.provider})))
+    Ok(Json(
+        json!({"ok": true, "context": reply.context, "provider": reply.provider}),
+    ))
 }
 
 /// `GET /api/v1/ai/context-preview` (API key scope `read:ai`).
@@ -82,13 +84,7 @@ pub struct ChatInput {
 pub async fn chat(c: Ctx, Json(input): Json<ChatInput>) -> Result<Json<Value>> {
     let user = c.user()?;
     let history = input.history.unwrap_or_else(|| json!([]));
-    let reply = llm::chat(
-        &c,
-        &user,
-        input.prompt.as_deref().unwrap_or(""),
-        &history,
-    )
-    .await?;
+    let reply = llm::chat(&c, &user, input.prompt.as_deref().unwrap_or(""), &history).await?;
     Ok(Json(chat_value(reply, "ok")?))
 }
 
@@ -96,13 +92,7 @@ pub async fn chat(c: Ctx, Json(input): Json<ChatInput>) -> Result<Json<Value>> {
 pub async fn v1_chat(c: Ctx, Json(input): Json<ChatInput>) -> Result<Json<Value>> {
     let user = c.user()?;
     let history = input.history.unwrap_or_else(|| json!([]));
-    let reply = llm::chat(
-        &c,
-        &user,
-        input.prompt.as_deref().unwrap_or(""),
-        &history,
-    )
-    .await?;
+    let reply = llm::chat(&c, &user, input.prompt.as_deref().unwrap_or(""), &history).await?;
     Ok(Json(chat_value(reply, "success")?))
 }
 
@@ -233,9 +223,7 @@ pub async fn suggest(c: Ctx, Query(query): Query<SuggestQuery>) -> Result<Json<S
                     let items = llm::parse_suggestion_array(&result.reply);
                     if !items.is_empty() {
                         let who = user.clone();
-                        let extra = c
-                            .read(move |r| validate_rich(r, &who, &items))
-                            .await?;
+                        let extra = c.read(move |r| validate_rich(r, &who, &items)).await?;
                         suggestions.extend(extra);
                     }
                 }
@@ -286,9 +274,11 @@ fn validate_rich(
             continue;
         }
         let project_name: Option<String> = r
-            .query_row("SELECT name FROM projects WHERE id = ?1", [project_id], |x| {
-                x.get(0)
-            })
+            .query_row(
+                "SELECT name FROM projects WHERE id = ?1",
+                [project_id],
+                |x| x.get(0),
+            )
             .optional()?;
         let Some(project_name) = project_name else {
             continue;
@@ -347,7 +337,10 @@ pub async fn notes_suggestions(c: Ctx, Query(q): Query<NotesQuery>) -> Result<Js
 }
 
 /// `POST /api/v1/ai/read-receipt`: a picture (`receipt_file`) or JSON `{text}`; the guess only.
-pub async fn read_receipt(c: Ctx, req: twb_core::axum::extract::Request) -> Result<Json<ReadReceiptReply>> {
+pub async fn read_receipt(
+    c: Ctx,
+    req: twb_core::axum::extract::Request,
+) -> Result<Json<ReadReceiptReply>> {
     let user = c.user()?;
     let content_type = req
         .headers()
@@ -391,11 +384,7 @@ pub async fn read_receipt(c: Ctx, req: twb_core::axum::extract::Request) -> Resu
         return Ok(Json(reply));
     }
     let uploaded = <twb_core::Json<Value> as FromRequest<()>>::from_request(req, &()).await?;
-    let text = uploaded
-        .0
-        .get("text")
-        .and_then(Value::as_str)
-        .unwrap_or("");
+    let text = uploaded.0.get("text").and_then(Value::as_str).unwrap_or("");
     let reply = receipt::read_receipt(&c, &user, receipt::ReceiptInput::Text(text)).await?;
     Ok(Json(reply))
 }
