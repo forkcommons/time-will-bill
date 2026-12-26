@@ -5506,6 +5506,9 @@ dependencies = [
  "tokio",
  "ts-rs",
  "twb-core",
+ "twb-prices",
+ "twb-timerules",
+ "twb-workday",
 ]
 
 [[package]]
@@ -5879,6 +5882,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tokio",
  "ts-rs",
  "twb-core",
@@ -6089,6 +6093,7 @@ dependencies = [
  "ts-rs",
  "twb-bills",
  "twb-core",
+ "twb-ownreports",
  "twb-pdf",
  "twb-prices",
  "twb-timerules",

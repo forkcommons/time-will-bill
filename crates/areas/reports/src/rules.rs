@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
-use twb_core::{Date, Dec4, Error, Instant, Result, auth};
+use twb_core::{Date, Dec4, Error, Result};
 
 /// The old default period of a report: the last 30 days, today included at the end.
 pub const DEFAULT_DAYS: i64 = 30;
@@ -116,87 +116,12 @@ pub fn age_days(due: Date, as_of: Date) -> i64 {
     as_of.days_since(due)
 }
 
-/// A public share link as the old `SharedReportLink`.
-#[derive(Debug, Clone)]
-pub struct SharedLink {
-    pub id: i64,
-    pub token: String,
-    pub saved_view_id: i64,
-    pub report_name: Option<String>,
-    pub report_config_snapshot: String,
-    pub created_by_id: i64,
-    pub expires_at: Option<Instant>,
-    pub password_hash: Option<String>,
-    pub view_count: i64,
-    pub last_accessed_at: Option<Instant>,
-    pub is_active: bool,
-    pub created_at: Instant,
-}
-
-impl SharedLink {
-    pub fn requires_password(&self) -> bool {
-        self.password_hash.as_deref().is_some_and(|h| !h.is_empty())
-    }
-
-    /// A link without a password takes any password; a link with one needs the right one.
-    pub fn check_password(&self, password: Option<&str>) -> bool {
-        if !self.requires_password() {
-            return true;
-        }
-        match password {
-            Some(text) if !text.is_empty() => {
-                auth::verify_password(text, self.password_hash.as_deref())
-            }
-            _ => false,
-        }
-    }
-
-    pub fn is_expired(&self, now: Instant) -> bool {
-        self.expires_at.is_some_and(|at| now >= at)
-    }
-
-    pub fn is_accessible(&self, now: Instant) -> bool {
-        self.is_active && !self.is_expired(now)
-    }
-
-    /// The saved configuration. A broken text gives an empty object.
-    pub fn get_config(&self) -> serde_json::Value {
-        serde_json::from_str(&self.report_config_snapshot).unwrap_or_else(|_| serde_json::json!({}))
-    }
-
-    pub fn record_access(&mut self, now: Instant) {
-        self.view_count += 1;
-        self.last_accessed_at = Some(now);
-    }
-}
-
-/// Hash a password for a share link. An empty password removes it.
-pub fn password_hash(password: Option<&str>) -> Result<Option<String>> {
-    match password.map(str::trim).filter(|p| !p.is_empty()) {
-        None => Ok(None),
-        Some(text) => Ok(Some(auth::hash_password(text)?)),
-    }
-}
-
-/// The old expiry choices of a share link, in days.
-pub fn expiry_days(choice: Option<&str>) -> Result<Option<i64>> {
-    match choice
-        .unwrap_or("never")
-        .trim()
-        .to_ascii_lowercase()
-        .as_str()
-    {
-        "7d" => Ok(Some(7)),
-        "30d" => Ok(Some(30)),
-        "never" | "" => Ok(None),
-        _ => Err(Error::field("expiry", "Choose 7d, 30d or never.")),
-    }
-}
+pub use twb_ownreports::rules::{SharedLink, expiry_days, password_hash};
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use twb_core::Dec4;
+    use twb_core::{Dec4, Instant};
 
     fn day(s: &str) -> Date {
         Date::parse(s).unwrap()

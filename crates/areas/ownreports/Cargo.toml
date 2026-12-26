@@ -8,9 +8,10 @@ publish.workspace = true
 [dependencies]
 twb-core.workspace = true
 rusqlite.workspace = true
+sha2.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-ts-rs.workspace = true
+ts-rs = { workspace = true, features = ["serde-json-impl"] }
 
 [dev-dependencies]
 twb-core = { workspace = true, features = ["testing"] }
