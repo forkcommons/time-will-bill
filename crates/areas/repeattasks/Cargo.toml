@@ -7,6 +7,8 @@ publish.workspace = true
 
 [dependencies]
 twb-core.workspace = true
+twb-tasks = { path = "../tasks" }
+chrono.workspace = true
 rusqlite.workspace = true
 serde.workspace = true
 serde_json.workspace = true
