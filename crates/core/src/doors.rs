@@ -337,6 +337,10 @@ async fn save_page(
             let Some(value) = input.get(s.key) else {
                 continue;
             };
+            // A hidden price was sent to the screen as null: it stays.
+            if value.is_null() && tx.hidden_from(s.key, &user) {
+                continue;
+            }
             let text = match value {
                 Value::String(t) => t.clone(),
                 Value::Null => String::new(),

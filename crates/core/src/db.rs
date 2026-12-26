@@ -239,6 +239,13 @@ impl Reader<'_> {
         self.shared.sealer.seal(text)
     }
 
+    /// True when this key is a price or a cost that the person may not see.
+    pub(crate) fn hidden_from(&self, key: &str, user: &User) -> bool {
+        let r = &self.shared.registry;
+        (!user.see_prices() && r.all_price_keys.contains(key))
+            || (!user.see_costs() && r.all_cost_keys.contains(key))
+    }
+
     /// Sets hidden prices and costs to `null` in a value that did not come straight from a route of the
     /// area that owns them, such as old states in the activity log. Uses the keys of all areas.
     pub fn hide_money(&self, value: &mut Value, user: &User) {

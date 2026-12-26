@@ -304,7 +304,8 @@ impl Area {
         self
     }
 
-    /// JSON keys of this area that show a price or an amount. Hidden without `see_prices`.
+    /// JSON keys of this area that show a price or an amount. Hidden without `see_prices`, in the replies
+    /// of every area: a price key name is a price everywhere.
     pub fn price_keys(mut self, keys: &[&'static str]) -> Area {
         self.price_keys.extend_from_slice(keys);
         self
@@ -342,15 +343,9 @@ const ALWAYS_PRICE: [&str; 6] = [
 ];
 const ALWAYS_COST: [&str; 4] = ["cost_rate", "cost_amount", "labor_cost", "cost_per_hour"];
 
-/// The hidden keys of the routes of one area.
-pub(crate) struct Keys {
-    pub price: HashSet<&'static str>,
-    pub cost: HashSet<&'static str>,
-}
-
 /// All areas together.
 pub struct Registry {
-    pub(crate) routes: Vec<(Route, Arc<Keys>, &'static str)>,
+    pub(crate) routes: Vec<(Route, &'static str)>,
     pub permissions: BTreeMap<&'static str, Permission>,
     pub settings: BTreeMap<&'static str, Setting>,
     pub settings_pages: BTreeMap<&'static str, SettingsPage>,
@@ -444,13 +439,6 @@ impl Registry {
             r.listeners.extend(area.listeners);
             r.all_price_keys.extend(&area.price_keys);
             r.all_cost_keys.extend(&area.cost_keys);
-            let mut keys = Keys {
-                price: ALWAYS_PRICE.into(),
-                cost: ALWAYS_COST.into(),
-            };
-            keys.price.extend(&area.price_keys);
-            keys.cost.extend(&area.cost_keys);
-            let keys = Arc::new(keys);
             for mut route in area.routes.0 {
                 if route.stand_in && of_areas.contains(&(route.method, route.path)) {
                     continue;
@@ -471,7 +459,7 @@ impl Registry {
                     return Err(format!("{name}: there is no module {id}"));
                 }
                 used.push((name, route.need.rule));
-                r.routes.push((route, keys.clone(), name));
+                r.routes.push((route, name));
             }
         }
         for page in r.settings_pages.values() {

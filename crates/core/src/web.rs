@@ -21,7 +21,7 @@ use crate::auth;
 use crate::db::{Actor, Reader, Tx};
 use crate::error::{Error, Result};
 use crate::modules;
-use crate::registry::{Keys, Need, Rule};
+use crate::registry::{Need, Rule};
 use crate::time::Date;
 use crate::user::User;
 
@@ -209,7 +209,7 @@ pub(crate) fn hide_keys(
 }
 
 /// The price filter on a finished reply.
-async fn filtered(response: Response, keys: &Keys, user: &User) -> Response {
+async fn filtered(response: Response, app: &App, user: &User) -> Response {
     let json = response
         .headers()
         .get(header::CONTENT_TYPE)
@@ -225,9 +225,9 @@ async fn filtered(response: Response, keys: &Keys, user: &User) -> Response {
         let mut value: Value = serde_json::from_slice(&bytes)?;
         hide_keys(
             &mut value,
-            &keys.price,
+            &app.registry().all_price_keys,
             user.see_prices(),
-            &keys.cost,
+            &app.registry().all_cost_keys,
             user.see_costs(),
         );
         Ok(serde_json::to_vec(&value)?)
@@ -296,7 +296,6 @@ fn is_local(peer: IpAddr, headers: &HeaderMap) -> bool {
 struct Door {
     app: App,
     need: Need,
-    keys: Arc<Keys>,
 }
 
 enum Who {
@@ -472,7 +471,7 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
     }
 
     let ctx = Ctx {
-        app,
+        app: app.clone(),
         user: user.clone(),
         ip: Some(ip),
         user_agent,
@@ -483,7 +482,7 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
     request.extensions_mut().insert(ctx);
     let response = next.run(request).await;
     Ok(match user {
-        Some(user) => filtered(response, &door.keys, &user).await,
+        Some(user) => filtered(response, &app, &user).await,
         None => response,
     })
 }
@@ -501,11 +500,10 @@ async fn guard(
 
 pub(crate) fn router(app: &App) -> Router {
     let mut router: Router<App> = Router::new();
-    for (route, keys, _) in &app.registry().routes {
+    for (route, _) in &app.registry().routes {
         let door = Arc::new(Door {
             app: app.clone(),
             need: route.need,
-            keys: keys.clone(),
         });
         router = router.route(
             route.path,

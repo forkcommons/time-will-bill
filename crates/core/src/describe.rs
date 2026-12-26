@@ -31,7 +31,7 @@ pub fn describe(areas: Vec<Area>) -> Result<Value> {
     let routes: Vec<Value> = r
         .routes
         .iter()
-        .map(|(route, _, area)| {
+        .map(|(route, area)| {
             json!({"method": route.method, "path": route.path, "area": area, "need": need_text(route.need.rule),
                    "token_scope": route.need.token, "module": route.need.module})
         })
@@ -56,7 +56,7 @@ pub fn describe(areas: Vec<Area>) -> Result<Value> {
 /// Paths, methods, path parts and who may call. Request and reply bodies are not described.
 pub fn openapi(r: &Registry) -> Value {
     let mut paths = Map::new();
-    for (route, _, area) in &r.routes {
+    for (route, area) in &r.routes {
         let parameters: Vec<Value> = route
             .path
             .split('/')
