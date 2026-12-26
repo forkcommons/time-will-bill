@@ -63,6 +63,11 @@ pub fn area() -> Area {
                     Need::signed_in().token("read:invoices"),
                     api::number_preview,
                 )
+                .get(
+                    "/api/v1/invoices/form-context",
+                    Need::signed_in().token("read:invoices"),
+                    api::form_context,
+                )
                 .get("/api/v1/invoices/work-options", read(), api::work_options)
                 .post(
                     "/api/v1/clients/{id}/invoice-unbilled",

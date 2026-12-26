@@ -318,6 +318,56 @@ pub async fn number_preview(c: Ctx, Query(q): Query<NumberQuery>) -> Result<Json
     Ok(Json(preview))
 }
 
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct FormQuery {
+    pub client_id: Option<i64>,
+    pub invoice_id: Option<i64>,
+    pub issue_date: Option<Date>,
+}
+
+/// What the new-bill form and the draft page choose from: the client's projects, From and Pay to
+/// (our legal entities and their accounts) and Bill to (the client's legal entities).
+pub async fn form_context(c: Ctx, Query(q): Query<FormQuery>) -> Result<Json<Value>> {
+    let user = c.user()?;
+    let out = c
+        .read(move |r| {
+            let invoice = match q.invoice_id {
+                Some(id) => Some(store::visible(r, &user, id)?),
+                None => None,
+            };
+            let client = invoice.as_ref().map(|i| i.client_id).or(q.client_id);
+            let mut projects = Vec::new();
+            if let Some(client) = client {
+                twb_clients::store::visible_client(r, &user, client)?;
+                for id in hours::client_project_ids(r, &user, client)? {
+                    let name: String =
+                        r.query_row("SELECT name FROM projects WHERE id = ?1", [id], |x| {
+                            x.get(0)
+                        })?;
+                    projects.push((id, client, name));
+                }
+            }
+            let pairs: Vec<(i64, i64)> = projects.iter().map(|(p, c, _)| (*p, *c)).collect();
+            let seller = twb_entities::forms::form_context(r, &pairs, q.issue_date, None)?;
+            let bill_to = twb_entities::api::bill_to_context(
+                r,
+                &pairs,
+                invoice
+                    .as_ref()
+                    .map(|i| (i.project_id, i.client_id, i.client_entity_id)),
+                client,
+            )?;
+            let projects: Vec<Value> = projects
+                .into_iter()
+                .map(|(id, _, name)| json!({ "id": id, "name": name }))
+                .collect();
+            Ok(json!({ "projects": projects, "seller": seller, "bill_to": bill_to }))
+        })
+        .await?;
+    Ok(Json(out))
+}
+
 #[derive(Debug, Default, Deserialize, TS)]
 #[serde(default)]
 pub struct OptionsQuery {
