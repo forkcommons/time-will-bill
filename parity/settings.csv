@@ -875,8 +875,8 @@ F01579,route:GET /api/v1/info,
 F01580,"none:Flask bootstrap switch, the new program has no Flask",
 F01581,"none:Flask-Babel compile switch, the new program has no Flask",
 F01582,route:POST /api/v1/settings/logo;test:twb-settings::the_logo_is_uploaded_served_and_removed;none:files live in the data folder,
-F01583,"none:browser push notifications are not built, see SHARED",
-F01584,"none:browser push notifications are not built, see SHARED",
+F01583,setting:vapid_private_key;test:twb-core::the_vapid_keys_are_made_once_and_the_private_key_is_sealed,made and sealed at first use by the core push sender
+F01584,setting:vapid_public_key;test:twb-core::the_vapid_keys_are_made_once_and_the_private_key_is_sealed,made at first use by the core push sender
 F01585,route:GET /api/version/check;none:the timeout is fixed in core::http,
 F01586,test:twb-settings::errors_have_the_shape_of_the_program,
 F01587,test:twb-settings::errors_have_the_shape_of_the_program,

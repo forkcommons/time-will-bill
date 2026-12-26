@@ -19,6 +19,7 @@ pub mod mail;
 mod module_data;
 pub mod modules;
 mod private;
+pub mod push;
 pub mod registry;
 pub mod seal;
 mod seed;

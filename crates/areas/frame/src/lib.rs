@@ -4,7 +4,7 @@ pub mod api;
 pub mod notify;
 pub mod shortcuts;
 
-use twb_core::{Area, Need};
+use twb_core::{Area, Job, Need};
 
 pub fn area() -> Area {
     Area::new("frame").routes(|r| {
@@ -59,6 +59,7 @@ pub fn area() -> Area {
             api::save_menu_switches,
         )
     })
+    .job(Job::every("smart_reminder_push", 900, notify::send_reminder_push))
 }
 
 twb_core::export_types!(

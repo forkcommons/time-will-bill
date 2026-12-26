@@ -6,7 +6,7 @@ use rusqlite::OptionalExtension;
 use serde::Serialize;
 use ts_rs::TS;
 use twb_core::rusqlite::params;
-use twb_core::{Date, Dec4, Instant, Reader, Result, Tx, User};
+use twb_core::{App, Date, Dec4, Instant, Reader, Result, Tx, User};
 
 pub const KIND_NO_TRACKING: &str = "no_tracking_today";
 pub const KIND_LONG_TIMER: &str = "timer_running_long";
@@ -638,4 +638,49 @@ mod tests {
         assert!(!in_time_slot_after(at(10, 0, 0), 9, 30, 30));
         assert!(!in_time_slot_after(at(9, 29, 59), 9, 30, 30));
     }
+}
+
+
+/// Sends the smart notices of the people who asked for them as browser push messages
+/// (old `send_smart_reminder_push_notifications`, every 15 minutes). Safe to run twice.
+pub async fn send_reminder_push(app: App) -> Result<()> {
+    let ids: Vec<i64> = app
+        .read(|r| {
+            let mut q = r.prepare(
+                "SELECT id FROM users
+                 WHERE is_active = 1 AND portal_only = 0 AND smart_notifications_enabled = 1
+                   AND (smart_notify_break_reminder = 1 OR smart_notify_end_of_day = 1
+                        OR smart_notify_no_tracking = 1 OR smart_notify_missed_clock_in = 1)
+                 ORDER BY id",
+            )?;
+            let rows = q.query_map([], |x| x.get(0))?;
+            Ok(rows.collect::<rusqlite::Result<Vec<i64>>>()?)
+        })
+        .await?;
+    for id in ids {
+        if app.stopping() {
+            break;
+        }
+        let now = app.read(|r| Ok(r.now())).await?;
+        let Some(user) = app.read(move |r| User::load(r, id)).await? else {
+            continue;
+        };
+        let notifications = app.write(move |tx| build_for_user(tx, &user, now)).await?;
+        for note in notifications.notifications {
+            if note.r#type != "info" && note.r#type != "warning" {
+                continue;
+            }
+            let payload = serde_json::json!({
+                "kind": note.kind,
+                "title": note.title,
+                "message": note.message,
+                "type": note.r#type,
+                "action": note.action.map(|a| serde_json::json!({"url": a.url, "label": a.label})),
+            });
+            if let Err(error) = twb_core::push::send_to_user(&app, id, &payload).await {
+                tracing::warn!("reminder push for user {id} failed: {error}");
+            }
+        }
+    }
+    Ok(())
 }

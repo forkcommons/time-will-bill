@@ -1189,3 +1189,69 @@ async fn comment_events_go_only_to_people_who_may_see_the_project() {
     let audience: Value = serde_json::from_str(&aud).expect("an audience");
     assert_eq!(audience["project_id"], json!(project), "{audience}");
 }
+
+#[tokio::test]
+async fn a_named_person_in_a_comment_gets_a_browser_push_message() {
+    use std::sync::{Arc, Mutex};
+    use twb_core::axum::body::Bytes;
+    use twb_core::axum::extract::State;
+    use twb_core::axum::http::{HeaderMap, StatusCode};
+    use twb_core::axum::response::{IntoResponse, Response};
+    use twb_core::axum::routing::post;
+    use twb_core::axum::Router;
+
+    async fn push(
+        State(calls): State<Arc<Mutex<Vec<HeaderMap>>>>,
+        headers: HeaderMap,
+        _body: Bytes,
+    ) -> Response {
+        calls.lock().unwrap().push(headers);
+        StatusCode::CREATED.into_response()
+    }
+
+    let app = app().await;
+    let ann = app.member().await;
+    let bob = app.member().await;
+    let seeded = seed(&app, ann.user_id).await;
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let router = Router::new()
+        .route("/push/{id}", post(push))
+        .with_state(calls.clone());
+    app.stand_in(router).await;
+    let bob_id = bob.user_id;
+    app.write(move |tx| {
+        tx.execute(
+            "INSERT INTO push_subscriptions (user_id, endpoint, keys, platform, created_at, updated_at)
+             VALUES (?1, 'https://push.example.test/push/bob',
+                 '{\"p256dh\":\"BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4\",\"auth\":\"BTBZMqHH6r4Tts7J_aSIgg\"}',
+                 'web', ?2, ?2)",
+            twb_core::rusqlite::params![bob_id, tx.now()],
+        )?;
+        Ok(())
+    })
+    .await;
+
+    // Mentioning Bob sends one push with the VAPID header and TTL.
+    let comment = post_comment(
+        &ann,
+        json!({"project_id": seeded.project, "content": format!("Hi @{} please check", bob.username)}),
+    )
+    .await;
+    assert!(comment > 0);
+    {
+        let guard = calls.lock().unwrap();
+        assert_eq!(guard.len(), 1);
+        let headers = &guard[0];
+        assert!(headers["ttl"].to_str().unwrap().bytes().all(|b| b.is_ascii_digit()));
+        assert_eq!(headers["content-encoding"], "aes128gcm");
+        assert!(headers["authorization"].to_str().unwrap().starts_with("vapid "));
+    }
+    // A comment without a name, and one naming the author, send nothing.
+    post_comment(&ann, json!({"project_id": seeded.project, "content": "No name here"})).await;
+    post_comment(
+        &ann,
+        json!({"project_id": seeded.project, "content": format!("Note to @{} only", ann.username)}),
+    )
+    .await;
+    assert_eq!(calls.lock().unwrap().len(), 1);
+}

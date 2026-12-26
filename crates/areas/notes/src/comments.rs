@@ -730,3 +730,51 @@ fn notify_mentions(tx: &Tx, comment: &Comment, actor: &User) -> Result<()> {
     }
     Ok(())
 }
+
+
+/// The people to tell by browser push about an `@name` mention, and the note to send.
+/// (Old `notify_mentioned_users`: every active named person, never the author.)
+pub fn mention_push(
+    r: &twb_core::Reader,
+    comment: &Comment,
+    actor_name: &str,
+) -> Result<Option<serde_json::Value>> {
+    let handles = rules::extract_mention_usernames(&comment.content);
+    if handles.is_empty() {
+        return Ok(None);
+    }
+    let names: Vec<&str> = handles.iter().map(String::as_str).collect();
+    let marks = vec!["?"; names.len()].join(",");
+    let mut values: Vec<Sql> = names.iter().map(|h| Sql::Text((*h).to_owned())).collect();
+    values.push(Sql::Integer(comment.user_id.unwrap_or(-1)));
+    let mut q = r.prepare(&format!(
+        "SELECT id FROM users WHERE lower(username) IN ({marks}) AND is_active = 1 AND id <> ?"
+    ))?;
+    let mut people: Vec<i64> = q
+        .query_map(params_from_iter(&values), |row| row.get(0))?
+        .collect::<twb_core::rusqlite::Result<_>>()?;
+    drop(q);
+    people.sort_unstable();
+    people.dedup();
+    if people.is_empty() {
+        return Ok(None);
+    }
+    let link = match (comment.task_id, comment.project_id, comment.quote_id) {
+        (Some(id), _, _) => format!("/tasks/{id}"),
+        (_, Some(id), _) => format!("/projects/{id}"),
+        (_, _, Some(id)) => format!("/quotes/{id}"),
+        _ => String::new(),
+    };
+    let note = rules::build_mention_note(
+        actor_name,
+        &comment.content,
+        comment.id,
+        &comment.target_type,
+        &comment.target_name,
+        (!link.is_empty()).then_some(link),
+    );
+    Ok(Some(serde_json::json!({
+        "users": people,
+        "note": note,
+    })))
+}

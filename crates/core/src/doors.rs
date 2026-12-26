@@ -50,6 +50,9 @@ const SETTINGS: &[Setting] = &[
     Setting::text("mail_username", "", "Mail user name"),
     Setting::secret("mail_password", "Mail password"),
     Setting::text("mail_default_sender", "", "Sender address"),
+    Setting::text("vapid_public_key", "", "Browser push public key").public(),
+    Setting::secret("vapid_private_key", "Browser push private key"),
+    Setting::text("vapid_contact_email", "", "Browser push contact address"),
 ];
 
 pub(crate) fn core_area() -> Area {
@@ -91,6 +94,7 @@ pub(crate) fn core_area() -> Area {
                 Need::admin(),
                 retry_event,
             )
+            .get("/api/v1/push/config", Need::signed_in(), push_config)
             .get("/api/v1/openapi.json", Need::signed_in(), openapi)
         })
         .job(Job::every("core.mail", 30, |app| async move {
@@ -455,6 +459,15 @@ async fn forgot(headers: HeaderMap, Json(_input): Json<Forgot>) -> Result<Respon
 async fn me(c: Ctx) -> Result<Json<Value>> {
     let user = c.user()?;
     c.read(move |r| me_value(r, &user)).await.map(Json)
+}
+
+/// The VAPID public key for the browser push subscription of the person's settings page.
+async fn push_config(c: Ctx) -> Result<Json<Value>> {
+    let _ = c.user()?;
+    let public = c
+        .write(|tx| Ok(crate::push::ensure_keys(tx)?.public))
+        .await?;
+    Ok(Json(json!({"enabled": true, "public_key": public})))
 }
 
 /// The reply after sign-in: the cookie and the same content as `GET /api/v1/me`.

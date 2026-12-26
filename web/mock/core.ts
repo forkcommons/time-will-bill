@@ -21,6 +21,7 @@ export function core(): MockRoute[] {
       return ok({ ok: true });
     }],
     ["POST", "/api/v1/auth/forgot", () => ok({ ok: true })],
+    ["GET", "/api/v1/push/config", () => ok({ enabled: true, public_key: "BExamplePublicKeyForThePretendProgram000000000000000000000000000000000000" })],
     ["GET", "/api/v1/auth/providers", () =>
       ok({
         auth_method: "local",
