@@ -59,7 +59,7 @@ export function mock(): MockRoute[] {
     { id: 1, project_id: 1, name: "Design stage", fee_date: "2026-01-15", amount: 1200, invoice_id: 1, invoice_item_id: 1, is_billed: true, invoice_number: "INV-2026-001", created_by: 1, created_at: now },
     { id: 2, project_id: 1, name: "Build stage", fee_date: "2026-02-15", amount: 1500, invoice_id: null, invoice_item_id: null, is_billed: false, invoice_number: null, created_by: 1, created_at: now },
   ];
-  let milestones: Milestone[] = [
+  const milestones: Milestone[] = [
     { id: 1, project_id: 1, name: "Kickoff", description: null, due_date: "2026-02-01", status: "completed", created_by: 1, created_at: now, updated_at: now, is_overdue: false },
     { id: 2, project_id: 1, name: "Launch", description: null, due_date: "2026-04-15", status: "upcoming", created_by: 1, created_at: now, updated_at: now, is_overdue: false },
   ];
@@ -333,14 +333,6 @@ export function mock(): MockRoute[] {
     ["GET", "/api/v1/projects/:id/time-entries-overview", ({ params }) => {
       const p = find(params.id);
       return p ? ok(makeOverview(p)) : missing();
-    }],
-    ["GET", "/api/v1/projects/:id/milestones", ({ params }) => ok({ milestones: milestones.filter((m) => m.project_id === Number(params.id)) })],
-    ["POST", "/api/v1/projects/:id/milestones", ({ params, body }) => {
-      const b = (body ?? {}) as Body;
-      const id = Math.max(0, ...milestones.map((m) => m.id)) + 1;
-      const m: Milestone = { id, project_id: Number(params.id), name: String(b.name ?? "Milestone"), description: typeof b.description === "string" ? b.description : null, due_date: typeof b.due_date === "string" && b.due_date ? b.due_date : null, status: "upcoming", created_by: 1, created_at: now, updated_at: now, is_overdue: false };
-      milestones = [...milestones, m];
-      return ok({ milestone: m }, 201);
     }],
     ["GET", "/api/v1/projects/:id/attachments", ({ params }) => ok({ attachments: attachments.filter((a) => a.project_id === Number(params.id)) })],
     ["POST", "/api/v1/projects/:id/attachments", ({ params }) => {

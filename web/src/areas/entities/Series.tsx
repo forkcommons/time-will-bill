@@ -62,7 +62,7 @@ function seriesFields(data: SeriesFormData, current: Values): Field[] {
       label: t("Number format"),
       type: "text",
       required: true,
-      placeholder: "CLIENT-{SEQ}",
+      placeholder: t("CLIENT-{SEQ}", { SEQ: "{SEQ}" }),
       help: t("Stored on the invoice and unique across all invoices"),
     },
     {
