@@ -185,7 +185,7 @@ async fn burn_rate_and_completion_use_time_and_clean_costs() {
 }
 
 #[tokio::test]
-async fn resource_allocation_and_cost_trends_hide_money_without_see_prices() {
+async fn cost_trends_hide_money_without_see_prices() {
     let app = app().await;
     let admin = app.admin().await;
     let ann = worker(&app).await;
@@ -210,25 +210,6 @@ async fn resource_allocation_and_cost_trends_hide_money_without_see_prices() {
     )
     .await;
     project_cost(&app, "50", "2026-03-03", true).await;
-
-    let alloc = admin.get("/api/budget/resource-allocation/1?days=30").await;
-    assert_eq!(alloc.status, 200, "{}", alloc.json);
-    assert_eq!(alloc.json["total_hours"], json!(6));
-    assert_eq!(alloc.json["total_cost"], json!(600));
-    assert_eq!(alloc.json["hourly_rate"], json!(100));
-    assert_eq!(alloc.json["users"][0]["username"], ann.username);
-    assert_eq!(alloc.json["users"][0]["hours"], json!(4));
-    assert_eq!(alloc.json["users"][0]["cost"], json!(400));
-    assert_eq!(alloc.json["users"][0]["cost_percentage"], json!(66.7));
-    assert_eq!(alloc.json["users"][1]["cost"], json!(200));
-
-    // A member without see_prices gets no cost.
-    let own = ann.get("/api/budget/resource-allocation/1?days=30").await;
-    assert_eq!(own.status, 200, "{}", own.json);
-    assert_eq!(own.json["users"][0]["hours"], json!(4));
-    assert_eq!(own.json["total_cost"], Value::Null);
-    assert_eq!(own.json["hourly_rate"], Value::Null);
-    assert_eq!(own.json["users"][0]["cost"], Value::Null);
 
     let trends = admin
         .get("/api/budget/cost-trends/1?days=90&granularity=week")

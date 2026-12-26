@@ -31,11 +31,6 @@ pub fn area() -> Area {
                     api::completion_estimate,
                 )
                 .get(
-                    "/api/budget/resource-allocation/{project_id}",
-                    Need::signed_in().token("read:budget_alerts"),
-                    api::resource_allocation,
-                )
-                .get(
                     "/api/budget/cost-trends/{project_id}",
                     Need::signed_in().token("read:budget_alerts"),
                     api::cost_trends,
