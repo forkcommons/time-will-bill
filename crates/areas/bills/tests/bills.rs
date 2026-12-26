@@ -736,3 +736,77 @@ async fn the_client_page_bills_all_unbilled_hours() {
     let nobody = app.with_permissions(&["view_clients"]).await;
     assert_eq!(nobody.post(door, json!({})).await.status, 403);
 }
+
+#[tokio::test]
+async fn many_bills_are_changed_and_deleted_at_once() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let one = id(&make(&admin, two_lines()).await);
+    let two = id(&make(&admin, two_lines()).await);
+    let sent = admin
+        .post(
+            &format!("{BASE}/bulk-status"),
+            json!({ "invoice_ids": [one], "status": "sent" }),
+        )
+        .await;
+    assert_eq!(sent.status, 200, "{}", sent.json);
+    assert_eq!(sent.json["done"], 1);
+    let gone = admin
+        .post(
+            &format!("{BASE}/bulk-delete"),
+            json!({ "invoice_ids": [one, two] }),
+        )
+        .await;
+    assert_eq!(gone.status, 200, "{}", gone.json);
+    // The issued one stays.
+    assert_eq!(gone.json["done"], 1, "{}", gone.json);
+    assert_eq!(admin.get(&format!("{BASE}/{one}")).await.status, 200);
+    assert_eq!(admin.get(&format!("{BASE}/{two}")).await.status, 404);
+}
+
+#[tokio::test]
+async fn one_bill_takes_several_projects_or_only_the_direct_hours() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let user = admin.user_id;
+    entry(&app, user, 1, "2026-02-10", 3600).await;
+    entry(&app, user, 2, "2026-02-11", 7200).await;
+    app.write(move |tx| {
+        tx.execute(
+            "INSERT INTO time_entries (user_id, client_id, work_date, start_time, end_time,
+               duration_seconds, billable, created_at, updated_at)
+             VALUES (?1, 1, '2026-02-12', '2026-02-12T09:00:00Z', '2026-02-12T10:00:00Z', 3600, 1,
+               '2026-02-12T10:00:00Z', '2026-02-12T10:00:00Z')",
+            [user],
+        )?;
+        Ok(())
+    })
+    .await;
+    let direct = admin
+        .post(
+            &format!("{BASE}/work-options").replace("work-options", "from-work"),
+            json!({ "client_id": 1, "no_project": true }),
+        )
+        .await;
+    assert_eq!(direct.status, 201, "{}", direct.json);
+    assert_eq!(
+        direct.json["invoice"]["project_id"],
+        json!(null),
+        "{}",
+        direct.json
+    );
+    assert_eq!(
+        direct.json["invoice"]["items"].as_array().map(Vec::len),
+        Some(1)
+    );
+    let both = admin
+        .post("/api/v1/clients/1/invoice-unbilled", json!({}))
+        .await;
+    assert_eq!(both.status, 200, "{}", both.json);
+    assert_eq!(both.json["item_count"], 2, "{}", both.json);
+    let made = admin
+        .get(&format!("{BASE}/{}", both.json["invoice_id"]))
+        .await;
+    // The project with the most hours names the bill.
+    assert_eq!(made.json["invoice"]["project_id"], 2, "{}", made.json);
+}

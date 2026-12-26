@@ -28,7 +28,7 @@ fn escape(text: &str) -> String {
 
 fn status_word(status: &str) -> &str {
     match status {
-        "sent" => "Open",
+        "issued" | "sent" => "Open",
         "overdue" => "Overdue",
         "paid" => "Paid",
         "written_off" => "Written off",

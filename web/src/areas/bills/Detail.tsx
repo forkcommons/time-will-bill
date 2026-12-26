@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router";
 import {
-  api, Button, Card, ConfirmDelete, DateText, Dialog, ErrorBox, Facts, Form, Grid, Loading, Menu, Money, PageHead,
+  api, ApiError, Button, Card, ConfirmDelete, DateText, Dialog, ErrorBox, Facts, Form, Grid, Loading, Menu, Money, PageHead,
   Row, Stack, StatTile, t, useLive, type Field, type Values,
 } from "../../kit";
 import { invoicesApi, StatusBadge, vatCategories } from "./parts.tsx";
@@ -58,6 +58,8 @@ export default function InvoiceDetail() {
   const navigate = useNavigate();
   const { run, error } = useAct();
   const [asked, setAsked] = useState<Asked>(null);
+  // A printed number the client already has: the program asks before it goes out a second time.
+  const [repeat, setRepeat] = useState<{ printed: string; other: string; again: () => Promise<unknown> } | null>(null);
   const query = useQuery({ queryKey: ["invoices", "one", id], queryFn: () => api.get<{ invoice: Detail }>(base) });
   useLive("invoice.", () => void query.refetch());
   // From, Pay to and Bill to are only offered while they can still change.
@@ -86,7 +88,18 @@ export default function InvoiceDetail() {
       return reply;
     });
   };
-  const status = (new_status: string) => run(() => api.post(`${base}/status`, { new_status }), t("Status updated"));
+  /** Posts; a refusal because of a repeated printed number becomes a question. */
+  const numbered = async (path: string, body: Record<string, unknown>, done: string) => {
+    try {
+      return await api.post(path, body);
+    } catch (e) {
+      const data = (e instanceof ApiError ? e.data : null) as { reason?: string; number_error?: { printed_number: string; duplicate_of: { invoice_number: string } } } | null;
+      if (data?.reason !== "duplicate_printed_number" || !data.number_error) throw e;
+      const printed = data.number_error.printed_number;
+      setRepeat({ printed, other: data.number_error.duplicate_of.invoice_number, again: () => run(() => api.post(path, { ...body, confirm_duplicate_printed_number: printed }), done) });
+    }
+  };
+  const status = (new_status: string) => run(() => numbered(`${base}/status`, { new_status }, t("Status updated")));
 
   const headerFields: Field[] = [
     { name: "issue_date", label: t("Issue date"), type: "date" },
@@ -242,8 +255,9 @@ export default function InvoiceDetail() {
             onCancel={close}
             noGuard
             onSubmit={async (values) => {
-              await api.post(`${base}/send-email`, filled(values));
-              await then(async () => undefined, t("Email sent"));
+              const sent = await numbered(`${base}/send-email`, filled(values), t("Email sent"));
+              close();
+              if (sent) await run(async () => sent, t("Email sent"));
             }}
           />
         )}
@@ -296,6 +310,17 @@ export default function InvoiceDetail() {
       })}
       <Dialog title={t("Request approval")} open={asked === "approval"} onClose={close}>
         {asked === "approval" && <AskApproval close={close} ask={(approvers) => then(() => api.post(`${base}/request-approval`, { approvers }), t("Approval requested"))} />}
+      </Dialog>
+      <Dialog title={t("Number already used")} open={repeat !== null} onClose={() => setRepeat(null)}>
+        {repeat && (
+          <Stack>
+            <p>{t("This client already has invoice {other} with the number {printed}. Send it out with the same number anyway?", { other: repeat.other, printed: repeat.printed })}</p>
+            <Row>
+              <Button variant="primary" onClick={() => { const again = repeat.again; setRepeat(null); void again(); }}>{t("Use the number anyway")}</Button>
+              <Button onClick={() => setRepeat(null)}>{t("Cancel")}</Button>
+            </Row>
+          </Stack>
+        )}
       </Dialog>
       <ConfirmDelete
         open={asked === "delete"}

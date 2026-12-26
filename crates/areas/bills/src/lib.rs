@@ -45,10 +45,7 @@ pub fn area() -> Area {
             Setting::bool("ui_show_invoices", true, "Show Invoices").person(),
             Setting::bool("ui_show_invoice_approvals", true, "Show Invoice Approvals").person(),
         ])
-        .settings_page(
-            "invoices",
-            &["ui_show_invoices", "ui_show_invoice_approvals"],
-        )
+        .settings_page("bills", &["ui_show_invoices", "ui_show_invoice_approvals"])
         .price_keys(&[
             "subtotal",
             "tax2_amount",

@@ -280,8 +280,9 @@ pub fn from_work(tx: &Tx, user: &User, choice: &FromWork) -> Result<Made> {
 /// The client page's one click: a draft with all unbilled hours of the client, hours only, no tax,
 /// in the company's currency.
 pub fn client_unbilled(tx: &Tx, user: &User, client_id: i64) -> Result<Made> {
-    let choice = FromWork {
+    let mut choice = FromWork {
         client_id,
+        time_entry_ids: Some(Vec::new()),
         cost_ids: Some(Vec::new()),
         fee_ids: Some(Vec::new()),
         expense_ids: Some(Vec::new()),
@@ -290,14 +291,53 @@ pub fn client_unbilled(tx: &Tx, user: &User, client_id: i64) -> Result<Made> {
         currency_code: Some(twb_prices::currency_for(tx, None, None)?),
         ..Default::default()
     };
-    if open_hours(tx, user, &choice)?.is_empty() {
+    let entries = open_hours(tx, user, &choice)?;
+    if entries.is_empty() {
         return Err(Error::new(
             twb_core::axum::http::StatusCode::BAD_REQUEST,
             "no_unbilled_entries",
             "No unbilled time entries for this client.",
         ));
     }
-    from_work(tx, user, &choice)
+    // The hours of each project, the direct ones of the client last.
+    let mut groups: std::collections::BTreeMap<(bool, Option<i64>), (i64, Vec<i64>)> =
+        Default::default();
+    for e in &entries {
+        let group = groups
+            .entry((e.project_id.is_none(), e.project_id))
+            .or_default();
+        group.0 += e.duration_seconds;
+        group.1.push(e.id);
+    }
+    // The bill names the project with the most hours; of two equal ones, the older.
+    choice.primary_project_id = groups
+        .iter()
+        .filter_map(|((_, project), (seconds, _))| project.map(|p| (*seconds, -p)))
+        .max()
+        .map(|(_, p)| -p);
+    choice.no_project = choice.primary_project_id.is_none();
+    let mut made = from_work(tx, user, &choice)?;
+    let id = made.invoice.id;
+    for ((_, project), (_, ids)) in groups {
+        // Each project as on its last bill, else one line per project.
+        let layout = (!hours::has_last_layout(tx, project)?).then_some("project");
+        let last = match layout {
+            Some(_) => None,
+            None => Some(hours::layout_for(tx, project, None, None)?),
+        };
+        let added = hours::add_entries(
+            tx,
+            user,
+            id,
+            &ids,
+            layout.or(last.as_ref().map(|(l, _)| l.name())),
+            last.as_ref().map(|(_, t)| t.as_str()),
+            false,
+        )?;
+        made.warnings.extend(added.warnings);
+    }
+    made.invoice = calc::recalculate(tx, id)?;
+    Ok(made)
 }
 
 /// A new draft with the same header, lines and typed-in goods. Hours, costs and expenses stay on the

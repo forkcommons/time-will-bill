@@ -297,6 +297,21 @@ pub fn layout_for(
     Ok((chosen, text))
 }
 
+/// Whether an earlier bill of the project, or the project itself, says how its hours are grouped.
+pub fn has_last_layout(r: &Reader, project: Option<i64>) -> Result<bool> {
+    let Some(project) = project else {
+        return Ok(false);
+    };
+    Ok(r.query_row(
+        "SELECT EXISTS (SELECT 1 FROM invoices WHERE project_id = ?1
+                          AND hours_layout IS NOT NULL AND hours_layout <> 'none')
+             OR EXISTS (SELECT 1 FROM projects WHERE id = ?1
+                          AND coalesce(last_hours_layout, '') NOT IN ('', 'none'))",
+        [project],
+        |x| x.get(0),
+    )?)
+}
+
 /// A line made of hours, ready to store, with the hours each entry gave.
 pub struct PlannedLine {
     pub item: Item,

@@ -22,6 +22,7 @@ export const vatCategories = () => [
 
 export const statusNames = () => ({
   draft: t("Draft"),
+  issued: t("Issued"),
   sent: t("Sent"),
   overdue: t("Overdue"),
   paid: t("Paid"),
@@ -29,7 +30,7 @@ export const statusNames = () => ({
   written_off: t("Written off"),
 });
 
-const tones = { draft: "neutral", sent: "info", overdue: "bad", paid: "good", cancelled: "neutral", written_off: "warn" } as const;
+const tones = { draft: "neutral", issued: "info", sent: "info", overdue: "bad", paid: "good", cancelled: "neutral", written_off: "warn" } as const;
 
 export function StatusBadge({ status }: { status: string }) {
   const names: Record<string, string> = statusNames();
