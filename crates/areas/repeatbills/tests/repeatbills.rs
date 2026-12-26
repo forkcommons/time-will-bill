@@ -623,10 +623,15 @@ async fn a_missing_cost_of_a_draft_becomes_a_monthly_repeating_cost_once() {
     .await;
     let body = json!({"project_id": 1, "description": "Hosting fee", "category": "Software", "amount": "25"});
     let first = admin
-        .post(&format!("/api/v1/invoices/{inv}/costs/not-logged/recurring"), body.clone())
+        .post(
+            &format!("/api/v1/invoices/{inv}/costs/not-logged/recurring"),
+            body.clone(),
+        )
         .await;
     assert_eq!(first.status, 200, "{}", first.json);
-    let made = admin.get("/api/v1/projects/1/recurring-costs?is_active=true").await;
+    let made = admin
+        .get("/api/v1/projects/1/recurring-costs?is_active=true")
+        .await;
     let items = made.json["recurring_costs"].as_array().unwrap();
     assert_eq!(items.len(), 1, "{}", made.json);
     assert_eq!(items[0]["frequency"], "monthly");
@@ -634,8 +639,18 @@ async fn a_missing_cost_of_a_draft_becomes_a_monthly_repeating_cost_once() {
     assert_eq!(items[0]["description"], "Hosting fee");
     // A second one is refused.
     let again = admin
-        .post(&format!("/api/v1/invoices/{inv}/costs/not-logged/recurring"), body)
+        .post(
+            &format!("/api/v1/invoices/{inv}/costs/not-logged/recurring"),
+            body,
+        )
         .await;
     assert_eq!(again.status, 409, "{}", again.json);
-    assert_eq!(count(&app, "SELECT count(*) FROM recurring_project_costs WHERE is_active = 1").await, 1);
+    assert_eq!(
+        count(
+            &app,
+            "SELECT count(*) FROM recurring_project_costs WHERE is_active = 1"
+        )
+        .await,
+        1
+    );
 }

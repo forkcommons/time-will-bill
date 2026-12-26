@@ -102,13 +102,15 @@ struct Seen {
     body: Vec<u8>,
 }
 
+/// The push service stand-in: it refuses what RFC 8030 and RFC 8292 do not allow and answers
+/// with the documented status.
 fn capture_router(status: StatusCode, seen: Arc<Mutex<Vec<Seen>>>) -> Router {
     Router::new().fallback(move |request: Request| {
         let seen = seen.clone();
         async move {
             let method = request.method().to_string();
             let path = request.uri().path().to_owned();
-            let headers = request
+            let headers: Vec<(String, String)> = request
                 .headers()
                 .iter()
                 .map(|(k, v)| {
@@ -122,13 +124,44 @@ fn capture_router(status: StatusCode, seen: Arc<Mutex<Vec<Seen>>>) -> Router {
                 .await
                 .map(|b| b.to_vec())
                 .unwrap_or_default();
-            seen.lock().unwrap().push(Seen {
+            let record = Seen {
                 method,
                 path,
                 headers,
                 body,
-            });
-            status
+            };
+            let header = |name: &str| {
+                record
+                    .headers
+                    .iter()
+                    .find(|(k, _)| k.eq_ignore_ascii_case(name))
+                    .map(|(_, v)| v.as_str())
+            };
+            let refusal = if record.method != "POST" {
+                Some(StatusCode::METHOD_NOT_ALLOWED)
+            } else if !header("authorization")
+                .is_some_and(|v| v.starts_with("vapid t=") && v.contains(", k="))
+            {
+                Some(StatusCode::UNAUTHORIZED)
+            } else if !header("ttl")
+                .is_some_and(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()))
+                || header("urgency")
+                    .is_some_and(|v| !["very-low", "low", "normal", "high"].contains(&v))
+            {
+                Some(StatusCode::BAD_REQUEST)
+            } else if header("content-encoding") != Some("aes128gcm") {
+                Some(StatusCode::UNSUPPORTED_MEDIA_TYPE)
+            } else if record.body.len() < 21 + 65 + 16
+                || record.body[20] as usize != 65
+                || record.body[16..20].iter().all(|b| *b == 0)
+            {
+                Some(StatusCode::BAD_REQUEST)
+            } else {
+                None
+            };
+            let answer = refusal.unwrap_or(status);
+            seen.lock().unwrap().push(record);
+            answer
         }
     })
 }
@@ -985,6 +1018,26 @@ async fn smart_reminder_push_sends_the_notice_encrypted_with_vapid() {
         })
         .await;
     assert!(used);
+
+    // Too many requests (429): the subscription stays for the next run.
+    let seen_busy = Arc::new(Mutex::new(Vec::new()));
+    app.stand_in(capture_router(
+        StatusCode::TOO_MANY_REQUESTS,
+        seen_busy.clone(),
+    ))
+    .await;
+    app.run_job("smart_reminder_push").await;
+    assert_eq!(seen_busy.lock().unwrap().len(), 1);
+    let still: i64 = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT count(*) FROM push_subscriptions WHERE user_id = ?1",
+                [user_id],
+                |x| x.get(0),
+            )?)
+        })
+        .await;
+    assert_eq!(still, 1);
 
     // A subscription the push service forgot (410) is removed.
     let seen_gone = Arc::new(Mutex::new(Vec::new()));
