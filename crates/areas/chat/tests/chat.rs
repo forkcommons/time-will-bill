@@ -94,9 +94,13 @@ async fn channels_messages_and_access_follow_the_old_rules() {
     assert_eq!(browse.json["channels"][0]["is_member"], false);
     assert_eq!(browse.json["channels"][0]["is_member"], false);
 
-    let joined = bob.post(&format!("{CHAT}/channels/{channel}/join"), json!({})).await;
+    let joined = bob
+        .post(&format!("{CHAT}/channels/{channel}/join"), json!({}))
+        .await;
     assert_eq!(joined.status, 200, "{}", joined.json);
-    let again = bob.post(&format!("{CHAT}/channels/{channel}/join"), json!({})).await;
+    let again = bob
+        .post(&format!("{CHAT}/channels/{channel}/join"), json!({}))
+        .await;
     assert_eq!(again.status, 200, "{}", again.json);
 
     let posted = ann
@@ -109,10 +113,12 @@ async fn channels_messages_and_access_follow_the_old_rules() {
     assert_eq!(posted.json["success"], true);
     let message_id = posted.json["message"]["id"].as_i64().unwrap();
     assert_eq!(posted.json["message"]["display_name"], ann.username);
-    assert!(posted.json["message"]["message_html"]
-        .as_str()
-        .unwrap()
-        .contains("Hello team"));
+    assert!(
+        posted.json["message"]["message_html"]
+            .as_str()
+            .unwrap()
+            .contains("Hello team")
+    );
 
     // Bob sees one unread and one mention-free row in his sidebar.
     let sidebar = bob.get(&format!("{CHAT}/channels")).await;
@@ -206,14 +212,42 @@ async fn channels_messages_and_access_follow_the_old_rules() {
     assert_eq!(detail.json["members"].as_array().unwrap().len(), 2);
 
     // Only the only admin cannot leave.
-    let only_admin = ann.post(&format!("{CHAT}/channels/{channel}/leave"), json!({})).await;
-    assert_eq!(only_admin.status, 409, "{}", only_admin.json);
-    let left = bob.post(&format!("{CHAT}/channels/{channel}/leave"), json!({})).await;
-    assert_eq!(left.status, 200, "{}", left.json);
-
-    let deleted = ann
-        .delete(&format!("{CHAT}/messages/{message_id}"))
+    let only_admin = ann
+        .post(&format!("{CHAT}/channels/{channel}/leave"), json!({}))
         .await;
+    assert_eq!(only_admin.status, 409, "{}", only_admin.json);
+    let updated = ann
+        .patch(
+            &format!("{CHAT}/channels/{channel}"),
+            json!({"name": "General 2", "description": "New desc", "topic": "New topic"}),
+        )
+        .await;
+    assert_eq!(updated.status, 200, "{}", updated.json);
+    assert_eq!(updated.json["channel"]["name"], "General 2");
+    assert_eq!(updated.json["channel"]["description"], "New desc");
+    assert_eq!(updated.json["channel"]["topic"], "New topic");
+
+    let left = bob
+        .post(&format!("{CHAT}/channels/{channel}/leave"), json!({}))
+        .await;
+    assert_eq!(left.status, 200, "{}", left.json);
+    let added = ann
+        .post(
+            &format!("{CHAT}/channels/{channel}/members"),
+            json!({"user_ids": [bob.user_id]}),
+        )
+        .await;
+    assert_eq!(added.status, 200, "{}", added.json);
+    assert_eq!(added.json["members"].as_array().unwrap().len(), 2);
+    let removed = ann
+        .delete(&format!(
+            "{CHAT}/channels/{channel}/members/{}",
+            bob.user_id
+        ))
+        .await;
+    assert_eq!(removed.status, 200, "{}", removed.json);
+
+    let deleted = ann.delete(&format!("{CHAT}/messages/{message_id}")).await;
     assert_eq!(deleted.status, 200, "{}", deleted.json);
     let gone = ann
         .patch(
@@ -292,7 +326,9 @@ async fn direct_messages_are_found_once_and_hidden_from_admins() {
     assert_eq!(group.json["channel"]["channel_type"], "group_dm");
     assert_eq!(group.json["channel"]["name"], "Launch");
     let group_id = group.json["channel_id"].as_i64().unwrap();
-    let leave = bob.post(&format!("{CHAT}/channels/{group_id}/leave"), json!({})).await;
+    let leave = bob
+        .post(&format!("{CHAT}/channels/{group_id}/leave"), json!({}))
+        .await;
     assert_eq!(leave.status, 403, "{}", leave.json);
 
     // The people list for a channel has the other members only, and can be searched.
@@ -315,7 +351,10 @@ async fn messages_validate_input_and_show_deleted_text_hidden() {
     add_to_channel(&app, channel, bob.user_id).await;
 
     let empty = ann
-        .post(&format!("{CHAT}/channels/{channel}/messages"), json!({"message": "  "}))
+        .post(
+            &format!("{CHAT}/channels/{channel}/messages"),
+            json!({"message": "  "}),
+        )
         .await;
     assert_eq!(empty.status, 400, "{}", empty.json);
     assert_eq!(empty.json["code"], "validation_error");
@@ -353,10 +392,12 @@ async fn messages_validate_input_and_show_deleted_text_hidden() {
     assert_eq!(with_file.status, 201, "{}", with_file.json);
     let message = &with_file.json["message"];
     assert_eq!(message["attachment_filename"], "Report.pdf");
-    assert!(message["attachment_url"]
-        .as_str()
-        .unwrap()
-        .contains("/chat/channels/"));
+    assert!(
+        message["attachment_url"]
+            .as_str()
+            .unwrap()
+            .contains("/chat/channels/")
+    );
     assert_eq!(message["attachments"][0]["filename"], "Report.pdf");
     let id = message["id"].as_i64().unwrap();
 
@@ -365,7 +406,11 @@ async fn messages_validate_input_and_show_deleted_text_hidden() {
     let listed = ann
         .get(&format!("{CHAT}/channels/{channel}/messages"))
         .await;
-    assert_eq!(listed.json["messages"].as_array().unwrap().len(), 0, "deleted messages leave the list");
+    assert_eq!(
+        listed.json["messages"].as_array().unwrap().len(),
+        0,
+        "deleted messages leave the list"
+    );
 
     // A non-member cannot see the channel at all.
     let outsider = app.member().await;
@@ -401,15 +446,25 @@ async fn mentions_count_and_respect_notification_levels() {
     mentioned.sort_unstable();
     let mut want = vec![bob.user_id, carol.user_id];
     want.sort_unstable();
-    assert_eq!(mentioned, want, "@channel includes every member but the sender");
+    assert_eq!(
+        mentioned, want,
+        "@channel includes every member but the sender"
+    );
 
     let sidebar = bob.get(&format!("{CHAT}/channels")).await;
     assert_eq!(sidebar.json["channels"][0]["mention_count"], 1);
 
     let events = app.events().await;
-    let mentions: Vec<_> = events.iter().filter(|(name, _)| name == "chat.mention").collect();
+    let mentions: Vec<_> = events
+        .iter()
+        .filter(|(name, _)| name == "chat.mention")
+        .collect();
     assert_eq!(mentions.len(), 2);
-    assert!(mentions.iter().all(|(_, p)| p["title"] == "You were mentioned"));
+    assert!(
+        mentions
+            .iter()
+            .all(|(_, p)| p["title"] == "You were mentioned")
+    );
 
     // Muted member gets no mention event.
     app.write(move |tx| {
@@ -499,30 +554,36 @@ async fn slash_commands_change_topic_mute_invite_and_timer() {
         )
         .await;
     assert_eq!(start.status, 200, "{}", start.json);
-    assert!(start.json["message"]["text"]
-        .as_str()
-        .unwrap()
-        .contains("Timer started"));
+    assert!(
+        start.json["message"]["text"]
+            .as_str()
+            .unwrap()
+            .contains("Timer started")
+    );
     let status = admin
         .post(
             &format!("{CHAT}/channels/{channel}/messages"),
             json!({"message": "/tt status"}),
         )
         .await;
-    assert!(status.json["message"]["text"]
-        .as_str()
-        .unwrap()
-        .contains("Active timer on *Harbour Lease*"));
+    assert!(
+        status.json["message"]["text"]
+            .as_str()
+            .unwrap()
+            .contains("Active timer on *Harbour Lease*")
+    );
     let stop = admin
         .post(
             &format!("{CHAT}/channels/{channel}/messages"),
             json!({"message": "/tt stop"}),
         )
         .await;
-    assert!(stop.json["message"]["text"]
-        .as_str()
-        .unwrap()
-        .contains("Timer stopped"));
+    assert!(
+        stop.json["message"]["text"]
+            .as_str()
+            .unwrap()
+            .contains("Timer stopped")
+    );
 
     let task = admin
         .post(
@@ -533,11 +594,11 @@ async fn slash_commands_change_topic_mute_invite_and_timer() {
     assert_eq!(task.status, 200, "{}", task.json);
     let created: Option<String> = app
         .read(move |r| {
-            Ok(r.query_row(
-                "SELECT name FROM tasks ORDER BY id DESC LIMIT 1",
-                [],
-                |x| x.get(0),
-            )?)
+            Ok(
+                r.query_row("SELECT name FROM tasks ORDER BY id DESC LIMIT 1", [], |x| {
+                    x.get(0)
+                })?,
+            )
         })
         .await;
     assert_eq!(created.as_deref(), Some("Prepare the survey"));
@@ -621,18 +682,24 @@ async fn attachments_upload_download_and_legacy_route() {
     let id = attachment["id"].as_i64().unwrap();
     let url = attachment["url"].as_str().unwrap();
     assert!(url.ends_with(&format!("/attachments/{id}")));
-    assert!(attachment["preview_url"].as_str().unwrap().ends_with("/preview"));
+    assert!(
+        attachment["preview_url"]
+            .as_str()
+            .unwrap()
+            .ends_with("/preview")
+    );
 
     let got = bob.get(url).await;
     assert_eq!(got.status, 200);
     assert_eq!(got.body, PNG);
-    assert!(got
-        .headers
-        .get("content-type")
-        .unwrap()
-        .to_str()
-        .unwrap()
-        .starts_with("image/png"));
+    assert!(
+        got.headers
+            .get("content-type")
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .starts_with("image/png")
+    );
     let preview = bob.get(&format!("{url}/preview")).await;
     assert_eq!(preview.status, 200);
     assert_eq!(preview.body, PNG);
@@ -694,9 +761,7 @@ async fn threads_reactions_and_message_pages() {
         .await;
     let third_id = third.json["message"]["id"].as_i64().unwrap();
 
-    let thread = bob
-        .get(&format!("{CHAT}/messages/{reply_id}/thread"))
-        .await;
+    let thread = bob.get(&format!("{CHAT}/messages/{reply_id}/thread")).await;
     assert_eq!(thread.status, 200, "{}", thread.json);
     assert_eq!(thread.json["thread_root_id"], root_id);
     let messages = thread.json["messages"].as_array().unwrap();
@@ -704,7 +769,9 @@ async fn threads_reactions_and_message_pages() {
     assert_eq!(messages[0]["reply_count"], 1);
 
     // The thread reply is not in the main channel list (it has a thread root).
-    let main = bob.get(&format!("{CHAT}/channels/{channel}/messages")).await;
+    let main = bob
+        .get(&format!("{CHAT}/channels/{channel}/messages"))
+        .await;
     let ids: Vec<i64> = main.json["messages"]
         .as_array()
         .unwrap()
@@ -741,13 +808,42 @@ async fn threads_reactions_and_message_pages() {
     assert!(before_ids.contains(&root_id));
     assert!(!before_ids.contains(&third_id));
 
+    // A reaction from the old JSON column still shows when there is no reaction row.
+    let bob_id = bob.user_id;
+    let legacy_id = app
+        .write(move |tx| {
+            tx.execute(
+                "INSERT INTO chat_messages (channel_id, user_id, message, message_type, reactions, is_edited, is_deleted, is_pinned, reply_count, created_at, updated_at)
+                 VALUES (?1, ?2, 'Legacy', 'text', ?3, 0, 0, 0, 0, ?4, ?4)",
+                twb_core::rusqlite::params![channel, bob_id, format!("{{\"🔥\":[{bob_id}]}}"), tx.now()],
+            )?;
+            Ok(tx.last_insert_rowid())
+        })
+        .await;
+    let listed = bob
+        .get(&format!("{CHAT}/channels/{channel}/messages"))
+        .await;
+    let legacy = listed.json["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["id"] == legacy_id)
+        .unwrap();
+    assert_eq!(legacy["reactions"]["🔥"]["count"], 1);
+
     // Toggle a reaction on and off.
     let on = ann
-        .post(&format!("{CHAT}/messages/{root_id}/react"), json!({"emoji": "🔥"}))
+        .post(
+            &format!("{CHAT}/messages/{root_id}/react"),
+            json!({"emoji": "🔥"}),
+        )
         .await;
     assert_eq!(on.json["reactions"]["🔥"]["count"], 1);
     let off = ann
-        .post(&format!("{CHAT}/messages/{root_id}/react"), json!({"emoji": "🔥"}))
+        .post(
+            &format!("{CHAT}/messages/{root_id}/react"),
+            json!({"emoji": "🔥"}),
+        )
         .await;
     assert!(off.json["reactions"].as_object().unwrap().is_empty());
     let no_emoji = ann
@@ -789,17 +885,11 @@ async fn api_v1_uses_key_scopes_and_marks_read() {
     assert_eq!(channels.json["channels"].as_array().unwrap().len(), 1);
 
     let denied = read_key
-        .post(
-            "/api/v1/team-chat/channels",
-            json!({"name": "No scope"}),
-        )
+        .post("/api/v1/team-chat/channels", json!({"name": "No scope"}))
         .await;
     assert_eq!(denied.status, 403, "{}", denied.json);
     let created = write_key
-        .post(
-            "/api/v1/team-chat/channels",
-            json!({"name": "Key room"}),
-        )
+        .post("/api/v1/team-chat/channels", json!({"name": "Key room"}))
         .await;
     assert_eq!(created.status, 201, "{}", created.json);
     let created_id = created.json["channel"]["id"].as_i64().unwrap();
@@ -911,20 +1001,19 @@ async fn typing_and_heartbeat_announce_to_channel_members() {
         .await;
     assert_eq!(typed_again.status, 200);
     let events = app.events().await;
-    let typing: Vec<_> = events.iter().filter(|(name, _)| name == "chat.typing").collect();
+    let typing: Vec<_> = events
+        .iter()
+        .filter(|(name, _)| name == "chat.typing")
+        .collect();
     assert_eq!(typing.len(), 1, "one event in the same second");
     assert_eq!(typing[0].1["user_id"], ann.user_id);
     assert_eq!(typing[0].1["thread_root_id"], 5);
 
-    let list = bob
-        .get(&format!("{CHAT}/channels/{channel}/typing"))
-        .await;
+    let list = bob.get(&format!("{CHAT}/channels/{channel}/typing")).await;
     assert_eq!(list.status, 200, "{}", list.json);
     assert_eq!(list.json["typing"].as_array().unwrap().len(), 1);
     assert_eq!(list.json["typing"][0]["user_id"], ann.user_id);
-    let own = ann
-        .get(&format!("{CHAT}/channels/{channel}/typing"))
-        .await;
+    let own = ann.get(&format!("{CHAT}/channels/{channel}/typing")).await;
     assert!(own.json["typing"].as_array().unwrap().is_empty());
 
     // The heartbeat touches last_seen_at and tells the peer once.
@@ -941,7 +1030,11 @@ async fn typing_and_heartbeat_announce_to_channel_members() {
         .await;
     assert_eq!(seen.as_deref(), Some("2026-03-04T10:00:00Z"));
     let events = app.events().await;
-    assert!(events.iter().any(|(name, p)| name == "presence.update" && p["user_id"] == ann.user_id));
+    assert!(
+        events
+            .iter()
+            .any(|(name, p)| name == "presence.update" && p["user_id"] == ann.user_id)
+    );
 }
 
 #[tokio::test]
@@ -979,7 +1072,9 @@ async fn project_and_task_events_make_the_channel_and_notices() {
     // The creator and the admin may see the project; Bob may not.
     let members: Vec<i64> = app
         .read(move |r| {
-            let mut q = r.prepare("SELECT user_id FROM chat_channel_members WHERE channel_id = ?1 ORDER BY user_id")?;
+            let mut q = r.prepare(
+                "SELECT user_id FROM chat_channel_members WHERE channel_id = ?1 ORDER BY user_id",
+            )?;
             let rows = q.query_map([channel_id], |x| x.get(0))?;
             Ok(rows.collect::<twb_core::rusqlite::Result<_>>()?)
         })
@@ -1056,9 +1151,7 @@ async fn ai_chat_uses_settings_and_the_provider_reply() {
         Ok(())
     })
     .await;
-    let unconfigured = ann
-        .post("/api/ai/chat", json!({"prompt": "Hello"}))
-        .await;
+    let unconfigured = ann.post("/api/ai/chat", json!({"prompt": "Hello"})).await;
     assert_eq!(unconfigured.status, 400, "{}", unconfigured.json);
     assert_eq!(unconfigured.json["error_code"], "ai_not_configured");
 
@@ -1096,12 +1189,20 @@ async fn ai_chat_uses_settings_and_the_provider_reply() {
         .await;
     assert_eq!(reply.status, 200, "{}", reply.json);
     assert_eq!(reply.json["ok"], true);
-    assert!(reply.json["reply"].as_str().unwrap().starts_with("Here you go"));
+    assert!(
+        reply.json["reply"]
+            .as_str()
+            .unwrap()
+            .starts_with("Here you go")
+    );
     assert_eq!(reply.json["actions"][0]["type"], "summary");
     assert!(reply.json["context_preview"]["summary"]["recent_entry_count"].is_i64());
     assert_eq!(reply.json["provider"]["provider"], "openai_compatible");
     assert_eq!(reply.json["provider"]["api_key_set"], true);
-    assert!(reply.json.get("api_key").is_none(), "the key never leaves the program");
+    assert!(
+        reply.json.get("api_key").is_none(),
+        "the key never leaves the program"
+    );
 
     let empty = ann.post("/api/ai/chat", json!({"prompt": "  "})).await;
     assert_eq!(empty.status, 400, "{}", empty.json);
@@ -1120,12 +1221,10 @@ async fn ai_chat_uses_settings_and_the_provider_reply() {
     assert_eq!(denied.status, 403, "{}", denied.json);
 
     // A provider error keeps the old code and status.
-    app.stand_in(
-        twb_core::axum::Router::new().route(
-            "/v1/chat/completions",
-            post(|| async { (twb_core::axum::http::StatusCode::UNAUTHORIZED, "no") }),
-        ),
-    )
+    app.stand_in(twb_core::axum::Router::new().route(
+        "/v1/chat/completions",
+        post(|| async { (twb_core::axum::http::StatusCode::UNAUTHORIZED, "no") }),
+    ))
     .await;
     let rejected = admin.post("/api/ai/chat", json!({"prompt": "Hello"})).await;
     assert_eq!(rejected.status, 401, "{}", rejected.json);

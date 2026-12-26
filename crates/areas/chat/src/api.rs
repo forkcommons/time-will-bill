@@ -225,7 +225,9 @@ pub async fn update_channel(
 
 pub async fn join_channel(c: Ctx, Path(channel_id): Path<i64>) -> Result<Json<Value>> {
     let user = c.user()?;
-    let channel = c.write(move |tx| store::join(tx, &user, channel_id)).await?;
+    let channel = c
+        .write(move |tx| store::join(tx, &user, channel_id))
+        .await?;
     Ok(Json(json!({ "success": true, "channel": channel })))
 }
 
@@ -266,7 +268,11 @@ pub struct ReadInput {
     message_id: Option<Value>,
 }
 
-pub async fn mark_read(c: Ctx, Path(channel_id): Path<i64>, Body(input): Body<ReadInput>) -> Result<Json<Value>> {
+pub async fn mark_read(
+    c: Ctx,
+    Path(channel_id): Path<i64>,
+    Body(input): Body<ReadInput>,
+) -> Result<Json<Value>> {
     let user = c.user()?;
     let message_id = match input.message_id {
         None | Some(Value::Null) => None,
@@ -496,12 +502,14 @@ fn clean_attachment_url(raw: Option<String>) -> Result<Option<String>> {
 }
 
 fn build_new_message(input: PostMessageInput, v1: bool) -> Result<NewMessage> {
-    let text = input
-        .message
-        .or_else(|| if v1 { None } else { input.content })
-        .unwrap_or_default()
-        .trim()
-        .to_owned();
+    let text = if v1 {
+        input.message
+    } else {
+        input.message.or(input.content)
+    }
+    .unwrap_or_default()
+    .trim()
+    .to_owned();
     let attachment_url = clean_attachment_url(input.attachment_url)?;
     let attachment_size = parse_size(input.attachment_size.as_ref())?;
     let mut attachments = Vec::new();
@@ -557,7 +565,9 @@ pub async fn post_message(
 ) -> Result<(StatusCode, Json<Value>)> {
     let user = c.user()?;
     let new = build_new_message(input, false)?;
-    let posted = c.write(move |tx| store::post_message(tx, &user, channel_id, new)).await?;
+    let posted = c
+        .write(move |tx| store::post_message(tx, &user, channel_id, new))
+        .await?;
     Ok(match posted {
         Posted::Message(message) => (
             StatusCode::CREATED,
@@ -576,7 +586,11 @@ pub async fn post_message_v1(
     Body(input): Body<PostMessageInput>,
 ) -> Result<(StatusCode, Json<Value>)> {
     let user = c.user()?;
-    if let Some(raw) = input.attachment_url.as_deref().map(str::trim).filter(|s| !s.is_empty())
+    if let Some(raw) = input
+        .attachment_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
         && twb_notes::rules::sanitize_attachment_url(Some(raw)).is_none()
     {
         return Err(Error::field(
@@ -598,10 +612,7 @@ pub async fn post_message_v1(
         })
         .await?;
     Ok(match posted {
-        Posted::Message(message) => (
-            StatusCode::CREATED,
-            Json(json!({ "message": message })),
-        ),
+        Posted::Message(message) => (StatusCode::CREATED, Json(json!({ "message": message }))),
         Posted::Ephemeral(note) => (
             StatusCode::OK,
             Json(json!({ "ephemeral": true, "message": note })),
@@ -916,7 +927,12 @@ async fn save_uploads(
         let stored = c
             .app
             .files()
-            .save("chat_attachments", &file.name, &file.bytes, rules::CHAT_FILES)
+            .save(
+                "chat_attachments",
+                &file.name,
+                &file.bytes,
+                rules::CHAT_FILES,
+            )
             .await?;
         let stored_path = format!("uploads/{}", stored.path);
         uploaded.push(json!({
@@ -952,7 +968,11 @@ pub async fn upload_attachment_legacy(
     }
 }
 
-async fn serve_file(c: &Ctx, storage_path: &str, filename: &str) -> Result<twb_core::axum::response::Response> {
+async fn serve_file(
+    c: &Ctx,
+    storage_path: &str,
+    filename: &str,
+) -> Result<twb_core::axum::response::Response> {
     let files = c.app.files();
     if let Ok(reply) = files.download(storage_path, filename).await {
         return Ok(reply);
@@ -1003,7 +1023,11 @@ pub struct TypingInput {
     thread_root_id: Option<i64>,
 }
 
-pub async fn typing(c: Ctx, Path(channel_id): Path<i64>, Body(input): Body<TypingInput>) -> Result<Json<Value>> {
+pub async fn typing(
+    c: Ctx,
+    Path(channel_id): Path<i64>,
+    Body(input): Body<TypingInput>,
+) -> Result<Json<Value>> {
     let user = c.user()?;
     let thread_root_id = input.thread_root_id;
     c.write(move |tx| store::mark_typing(tx, &user, channel_id, thread_root_id))

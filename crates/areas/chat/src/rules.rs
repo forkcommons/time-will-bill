@@ -36,7 +36,10 @@ pub fn direct_key_for(user_a: i64, user_b: i64) -> String {
 pub fn dm_direct_key(user_ids: &[i64]) -> Option<String> {
     let ids: BTreeSet<i64> = user_ids.iter().copied().collect();
     if ids.len() == 2 {
-        Some(direct_key_for(*ids.iter().next()?, *ids.iter().next_back()?))
+        Some(direct_key_for(
+            *ids.iter().next()?,
+            *ids.iter().next_back()?,
+        ))
     } else {
         None
     }
@@ -89,16 +92,20 @@ pub fn addresses_channel(text: &str) -> bool {
 }
 
 /// How the old `_preview_message` shows the last message of a sidebar row.
-pub fn preview_text(message: &str, message_type: &str, attachment_filename: Option<&str>) -> String {
+pub fn preview_text(
+    message: &str,
+    message_type: &str,
+    attachment_filename: Option<&str>,
+) -> String {
     let mut text = message.to_owned();
     if message_type == "system" {
         if text.is_empty() {
             text = "[system]".to_owned();
         }
-    } else if let Some(name) = attachment_filename {
-        if text.is_empty() {
-            text = format!("📎 {name}");
-        }
+    } else if let Some(name) = attachment_filename
+        && text.is_empty()
+    {
+        text = format!("📎 {name}");
     }
     if text.chars().count() > 120 {
         let head: String = text.chars().take(117).collect();
@@ -171,11 +178,9 @@ pub fn slug_channel_name(name: &str, id: i64) -> String {
         if ch.is_alphanumeric() || ch == '-' {
             out.push(ch);
             last_dash = ch == '-';
-        } else if ch.is_whitespace() || ch == '_' {
-            if !last_dash && !out.is_empty() {
-                out.push('-');
-                last_dash = true;
-            }
+        } else if (ch.is_whitespace() || ch == '_') && !last_dash && !out.is_empty() {
+            out.push('-');
+            last_dash = true;
         }
     }
     let trimmed = out.trim_matches('-');
@@ -258,7 +263,12 @@ mod tests {
     fn a_member_is_told_by_the_notification_level_and_mute() {
         let now = Instant::parse("2026-03-04T10:00:00Z").unwrap();
         assert!(should_notify(NotificationLevel::All, None, now, false));
-        assert!(!should_notify(NotificationLevel::Mentions, None, now, false));
+        assert!(!should_notify(
+            NotificationLevel::Mentions,
+            None,
+            now,
+            false
+        ));
         assert!(should_notify(NotificationLevel::Mentions, None, now, true));
         assert!(!should_notify(NotificationLevel::None, None, now, true));
         assert!(!should_notify(

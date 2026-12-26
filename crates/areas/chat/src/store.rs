@@ -7,9 +7,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use ts_rs::TS;
 use twb_core::rusqlite::{OptionalExtension, Row, params};
-use twb_core::{
-    Audience, Change, Dec4, Error, Instant, Reader, Result, Tx, User,
-};
+use twb_core::{Audience, Change, Dec4, Error, Instant, Reader, Result, Tx, User};
 
 use crate::render::render_message_html;
 use crate::rules::{self, NotificationLevel};
@@ -215,11 +213,7 @@ struct UserInfo {
     status: String,
 }
 
-fn status_of(
-    now: Instant,
-    last_seen: Option<Instant>,
-    last_login: Option<Instant>,
-) -> String {
+fn status_of(now: Instant, last_seen: Option<Instant>, last_login: Option<Instant>) -> String {
     twb_users::rules::status_of(now, last_seen, last_login).to_owned()
 }
 
@@ -441,9 +435,8 @@ pub fn require_post_id(r: &Reader, user: &User, channel_id: i64) -> Result<Chann
 }
 
 fn member_ids(r: &Reader, channel_id: i64) -> Result<Vec<i64>> {
-    let mut q = r.prepare(
-        "SELECT user_id FROM chat_channel_members WHERE channel_id = ?1 ORDER BY id",
-    )?;
+    let mut q =
+        r.prepare("SELECT user_id FROM chat_channel_members WHERE channel_id = ?1 ORDER BY id")?;
     let rows = q.query_map([channel_id], |x| x.get(0))?;
     Ok(rows.collect::<twb_core::rusqlite::Result<_>>()?)
 }
@@ -469,7 +462,12 @@ fn dm_peer(r: &Reader, channel_id: i64, viewer_id: i64) -> Result<Option<Peer>> 
 }
 
 /// What the old `_unread_for_membership` counted: unread messages and those that mention the person.
-fn unread_for(r: &Reader, user_id: i64, channel_id: i64, membership: &Member) -> Result<(i64, i64)> {
+fn unread_for(
+    r: &Reader,
+    user_id: i64,
+    channel_id: i64,
+    membership: &Member,
+) -> Result<(i64, i64)> {
     let mut last_read = membership.last_read_message_id.unwrap_or(0);
     if last_read == 0
         && let Some(at) = membership.last_read_at
@@ -518,19 +516,21 @@ fn last_message_preview(r: &Reader, channel_id: i64) -> Result<Option<Preview>> 
             },
         )
         .optional()?;
-    Ok(row.map(|(id, message, user_id, kind, filename, created_at, deleted)| {
-        let text = if deleted {
-            "[deleted]".to_owned()
-        } else {
-            rules::preview_text(&message, &kind, filename.as_deref())
-        };
-        Preview {
-            id,
-            message: text,
-            user_id,
-            created_at,
-        }
-    }))
+    Ok(row.map(
+        |(id, message, user_id, kind, filename, created_at, deleted)| {
+            let text = if deleted {
+                "[deleted]".to_owned()
+            } else {
+                rules::preview_text(&message, &kind, filename.as_deref())
+            };
+            Preview {
+                id,
+                message: text,
+                user_id,
+                created_at,
+            }
+        },
+    ))
 }
 
 pub fn list_sidebar(r: &Reader, user: &User, include_archived: bool) -> Result<Vec<Channel>> {
@@ -563,13 +563,10 @@ pub fn list_sidebar(r: &Reader, user: &User, include_archived: bool) -> Result<V
         if channel.channel_type == "direct" {
             row.peer = dm_peer(r, id, user.id)?;
         }
-        let activity = channel
-            .last_message_at
-            .unwrap_or(channel.updated_at)
-            .unix();
+        let activity = channel.last_message_at.unwrap_or(channel.updated_at).unix();
         items.push((membership.is_starred, -activity, row));
     }
-    items.sort_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)));
+    items.sort_by_key(|a| (a.0, a.1));
     Ok(items.into_iter().map(|(_, _, c)| c).collect())
 }
 
@@ -618,9 +615,11 @@ fn log_name(channel: &Channel) -> String {
 
 pub fn create_channel(tx: &Tx, new: NewChannel) -> Result<Channel> {
     let creator: Option<String> = tx
-        .query_row("SELECT username FROM users WHERE id = ?1", [new.created_by], |x| {
-            x.get(0)
-        })
+        .query_row(
+            "SELECT username FROM users WHERE id = ?1",
+            [new.created_by],
+            |x| x.get(0),
+        )
         .optional()?;
     if creator.is_none() {
         return Err(Error::not_found("Creator not found"));
@@ -713,7 +712,11 @@ pub fn archive(tx: &Tx, user: &User, channel_id: i64, archived: bool) -> Result<
         Change::updated(
             "chat_channel",
             channel_id,
-            format!("{} ({})", log_name(&channel), if archived { "archived" } else { "open" }),
+            format!(
+                "{} ({})",
+                log_name(&channel),
+                if archived { "archived" } else { "open" }
+            ),
         )
         .before(&old)
         .after(&channel),
@@ -745,8 +748,8 @@ pub fn join(tx: &Tx, user: &User, channel_id: i64) -> Result<Channel> {
 }
 
 pub fn leave(tx: &Tx, user: &User, channel: &Channel) -> Result<()> {
-    let membership = get_membership(tx, channel.id, user.id)?
-        .ok_or_else(|| forbid("Not a member"))?;
+    let membership =
+        get_membership(tx, channel.id, user.id)?.ok_or_else(|| forbid("Not a member"))?;
     if rules::is_dm(&channel.channel_type) {
         return Err(forbid("Cannot leave a direct message"));
     }
@@ -762,7 +765,12 @@ pub fn leave(tx: &Tx, user: &User, channel: &Channel) -> Result<()> {
         "DELETE FROM chat_channel_members WHERE channel_id = ?1 AND user_id = ?2",
         params![channel.id, user.id],
     )?;
-    tx.log(Change::new("left", "chat_member", channel.id, &channel.name))?;
+    tx.log(Change::new(
+        "left",
+        "chat_member",
+        channel.id,
+        &channel.name,
+    ))?;
     emit_member_changed(tx, channel.id, "left", user.id)?;
     emit_unread(tx, user.id)?;
     Ok(())
@@ -813,7 +821,12 @@ pub fn remove_member(tx: &Tx, actor: &User, channel_id: i64, user_id: i64) -> Re
         "DELETE FROM chat_channel_members WHERE channel_id = ?1 AND user_id = ?2",
         params![channel_id, user_id],
     )?;
-    tx.log(Change::new("removed", "chat_member", channel_id, &channel.name))?;
+    tx.log(Change::new(
+        "removed",
+        "chat_member",
+        channel_id,
+        &channel.name,
+    ))?;
     emit_member_changed(tx, channel_id, "removed", user_id)?;
     emit_unread(tx, user_id)?;
     Ok(())
@@ -848,13 +861,16 @@ pub fn set_notification_level(
     if get_membership(tx, channel_id, user.id)?.is_none() {
         return Err(forbid("Not a member"));
     }
-    let level = NotificationLevel::parse(if level.trim().is_empty() { "all" } else { level })?;
+    let level = NotificationLevel::parse(if level.trim().is_empty() {
+        "all"
+    } else {
+        level
+    })?;
     tx.execute(
         "UPDATE chat_channel_members SET notification_level = ?1 WHERE channel_id = ?2 AND user_id = ?3",
         params![level.as_str(), channel_id, user.id],
     )?;
-    get_membership(tx, channel_id, user.id)?
-        .ok_or_else(|| Error::not_found("Not a member"))
+    get_membership(tx, channel_id, user.id)?.ok_or_else(|| Error::not_found("Not a member"))
 }
 
 pub fn set_starred(tx: &Tx, user: &User, channel_id: i64, starred: bool) -> Result<Member> {
@@ -865,8 +881,7 @@ pub fn set_starred(tx: &Tx, user: &User, channel_id: i64, starred: bool) -> Resu
         "UPDATE chat_channel_members SET is_starred = ?1 WHERE channel_id = ?2 AND user_id = ?3",
         params![starred, channel_id, user.id],
     )?;
-    get_membership(tx, channel_id, user.id)?
-        .ok_or_else(|| Error::not_found("Not a member"))
+    get_membership(tx, channel_id, user.id)?.ok_or_else(|| Error::not_found("Not a member"))
 }
 
 pub fn get_or_create_dm(tx: &Tx, user: &User, peer_id: i64) -> Result<Channel> {
@@ -956,7 +971,12 @@ pub fn get_or_create_dm(tx: &Tx, user: &User, peer_id: i64) -> Result<Channel> {
     Ok(channel)
 }
 
-pub fn create_group_dm(tx: &Tx, user: &User, user_ids: &[i64], title: Option<String>) -> Result<Channel> {
+pub fn create_group_dm(
+    tx: &Tx,
+    user: &User,
+    user_ids: &[i64],
+    title: Option<String>,
+) -> Result<Channel> {
     let mut ids: BTreeSet<i64> = user_ids.iter().copied().filter(|id| *id != 0).collect();
     ids.insert(user.id);
     if ids.len() < 3 {
@@ -972,9 +992,7 @@ pub fn create_group_dm(tx: &Tx, user: &User, user_ids: &[i64], title: Option<Str
         ids.iter().map(|id| (*id).into()).collect();
     values.push(1i64.into());
     let active_count: i64 = tx.query_row(
-        &format!(
-            "SELECT count(*) FROM users WHERE id IN ({marks}) AND is_active = ?"
-        ),
+        &format!("SELECT count(*) FROM users WHERE id IN ({marks}) AND is_active = ?"),
         twb_core::rusqlite::params_from_iter(values),
         |x| x.get(0),
     )?;
@@ -1141,7 +1159,9 @@ fn reaction_summary(
     let mut q = r.prepare(
         "SELECT emoji, user_id FROM chat_message_reactions WHERE message_id = ?1 ORDER BY id",
     )?;
-    let rows = q.query_map([message_id], |x| Ok((x.get::<_, String>(0)?, x.get::<_, i64>(1)?)))?;
+    let rows = q.query_map([message_id], |x| {
+        Ok((x.get::<_, String>(0)?, x.get::<_, i64>(1)?))
+    })?;
     let mut summary: BTreeMap<String, ReactionBucket> = BTreeMap::new();
     let mut any = false;
     for row in rows {
@@ -1275,11 +1295,7 @@ pub struct ListMessages {
 }
 
 fn clamp_limit(limit: i64) -> i64 {
-    if limit <= 0 {
-        50
-    } else {
-        limit.clamp(1, 200)
-    }
+    if limit <= 0 { 50 } else { limit.clamp(1, 200) }
 }
 
 pub fn list_messages(
@@ -1353,7 +1369,9 @@ pub fn list_messages(
         list.reverse();
         rows = list;
     }
-    rows.iter().map(|row| serialize_message(r, row, viewer_id)).collect()
+    rows.iter()
+        .map(|row| serialize_message(r, row, viewer_id))
+        .collect()
 }
 
 pub fn list_pinned(r: &Reader, user: &User, channel_id: i64) -> Result<Vec<Message>> {
@@ -1372,7 +1390,12 @@ pub fn list_pinned(r: &Reader, user: &User, channel_id: i64) -> Result<Vec<Messa
 }
 
 /// The old `_resolve_mentions`: `@channel`/`@here` or the active members named with `@name`.
-pub fn resolve_mentions(r: &Reader, sender: &User, channel_id: i64, text: &str) -> Result<Vec<i64>> {
+pub fn resolve_mentions(
+    r: &Reader,
+    sender: &User,
+    channel_id: i64,
+    text: &str,
+) -> Result<Vec<i64>> {
     if text.is_empty() {
         return Ok(Vec::new());
     }
@@ -1429,23 +1452,18 @@ pub struct NewMessage {
 }
 
 pub enum Posted {
-    Message(Message),
+    Message(Box<Message>),
     Ephemeral(Value),
 }
 
-pub fn post_message(
-    tx: &Tx,
-    sender: &User,
-    channel_id: i64,
-    input: NewMessage,
-) -> Result<Posted> {
+pub fn post_message(tx: &Tx, sender: &User, channel_id: i64, input: NewMessage) -> Result<Posted> {
     let channel = require_channel(tx, channel_id)?;
     require_post(tx, sender, &channel)?;
     let text = input.message.trim().to_owned();
-    if text.starts_with('/') {
-        if let Some(reply) = handle_slash_command(tx, sender, &channel, &text)? {
-            return Ok(reply);
-        }
+    if text.starts_with('/')
+        && let Some(reply) = handle_slash_command(tx, sender, &channel, &text)?
+    {
+        return Ok(reply);
     }
     let mut attachment_url = input.attachment_url;
     let mut attachment_filename = input.attachment_filename;
@@ -1555,7 +1573,7 @@ pub fn post_message(
     if !mentions.is_empty() {
         notify_mentions(tx, &channel, &text, sender, &mentions)?;
     }
-    Ok(Posted::Message(message))
+    Ok(Posted::Message(Box::new(message)))
 }
 
 /// The old `notify_mentions`: tell each mentioned member, by the level of their membership.
@@ -1600,7 +1618,8 @@ fn notify_mentions(
 }
 
 pub fn edit_message(tx: &Tx, user: &User, message_id: i64, new_text: &str) -> Result<Message> {
-    let row = get_message_row(tx, message_id)?.ok_or_else(|| Error::not_found("Message not found"))?;
+    let row =
+        get_message_row(tx, message_id)?.ok_or_else(|| Error::not_found("Message not found"))?;
     let channel = require_channel(tx, row.channel_id)?;
     require_view(tx, user, &channel)?;
     if row.is_deleted {
@@ -1642,7 +1661,8 @@ pub fn edit_message(tx: &Tx, user: &User, message_id: i64, new_text: &str) -> Re
 }
 
 pub fn delete_message(tx: &Tx, user: &User, message_id: i64) -> Result<()> {
-    let row = get_message_row(tx, message_id)?.ok_or_else(|| Error::not_found("Message not found"))?;
+    let row =
+        get_message_row(tx, message_id)?.ok_or_else(|| Error::not_found("Message not found"))?;
     let channel = require_channel(tx, row.channel_id)?;
     require_view(tx, user, &channel)?;
     if row.user_id != user.id && !user.is_admin {
@@ -1672,7 +1692,8 @@ pub fn toggle_reaction(
     if emoji.trim().is_empty() {
         return Err(Error::invalid("Emoji required"));
     }
-    let row = get_message_row(tx, message_id)?.ok_or_else(|| Error::not_found("Message not found"))?;
+    let row =
+        get_message_row(tx, message_id)?.ok_or_else(|| Error::not_found("Message not found"))?;
     if get_membership(tx, row.channel_id, user.id)?.is_none() {
         return Err(forbid("Access denied"));
     }
@@ -1722,7 +1743,8 @@ pub fn toggle_reaction(
 }
 
 pub fn pin_message(tx: &Tx, user: &User, message_id: i64, pinned: bool) -> Result<Message> {
-    let row = get_message_row(tx, message_id)?.ok_or_else(|| Error::not_found("Message not found"))?;
+    let row =
+        get_message_row(tx, message_id)?.ok_or_else(|| Error::not_found("Message not found"))?;
     let channel = require_channel(tx, row.channel_id)?;
     require_manage(tx, user, &channel)?;
     let now = tx.now();
@@ -1740,7 +1762,11 @@ pub fn pin_message(tx: &Tx, user: &User, message_id: i64, pinned: bool) -> Resul
     tx.log(Change::updated(
         "chat_message",
         message_id,
-        if pinned { "Pinned message" } else { "Unpinned message" },
+        if pinned {
+            "Pinned message"
+        } else {
+            "Unpinned message"
+        },
     ))?;
     let message = serialize_message_id(tx, message_id, user.id)?;
     emit_to_members(
@@ -1801,16 +1827,11 @@ pub fn channel_detail(r: &Reader, user: &User, channel_id: i64) -> Result<Channe
     })
 }
 
-pub fn mark_read(
-    tx: &Tx,
-    user: &User,
-    channel_id: i64,
-    message_id: Option<i64>,
-) -> Result<Member> {
+pub fn mark_read(tx: &Tx, user: &User, channel_id: i64, message_id: Option<i64>) -> Result<Member> {
     let channel = require_channel(tx, channel_id)?;
     require_view(tx, user, &channel)?;
-    let membership = get_membership(tx, channel_id, user.id)?
-        .ok_or_else(|| forbid("Access denied"))?;
+    let membership =
+        get_membership(tx, channel_id, user.id)?.ok_or_else(|| forbid("Access denied"))?;
     let message_id = match message_id {
         Some(id) => Some(id),
         None => tx
@@ -1858,7 +1879,12 @@ pub fn mark_read(
 }
 
 /// The API v1 way of reading: mark the newest and keep the legacy receipts, ignoring access errors.
-pub fn mark_messages_read(tx: &Tx, channel_id: i64, user: &User, messages: &[Message]) -> Result<()> {
+pub fn mark_messages_read(
+    tx: &Tx,
+    channel_id: i64,
+    user: &User,
+    messages: &[Message],
+) -> Result<()> {
     if messages.is_empty() {
         return Ok(());
     }
@@ -1933,9 +1959,7 @@ pub fn chat_users(
              FROM chat_channel_members cm JOIN users u ON u.id = cm.user_id
              WHERE cm.channel_id = ?1 AND cm.user_id <> ?2 ORDER BY cm.id",
         )?;
-        let list = stmt.query_map(params![channel_id, user.id], |x| {
-            Ok(read_user_hit(x, now))
-        })?;
+        let list = stmt.query_map(params![channel_id, user.id], |x| Ok(read_user_hit(x, now)))?;
         list.collect::<twb_core::rusqlite::Result<Vec<_>>>()?
     } else {
         let mut stmt = r.prepare(
@@ -2151,12 +2175,7 @@ pub fn heartbeat(tx: &Tx, user: &User) -> Result<()> {
 // Slash commands
 // ---------------------------------------------------------------------------
 
-fn system_note(
-    tx: &Tx,
-    user: &User,
-    channel: &Channel,
-    text: String,
-) -> Result<Posted> {
+fn system_note(tx: &Tx, user: &User, channel: &Channel, text: String) -> Result<Posted> {
     let posted = post_message(
         tx,
         user,
@@ -2254,7 +2273,8 @@ fn handle_slash_command(
                 let mut q = tx.prepare(&format!(
                     "SELECT id FROM users WHERE lower(username) IN ({marks}) AND is_active = ?"
                 ))?;
-                let rows = q.query_map(twb_core::rusqlite::params_from_iter(values), |x| x.get(0))?;
+                let rows =
+                    q.query_map(twb_core::rusqlite::params_from_iter(values), |x| x.get(0))?;
                 rows.collect::<twb_core::rusqlite::Result<_>>()?
             };
             let added = add_members(tx, user, channel.id, &ids)?;
@@ -2269,7 +2289,8 @@ fn handle_slash_command(
             let mut parts = arg.splitn(2, char::is_whitespace);
             let sub = parts.next().unwrap_or("");
             let rest = parts.next().unwrap_or("").trim();
-            if sub.eq_ignore_ascii_case("new") && !rest.is_empty()
+            if sub.eq_ignore_ascii_case("new")
+                && !rest.is_empty()
                 && let Some(project_id) = channel.project_id
             {
                 let new = twb_tasks::store::NewTask {
@@ -2331,19 +2352,14 @@ fn timer_reply(tx: &Tx, user: &User, text: &str) -> Result<String> {
                 return Ok("Usage: `start <project name or ID>`".to_owned());
             }
             let project: Option<(i64, String)> = {
-                let by_id: Option<(i64, String)> = arg
-                    .parse::<i64>()
+                let by_id: Option<(i64, String)> = arg.parse::<i64>().ok().and_then(|id| {
+                    tx.query_row("SELECT id, name FROM projects WHERE id = ?1", [id], |x| {
+                        Ok((x.get(0)?, x.get(1)?))
+                    })
+                    .optional()
                     .ok()
-                    .and_then(|id| {
-                        tx.query_row(
-                            "SELECT id, name FROM projects WHERE id = ?1",
-                            [id],
-                            |x| Ok((x.get(0)?, x.get(1)?)),
-                        )
-                        .optional()
-                        .ok()
-                        .flatten()
-                    });
+                    .flatten()
+                });
                 match by_id {
                     Some(found) => Some(found),
                     None => tx
@@ -2358,7 +2374,16 @@ fn timer_reply(tx: &Tx, user: &User, text: &str) -> Result<String> {
             let Some((project_id, name)) = project else {
                 return Ok(format!("Project not found: `{arg}`"));
             };
-            match twb_time::store::start_timer(tx, user, Some(project_id), None, None, None, None, None) {
+            match twb_time::store::start_timer(
+                tx,
+                user,
+                Some(project_id),
+                None,
+                None,
+                None,
+                None,
+                None,
+            ) {
                 Ok(_) => Ok(format!("Timer started for *{name}*.")),
                 Err(e) => Ok(format!("Could not start timer: {}", e.message)),
             }
@@ -2375,10 +2400,7 @@ fn timer_reply(tx: &Tx, user: &User, text: &str) -> Result<String> {
             match active {
                 None => Ok("No active timer.".to_owned()),
                 Some(entry) => {
-                    let name = entry
-                        .project_name
-                        .clone()
-                        .unwrap_or_else(|| "—".to_owned());
+                    let name = entry.project_name.clone().unwrap_or_else(|| "—".to_owned());
                     Ok(format!(
                         "Active timer on *{name}* (running {}).",
                         entry.duration_formatted

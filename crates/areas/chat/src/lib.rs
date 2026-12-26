@@ -17,7 +17,9 @@ use twb_core::{Area, Need, Setting};
 
 const CHAT: Need = Need::signed_in().module("team_chat");
 const READ: Need = Need::signed_in().module("team_chat").token("read:projects");
-const WRITE: Need = Need::signed_in().module("team_chat").token("write:projects");
+const WRITE: Need = Need::signed_in()
+    .module("team_chat")
+    .token("write:projects");
 
 pub fn area() -> Area {
     Area::new("chat")
@@ -27,11 +29,7 @@ pub fn area() -> Area {
                 .post("/api/chat/channels", CHAT, api::create_channel)
                 .get("/api/chat/channels/browse", CHAT, api::browse_channels)
                 .get("/api/chat/channels/{channel_id}", CHAT, api::get_channel)
-                .patch(
-                    "/api/chat/channels/{channel_id}",
-                    CHAT,
-                    api::update_channel,
-                )
+                .patch("/api/chat/channels/{channel_id}", CHAT, api::update_channel)
                 .post(
                     "/api/chat/channels/{channel_id}/join",
                     CHAT,
@@ -47,11 +45,7 @@ pub fn area() -> Area {
                     CHAT,
                     api::archive_channel,
                 )
-                .post(
-                    "/api/chat/channels/{channel_id}/read",
-                    CHAT,
-                    api::mark_read,
-                )
+                .post("/api/chat/channels/{channel_id}/read", CHAT, api::mark_read)
                 .post(
                     "/api/chat/channels/{channel_id}/star",
                     CHAT,
@@ -92,17 +86,9 @@ pub fn area() -> Area {
                     CHAT,
                     api::message_thread,
                 )
-                .patch(
-                    "/api/chat/messages/{message_id}",
-                    CHAT,
-                    api::edit_message,
-                )
+                .patch("/api/chat/messages/{message_id}", CHAT, api::edit_message)
                 .put("/api/chat/messages/{message_id}", CHAT, api::edit_message)
-                .delete(
-                    "/api/chat/messages/{message_id}",
-                    CHAT,
-                    api::delete_message,
-                )
+                .delete("/api/chat/messages/{message_id}", CHAT, api::delete_message)
                 .post(
                     "/api/chat/messages/{message_id}/react",
                     CHAT,
@@ -157,11 +143,7 @@ pub fn area() -> Area {
                 )
                 // --- API v1 (/api/v1/team-chat/...) ---
                 .get("/api/v1/team-chat/channels", READ, api::list_channels)
-                .post(
-                    "/api/v1/team-chat/channels",
-                    WRITE,
-                    api::create_channel_v1,
-                )
+                .post("/api/v1/team-chat/channels", WRITE, api::create_channel_v1)
                 .get(
                     "/api/v1/team-chat/channels/{channel_id}/messages",
                     READ,
@@ -205,12 +187,9 @@ pub fn area() -> Area {
                     api::ai_chat_v1,
                 )
         })
-        .settings(&[Setting::bool(
-            "ui_show_team_chat",
-            true,
-            "Show Team Chat in the menu",
-        )
-        .person()])
+        .settings(&[
+            Setting::bool("ui_show_team_chat", true, "Show Team Chat in the menu").person(),
+        ])
         .settings_page("chat", &["ui_show_team_chat"])
         .events(&[
             "chat.message.created",

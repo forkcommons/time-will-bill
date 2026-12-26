@@ -66,8 +66,9 @@ pub fn sync_project_channel_members(tx: &Tx, project_id: i64) -> Result<()> {
     let Some(channel) = store::find_project_channel(tx, project_id)? else {
         return Ok(());
     };
-    let desired: std::collections::BTreeSet<i64> =
-        users_with_project_access(tx, project_id)?.into_iter().collect();
+    let desired: std::collections::BTreeSet<i64> = users_with_project_access(tx, project_id)?
+        .into_iter()
+        .collect();
     if desired.is_empty() {
         return Ok(());
     }
@@ -105,7 +106,11 @@ pub fn sync_project_channel_members(tx: &Tx, project_id: i64) -> Result<()> {
     Ok(())
 }
 
-pub fn ensure_project_channel(tx: &Tx, project_id: i64, created_by: Option<i64>) -> Result<Option<store::Channel>> {
+pub fn ensure_project_channel(
+    tx: &Tx,
+    project_id: i64,
+    created_by: Option<i64>,
+) -> Result<Option<store::Channel>> {
     let project: Option<(String, Option<i64>)> = tx
         .query_row(
             "SELECT name, created_by FROM projects WHERE id = ?1",
@@ -236,15 +241,25 @@ pub async fn on_task_event(app: App, event: Event) -> Result<()> {
         return Ok(());
     };
     let task = event.payload.get("task");
-    let task_field = |key: &str| -> Option<Value> {
-        task.and_then(|t| t.get(key)).cloned()
-    };
+    let task_field = |key: &str| -> Option<Value> { task.and_then(|t| t.get(key)).cloned() };
     let notice: Option<(String, Value)> = match event.name.as_str() {
         "task.created" => {
             let label = task_field("name")
                 .and_then(|v| v.as_str().map(str::to_owned))
-                .or_else(|| event.payload.get("name").and_then(Value::as_str).map(str::to_owned))
-                .or_else(|| event.payload.get("task_name").and_then(Value::as_str).map(str::to_owned))
+                .or_else(|| {
+                    event
+                        .payload
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned)
+                })
+                .or_else(|| {
+                    event
+                        .payload
+                        .get("task_name")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned)
+                })
                 .unwrap_or_else(|| format!("task #{task_id}"));
             Some((
                 format!("Task created: {label}"),
@@ -254,13 +269,31 @@ pub async fn on_task_event(app: App, event: Event) -> Result<()> {
         "task.updated" => {
             let status = task_field("status")
                 .and_then(|v| v.as_str().map(str::to_owned))
-                .or_else(|| event.payload.get("status").and_then(Value::as_str).map(str::to_owned))
+                .or_else(|| {
+                    event
+                        .payload
+                        .get("status")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned)
+                })
                 .unwrap_or_default()
                 .to_lowercase();
             let assignee = task_field("assigned_to")
                 .filter(|v| !v.is_null())
-                .or_else(|| event.payload.get("assignee_id").filter(|v| !v.is_null()).cloned())
-                .or_else(|| event.payload.get("assigned_to").filter(|v| !v.is_null()).cloned());
+                .or_else(|| {
+                    event
+                        .payload
+                        .get("assignee_id")
+                        .filter(|v| !v.is_null())
+                        .cloned()
+                })
+                .or_else(|| {
+                    event
+                        .payload
+                        .get("assigned_to")
+                        .filter(|v| !v.is_null())
+                        .cloned()
+                });
             if matches!(status.as_str(), "done" | "completed" | "complete") {
                 Some((
                     format!("Task completed: #{task_id}"),

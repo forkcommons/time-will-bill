@@ -9,6 +9,39 @@ use twb_core::http::Request;
 use twb_core::rusqlite::params;
 use twb_core::{Ctx, Dec4, Error, Reader, Result, User};
 
+type EntryRow = (
+    i64,
+    Option<i64>,
+    Option<i64>,
+    Option<String>,
+    Option<String>,
+    twb_core::Instant,
+    Option<twb_core::Instant>,
+    Option<i64>,
+    Option<String>,
+    Option<String>,
+    bool,
+);
+type TaskRow = (
+    i64,
+    String,
+    i64,
+    Option<String>,
+    String,
+    String,
+    Option<String>,
+    Option<Dec4>,
+);
+type RecentRow = (
+    Option<i64>,
+    Option<i64>,
+    Option<i64>,
+    String,
+    Option<String>,
+);
+type SuggestionGroup = ((Option<i64>, Option<i64>), i64, i64, String, Option<String>);
+type ActiveTaskRow = (i64, i64, String, Option<String>, i64, String, String);
+
 struct Preset {
     name: &'static str,
     base_url: &'static str,
@@ -225,7 +258,10 @@ fn check_ready(cfg: &AiConfig) -> std::result::Result<(), AiError> {
 }
 
 /// The old `chat_completions_url`.
-pub(crate) fn chat_completions_url(cfg_base: &str, cfg_path: &str) -> std::result::Result<String, AiError> {
+pub(crate) fn chat_completions_url(
+    cfg_base: &str,
+    cfg_path: &str,
+) -> std::result::Result<String, AiError> {
     let base = cfg_base.trim_end_matches('/');
     if base.is_empty() {
         return Err(AiError {
@@ -256,7 +292,7 @@ fn text_or_empty(value: Option<String>) -> String {
 fn build_context(r: &Reader, user: &User, context_limit: i64) -> Result<Value> {
     let limit = context_limit.clamp(5, 100);
     let now = r.now();
-    let entry_rows: Vec<(i64, Option<i64>, Option<i64>, Option<String>, Option<String>, twb_core::Instant, Option<twb_core::Instant>, Option<i64>, Option<String>, Option<String>, bool)> = {
+    let entry_rows: Vec<EntryRow> = {
         let mut q = r.prepare(
             "SELECT e.id, e.project_id, e.task_id, p.name, k.name, e.start_time, e.end_time,
                     e.duration_seconds, e.notes, e.tags, e.billable
@@ -281,7 +317,7 @@ fn build_context(r: &Reader, user: &User, context_limit: i64) -> Result<Value> {
         })?;
         rows.collect::<twb_core::rusqlite::Result<_>>()?
     };
-    let entry_dict = |row: &(i64, Option<i64>, Option<i64>, Option<String>, Option<String>, twb_core::Instant, Option<twb_core::Instant>, Option<i64>, Option<String>, Option<String>, bool)| {
+    let entry_dict = |row: &EntryRow| {
         let tags: Vec<String> = text_or_empty(row.9.clone())
             .split(',')
             .map(str::trim)
@@ -308,7 +344,7 @@ fn build_context(r: &Reader, user: &User, context_limit: i64) -> Result<Value> {
         .find(|row| row.6.is_none())
         .map(entry_dict);
     if active_timer.is_none() {
-        let active: Option<(i64, Option<i64>, Option<i64>, Option<String>, Option<String>, twb_core::Instant, Option<twb_core::Instant>, Option<i64>, Option<String>, Option<String>, bool)> = r
+        let active: Option<EntryRow> = r
             .query_row(
                 "SELECT e.id, e.project_id, e.task_id, p.name, k.name, e.start_time, e.end_time,
                         e.duration_seconds, e.notes, e.tags, e.billable
@@ -335,7 +371,7 @@ fn build_context(r: &Reader, user: &User, context_limit: i64) -> Result<Value> {
             .ok();
         active_timer = active.as_ref().map(entry_dict);
     }
-    let task_rows: Vec<(i64, String, i64, Option<String>, String, String, Option<String>, Option<Dec4>)> = {
+    let task_rows: Vec<TaskRow> = {
         let mut q = r.prepare(
             "SELECT t.id, t.name, t.project_id, p.name, t.status, t.priority, t.due_date, t.estimated_hours
              FROM tasks t JOIN task_assignees ta ON ta.task_id = t.id
@@ -380,11 +416,8 @@ fn build_context(r: &Reader, user: &User, context_limit: i64) -> Result<Value> {
     let mut projects: Vec<Value> = Vec::new();
     if !project_ids.is_empty() {
         let marks = vec!["?"; project_ids.len().min(30)].join(",");
-        let values: Vec<twb_core::rusqlite::types::Value> = project_ids
-            .iter()
-            .take(30)
-            .map(|id| (*id).into())
-            .collect();
+        let values: Vec<twb_core::rusqlite::types::Value> =
+            project_ids.iter().take(30).map(|id| (*id).into()).collect();
         let mut q = r.prepare(&format!(
             "SELECT p.id, p.name, c.name, p.status, p.estimated_hours, p.budget_amount,
                     (SELECT coalesce(sum(e.duration_seconds), 0) FROM time_entries e
@@ -434,7 +467,7 @@ fn build_context(r: &Reader, user: &User, context_limit: i64) -> Result<Value> {
 fn suggestions(r: &Reader, user: &User, now: twb_core::Instant) -> Result<Vec<Value>> {
     let mut out: Vec<(Dec4, i64, Value)> = Vec::new();
     let cutoff = now.add_seconds(-30 * 86_400);
-    let recent: Vec<(Option<i64>, Option<i64>, Option<i64>, String, Option<String>)> = {
+    let recent: Vec<RecentRow> = {
         let mut q = r.prepare(
             "SELECT e.project_id, e.task_id, e.duration_seconds, p.name, k.name
              FROM time_entries e JOIN projects p ON p.id = e.project_id
@@ -447,7 +480,7 @@ fn suggestions(r: &Reader, user: &User, now: twb_core::Instant) -> Result<Vec<Va
         })?;
         rows.collect::<twb_core::rusqlite::Result<_>>()?
     };
-    let mut groups: Vec<((Option<i64>, Option<i64>), i64, i64, String, Option<String>)> = Vec::new();
+    let mut groups: Vec<SuggestionGroup> = Vec::new();
     for (project, task, seconds, project_name, task_name) in recent {
         let key = (project, task);
         if let Some(group) = groups.iter_mut().find(|g| g.0 == key) {
@@ -457,7 +490,7 @@ fn suggestions(r: &Reader, user: &User, now: twb_core::Instant) -> Result<Vec<Va
             groups.push((key, 1, seconds.unwrap_or(0), project_name, task_name));
         }
     }
-    groups.sort_by(|a, b| b.1.cmp(&a.1));
+    groups.sort_by_key(|g| std::cmp::Reverse(g.1));
     for (key, count, seconds, project_name, task_name) in groups.into_iter().take(3) {
         let confidence = Dec4::from_int(count.min(10))?.div_to(Dec4::from_int(10)?, 1)?;
         let duration = dec_hours(seconds / count.max(1));
@@ -478,7 +511,7 @@ fn suggestions(r: &Reader, user: &User, now: twb_core::Instant) -> Result<Vec<Va
     }
     // Active tasks assigned to the person, not logged today.
     let today = r.today_for(user)?;
-    let active_tasks: Vec<(i64, i64, String, Option<String>, i64, String, String)> = {
+    let active_tasks: Vec<ActiveTaskRow> = {
         let mut q = r.prepare(
             "SELECT t.id, t.project_id, t.name, p.name, t.priority, t.status, t.estimated_hours
              FROM tasks t JOIN task_assignees ta ON ta.task_id = t.id
@@ -511,7 +544,8 @@ fn suggestions(r: &Reader, user: &User, now: twb_core::Instant) -> Result<Vec<Va
         }
         let _ = priority;
         let _ = status;
-        let duration = Dec4::parse(&estimated).unwrap_or_else(|_| Dec4::from_int(2).unwrap_or(Dec4::ZERO));
+        let duration =
+            Dec4::parse(&estimated).unwrap_or_else(|_| Dec4::from_int(2).unwrap_or(Dec4::ZERO));
         out.push((
             Dec4::parse("0.8").unwrap_or(Dec4::ZERO),
             3,
@@ -567,7 +601,7 @@ fn suggestions(r: &Reader, user: &User, now: twb_core::Instant) -> Result<Vec<Va
             }),
         ));
     }
-    out.sort_by(|a, b| (b.0, b.1).cmp(&(a.0, a.1)));
+    out.sort_by_key(|item| std::cmp::Reverse((item.0, item.1)));
     Ok(out.into_iter().take(5).map(|(_, _, value)| value).collect())
 }
 
@@ -588,7 +622,12 @@ fn context_preview(context: &Value) -> Value {
     })
 }
 
-fn build_messages(cfg: &AiConfig, prompt: &str, context: &Value, history: &Value) -> Result<Vec<Value>> {
+fn build_messages(
+    cfg: &AiConfig,
+    prompt: &str,
+    context: &Value,
+    history: &Value,
+) -> Result<Vec<Value>> {
     let instructions = format!(
         "{}\n\nUse only the Time Will Bill context provided. If suggesting a write action, include a short explanation and a JSON block like {{\"actions\":[{{\"type\":\"create_time_entry\",\"label\":\"...\",\"payload\":{{...}}}}]}}. Supported action types are create_time_entry, start_timer, and summary. Never claim an action was executed.",
         cfg.system_prompt
@@ -745,10 +784,7 @@ pub async fn chat(
     prompt: &str,
     history: &Value,
 ) -> std::result::Result<Value, Error> {
-    let cfg = c
-        .read(config)
-        .await
-        .map_err(|e| e)?;
+    let cfg = c.read(config).await?;
     check_ready(&cfg).map_err(AiError::into_error)?;
     let prompt = prompt.trim();
     if prompt.is_empty() {
