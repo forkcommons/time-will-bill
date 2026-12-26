@@ -1,16 +1,15 @@
-//! The doors of backups, restore and the old migration wizard stubs.
+//! The doors of backups and restore.
 //! Old doors: /admin/backups, /admin/backup/create, /admin/backup/download/<filename>,
-//! /admin/backup/delete/<filename>, /admin/restore, /api/backup/restore, /api/migration/wizard/*.
+//! /admin/backup/delete/<filename>, /admin/restore, /api/backup/restore.
 
 use serde::Deserialize;
+use twb_core::axum::extract::{FromRequest, Multipart, Request};
 use twb_core::axum::http::StatusCode;
 use twb_core::axum::response::Response;
-use twb_core::serde_json::{Value, json};
-use twb_core::{Ctx, Error, Json, Path, Query, Result, Upload};
+use twb_core::{Ctx, Error, Json, Path, Query, Result};
 
 use crate::store::{
     self, BackupCreated, BackupListReply, DataBackupCreated, DeleteReply, RestoreReply,
-    WizardStartReply,
 };
 
 #[derive(Debug, Default, Deserialize)]
@@ -69,59 +68,97 @@ pub async fn restore_existing(c: Ctx, Path(filename): Path<String>) -> Result<Js
 }
 
 /// `POST /api/v1/backups/restore`: restore from an uploaded backup archive (`backup_file` or `file`).
-pub async fn restore_upload(c: Ctx, upload: Upload) -> Result<Json<RestoreReply>> {
+/// The upload is streamed to disk, so it can be larger than 20 MB; its size is limited by the free
+/// space of the disk.
+pub async fn restore_upload(c: Ctx, req: Request) -> Result<Json<RestoreReply>> {
     let _user = c.user()?;
-    let file = upload
-        .files
-        .iter()
-        .find(|f| f.field == "backup_file" || f.field == "file")
-        .or_else(|| upload.files.first())
-        .ok_or_else(|| Error::invalid("No backup file provided"))?;
-    if file.name.trim().is_empty() {
-        return Err(Error::invalid("No file selected"));
+    let dir = store::backup_dir(&c.app).await?;
+    let too_big = || {
+        Error::new(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "too_large",
+            "There is not enough free space on the disk for this backup.",
+        )
+    };
+    // Keep room for the database, its safety copy and the files that come back.
+    let free = store::free_bytes(&dir);
+    let db_size = std::fs::metadata(c.app.database_path())
+        .map(|m| m.len())
+        .unwrap_or(0);
+    let reserve = db_size.saturating_mul(2).saturating_add(32 * 1024 * 1024);
+    let limit = free.map(|f| f.saturating_sub(reserve)).unwrap_or(u64::MAX);
+    if limit == 0 {
+        return Err(too_big());
     }
-    let reply = store::restore_upload(&c.app, &file.name, &file.bytes).await?;
-    Ok(Json(reply))
-}
-
-/// `POST /api/v1/migration/wizard/start` (old stub of the migration wizard).
-pub async fn wizard_start(c: Ctx, Json(body): Json<Value>) -> Result<Json<WizardStartReply>> {
-    let user = c.user()?;
-    if !body.is_object() {
-        return Err(Error::invalid("No data provided"));
+    if let Some(length) = req
+        .headers()
+        .get("content-length")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<u64>().ok())
+        && length > limit.saturating_add(1024 * 1024)
+    {
+        return Err(too_big());
     }
-    let source = body
-        .get("source")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .unwrap_or_default();
-    if !["toggl", "harvest", "csv"].contains(&source) {
-        return Err(Error::invalid("Invalid source"));
+    let suffix: String = twb_core::auth::random_token()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .take(16)
+        .collect();
+    let temp = dir.join(format!("restore_{suffix}.zip"));
+    let read = async {
+        let mut form = Multipart::from_request(req, &())
+            .await
+            .map_err(|_| Error::invalid("The upload could not be read."))?;
+        let mut chosen: Option<String> = None;
+        while let Some(mut field) = form
+            .next_field()
+            .await
+            .map_err(|_| Error::invalid("The upload could not be read."))?
+        {
+            let field_name = field.name().unwrap_or_default().to_owned();
+            let Some(file_name) = field.file_name().map(str::to_owned) else {
+                continue;
+            };
+            if file_name.trim().is_empty() {
+                continue;
+            }
+            let preferred = field_name == "backup_file" || field_name == "file";
+            if chosen.is_some() && !preferred {
+                continue;
+            }
+            let mut out = std::fs::File::create(&temp).map_err(Error::internal)?;
+            let mut written: u64 = 0;
+            while let Some(chunk) = field
+                .chunk()
+                .await
+                .map_err(|_| Error::invalid("The upload could not be read."))?
+            {
+                written = written.saturating_add(chunk.len() as u64);
+                if written > limit {
+                    return Err(too_big());
+                }
+                std::io::Write::write_all(&mut out, &chunk).map_err(Error::internal)?;
+            }
+            chosen = Some(file_name);
+            if preferred {
+                break;
+            }
+        }
+        Ok::<Option<String>, Error>(chosen)
     }
-    let wizard_id = format!("wizard_{}_{}", user.id, c.app.now().unix());
-    Ok(Json(WizardStartReply {
-        success: true,
-        wizard_id,
-        next_step: "credentials".to_owned(),
-        message: format!("Migration wizard started for {source}"),
-    }))
-}
-
-/// `POST /api/v1/migration/wizard/{wizard_id}/preview` (old stub: no sample rows yet).
-pub async fn wizard_preview(c: Ctx, Path(_wizard_id): Path<String>) -> Result<Json<Value>> {
-    let _user = c.user()?;
-    Ok(Json(json!({
-        "success": true,
-        "preview": {"sample_entries": [], "total_count": 0, "date_range": {}},
-    })))
-}
-
-/// `POST /api/v1/migration/wizard/{wizard_id}/execute` (old stub).
-pub async fn wizard_execute(c: Ctx, Path(_wizard_id): Path<String>) -> Result<Json<Value>> {
-    let _user = c.user()?;
-    Ok(Json(json!({
-        "success": true,
-        "message": "Migration started",
-        "import_id": Value::Null,
-    })))
+    .await;
+    let chosen = match read {
+        Ok(chosen) => chosen,
+        Err(e) => {
+            let _ = std::fs::remove_file(&temp);
+            return Err(e);
+        }
+    };
+    let Some(file_name) = chosen else {
+        let _ = std::fs::remove_file(&temp);
+        return Err(Error::invalid("No backup file provided"));
+    };
+    let reply = store::restore_from_file(&c.app, &file_name, &temp).await;
+    let _ = std::fs::remove_file(&temp);
+    Ok(Json(reply?))
 }

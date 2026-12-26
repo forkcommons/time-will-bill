@@ -307,6 +307,7 @@ impl Reader<'_> {
             value,
             &r.all_price_keys,
             user.see_prices(),
+            &[],
             &r.all_cost_keys,
             user.see_costs(),
         );

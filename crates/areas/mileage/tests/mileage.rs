@@ -7,7 +7,8 @@ const PER_DIEM: &str = "/api/v1/per-diems";
 const RATES: &str = "/api/v1/per-diem-rates";
 
 async fn app() -> TestApp {
-    TestApp::new(vec![twb_mileage::area()]).await
+    // The expenses area brings the events of the expenses that mileage makes.
+    TestApp::new(vec![twb_mileage::area(), twb_expenses::area()]).await
 }
 
 /// A client and a project in the database (the clients and projects areas are not loaded in
@@ -188,6 +189,14 @@ async fn mileage_can_make_an_expense_on_creation() {
     assert_eq!(stored.2, "travel");
     assert_eq!(stored.3, Dec4::parse("6.30").unwrap());
     assert_eq!(stored.4, "pending");
+    // The expense was made through the expenses area: its own event and log entry are there.
+    let events = app.events().await;
+    assert!(
+        events
+            .iter()
+            .any(|(name, payload)| name == "expense.created" && payload["id"] == json!(expense_id)),
+        "{events:?}"
+    );
 }
 
 #[tokio::test]
@@ -420,9 +429,10 @@ async fn mileage_editing_bulk_actions_and_delete() {
 }
 
 #[tokio::test]
-async fn mileage_hidden_prices_for_a_member() {
+async fn a_member_sees_their_own_mileage_money_and_not_another_persons() {
     let app = app().await;
     let ann = app.member().await;
+    let bob = app.member().await;
     let boss = app.admin().await;
     let (_, project_id) = client_project(&app, "Acme").await;
 
@@ -441,38 +451,53 @@ async fn mileage_hidden_prices_for_a_member() {
         )
         .await;
     assert_eq!(reply.status, 201, "{}", reply.json);
-    // The row is there, but the prices are hidden.
-    assert!(reply.json["mileage"]["calculated_amount"].is_null());
-    assert!(reply.json["mileage"]["rate_per_km"].is_null());
+    // A person without see_prices sees the money they entered themselves.
+    assert_eq!(reply.json["mileage"]["calculated_amount"], json!(3.15));
+    assert_eq!(reply.json["mileage"]["rate_per_km"], json!(0.3));
     let id = reply.json["mileage"]["id"].as_i64().unwrap();
     assert_eq!(reply.json["mileage"]["distance_km"], json!(10.5));
 
     let list = ann.get(MILEAGE).await;
     assert_eq!(list.status, 200);
-    assert_eq!(list.json["items"][0]["calculated_amount"], Value::Null);
-    assert_eq!(list.json["items"][0]["total_amount"], Value::Null);
-    assert_eq!(list.json["items"][0]["rate_per_km"], Value::Null);
+    assert_eq!(list.json["items"][0]["calculated_amount"], json!(3.15));
+    assert_eq!(list.json["items"][0]["total_amount"], json!(3.15));
+    assert_eq!(list.json["items"][0]["rate_per_km"], json!(0.3));
+    let one = ann.get(&format!("{MILEAGE}/{id}")).await;
+    assert_eq!(one.status, 200);
+    assert_eq!(one.json["mileage"]["total_amount"], json!(3.15));
 
+    // The summary counts the own approved rows only.
     let summary = ann.get(&format!("{MILEAGE}/summary")).await;
     assert_eq!(summary.status, 200);
-    assert_eq!(summary.json["total_amount"], Value::Null);
+    assert_eq!(summary.json["total_amount"], json!(0));
     assert_eq!(summary.json["total_entries"], 1);
-
-    // The manager sees the same row with its numbers.
-    let seen = boss.get(&format!("{MILEAGE}/{id}")).await;
-    assert_eq!(seen.status, 200);
-    assert_eq!(seen.json["mileage"]["calculated_amount"], json!(3.15));
+    let reply = boss
+        .post(&format!("{MILEAGE}/{id}/approve"), json!({}))
+        .await;
+    assert_eq!(reply.status, 200, "{}", reply.json);
+    let summary = ann.get(&format!("{MILEAGE}/summary")).await;
+    assert_eq!(summary.json["total_amount"], json!(3.15));
     let boss_summary = boss.get(&format!("{MILEAGE}/summary")).await;
-    assert_eq!(boss_summary.json["total_amount"], json!(0));
+    assert_eq!(boss_summary.json["total_amount"], json!(3.15));
 
-    // CSV export: the member's file has no rate or amount column; the manager's has them.
+    // Another member does not see the row, the money, or the list total.
+    assert_eq!(bob.get(&format!("{MILEAGE}/{id}")).await.status, 404);
+    let bobs = bob.get(MILEAGE).await;
+    assert_eq!(bobs.json["total"], 0);
+    let bob_summary = bob.get(&format!("{MILEAGE}/summary")).await;
+    assert_eq!(bob_summary.json["total_amount"], json!(0));
+
+    // CSV export: the member's file has the rate and the amount of their own rows.
     let csv = ann.get(&format!("{MILEAGE}/export/csv")).await;
     assert_eq!(csv.status, 200);
     let text = csv.text();
     let header = text.lines().next().unwrap_or_default();
     assert!(header.contains("Distance (km)"), "{text}");
-    assert!(!header.contains("Rate per km"), "{text}");
-    assert!(!header.contains("Amount"), "{text}");
+    assert!(header.contains("Rate per km"), "{text}");
+    assert!(header.contains("Amount"), "{text}");
+    assert!(text.contains("3.15"), "{text}");
+    let bob_csv = bob.get(&format!("{MILEAGE}/export/csv")).await.text();
+    assert!(!bob_csv.contains("Site visit"), "{bob_csv}");
     let boss_csv = boss.get(&format!("{MILEAGE}/export/csv")).await;
     let boss_header = boss_csv
         .text()
@@ -483,7 +508,7 @@ async fn mileage_hidden_prices_for_a_member() {
     assert!(boss_header.contains("Rate per km"), "{boss_header}");
     assert!(boss_header.contains("Amount"), "{boss_header}");
 
-    // PDF export works for both and hides the amount column for the member.
+    // PDF export works for both; the member's own PDF shows the money.
     let pdf = ann.get(&format!("{MILEAGE}/export/pdf")).await;
     assert_eq!(pdf.status, 200);
     assert!(pdf.body.starts_with(b"%PDF"), "not a PDF");
@@ -680,6 +705,14 @@ async fn per_diem_claim_amounts_days_and_expense() {
     assert_eq!(claim["expense_title"], "Per Diem: Brussels, BE");
     assert_eq!(claim["expense_amount"], json!(109.5));
     assert_eq!(claim["status"], "pending");
+    let expense_id = claim["expense_id"].as_i64().unwrap();
+    let events = app.events().await;
+    assert!(
+        events
+            .iter()
+            .any(|(name, payload)| name == "expense.created" && payload["id"] == json!(expense_id)),
+        "{events:?}"
+    );
 
     // Never below zero: 1 half day 25 - dinner 30 = 0.
     let reply = ann
@@ -930,10 +963,11 @@ async fn per_diem_permissions_and_approval() {
 }
 
 #[tokio::test]
-async fn per_diem_list_summary_and_hidden_prices() {
+async fn a_member_sees_their_own_per_diem_money_and_rates_stay_hidden() {
     let app = app().await;
     let admin = app.admin().await;
     let ann = app.member().await;
+    let bob = app.member().await;
     let boss = app.admin().await;
     create_rate(&admin, brussels_rate()).await;
     let body = json!({
@@ -946,18 +980,31 @@ async fn per_diem_list_summary_and_hidden_prices() {
         "half_days": 1
     });
     let id = create_per_diem(&ann, body.clone()).await;
-    // A member sees the claim but not its money.
+    // A member sees the money of their own claim.
     let reply = ann.get(&format!("{PER_DIEM}/{id}")).await;
     assert_eq!(reply.status, 200);
-    assert!(reply.json["per_diem"]["calculated_amount"].is_null());
-    assert!(reply.json["per_diem"]["full_day_rate"].is_null());
+    assert_eq!(reply.json["per_diem"]["calculated_amount"], json!(125));
+    assert_eq!(reply.json["per_diem"]["full_day_rate"], json!(50));
     let list = ann.get(PER_DIEM).await;
     assert_eq!(list.status, 200);
     assert_eq!(list.json["per_diem"], list.json["items"]);
-    assert_eq!(list.json["items"][0]["calculated_amount"], Value::Null);
+    assert_eq!(list.json["items"][0]["calculated_amount"], json!(125));
+    // The summary counts only approved claims; the pending one shows 0.
     let summary = ann.get(&format!("{PER_DIEM}/summary")).await;
-    assert_eq!(summary.json["total_amount"], Value::Null);
+    assert_eq!(summary.json["total_amount"], json!(0));
     assert_eq!(summary.json["total_claims"], 1);
+    // Another member does not see the claim.
+    assert_eq!(bob.get(&format!("{PER_DIEM}/{id}")).await.status, 404);
+    let bobs = bob.get(PER_DIEM).await;
+    assert_eq!(bobs.json["total"], 0);
+    // The per diem rates stay hidden from a person without see_prices.
+    let rates = ann.get(RATES).await;
+    assert_eq!(rates.status, 200, "{}", rates.json);
+    assert!(
+        rates.json["items"][0]["full_day_rate"].is_null(),
+        "{}",
+        rates.json
+    );
 
     // The admin approves one; the sum counts only approved claims, with prices.
     let reply = boss
@@ -967,6 +1014,8 @@ async fn per_diem_list_summary_and_hidden_prices() {
     assert_eq!(reply.json["per_diem"]["calculated_amount"], json!(125));
     let summary = boss.get(&format!("{PER_DIEM}/summary")).await;
     assert_eq!(summary.json["total_amount"], json!(125));
+    let own_summary = ann.get(&format!("{PER_DIEM}/summary")).await;
+    assert_eq!(own_summary.json["total_amount"], json!(125));
 
     // Exports.
     let csv = boss
@@ -983,7 +1032,7 @@ async fn per_diem_list_summary_and_hidden_prices() {
         .next()
         .unwrap_or_default()
         .to_owned();
-    assert!(!header.contains("Amount"), "{header}");
+    assert!(header.contains("Amount"), "{header}");
     let pdf = boss
         .get(&format!("{PER_DIEM}/export/pdf?status=approved"))
         .await;
@@ -992,6 +1041,21 @@ async fn per_diem_list_summary_and_hidden_prices() {
     let member_pdf = ann.get(&format!("{PER_DIEM}/export/pdf")).await;
     assert_eq!(member_pdf.status, 200);
     assert!(member_pdf.body.starts_with(b"%PDF"));
+
+    // Mark as reimbursed: an admin only, and the claim is reimbursed afterwards.
+    assert_eq!(
+        ann.post(&format!("{PER_DIEM}/{id}/reimburse"), json!({}))
+            .await
+            .status,
+        403
+    );
+    let paid = boss
+        .post(&format!("{PER_DIEM}/{id}/reimburse"), json!({}))
+        .await;
+    assert_eq!(paid.status, 200, "{}", paid.json);
+    assert_eq!(paid.json["per_diem"]["status"], "reimbursed");
+    assert_eq!(paid.json["per_diem"]["reimbursed"], true);
+    assert!(paid.json["per_diem"]["reimbursed_at"].is_string());
 }
 
 #[tokio::test]

@@ -64,6 +64,11 @@ pub fn area() -> Area {
                 Need::signed_in().token("write:time_entries"),
                 api::reject_request,
             )
+            .post(
+                "/api/v1/time-off/requests/{id}/cancel",
+                Need::signed_in().token("write:time_entries"),
+                api::cancel_request,
+            )
             .delete(
                 "/api/v1/time-off/requests/{id}",
                 Need::signed_in().token("write:time_entries"),
@@ -112,6 +117,7 @@ pub fn area() -> Area {
             "time_off.request.created",
             "time_off.request.approved",
             "time_off.request.rejected",
+            "time_off.request.cancelled",
             "time_off.request.deleted",
             "time_off.holiday.created",
             "time_off.holiday.deleted",

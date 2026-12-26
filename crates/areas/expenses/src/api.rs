@@ -15,7 +15,7 @@ use crate::categories::{self, CategoryValues, ExpenseCategory};
 use crate::invoice;
 use crate::ocr;
 use crate::rules::{self, Status};
-use crate::store::{self, ExpenseFilter, ExpenseValues};
+use crate::store::{self, Expense, ExpenseFilter, ExpenseValues};
 
 const DEFAULT_PER_PAGE: u32 = 50;
 
@@ -293,7 +293,8 @@ fn parse_filters(
             Some(text) => Some(Status::parse(&text)?),
             None => None,
         };
-        if user.is_admin {
+        // A person without `see_prices` sees only their own expenses and those they approved.
+        if user.is_admin && user.see_prices() {
             filter.user_id = f.user_id;
         } else {
             if let Some(wanted) = f.user_id
@@ -430,6 +431,7 @@ fn apply_expense(map: &Map<String, Value>, values: &mut ExpenseValues) -> Result
                 values.tax_amount = as_dec(Some(value), "tax_amount", "Invalid tax amount")?
             }
             "tax_rate" => values.tax_rate = as_dec(Some(value), "tax_rate", "Invalid tax rate")?,
+            "quantity" => values.quantity = opt_dec(Some(value), "quantity", "Invalid quantity")?,
             "payment_method" => values.payment_method = as_text(Some(value), "payment_method")?,
             "payment_date" => {
                 values.payment_date = opt_date(
@@ -470,10 +472,17 @@ fn apply_expense(map: &Map<String, Value>, values: &mut ExpenseValues) -> Result
 
 fn expense_from_body(map: &Map<String, Value>) -> Result<ExpenseValues> {
     let required = ["title", "category", "amount", "expense_date"];
+    // A unit-priced category takes its amount from the quantity, so `amount` may be left out.
     let missing: Vec<&str> = required
         .iter()
         .copied()
-        .filter(|field| is_missing(map.get(*field)))
+        .filter(|field| {
+            if *field == "amount" && !is_missing(map.get("quantity")) {
+                false
+            } else {
+                is_missing(map.get(*field))
+            }
+        })
         .collect();
     if !missing.is_empty() {
         let message = format!("Missing required fields: {}", missing.join(", "));
@@ -489,6 +498,9 @@ fn expense_from_body(map: &Map<String, Value>) -> Result<ExpenseValues> {
         currency_code: "EUR".to_owned(),
         tax_amount: Dec4::ZERO,
         tax_rate: Dec4::ZERO,
+        quantity: None,
+        unit: None,
+        unit_price: None,
         payment_method: None,
         payment_date: None,
         billable: false,
@@ -506,6 +518,58 @@ fn expense_from_body(map: &Map<String, Value>) -> Result<ExpenseValues> {
     Ok(values)
 }
 
+/// Works out the amount of a unit-priced category from the quantity and the price. The price of the
+/// moment stays with the expense: an old expense keeps its own unit price when the category changes
+/// later.
+fn resolve_unit_amount(
+    values: &mut ExpenseValues,
+    old: Option<&Expense>,
+    sent: &Map<String, Value>,
+    category: Option<&ExpenseCategory>,
+) -> Result<()> {
+    let same = old
+        .is_some_and(|o| o.category.trim().to_lowercase() == values.category.trim().to_lowercase());
+    let Some(category) = category else {
+        if !same {
+            values.quantity = None;
+            values.unit = None;
+            values.unit_price = None;
+        }
+        return Ok(());
+    };
+    let Some(category_price) = category.unit_price else {
+        if !same {
+            values.quantity = None;
+            values.unit = None;
+            values.unit_price = None;
+        }
+        return Ok(());
+    };
+    let price = if same {
+        old.and_then(|o| o.unit_price).unwrap_or(category_price)
+    } else {
+        category_price
+    };
+    // Editing another field of an old expense leaves its quantity and money as they were.
+    let needs = old.is_none() || !same || sent.contains_key("quantity");
+    if !needs {
+        return Ok(());
+    }
+    let Some(quantity) = values.quantity else {
+        return Err(Error::field("quantity", "Enter the quantity."));
+    };
+    if quantity <= Dec4::ZERO {
+        return Err(Error::field(
+            "quantity",
+            "Enter a quantity greater than zero.",
+        ));
+    }
+    values.amount = quantity.mul(price)?.round_currency(&values.currency_code)?;
+    values.unit = category.unit.clone();
+    values.unit_price = Some(price);
+    Ok(())
+}
+
 /// `POST /api/v1/expenses`: JSON or a form with `receipt_file`.
 pub async fn create(c: Ctx, req: Request) -> Result<(StatusCode, Json<Value>)> {
     let user = c.user()?;
@@ -516,6 +580,11 @@ pub async fn create(c: Ctx, req: Request) -> Result<(StatusCode, Json<Value>)> {
         .cloned()
         .ok_or_else(|| Error::invalid("The body must be a JSON object."))?;
     let mut values = expense_from_body(&map)?;
+    let category_name = values.category.clone();
+    let category = c
+        .read(move |r| categories::find_by_key(r, &category_name))
+        .await?;
+    resolve_unit_amount(&mut values, None, &map, category.as_ref())?;
     // Refuse bad values before a receipt is stored.
     let check = values.clone();
     c.read(move |r| store::check_values(r, &check)).await?;
@@ -562,6 +631,11 @@ pub async fn update(c: Ctx, Path(id): Path<i64>, req: Request) -> Result<Json<Va
     }
     let mut values = ExpenseValues::from_expense(&old);
     apply_expense(&map, &mut values)?;
+    let category_name = values.category.clone();
+    let category = c
+        .read(move |r| categories::find_by_key(r, &category_name))
+        .await?;
+    resolve_unit_amount(&mut values, Some(&old), &map, category.as_ref())?;
     let mut new_receipt: Option<String> = None;
     if let Some(file) = find_file(&body.files, "receipt_file") {
         let stored = store::save_receipt(c.app.files(), &file.name, &file.bytes).await?;
@@ -1036,12 +1110,7 @@ pub async fn export(
     Query(query): Query<ListQuery>,
 ) -> Result<Response> {
     let user = c.user()?;
-    let (mut filter, search) = parse_filters(&user, &filters, false)?;
-    if !user.is_admin {
-        // The old export gave a person only the own expenses.
-        filter.own_or_approved = None;
-        filter.user_id = Some(user.id);
-    }
+    let (filter, search) = parse_filters(&user, &filters, false)?;
     let q = opt_text(query.q).or(search);
     let (expenses, zone) = c
         .read(move |r| {
@@ -1057,8 +1126,8 @@ pub async fn export(
             Column::new("title", "Title"),
             Column::new("category", "Category"),
             Column::new("amount", "Amount").price(),
-            Column::new("tax", "Tax").price(),
-            Column::new("total", "Total").price(),
+            Column::new("tax_amount", "Tax").price(),
+            Column::new("total_amount", "Total").price(),
             Column::new("currency", "Currency"),
             Column::new("status", "Status"),
             Column::new("vendor", "Vendor"),
@@ -1097,7 +1166,13 @@ pub async fn export(
         ]);
     }
     let stamp = c.app.now().local(zone).format("%Y%m%d_%H%M%S");
-    table.download(&user, ExportFormat::Csv, &format!("expenses_{stamp}"), ',')
+    table.download_shows(
+        &user,
+        c.shows,
+        ExportFormat::Csv,
+        &format!("expenses_{stamp}"),
+        ',',
+    )
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -1277,6 +1352,12 @@ fn apply_category(map: &Map<String, Value>, values: &mut CategoryValues) -> Resu
                         return Err(Error::field("default_tax_rate", "Invalid tax rate format"));
                     }
                 };
+            }
+            "unit" => {
+                values.unit = as_text(Some(value), "unit")?;
+            }
+            "unit_price" => {
+                values.unit_price = opt_dec(Some(value), "unit_price", "Invalid unit price")?;
             }
             _ => {}
         }

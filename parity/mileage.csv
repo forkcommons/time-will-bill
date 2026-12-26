@@ -21,8 +21,8 @@ F04952,route:POST /api/v1/per-diems/calculate-days;test:twb-mileage::per_diem_cl
 F04953,route:POST /api/v1/mileage,
 F04954,route:POST /api/v1/per-diem-rates,
 F04955,route:POST /api/v1/per-diems,
-F04956,route:GET /api/v1/mileage/export/csv;test:twb-mileage::mileage_hidden_prices_for_a_member,same filters on the list and the export
-F04957,route:GET /api/v1/per-diems/export/csv;test:twb-mileage::per_diem_list_summary_and_hidden_prices,
+F04956,route:GET /api/v1/mileage/export/csv;test:twb-mileage::a_member_sees_their_own_mileage_money_and_not_another_persons,same filters on the list and the export
+F04957,route:GET /api/v1/per-diems/export/csv;test:twb-mileage::a_member_sees_their_own_per_diem_money_and_rates_stay_hidden,
 F04958,route:POST /api/v1/per-diems/calculate-days;test:twb-mileage::per_diem_claim_amounts_days_and_expense,
 F04959,route:GET /api/v1/mileage,
 F04960,route:GET /api/v1/per-diems,
@@ -100,8 +100,8 @@ F05031,test:twb-mileage::export_of_user_helpers_give_the_old_shape,"twb_mileage:
 F05032,test:twb-mileage::export_of_user_helpers_give_the_old_shape,"twb_mileage::store::ExportedPerDiem; the real start_date, calculated_amount and trip_purpose are exported"
 F05033,test:twb-mileage::mileage_permissions_own_row_and_admin_approval;test:twb-mileage::mileage_editing_bulk_actions_and_delete,
 F05034,test:twb-mileage::per_diem_permissions_and_approval,
-F05035,test:twb-mileage::mileage_hidden_prices_for_a_member,column widths live in twb_mileage::pdf::MILEAGE_WIDTHS; the report renders in the test
-F05036,test:twb-mileage::per_diem_list_summary_and_hidden_prices,column widths live in twb_mileage::pdf::PER_DIEM_WIDTHS; the report renders in the test
+F05035,test:twb-mileage::a_member_sees_their_own_mileage_money_and_not_another_persons,column widths live in twb_mileage::pdf::MILEAGE_WIDTHS; the report renders in the test
+F05036,test:twb-mileage::a_member_sees_their_own_per_diem_money_and_rates_stay_hidden,column widths live in twb_mileage::pdf::PER_DIEM_WIDTHS; the report renders in the test
 F05037,screen:/per-diem;route:POST /api/v1/per-diems/bulk-status;kit:Form,
 F05038,screen:/mileage;route:GET /api/v1/mileage,
 F05039,screen:/per-diem;route:GET /api/v1/per-diems,
@@ -222,20 +222,20 @@ F05153,test:twb-mileage::a_per_diem_amount_never_goes_below_zero;test:twb-mileag
 F05154,route:POST /api/v1/per-diems/{id}/approve;test:twb-mileage::per_diem_permissions_and_approval,
 F05155,route:POST /api/v1/per-diems/calculate-days;test:twb-mileage::days_follow_the_departure_and_return_times,
 F05156,test:twb-mileage::pending_lists_and_total_distance_cover_the_old_helpers,twb_mileage::store::pending_per_diems
-F05157,test:twb-mileage::per_diem_permissions_and_approval,twb_mileage::store::mark_per_diem_reimbursed (old program had no route for it)
+F05157,route:POST /api/v1/per-diems/{id}/reimburse;test:twb-mileage::a_member_sees_their_own_per_diem_money_and_rates_stay_hidden,PerDiem.mark_as_reimbursed on the daily allowance page
 F05158,route:PUT /api/v1/per-diems/{id};test:twb-mileage::per_diem_permissions_and_approval,
 F05159,route:POST /api/v1/per-diems/{id}/reject;test:twb-mileage::per_diem_permissions_and_approval,
 F05160,test:twb-mileage::per_diem_claim_amounts_days_and_expense,
 F05161,test:twb-mileage::per_diem_claim_amounts_days_and_expense,
 F05162,route:GET /api/v1/per-diem-rates/search;test:twb-mileage::per_diem_rates_are_found_by_city_then_country,
-F05163,route:GET /api/v1/mileage/export/pdf;test:twb-mileage::mileage_hidden_prices_for_a_member,twb_mileage::pdf::mileage_report + twb_pdf::render_report
-F05164,route:GET /api/v1/per-diems/export/pdf;test:twb-mileage::per_diem_list_summary_and_hidden_prices,twb_mileage::pdf::per_diem_report + twb_pdf::render_report
+F05163,route:GET /api/v1/mileage/export/pdf;test:twb-mileage::a_member_sees_their_own_mileage_money_and_not_another_persons,twb_mileage::pdf::mileage_report + twb_pdf::render_report
+F05164,route:GET /api/v1/per-diems/export/pdf;test:twb-mileage::a_member_sees_their_own_per_diem_money_and_rates_stay_hidden,twb_mileage::pdf::per_diem_report + twb_pdf::render_report
 F05165,screen:/mileage;screen:/mileage/:id,status labels via t() in parts.tsx
 F05166,screen:/mileage;route:GET /api/v1/mileage,statuses() in parts.tsx and ClaimStatus in rules.rs
 F05167,screen:/per-diem;screen:/per-diem/:id,status labels via t() in parts.tsx
 F05168,screen:/per-diem;route:GET /api/v1/per-diems,statuses() in parts.tsx and ClaimStatus in rules.rs
-F05169,route:GET /api/v1/mileage/export/pdf;test:twb-mileage::mileage_hidden_prices_for_a_member,built with twb_pdf::render_report
-F05170,route:GET /api/v1/per-diems/export/pdf;test:twb-mileage::per_diem_list_summary_and_hidden_prices,built with twb_pdf::render_report
+F05169,route:GET /api/v1/mileage/export/pdf;test:twb-mileage::a_member_sees_their_own_mileage_money_and_not_another_persons,built with twb_pdf::render_report
+F05170,route:GET /api/v1/per-diems/export/pdf;test:twb-mileage::a_member_sees_their_own_per_diem_money_and_rates_stay_hidden,built with twb_pdf::render_report
 F05171,screen:/mileage/:id;route:POST /api/v1/mileage/{id}/approve;kit:Form,
 F05172,screen:/per-diem/new;screen:/per-diem/:id/edit;kit:Form,
 F05173,screen:/per-diem/new;screen:/per-diem/:id/edit;kit:Form,
@@ -310,16 +310,16 @@ F05241,route:PUT /api/v1/per-diem-rates/{id};screen:/per-diem/rates/:id/edit,
 F05242,route:POST /api/v1/per-diems/{id}/reject;screen:/per-diem/:id,
 F05243,test:twb-mileage::export_of_user_helpers_give_the_old_shape,twb_mileage::store::export_of_user_mileage
 F05244,test:twb-mileage::export_of_user_helpers_give_the_old_shape,twb_mileage::store::export_of_user_per_diem
-F05245,route:GET /api/v1/mileage/export/pdf;test:twb-mileage::mileage_hidden_prices_for_a_member,the PDF crate wraps the text of every cell
-F05246,route:GET /api/v1/per-diems/export/pdf;test:twb-mileage::per_diem_list_summary_and_hidden_prices,the PDF crate wraps the text of every cell
-F05247,route:GET /api/v1/mileage/export/csv;route:GET /api/v1/mileage/export/pdf;test:twb-mileage::mileage_hidden_prices_for_a_member,"one filter builder for list, CSV and PDF"
+F05245,route:GET /api/v1/mileage/export/pdf;test:twb-mileage::a_member_sees_their_own_mileage_money_and_not_another_persons,the PDF crate wraps the text of every cell
+F05246,route:GET /api/v1/per-diems/export/pdf;test:twb-mileage::a_member_sees_their_own_per_diem_money_and_rates_stay_hidden,the PDF crate wraps the text of every cell
+F05247,route:GET /api/v1/mileage/export/csv;route:GET /api/v1/mileage/export/pdf;test:twb-mileage::a_member_sees_their_own_mileage_money_and_not_another_persons,"one filter builder for list, CSV and PDF"
 F05248,test:twb-mileage::export_of_user_helpers_give_the_old_shape,twb_mileage::store::ExportedMileage
-F05249,route:GET /api/v1/mileage/export/pdf;test:twb-mileage::mileage_hidden_prices_for_a_member,twb_pdf prints Page x
-F05250,route:GET /api/v1/per-diems/export/pdf;test:twb-mileage::per_diem_list_summary_and_hidden_prices,twb_pdf prints Page x
-F05251,route:GET /api/v1/per-diems/export/csv;route:GET /api/v1/per-diems/export/pdf;test:twb-mileage::per_diem_list_summary_and_hidden_prices,
+F05249,route:GET /api/v1/mileage/export/pdf;test:twb-mileage::a_member_sees_their_own_mileage_money_and_not_another_persons,twb_pdf prints Page x
+F05250,route:GET /api/v1/per-diems/export/pdf;test:twb-mileage::a_member_sees_their_own_per_diem_money_and_rates_stay_hidden,twb_pdf prints Page x
+F05251,route:GET /api/v1/per-diems/export/csv;route:GET /api/v1/per-diems/export/pdf;test:twb-mileage::a_member_sees_their_own_per_diem_money_and_rates_stay_hidden,
 F05252,test:twb-mileage::export_of_user_helpers_give_the_old_shape,twb_mileage::store::ExportedPerDiem
-F05253,route:GET /api/v1/mileage/export/pdf;test:twb-mileage::mileage_hidden_prices_for_a_member,empty text becomes an empty cell in pdf.rs
-F05254,route:GET /api/v1/per-diems/export/pdf;test:twb-mileage::per_diem_list_summary_and_hidden_prices,empty text becomes an empty cell in pdf.rs
+F05253,route:GET /api/v1/mileage/export/pdf;test:twb-mileage::a_member_sees_their_own_mileage_money_and_not_another_persons,empty text becomes an empty cell in pdf.rs
+F05254,route:GET /api/v1/per-diems/export/pdf;test:twb-mileage::a_member_sees_their_own_per_diem_money_and_rates_stay_hidden,empty text becomes an empty cell in pdf.rs
 F05255,screen:/mileage;screen:/mileage/new;screen:/mileage/gps,module mileage is declared in core module_data and on every mileage route
 F05256,screen:/per-diem;screen:/per-diem/new;screen:/per-diem/rates,module per_diem is on every per diem route
 F05257,screen:/mileage,

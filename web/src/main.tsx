@@ -6,6 +6,7 @@ import { loadLanguage, setPseudo } from "./kit/t.ts";
 import "./kit/tokens.css";
 import "./kit/kit.css";
 import "./app/frame.css";
+import "./app/look.css";
 
 applyTheme((stored("twb.theme") as Theme | null) ?? "system");
 setPseudo(stored("twb.pseudo") === "1");

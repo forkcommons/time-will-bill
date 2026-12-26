@@ -36,6 +36,35 @@ const RATES_DELETE: Permission = Permission {
     roles: &["admin"],
 };
 
+/// The money keys of a mileage entry that stay visible on doors that give the person's own rows or
+/// the rows they may approve.
+const OWN_MONEY_MILEAGE: &[&str] = &[
+    "calculated_amount",
+    "total_amount",
+    "rate_per_km",
+    "rate_per_mile",
+    "amount",
+    "expense_amount",
+    "expense_total",
+];
+/// The money keys of a per diem claim that stay visible on those doors.
+const OWN_MONEY_PER_DIEM: &[&str] = &[
+    "calculated_amount",
+    "total_amount",
+    "full_day_rate",
+    "half_day_rate",
+    "breakfast_rate",
+    "lunch_rate",
+    "dinner_rate",
+    "incidental_rate",
+    "breakfast_deduction",
+    "lunch_deduction",
+    "dinner_deduction",
+    "amount",
+    "expense_amount",
+    "expense_total",
+];
+
 pub fn area() -> Area {
     Area::new("mileage")
         .module("mileage")
@@ -47,12 +76,14 @@ pub fn area() -> Area {
             // --- Mileage (old /api/v1/mileage and the old screens) ---
             r.get(
                 "/api/v1/mileage",
-                Need::signed_in().token("read:mileage"),
+                Need::signed_in()
+                    .shows(OWN_MONEY_MILEAGE)
+                    .token("read:mileage"),
                 api::list_mileage,
             )
             .get(
                 "/api/v1/mileage/summary",
-                Need::signed_in(),
+                Need::signed_in().shows(OWN_MONEY_MILEAGE),
                 api::summary_mileage,
             )
             .get(
@@ -63,32 +94,40 @@ pub fn area() -> Area {
             .get("/api/v1/mileage/choices", Need::signed_in(), api::choices)
             .get(
                 "/api/v1/mileage/export/csv",
-                Need::signed_in(),
+                Need::signed_in().shows(OWN_MONEY_MILEAGE),
                 api::export_mileage_csv,
             )
             .get(
                 "/api/v1/mileage/export/pdf",
-                Need::signed_in(),
+                Need::signed_in().shows(OWN_MONEY_MILEAGE),
                 api::export_mileage_pdf,
             )
             .get(
                 "/api/v1/mileage/{id}",
-                Need::signed_in().token("read:mileage"),
+                Need::signed_in()
+                    .shows(OWN_MONEY_MILEAGE)
+                    .token("read:mileage"),
                 api::get_mileage,
             )
             .post(
                 "/api/v1/mileage",
-                Need::signed_in().token("write:mileage"),
+                Need::signed_in()
+                    .shows(OWN_MONEY_MILEAGE)
+                    .token("write:mileage"),
                 api::create_mileage,
             )
             .put(
                 "/api/v1/mileage/{id}",
-                Need::signed_in().token("write:mileage"),
+                Need::signed_in()
+                    .shows(OWN_MONEY_MILEAGE)
+                    .token("write:mileage"),
                 api::update_mileage,
             )
             .patch(
                 "/api/v1/mileage/{id}",
-                Need::signed_in().token("write:mileage"),
+                Need::signed_in()
+                    .shows(OWN_MONEY_MILEAGE)
+                    .token("write:mileage"),
                 api::update_mileage,
             )
             .delete(
@@ -103,17 +142,17 @@ pub fn area() -> Area {
             )
             .post(
                 "/api/v1/mileage/{id}/approve",
-                Need::admin(),
+                Need::admin().shows(OWN_MONEY_MILEAGE),
                 api::approve_mileage,
             )
             .post(
                 "/api/v1/mileage/{id}/reject",
-                Need::admin(),
+                Need::admin().shows(OWN_MONEY_MILEAGE),
                 api::reject_mileage,
             )
             .post(
                 "/api/v1/mileage/{id}/reimburse",
-                Need::admin(),
+                Need::admin().shows(OWN_MONEY_MILEAGE),
                 api::reimburse_mileage,
             )
             .post(
@@ -144,18 +183,23 @@ pub fn area() -> Area {
             )
             .post(
                 "/api/v1/mileage/gps/{track_id}/expense",
-                Need::signed_in(),
+                Need::signed_in().shows(OWN_MONEY_MILEAGE),
                 api::gps_expense,
             )
             // --- Per diem (old /api/v1/per-diems and the old screens) ---
             .get(
                 "/api/v1/per-diems",
-                Need::signed_in().token("read:per_diem").module("per_diem"),
+                Need::signed_in()
+                    .shows(OWN_MONEY_PER_DIEM)
+                    .token("read:per_diem")
+                    .module("per_diem"),
                 api::list_per_diem,
             )
             .get(
                 "/api/v1/per-diems/summary",
-                Need::signed_in().module("per_diem"),
+                Need::signed_in()
+                    .shows(OWN_MONEY_PER_DIEM)
+                    .module("per_diem"),
                 api::summary_per_diem,
             )
             .get(
@@ -165,32 +209,48 @@ pub fn area() -> Area {
             )
             .get(
                 "/api/v1/per-diems/export/csv",
-                Need::signed_in().module("per_diem"),
+                Need::signed_in()
+                    .shows(OWN_MONEY_PER_DIEM)
+                    .module("per_diem"),
                 api::export_per_diem_csv,
             )
             .get(
                 "/api/v1/per-diems/export/pdf",
-                Need::signed_in().module("per_diem"),
+                Need::signed_in()
+                    .shows(OWN_MONEY_PER_DIEM)
+                    .module("per_diem"),
                 api::export_per_diem_pdf,
             )
             .get(
                 "/api/v1/per-diems/{id}",
-                Need::signed_in().token("read:per_diem").module("per_diem"),
+                Need::signed_in()
+                    .shows(OWN_MONEY_PER_DIEM)
+                    .token("read:per_diem")
+                    .module("per_diem"),
                 api::get_per_diem,
             )
             .post(
                 "/api/v1/per-diems",
-                Need::signed_in().token("write:per_diem").module("per_diem"),
+                Need::signed_in()
+                    .shows(OWN_MONEY_PER_DIEM)
+                    .token("write:per_diem")
+                    .module("per_diem"),
                 api::create_per_diem,
             )
             .put(
                 "/api/v1/per-diems/{id}",
-                Need::signed_in().token("write:per_diem").module("per_diem"),
+                Need::signed_in()
+                    .shows(OWN_MONEY_PER_DIEM)
+                    .token("write:per_diem")
+                    .module("per_diem"),
                 api::update_per_diem,
             )
             .patch(
                 "/api/v1/per-diems/{id}",
-                Need::signed_in().token("write:per_diem").module("per_diem"),
+                Need::signed_in()
+                    .shows(OWN_MONEY_PER_DIEM)
+                    .token("write:per_diem")
+                    .module("per_diem"),
                 api::update_per_diem,
             )
             .delete(
@@ -205,13 +265,18 @@ pub fn area() -> Area {
             )
             .post(
                 "/api/v1/per-diems/{id}/approve",
-                Need::admin().module("per_diem"),
+                Need::admin().shows(OWN_MONEY_PER_DIEM).module("per_diem"),
                 api::approve_per_diem,
             )
             .post(
                 "/api/v1/per-diems/{id}/reject",
-                Need::admin().module("per_diem"),
+                Need::admin().shows(OWN_MONEY_PER_DIEM).module("per_diem"),
                 api::reject_per_diem,
+            )
+            .post(
+                "/api/v1/per-diems/{id}/reimburse",
+                Need::admin().shows(OWN_MONEY_PER_DIEM).module("per_diem"),
+                api::reimburse_per_diem,
             )
             .post(
                 "/api/v1/per-diems/bulk-delete",

@@ -490,3 +490,220 @@ fn the_linux_service_trusts_the_local_proxy() {
     .unwrap();
     assert!(windows.contains("setup-link --data"), "{windows}");
 }
+
+#[test]
+fn the_doors_that_show_money_without_see_prices_are_the_own_and_approve_doors() {
+    let out = Command::new(env!("CARGO_BIN_EXE_twb"))
+        .arg("--describe")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let mut doors: Vec<String> = v["routes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["shows"].as_array().is_some_and(|keys| !keys.is_empty()))
+        .map(|r| {
+            format!(
+                "{} {}",
+                r["method"].as_str().unwrap(),
+                r["path"].as_str().unwrap()
+            )
+        })
+        .collect();
+    doors.sort();
+    println!(
+        "Doors that keep price keys visible without see_prices ({}):\n{}",
+        doors.len(),
+        doors.join("\n")
+    );
+    // Every one of these gives the person's own rows or the rows they may approve. A new door
+    // that names `shows` must be added here, with its scope test.
+    let expected = [
+        "GET /api/v1/expenses",
+        "POST /api/v1/expenses",
+        "GET /api/v1/expenses/approvals",
+        "GET /api/v1/expenses/dashboard",
+        "GET /api/v1/expenses/export",
+        "GET /api/v1/expenses/{id}",
+        "PUT /api/v1/expenses/{id}",
+        "PATCH /api/v1/expenses/{id}",
+        "POST /api/v1/expenses/{id}/approve",
+        "POST /api/v1/expenses/{id}/reject",
+        "POST /api/v1/expenses/{id}/reimburse",
+        "GET /api/v1/mileage",
+        "GET /api/v1/mileage/summary",
+        "GET /api/v1/mileage/export/csv",
+        "GET /api/v1/mileage/export/pdf",
+        "GET /api/v1/mileage/{id}",
+        "POST /api/v1/mileage",
+        "PUT /api/v1/mileage/{id}",
+        "PATCH /api/v1/mileage/{id}",
+        "POST /api/v1/mileage/{id}/approve",
+        "POST /api/v1/mileage/{id}/reject",
+        "POST /api/v1/mileage/{id}/reimburse",
+        "POST /api/v1/mileage/gps/{track_id}/expense",
+        "GET /api/v1/per-diems",
+        "GET /api/v1/per-diems/summary",
+        "GET /api/v1/per-diems/export/csv",
+        "GET /api/v1/per-diems/export/pdf",
+        "GET /api/v1/per-diems/{id}",
+        "POST /api/v1/per-diems",
+        "PUT /api/v1/per-diems/{id}",
+        "PATCH /api/v1/per-diems/{id}",
+        "POST /api/v1/per-diems/{id}/approve",
+        "POST /api/v1/per-diems/{id}/reject",
+        "POST /api/v1/per-diems/{id}/reimburse",
+        "GET /api/v1/projects/{id}/costs",
+        "POST /api/v1/projects/{id}/costs",
+        "GET /api/v1/project-costs/{id}",
+        "PUT /api/v1/project-costs/{id}",
+        "PATCH /api/v1/project-costs/{id}",
+    ];
+    let mut expected: Vec<String> = expected.iter().map(|s| (*s).to_owned()).collect();
+    expected.sort();
+    assert_eq!(doors, expected);
+}
+
+#[twb_core::tokio::test]
+async fn the_menu_switches_of_expenses_and_goals_hide_in_me_for_the_person_alone() {
+    let app = TestApp::new(twb_server::areas()).await;
+    let admin = app.admin().await;
+    let me = admin.get("/api/v1/me").await;
+    assert_eq!(me.status, 200, "{}", me.json);
+    assert_eq!(me.json["settings"]["ui_show_expenses"], true);
+    assert_eq!(me.json["settings"]["ui_show_weekly_goals"], true);
+    let off = admin
+        .put(
+            "/api/v1/settings/expenses",
+            serde_json::json!({"ui_show_expenses": false}),
+        )
+        .await;
+    assert_eq!(off.status, 200, "{}", off.json);
+    let off = admin
+        .put(
+            "/api/v1/settings/goals",
+            serde_json::json!({"ui_show_weekly_goals": false}),
+        )
+        .await;
+    assert_eq!(off.status, 200, "{}", off.json);
+    let me = admin.get("/api/v1/me").await;
+    assert_eq!(me.json["settings"]["ui_show_expenses"], false);
+    assert_eq!(me.json["settings"]["ui_show_weekly_goals"], false);
+    let other = app.member().await;
+    let theirs = other.get("/api/v1/me").await;
+    assert_eq!(theirs.json["settings"]["ui_show_expenses"], true);
+    assert_eq!(theirs.json["settings"]["ui_show_weekly_goals"], true);
+    // The menu switch door lists both switches for the person.
+    let switches = admin.get("/api/v1/settings/menu").await;
+    assert_eq!(switches.status, 200, "{}", switches.json);
+    let list = switches.json["switches"].as_array().unwrap();
+    assert!(
+        list.iter()
+            .any(|s| s["key"] == "ui_show_expenses" && s["value"] == false)
+    );
+    assert!(
+        list.iter()
+            .any(|s| s["key"] == "ui_show_weekly_goals" && s["value"] == false)
+    );
+}
+
+#[twb_core::tokio::test]
+async fn an_app_sign_in_key_takes_its_end_date_from_the_setting() {
+    let app = TestApp::new(twb_server::areas()).await;
+    let admin = app.admin().await;
+    let admin_id = admin.user_id;
+    let name = admin.username.clone();
+    let hash = twb_core::auth::hash_password("a-test-password").unwrap();
+    app.write(move |tx| {
+        tx.execute(
+            "UPDATE users SET password_hash = ?1 WHERE id = ?2",
+            (hash, admin_id),
+        )?;
+        Ok(())
+    })
+    .await;
+    app.write(|tx| tx.set_setting("api_token_default_expiry_days", "7"))
+        .await;
+    let login = serde_json::json!({"username": name, "password": "a-test-password", "token": true});
+    let reply = app
+        .anonymous()
+        .post("/api/v1/auth/login", login.clone())
+        .await;
+    assert_eq!(reply.status, 200, "{}", reply.json);
+    assert!(reply.json["token"].as_str().unwrap().starts_with("tt_"));
+    let expires: Option<String> = app
+        .read(|r| {
+            Ok(r.query_row(
+                "SELECT expires_at FROM api_tokens ORDER BY id DESC LIMIT 1",
+                [],
+                |x| x.get(0),
+            )?)
+        })
+        .await;
+    assert_eq!(expires.as_deref(), Some("2026-03-11T10:00:00Z"));
+    // 0 means the key does not end.
+    app.write(|tx| tx.set_setting("api_token_default_expiry_days", "0"))
+        .await;
+    let reply = app.anonymous().post("/api/v1/auth/login", login).await;
+    assert_eq!(reply.status, 200, "{}", reply.json);
+    let expires: Option<String> = app
+        .read(|r| {
+            Ok(r.query_row(
+                "SELECT expires_at FROM api_tokens ORDER BY id DESC LIMIT 1",
+                [],
+                |x| x.get(0),
+            )?)
+        })
+        .await;
+    assert!(expires.is_none(), "{expires:?}");
+}
+
+#[test]
+fn the_command_line_makes_and_restores_a_backup() {
+    let base = std::env::temp_dir().join(format!("twb-cli-backup-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let data = base.join("data");
+    let archive = base.join("my-backup.zip");
+    let made = Command::new(env!("CARGO_BIN_EXE_twb"))
+        .args(["backup", "--data"])
+        .arg(&data)
+        .arg("--to")
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(
+        made.status.success(),
+        "{}",
+        String::from_utf8_lossy(&made.stderr)
+    );
+    assert!(archive.is_file());
+    assert_eq!(
+        String::from_utf8_lossy(&made.stdout).trim(),
+        archive.display().to_string()
+    );
+    let restored = base.join("restored");
+    let done = Command::new(env!("CARGO_BIN_EXE_twb"))
+        .args(["restore", "--data"])
+        .arg(&restored)
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(
+        done.status.success(),
+        "{}",
+        String::from_utf8_lossy(&done.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&done.stdout).contains("Backup restored successfully"),
+        "{}",
+        String::from_utf8_lossy(&done.stdout)
+    );
+    assert!(restored.join("twb.db").is_file());
+    let _ = std::fs::remove_dir_all(&base);
+}

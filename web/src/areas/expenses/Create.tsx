@@ -16,7 +16,7 @@ import {
   type Values,
 } from "../../kit";
 import { expenseFields } from "./fields.ts";
-import { expensesApi, useChoices } from "./parts.tsx";
+import { expensesApi, useCategoryDirectory, useChoices } from "./parts.tsx";
 import type { Expense } from "./types/index.ts";
 
 export default function ExpenseCreate() {
@@ -25,8 +25,10 @@ export default function ExpenseCreate() {
   const toast = useToast();
   const settings = useSettings();
   const choices = useChoices();
-  if (!choices.data) {
-    return choices.error ? <ErrorBox error={choices.error} retry={() => void choices.refetch()} /> : <Loading />;
+  const directory = useCategoryDirectory();
+  if (!choices.data || !directory.data) {
+    const error = choices.error ?? directory.error;
+    return error ? <ErrorBox error={error} retry={() => void choices.refetch()} /> : <Loading />;
   }
   const create = async (values: Values) => {
     const body = values.receipt_file instanceof File ? toFormData(values) : values;
@@ -44,13 +46,14 @@ export default function ExpenseCreate() {
       />
       <Card>
         <Form
-          fields={expenseFields(choices.data)}
+          fields={expenseFields(choices.data, undefined, directory.data.expense_categories)}
           values={{
             expense_date: today(settings.timezone),
             currency_code: settings.currency ?? "EUR",
             reimbursable: true,
             billable: false,
             tags: [],
+            quantity: "",
           }}
           submitLabel={t("Create Expense")}
           onCancel={() => void navigate("/expenses")}
