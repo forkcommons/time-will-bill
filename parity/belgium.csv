@@ -1,0 +1,270 @@
+id,where,note
+F12198,route:GET /api/v1/attendance/history;test:twb-belgium::the_attendance_doors_report_status_breaks_history_and_corrections,alias calls twb_workday::store
+F12199,route:GET /api/v1/attendance/status;test:twb-belgium::the_attendance_doors_report_status_breaks_history_and_corrections,alias calls twb_workday::store
+F12200,route:GET /api/v1/geofences;test:twb-belgium::a_geofence_is_created_listed_changed_and_deleted,
+F12201,route:GET /api/v1/mileage/gps;test:twb-belgium::gps_tracks_list_own_tracks_and_admins_see_anyone,track list over mileage_tracks
+F12202,route:GET /api/v1/reports/compliance/audit-events;test:twb-belgium::the_compliance_audit_and_locked_period_reports_need_an_approver,"approver only, like the old API"
+F12203,route:GET /api/v1/reports/compliance/belgium-attendance;test:twb-belgium::the_belgium_attendance_report_has_the_inspector_columns,belgium report over workday attendance days
+F12204,route:GET /api/v1/reports/compliance/locked-periods;test:twb-belgium::the_compliance_audit_and_locked_period_reports_need_an_approver,uses approvals::store::locked_periods_report
+F12205,route:POST /api/v1/attendance/break/end;test:twb-belgium::the_attendance_doors_report_status_breaks_history_and_corrections,alias calls twb_workday::store
+F12206,route:POST /api/v1/attendance/break/start;test:twb-belgium::the_attendance_doors_report_status_breaks_history_and_corrections,alias calls twb_workday::store
+F12207,route:POST /api/v1/attendance/corrections;test:twb-belgium::the_attendance_doors_report_status_breaks_history_and_corrections;test:twb-belgium::a_correction_applies_to_a_period_a_break_a_day_and_a_missing_period,alias calls twb_workday::store
+F12208,route:POST /api/v1/mileage/gps/{track_id}/expense;test:twb-mileage::gps_track_starts_points_stops_and_makes_an_expense,built in mileage area (same path)
+F12209,route:POST /api/v1/mileage/gps/{track_id}/point;test:twb-mileage::gps_track_starts_points_stops_and_makes_an_expense,built in mileage area (same path)
+F12210,route:POST /api/v1/mileage/gps/{track_id}/stop;test:twb-mileage::gps_track_starts_points_stops_and_makes_an_expense,built in mileage area (same path)
+F12211,route:POST /api/v1/mileage/gps/start;test:twb-mileage::gps_track_starts_points_stops_and_makes_an_expense,built in mileage area (same path)
+F12212,route:GET /api/v1/reports/labor-compliance/{preset_id};route:GET /api/v1/reports/compliance/belgium-attendance.csv;test:twb-belgium::the_labor_compliance_presets_group_entries_by_iso_week,
+F12213,route:GET /api/v1/workday/admin/violations;screen:/workday/violations-admin;test:twb-workday::a_working_time_violation_is_created_and_justified,
+F12214,route:POST /api/v1/attendance/break/start;test:twb-belgium::the_attendance_doors_report_status_breaks_history_and_corrections,
+F12215,route:GET /api/v1/attendance/history;test:twb-belgium::the_attendance_doors_report_status_breaks_history_and_corrections,
+F12216,route:POST /api/v1/attendance/corrections;test:twb-belgium::the_attendance_doors_report_status_breaks_history_and_corrections,
+F12217,route:GET /api/v1/reports/compliance/belgium-attendance;test:twb-belgium::the_belgium_attendance_report_has_the_inspector_columns,
+F12218,route:GET /api/v1/reports/compliance/audit-events;test:twb-belgium::the_compliance_audit_and_locked_period_reports_need_an_approver,
+F12219,route:GET /api/v1/reports/compliance/locked-periods;test:twb-belgium::the_compliance_audit_and_locked_period_reports_need_an_approver,
+F12220,route:PUT /api/v1/geofences/{id};screen:/belgium/geofences;test:twb-belgium::a_geofence_is_created_listed_changed_and_deleted,
+F12221,route:POST /api/v1/geofences;screen:/belgium/geofences;test:twb-belgium::a_geofence_is_created_listed_changed_and_deleted,
+F12222,route:GET /api/v1/reports/labor-compliance/{preset_id};test:twb-belgium::the_labor_compliance_presets_group_entries_by_iso_week,
+F12223,route:POST /api/v1/mileage/gps/{track_id}/point;test:twb-mileage::gps_track_starts_points_stops_and_makes_an_expense,mileage area
+F12224,route:POST /api/v1/mileage/gps/{track_id}/expense;test:twb-mileage::gps_track_starts_points_stops_and_makes_an_expense,mileage area
+F12225,route:GET /api/v1/mileage/gps;test:twb-belgium::gps_tracks_list_own_tracks_and_admins_see_anyone,
+F12226,route:POST /api/v1/mileage/gps/start;test:twb-mileage::gps_track_starts_points_stops_and_makes_an_expense,mileage area
+F12227,route:POST /api/v1/mileage/gps/{track_id}/stop;test:twb-mileage::gps_track_starts_points_stops_and_makes_an_expense,mileage area
+F12228,route:POST /api/integrations/slack/attendance;test:twb-belgium::the_slack_webhook_refuses_a_wrong_signature_a_wrong_channel_and_an_unknown_command,
+F12229,route:POST /api/v1/mileage/gps/{track_id}/point;test:twb-mileage::gps_track_starts_points_stops_and_makes_an_expense,mileage area
+F12230,route:POST /api/v1/mileage/gps/{track_id}/expense;test:twb-mileage::gps_track_starts_points_stops_and_makes_an_expense,mileage area
+F12231,route:POST /api/v1/mileage/gps/start;test:twb-mileage::gps_track_starts_points_stops_and_makes_an_expense,mileage area
+F12232,route:POST /api/v1/mileage/gps/{track_id}/stop;test:twb-mileage::gps_track_starts_points_stops_and_makes_an_expense,mileage area
+F12233,route:DELETE /api/v1/geofences/{id};screen:/belgium/geofences;test:twb-belgium::a_geofence_is_created_listed_changed_and_deleted,
+F12234,screen:/mileage/gps,mileage Gps screen
+F12235,screen:/mileage/gps,mileage Gps screen back link
+F12236,screen:/belgium/geofences,
+F12237,screen:/mileage/gps,mileage Gps screen
+F12238,screen:/belgium/geofences,
+F12239,screen:/belgium/geofences,
+F12240,screen:/belgium/geofences,
+F12241,screen:/belgium/geofences,
+F12242,screen:/mileage/gps,mileage Gps screen
+F12243,screen:/mileage/gps,mileage Gps screen
+F12244,test:twb-belgium::a_correction_applies_to_a_period_a_break_a_day_and_a_missing_period;route:POST /api/v1/workday/corrections/{id}/review,four entity choices in belgium attendance::apply_correction; workday review route applies AttendanceWorkPeriod (see SHARED)
+F12245,route:POST /api/integrations/slack/attendance;test:twb-belgium::the_slack_attendance_webhook_clocks_in_breaks_and_clocks_out,
+F12246,test:twb-belgium::a_correction_applies_to_a_period_a_break_a_day_and_a_missing_period;route:POST /api/v1/attendance/corrections,snapshot choices in belgium attendance::snapshot_entity and workday corrections
+F12247,test:twb-belgium::the_labor_compliance_presets_group_entries_by_iso_week;route:GET /api/v1/reports/labor-compliance/{preset_id},
+F12248,route:POST /api/v1/workday/admin/violations/{id}/acknowledge;screen:/workday/violations-admin,
+F12249,route:POST /api/v1/mileage/gps/{track_id}/point;test:twb-mileage::gps_track_starts_points_stops_and_makes_an_expense,
+F12250,route:GET /api/v1/reports/compliance/belgium-attendance;test:twb-belgium::the_belgium_attendance_report_has_the_inspector_columns,
+F12251,route:POST /api/v1/workday/start;test:twb-workday::a_geofence_warns_or_blocks_a_clock_in,
+F12252,route:GET /api/v1/reports/compliance/audit-events;test:twb-belgium::the_compliance_audit_and_locked_period_reports_need_an_approver,
+F12253,route:POST /api/v1/attendance/break/end;test:twb-belgium::the_attendance_doors_report_status_breaks_history_and_corrections,
+F12254,route:POST /api/v1/workday/start;route:POST /api/v1/workday/end;test:twb-workday::a_geofence_warns_or_blocks_a_clock_in,
+F12255,route:GET /api/v1/belgium/compliance;route:GET /api/v1/workday/compliance;test:twb-belgium::the_belgium_preset_writes_the_rules_and_the_overview_shows_them,workday GET /api/v1/workday/compliance and belgium overview
+F12256,route:GET /api/v1/workday/history;column:daily_attendance_records.compliance_notes,
+F12257,route:GET /api/v1/overwork-note;test:twb-belgium::overwork_notes_follow_the_norm_and_twelve_hours_and_texts_take_turns,
+F12258,route:POST /api/v1/workday/corrections/{id}/review;test:twb-belgium::a_correction_applies_to_a_period_a_break_a_day_and_a_missing_period,belgium attendance::review_correction covers all four choices; workday route applies AttendanceWorkPeriod (see SHARED)
+F12259,route:POST /api/v1/attendance/break/start;test:twb-belgium::the_attendance_doors_report_status_breaks_history_and_corrections,
+F12260,route:POST /api/v1/mileage/gps/start;test:twb-mileage::gps_track_starts_points_stops_and_makes_an_expense,
+F12261,route:POST /api/v1/workday/violations/{id}/justify;test:twb-workday::a_working_time_violation_is_created_and_justified,
+F12262,route:POST /api/integrations/slack/attendance;test:twb-belgium::the_slack_attendance_webhook_clocks_in_breaks_and_clocks_out,
+F12263,column:attendance_breaks.break_type;test:twb-belgium::the_attendance_doors_report_status_breaks_history_and_corrections,
+F12264,column:attendance_corrections.status;test:twb-belgium::a_correction_applies_to_a_period_a_break_a_day_and_a_missing_period,
+F12265,column:daily_attendance_records.status;test:twb-belgium::the_attendance_doors_report_status_breaks_history_and_corrections,
+F12266,route:POST /api/v1/belgium/apply-belgium-preset;test:twb-belgium::the_belgium_preset_writes_the_rules_and_the_overview_shows_them,
+F12267,route:GET /api/v1/overwork-note;test:twb-belgium::overwork_notes_follow_the_norm_and_twelve_hours_and_texts_take_turns,
+F12268,column:attendance_breaks.attendance_day_id,
+F12269,column:attendance_breaks.break_type,
+F12270,column:attendance_breaks.created_at,
+F12271,column:attendance_breaks.duration_seconds,
+F12272,column:attendance_breaks.end_time,
+F12273,column:attendance_breaks.id,
+F12274,column:attendance_breaks.is_auto_break,
+F12275,column:attendance_breaks.start_time,
+F12276,column:attendance_breaks.updated_at,
+F12277,column:attendance_breaks.user_id,
+F12278,column:attendance_breaks.work_period_id,
+F12279,column:attendance_corrections.applied_at,
+F12280,column:attendance_corrections.attendance_day_id,
+F12281,column:attendance_corrections.corrected_values,
+F12282,column:attendance_corrections.created_at,
+F12283,column:attendance_corrections.entity_id,
+F12284,column:attendance_corrections.entity_type,
+F12285,column:attendance_corrections.id,
+F12286,column:attendance_corrections.original_values,
+F12287,column:attendance_corrections.reason,
+F12288,column:attendance_corrections.requested_by,
+F12289,column:attendance_corrections.review_comment,
+F12290,column:attendance_corrections.reviewed_at,
+F12291,column:attendance_corrections.reviewed_by,
+F12292,column:attendance_corrections.status,
+F12293,column:attendance_corrections.updated_at,
+F12294,column:attendance_work_periods.attendance_day_id,
+F12295,column:attendance_work_periods.auto_closed,
+F12296,column:attendance_work_periods.created_at,
+F12297,column:attendance_work_periods.duration_seconds,
+F12298,column:attendance_work_periods.end_time,
+F12299,column:attendance_work_periods.id,
+F12300,column:attendance_work_periods.notes,
+F12301,column:attendance_work_periods.source,
+F12302,column:attendance_work_periods.start_time,
+F12303,column:attendance_work_periods.updated_at,
+F12304,column:attendance_work_periods.user_id,
+F12305,column:attendance_work_periods.workday_session_id,
+F12306,column:daily_attendance_records.compliance_notes,
+F12307,column:daily_attendance_records.created_at,
+F12308,column:daily_attendance_records.id,
+F12309,column:daily_attendance_records.leave_type_id,
+F12310,column:daily_attendance_records.locked_at,
+F12311,column:daily_attendance_records.locked_by,
+F12312,column:daily_attendance_records.status,
+F12313,column:daily_attendance_records.time_off_request_id,
+F12314,column:daily_attendance_records.timesheet_period_id,
+F12315,column:daily_attendance_records.total_break_seconds,
+F12316,column:daily_attendance_records.total_work_seconds,
+F12317,column:daily_attendance_records.updated_at,
+F12318,column:daily_attendance_records.user_id,
+F12319,column:daily_attendance_records.work_date,
+F12320,column:geofences.address,
+F12321,column:geofences.created_at,
+F12322,column:geofences.id,
+F12323,column:geofences.is_active,
+F12324,column:geofences.lat,
+F12325,column:geofences.lng,
+F12326,column:geofences.name,
+F12327,column:geofences.policy,
+F12328,column:geofences.project_id,
+F12329,column:geofences.radius_m,
+F12330,column:geofences.updated_at,
+F12331,column:working_time_violations.acknowledged_at,
+F12332,column:working_time_violations.acknowledged_by_user_id,
+F12333,column:working_time_violations.actual_hours,
+F12334,column:working_time_violations.created_at,
+F12335,column:working_time_violations.hours_over,
+F12336,column:working_time_violations.id,
+F12337,column:working_time_violations.justification,
+F12338,column:working_time_violations.justification_submitted_at,
+F12339,column:working_time_violations.limit_hours,
+F12340,column:working_time_violations.notified_at,
+F12341,column:working_time_violations.period_end,
+F12342,column:working_time_violations.period_start,
+F12343,column:working_time_violations.period_type,
+F12344,column:working_time_violations.status,
+F12345,column:working_time_violations.updated_at,
+F12346,column:working_time_violations.user_id,
+F12347,column:attendance_breaks.duration_seconds;route:POST /api/v1/attendance/break/end;test:twb-belgium::the_attendance_doors_report_status_breaks_history_and_corrections,duration written by workday breaks
+F12348,column:attendance_breaks.end_time;route:GET /api/v1/attendance/status;test:twb-belgium::the_attendance_doors_report_status_breaks_history_and_corrections,is_active from end_time
+F12349,column:attendance_work_periods.duration_seconds;route:POST /api/v1/workday/end;test:twb-workday::a_workday_starts_ends_and_sums_the_day,duration written by workday periods
+F12350,column:attendance_work_periods.end_time;route:GET /api/v1/attendance/status;test:twb-belgium::the_attendance_doors_report_status_breaks_history_and_corrections,is_active from end_time
+F12351,column:daily_attendance_records.locked_at;route:GET /api/v1/workday/history;test:twb-workday::a_locked_day_refuses_changes,locked_at and closed timesheet period
+F12352,column:daily_attendance_records.total_work_seconds;route:POST /api/v1/workday/end;test:twb-workday::a_workday_starts_ends_and_sums_the_day,totals in workday store::recalculate_totals
+F12353,route:GET /api/v1/geofences;column:geofences.is_active;test:twb-belgium::a_geofence_is_created_listed_changed_and_deleted,active geofences in workday geofence
+F12354,job:check_working_time_limits;test:twb-workday::a_working_time_violation_is_created_and_justified,mail built in twb-workday notify
+F12355,job:check_working_time_limits;test:twb-workday::a_working_time_violation_is_created_and_justified,mail built in twb-workday notify
+F12356,route:POST /api/v1/workday/admin/violations/{id}/acknowledge;screen:/workday/violations-admin,
+F12357,route:POST /api/v1/mileage/gps/{track_id}/point;test:twb-mileage::gps_track_starts_points_stops_and_makes_an_expense,mileage area
+F12358,route:POST /api/v1/belgium/apply-belgium-preset;test:twb-belgium::the_belgium_preset_writes_the_rules_and_the_overview_shows_them,
+F12359,route:GET /api/v1/reports/compliance/belgium-attendance;test:twb-belgium::the_belgium_attendance_report_has_the_inspector_columns,
+F12360,test:twb-mileage::gps_distance_follows_the_haversine_formula,mileage rules::track_distance_km (straight line)
+F12361,route:POST /api/v1/workday/start;test:twb-workday::a_second_workday_cannot_start_while_one_is_open,
+F12362,route:POST /api/v1/workday/start;test:twb-workday::a_geofence_warns_or_blocks_a_clock_in,geofence check in twb-workday geofence
+F12363,job:check_working_time_limits;test:twb-workday::a_working_time_violation_is_created_and_justified,job in workday notify; old timed job of belgium
+F12364,route:GET /api/v1/reports/compliance/audit-events;test:twb-belgium::the_compliance_audit_and_locked_period_reports_need_an_approver,
+F12365,route:GET /api/v1/workday/history;test:twb-belgium::the_belgium_attendance_report_has_the_inspector_columns,computed by twb-workday store::compute_daily_rest_hours
+F12366,route:GET /api/v1/overwork-note;test:twb-belgium::overwork_notes_follow_the_norm_and_twelve_hours_and_texts_take_turns,
+F12367,route:POST /api/v1/attendance/break/end;test:twb-belgium::the_attendance_doors_report_status_breaks_history_and_corrections,
+F12368,route:POST /api/v1/workday/start;test:twb-workday::a_geofence_warns_or_blocks_a_clock_in,twb-workday geofence
+F12369,route:GET /api/v1/attendance/status;test:twb-belgium::the_attendance_doors_report_status_breaks_history_and_corrections,
+F12370,route:GET /api/v1/belgium/compliance;route:GET /api/v1/workday/compliance;test:twb-belgium::the_belgium_preset_writes_the_rules_and_the_overview_shows_them,
+F12371,route:GET /api/v1/workday/history;column:daily_attendance_records.compliance_notes,twb-workday store::compliance_warnings on history
+F12372,job:check_working_time_limits;test:twb-workday::a_working_time_violation_is_created_and_justified,limits in workday limits
+F12373,route:POST /api/v1/workday/start;test:twb-workday::a_workday_starts_ends_and_sums_the_day,day get_or_create in workday store
+F12374,job:check_working_time_limits;test:twb-workday::a_working_time_violation_is_created_and_justified,violation get_or_create in workday limits
+F12375,route:GET /api/v1/workday/violations;screen:/workday/violations;test:twb-workday::a_working_time_violation_is_created_and_justified,workday violations door
+F12376,route:GET /api/v1/reports/labor-compliance/{preset_id};test:twb-belgium::the_labor_compliance_presets_group_entries_by_iso_week,
+F12377,route:GET /api/v1/attendance/status;test:twb-belgium::the_attendance_doors_report_status_breaks_history_and_corrections,
+F12378,route:GET /api/v1/attendance/history;test:twb-belgium::the_attendance_doors_report_status_breaks_history_and_corrections,
+F12379,route:GET /api/v1/workday/violations;screen:/workday/violations;test:twb-workday::a_working_time_violation_is_created_and_justified,workday violations door
+F12380,job:check_working_time_limits;test:twb-workday::a_working_time_violation_is_created_and_justified,workday limits
+F12381,job:check_working_time_limits;test:twb-workday::a_working_time_violation_is_created_and_justified,workday limits
+F12382,test:twb-mileage::gps_distance_follows_the_haversine_formula;test:twb-workday::a_geofence_warns_or_blocks_a_clock_in,twb-workday geofence and twb-mileage rules
+F12383,route:POST /api/v1/workday/start;test:twb-workday::a_locked_day_refuses_changes,workday store is_day_locked
+F12384,test:twb-prices::money_counts_billed_hours_rounded_per_hour_and_not_the_prepaid_part,built in prices area money::labor_cost
+F12385,route:GET /api/v1/overwork-note;test:twb-belgium::overwork_notes_follow_the_norm_and_twelve_hours_and_texts_take_turns,
+F12386,route:GET /api/v1/attendance/history;route:GET /api/v1/workday/history;test:twb-belgium::the_attendance_doors_report_status_breaks_history_and_corrections,
+F12387,route:GET /api/v1/workday/corrections;screen:/workday/corrections;test:twb-workday::a_correction_request_waits_for_an_admin,workday corrections door
+F12388,route:GET /api/v1/reports/labor-compliance;test:twb-belgium::the_labor_compliance_presets_group_entries_by_iso_week,
+F12389,route:GET /api/v1/belgium/compliance;column:settings.compliance_royal_decree_config;test:twb-belgium::the_belgium_attendance_report_has_the_inspector_columns,
+F12390,route:GET /api/v1/overwork-note;test:twb-belgium::overwork_notes_follow_the_norm_and_twelve_hours_and_texts_take_turns,
+F12391,route:POST /api/v1/attendance/corrections;route:POST /api/v1/workday/corrections/request;test:twb-belgium::the_attendance_doors_report_status_breaks_history_and_corrections,workday request_correction called by the belgium alias
+F12392,route:GET /api/v1/reports/labor-compliance/{preset_id};test:twb-belgium::the_labor_compliance_presets_group_entries_by_iso_week,
+F12393,route:POST /api/v1/workday/corrections/{id}/review;test:twb-belgium::a_correction_applies_to_a_period_a_break_a_day_and_a_missing_period,full review helper in belgium attendance; workday route applies AttendanceWorkPeriod (see SHARED)
+F12394,job:check_working_time_limits;test:twb-workday::a_working_time_violation_is_created_and_justified,mail built in twb-workday notify
+F12395,route:POST /api/v1/attendance/break/start;test:twb-belgium::the_attendance_doors_report_status_breaks_history_and_corrections,workday store::start_break called by the belgium alias
+F12396,route:POST /api/v1/mileage/gps/start;test:twb-mileage::gps_track_starts_points_stops_and_makes_an_expense,mileage area
+F12397,route:POST /api/v1/mileage/gps/{track_id}/stop;test:twb-mileage::gps_track_starts_points_stops_and_makes_an_expense,mileage area
+F12398,route:POST /api/v1/workday/violations/{id}/justify;test:twb-workday::a_working_time_violation_is_created_and_justified,
+F12399,route:GET /api/v1/attendance/status;route:GET /api/v1/attendance/history;test:twb-belgium::the_attendance_doors_report_status_breaks_history_and_corrections,"attendance clock in workday; doors, reports and Slack in belgium"
+F12400,setting:compliance_royal_decree_config;route:GET /api/v1/belgium/compliance;test:twb-belgium::the_belgium_attendance_report_has_the_inspector_columns,
+F12401,route:GET /api/v1/geofences;route:POST /api/v1/workday/start;test:twb-workday::a_geofence_warns_or_blocks_a_clock_in,check in workday geofence; CRUD in belgium
+F12402,route:POST /api/v1/mileage/gps/start;test:twb-mileage::gps_track_starts_points_stops_and_makes_an_expense,mileage area
+F12403,route:GET /api/v1/reports/labor-compliance;test:twb-belgium::the_labor_compliance_presets_group_entries_by_iso_week,
+F12404,route:GET /api/v1/overwork-note;test:twb-belgium::overwork_notes_follow_the_norm_and_twelve_hours_and_texts_take_turns,
+F12405,job:check_working_time_limits;route:GET /api/v1/workday/violations;test:twb-workday::a_working_time_violation_is_created_and_justified,workday limits and job
+F12406,screen:/belgium/geofences;column:geofences.address,
+F12407,screen:/belgium/geofences;column:geofences.is_active,
+F12408,screen:/belgium/geofences;column:geofences.lat,
+F12409,screen:/belgium/geofences;column:geofences.lng,
+F12410,screen:/belgium/geofences;column:geofences.name,
+F12411,screen:/belgium/geofences;column:geofences.policy,
+F12412,screen:/belgium/geofences;column:geofences.project_id,
+F12413,screen:/belgium/geofences;column:geofences.radius_m,
+F12414,route:POST /api/v1/geofences;screen:/belgium/geofences,
+F12415,route:DELETE /api/v1/geofences/{id};screen:/belgium/geofences,
+F12416,route:PUT /api/v1/geofences/{id};screen:/belgium/geofences,
+F12417,route:GET /api/v1/geofences;route:POST /api/v1/workday/start;test:twb-workday::a_geofence_warns_or_blocks_a_clock_in,
+F12418,test:twb-belgium::a_correction_applies_to_a_period_a_break_a_day_and_a_missing_period;route:POST /api/v1/workday/corrections/{id}/review,
+F12419,route:POST /api/integrations/slack-attendance/config;route:POST /api/integrations/slack/attendance;test:twb-belgium::the_slack_connector_finds_a_person_by_email_and_sends_a_test_message,
+F12420,route:GET /api/integrations/slack-attendance/status;route:POST /api/integrations/slack/attendance;test:twb-belgium::the_slack_connector_finds_a_person_by_email_and_sends_a_test_message,
+F12421,route:GET /api/integrations/slack-attendance/status;test:twb-belgium::the_slack_connector_finds_a_person_by_email_and_sends_a_test_message,
+F12422,route:POST /api/integrations/slack/attendance;test:twb-belgium::the_slack_attendance_webhook_clocks_in_breaks_and_clocks_out,
+F12423,route:POST /api/integrations/slack-attendance/config;test:twb-belgium::the_slack_attendance_webhook_clocks_in_breaks_and_clocks_out,
+F12424,route:POST /api/v1/attendance/break/end;test:twb-belgium::the_attendance_doors_report_status_breaks_history_and_corrections,
+F12425,route:POST /api/integrations/slack/attendance;test:twb-belgium::the_slack_webhook_refuses_a_wrong_signature_a_wrong_channel_and_an_unknown_command,
+F12426,route:GET /api/v1/overwork-note;test:twb-belgium::overwork_notes_follow_the_norm_and_twelve_hours_and_texts_take_turns,
+F12427,route:GET /api/v1/overwork-note;test:twb-belgium::overwork_notes_follow_the_norm_and_twelve_hours_and_texts_take_turns,
+F12428,route:GET /api/v1/overwork-note;test:twb-belgium::overwork_notes_follow_the_norm_and_twelve_hours_and_texts_take_turns,
+F12429,route:POST /api/integrations/slack/attendance;test:twb-belgium::the_slack_attendance_webhook_clocks_in_breaks_and_clocks_out,
+F12430,route:POST /api/v1/workday/start;test:twb-workday::a_geofence_warns_or_blocks_a_clock_in,
+F12431,route:POST /api/integrations/slack/attendance;test:twb-belgium::the_slack_attendance_webhook_clocks_in_breaks_and_clocks_out,
+F12432,route:POST /api/integrations/slack-attendance/config;route:GET /api/integrations/slack-attendance/status;test:twb-belgium::the_slack_connector_finds_a_person_by_email_and_sends_a_test_message,
+F12433,route:GET /api/v1/reports/compliance/belgium-attendance.csv;route:GET /api/v1/reports/labor-compliance/{preset_id};test:twb-belgium::the_labor_compliance_presets_group_entries_by_iso_week,
+F12434,route:POST /api/v1/mileage/gps/{track_id}/point;test:twb-mileage::gps_track_starts_points_stops_and_makes_an_expense,
+F12435,route:POST /api/v1/workday/end;test:twb-workday::an_auto_break_is_taken_off_after_six_hours_without_a_break,auto break built in twb-workday store::maybe_apply_auto_break
+F12436,test:twb-belgium::a_correction_applies_to_a_period_a_break_a_day_and_a_missing_period;route:POST /api/v1/attendance/corrections,
+F12437,route:POST /api/v1/workday/start;test:twb-workday::a_geofence_warns_or_blocks_a_clock_in,
+F12438,route:POST /api/integrations/slack-attendance/test;test:twb-belgium::the_slack_connector_finds_a_person_by_email_and_sends_a_test_message,
+F12439,test:twb-belgium::a_correction_applies_to_a_period_a_break_a_day_and_a_missing_period;route:POST /api/v1/attendance/corrections,
+F12440,route:POST /api/v1/workday/start;test:twb-workday::a_geofence_warns_or_blocks_a_clock_in,
+F12441,route:GET /api/v1/reports/labor-compliance/{preset_id};test:twb-belgium::the_labor_compliance_presets_group_entries_by_iso_week,
+F12442,setting:compliance_attendance_retention_years,
+F12443,setting:compliance_break_after_hours,
+F12444,setting:compliance_enabled,
+F12445,setting:compliance_jurisdiction_preset,
+F12446,setting:compliance_min_break_minutes,
+F12447,setting:compliance_min_daily_rest_hours,
+F12448,setting:compliance_require_workday_registration,
+F12449,setting:compliance_royal_decree_config,declared by belgium area; the other compliance settings are declared by settings
+F12450,setting:compliance_standard_daily_hours,
+F12451,setting:compliance_standard_weekly_hours,
+F12452,route:POST /api/integrations/slack/attendance;route:POST /api/integrations/slack-attendance/config;route:POST /api/integrations/slack-attendance/test;route:GET /api/integrations/slack-attendance/status;test:twb-belgium::the_slack_attendance_webhook_clocks_in_breaks_and_clocks_out;test:twb-belgium::the_slack_connector_finds_a_person_by_email_and_sends_a_test_message,old OAuth methods raised NotImplemented; token test kept as slack::auth_test
+F12453,screen:/belgium/geofences;route:POST /api/v1/geofences,
+F12454,screen:/belgium/geofences;route:PUT /api/v1/geofences/{id},
+F12455,column:users.compliance_jurisdiction_preset,users column read by workday compliance_settings
+F12456,column:users.compliance_standard_daily_hours,users column read by workday compliance_settings
+F12457,column:users.compliance_standard_weekly_hours,users column read by workday compliance_settings
+F12458,screen:/mileage/gps,mileage Gps screen
+F12459,setting:overwork_notes;test:twb-belgium::overwork_notes_follow_the_norm_and_twelve_hours_and_texts_take_turns,old environment switch is the office setting overwork_notes
+F12460,column:attendance_breaks.id;test:twb-belgium::the_attendance_doors_report_status_breaks_history_and_corrections,table declared by belgium; written by workday
+F12461,column:attendance_corrections.id;test:twb-belgium::a_correction_applies_to_a_period_a_break_a_day_and_a_missing_period,table declared by belgium; written by workday
+F12462,column:attendance_work_periods.id;test:twb-belgium::the_attendance_doors_report_status_breaks_history_and_corrections,table declared by belgium; written by workday
+F12463,column:daily_attendance_records.id;test:twb-belgium::the_attendance_doors_report_status_breaks_history_and_corrections,table declared by belgium; written by workday
+F12464,column:geofences.id;test:twb-belgium::a_geofence_is_created_listed_changed_and_deleted,table declared by belgium; read by workday geofence
+F12465,column:working_time_violations.id;test:twb-workday::a_working_time_violation_is_created_and_justified,table declared by belgium; written by workday limits
+F12466,job:check_working_time_limits;test:twb-workday::a_working_time_violation_is_created_and_justified,"job check_working_time_limits in workday notify, every 15 minutes"
