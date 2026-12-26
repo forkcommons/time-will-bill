@@ -5,4 +5,4 @@ import type { Forecast } from "./Forecast";
 /**
  * The reply of `GET /api/projects/{project_id}/forecast`.
  */
-export type ForecastPayload = { ok: boolean, project_id: number, ai_enabled: boolean, forecast: Forecast, ai?: AiInsights, };
+export type ForecastPayload = { ok: boolean, project_id: number, project_name: string, ai_enabled: boolean, forecast: Forecast, ai?: AiInsights, };

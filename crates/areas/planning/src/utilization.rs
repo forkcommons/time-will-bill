@@ -373,3 +373,46 @@ pub fn export_delimiter(r: &Reader) -> char {
         .flatten();
     found.and_then(|d| d.chars().next()).unwrap_or(',')
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use twb_core::testing::TestApp;
+
+    #[tokio::test]
+    async fn a_month_gives_the_utilization_of_the_person() {
+        let app = TestApp::new(vec![crate::area()]).await;
+        let ann = app.member().await;
+        app.write(move |tx| {
+            let now = tx.now();
+            for (date, seconds, billable) in [("2026-03-02", 14400, 1), ("2026-03-03", 7200, 0)] {
+                tx.execute(
+                    "INSERT INTO time_entries (user_id, work_date, start_time, end_time, duration_seconds,
+                         billable, created_at, updated_at)
+                     VALUES (?1, ?2, ?2 || 'T08:00:00Z', ?2 || 'T10:00:00Z', ?3, ?4, ?5, ?5)",
+                    twb_core::rusqlite::params![ann.user_id, date, seconds, billable, now],
+                )?;
+            }
+            Ok(())
+        })
+        .await;
+        let month = app
+            .read(move |r| month_utilization(r, ann.user_id, Date::parse("2026-03-01")?))
+            .await;
+        assert_eq!(month.billable_hours, Dec4::parse("4").unwrap());
+        assert_eq!(month.total_hours, Dec4::parse("6").unwrap());
+        assert_eq!(month.rate, Dec4::parse("66.7").unwrap());
+        let empty = app
+            .read(move |r| {
+                for_user_period(
+                    r,
+                    ann.user_id,
+                    Date::parse("2026-04-01")?,
+                    Date::parse("2026-04-30")?,
+                )
+            })
+            .await;
+        assert_eq!(empty.rate, Dec4::ZERO);
+        assert_eq!(empty.total_hours, Dec4::ZERO);
+    }
+}

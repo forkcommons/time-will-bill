@@ -246,6 +246,8 @@ pub struct BoardAssignment {
     pub project_name: String,
     pub project_color: Option<String>,
     pub task_id: Option<i64>,
+    /// The title as typed here; empty when the task or project name is shown.
+    pub custom_title: Option<String>,
     pub title: String,
     pub start_date: Date,
     pub end_date: Date,
@@ -370,6 +372,7 @@ impl RawAssignment {
             project_name: self.project_name.clone(),
             project_color: self.project_color.clone(),
             task_id: self.task_id,
+            custom_title: self.title.clone(),
             title,
             start_date: self.start_date,
             end_date: self.end_date,

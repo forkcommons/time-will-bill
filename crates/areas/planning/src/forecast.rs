@@ -383,6 +383,7 @@ pub struct AiInsights {
 pub struct ForecastPayload {
     pub ok: bool,
     pub project_id: i64,
+    pub project_name: String,
     pub ai_enabled: bool,
     pub forecast: Forecast,
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -115,7 +115,7 @@ pub fn area() -> Area {
             )
         })
         .price_keys(&["budget_amount_used", "budget_amount_remaining"])
-        .cost_keys(&["cost", "total_cost"])
+        .cost_keys(&["total_cost"])
         .events(&[
             "planning.assignment.created",
             "planning.assignment.updated",

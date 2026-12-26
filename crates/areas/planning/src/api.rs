@@ -12,8 +12,8 @@ use twb_core::table::{Column, ExportFormat, Table};
 use twb_core::{Ctx, Date, Dec4, Error, Json, Path, Result, User};
 
 use crate::analytics::{
-    HoursForecast, OrgUtilizationForecast, ResourceAllocation, hours_forecast,
-    org_utilization_forecast, resource_allocation,
+    HoursForecast, OrgUtilizationForecast, hours_forecast, org_utilization_forecast,
+    resource_allocation,
 };
 use crate::forecast::ForecastPayload;
 use crate::rules;
@@ -283,6 +283,12 @@ pub async fn project_forecast(
     let params = Params::new(raw);
     let include_ai = rules::truthy(params.get("ai"));
     let refresh = rules::truthy(params.get("refresh"));
+    // The person must see the project before the cache is read: a cached reply must not show
+    // the forecast of a project they may not open.
+    let viewer = user.clone();
+    let project = c
+        .read(move |r| twb_projects::store::visible(r, &viewer, project_id))
+        .await?;
     if refresh {
         crate::forecast::cache_bust(project_id);
     }
@@ -291,18 +297,19 @@ pub async fn project_forecast(
     if !refresh && let Some(cached) = crate::forecast::cache_get(project_id, kind, now) {
         return Ok(Json(cached));
     }
-    let view = user.clone();
-    let (project, forecast, ai_enabled, today) = c
+    let project_for_read = project.clone();
+    let (forecast, ai_enabled, today) = c
         .read(move |r| {
-            let (project, forecast) = crate::forecast::visible_forecast(r, &view, project_id)?;
+            let forecast = crate::forecast::deterministic(r, &project_for_read)?;
             let ai_enabled = crate::ai::is_enabled(r);
             let today = r.today()?;
-            Ok((project, forecast, ai_enabled, today))
+            Ok((forecast, ai_enabled, today))
         })
         .await?;
     let mut payload = ForecastPayload {
         ok: true,
         project_id,
+        project_name: project.name.clone(),
         ai_enabled,
         forecast: forecast.clone(),
         ai: None,
@@ -365,14 +372,26 @@ pub async fn resource_allocation_api(
     c: Ctx,
     Path(project_id): Path<i64>,
     RawQuery(raw): RawQuery,
-) -> Result<Json<ResourceAllocation>> {
+) -> Result<Json<Value>> {
     let user = c.user()?;
     let params = Params::new(raw);
     let days = int_param(&params, "days", 30)?;
+    let view = user.clone();
     let data = c
-        .read(move |r| resource_allocation(r, &user, project_id, days))
+        .read(move |r| resource_allocation(r, &view, project_id, days))
         .await?;
-    Ok(Json(data))
+    let mut value = serde_json::to_value(&data)?;
+    // `cost` is an object in the replies of other areas (prices, projects), so it is not a price
+    // key of the registry; it is hidden here for a person who may not see costs.
+    if !user.see_costs() {
+        if let Some(users) = value["users"].as_array_mut() {
+            for row in users {
+                row["cost"] = Value::Null;
+            }
+        }
+        value["total_cost"] = Value::Null;
+    }
+    Ok(Json(value))
 }
 
 // ---------------------------------------------------------------------------

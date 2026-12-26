@@ -604,7 +604,16 @@ async fn project_forecast_hides_money_and_refuses_a_project_the_person_cannot_se
     )
     .await;
 
-    // The member may not see the admin's project: 404, not 403.
+    // The admin warms the short cache of the forecast; the member still may not receive it: 404, not 403.
+    assert_eq!(
+        admin
+            .get(&format!(
+                "/api/projects/{admin_project}/forecast?refresh=true"
+            ))
+            .await
+            .status,
+        200
+    );
     let hidden = ann
         .get(&format!("/api/projects/{admin_project}/forecast"))
         .await;
