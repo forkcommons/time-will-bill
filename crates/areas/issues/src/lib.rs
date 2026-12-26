@@ -44,6 +44,7 @@ pub fn area() -> Area {
             )
             // The doors of the old screens.
             .get("/api/v1/issues/manage", Need::signed_in(), api::screen_list)
+            .get("/api/v1/issues/stats", Need::signed_in(), api::screen_stats)
             .get(
                 "/api/v1/issues/options",
                 Need::signed_in(),

@@ -1,0 +1,152 @@
+id,where,note
+F13131,route:DELETE /api/v1/issues/{id};test:twb-issues::only_admins_delete_and_creating_needs_the_permission,old API v1 delete; admin only
+F13132,route:GET /api/v1/issues;test:twb-issues::api_list_filters_scopes_and_pages,old API v1 list with issues and pagination
+F13133,route:GET /api/v1/issues/{id};test:twb-issues::an_issue_round_trip_through_the_api,old API v1 get
+F13134,route:PUT /api/v1/issues/{id};route:PATCH /api/v1/issues/{id};test:twb-issues::an_issue_round_trip_through_the_api,old API v1 update
+F13135,route:POST /api/v1/issues;test:twb-issues::an_issue_round_trip_through_the_api,old API v1 create
+F13136,merged:F06033,duplicate printed number confirmation of invoice issuing; built in the bills area
+F13137,route:POST /api/v1/issues/{id}/assign;test:twb-issues::screen_actions_keep_the_rules,
+F13138,route:POST /api/v1/issues;test:twb-issues::an_issue_round_trip_through_the_api,
+F13139,route:POST /api/v1/issues/{id}/create-task;test:twb-issues::a_task_can_be_linked_or_made_from_an_issue,
+F13140,route:POST /api/v1/issues/{id}/edit;test:twb-issues::screen_actions_keep_the_rules,
+F13141,merged:F12788,client portal issue list; built in the portal area
+F13142,route:GET /api/v1/issues;test:twb-issues::api_list_filters_scopes_and_pages,
+F13143,route:GET /api/v1/issues/manage;test:twb-issues::screen_list_filters_starts_newest_priority_first_and_counts,
+F13144,merged:F12802,client portal new issue; built in the portal area
+F13145,route:POST /api/v1/issues/create;screen:/issues/new;test:twb-issues::wrong_input_is_refused,
+F13146,route:POST /api/v1/issues/{id}/priority;test:twb-issues::wrong_input_is_refused,
+F13147,route:POST /api/v1/issues/{id}/status;test:twb-issues::screen_actions_keep_the_rules,
+F13148,route:POST /api/v1/issues/{id}/assign;screen:/issues/:id,
+F13149,route:POST /api/v1/issues/{id}/create-task;screen:/issues/:id,
+F13150,route:POST /api/v1/issues/{id}/delete;test:twb-issues::only_admins_delete_and_creating_needs_the_permission,
+F13151,route:POST /api/v1/issues/{id}/link-task;test:twb-issues::a_task_can_be_linked_or_made_from_an_issue,
+F13152,route:POST /api/v1/issues/{id}/priority;screen:/issues/:id,
+F13153,route:POST /api/v1/issues/{id}/status;screen:/issues/:id,
+F13154,screen:/issues,
+F13155,screen:/issues;kit:DataTable,
+F13156,screen:/issues;kit:EmptyState,
+F13157,screen:/issues/new,
+F13158,screen:/issues/:id,
+F13159,screen:/issues/:id;kit:ConfirmDelete,
+F13160,screen:/issues/:id,
+F13161,screen:/issues/:id/edit,
+F13162,merged:F06078,invoice issue and correction context; built in the bills area
+F13163,merged:F01388,same harvest move helper; built in the settings area
+F13164,screen:/issues/:id/edit;route:POST /api/v1/issues/{id}/edit,
+F13165,merged:F08923,harvest move file fetch; built in the harvest area
+F13166,test:twb-issues::words_and_classes_match_the_old_model,Issue.is_open
+F13167,test:twb-issues::screen_actions_keep_the_rules,Issue.mark_in_progress; closed and cancelled refuse
+F13168,test:twb-issues::screen_actions_keep_the_rules,Issue.mark_resolved; closed and cancelled refuse
+F13169,merged:F07152,invoice correction service; built in the credits area
+F13170,route:POST /api/v1/issues/{id}/status;test:twb-issues::screen_actions_keep_the_rules,
+F13171,screen:/issues/:id/edit,
+F13172,screen:/issues,
+F13173,screen:/issues/new,
+F13174,screen:/issues/:id,
+F13175,screen:/issues/:id/edit,
+F13176,screen:/issues,
+F13177,screen:/issues/:id,
+F13178,column:issues.assigned_to,
+F13179,column:issues.client_id,
+F13180,column:issues.client_submitter_email,
+F13181,column:issues.client_submitter_name,
+F13182,column:issues.closed_at,
+F13183,column:issues.created_at,
+F13184,column:issues.created_by,
+F13185,column:issues.description,
+F13186,column:issues.id,
+F13187,column:issues.priority,
+F13188,column:issues.project_id,
+F13189,column:issues.resolved_at,
+F13190,column:issues.status,
+F13191,column:issues.submitted_by_client,
+F13192,column:issues.task_id,
+F13193,column:issues.title,
+F13194,column:issues.updated_at,
+F13195,route:POST /api/v1/issues/{id}/status;test:twb-issues::screen_actions_keep_the_rules,Issue.cancel
+F13196,route:POST /api/v1/issues/{id}/create-task;test:twb-issues::a_task_can_be_linked_or_made_from_an_issue,
+F13197,route:GET /api/v1/issues;test:twb-issues::api_list_filters_scopes_and_pages,client_id filter
+F13198,route:GET /api/v1/issues;test:twb-issues::api_list_filters_scopes_and_pages,project_id filter
+F13199,route:GET /api/v1/issues/manage;test:twb-issues::a_task_can_be_linked_or_made_from_an_issue,?task_id= (Issue.get_issues_by_task)
+F13200,route:GET /api/v1/issues/manage;test:twb-issues::screen_list_filters_starts_newest_priority_first_and_counts,?open=1 (Issue.get_open_issues)
+F13201,route:GET /api/v1/issues/manage;test:twb-issues::screen_list_filters_starts_newest_priority_first_and_counts,?assigned_to= (Issue.get_user_issues)
+F13202,test:twb-issues::words_and_classes_match_the_old_model,Issue.is_closed
+F13203,test:twb-issues::words_and_classes_match_the_old_model,Issue.is_open
+F13204,test:twb-issues::words_and_classes_match_the_old_model,Issue.is_resolved
+F13205,route:POST /api/v1/issues/{id}/link-task;test:twb-issues::a_task_can_be_linked_or_made_from_an_issue,Issue.link_to_task
+F13206,route:POST /api/v1/issues/{id}/status;test:twb-issues::screen_actions_keep_the_rules,Issue.mark_closed
+F13207,route:POST /api/v1/issues/{id}/status;test:twb-issues::screen_actions_keep_the_rules,Issue.mark_in_progress
+F13208,route:POST /api/v1/issues/{id}/status;test:twb-issues::screen_actions_keep_the_rules,Issue.mark_resolved
+F13209,test:twb-issues::words_and_classes_match_the_old_model,Issue.priority_class
+F13210,test:twb-issues::words_and_classes_match_the_old_model,Issue.priority_display
+F13211,route:POST /api/v1/issues/{id}/assign;test:twb-issues::screen_actions_keep_the_rules,Issue.reassign
+F13212,test:twb-issues::words_and_classes_match_the_old_model,Issue.status_display
+F13213,route:POST /api/v1/issues/{id}/priority;test:twb-issues::wrong_input_is_refused,Issue.update_priority
+F13214,merged:F14562,invoice goods on the reissued draft; built in the stock area
+F13215,merged:F07324,number before sending; built in the entities area
+F13216,merged:F07096,credit note issue route; built in the credits area
+F13217,test:twb-entities::number_error_payloads_and_texts,numbering error text; built in the entities area
+F13218,none: legacy Flask table patch. the issues table is in the schema migrations,
+F13219,test:twb-entities::already_notified_reads_the_client_notification,notify on issue; built in the entities area
+F13220,merged:F07712,payment provider base; built in the payments area
+F13221,merged:F07524,mollie provider; built in the onlinepay area
+F13222,merged:F07152,invoice correction service; built in the credits area
+F13223,merged:F07152,invoice correction service; built in the credits area
+F13224,merged:F07414,already-notified guard of invoice issue mails; built in the entities area
+F13225,screen:/issues/:id/edit,
+F13226,screen:/issues,
+F13227,screen:/issues/new,
+F13228,screen:/issues/:id,
+F13229,screen:/issues/:id/edit,
+F13230,screen:/issues/new,
+F13231,screen:/issues/:id/edit,
+F13232,screen:/issues,
+F13233,screen:/issues/new,
+F13234,screen:/issues/:id,
+F13235,screen:/issues/:id/edit,
+F13236,screen:/issues,
+F13237,screen:/issues/new,
+F13238,screen:/issues/:id,
+F13239,screen:/issues;route:GET /api/v1/issues/manage,
+F13240,screen:/issues/:id/edit,
+F13241,screen:/issues,
+F13242,screen:/issues/:id,
+F13243,screen:/issues/:id,
+F13244,screen:/issues/:id/edit,
+F13245,screen:/issues/new,
+F13246,screen:/issues/:id,
+F13247,screen:/issues,
+F13248,route:POST /api/v1/issues/{id}/assign;screen:/issues/:id,
+F13249,route:POST /api/v1/issues/{id}/create-task;screen:/issues/:id,
+F13250,route:POST /api/v1/issues/{id}/delete;screen:/issues/:id,
+F13251,route:POST /api/v1/issues/{id}/edit;screen:/issues/:id/edit,
+F13252,route:POST /api/v1/issues/{id}/link-task;screen:/issues/:id,
+F13253,route:POST /api/v1/issues/create;screen:/issues/new,
+F13254,route:POST /api/v1/issues/{id}/priority;screen:/issues/:id,
+F13255,route:POST /api/v1/issues/{id}/status;screen:/issues/:id,
+F13256,merged:F11303,github webhook issue to task; built in the links area
+F13257,merged:F11303,github webhook issue assigned; built in the links area
+F13258,merged:F11303,github webhook issue closed; built in the links area
+F13259,merged:F11303,github webhook issue opened; built in the links area
+F13260,merged:F08927,harvest move helper; built in the harvest area
+F13261,merged:F06078,invoice issue and correction context; built in the bills area
+F13262,merged:F01646,app login token minting; built in the users area
+F13263,merged:F07324,number before sending; built in the entities area
+F13264,merged:F07152,reissue log; built in the credits area
+F13265,test:twb-issues::scope_hides_issues_from_people_without_access,_require_issue_access
+F13266,merged:F11309,jira issue to task; built in the links area
+F13267,screen:/issues;route:GET /api/v1/issues,module issues
+F13268,screen:/issues,
+F13269,screen:/issues/:id,
+F13270,screen:/issues/:id/edit;route:POST /api/v1/issues/{id}/edit,
+F13271,screen:/issues/new;route:POST /api/v1/issues/create,
+F13272,perm:create_issues,
+F13273,perm:delete_issues,
+F13274,perm:edit_all_issues,
+F13275,perm:edit_own_issues,
+F13276,perm:view_all_issues,
+F13277,perm:view_own_issues,
+F13278,setting:ui_show_issues,
+F13279,merged:F02782,inline create modals; built in the clients area
+F13280,merged:F06994,printed number dialog; built in the bills area
+F13281,column:issues.id,

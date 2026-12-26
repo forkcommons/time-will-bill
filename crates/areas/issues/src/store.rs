@@ -286,6 +286,10 @@ pub struct ScreenFilter {
     pub client_id: Option<i64>,
     pub project_id: Option<i64>,
     pub assigned_to: Option<i64>,
+    /// `Issue.get_issues_by_task`: only the issues linked to one task.
+    pub task_id: Option<i64>,
+    /// `Issue.get_open_issues`: open and in progress issues.
+    pub open: bool,
     pub search: Option<String>,
 }
 
@@ -365,6 +369,13 @@ pub fn screen_page(
     if let Some(assigned_to) = filter.assigned_to {
         clauses.push("i.assigned_to = ?".to_owned());
         values.push(SqlValue::Integer(assigned_to));
+    }
+    if let Some(task_id) = filter.task_id {
+        clauses.push("i.task_id = ?".to_owned());
+        values.push(SqlValue::Integer(task_id));
+    }
+    if filter.open {
+        clauses.push("i.status IN ('open', 'in_progress')".to_owned());
     }
     if let Some(search) = filter
         .search
@@ -737,12 +748,10 @@ pub fn api_update(tx: &Tx, id: i64, change: ApiChange) -> Result<Issue> {
     let status = change
         .status
         .map(|s| s.trim().to_owned())
-        .filter(|s| !s.is_empty())
         .unwrap_or_else(|| old.status.clone());
     let priority = change
         .priority
         .map(|s| s.trim().to_owned())
-        .filter(|s| !s.is_empty())
         .unwrap_or_else(|| old.priority.clone());
     let project_id = match change.project_id {
         Some(value) => value,
@@ -873,12 +882,12 @@ pub fn set_status(tx: &Tx, user: &User, id: i64, raw: &str) -> Result<Issue> {
     }
     let now = tx.now();
     let resolved_at = if status == "resolved" {
-        Some(old.resolved_at.unwrap_or(now))
+        Some(now)
     } else {
         old.resolved_at
     };
     let closed_at = if status == "closed" {
-        Some(old.closed_at.unwrap_or(now))
+        Some(now)
     } else {
         old.closed_at
     };

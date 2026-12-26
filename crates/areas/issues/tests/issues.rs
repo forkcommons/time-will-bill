@@ -523,6 +523,9 @@ async fn screen_list_filters_starts_newest_priority_first_and_counts() {
     assert_eq!(searched.json["total"], 1);
     let q = w.boss.get("/api/v1/issues/manage?q=other").await;
     assert_eq!(q.json["total"], 1);
+    let open = w.boss.get("/api/v1/issues/manage?open=1").await;
+    assert_eq!(open.json["total"], 2);
+    assert_eq!(open.json["items"][0]["id"], urgent);
     let sorted = w.boss.get("/api/v1/issues/manage?sort=title").await;
     assert_eq!(sorted.json["items"][0]["title"], "Low one");
     let bad_sort = w.boss.get("/api/v1/issues/manage?sort=color").await;
@@ -753,6 +756,12 @@ async fn a_task_can_be_linked_or_made_from_an_issue() {
     assert_eq!(linked.status, 200, "{}", linked.json);
     assert_eq!(linked.json["issue"]["task_id"], same_task);
     assert_eq!(linked.json["issue"]["task_name"], "Fix door");
+    let by_task = w
+        .boss
+        .get(&format!("/api/v1/issues/manage?task_id={same_task}"))
+        .await;
+    assert_eq!(by_task.json["total"], 1);
+    assert_eq!(by_task.json["items"][0]["id"], issue);
 
     // Make a task from a second issue.
     let second = screen_issue(

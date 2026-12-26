@@ -364,6 +364,8 @@ pub struct ScreenListQuery {
     client_id: Option<String>,
     project_id: Option<String>,
     assigned_to: Option<String>,
+    task_id: Option<String>,
+    open: Option<String>,
     search: Option<String>,
     q: Option<String>,
     page: Option<u32>,
@@ -400,6 +402,15 @@ pub async fn screen_list(c: Ctx, Query(q): Query<ScreenListQuery>) -> Result<Jso
         client_id: query_id(q.client_id.as_deref()),
         project_id: query_id(q.project_id.as_deref()),
         assigned_to: query_id(q.assigned_to.as_deref()),
+        task_id: query_id(q.task_id.as_deref()),
+        open: matches!(
+            q.open
+                .as_deref()
+                .map(str::trim)
+                .map(str::to_ascii_lowercase)
+                .as_deref(),
+            Some("1" | "true" | "yes" | "on")
+        ),
         search: q
             .search
             .as_deref()
@@ -432,6 +443,13 @@ pub async fn screen_list(c: Ctx, Query(q): Query<ScreenListQuery>) -> Result<Jso
 pub async fn screen_options(c: Ctx) -> Result<Json<IssueOptions>> {
     let options = c.read(store::options).await?;
     Ok(Json(options))
+}
+
+/// The four count cards of the list screen.
+pub async fn screen_stats(c: Ctx) -> Result<Json<IssueStats>> {
+    let user = c.user()?;
+    let stats = c.read(move |r| store::screen_stats(r, &user)).await?;
+    Ok(Json(stats))
 }
 
 #[derive(Debug, Deserialize, TS)]

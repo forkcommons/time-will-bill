@@ -1120,3 +1120,58 @@ pub fn toggle_leaderboard(tx: &Tx, id: i64) -> Result<Option<(String, bool)>> {
     )?;
     Ok(Some((new.name, active)))
 }
+
+// ---------------------------------------------------------------------------
+// One person's focus sessions for the "my data" export (old data_export.py)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ExportedFocusSession {
+    pub id: i64,
+    pub user_id: i64,
+    pub project_id: Option<i64>,
+    pub task_id: Option<i64>,
+    pub time_entry_id: Option<i64>,
+    pub started_at: Instant,
+    pub ended_at: Option<Instant>,
+    pub duration_minutes: Option<i64>,
+    pub pomodoro_length: i64,
+    pub cycles_completed: i64,
+    pub interruptions: i64,
+    pub notes: Option<String>,
+    pub created_at: Instant,
+}
+
+fn read_exported_focus(row: &Row) -> twb_core::rusqlite::Result<ExportedFocusSession> {
+    let started_at: Instant = row.get(5)?;
+    let ended_at: Option<Instant> = row.get(6)?;
+    Ok(ExportedFocusSession {
+        id: row.get(0)?,
+        user_id: row.get(1)?,
+        project_id: row.get(2)?,
+        task_id: row.get(3)?,
+        time_entry_id: row.get(4)?,
+        duration_minutes: ended_at.map(|end| end.seconds_since(started_at) / 60),
+        started_at,
+        ended_at,
+        pomodoro_length: row.get(7)?,
+        cycles_completed: row.get(8)?,
+        interruptions: row.get(9)?,
+        notes: row.get(10)?,
+        created_at: row.get(11)?,
+    })
+}
+
+/// `_export_user_focus_sessions` with `_focus_session_to_dict`: every focus session of a person.
+pub fn export_of_user_focus_sessions(
+    r: &Connection,
+    user_id: i64,
+) -> Result<Vec<ExportedFocusSession>> {
+    let mut q = r.prepare(
+        "SELECT id, user_id, project_id, task_id, time_entry_id, started_at, ended_at,
+                pomodoro_length, cycles_completed, interruptions, notes, created_at
+         FROM focus_sessions WHERE user_id = ?1 ORDER BY id",
+    )?;
+    let rows = q.query_map([user_id], read_exported_focus)?;
+    Ok(rows.collect::<twb_core::rusqlite::Result<_>>()?)
+}

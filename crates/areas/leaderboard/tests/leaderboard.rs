@@ -849,3 +849,68 @@ async fn only_admins_manage_badges_boards_and_the_api_needs_its_scope() {
     let anon = app.anonymous();
     assert_eq!(anon.get("/api/v1/gamification/me").await.status, 401);
 }
+
+#[tokio::test]
+async fn export_of_user_focus_sessions_gives_the_old_shape() {
+    let app = app().await;
+    let ann = app.member().await;
+    let bob = app.member().await;
+    let ann_id = ann.user_id;
+    let bob_id = bob.user_id;
+    app.write(move |tx| {
+        let now = tx.now();
+        tx.execute(
+            "INSERT INTO focus_sessions (user_id, started_at, ended_at, pomodoro_length, cycles_completed,
+                 interruptions, notes, created_at, updated_at)
+             VALUES (?1, '2026-03-04T09:00:00Z', '2026-03-04T09:25:00Z', 25, 1, 2, 'Deep work', ?2, ?2)",
+            (ann_id, now),
+        )?;
+        tx.execute(
+            "INSERT INTO focus_sessions (user_id, started_at, pomodoro_length, created_at, updated_at)
+             VALUES (?1, '2026-03-04T10:00:00Z', 25, ?2, ?2)",
+            (bob_id, now),
+        )?;
+        tx.execute(
+            "INSERT INTO focus_sessions (user_id, started_at, ended_at, pomodoro_length, created_at, updated_at)
+             VALUES (?1, '2026-03-04T10:00:00Z', '2026-03-04T10:50:00Z', 50, ?2, ?2)",
+            (ann_id, now),
+        )?;
+        Ok(())
+    })
+    .await;
+    let export = app
+        .read(move |r| twb_leaderboard::store::export_of_user_focus_sessions(r, ann_id))
+        .await;
+    assert_eq!(export.len(), 2);
+    assert_eq!(export[0].user_id, ann_id);
+    assert_eq!(export[0].started_at.to_string(), "2026-03-04T09:00:00Z");
+    assert_eq!(
+        export[0].ended_at.map(|e| e.to_string()).as_deref(),
+        Some("2026-03-04T09:25:00Z")
+    );
+    assert_eq!(export[0].duration_minutes, Some(25));
+    assert_eq!(export[0].pomodoro_length, 25);
+    assert_eq!(export[0].cycles_completed, 1);
+    assert_eq!(export[0].interruptions, 2);
+    assert_eq!(export[0].notes.as_deref(), Some("Deep work"));
+    assert_eq!(export[1].duration_minutes, Some(50));
+    assert_eq!(export[1].pomodoro_length, 50);
+    let value = twb_core::serde_json::to_value(&export[0]).unwrap();
+    for key in [
+        "id",
+        "user_id",
+        "project_id",
+        "task_id",
+        "time_entry_id",
+        "started_at",
+        "ended_at",
+        "duration_minutes",
+        "pomodoro_length",
+        "cycles_completed",
+        "interruptions",
+        "notes",
+        "created_at",
+    ] {
+        assert!(value.get(key).is_some(), "missing {key}");
+    }
+}
