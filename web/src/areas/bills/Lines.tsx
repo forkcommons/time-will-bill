@@ -193,7 +193,7 @@ function AddWork({ base, currency, close, run }: { base: string; currency: strin
       </label>
       <label>
         {t("Text of the lines")}{" "}
-        <input value={template} placeholder={"{project}: {task}"} data-raw="" onChange={(e) => setTemplate(e.target.value)} />
+        <input value={template} data-raw="" onChange={(e) => setTemplate(e.target.value)} />
       </label>
       <Row>
         <Button variant="primary" disabled={!picked.size} onClick={add}>{t("Add to invoice")}</Button>
