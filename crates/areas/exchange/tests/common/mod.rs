@@ -15,7 +15,6 @@ pub async fn app() -> TestApp {
         twb_tasks::area(),
         twb_time::area(),
         twb_expenses::area(),
-        twb_approvals::area(),
         twb_exchange::area(),
     ])
     .await

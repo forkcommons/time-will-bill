@@ -5535,7 +5535,6 @@ dependencies = [
  "tokio",
  "tracing",
  "ts-rs",
- "twb-approvals",
  "twb-clients",
  "twb-core",
  "twb-expenses",

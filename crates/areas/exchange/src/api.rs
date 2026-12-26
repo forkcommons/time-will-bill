@@ -11,7 +11,7 @@ use ts_rs::TS;
 use twb_core::axum::body::to_bytes;
 use twb_core::axum::extract::{FromRequest, Request};
 use twb_core::axum::http::StatusCode;
-use twb_core::axum::response::{IntoResponse, Response};
+use twb_core::axum::response::Response;
 use twb_core::{
     Audience, Ctx, Date, Error, Json, ListQuery, Path, Query, Result, Upload, User, files, http,
 };
@@ -20,7 +20,6 @@ use crate::exports;
 use crate::history::{self, ExportRecord, ImportRecord};
 use crate::imports::{self, ImportSummary, LoadReply, PreviewReply};
 use crate::reports;
-use crate::rules;
 use crate::sheet;
 
 // ---------------------------------------------------------------------------
@@ -608,95 +607,6 @@ pub async fn export_payroll(
     let user = c.user()?;
     let export = c.read(move |r| reports::payroll(r, &user, &query)).await?;
     report_download(export)
-}
-
-pub async fn export_audit_events(
-    c: Ctx,
-    Query(query): Query<std::collections::HashMap<String, String>>,
-) -> Result<Response> {
-    let user = c.user()?;
-    let start = query
-        .get("start_date")
-        .map(|s| s.trim().to_owned())
-        .filter(|s| !s.is_empty())
-        .and_then(|s| Date::parse(&s).ok());
-    let end = query
-        .get("end_date")
-        .map(|s| s.trim().to_owned())
-        .filter(|s| !s.is_empty())
-        .and_then(|s| Date::parse(&s).ok());
-    let user_id = query.get("user_id").and_then(|s| rules::parse_int(s));
-    let bytes = c
-        .read(move |r| reports::audit_events_csv(r, &user, start, end, user_id))
-        .await?;
-    files::download(bytes, "compliance_audit_events.csv")
-}
-
-// ---------------------------------------------------------------------------
-// Labor compliance
-// ---------------------------------------------------------------------------
-
-pub async fn labor_presets(c: Ctx) -> Result<Json<Value>> {
-    let _user = c.user()?;
-    Ok(Json(reports::labor_presets()))
-}
-
-pub async fn labor_preset(
-    c: Ctx,
-    Path(preset_id): Path<String>,
-    Query(query): Query<std::collections::HashMap<String, String>>,
-) -> Result<Response> {
-    let user = c.user()?;
-    let (start, end) = rules::required_range(
-        query.get("start_date").map(String::as_str),
-        query.get("end_date").map(String::as_str),
-    )?;
-    let mut user_id = query.get("user_id").and_then(|s| rules::parse_int(s));
-    if !user.is_admin {
-        if let Some(uid) = user_id
-            && uid != user.id
-        {
-            return Err(Error::new(
-                StatusCode::FORBIDDEN,
-                "forbidden",
-                "Access denied",
-            ));
-        }
-        user_id = Some(user.id);
-    }
-    let threshold: Option<String> = query.get("weekly_threshold").cloned();
-    let overages_only =
-        rules::flag(query.get("overages_only").map(String::as_str), Some(false)).unwrap_or(false);
-    let format = query
-        .get("format")
-        .map(|s| s.trim().to_ascii_lowercase())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "json".to_owned());
-    let preset_for_read = preset_id.clone();
-    let (tab, meta) = c
-        .read(move |r| {
-            reports::labor_export(
-                r,
-                &preset_for_read,
-                start,
-                end,
-                user_id,
-                threshold.as_deref(),
-                overages_only,
-            )
-        })
-        .await?;
-    if format == "csv" {
-        let bytes = if tab.rows.is_empty() {
-            b"message\r\nNo records in range\r\n".to_vec()
-        } else {
-            tab.to_csv(',').into_bytes()
-        };
-        return files::download(bytes, &format!("{preset_id}_{start}_{end}.csv"));
-    }
-    let rows = tab.to_json_rows();
-    let count = rows.len();
-    Ok(Json(json!({"meta": meta, "rows": rows, "count": count})).into_response())
 }
 
 // ---------------------------------------------------------------------------

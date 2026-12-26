@@ -8,15 +8,15 @@ F08673,route:GET /api/v1/imports/{id},old /api/import/status/<id>
 F08674,route:GET /api/v1/imports/templates/time-entries;test:twb-exchange::templates_and_history_doors_are_open_to_the_right_people,
 F08675,route:GET /api/v1/imports/templates/clients;test:twb-exchange::templates_and_history_doors_are_open_to_the_right_people,
 F08676,route:GET /api/v1/exports/payroll;test:twb-exchange::payroll_export_uses_the_template_columns_and_approved_only,old path kept
-F08677,route:GET /api/v1/reports/labor-compliance;test:twb-exchange::labor_compliance_exports_presets_weekly_hours_and_belgium_attendance,
-F08678,route:GET /api/v1/reports/labor-compliance/{preset_id};test:twb-exchange::labor_compliance_exports_presets_weekly_hours_and_belgium_attendance,?format=csv for the CSV file
+F08677,route:GET /api/v1/reports/labor-compliance;test:twb-belgium::the_labor_compliance_presets_group_entries_by_iso_week,
+F08678,route:GET /api/v1/reports/labor-compliance/{preset_id};test:twb-belgium::the_labor_compliance_presets_group_entries_by_iso_week,?format=csv for the CSV file
 F08679,route:POST /api/v1/backups/json,the backup area makes the JSON data backup
 F08680,route:POST /api/v1/exports/filtered;test:twb-exchange::filtered_export_keeps_to_the_filters_and_format,
 F08681,route:POST /api/v1/exports/gdpr;test:twb-exchange::a_full_data_export_in_zip_has_csv_files_and_keeps_prices_from_people_without_them,
 F08682,route:POST /api/v1/imports/csv;test:twb-exchange::csv_import_of_hours_creates_client_project_task_and_can_be_undone,old /api/import/csv
 F08683,route:POST /api/v1/imports/csv/clients;test:twb-exchange::csv_import_of_clients_makes_contacts_and_custom_fields_skips_duplicates_and_undoes,old /api/import/csv/clients
 F08684,route:POST /api/v1/imports/toggl;test:twb-exchange::toggl_import_maps_entries_and_skips_running_timers,old /api/import/toggl
-F08685,route:GET /api/v1/reports/audit-events.csv;test:twb-exchange::audit_events_csv_is_for_approvers_and_shows_time_events,approver or admin
+F08685,route:GET /api/v1/reports/compliance/audit-events.csv;test:twb-belgium::the_compliance_audit_and_locked_period_reports_need_an_approver,approver or admin
 F08686,route:GET /api/calendar/export,
 F08687,route:GET /api/v1/clients/export.csv,the clients area owns the door
 F08688,route:GET /api/v1/exports/time-entries;test:twb-exchange::detailed_time_export_has_the_old_columns_email_and_hidden_prices,old /reports/export/csv; format=csv default
@@ -132,7 +132,7 @@ F08797,merged:F08927,harvest move-in helper; owned by the harvest area (not buil
 F08798,merged:F08927,harvest move-in helper; owned by the harvest area (not built yet)
 F08799,route:POST /api/v1/exports/filtered;test:twb-exchange::filtered_export_keeps_to_the_filters_and_format,
 F08800,route:GET /api/v1/projects/export,the projects area owns the door
-F08801,route:GET /api/v1/reports/labor-compliance/{preset_id};test:twb-exchange::labor_compliance_exports_presets_weekly_hours_and_belgium_attendance,
+F08801,route:GET /api/v1/reports/labor-compliance/{preset_id};test:twb-belgium::the_labor_compliance_presets_group_entries_by_iso_week,
 F08802,route:GET /api/v1/time-entries/export/csv;route:GET /api/v1/exports/time-entries,
 F08803,route:POST /api/v1/exports/gdpr;test:twb-exchange::a_full_data_export_in_zip_has_csv_files_and_keeps_prices_from_people_without_them,
 F08804,merged:F08927,harvest move-in helper; owned by the harvest area (not built yet)
@@ -142,7 +142,7 @@ F08807,route:POST /api/v1/imports/csv/clients;test:twb-exchange::csv_import_of_c
 F08808,route:POST /api/v1/imports/csv;test:twb-exchange::csv_import_of_hours_creates_client_project_task_and_can_be_undone,
 F08809,route:POST /api/v1/imports/toggl;test:twb-exchange::toggl_import_maps_entries_and_skips_running_timers,
 F08810,route:POST /api/v1/imports/wizard/load;test:twb-exchange::wizard_imports_projects_tasks_people_hours_and_expenses_and_undoes_the_whole_load,
-F08811,merged:F12184,bank statement import; owned by the bank area (not built yet)
+F08811,route:POST /api/v1/bank/import;test:twb-bank::a_csv_statement_is_imported_and_listed_newest_first,the bank area imports statements
 F08812,route:POST /api/v1/imports/wizard/load;test:twb-exchange::wizard_imports_projects_tasks_people_hours_and_expenses_and_undoes_the_whole_load,
 F08813,route:POST /api/v1/time-entries/import-csv,
 F08814,merged:F08927,harvest move-in helper; owned by the harvest area (not built yet)

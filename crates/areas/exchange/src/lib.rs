@@ -67,21 +67,6 @@ pub fn area() -> Area {
             .get("/api/v1/exports/{id}", reports_read(), api::export_get)
             .post("/api/v1/exports/gdpr", signed(), api::export_gdpr)
             .post("/api/v1/exports/filtered", signed(), api::export_filtered)
-            .get(
-                "/api/v1/reports/labor-compliance",
-                reports_read(),
-                api::labor_presets,
-            )
-            .get(
-                "/api/v1/reports/labor-compliance/{preset_id}",
-                reports_read(),
-                api::labor_preset,
-            )
-            .get(
-                "/api/v1/reports/audit-events.csv",
-                Need::signed_in().token("read:time_entries"),
-                api::export_audit_events,
-            )
             .get("/api/v1/imports/history", signed(), api::imports_history)
             .get(
                 "/api/v1/imports/templates/time-entries",

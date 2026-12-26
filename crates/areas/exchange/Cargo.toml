@@ -14,7 +14,6 @@ twb-time = { path = "../time" }
 twb-expenses = { path = "../expenses" }
 twb-users = { path = "../users" }
 twb-prices = { path = "../prices" }
-twb-approvals = { path = "../approvals" }
 twb-pdf = { path = "../../pdf" }
 rusqlite.workspace = true
 serde.workspace = true
