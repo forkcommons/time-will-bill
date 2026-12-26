@@ -2,8 +2,9 @@
 //! and one event to write.
 
 use base64::Engine;
-use base64::engine::general_purpose::STANDARD;
-use twb_core::{Date, Instant};
+use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+use sha2::{Digest, Sha256};
+use twb_core::{App, Date, Instant, Result, http};
 
 /// One meeting as a provider found it.
 #[derive(Debug, Clone)]
@@ -15,6 +16,100 @@ pub struct FetchedEvent {
     pub start: Instant,
     pub end: Instant,
     pub all_day: bool,
+}
+
+/// What one fetch found: events to propose, events that were removed or cancelled, and the cursor
+/// for the next fetch (`nextSyncToken` of Google, `@odata.deltaLink` of Graph).
+#[derive(Debug, Clone, Default)]
+pub struct FetchResult {
+    pub events: Vec<FetchedEvent>,
+    pub deleted_ids: Vec<String>,
+    pub next_token: Option<String>,
+    /// The answer covers the whole time window, so a pending proposal that is not here is gone.
+    pub full: bool,
+}
+
+impl FetchResult {
+    pub fn full(events: Vec<FetchedEvent>) -> FetchResult {
+        FetchResult {
+            events,
+            deleted_ids: Vec::new(),
+            next_token: None,
+            full: true,
+        }
+    }
+}
+
+/// The PKCE `code_challenge` of a verifier: base64url(sha256(verifier)) without padding (`S256`).
+pub fn pkce_challenge(verifier: &str) -> String {
+    URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()))
+}
+
+/// Sends a request and tries again on 429 and 5xx, as the Google and Microsoft docs ask. The wait
+/// comes from `Retry-After` when the server sends it, at most 2 seconds in this program.
+pub async fn send_with_retry<F>(app: &App, mut build: F) -> Result<http::Reply>
+where
+    F: FnMut() -> http::Request,
+{
+    let mut tries = 0u32;
+    loop {
+        let reply = app.send(build()).await?;
+        let retry = reply.status == 429 || (500..600).contains(&reply.status);
+        if !retry || tries >= 2 {
+            return Ok(reply);
+        }
+        let wait = reply
+            .headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case("retry-after"))
+            .and_then(|(_, v)| v.trim().parse::<u64>().ok())
+            .unwrap_or(1)
+            .min(2);
+        if wait > 0 {
+            tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
+        }
+        tries += 1;
+    }
+}
+
+/// Whether an OAuth error reply means the user took the permission back (the refresh token is dead).
+pub fn is_revoked_body(text: &str) -> bool {
+    let Ok(data) = serde_json::from_str::<serde_json::Value>(text) else {
+        return false;
+    };
+    let error = data
+        .get("error")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("");
+    if error == "invalid_grant" {
+        return true;
+    }
+    // Microsoft puts the detailed code inside error_description or error_codes.
+    let codes = data
+        .get("error_codes")
+        .cloned()
+        .unwrap_or(serde_json::Value::Null);
+    if let Some(list) = codes.as_array() {
+        for code in list {
+            if matches!(
+                code.as_i64(),
+                Some(70000 | 70008 | 700082 | 50173 | 50199 | 50133)
+            ) {
+                return true;
+            }
+        }
+    }
+    let text = data
+        .get("error_description")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("");
+    text.contains("AADSTS70000")
+        || text.contains("AADSTS70008")
+        || text.contains("AADSTS700082")
+        || text.contains("AADSTS50173")
+        || text.contains("AADSTS50199")
+        || text.contains("AADSTS50133")
+        || text.contains("invalid_grant")
 }
 
 /// One event the program writes to a calendar.

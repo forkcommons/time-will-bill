@@ -14,12 +14,24 @@ pub struct ICalEvent {
     pub description: String,
     pub location: String,
     pub all_day: bool,
+    /// `STATUS` value, uppercase (`CANCELLED` for a cancelled meeting).
+    pub status: Option<String>,
+    /// `ATTENDEE` lines: address and `PARTSTAT`.
+    pub attendees: Vec<Attendee>,
     /// Timed events: start and end in UTC.
     pub start: Option<Instant>,
     pub end: Option<Instant>,
     /// All-day events: first day and the day after the last.
     pub start_date: Option<Date>,
     pub end_date_exclusive: Option<Date>,
+}
+
+/// One `ATTENDEE` of a VEVENT.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Attendee {
+    /// Without the `mailto:` prefix.
+    pub address: String,
+    pub partstat: Option<String>,
 }
 
 impl ICalEvent {
@@ -29,6 +41,25 @@ impl ICalEvent {
             Some(rid) => format!("{}#{rid}", self.uid),
             None => self.uid.clone(),
         }
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.status
+            .as_deref()
+            .is_some_and(|s| s.eq_ignore_ascii_case("CANCELLED"))
+    }
+
+    /// A meeting this person said no to (`PARTSTAT=DECLINED` on their attendee line).
+    pub fn is_declined_for(&self, identity: Option<&str>) -> bool {
+        let Some(who) = identity.map(str::trim).filter(|w| !w.is_empty()) else {
+            return false;
+        };
+        self.attendees.iter().any(|a| {
+            a.address.eq_ignore_ascii_case(who)
+                && a.partstat
+                    .as_deref()
+                    .is_some_and(|p| p.eq_ignore_ascii_case("DECLINED"))
+        })
     }
 }
 
@@ -149,22 +180,35 @@ pub fn unfold(text: &str) -> Vec<String> {
 pub fn parse_ical(text: &str) -> Vec<ICalEvent> {
     let mut events = Vec::new();
     let mut current: Option<Vec<Prop>> = None;
+    let mut in_alarm = false;
     for line in unfold(text) {
         let trimmed = line.trim();
         if trimmed.is_empty() {
             continue;
         }
         let upper = trimmed.to_ascii_uppercase();
-        if upper.starts_with("BEGIN:VEVENT") {
+        if current.is_none() && upper.starts_with("BEGIN:VEVENT") {
             current = Some(Vec::new());
+            in_alarm = false;
             continue;
         }
-        if upper.starts_with("END:VEVENT") {
+        if current.is_some() && upper.starts_with("BEGIN:VALARM") {
+            in_alarm = true;
+            continue;
+        }
+        if current.is_some() && upper.starts_with("END:VALARM") {
+            in_alarm = false;
+            continue;
+        }
+        if current.is_some() && upper.starts_with("END:VEVENT") {
             if let Some(props) = current.take()
                 && let Some(event) = build_event(&props)
             {
                 events.push(event);
             }
+            continue;
+        }
+        if in_alarm {
             continue;
         }
         if let Some(props) = current.as_mut()
@@ -174,6 +218,20 @@ pub fn parse_ical(text: &str) -> Vec<ICalEvent> {
         }
     }
     events
+}
+
+fn attendee_of(prop: &Prop) -> Attendee {
+    let raw = prop.value.trim();
+    let address = raw
+        .strip_prefix("mailto:")
+        .or_else(|| raw.strip_prefix("MAILTO:"))
+        .unwrap_or(raw)
+        .trim()
+        .to_owned();
+    Attendee {
+        address,
+        partstat: param(prop, "PARTSTAT").map(|p| p.to_ascii_uppercase()),
+    }
 }
 
 fn build_event(props: &[Prop]) -> Option<ICalEvent> {
@@ -191,7 +249,19 @@ fn build_event(props: &[Prop]) -> Option<ICalEvent> {
     let location = get("LOCATION")
         .map(|p| unescape_text(&p.value).trim().to_owned())
         .unwrap_or_default();
-    let recurrence_id = get("RECURRENCE-ID").map(|p| p.value.trim().to_owned());
+    let status = get("STATUS").map(|p| p.value.trim().to_ascii_uppercase());
+    let attendees: Vec<Attendee> = props
+        .iter()
+        .filter(|p| p.name.eq_ignore_ascii_case("ATTENDEE"))
+        .map(attendee_of)
+        .collect();
+    let recurrence_id = get("RECURRENCE-ID").map(|p| {
+        let raw = p.value.trim().to_owned();
+        match parse_instant(&raw, param(p, "TZID")) {
+            Some(instant) => caldav_utc(instant),
+            None => raw,
+        }
+    });
 
     let start_prop = get("DTSTART")?;
     let start_is_date = param(start_prop, "VALUE").is_some_and(|v| v.eq_ignore_ascii_case("DATE"))
@@ -212,6 +282,8 @@ fn build_event(props: &[Prop]) -> Option<ICalEvent> {
             description,
             location,
             all_day: true,
+            status,
+            attendees,
             start: None,
             end: None,
             start_date: Some(start_date),
@@ -236,6 +308,8 @@ fn build_event(props: &[Prop]) -> Option<ICalEvent> {
         description,
         location,
         all_day: false,
+        status,
+        attendees,
         start: Some(start),
         end: Some(end),
         start_date: None,
@@ -243,24 +317,22 @@ fn build_event(props: &[Prop]) -> Option<ICalEvent> {
     })
 }
 
-/// Folds a content line at 74 characters, as iCalendar asks.
+/// Folds a content line at 75 octets, as RFC 5545 asks, without cutting a UTF-8 character.
 fn fold(line: &str) -> String {
-    if line.chars().count() <= 74 {
+    const LIMIT: usize = 75;
+    if line.len() <= LIMIT {
         return line.to_owned();
     }
-    let mut out = String::new();
-    let mut line_len = 0usize;
-    let mut first = true;
+    let mut out = String::with_capacity(line.len() + 8);
+    let mut used = 0usize;
     for ch in line.chars() {
-        if line_len >= 74 {
+        let bytes = ch.len_utf8();
+        if used + bytes > LIMIT {
             out.push_str("\r\n ");
-            line_len = 1;
-        }
-        if first {
-            first = false;
+            used = 1;
         }
         out.push(ch);
-        line_len += 1;
+        used += bytes;
     }
     out
 }
@@ -286,7 +358,6 @@ pub fn generate_ical_event(
         "PRODID:-//Time Will Bill//CalDAV Integration//EN".to_owned(),
         "VERSION:2.0".to_owned(),
         "CALSCALE:GREGORIAN".to_owned(),
-        "METHOD:PUBLISH".to_owned(),
         "BEGIN:VEVENT".to_owned(),
         format!("UID:{uid}"),
         format!("SUMMARY:{}", escape_text(title)),
@@ -518,8 +589,32 @@ mod tests {
         );
         assert!(out.contains("DTSTART:20260304T100000Z"));
         assert!(out.contains("SUMMARY:Work"));
+        assert!(!out.contains("METHOD:"));
         let back = parse_ical(&out);
         assert_eq!(back[0].summary, "Work");
+    }
+
+    #[test]
+    fn a_long_text_folds_at_75_octets_and_has_no_method() {
+        let long = "Café ".repeat(40);
+        let out = generate_ical_event(
+            "uid-1@example.test",
+            "Title",
+            &long,
+            Instant::from_unix(1772618400),
+            Instant::from_unix(1772622000),
+            Instant::from_unix(1772618400),
+            Instant::from_unix(1772618400),
+            None,
+        );
+        assert!(!out.contains("METHOD:"));
+        for line in out.replace("\r\n", "\n").split('\n') {
+            assert!(line.len() <= 75, "line is {} octets: {line}", line.len());
+        }
+        // Unfolding gives the text back, with its accents intact.
+        let back = parse_ical(&out);
+        assert_eq!(back.len(), 1);
+        assert!(back[0].description.starts_with("Café Café"));
     }
 
     #[test]

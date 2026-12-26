@@ -5323,9 +5323,13 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tokio",
  "ts-rs",
+ "twb-calendar",
  "twb-core",
+ "twb-settings",
+ "twb-time",
  "url",
 ]
 
@@ -6017,6 +6021,8 @@ dependencies = [
  "tokio",
  "ts-rs",
  "twb-core",
+ "twb-pdf",
+ "twb-prices",
 ]
 
 [[package]]
