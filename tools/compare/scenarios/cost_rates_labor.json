@@ -1,0 +1,127 @@
+{
+  "name": "cost_rates_labor",
+  "what": "Cost rates per person: dated rows (latest on or before the day), the undated row, and a saved cost on one hour.",
+  "clock": "2026-06-15T10:00:00",
+  "office": {
+    "timezone": "Europe/Brussels",
+    "currency": "EUR",
+    "invoice_group_time_entries": true,
+    "rounding": {
+      "minutes": 1,
+      "method": "nearest",
+      "minimum_minutes": 0,
+      "enforce_global": false
+    },
+    "date_format": "YYYY-MM-DD",
+    "invoice_prefix": "INV",
+    "invoice_start_number": 1000
+  },
+  "currencies": [
+    {
+      "code": "EUR",
+      "name": "Euro",
+      "symbol": "EUR",
+      "decimal_places": 2
+    }
+  ],
+  "users": [
+    {
+      "key": "owner",
+      "name": "owner",
+      "full_name": "Owner",
+      "role": "admin"
+    },
+    {
+      "key": "ana",
+      "name": "ana",
+      "full_name": "Ana",
+      "role": "user",
+      "cost_rates": [
+        {
+          "from": "2026-01-01",
+          "rate": "30"
+        },
+        {
+          "from": "2026-06-01",
+          "rate": "35"
+        },
+        {
+          "from": null,
+          "rate": "25"
+        }
+      ]
+    },
+    {
+      "key": "ben",
+      "name": "ben",
+      "full_name": "Ben",
+      "role": "user"
+    }
+  ],
+  "clients": [
+    {
+      "key": "acme",
+      "name": "Acme",
+      "default_hourly_rate": "60"
+    }
+  ],
+  "projects": [
+    {
+      "key": "p",
+      "name": "P",
+      "client": "acme",
+      "hourly_rate": "100"
+    }
+  ],
+  "tasks": [],
+  "rate_overrides": [],
+  "tax_rules": [],
+  "milestones": [],
+  "time_entries": [
+    {
+      "key": "e1",
+      "user": "ana",
+      "project": "p",
+      "start": "2026-05-01T09:00:00",
+      "end": "2026-05-01T11:00:00"
+    },
+    {
+      "key": "e2",
+      "user": "ana",
+      "project": "p",
+      "start": "2026-06-10T09:00:00",
+      "end": "2026-06-10T10:00:00"
+    },
+    {
+      "key": "e3",
+      "user": "ana",
+      "project": "p",
+      "start": "2025-12-01T09:00:00",
+      "end": "2025-12-01T10:00:00"
+    },
+    {
+      "key": "e4",
+      "user": "ana",
+      "project": "p",
+      "cost_rate": "40",
+      "start": "2026-06-11T09:00:00",
+      "end": "2026-06-11T10:00:00"
+    },
+    {
+      "key": "e5",
+      "user": "ben",
+      "project": "p",
+      "start": "2026-06-11T10:00:00",
+      "end": "2026-06-11T11:00:00"
+    }
+  ],
+  "expenses": [],
+  "mileage": [],
+  "per_diems": [],
+  "project_costs": [],
+  "fees": [],
+  "monthly_fees": [],
+  "bills": [],
+  "recurring_bills": [],
+  "fee_checks": []
+}

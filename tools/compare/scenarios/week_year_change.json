@@ -1,0 +1,136 @@
+{
+  "name": "week_year_change",
+  "what": "A week over the year change: ISO week 1 starts in December; a rate changes on January 1; an hour crosses midnight.",
+  "clock": "2026-06-15T10:00:00",
+  "office": {
+    "timezone": "Europe/Brussels",
+    "currency": "EUR",
+    "invoice_group_time_entries": true,
+    "rounding": {
+      "minutes": 1,
+      "method": "nearest",
+      "minimum_minutes": 0,
+      "enforce_global": false
+    },
+    "date_format": "YYYY-MM-DD",
+    "invoice_prefix": "INV",
+    "invoice_start_number": 1000
+  },
+  "currencies": [
+    {
+      "code": "EUR",
+      "name": "Euro",
+      "symbol": "EUR",
+      "decimal_places": 2
+    }
+  ],
+  "users": [
+    {
+      "key": "owner",
+      "name": "owner",
+      "full_name": "Owner",
+      "role": "admin"
+    },
+    {
+      "key": "ana",
+      "name": "ana",
+      "full_name": "Ana",
+      "role": "user"
+    }
+  ],
+  "clients": [
+    {
+      "key": "acme",
+      "name": "Acme",
+      "default_hourly_rate": "60"
+    }
+  ],
+  "projects": [
+    {
+      "key": "p",
+      "name": "P",
+      "client": "acme",
+      "hourly_rate": "100"
+    }
+  ],
+  "tasks": [],
+  "rate_overrides": [
+    {
+      "project": "p",
+      "user": null,
+      "rate": "120",
+      "from": "2026-01-01",
+      "to": null
+    }
+  ],
+  "tax_rules": [],
+  "milestones": [],
+  "time_entries": [
+    {
+      "key": "e1",
+      "user": "ana",
+      "project": "p",
+      "start": "2025-12-29T09:00:00",
+      "end": "2025-12-29T10:00:00",
+      "notes": "Dec 29"
+    },
+    {
+      "key": "e2",
+      "user": "ana",
+      "project": "p",
+      "start": "2025-12-31T23:00:00",
+      "end": "2026-01-01T01:00:00",
+      "notes": "New year"
+    },
+    {
+      "key": "e3",
+      "user": "ana",
+      "project": "p",
+      "start": "2026-01-01T09:00:00",
+      "end": "2026-01-01T10:30:00",
+      "notes": "Jan 1"
+    },
+    {
+      "key": "e4",
+      "user": "ana",
+      "project": "p",
+      "start": "2026-01-04T09:00:00",
+      "end": "2026-01-04T11:00:00",
+      "notes": "Jan 4"
+    },
+    {
+      "key": "e5",
+      "user": "ana",
+      "project": "p",
+      "start": "2026-01-05T09:00:00",
+      "end": "2026-01-05T10:00:00",
+      "notes": "Jan 5"
+    }
+  ],
+  "expenses": [],
+  "mileage": [],
+  "per_diems": [],
+  "project_costs": [],
+  "fees": [],
+  "monthly_fees": [],
+  "bills": [
+    {
+      "key": "b1",
+      "client": "acme",
+      "project": "p",
+      "issue_date": "2026-01-06",
+      "due_date": "2026-02-05",
+      "currency": "EUR",
+      "tax_rate": "21",
+      "hours": {
+        "period": {
+          "start": "2025-12-29",
+          "end": "2026-01-05"
+        },
+        "layout": "project"
+      }
+    }
+  ],
+  "recurring_bills": [],
+  "fee_checks": []
+}

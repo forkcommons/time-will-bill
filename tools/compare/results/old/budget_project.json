@@ -1,0 +1,252 @@
+{
+  "bills": [
+    {
+      "amount_paid": "0.00",
+      "client": "acme",
+      "credits": [],
+      "currency": "EUR",
+      "discount_amount": "0.00",
+      "discount_percent": "0.00",
+      "due_date": "2026-07-30",
+      "expenses": [],
+      "first_tax_amount": "0.00",
+      "invoice_number": "INV-20260615-1000",
+      "is_overdue": false,
+      "issue_date": "2026-06-30",
+      "key": "b1",
+      "late_fee_amount": "0.00",
+      "lines": [
+        {
+          "description": "Budget Fixed: Fee",
+          "discount_amount": "0.00",
+          "discount_percent": "0.00",
+          "kind": "manual",
+          "line_net": "200.00",
+          "position": 0,
+          "quantity": "1.00",
+          "tax2_applies": true,
+          "tax_rate": null,
+          "time_entries": [],
+          "total_amount": "200.00",
+          "unit_price": "200.00",
+          "vat_category": null
+        },
+        {
+          "description": "Material (supplies)",
+          "discount_amount": "0.00",
+          "discount_percent": "0.00",
+          "kind": "cost",
+          "line_net": "100.00",
+          "position": 1,
+          "quantity": "1.00",
+          "tax2_applies": true,
+          "tax_rate": null,
+          "time_entries": [],
+          "total_amount": "100.00",
+          "unit_price": "100.00",
+          "vat_category": null
+        }
+      ],
+      "outstanding_amount": "300.00",
+      "payment_status": "unpaid",
+      "payments": [],
+      "prepaid_links": [],
+      "project": "p2",
+      "recurring_invoice": null,
+      "status": "draft",
+      "subtotal": "300.00",
+      "tax2_amount": "0.00",
+      "tax2_compound": false,
+      "tax2_rate": null,
+      "tax_amount": "0.00",
+      "tax_breakdown": [
+        {
+          "category": "S",
+          "rate": "0",
+          "tax": "0.00",
+          "taxable": "300.00"
+        }
+      ],
+      "tax_lines": [
+        {
+          "amount": "0.00",
+          "compound": false,
+          "kind": "first",
+          "rate": "0",
+          "taxable": "300.00"
+        }
+      ],
+      "tax_rate": "0",
+      "tax_rows": [
+        {
+          "amount": "0.00",
+          "compound": false,
+          "kind": "first",
+          "rate": "0"
+        }
+      ],
+      "total_amount": "300.00"
+    }
+  ],
+  "clock": "2026-06-15T10:00:00",
+  "events": [],
+  "fee_checks": [],
+  "hours": [
+    {
+      "amount": "750.00",
+      "billable": true,
+      "break_seconds": 0,
+      "client": null,
+      "cost_amount": "0.00",
+      "cost_rate": null,
+      "duration_seconds": 27000,
+      "end": "2026-06-01T16:30:00",
+      "hours": "7.50",
+      "invoice_number": null,
+      "key": "e1",
+      "paid": false,
+      "prepaid_hours": "0.00",
+      "project": "p1",
+      "rate": "100",
+      "rate_found": true,
+      "saved_rate": "100",
+      "start": "2026-06-01T09:00:00",
+      "task": null,
+      "user": "ana"
+    },
+    {
+      "amount": "100.00",
+      "billable": true,
+      "break_seconds": 0,
+      "client": null,
+      "cost_amount": "0.00",
+      "cost_rate": null,
+      "duration_seconds": 3600,
+      "end": "2026-06-02T10:00:00",
+      "hours": "1.00",
+      "invoice_number": null,
+      "key": "e2",
+      "paid": false,
+      "prepaid_hours": "0.00",
+      "project": "p1",
+      "rate": "100",
+      "rate_found": true,
+      "saved_rate": "100",
+      "start": "2026-06-02T09:00:00",
+      "task": null,
+      "user": "ana"
+    },
+    {
+      "amount": "300.00",
+      "billable": true,
+      "break_seconds": 0,
+      "client": null,
+      "cost_amount": "0.00",
+      "cost_rate": null,
+      "duration_seconds": 10800,
+      "end": "2026-06-03T12:00:00",
+      "hours": "3.00",
+      "invoice_number": null,
+      "key": "e3",
+      "paid": false,
+      "prepaid_hours": "0.00",
+      "project": "p2",
+      "rate": "100",
+      "rate_found": true,
+      "saved_rate": "100",
+      "start": "2026-06-03T09:00:00",
+      "task": null,
+      "user": "ana"
+    }
+  ],
+  "recurring": [],
+  "report": {
+    "billable_money": "850.00",
+    "budget_money": "1150.00",
+    "clients": [
+      {
+        "billable": true,
+        "default_hourly_rate": "60",
+        "estimated_total_cost": "1050.00",
+        "key": "acme",
+        "prepaid_hours_monthly": null,
+        "prepaid_reset_day": 1
+      }
+    ],
+    "currencies": [
+      {
+        "code": "EUR",
+        "decimal_places": 2
+      }
+    ],
+    "expenses": [],
+    "fee_totals": {
+      "p2": "200.00"
+    },
+    "fees": [
+      {
+        "amount": "200.00",
+        "billed": true,
+        "date": "2026-06-01",
+        "invoice": "b1",
+        "name": "Fee",
+        "project": "p2"
+      }
+    ],
+    "hours_total_seconds": 41400,
+    "labor_cost": {
+      "cost": "0.00",
+      "hours": "11.50",
+      "unknown_hours": "11.50"
+    },
+    "mileage": [],
+    "milestones": [],
+    "per_diems": [],
+    "prepaid": [],
+    "prepaid_summaries": [],
+    "projects": [
+      {
+        "budget_amount": "1000.00",
+        "budget_consumed_amount": "850.00",
+        "budget_threshold_exceeded": true,
+        "budget_threshold_percent": 80,
+        "estimated_cost": "850.00",
+        "hourly_rate": "100",
+        "is_fixed_fee": false,
+        "key": "p1",
+        "total_billable_costs": "0.00",
+        "total_billable_hours": "8.50",
+        "total_hours": "8.50",
+        "total_project_value": "850.00"
+      },
+      {
+        "budget_amount": "500.00",
+        "budget_consumed_amount": "300.00",
+        "budget_threshold_exceeded": true,
+        "budget_threshold_percent": 50,
+        "estimated_cost": "0.00",
+        "hourly_rate": "100",
+        "is_fixed_fee": true,
+        "key": "p2",
+        "total_billable_costs": "100.00",
+        "total_billable_hours": "3.00",
+        "total_hours": "3.00",
+        "total_project_value": "300.00"
+      }
+    ],
+    "today": "2026-06-15",
+    "weekly": [
+      {
+        "billable_hours": "11.50",
+        "billable_money": "850.00",
+        "billable_seconds": 41400,
+        "end": "2026-06-07",
+        "start": "2026-06-01",
+        "tracked_hours": "11.50",
+        "tracked_seconds": 41400,
+        "week": "2026-W23"
+      }
+    ]
+  },
+  "scenario": "budget_project"
+}

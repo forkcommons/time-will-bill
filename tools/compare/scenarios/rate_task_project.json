@@ -1,0 +1,167 @@
+{
+  "name": "rate_task_project",
+  "what": "Task price wins over the project; a task price of zero is a price; a task with no price falls back to the project.",
+  "clock": "2026-06-15T10:00:00",
+  "office": {
+    "timezone": "Europe/Brussels",
+    "currency": "EUR",
+    "invoice_group_time_entries": true,
+    "rounding": {
+      "minutes": 1,
+      "method": "nearest",
+      "minimum_minutes": 0,
+      "enforce_global": false
+    },
+    "date_format": "YYYY-MM-DD",
+    "invoice_prefix": "INV",
+    "invoice_start_number": 1000
+  },
+  "currencies": [
+    {
+      "code": "EUR",
+      "name": "Euro",
+      "symbol": "EUR",
+      "decimal_places": 2
+    }
+  ],
+  "users": [
+    {
+      "key": "owner",
+      "name": "owner",
+      "full_name": "Owner",
+      "role": "admin"
+    },
+    {
+      "key": "ben",
+      "name": "ben",
+      "full_name": "Ben",
+      "role": "user"
+    }
+  ],
+  "clients": [
+    {
+      "key": "acme",
+      "name": "Acme",
+      "default_hourly_rate": "60"
+    }
+  ],
+  "projects": [
+    {
+      "key": "p1",
+      "name": "P1",
+      "client": "acme",
+      "hourly_rate": "100"
+    },
+    {
+      "key": "p2",
+      "name": "P2",
+      "client": "acme",
+      "hourly_rate": "200"
+    }
+  ],
+  "tasks": [
+    {
+      "key": "t1",
+      "name": "Design",
+      "project": "p1",
+      "hourly_rate": "110"
+    },
+    {
+      "key": "t2",
+      "name": "Free task",
+      "project": "p1",
+      "hourly_rate": "0"
+    },
+    {
+      "key": "t3",
+      "name": "No price",
+      "project": "p1",
+      "hourly_rate": null
+    },
+    {
+      "key": "t4",
+      "name": "Build",
+      "project": "p2",
+      "hourly_rate": "220"
+    }
+  ],
+  "rate_overrides": [],
+  "tax_rules": [],
+  "milestones": [],
+  "time_entries": [
+    {
+      "key": "e1",
+      "user": "ben",
+      "project": "p1",
+      "task": "t1",
+      "start": "2026-06-01T09:00:00",
+      "end": "2026-06-01T10:00:00"
+    },
+    {
+      "key": "e2",
+      "user": "ben",
+      "project": "p1",
+      "task": "t2",
+      "start": "2026-06-01T10:00:00",
+      "end": "2026-06-01T11:00:00"
+    },
+    {
+      "key": "e3",
+      "user": "ben",
+      "project": "p1",
+      "task": "t3",
+      "start": "2026-06-01T11:00:00",
+      "end": "2026-06-01T12:00:00"
+    },
+    {
+      "key": "e4",
+      "user": "ben",
+      "project": "p2",
+      "task": "t4",
+      "start": "2026-06-02T09:00:00",
+      "end": "2026-06-02T10:00:00"
+    }
+  ],
+  "expenses": [],
+  "mileage": [],
+  "per_diems": [],
+  "project_costs": [],
+  "fees": [],
+  "monthly_fees": [],
+  "bills": [
+    {
+      "key": "b1",
+      "client": "acme",
+      "project": "p1",
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "EUR",
+      "tax_rate": "21",
+      "hours": {
+        "period": {
+          "start": "2026-06-01",
+          "end": "2026-06-01"
+        },
+        "layout": "detailed"
+      }
+    },
+    {
+      "key": "b2",
+      "client": "acme",
+      "project": "p2",
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "EUR",
+      "tax_rate": "21",
+      "hours": {
+        "period": {
+          "start": "2026-06-02",
+          "end": "2026-06-02"
+        },
+        "layout": "task"
+      }
+    }
+  ],
+  "recurring_bills": [],
+  "fee_checks": []
+}

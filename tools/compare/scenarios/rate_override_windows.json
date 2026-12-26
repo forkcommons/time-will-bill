@@ -1,0 +1,179 @@
+{
+  "name": "rate_override_windows",
+  "what": "Dated rate overrides: open start, open end, windows that end, and two person windows that both match (latest start wins).",
+  "clock": "2026-06-15T10:00:00",
+  "office": {
+    "timezone": "Europe/Brussels",
+    "currency": "EUR",
+    "invoice_group_time_entries": true,
+    "rounding": {
+      "minutes": 1,
+      "method": "nearest",
+      "minimum_minutes": 0,
+      "enforce_global": false
+    },
+    "date_format": "YYYY-MM-DD",
+    "invoice_prefix": "INV",
+    "invoice_start_number": 1000
+  },
+  "currencies": [
+    {
+      "code": "EUR",
+      "name": "Euro",
+      "symbol": "EUR",
+      "decimal_places": 2
+    }
+  ],
+  "users": [
+    {
+      "key": "owner",
+      "name": "owner",
+      "full_name": "Owner",
+      "role": "admin"
+    },
+    {
+      "key": "ana",
+      "name": "ana",
+      "full_name": "Ana",
+      "role": "user"
+    },
+    {
+      "key": "ben",
+      "name": "ben",
+      "full_name": "Ben",
+      "role": "user"
+    }
+  ],
+  "clients": [
+    {
+      "key": "acme",
+      "name": "Acme",
+      "default_hourly_rate": "60"
+    }
+  ],
+  "projects": [
+    {
+      "key": "p",
+      "name": "P",
+      "client": "acme",
+      "hourly_rate": "100"
+    }
+  ],
+  "tasks": [],
+  "rate_overrides": [
+    {
+      "project": "p",
+      "user": "ana",
+      "rate": "110",
+      "from": "2026-01-01",
+      "to": "2026-12-31"
+    },
+    {
+      "project": "p",
+      "user": "ana",
+      "rate": "115",
+      "from": "2026-03-01",
+      "to": null
+    },
+    {
+      "project": "p",
+      "user": null,
+      "rate": "105",
+      "from": "2026-02-01",
+      "to": "2026-02-28"
+    },
+    {
+      "project": "p",
+      "user": null,
+      "rate": "107",
+      "from": "2026-05-01",
+      "to": "2026-05-31"
+    }
+  ],
+  "tax_rules": [],
+  "milestones": [],
+  "time_entries": [
+    {
+      "key": "e1",
+      "user": "ana",
+      "project": "p",
+      "start": "2026-02-10T09:00:00",
+      "end": "2026-02-10T10:00:00",
+      "notes": "ana feb"
+    },
+    {
+      "key": "e2",
+      "user": "ben",
+      "project": "p",
+      "start": "2026-02-10T11:00:00",
+      "end": "2026-02-10T12:00:00",
+      "notes": "ben feb"
+    },
+    {
+      "key": "e3",
+      "user": "ben",
+      "project": "p",
+      "start": "2026-05-10T09:00:00",
+      "end": "2026-05-10T10:00:00",
+      "notes": "ben may"
+    },
+    {
+      "key": "e4",
+      "user": "ben",
+      "project": "p",
+      "start": "2026-06-10T09:00:00",
+      "end": "2026-06-10T10:00:00",
+      "notes": "ben jun"
+    },
+    {
+      "key": "e5",
+      "user": "ana",
+      "project": "p",
+      "start": "2026-06-10T11:00:00",
+      "end": "2026-06-10T12:00:00",
+      "notes": "ana jun both windows"
+    },
+    {
+      "key": "e6",
+      "user": "ana",
+      "project": "p",
+      "start": "2026-07-10T09:00:00",
+      "end": "2026-07-10T10:00:00",
+      "notes": "ana jul"
+    },
+    {
+      "key": "e7",
+      "user": "ana",
+      "project": "p",
+      "start": "2025-12-10T09:00:00",
+      "end": "2025-12-10T10:00:00",
+      "notes": "ana before all"
+    }
+  ],
+  "expenses": [],
+  "mileage": [],
+  "per_diems": [],
+  "project_costs": [],
+  "fees": [],
+  "monthly_fees": [],
+  "bills": [
+    {
+      "key": "b1",
+      "client": "acme",
+      "project": "p",
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "EUR",
+      "tax_rate": "21",
+      "hours": {
+        "period": {
+          "start": "2025-12-01",
+          "end": "2026-07-31"
+        },
+        "layout": "detailed"
+      }
+    }
+  ],
+  "recurring_bills": [],
+  "fee_checks": []
+}

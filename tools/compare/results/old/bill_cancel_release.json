@@ -1,0 +1,292 @@
+{
+  "bills": [
+    {
+      "amount_paid": "0.00",
+      "client": "acme",
+      "credits": [],
+      "currency": "EUR",
+      "discount_amount": "0.00",
+      "discount_percent": "0.00",
+      "due_date": "2026-07-30",
+      "expenses": [],
+      "first_tax_amount": "69.30",
+      "invoice_number": "INV-20260615-1000",
+      "is_overdue": false,
+      "issue_date": "2026-06-30",
+      "key": "b1",
+      "late_fee_amount": "0.00",
+      "lines": [
+        {
+          "description": "P",
+          "discount_amount": "0.00",
+          "discount_percent": "0.00",
+          "kind": "time",
+          "line_net": "200.00",
+          "position": 0,
+          "quantity": "2.00",
+          "tax2_applies": true,
+          "tax_rate": null,
+          "time_entries": [],
+          "total_amount": "200.00",
+          "unit_price": "100.00",
+          "vat_category": null
+        },
+        {
+          "description": "Hosting (software)",
+          "discount_amount": "0.00",
+          "discount_percent": "0.00",
+          "kind": "cost",
+          "line_net": "50.00",
+          "position": 1,
+          "quantity": "1.00",
+          "tax2_applies": true,
+          "tax_rate": null,
+          "time_entries": [],
+          "total_amount": "50.00",
+          "unit_price": "50.00",
+          "vat_category": null
+        }
+      ],
+      "outstanding_amount": "399.30",
+      "payment_status": "unpaid",
+      "payments": [],
+      "prepaid_links": [],
+      "project": "p",
+      "recurring_invoice": null,
+      "status": "cancelled",
+      "subtotal": "330.00",
+      "tax2_amount": "0.00",
+      "tax2_compound": false,
+      "tax2_rate": null,
+      "tax_amount": "69.30",
+      "tax_breakdown": [
+        {
+          "category": "S",
+          "rate": "21",
+          "tax": "69.30",
+          "taxable": "250.00"
+        }
+      ],
+      "tax_lines": [
+        {
+          "amount": "69.30",
+          "compound": false,
+          "kind": "first",
+          "rate": "21",
+          "taxable": "250.00"
+        }
+      ],
+      "tax_rate": "21",
+      "tax_rows": [
+        {
+          "amount": "69.30",
+          "compound": false,
+          "kind": "first",
+          "rate": "21"
+        }
+      ],
+      "total_amount": "399.30"
+    },
+    {
+      "amount_paid": "0.00",
+      "client": "acme",
+      "credits": [],
+      "currency": "EUR",
+      "discount_amount": "0.00",
+      "discount_percent": "0.00",
+      "due_date": "2026-07-30",
+      "expenses": [],
+      "first_tax_amount": "42.00",
+      "invoice_number": "INV-20260615-1001",
+      "is_overdue": false,
+      "issue_date": "2026-06-30",
+      "key": "b2",
+      "late_fee_amount": "0.00",
+      "lines": [
+        {
+          "description": "Fixed: Setup",
+          "discount_amount": "0.00",
+          "discount_percent": "0.00",
+          "kind": "manual",
+          "line_net": "200.00",
+          "position": 0,
+          "quantity": "1.00",
+          "tax2_applies": true,
+          "tax_rate": null,
+          "time_entries": [],
+          "total_amount": "200.00",
+          "unit_price": "200.00",
+          "vat_category": null
+        }
+      ],
+      "outstanding_amount": "242.00",
+      "payment_status": "unpaid",
+      "payments": [],
+      "prepaid_links": [],
+      "project": "pf",
+      "recurring_invoice": null,
+      "status": "cancelled",
+      "subtotal": "200.00",
+      "tax2_amount": "0.00",
+      "tax2_compound": false,
+      "tax2_rate": null,
+      "tax_amount": "42.00",
+      "tax_breakdown": [
+        {
+          "category": "S",
+          "rate": "21",
+          "tax": "42.00",
+          "taxable": "200.00"
+        }
+      ],
+      "tax_lines": [
+        {
+          "amount": "42.00",
+          "compound": false,
+          "kind": "first",
+          "rate": "21",
+          "taxable": "200.00"
+        }
+      ],
+      "tax_rate": "21",
+      "tax_rows": [
+        {
+          "amount": "42.00",
+          "compound": false,
+          "kind": "first",
+          "rate": "21"
+        }
+      ],
+      "total_amount": "242.00"
+    }
+  ],
+  "clock": "2026-06-15T10:00:00",
+  "events": [],
+  "fee_checks": [],
+  "hours": [
+    {
+      "amount": "200.00",
+      "billable": true,
+      "break_seconds": 0,
+      "client": null,
+      "cost_amount": "0.00",
+      "cost_rate": null,
+      "duration_seconds": 7200,
+      "end": "2026-06-01T11:00:00",
+      "hours": "2.00",
+      "invoice_number": null,
+      "key": "e1",
+      "paid": false,
+      "prepaid_hours": "0.00",
+      "project": "p",
+      "rate": "100",
+      "rate_found": true,
+      "saved_rate": "100",
+      "start": "2026-06-01T09:00:00",
+      "task": null,
+      "user": "ana"
+    }
+  ],
+  "recurring": [],
+  "report": {
+    "billable_money": "200.00",
+    "budget_money": "200.00",
+    "clients": [
+      {
+        "billable": true,
+        "default_hourly_rate": "60",
+        "estimated_total_cost": "400.00",
+        "key": "acme",
+        "prepaid_hours_monthly": null,
+        "prepaid_reset_day": 1
+      }
+    ],
+    "currencies": [
+      {
+        "code": "EUR",
+        "decimal_places": 2
+      }
+    ],
+    "expenses": [
+      {
+        "amount": "75.00",
+        "invoice": null,
+        "invoiced": false,
+        "key": "x1",
+        "status": "pending",
+        "tax_amount": "5.00",
+        "tax_rate": "7",
+        "title": "Lunch",
+        "total_amount": "80.00"
+      }
+    ],
+    "fee_totals": {
+      "pf": "200.00"
+    },
+    "fees": [
+      {
+        "amount": "200.00",
+        "billed": false,
+        "date": "2026-06-01",
+        "invoice": null,
+        "name": "Setup",
+        "project": "pf"
+      }
+    ],
+    "hours_total_seconds": 7200,
+    "labor_cost": {
+      "cost": "0.00",
+      "hours": "2.00",
+      "unknown_hours": "2.00"
+    },
+    "mileage": [],
+    "milestones": [],
+    "per_diems": [],
+    "prepaid": [],
+    "prepaid_summaries": [],
+    "projects": [
+      {
+        "budget_amount": null,
+        "budget_consumed_amount": "200.00",
+        "budget_threshold_exceeded": false,
+        "budget_threshold_percent": 80,
+        "estimated_cost": "200.00",
+        "hourly_rate": "100",
+        "is_fixed_fee": false,
+        "key": "p",
+        "total_billable_costs": "50.00",
+        "total_billable_hours": "2.00",
+        "total_hours": "2.00",
+        "total_project_value": "250.00"
+      },
+      {
+        "budget_amount": null,
+        "budget_consumed_amount": "0.00",
+        "budget_threshold_exceeded": false,
+        "budget_threshold_percent": 80,
+        "estimated_cost": "0.00",
+        "hourly_rate": "100",
+        "is_fixed_fee": true,
+        "key": "pf",
+        "total_billable_costs": "0.00",
+        "total_billable_hours": "0.00",
+        "total_hours": "0.00",
+        "total_project_value": "200.00"
+      }
+    ],
+    "today": "2026-06-15",
+    "weekly": [
+      {
+        "billable_hours": "2.00",
+        "billable_money": "200.00",
+        "billable_seconds": 7200,
+        "end": "2026-06-07",
+        "start": "2026-06-01",
+        "tracked_hours": "2.00",
+        "tracked_seconds": 7200,
+        "week": "2026-W23"
+      }
+    ]
+  },
+  "scenario": "bill_cancel_release"
+}

@@ -1,0 +1,141 @@
+{
+  "name": "discount_100_percent",
+  "what": "100 percent discount on a line and on a bill, a zero price line and an empty bill: all money stays zero.",
+  "clock": "2026-06-15T10:00:00",
+  "office": {
+    "timezone": "Europe/Brussels",
+    "currency": "EUR",
+    "invoice_group_time_entries": true,
+    "rounding": {
+      "minutes": 1,
+      "method": "nearest",
+      "minimum_minutes": 0,
+      "enforce_global": false
+    },
+    "date_format": "YYYY-MM-DD",
+    "invoice_prefix": "INV",
+    "invoice_start_number": 1000
+  },
+  "currencies": [
+    {
+      "code": "EUR",
+      "name": "Euro",
+      "symbol": "EUR",
+      "decimal_places": 2
+    }
+  ],
+  "users": [
+    {
+      "key": "owner",
+      "name": "owner",
+      "full_name": "Owner",
+      "role": "admin"
+    }
+  ],
+  "clients": [
+    {
+      "key": "acme",
+      "name": "Acme",
+      "default_hourly_rate": "60"
+    }
+  ],
+  "projects": [
+    {
+      "key": "p",
+      "name": "P",
+      "client": "acme",
+      "hourly_rate": "100"
+    }
+  ],
+  "tasks": [],
+  "rate_overrides": [],
+  "tax_rules": [],
+  "milestones": [],
+  "time_entries": [],
+  "expenses": [],
+  "mileage": [],
+  "per_diems": [],
+  "project_costs": [],
+  "fees": [],
+  "monthly_fees": [],
+  "bills": [
+    {
+      "key": "b1",
+      "client": "acme",
+      "project": "p",
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "EUR",
+      "tax_rate": "21",
+      "discount_percent": "100",
+      "lines": [
+        {
+          "description": "Work",
+          "quantity": "2",
+          "unit_price": "100"
+        }
+      ]
+    },
+    {
+      "key": "b2",
+      "client": "acme",
+      "project": "p",
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "EUR",
+      "tax_rate": "21",
+      "lines": [
+        {
+          "description": "All off",
+          "quantity": "1",
+          "unit_price": "100",
+          "discount_percent": "100"
+        }
+      ]
+    },
+    {
+      "key": "b3",
+      "client": "acme",
+      "project": "p",
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "EUR",
+      "tax_rate": "21",
+      "lines": []
+    },
+    {
+      "key": "b4",
+      "client": "acme",
+      "project": "p",
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "EUR",
+      "tax_rate": "21",
+      "lines": [
+        {
+          "description": "Zero quantity",
+          "quantity": "0",
+          "unit_price": "100"
+        }
+      ]
+    },
+    {
+      "key": "b5",
+      "client": "acme",
+      "project": "p",
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "EUR",
+      "tax_rate": "0",
+      "lines": [
+        {
+          "description": "Zero price",
+          "quantity": "1",
+          "unit_price": "0"
+        }
+      ]
+    }
+  ],
+  "recurring_bills": [],
+  "fee_checks": []
+}

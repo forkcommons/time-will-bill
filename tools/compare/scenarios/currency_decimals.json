@@ -1,0 +1,147 @@
+{
+  "name": "currency_decimals",
+  "what": "Currencies with 0, 2 and 3 decimals; bills keep the old two-decimal storage; client currency sets the bill currency.",
+  "clock": "2026-06-15T10:00:00",
+  "office": {
+    "timezone": "Europe/Brussels",
+    "currency": "EUR",
+    "invoice_group_time_entries": true,
+    "rounding": {
+      "minutes": 1,
+      "method": "nearest",
+      "minimum_minutes": 0,
+      "enforce_global": false
+    },
+    "date_format": "YYYY-MM-DD",
+    "invoice_prefix": "INV",
+    "invoice_start_number": 1000
+  },
+  "currencies": [
+    {
+      "code": "EUR",
+      "name": "Euro",
+      "symbol": "EUR",
+      "decimal_places": 2
+    },
+    {
+      "code": "JPY",
+      "name": "Yen",
+      "symbol": "JPY",
+      "decimal_places": 0
+    },
+    {
+      "code": "BHD",
+      "name": "Dinar",
+      "symbol": "BHD",
+      "decimal_places": 3
+    }
+  ],
+  "users": [
+    {
+      "key": "owner",
+      "name": "owner",
+      "full_name": "Owner",
+      "role": "admin"
+    }
+  ],
+  "clients": [
+    {
+      "key": "acme",
+      "name": "Acme",
+      "default_hourly_rate": "60"
+    },
+    {
+      "key": "tokyo",
+      "name": "Tokyo",
+      "default_hourly_rate": "60",
+      "currency": "JPY"
+    }
+  ],
+  "projects": [
+    {
+      "key": "p",
+      "name": "P",
+      "client": "acme",
+      "hourly_rate": "100"
+    }
+  ],
+  "tasks": [],
+  "rate_overrides": [],
+  "tax_rules": [],
+  "milestones": [],
+  "time_entries": [],
+  "expenses": [],
+  "mileage": [],
+  "per_diems": [],
+  "project_costs": [],
+  "fees": [],
+  "monthly_fees": [],
+  "bills": [
+    {
+      "key": "b_jpy",
+      "client": "acme",
+      "project": "p",
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "JPY",
+      "tax_rate": "10",
+      "lines": [
+        {
+          "description": "Yen line",
+          "quantity": "1",
+          "unit_price": "1000.55"
+        }
+      ]
+    },
+    {
+      "key": "b_bhd",
+      "client": "acme",
+      "project": "p",
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "BHD",
+      "tax_rate": "10",
+      "lines": [
+        {
+          "description": "Dinar line",
+          "quantity": "1",
+          "unit_price": "10.555"
+        }
+      ]
+    },
+    {
+      "key": "b_eur",
+      "client": "acme",
+      "project": "p",
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "EUR",
+      "tax_rate": "21",
+      "lines": [
+        {
+          "description": "Euro line",
+          "quantity": "1",
+          "unit_price": "10.555"
+        }
+      ]
+    },
+    {
+      "key": "b_client_cur",
+      "client": "tokyo",
+      "project": null,
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": null,
+      "tax_rate": "10",
+      "lines": [
+        {
+          "description": "Client currency",
+          "quantity": "1",
+          "unit_price": "500.5"
+        }
+      ]
+    }
+  ],
+  "recurring_bills": [],
+  "fee_checks": []
+}

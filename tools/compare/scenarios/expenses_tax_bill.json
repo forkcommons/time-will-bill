@@ -1,0 +1,150 @@
+{
+  "name": "expenses_tax_bill",
+  "what": "Expenses keep amount plus stored tax; on a bill expenses are taxed at the bill rate; rejected expenses stay off.",
+  "clock": "2026-06-15T10:00:00",
+  "office": {
+    "timezone": "Europe/Brussels",
+    "currency": "EUR",
+    "invoice_group_time_entries": true,
+    "rounding": {
+      "minutes": 1,
+      "method": "nearest",
+      "minimum_minutes": 0,
+      "enforce_global": false
+    },
+    "date_format": "YYYY-MM-DD",
+    "invoice_prefix": "INV",
+    "invoice_start_number": 1000
+  },
+  "currencies": [
+    {
+      "code": "EUR",
+      "name": "Euro",
+      "symbol": "EUR",
+      "decimal_places": 2
+    }
+  ],
+  "users": [
+    {
+      "key": "owner",
+      "name": "owner",
+      "full_name": "Owner",
+      "role": "admin"
+    },
+    {
+      "key": "ana",
+      "name": "ana",
+      "full_name": "Ana",
+      "role": "user"
+    }
+  ],
+  "clients": [
+    {
+      "key": "acme",
+      "name": "Acme",
+      "default_hourly_rate": "60"
+    }
+  ],
+  "projects": [
+    {
+      "key": "p",
+      "name": "P",
+      "client": "acme",
+      "hourly_rate": "100"
+    }
+  ],
+  "tasks": [],
+  "rate_overrides": [],
+  "tax_rules": [],
+  "milestones": [],
+  "time_entries": [],
+  "expenses": [
+    {
+      "key": "x1",
+      "user": "ana",
+      "project": "p",
+      "title": "Lunch",
+      "amount": "25",
+      "tax_amount": "5.25",
+      "tax_rate": "21",
+      "date": "2026-06-05",
+      "category": "meals",
+      "billable": true
+    },
+    {
+      "key": "x2",
+      "user": "ana",
+      "project": "p",
+      "title": "Flight",
+      "amount": "200",
+      "tax_amount": "0",
+      "tax_rate": "0",
+      "date": "2026-06-06",
+      "category": "travel",
+      "billable": true
+    },
+    {
+      "key": "x3",
+      "user": "ana",
+      "project": "p",
+      "title": "Rejected",
+      "amount": "50",
+      "date": "2026-06-07",
+      "category": "other",
+      "billable": true,
+      "status": "rejected"
+    },
+    {
+      "key": "x4",
+      "user": "ana",
+      "project": "p",
+      "title": "NoTax",
+      "amount": "10",
+      "date": "2026-06-08",
+      "category": "supplies",
+      "billable": true
+    }
+  ],
+  "mileage": [],
+  "per_diems": [],
+  "project_costs": [],
+  "fees": [],
+  "monthly_fees": [],
+  "bills": [
+    {
+      "key": "b1",
+      "client": "acme",
+      "project": "p",
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "EUR",
+      "tax_rate": "21",
+      "lines": [
+        {
+          "description": "Work",
+          "quantity": "1",
+          "unit_price": "100"
+        }
+      ],
+      "expenses": [
+        "Lunch",
+        "Flight",
+        "NoTax"
+      ]
+    },
+    {
+      "key": "b2",
+      "client": "acme",
+      "project": "p",
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "EUR",
+      "tax_rate": "21",
+      "expenses": [
+        "Rejected"
+      ]
+    }
+  ],
+  "recurring_bills": [],
+  "fee_checks": []
+}

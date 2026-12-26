@@ -1,0 +1,332 @@
+{
+  "name": "hours_layouts",
+  "what": "Line layouts: by task, by person, by task and person, one line per project, one line per entry; split by rate adds the rate.",
+  "clock": "2026-06-15T10:00:00",
+  "office": {
+    "timezone": "Europe/Brussels",
+    "currency": "EUR",
+    "invoice_group_time_entries": true,
+    "rounding": {
+      "minutes": 1,
+      "method": "nearest",
+      "minimum_minutes": 0,
+      "enforce_global": false
+    },
+    "date_format": "YYYY-MM-DD",
+    "invoice_prefix": "INV",
+    "invoice_start_number": 1000
+  },
+  "currencies": [
+    {
+      "code": "EUR",
+      "name": "Euro",
+      "symbol": "EUR",
+      "decimal_places": 2
+    }
+  ],
+  "users": [
+    {
+      "key": "owner",
+      "name": "owner",
+      "full_name": "Owner",
+      "role": "admin"
+    },
+    {
+      "key": "ana",
+      "name": "ana",
+      "full_name": "Ana",
+      "role": "user"
+    },
+    {
+      "key": "ben",
+      "name": "ben",
+      "full_name": "Ben",
+      "role": "user"
+    }
+  ],
+  "clients": [
+    {
+      "key": "acme",
+      "name": "Acme",
+      "default_hourly_rate": "60"
+    }
+  ],
+  "projects": [
+    {
+      "key": "p_task",
+      "name": "Task Project",
+      "client": "acme",
+      "hourly_rate": "100"
+    },
+    {
+      "key": "p_tp",
+      "name": "Task Person Project",
+      "client": "acme",
+      "hourly_rate": "100"
+    },
+    {
+      "key": "p_person",
+      "name": "Person Project",
+      "client": "acme",
+      "hourly_rate": "100"
+    },
+    {
+      "key": "p_proj",
+      "name": "Project Layout",
+      "client": "acme",
+      "hourly_rate": "100"
+    },
+    {
+      "key": "p_det",
+      "name": "Detailed Project",
+      "client": "acme",
+      "hourly_rate": "100"
+    }
+  ],
+  "tasks": [
+    {
+      "key": "a1",
+      "name": "Task A",
+      "project": "p_task",
+      "hourly_rate": null
+    },
+    {
+      "key": "b1",
+      "name": "Task B",
+      "project": "p_task",
+      "hourly_rate": null
+    },
+    {
+      "key": "a2",
+      "name": "Task A",
+      "project": "p_tp",
+      "hourly_rate": null
+    },
+    {
+      "key": "b2",
+      "name": "Task B",
+      "project": "p_tp",
+      "hourly_rate": null
+    }
+  ],
+  "rate_overrides": [
+    {
+      "project": "p_task",
+      "user": "ana",
+      "rate": "120",
+      "from": null,
+      "to": null
+    }
+  ],
+  "tax_rules": [],
+  "milestones": [],
+  "time_entries": [
+    {
+      "key": "t1",
+      "user": "ana",
+      "project": "p_task",
+      "task": "a1",
+      "start": "2026-06-01T09:00:00",
+      "end": "2026-06-01T10:00:00",
+      "notes": "one"
+    },
+    {
+      "key": "t2",
+      "user": "ben",
+      "project": "p_task",
+      "task": "a1",
+      "start": "2026-06-01T10:00:00",
+      "end": "2026-06-01T11:00:00",
+      "notes": "two"
+    },
+    {
+      "key": "t3",
+      "user": "ana",
+      "project": "p_task",
+      "task": "b1",
+      "start": "2026-06-02T09:00:00",
+      "end": "2026-06-02T10:00:00",
+      "notes": "three"
+    },
+    {
+      "key": "tp1",
+      "user": "ana",
+      "project": "p_tp",
+      "task": "a2",
+      "start": "2026-06-01T09:00:00",
+      "end": "2026-06-01T11:00:00"
+    },
+    {
+      "key": "tp2",
+      "user": "ben",
+      "project": "p_tp",
+      "task": "a2",
+      "start": "2026-06-01T11:00:00",
+      "end": "2026-06-01T12:00:00"
+    },
+    {
+      "key": "tp3",
+      "user": "ana",
+      "project": "p_tp",
+      "task": "b2",
+      "start": "2026-06-02T09:00:00",
+      "end": "2026-06-02T10:00:00"
+    },
+    {
+      "key": "pp1",
+      "user": "ana",
+      "project": "p_person",
+      "start": "2026-06-01T09:00:00",
+      "end": "2026-06-01T10:00:00"
+    },
+    {
+      "key": "pp2",
+      "user": "ben",
+      "project": "p_person",
+      "start": "2026-06-01T10:00:00",
+      "end": "2026-06-01T12:00:00"
+    },
+    {
+      "key": "pp3",
+      "user": "ana",
+      "project": "p_person",
+      "start": "2026-06-02T09:00:00",
+      "end": "2026-06-02T10:30:00"
+    },
+    {
+      "key": "pr1",
+      "user": "ana",
+      "project": "p_proj",
+      "start": "2026-06-01T09:00:00",
+      "end": "2026-06-01T10:00:00"
+    },
+    {
+      "key": "pr2",
+      "user": "ben",
+      "project": "p_proj",
+      "start": "2026-06-02T09:00:00",
+      "end": "2026-06-02T11:00:00"
+    },
+    {
+      "key": "d1",
+      "user": "ana",
+      "project": "p_det",
+      "start": "2026-06-01T09:00:00",
+      "end": "2026-06-01T10:00:00",
+      "notes": "first"
+    },
+    {
+      "key": "d2",
+      "user": "ana",
+      "project": "p_det",
+      "start": "2026-06-01T10:00:00",
+      "end": "2026-06-01T11:00:00",
+      "notes": "first"
+    }
+  ],
+  "expenses": [],
+  "mileage": [],
+  "per_diems": [],
+  "project_costs": [],
+  "fees": [],
+  "monthly_fees": [],
+  "bills": [
+    {
+      "key": "b_task",
+      "client": "acme",
+      "project": "p_task",
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "EUR",
+      "tax_rate": "21",
+      "hours": {
+        "projects": [
+          "p_task"
+        ],
+        "period": {
+          "start": "2026-06-01",
+          "end": "2026-06-02"
+        },
+        "layout": "task"
+      }
+    },
+    {
+      "key": "b_tp",
+      "client": "acme",
+      "project": "p_tp",
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "EUR",
+      "tax_rate": "21",
+      "hours": {
+        "projects": [
+          "p_tp"
+        ],
+        "period": {
+          "start": "2026-06-01",
+          "end": "2026-06-02"
+        },
+        "layout": "task_person"
+      }
+    },
+    {
+      "key": "b_person",
+      "client": "acme",
+      "project": "p_person",
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "EUR",
+      "tax_rate": "21",
+      "hours": {
+        "projects": [
+          "p_person"
+        ],
+        "period": {
+          "start": "2026-06-01",
+          "end": "2026-06-02"
+        },
+        "layout": "person"
+      }
+    },
+    {
+      "key": "b_proj",
+      "client": "acme",
+      "project": "p_proj",
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "EUR",
+      "tax_rate": "21",
+      "hours": {
+        "projects": [
+          "p_proj"
+        ],
+        "period": {
+          "start": "2026-06-01",
+          "end": "2026-06-02"
+        },
+        "layout": "project"
+      }
+    },
+    {
+      "key": "b_det",
+      "client": "acme",
+      "project": "p_det",
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "EUR",
+      "tax_rate": "21",
+      "hours": {
+        "projects": [
+          "p_det"
+        ],
+        "period": {
+          "start": "2026-06-01",
+          "end": "2026-06-02"
+        },
+        "layout": "detailed"
+      }
+    }
+  ],
+  "recurring_bills": [],
+  "fee_checks": []
+}

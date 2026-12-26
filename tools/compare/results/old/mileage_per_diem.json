@@ -1,0 +1,213 @@
+{
+  "bills": [
+    {
+      "amount_paid": "0.00",
+      "client": "acme",
+      "credits": [],
+      "currency": "EUR",
+      "discount_amount": "0.00",
+      "discount_percent": "0.00",
+      "due_date": "2026-07-30",
+      "expenses": [
+        {
+          "amount": "6.30",
+          "status": "pending",
+          "tax_amount": "0.00",
+          "title": "Mileage: Office to Site",
+          "total_amount": "6.30"
+        },
+        {
+          "amount": "109.50",
+          "status": "pending",
+          "tax_amount": "0.00",
+          "title": "Per Diem: Brussels, BE",
+          "total_amount": "109.50"
+        }
+      ],
+      "first_tax_amount": "45.32",
+      "invoice_number": "INV-20260615-1000",
+      "is_overdue": false,
+      "issue_date": "2026-06-30",
+      "key": "b1",
+      "late_fee_amount": "0.00",
+      "lines": [
+        {
+          "description": "Work",
+          "discount_amount": "0.00",
+          "discount_percent": "0.00",
+          "kind": "manual",
+          "line_net": "100.00",
+          "position": 0,
+          "quantity": "1.00",
+          "tax2_applies": true,
+          "tax_rate": null,
+          "time_entries": [],
+          "total_amount": "100.00",
+          "unit_price": "100.00",
+          "vat_category": null
+        }
+      ],
+      "outstanding_amount": "261.12",
+      "payment_status": "unpaid",
+      "payments": [],
+      "prepaid_links": [],
+      "project": "p",
+      "recurring_invoice": null,
+      "status": "draft",
+      "subtotal": "215.80",
+      "tax2_amount": "0.00",
+      "tax2_compound": false,
+      "tax2_rate": null,
+      "tax_amount": "45.32",
+      "tax_breakdown": [
+        {
+          "category": "S",
+          "rate": "21",
+          "tax": "45.32",
+          "taxable": "215.80"
+        }
+      ],
+      "tax_lines": [
+        {
+          "amount": "45.32",
+          "compound": false,
+          "kind": "first",
+          "rate": "21",
+          "taxable": "215.80"
+        }
+      ],
+      "tax_rate": "21",
+      "tax_rows": [
+        {
+          "amount": "45.32",
+          "compound": false,
+          "kind": "first",
+          "rate": "21"
+        }
+      ],
+      "total_amount": "261.12"
+    }
+  ],
+  "clock": "2026-06-15T10:00:00",
+  "events": [],
+  "fee_checks": [],
+  "hours": [],
+  "recurring": [],
+  "report": {
+    "billable_money": "0.00",
+    "budget_money": "0.00",
+    "clients": [
+      {
+        "billable": true,
+        "default_hourly_rate": "60",
+        "estimated_total_cost": "0.00",
+        "key": "acme",
+        "prepaid_hours_monthly": null,
+        "prepaid_reset_day": 1
+      }
+    ],
+    "currencies": [
+      {
+        "code": "EUR",
+        "decimal_places": 2
+      }
+    ],
+    "expenses": [],
+    "fee_totals": {},
+    "fees": [],
+    "hours_total_seconds": 0,
+    "labor_cost": {
+      "cost": "0.00",
+      "hours": "0.00",
+      "unknown_hours": "0.00"
+    },
+    "mileage": [
+      {
+        "calculated_amount": "3.15",
+        "distance_miles": "6.52",
+        "expense_amount": null,
+        "expense_title": null,
+        "expense_total": null,
+        "is_round_trip": false,
+        "key": "m1",
+        "total_amount": "3.15",
+        "total_distance_km": "10.50"
+      },
+      {
+        "calculated_amount": "3.15",
+        "distance_miles": "6.52",
+        "expense_amount": "6.30",
+        "expense_title": "Mileage: Office to Site",
+        "expense_total": "6.30",
+        "is_round_trip": true,
+        "key": "m2",
+        "total_amount": "6.30",
+        "total_distance_km": "21.00"
+      },
+      {
+        "calculated_amount": "4.38",
+        "distance_miles": "7.67",
+        "expense_amount": "8.76",
+        "expense_title": "Mileage: Home to Client",
+        "expense_total": "8.76",
+        "is_round_trip": true,
+        "key": "m3",
+        "total_amount": "8.76",
+        "total_distance_km": "24.70"
+      },
+      {
+        "calculated_amount": "300.00",
+        "distance_miles": "6.21",
+        "expense_amount": null,
+        "expense_title": null,
+        "expense_total": null,
+        "is_round_trip": false,
+        "key": "m4",
+        "total_amount": "300.00",
+        "total_distance_km": "10.00"
+      }
+    ],
+    "milestones": [],
+    "per_diems": [
+      {
+        "calculated_amount": "109.50",
+        "expense_amount": "109.50",
+        "expense_title": "Per Diem: Brussels, BE",
+        "full_days": 2,
+        "half_days": 1,
+        "key": "pd1",
+        "total_days": "2.5"
+      },
+      {
+        "calculated_amount": "0.00",
+        "expense_amount": null,
+        "expense_title": null,
+        "full_days": 0,
+        "half_days": 1,
+        "key": "pd2",
+        "total_days": "0.5"
+      }
+    ],
+    "prepaid": [],
+    "prepaid_summaries": [],
+    "projects": [
+      {
+        "budget_amount": null,
+        "budget_consumed_amount": "0.00",
+        "budget_threshold_exceeded": false,
+        "budget_threshold_percent": 80,
+        "estimated_cost": "0.00",
+        "hourly_rate": "100",
+        "is_fixed_fee": false,
+        "key": "p",
+        "total_billable_costs": "0.00",
+        "total_billable_hours": "0.00",
+        "total_hours": "0.00",
+        "total_project_value": "0.00"
+      }
+    ],
+    "today": "2026-06-15",
+    "weekly": []
+  },
+  "scenario": "mileage_per_diem"
+}

@@ -1,0 +1,145 @@
+{
+  "name": "rounding_half_cents",
+  "what": "Half cents in prices, quantities, discounts and tax; amounts that land on a half cent.",
+  "clock": "2026-06-15T10:00:00",
+  "office": {
+    "timezone": "Europe/Brussels",
+    "currency": "EUR",
+    "invoice_group_time_entries": true,
+    "rounding": {
+      "minutes": 1,
+      "method": "nearest",
+      "minimum_minutes": 0,
+      "enforce_global": false
+    },
+    "date_format": "YYYY-MM-DD",
+    "invoice_prefix": "INV",
+    "invoice_start_number": 1000
+  },
+  "currencies": [
+    {
+      "code": "EUR",
+      "name": "Euro",
+      "symbol": "EUR",
+      "decimal_places": 2
+    }
+  ],
+  "users": [
+    {
+      "key": "owner",
+      "name": "owner",
+      "full_name": "Owner",
+      "role": "admin"
+    }
+  ],
+  "clients": [
+    {
+      "key": "acme",
+      "name": "Acme",
+      "default_hourly_rate": "60"
+    }
+  ],
+  "projects": [
+    {
+      "key": "p",
+      "name": "P",
+      "client": "acme",
+      "hourly_rate": "100"
+    }
+  ],
+  "tasks": [],
+  "rate_overrides": [],
+  "tax_rules": [],
+  "milestones": [],
+  "time_entries": [],
+  "expenses": [],
+  "mileage": [],
+  "per_diems": [],
+  "project_costs": [],
+  "fees": [],
+  "monthly_fees": [],
+  "bills": [
+    {
+      "key": "b1",
+      "client": "acme",
+      "project": "p",
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "EUR",
+      "tax_rate": "21",
+      "lines": [
+        {
+          "description": "Rate times quantity",
+          "quantity": "0.13",
+          "unit_price": "33.33"
+        },
+        {
+          "description": "Half cent price",
+          "quantity": "1",
+          "unit_price": "1.005"
+        },
+        {
+          "description": "Half cent price two",
+          "quantity": "1",
+          "unit_price": "2.675"
+        },
+        {
+          "description": "Half cent price three",
+          "quantity": "1",
+          "unit_price": "0.015"
+        },
+        {
+          "description": "Half cent quantity",
+          "quantity": "1.005",
+          "unit_price": "10"
+        },
+        {
+          "description": "Half cent discount",
+          "quantity": "1",
+          "unit_price": "0.10",
+          "discount_percent": "5"
+        },
+        {
+          "description": "Three times",
+          "quantity": "3",
+          "unit_price": "0.335"
+        }
+      ]
+    },
+    {
+      "key": "b2",
+      "client": "acme",
+      "project": "p",
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "EUR",
+      "tax_rate": "50",
+      "lines": [
+        {
+          "description": "Half cent tax",
+          "quantity": "1",
+          "unit_price": "0.01"
+        }
+      ]
+    },
+    {
+      "key": "b3",
+      "client": "acme",
+      "project": "p",
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "EUR",
+      "tax_rate": "21",
+      "discount_percent": "50",
+      "lines": [
+        {
+          "description": "Half cent subtotal",
+          "quantity": "1",
+          "unit_price": "0.01"
+        }
+      ]
+    }
+  ],
+  "recurring_bills": [],
+  "fee_checks": []
+}

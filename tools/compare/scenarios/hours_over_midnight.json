@@ -1,0 +1,128 @@
+{
+  "name": "hours_over_midnight",
+  "what": "Hours over midnight: duration across two dates, the start date is the day, and a bill period filters by start date.",
+  "clock": "2026-06-15T10:00:00",
+  "office": {
+    "timezone": "Europe/Brussels",
+    "currency": "EUR",
+    "invoice_group_time_entries": true,
+    "rounding": {
+      "minutes": 1,
+      "method": "nearest",
+      "minimum_minutes": 0,
+      "enforce_global": false
+    },
+    "date_format": "YYYY-MM-DD",
+    "invoice_prefix": "INV",
+    "invoice_start_number": 1000
+  },
+  "currencies": [
+    {
+      "code": "EUR",
+      "name": "Euro",
+      "symbol": "EUR",
+      "decimal_places": 2
+    }
+  ],
+  "users": [
+    {
+      "key": "owner",
+      "name": "owner",
+      "full_name": "Owner",
+      "role": "admin"
+    },
+    {
+      "key": "ana",
+      "name": "ana",
+      "full_name": "Ana",
+      "role": "user"
+    }
+  ],
+  "clients": [
+    {
+      "key": "acme",
+      "name": "Acme",
+      "default_hourly_rate": "60"
+    }
+  ],
+  "projects": [
+    {
+      "key": "p",
+      "name": "P",
+      "client": "acme",
+      "hourly_rate": "100"
+    }
+  ],
+  "tasks": [],
+  "rate_overrides": [],
+  "tax_rules": [],
+  "milestones": [],
+  "time_entries": [
+    {
+      "key": "e1",
+      "user": "ana",
+      "project": "p",
+      "start": "2026-06-01T23:00:00",
+      "end": "2026-06-02T01:30:00",
+      "notes": "Late night"
+    },
+    {
+      "key": "e2",
+      "user": "ana",
+      "project": "p",
+      "start": "2026-06-02T22:00:00",
+      "end": "2026-06-03T00:00:00",
+      "notes": "To midnight"
+    },
+    {
+      "key": "e3",
+      "user": "ana",
+      "project": "p",
+      "start": "2026-06-03T23:30:00",
+      "end": "2026-06-04T00:15:00",
+      "notes": "After midnight"
+    }
+  ],
+  "expenses": [],
+  "mileage": [],
+  "per_diems": [],
+  "project_costs": [],
+  "fees": [],
+  "monthly_fees": [],
+  "bills": [
+    {
+      "key": "b1",
+      "client": "acme",
+      "project": "p",
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "EUR",
+      "tax_rate": "21",
+      "hours": {
+        "period": {
+          "start": "2026-06-01",
+          "end": "2026-06-04"
+        },
+        "layout": "detailed"
+      }
+    },
+    {
+      "key": "b2",
+      "client": "acme",
+      "project": "p",
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "EUR",
+      "tax_rate": "21",
+      "hours": {
+        "period": {
+          "start": "2026-06-02",
+          "end": "2026-06-02"
+        },
+        "layout": "detailed"
+      }
+    }
+  ],
+  "recurring_bills": [],
+  "fee_checks": []
+}

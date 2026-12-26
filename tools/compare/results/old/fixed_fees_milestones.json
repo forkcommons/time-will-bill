@@ -1,0 +1,421 @@
+{
+  "bills": [
+    {
+      "amount_paid": "0.00",
+      "client": "acme",
+      "credits": [],
+      "currency": "EUR",
+      "discount_amount": "0.00",
+      "discount_percent": "0.00",
+      "due_date": "2026-07-30",
+      "expenses": [],
+      "first_tax_amount": "0.00",
+      "invoice_number": "INV-20260615-1000",
+      "is_overdue": false,
+      "issue_date": "2026-06-30",
+      "key": "b1",
+      "late_fee_amount": "0.00",
+      "lines": [
+        {
+          "description": "Project Alpha: Setup",
+          "discount_amount": "0.00",
+          "discount_percent": "0.00",
+          "kind": "manual",
+          "line_net": "500.00",
+          "position": 0,
+          "quantity": "1.00",
+          "tax2_applies": true,
+          "tax_rate": null,
+          "time_entries": [],
+          "total_amount": "500.00",
+          "unit_price": "500.00",
+          "vat_category": null
+        }
+      ],
+      "outstanding_amount": "500.00",
+      "payment_status": "unpaid",
+      "payments": [],
+      "prepaid_links": [],
+      "project": "pf",
+      "recurring_invoice": null,
+      "status": "draft",
+      "subtotal": "500.00",
+      "tax2_amount": "0.00",
+      "tax2_compound": false,
+      "tax2_rate": null,
+      "tax_amount": "0.00",
+      "tax_breakdown": [
+        {
+          "category": "S",
+          "rate": "0",
+          "tax": "0.00",
+          "taxable": "500.00"
+        }
+      ],
+      "tax_lines": [
+        {
+          "amount": "0.00",
+          "compound": false,
+          "kind": "first",
+          "rate": "0",
+          "taxable": "500.00"
+        }
+      ],
+      "tax_rate": "0",
+      "tax_rows": [
+        {
+          "amount": "0.00",
+          "compound": false,
+          "kind": "first",
+          "rate": "0"
+        }
+      ],
+      "total_amount": "500.00"
+    },
+    {
+      "amount_paid": "0.00",
+      "client": "acme",
+      "credits": [],
+      "currency": "EUR",
+      "discount_amount": "0.00",
+      "discount_percent": "0.00",
+      "due_date": "2026-07-30",
+      "expenses": [],
+      "first_tax_amount": "0.00",
+      "invoice_number": "INV-20260615-1001",
+      "is_overdue": false,
+      "issue_date": "2026-06-30",
+      "key": "b2",
+      "late_fee_amount": "0.00",
+      "lines": [
+        {
+          "description": "Project Alpha: Retainer",
+          "discount_amount": "0.00",
+          "discount_percent": "0.00",
+          "kind": "manual",
+          "line_net": "100.00",
+          "position": 0,
+          "quantity": "1.00",
+          "tax2_applies": true,
+          "tax_rate": null,
+          "time_entries": [],
+          "total_amount": "100.00",
+          "unit_price": "100.00",
+          "vat_category": null
+        },
+        {
+          "description": "Project Alpha: Retainer",
+          "discount_amount": "0.00",
+          "discount_percent": "0.00",
+          "kind": "manual",
+          "line_net": "100.00",
+          "position": 1,
+          "quantity": "1.00",
+          "tax2_applies": true,
+          "tax_rate": null,
+          "time_entries": [],
+          "total_amount": "100.00",
+          "unit_price": "100.00",
+          "vat_category": null
+        },
+        {
+          "description": "Project Alpha: Retainer",
+          "discount_amount": "0.00",
+          "discount_percent": "0.00",
+          "kind": "manual",
+          "line_net": "100.00",
+          "position": 2,
+          "quantity": "1.00",
+          "tax2_applies": true,
+          "tax_rate": null,
+          "time_entries": [],
+          "total_amount": "100.00",
+          "unit_price": "100.00",
+          "vat_category": null
+        },
+        {
+          "description": "Project Alpha: Retainer",
+          "discount_amount": "0.00",
+          "discount_percent": "0.00",
+          "kind": "manual",
+          "line_net": "100.00",
+          "position": 3,
+          "quantity": "1.00",
+          "tax2_applies": true,
+          "tax_rate": null,
+          "time_entries": [],
+          "total_amount": "100.00",
+          "unit_price": "100.00",
+          "vat_category": null
+        }
+      ],
+      "outstanding_amount": "400.00",
+      "payment_status": "unpaid",
+      "payments": [],
+      "prepaid_links": [],
+      "project": "pf",
+      "recurring_invoice": null,
+      "status": "draft",
+      "subtotal": "400.00",
+      "tax2_amount": "0.00",
+      "tax2_compound": false,
+      "tax2_rate": null,
+      "tax_amount": "0.00",
+      "tax_breakdown": [
+        {
+          "category": "S",
+          "rate": "0",
+          "tax": "0.00",
+          "taxable": "400.00"
+        }
+      ],
+      "tax_lines": [
+        {
+          "amount": "0.00",
+          "compound": false,
+          "kind": "first",
+          "rate": "0",
+          "taxable": "400.00"
+        }
+      ],
+      "tax_rate": "0",
+      "tax_rows": [
+        {
+          "amount": "0.00",
+          "compound": false,
+          "kind": "first",
+          "rate": "0"
+        }
+      ],
+      "total_amount": "400.00"
+    },
+    {
+      "amount_paid": "0.00",
+      "client": "acme",
+      "credits": [],
+      "currency": "EUR",
+      "discount_amount": "0.00",
+      "discount_percent": "0.00",
+      "due_date": "2026-07-30",
+      "expenses": [],
+      "first_tax_amount": "0.00",
+      "invoice_number": "INV-20260615-1002",
+      "is_overdue": false,
+      "issue_date": "2026-06-30",
+      "key": "b3",
+      "late_fee_amount": "0.00",
+      "lines": [
+        {
+          "description": "Project Alpha: Decimal fee",
+          "discount_amount": "0.00",
+          "discount_percent": "0.00",
+          "kind": "manual",
+          "line_net": "12.35",
+          "position": 0,
+          "quantity": "1.00",
+          "tax2_applies": true,
+          "tax_rate": null,
+          "time_entries": [],
+          "total_amount": "12.35",
+          "unit_price": "12.35",
+          "vat_category": null
+        }
+      ],
+      "outstanding_amount": "12.35",
+      "payment_status": "unpaid",
+      "payments": [],
+      "prepaid_links": [],
+      "project": "pf",
+      "recurring_invoice": null,
+      "status": "draft",
+      "subtotal": "12.35",
+      "tax2_amount": "0.00",
+      "tax2_compound": false,
+      "tax2_rate": null,
+      "tax_amount": "0.00",
+      "tax_breakdown": [
+        {
+          "category": "S",
+          "rate": "0",
+          "tax": "0.00",
+          "taxable": "12.35"
+        }
+      ],
+      "tax_lines": [
+        {
+          "amount": "0.00",
+          "compound": false,
+          "kind": "first",
+          "rate": "0",
+          "taxable": "12.35"
+        }
+      ],
+      "tax_rate": "0",
+      "tax_rows": [
+        {
+          "amount": "0.00",
+          "compound": false,
+          "kind": "first",
+          "rate": "0"
+        }
+      ],
+      "total_amount": "12.35"
+    }
+  ],
+  "clock": "2026-06-15T10:00:00",
+  "events": [],
+  "fee_checks": [
+    {
+      "check": "u1",
+      "code": "fee_billed",
+      "ok": false
+    },
+    {
+      "check": "u2",
+      "code": null,
+      "ok": true
+    },
+    {
+      "check": "d1",
+      "code": null,
+      "ok": true
+    }
+  ],
+  "hours": [],
+  "recurring": [],
+  "report": {
+    "billable_money": "0.00",
+    "budget_money": "0.00",
+    "clients": [
+      {
+        "billable": true,
+        "default_hourly_rate": "60",
+        "estimated_total_cost": "912.35",
+        "key": "acme",
+        "prepaid_hours_monthly": null,
+        "prepaid_reset_day": 1
+      }
+    ],
+    "currencies": [
+      {
+        "code": "EUR",
+        "decimal_places": 2
+      }
+    ],
+    "expenses": [],
+    "fee_totals": {
+      "pf": "912.35"
+    },
+    "fees": [
+      {
+        "amount": "500.00",
+        "billed": true,
+        "date": "2026-06-01",
+        "invoice": "b1",
+        "name": "Setup",
+        "project": "pf"
+      },
+      {
+        "amount": "12.35",
+        "billed": true,
+        "date": "2026-06-02",
+        "invoice": "b3",
+        "name": "Decimal fee",
+        "project": "pf"
+      },
+      {
+        "amount": "100.00",
+        "billed": true,
+        "date": "2026-01-31",
+        "invoice": "b2",
+        "name": "Retainer",
+        "project": "pf"
+      },
+      {
+        "amount": "100.00",
+        "billed": true,
+        "date": "2026-02-28",
+        "invoice": "b2",
+        "name": "Retainer",
+        "project": "pf"
+      },
+      {
+        "amount": "100.00",
+        "billed": true,
+        "date": "2026-03-31",
+        "invoice": "b2",
+        "name": "Retainer",
+        "project": "pf"
+      },
+      {
+        "amount": "100.00",
+        "billed": true,
+        "date": "2026-04-30",
+        "invoice": "b2",
+        "name": "Retainer",
+        "project": "pf"
+      }
+    ],
+    "hours_total_seconds": 0,
+    "labor_cost": {
+      "cost": "0.00",
+      "hours": "0.00",
+      "unknown_hours": "0.00"
+    },
+    "mileage": [],
+    "milestones": [
+      {
+        "completed_task_count": 1,
+        "due_date": "2026-06-30",
+        "is_overdue": false,
+        "key": "ms1",
+        "name": "Phase 1",
+        "progress_percentage": 50,
+        "status": "upcoming",
+        "task_count": 2
+      },
+      {
+        "completed_task_count": 0,
+        "due_date": "2026-06-01",
+        "is_overdue": true,
+        "key": "ms2",
+        "name": "Phase 2",
+        "progress_percentage": 0,
+        "status": "upcoming",
+        "task_count": 1
+      },
+      {
+        "completed_task_count": 1,
+        "due_date": "2026-06-30",
+        "is_overdue": false,
+        "key": "ms3",
+        "name": "Phase 3",
+        "progress_percentage": 100,
+        "status": "completed",
+        "task_count": 1
+      }
+    ],
+    "per_diems": [],
+    "prepaid": [],
+    "prepaid_summaries": [],
+    "projects": [
+      {
+        "budget_amount": null,
+        "budget_consumed_amount": "0.00",
+        "budget_threshold_exceeded": false,
+        "budget_threshold_percent": 80,
+        "estimated_cost": "0.00",
+        "hourly_rate": "100",
+        "is_fixed_fee": true,
+        "key": "pf",
+        "total_billable_costs": "0.00",
+        "total_billable_hours": "0.00",
+        "total_hours": "0.00",
+        "total_project_value": "912.35"
+      }
+    ],
+    "today": "2026-06-15",
+    "weekly": []
+  },
+  "scenario": "fixed_fees_milestones"
+}

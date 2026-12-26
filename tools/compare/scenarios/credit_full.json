@@ -1,0 +1,187 @@
+{
+  "name": "credit_full",
+  "what": "A full credit note copies the bill lines, expenses, discounts and taxes, and cancels the bill; draft credit notes leave it.",
+  "clock": "2026-06-15T10:00:00",
+  "office": {
+    "timezone": "Europe/Brussels",
+    "currency": "EUR",
+    "invoice_group_time_entries": true,
+    "rounding": {
+      "minutes": 1,
+      "method": "nearest",
+      "minimum_minutes": 0,
+      "enforce_global": false
+    },
+    "date_format": "YYYY-MM-DD",
+    "invoice_prefix": "INV",
+    "invoice_start_number": 1000
+  },
+  "currencies": [
+    {
+      "code": "EUR",
+      "name": "Euro",
+      "symbol": "EUR",
+      "decimal_places": 2
+    }
+  ],
+  "users": [
+    {
+      "key": "owner",
+      "name": "owner",
+      "full_name": "Owner",
+      "role": "admin"
+    },
+    {
+      "key": "ana",
+      "name": "ana",
+      "full_name": "Ana",
+      "role": "user"
+    }
+  ],
+  "clients": [
+    {
+      "key": "acme",
+      "name": "Acme",
+      "default_hourly_rate": "60"
+    }
+  ],
+  "projects": [
+    {
+      "key": "p",
+      "name": "P",
+      "client": "acme",
+      "hourly_rate": "100"
+    }
+  ],
+  "tasks": [],
+  "rate_overrides": [],
+  "tax_rules": [],
+  "milestones": [],
+  "time_entries": [
+    {
+      "key": "e1",
+      "user": "ana",
+      "project": "p",
+      "start": "2026-06-01T09:00:00",
+      "end": "2026-06-01T11:00:00"
+    },
+    {
+      "key": "e2",
+      "user": "ana",
+      "project": "p",
+      "start": "2026-06-02T09:00:00",
+      "end": "2026-06-02T10:00:00"
+    }
+  ],
+  "expenses": [
+    {
+      "key": "x1",
+      "user": "ana",
+      "project": "p",
+      "title": "Mileage cost",
+      "amount": "10",
+      "date": "2026-06-02",
+      "category": "travel",
+      "billable": true
+    }
+  ],
+  "mileage": [],
+  "per_diems": [],
+  "project_costs": [],
+  "fees": [],
+  "monthly_fees": [],
+  "bills": [
+    {
+      "key": "b1",
+      "client": "acme",
+      "project": "p",
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "EUR",
+      "tax_rate": "21",
+      "status": "sent",
+      "hours": {
+        "period": {
+          "start": "2026-06-01",
+          "end": "2026-06-01"
+        },
+        "layout": "detailed"
+      },
+      "lines": [
+        {
+          "description": "Extra",
+          "quantity": "1",
+          "unit_price": "50",
+          "discount_percent": "10"
+        }
+      ],
+      "expenses": [
+        "Mileage cost"
+      ],
+      "credits": [
+        {
+          "kind": "full",
+          "reason": "Wrong",
+          "auto_issue": true
+        }
+      ]
+    },
+    {
+      "key": "b2",
+      "client": "acme",
+      "project": "p",
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "EUR",
+      "tax_rate": "21",
+      "discount_percent": "10",
+      "status": "sent",
+      "lines": [
+        {
+          "description": "One",
+          "quantity": "2",
+          "unit_price": "100"
+        },
+        {
+          "description": "Two",
+          "quantity": "1",
+          "unit_price": "50",
+          "tax_rate": "9"
+        }
+      ],
+      "credits": [
+        {
+          "kind": "full",
+          "reason": "Draft credit",
+          "auto_issue": false
+        }
+      ]
+    },
+    {
+      "key": "b3",
+      "client": "acme",
+      "project": "p",
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "EUR",
+      "tax_rate": "0",
+      "status": "draft",
+      "hours": {
+        "period": {
+          "start": "2026-06-02",
+          "end": "2026-06-02"
+        },
+        "layout": "detailed"
+      },
+      "credits": [
+        {
+          "kind": "full",
+          "reason": "Cancel draft",
+          "auto_issue": true
+        }
+      ]
+    }
+  ],
+  "recurring_bills": [],
+  "fee_checks": []
+}

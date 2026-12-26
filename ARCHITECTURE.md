@@ -14,7 +14,8 @@ crates/pdf/                bill and report PDFs
 crates/areas/<area>/       one crate per area: the rules and the API of that area
 crates/server/             the program: puts the areas together, serves the screens, command line for the setup
 web/src/kit/               shared screen parts (table, form, dialog, menu, date, money, charts)
-web/src/areas/<area>/      screens of one area; index.ts exports routes and menu entries, found automatically
+web/src/areas/<area>/      screens of one area; index.ts exports routes and menu entries, found automatically; mock.ts is its pretend data
+web/src/app, web/mock, web/scripts   frame and sign-in; pretend program for development; checks
 parity/<area>.csv          which old function is where in the new program
 tools/                     checks and generators (Python or TypeScript)
 ```
@@ -63,6 +64,7 @@ An area may READ tables of any area with SQL. It may WRITE only its own tables. 
 - Test names say the rule: `a_locked_week_refuses_changes`.
 - A worker runs only `cargo test -p <its crate>`, `cargo clippy -p <its crate> --all-targets -- -D warnings`, `cargo fmt`, `npm run check -- <area>` in `web/`.
 - Money rules are also compared with the old program by `tools/compare/`.
+  Where the old program was wrong: MONEY.md.
 
 ## Parity file
 `parity/<area>.csv`: `id,where,note`. `id` is from `parity/functions.csv`. `where` is one or more of:

@@ -1,0 +1,33 @@
+/* Colours and letters of Time Will Bill. data-theme may be set on any element. */
+@font-face { font-family: "TASA Orbiter"; font-weight: 400 800; font-display: swap; src: url(fonts/tasa-orbiter-latin.woff2) format("woff2"); }
+@font-face { font-family: "Public Sans"; font-weight: 400 700; font-display: swap; src: url(fonts/public-sans-latin.woff2) format("woff2"); }
+
+:root, [data-theme="light"] {
+  color-scheme: light;
+  --bg: #f4f5f7; --surface: #ffffff; --sunken: #e9ecf1; --text: #16202f; --muted: #535e6f;
+  --line: #dde1e8; --field-line: #7b8698; --accent: #1b4d89; --accent-strong: #133a6a; --on-accent: #ffffff;
+  --danger: #a3221b; --on-danger: #ffffff; --focus: #1d64d8;
+  --good: #15602f; --good-bg: #e0f1e6; --warn: #74480a; --warn-bg: #fbedcd;
+  --bad: #99201a; --bad-bg: #fbe3e1; --info: #17457f; --info-bg: #e1ecfa;
+  --rail: #102a4c; --rail-text: #d3def0; --rail-muted: #a9bad6; --rail-active: #24467a;
+  --heat: #256ac0;
+  --c1: #257de0; --c2: #f47230; --c3: #00b894; --c4: #f2a600; --c5: #ee7fac; --c6: #008a17; --c7: #6a4ce2; --c8: #ec4647;
+  --shadow: 0 8px 28px rgb(16 32 56 / 0.18);
+}
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0c111b; --surface: #141b29; --sunken: #1e2738; --text: #edf1f8; --muted: #a5b0c3;
+  --line: #273247; --field-line: #6b7a98; --accent: #8ab4f0; --accent-strong: #abcaf5; --on-accent: #0b1626;
+  --danger: #ff9d96; --on-danger: #2a0906; --focus: #8ab4f0;
+  --good: #8fe0aa; --good-bg: #15331f; --warn: #f3ce7c; --warn-bg: #362908;
+  --bad: #ffaba5; --bad-bg: #3b1b1a; --info: #abcbf7; --info-bg: #182a47;
+  --rail: #090d16; --rail-text: #d3def0; --rail-muted: #9aaac6; --rail-active: #1d2c49;
+  --heat: #8ab4f0;
+  --c1: #338ced; --c2: #e76624; --c3: #00a888; --c4: #d28e05; --c5: #e24d8b; --c6: #0aac23; --c7: #9887ef; --c8: #eb6263;
+  --shadow: 0 8px 28px rgb(0 0 0 / 0.55);
+}
+:root, [data-theme] {
+  --display: "TASA Orbiter", "Public Sans", system-ui, sans-serif;
+  --body: "Public Sans", system-ui, sans-serif;
+  --radius: 8px;
+}

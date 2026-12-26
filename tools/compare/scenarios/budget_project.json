@@ -1,0 +1,138 @@
+{
+  "name": "budget_project",
+  "what": "Budgets: consumed money uses each hour's rate; fixed fee hours use budget but are not money to bill; fees and costs add to project value.",
+  "clock": "2026-06-15T10:00:00",
+  "office": {
+    "timezone": "Europe/Brussels",
+    "currency": "EUR",
+    "invoice_group_time_entries": true,
+    "rounding": {
+      "minutes": 1,
+      "method": "nearest",
+      "minimum_minutes": 0,
+      "enforce_global": false
+    },
+    "date_format": "YYYY-MM-DD",
+    "invoice_prefix": "INV",
+    "invoice_start_number": 1000
+  },
+  "currencies": [
+    {
+      "code": "EUR",
+      "name": "Euro",
+      "symbol": "EUR",
+      "decimal_places": 2
+    }
+  ],
+  "users": [
+    {
+      "key": "owner",
+      "name": "owner",
+      "full_name": "Owner",
+      "role": "admin"
+    },
+    {
+      "key": "ana",
+      "name": "ana",
+      "full_name": "Ana",
+      "role": "user"
+    }
+  ],
+  "clients": [
+    {
+      "key": "acme",
+      "name": "Acme",
+      "default_hourly_rate": "60"
+    }
+  ],
+  "projects": [
+    {
+      "key": "p1",
+      "name": "Budget Hourly",
+      "client": "acme",
+      "hourly_rate": "100",
+      "budget_amount": "1000",
+      "budget_threshold_percent": 80
+    },
+    {
+      "key": "p2",
+      "name": "Budget Fixed",
+      "client": "acme",
+      "hourly_rate": "100",
+      "is_fixed_fee": true,
+      "budget_amount": "500",
+      "budget_threshold_percent": 50
+    }
+  ],
+  "tasks": [],
+  "rate_overrides": [],
+  "tax_rules": [],
+  "milestones": [],
+  "time_entries": [
+    {
+      "key": "e1",
+      "user": "ana",
+      "project": "p1",
+      "start": "2026-06-01T09:00:00",
+      "end": "2026-06-01T16:30:00"
+    },
+    {
+      "key": "e2",
+      "user": "ana",
+      "project": "p1",
+      "start": "2026-06-02T09:00:00",
+      "end": "2026-06-02T10:00:00"
+    },
+    {
+      "key": "e3",
+      "user": "ana",
+      "project": "p2",
+      "start": "2026-06-03T09:00:00",
+      "end": "2026-06-03T12:00:00"
+    }
+  ],
+  "expenses": [],
+  "mileage": [],
+  "per_diems": [],
+  "project_costs": [
+    {
+      "key": "c1",
+      "project": "p2",
+      "user": "ana",
+      "description": "Material",
+      "category": "supplies",
+      "amount": "100",
+      "date": "2026-06-04"
+    }
+  ],
+  "fees": [
+    {
+      "key": "f1",
+      "project": "p2",
+      "name": "Fee",
+      "date": "2026-06-01",
+      "amount": "200"
+    }
+  ],
+  "monthly_fees": [],
+  "bills": [
+    {
+      "key": "b1",
+      "client": "acme",
+      "project": "p2",
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "EUR",
+      "tax_rate": "0",
+      "fees": [
+        "*"
+      ],
+      "costs": {
+        "layout": "cost",
+        "items": "*"
+      }
+    }
+  ],
+  "recurring_bills": [],
+  "fee_checks": []
+}

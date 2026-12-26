@@ -1,0 +1,151 @@
+{
+  "name": "rate_client_only",
+  "what": "Hours logged on the client without a project take the client rate and go on a bill without a project.",
+  "clock": "2026-06-15T10:00:00",
+  "office": {
+    "timezone": "Europe/Brussels",
+    "currency": "EUR",
+    "invoice_group_time_entries": true,
+    "rounding": {
+      "minutes": 1,
+      "method": "nearest",
+      "minimum_minutes": 0,
+      "enforce_global": false
+    },
+    "date_format": "YYYY-MM-DD",
+    "invoice_prefix": "INV",
+    "invoice_start_number": 1000
+  },
+  "currencies": [
+    {
+      "code": "EUR",
+      "name": "Euro",
+      "symbol": "EUR",
+      "decimal_places": 2
+    }
+  ],
+  "users": [
+    {
+      "key": "owner",
+      "name": "owner",
+      "full_name": "Owner",
+      "role": "admin"
+    },
+    {
+      "key": "ana",
+      "name": "ana",
+      "full_name": "Ana",
+      "role": "user"
+    }
+  ],
+  "clients": [
+    {
+      "key": "acme",
+      "name": "Acme",
+      "default_hourly_rate": "60"
+    },
+    {
+      "key": "bore",
+      "name": "Bore",
+      "default_hourly_rate": null
+    }
+  ],
+  "projects": [
+    {
+      "key": "p",
+      "name": "P",
+      "client": "acme",
+      "hourly_rate": "100"
+    }
+  ],
+  "tasks": [],
+  "rate_overrides": [],
+  "tax_rules": [],
+  "milestones": [],
+  "time_entries": [
+    {
+      "key": "e1",
+      "user": "ana",
+      "client": "acme",
+      "start": "2026-06-01T09:00:00",
+      "end": "2026-06-01T11:00:00",
+      "notes": "Client work"
+    },
+    {
+      "key": "e2",
+      "user": "ana",
+      "client": "bore",
+      "start": "2026-06-02T09:00:00",
+      "end": "2026-06-02T10:00:00",
+      "notes": "No rate"
+    },
+    {
+      "key": "e3",
+      "user": "ana",
+      "project": "p",
+      "start": "2026-06-03T09:00:00",
+      "end": "2026-06-03T10:00:00",
+      "notes": "Project work"
+    }
+  ],
+  "expenses": [],
+  "mileage": [],
+  "per_diems": [],
+  "project_costs": [],
+  "fees": [],
+  "monthly_fees": [],
+  "bills": [
+    {
+      "key": "b1",
+      "client": "acme",
+      "project": null,
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "EUR",
+      "tax_rate": "21",
+      "hours": {
+        "projects": [],
+        "period": {
+          "start": "2026-06-01",
+          "end": "2026-06-03"
+        },
+        "layout": "detailed"
+      }
+    },
+    {
+      "key": "b2",
+      "client": "bore",
+      "project": null,
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "EUR",
+      "tax_rate": "0",
+      "hours": {
+        "projects": [],
+        "period": {
+          "start": "2026-06-01",
+          "end": "2026-06-03"
+        },
+        "layout": "detailed"
+      }
+    },
+    {
+      "key": "b3",
+      "client": "acme",
+      "project": "p",
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "EUR",
+      "tax_rate": "21",
+      "hours": {
+        "period": {
+          "start": "2026-06-01",
+          "end": "2026-06-03"
+        },
+        "layout": "detailed"
+      }
+    }
+  ],
+  "recurring_bills": [],
+  "fee_checks": []
+}

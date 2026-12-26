@@ -1,0 +1,155 @@
+{
+  "name": "bill_cancel_release",
+  "what": "Cancelling a bill gives back its hours, cost, expense and fee; the cancelled bill keeps its lines and totals.",
+  "clock": "2026-06-15T10:00:00",
+  "office": {
+    "timezone": "Europe/Brussels",
+    "currency": "EUR",
+    "invoice_group_time_entries": true,
+    "rounding": {
+      "minutes": 1,
+      "method": "nearest",
+      "minimum_minutes": 0,
+      "enforce_global": false
+    },
+    "date_format": "YYYY-MM-DD",
+    "invoice_prefix": "INV",
+    "invoice_start_number": 1000
+  },
+  "currencies": [
+    {
+      "code": "EUR",
+      "name": "Euro",
+      "symbol": "EUR",
+      "decimal_places": 2
+    }
+  ],
+  "users": [
+    {
+      "key": "owner",
+      "name": "owner",
+      "full_name": "Owner",
+      "role": "admin"
+    },
+    {
+      "key": "ana",
+      "name": "ana",
+      "full_name": "Ana",
+      "role": "user"
+    }
+  ],
+  "clients": [
+    {
+      "key": "acme",
+      "name": "Acme",
+      "default_hourly_rate": "60"
+    }
+  ],
+  "projects": [
+    {
+      "key": "p",
+      "name": "P",
+      "client": "acme",
+      "hourly_rate": "100"
+    },
+    {
+      "key": "pf",
+      "name": "Fixed",
+      "client": "acme",
+      "hourly_rate": "100",
+      "is_fixed_fee": true
+    }
+  ],
+  "tasks": [],
+  "rate_overrides": [],
+  "tax_rules": [],
+  "milestones": [],
+  "time_entries": [
+    {
+      "key": "e1",
+      "user": "ana",
+      "project": "p",
+      "start": "2026-06-01T09:00:00",
+      "end": "2026-06-01T11:00:00",
+      "notes": "Work"
+    }
+  ],
+  "expenses": [
+    {
+      "key": "x1",
+      "user": "ana",
+      "project": "p",
+      "title": "Lunch",
+      "amount": "75",
+      "tax_amount": "5",
+      "tax_rate": "7",
+      "date": "2026-06-02",
+      "category": "meals",
+      "billable": true
+    }
+  ],
+  "mileage": [],
+  "per_diems": [],
+  "project_costs": [
+    {
+      "key": "c1",
+      "project": "p",
+      "user": "ana",
+      "description": "Hosting",
+      "category": "software",
+      "amount": "50",
+      "date": "2026-06-03"
+    }
+  ],
+  "fees": [
+    {
+      "key": "f1",
+      "project": "pf",
+      "name": "Setup",
+      "date": "2026-06-01",
+      "amount": "200"
+    }
+  ],
+  "monthly_fees": [],
+  "bills": [
+    {
+      "key": "b1",
+      "client": "acme",
+      "project": "p",
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "EUR",
+      "tax_rate": "21",
+      "hours": {
+        "period": {
+          "start": "2026-06-01",
+          "end": "2026-06-30"
+        },
+        "layout": "task"
+      },
+      "costs": {
+        "layout": "cost",
+        "items": "*"
+      },
+      "expenses": [
+        "Lunch"
+      ],
+      "status": "cancelled"
+    },
+    {
+      "key": "b2",
+      "client": "acme",
+      "project": "pf",
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "EUR",
+      "tax_rate": "21",
+      "fees": [
+        "*"
+      ],
+      "status": "cancelled"
+    }
+  ],
+  "recurring_bills": [],
+  "fee_checks": []
+}
