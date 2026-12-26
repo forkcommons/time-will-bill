@@ -3,7 +3,12 @@ use twb_core::serde_json::{Value, json};
 use twb_core::testing::{Client, TestApp};
 
 async fn app() -> TestApp {
-    TestApp::new(vec![twb_time::area(), twb_settings::area()]).await
+    TestApp::new(vec![
+        twb_time::area(),
+        twb_approvals::area(),
+        twb_settings::area(),
+    ])
+    .await
 }
 
 struct World {
@@ -1064,7 +1069,7 @@ async fn focus_session_runs_cycles_and_stops_its_entry() {
 }
 
 #[tokio::test]
-async fn approval_flows_from_request_to_approve_reject_and_cancel() {
+async fn time_approval_doors_request_and_list_through_the_approvals_rules() {
     let app = app().await;
     let w = seed(&app, None).await;
     let ann = app.member().await;
@@ -1084,6 +1089,12 @@ async fn approval_flows_from_request_to_approve_reject_and_cancel() {
         )
         .await;
     assert_eq!(requested.status, 200, "{}", requested.json);
+    assert_eq!(requested.json["approval"]["time_entry_id"], id);
+    assert_eq!(
+        requested.json["approval"]["request_comment"],
+        "Please check"
+    );
+    assert_eq!(requested.json["approval"]["approval_level"], 1);
     let approval_id = requested.json["approval"]["id"].as_i64().unwrap();
     let pending = ann
         .post(
@@ -1096,66 +1107,23 @@ async fn approval_flows_from_request_to_approve_reject_and_cancel() {
     let list = admin.get("/api/v1/time-entry-approvals").await;
     assert_eq!(list.status, 200, "{}", list.json);
     assert_eq!(list.json["approvals"].as_array().unwrap().len(), 1);
-    let approved = admin
+    assert_eq!(list.json["approvals"][0]["id"], approval_id);
+    let mine = ann.get("/api/v1/time-entry-approvals/mine").await;
+    assert_eq!(mine.status, 200, "{}", mine.json);
+    assert_eq!(mine.json["approvals"][0]["id"], approval_id);
+    // Another person's approval request is not visible through the mine door.
+    let bob = app.member().await;
+    let other_mine = bob.get("/api/v1/time-entry-approvals/mine").await;
+    assert_eq!(other_mine.json["approvals"].as_array().unwrap().len(), 0);
+
+    // What moved to approvals: another person cannot request approval for this entry.
+    let hidden = bob
         .post(
-            &format!("/api/v1/time-entry-approvals/{approval_id}/approve"),
-            json!({"comment": "ok"}),
-        )
-        .await;
-    assert_eq!(approved.status, 200, "{}", approved.json);
-    assert_eq!(approved.json["approval"]["status"], "approved");
-    // Reject needs a reason.
-    let entry2 = add_entry(
-        &ann,
-        w.project,
-        "2026-03-04T11:00:00Z",
-        "2026-03-04T12:00:00Z",
-    )
-    .await;
-    let requested = ann
-        .post(
-            &format!("/api/v1/time-entries/{}/request-approval", entry2["id"]),
+            &format!("/api/v1/time-entries/{id}/request-approval"),
             json!({}),
         )
         .await;
-    let approval2 = requested.json["approval"]["id"].as_i64().unwrap();
-    let no_reason = admin
-        .post(
-            &format!("/api/v1/time-entry-approvals/{approval2}/reject"),
-            json!({}),
-        )
-        .await;
-    assert_eq!(no_reason.status, 400, "{}", no_reason.json);
-    let rejected = admin
-        .post(
-            &format!("/api/v1/time-entry-approvals/{approval2}/reject"),
-            json!({"reason": "Wrong task"}),
-        )
-        .await;
-    assert_eq!(rejected.json["approval"]["status"], "rejected");
-    // The requester can cancel a pending request.
-    let entry3 = add_entry(
-        &ann,
-        w.project,
-        "2026-03-04T13:00:00Z",
-        "2026-03-04T14:00:00Z",
-    )
-    .await;
-    let requested = ann
-        .post(
-            &format!("/api/v1/time-entries/{}/request-approval", entry3["id"]),
-            json!({}),
-        )
-        .await;
-    let approval3 = requested.json["approval"]["id"].as_i64().unwrap();
-    let cancelled = ann
-        .post(
-            &format!("/api/v1/time-entry-approvals/{approval3}/cancel"),
-            Value::Null,
-        )
-        .await;
-    assert_eq!(cancelled.status, 200, "{}", cancelled.json);
-    assert_eq!(cancelled.json["approval"]["status"], "cancelled");
+    assert_eq!(hidden.status, 404, "{}", hidden.json);
 }
 
 #[tokio::test]
@@ -1358,4 +1326,269 @@ async fn api_keys_need_their_scope_and_work_for_time() {
         )
         .await;
     assert_eq!(created.status, 201, "{}", created.json);
+}
+
+#[tokio::test]
+async fn moving_a_task_moves_only_open_hours_and_reprices_them() {
+    let app = app().await;
+    let w = seed(&app, Some(100_0000)).await;
+    let ann = app.member().await;
+    let other = w.other_project;
+    app.write(move |tx| {
+        tx.execute(
+            "UPDATE projects SET hourly_rate = 2000000 WHERE id = ?1",
+            [other],
+        )?;
+        Ok(())
+    })
+    .await;
+    let open = ann
+        .post(
+            "/api/v1/time-entries",
+            json!({
+                "project_id": w.project, "task_id": w.task,
+                "start_time": "2026-03-04T09:00:00Z", "end_time": "2026-03-04T10:00:00Z",
+                "notes": "Open work on the task"
+            }),
+        )
+        .await;
+    assert_eq!(open.status, 201, "{}", open.json);
+    let open_id = open.json["time_entry"]["id"].as_i64().unwrap();
+    let billed = ann
+        .post(
+            "/api/v1/time-entries",
+            json!({
+                "project_id": w.project, "task_id": w.task,
+                "start_time": "2026-03-04T11:00:00Z", "end_time": "2026-03-04T12:00:00Z",
+                "notes": "Work on a sent bill"
+            }),
+        )
+        .await;
+    let billed_id = billed.json["time_entry"]["id"].as_i64().unwrap();
+    let closed = ann
+        .post(
+            "/api/v1/time-entries",
+            json!({
+                "project_id": w.project, "task_id": w.task,
+                "start_time": "2026-03-11T09:00:00Z", "end_time": "2026-03-11T10:00:00Z",
+                "notes": "Work in a closed week"
+            }),
+        )
+        .await;
+    let closed_id = closed.json["time_entry"]["id"].as_i64().unwrap();
+    let ann_id = ann.user_id;
+    let project = w.project;
+    let task = w.task;
+    app.write(move |tx| {
+        let now = tx.now();
+        tx.execute(
+            "INSERT INTO invoices (invoice_number, project_id, client_name, client_id, status, issue_date, due_date, created_by, created_at, updated_at)
+             VALUES ('2026-009', ?1, 'Alpha', ?2, 'sent', '2026-03-04', '2026-04-04', ?3, ?4, ?4)",
+            params![project, w.client, ann_id, now],
+        )?;
+        let invoice = tx.last_insert_rowid();
+        tx.execute(
+            "INSERT INTO invoice_time_links (time_entry_id, invoice_id, hours, created_at) VALUES (?1, ?2, 10000, ?3)",
+            params![billed_id, invoice, now],
+        )?;
+        tx.execute(
+            "INSERT INTO timesheet_periods (user_id, period_type, period_start, period_end, status, created_at, updated_at)
+             VALUES (?1, 'weekly', '2026-03-09', '2026-03-15', 'closed', ?2, ?2)",
+            params![ann_id, now],
+        )?;
+        Ok(())
+    })
+    .await;
+    let moved = app
+        .write(move |tx| twb_time::store::move_task_hours(tx, task, other))
+        .await;
+    assert_eq!(moved.moved, 1);
+    assert_eq!(moved.stayed, 2);
+    let admin = app.admin().await;
+    let open_after = admin.get(&format!("/api/v1/time-entries/{open_id}")).await;
+    assert_eq!(open_after.json["time_entry"]["project_id"], other);
+    assert_eq!(open_after.json["time_entry"]["billable_rate"], json!(200));
+    let billed_after = admin
+        .get(&format!("/api/v1/time-entries/{billed_id}"))
+        .await;
+    assert_eq!(billed_after.json["time_entry"]["project_id"], w.project);
+    assert_eq!(billed_after.json["time_entry"]["billable_rate"], json!(100));
+    let closed_after = admin
+        .get(&format!("/api/v1/time-entries/{closed_id}"))
+        .await;
+    assert_eq!(closed_after.json["time_entry"]["project_id"], w.project);
+}
+
+#[tokio::test]
+async fn the_time_list_filters_by_client_custom_fields() {
+    let app = app().await;
+    let w = seed(&app, None).await;
+    let ann = app.member().await;
+    let client = w.client;
+    let ann_id = ann.user_id;
+    app.write(move |tx| {
+        let now = tx.now();
+        tx.execute(
+            "UPDATE clients SET custom_fields = '{\"region\":\"north\"}' WHERE id = ?1",
+            [client],
+        )?;
+        tx.execute(
+            "UPDATE clients SET custom_fields = '{\"region\":\"south\"}' WHERE name = 'Beta'",
+            [],
+        )?;
+        tx.execute(
+            "INSERT INTO custom_field_definitions (field_key, entity_type, label, description, is_mandatory, is_active, \"order\", created_by, created_at, updated_at)
+             VALUES ('region', 'client', 'Region', 'Where the client is', 0, 1, 0, ?1, ?2, ?2)",
+            params![ann_id, now],
+        )?;
+        Ok(())
+    })
+    .await;
+    add_entry(
+        &ann,
+        w.project,
+        "2026-03-04T09:00:00Z",
+        "2026-03-04T10:00:00Z",
+    )
+    .await;
+    add_entry(
+        &ann,
+        w.other_project,
+        "2026-03-04T11:00:00Z",
+        "2026-03-04T12:00:00Z",
+    )
+    .await;
+    let north = ann
+        .get("/api/v1/time-entries?custom_field_region=north")
+        .await;
+    assert_eq!(north.status, 200, "{}", north.json);
+    assert_eq!(north.json["total"], 1);
+    assert_eq!(north.json["items"][0]["project_id"], w.project);
+    let south = ann
+        .get("/api/v1/time-entries?custom_field_region=south")
+        .await;
+    assert_eq!(south.json["total"], 1);
+    assert_eq!(south.json["items"][0]["project_id"], w.other_project);
+    let none = ann
+        .get("/api/v1/time-entries?custom_field_region=east")
+        .await;
+    assert_eq!(none.json["total"], 0);
+    let options = ann.get("/api/v1/time-entries/options").await;
+    assert_eq!(
+        options.json["client_custom_fields"][0]["field_key"],
+        "region"
+    );
+    assert_eq!(options.json["client_custom_fields"][0]["label"], "Region");
+}
+
+#[tokio::test]
+async fn csv_import_reads_an_uploaded_file_too() {
+    use std::io::Write;
+    use twb_core::axum::http::Method;
+    let app = app().await;
+    let w = seed(&app, None).await;
+    let ann = app.member().await;
+    let csv = format!(
+        "project_id,start_time,end_time,notes,billable\n{},\"2026-03-04T11:00:00Z\",\"2026-03-04T12:00:00Z\",Uploaded,true\n",
+        w.project
+    );
+    let boundary = "----twbtestboundary";
+    let mut body = Vec::new();
+    write!(
+        &mut body,
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"entries.csv\"\r\nContent-Type: text/csv\r\n\r\n"
+    )
+    .unwrap();
+    body.extend_from_slice(csv.as_bytes());
+    write!(&mut body, "\r\n--{boundary}--\r\n").unwrap();
+    let reply = ann
+        .send(
+            Method::POST,
+            "/api/v1/time-entries/import-csv",
+            &format!("multipart/form-data; boundary={boundary}"),
+            body,
+        )
+        .await;
+    assert_eq!(reply.status, 200, "{}", reply.json);
+    assert_eq!(reply.json["created"], 1);
+    assert_eq!(reply.json["failed"], 0);
+    let list = ann.get("/api/v1/time-entries").await;
+    assert_eq!(list.json["total"], 1);
+    assert_eq!(list.json["items"][0]["notes"], "Uploaded");
+}
+
+#[tokio::test]
+async fn two_parallel_timer_starts_leave_one_timer_for_one_person() {
+    let first_app = app().await;
+    let w = seed(&first_app, None).await;
+    let ann = first_app.member().await;
+    let one = ann.clone();
+    let two = ann.clone();
+    let project = w.project;
+    let (first, second) = tokio::join!(
+        one.post("/api/v1/timer/start", json!({"project_id": project})),
+        two.post("/api/v1/timer/start", json!({"project_id": project})),
+    );
+    let mut statuses = [first.status, second.status];
+    statuses.sort();
+    assert_eq!(statuses, [201, 409], "{} {}", first.json, second.json);
+    let ann_id = ann.user_id;
+    let active: i64 = first_app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT count(*) FROM time_entries WHERE user_id = ?1 AND end_time IS NULL",
+                [ann_id],
+                |x| x.get(0),
+            )?)
+        })
+        .await;
+    assert_eq!(active, 1);
+
+    // Two people at the same moment each get their own running timer.
+    let app2 = app().await;
+    let w2 = seed(&app2, None).await;
+    let ann = app2.member().await;
+    let bob = app2.member().await;
+    let a = ann.clone();
+    let b = bob.clone();
+    let project2 = w2.project;
+    let (ra, rb) = tokio::join!(
+        a.post("/api/v1/timer/start", json!({"project_id": project2})),
+        b.post("/api/v1/timer/start", json!({"project_id": project2})),
+    );
+    assert_eq!(ra.status, 201, "{}", ra.json);
+    assert_eq!(rb.status, 201, "{}", rb.json);
+
+    // When the office allows more than one timer, two tabs may both start one.
+    let app3 = app().await;
+    let w3 = seed(&app3, None).await;
+    set_setting(&app3, "single_active_timer", "false").await;
+    let ann = app3.member().await;
+    let a = ann.clone();
+    let b = ann.clone();
+    let project3 = w3.project;
+    let (ra, rb) = tokio::join!(
+        a.post("/api/v1/timer/start", json!({"project_id": project3})),
+        b.post("/api/v1/timer/start", json!({"project_id": project3})),
+    );
+    assert_eq!(ra.status, 201, "{}", ra.json);
+    assert_eq!(rb.status, 201, "{}", rb.json);
+}
+
+#[tokio::test]
+async fn the_work_day_follows_the_office_timezone() {
+    let app = app().await;
+    let w = seed(&app, None).await;
+    set_setting(&app, "timezone", "Europe/Rome").await;
+    let ann = app.member().await;
+    // 23:30 UTC on 3 March is 00:30 on 4 March in Rome.
+    let entry = add_entry(
+        &ann,
+        w.project,
+        "2026-03-03T23:30:00Z",
+        "2026-03-04T00:30:00Z",
+    )
+    .await;
+    assert_eq!(entry["work_date"], "2026-03-04");
+    assert_eq!(entry["start_time"], "2026-03-03T23:30:00Z");
 }

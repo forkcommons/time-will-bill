@@ -14,9 +14,11 @@ import {
   LinkButton,
   Loading,
   PageHead,
+  Row,
   Stack,
   t,
   useLive,
+  useMe,
   useToast,
 } from "../../kit";
 import { ApprovalBadge, RejectDialog, approvalsApi, timeApprovalsApi } from "./parts.tsx";
@@ -55,7 +57,9 @@ function ApprovalFacts({ approval }: { approval: ApprovalView }) {
 export default function ApprovalsListPage() {
   const client = useQueryClient();
   const toast = useToast();
+  const me = useMe();
   const [rejecting, setRejecting] = useState<ApprovalView | null>(null);
+  const [selected, setSelected] = useState<number[]>([]);
   const pending = useQuery({
     queryKey: ["approvals", "pending"],
     queryFn: () => api.get<ApprovalsReply>(`${approvalsApi}/pending`),
@@ -85,6 +89,25 @@ export default function ApprovalsListPage() {
     await refresh();
     toast(t("Time entry rejected"));
   };
+  const cancel = async (approval: ApprovalView) => {
+    try {
+      await api.post(`${timeApprovalsApi}/${approval.id}/cancel`, {});
+      await refresh();
+      toast(t("Approval cancelled"));
+    } catch (e) {
+      toast((e as Error).message, { tone: "bad" });
+    }
+  };
+  const approveChosen = async () => {
+    try {
+      const reply = await api.post<{ message: string }>(`${timeApprovalsApi}/bulk-approve`, { approval_ids: selected });
+      toast(reply.message);
+      setSelected([]);
+      await refresh();
+    } catch (e) {
+      toast((e as Error).message, { tone: "bad" });
+    }
+  };
 
   return (
     <Stack gap="large">
@@ -92,6 +115,13 @@ export default function ApprovalsListPage() {
       <Grid min={20}>
         <Stack>
           <h2>{t("Pending Approvals")}</h2>
+          {pending.data && pending.data.approvals.length > 0 && (
+            <Row>
+              <Button variant="primary" disabled={selected.length === 0} onClick={() => void approveChosen()}>
+                {t("Approve chosen")}
+              </Button>
+            </Row>
+          )}
           <ErrorBox error={pending.error} retry={() => void pending.refetch()} />
           {pending.isPending && <Loading />}
           {pending.data && pending.data.approvals.length === 0 && (
@@ -118,10 +148,27 @@ export default function ApprovalsListPage() {
                       </Button>
                     </>
                   )}
+                  {approval.status === "pending" && approval.requested_by === me.user.id && (
+                    <Button small onClick={() => void cancel(approval)}>
+                      {t("Cancel request")}
+                    </Button>
+                  )}
                 </>
               }
             >
               <Stack gap="small">
+                {approval.can_approve && (
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      checked={selected.includes(approval.id)}
+                      onChange={(e) =>
+                        setSelected(e.target.checked ? [...selected, approval.id] : selected.filter((id) => id !== approval.id))
+                      }
+                    />
+                    <span>{t("Choose this approval")}</span>
+                  </label>
+                )}
                 <ApprovalFacts approval={approval} />
                 {approval.request_comment && (
                   <p>
@@ -152,9 +199,16 @@ export default function ApprovalsListPage() {
               key={approval.id}
               title={t("Time Entry #{id}", { id: approval.time_entry_id })}
               actions={
-                <LinkButton to={`/approvals/${approval.id}`} small>
-                  {t("View Details")}
-                </LinkButton>
+                <>
+                  <LinkButton to={`/approvals/${approval.id}`} small>
+                    {t("View Details")}
+                  </LinkButton>
+                  {approval.status === "pending" && (
+                    <Button small onClick={() => void cancel(approval)}>
+                      {t("Cancel request")}
+                    </Button>
+                  )}
+                </>
               }
             >
               <Stack gap="small">

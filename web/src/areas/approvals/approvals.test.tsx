@@ -152,3 +152,14 @@ it("hides the policy and approval actions from a person who is not an approver",
   expect(screen.queryByText("Locked Periods CSV")).toBeNull();
   expect(screen.queryByRole("button", { name: "Save policy" })).toBeNull();
 });
+
+it("approves chosen requests and cancels a request from the lists", async () => {
+  show(<ApprovalsList />);
+  await screen.findByText("Time Entry #101");
+  fireEvent.click(screen.getByRole("checkbox", { name: "Choose this approval" }));
+  fireEvent.click(screen.getByRole("button", { name: "Approve chosen" }));
+  expect(await screen.findByText("No pending approvals")).toBeTruthy();
+  const cancel = screen.getAllByRole("button", { name: "Cancel request" })[0]!;
+  fireEvent.click(cancel);
+  expect(await screen.findByText("No pending requests")).toBeTruthy();
+});

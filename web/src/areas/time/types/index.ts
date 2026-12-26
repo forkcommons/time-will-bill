@@ -1,9 +1,9 @@
 // Written by `cargo test export_types`. Do not edit.
-export type { Approval } from "./Approval.ts";
 export type { BillingState } from "./BillingState.ts";
 export type { BulkResult } from "./BulkResult.ts";
 export type { ClientChoice } from "./ClientChoice.ts";
 export type { Copied } from "./Copied.ts";
+export type { CustomFieldChoice } from "./CustomFieldChoice.ts";
 export type { DayTab } from "./DayTab.ts";
 export type { DescriptionRule } from "./DescriptionRule.ts";
 export type { Entry } from "./Entry.ts";
