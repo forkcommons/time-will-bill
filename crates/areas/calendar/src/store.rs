@@ -9,8 +9,6 @@ use twb_core::rusqlite::{OptionalExtension, Row, params};
 use twb_core::serde_json::{Value, json};
 use twb_core::{Audience, Change, Date, Dec4, Error, Instant, Reader, Result, Tx, User};
 
-use crate::rules;
-
 #[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Event {
@@ -657,69 +655,4 @@ pub fn today_summary(r: &Reader, user: &User) -> Result<TodaySummary> {
         hours: Dec4::hours_from_seconds(seconds)?.round_to(2)?,
         projects,
     })
-}
-
-// ---------------------------------------------------------------- recurring blocks (read only)
-
-/// A recurring time block of the person. The old program only showed them in the calendar modal;
-/// their table and their doors belong to the timerules area (not built yet). See the report.
-#[derive(Debug, Clone, Serialize, TS)]
-pub struct RecurringBlock {
-    pub id: i64,
-    pub user_id: i64,
-    pub project_id: i64,
-    pub task_id: Option<i64>,
-    pub name: String,
-    pub recurrence: String,
-    pub weekdays: Option<String>,
-    pub start_time_local: String,
-    pub end_time_local: String,
-    pub starts_on: Option<Date>,
-    pub ends_on: Option<Date>,
-    pub is_active: bool,
-    pub notes: Option<String>,
-    pub tags: Option<String>,
-    pub billable: bool,
-    pub last_generated_at: Option<Instant>,
-    pub created_at: Instant,
-    pub updated_at: Instant,
-    pub project_name: Option<String>,
-    pub task_name: Option<String>,
-}
-
-pub fn recurring_blocks(r: &Reader, user_id: i64) -> Result<Vec<RecurringBlock>> {
-    let mut q = r.prepare(
-        "SELECT b.id, b.user_id, b.project_id, b.task_id, b.name, b.recurrence, b.weekdays,
-                b.start_time_local, b.end_time_local, b.starts_on, b.ends_on, b.is_active,
-                b.notes, b.tags, b.billable, b.last_generated_at, b.created_at, b.updated_at,
-                p.name, k.name
-         FROM recurring_blocks b LEFT JOIN projects p ON p.id = b.project_id
-             LEFT JOIN tasks k ON k.id = b.task_id
-         WHERE b.user_id = ?1 ORDER BY b.created_at DESC, b.id DESC",
-    )?;
-    let rows = q.query_map([user_id], |x| {
-        Ok(RecurringBlock {
-            id: x.get(0)?,
-            user_id: x.get(1)?,
-            project_id: x.get(2)?,
-            task_id: x.get(3)?,
-            name: x.get(4)?,
-            recurrence: x.get(5)?,
-            weekdays: x.get(6)?,
-            start_time_local: x.get(7)?,
-            end_time_local: x.get(8)?,
-            starts_on: x.get(9)?,
-            ends_on: x.get(10)?,
-            is_active: x.get(11)?,
-            notes: x.get(12)?,
-            tags: x.get(13)?,
-            billable: x.get(14)?,
-            last_generated_at: x.get(15)?,
-            created_at: x.get(16)?,
-            updated_at: x.get(17)?,
-            project_name: x.get(18)?,
-            task_name: x.get(19)?,
-        })
-    })?;
-    Ok(rows.collect::<twb_core::rusqlite::Result<_>>()?)
 }

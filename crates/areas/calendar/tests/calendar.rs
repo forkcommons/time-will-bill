@@ -1073,37 +1073,3 @@ async fn a_child_event_goes_when_its_parent_goes() {
         .await;
     assert_eq!(left, 0);
 }
-
-#[tokio::test]
-async fn the_calendar_lists_the_recurring_blocks_of_the_person() {
-    let app = app().await;
-    let (ann, bob) = (app.member().await, app.member().await);
-    let w = seed(&app, bob.user_id, ann.user_id).await;
-    let owner = ann.user_id;
-    app.write(move |tx| {
-        let now = tx.now();
-        tx.execute(
-            "INSERT INTO recurring_blocks (user_id, project_id, task_id, name, recurrence, weekdays,
-                 start_time_local, end_time_local, is_active, billable, created_at, updated_at)
-             VALUES (?1, ?2, ?3, 'Morning design', 'weekly', 'mon,wed', '09:00', '11:00', 1, 1, ?4, ?4)",
-            params![owner, w.project, w.task, now],
-        )?;
-        Ok(())
-    })
-    .await;
-    let reply = ann.get("/api/v1/calendar/recurring-blocks").await;
-    assert_eq!(reply.status, 200, "{}", reply.json);
-    let blocks = reply.json["blocks"].as_array().unwrap();
-    assert_eq!(blocks.len(), 1);
-    assert_eq!(blocks[0]["name"], "Morning design");
-    assert_eq!(blocks[0]["project_name"], "Alpha work");
-    assert_eq!(blocks[0]["task_name"], "Design");
-    assert_eq!(blocks[0]["start_time_local"], "09:00");
-    assert_eq!(blocks[0]["weekdays"], "mon,wed");
-    assert_eq!(blocks[0]["is_active"], true);
-    assert_eq!(
-        bob.get("/api/v1/calendar/recurring-blocks").await.json["blocks"],
-        json!([])
-    );
-    let _ = w.client;
-}

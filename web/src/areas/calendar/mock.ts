@@ -1,15 +1,6 @@
 // The pretend program for this area: used by `npm run dev`, the walk and tests.
 import { ok, problem, type MockRoute } from "../../../mock/handle.ts";
-import type {
-  CalendarEntry,
-  CalendarOverlay,
-  CalendarTask,
-  DataReply,
-  Event,
-  OptionsReply,
-  RecurringBlock,
-  TypeColors,
-} from "./types/index.ts";
+import type { CalendarEntry, CalendarOverlay, CalendarTask, DataReply, Event, OptionsReply, TypeColors } from "./types/index.ts";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const day = (offset: number) => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
@@ -128,30 +119,6 @@ export function mock(): MockRoute[] {
       leaveType: "Annual leave",
     },
   ];
-  const blocks: RecurringBlock[] = [
-    {
-      id: 1,
-      user_id: 1,
-      project_id: 1,
-      task_id: 1,
-      name: "Morning design",
-      recurrence: "weekly",
-      weekdays: "mon,wed",
-      start_time_local: "09:00",
-      end_time_local: "11:00",
-      starts_on: null,
-      ends_on: null,
-      is_active: true,
-      notes: null,
-      tags: null,
-      billable: true,
-      last_generated_at: null,
-      created_at: stamp,
-      updated_at: stamp,
-      project_name: "Example project",
-      task_name: "Design",
-    },
-  ];
   const find = (id: string | undefined) => events.find((e) => e.id === Number(id));
   const missing = () => problem(404, "Calendar event not found");
 
@@ -205,7 +172,6 @@ export function mock(): MockRoute[] {
 
   return [
     ["GET", "/api/v1/calendar/options", () => ok(options())],
-    ["GET", "/api/v1/calendar/recurring-blocks", () => ok({ blocks })],
     ["GET", "/api/calendar/data", () => {
       const reply: DataReply = {
         events,

@@ -58,7 +58,8 @@ import {
   timeText,
   zonedMs,
 } from "./parts.tsx";
-import type { CalendarEntry, DataReply, Event, OptionsReply, RecurringBlock } from "./types/index.ts";
+import type { RecurringBlock } from "../timerules/types/index.ts";
+import type { CalendarEntry, DataReply, Event, OptionsReply } from "./types/index.ts";
 
 type Selected =
   | { kind: "event"; id: number }
@@ -148,51 +149,86 @@ function Chip({
 }
 
 function RecurringDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const client = useQueryClient();
+  const toast = useToast();
+  const [block, setBlock] = useState<RecurringBlock | null>(null);
   const query = useQuery({
     queryKey: ["calendar", "recurring"],
-    queryFn: () => api.get<{ blocks: RecurringBlock[] }>(`${calendarApi}/recurring-blocks`),
+    queryFn: () => api.get<{ blocks: RecurringBlock[] }>("/api/v1/recurring-blocks"),
     enabled: open,
   });
+  const remove = async () => {
+    if (!block) return;
+    await api.del(`/api/v1/recurring-blocks/${block.id}`);
+    await client.invalidateQueries({ queryKey: ["calendar", "recurring"] });
+    toast(t("Recurring block deleted"));
+    setBlock(null);
+  };
   return (
-    <Dialog
-      open={open}
-      title={t("Recurring Time Blocks")}
-      onClose={onClose}
-      actions={<Button onClick={onClose}>{t("Close")}</Button>}
-    >
-      <Stack>
-        <p className="muted">{t("Manage your recurring time entry templates.")}</p>
-        <ErrorBox error={query.error} retry={() => void query.refetch()} />
-        {query.isPending && <Loading />}
-        {query.data && !query.data.blocks.length && <p className="muted">{t("No recurring blocks yet")}</p>}
-        {query.data?.blocks.map((block) => (
-          <Card key={block.id}>
-            <Row between>
-              <strong>
-                <Data>{block.name}</Data>
-              </strong>
-              <Badge tone={block.is_active ? "good" : "neutral"}>{block.is_active ? t("Active") : t("Inactive")}</Badge>
-            </Row>
-            <p className="muted">
-              <Data>{block.project_name ?? t("Unknown Project")}</Data>
-              {" · "}
-              <Data>{block.recurrence}</Data>
-              {block.weekdays ? (
-                <>
-                  {" ("}
-                  <Data>{block.weekdays}</Data>
-                  {")"}
-                </>
-              ) : null}
-              {" · "}
-              <span data-fmt="">
-                {block.start_time_local} – {block.end_time_local}
-              </span>
-            </p>
-          </Card>
-        ))}
-      </Stack>
-    </Dialog>
+    <>
+      <Dialog
+        open={open}
+        title={t("Recurring Time Blocks")}
+        onClose={onClose}
+        actions={
+          <>
+            <LinkButton small to="/recurring-blocks/new" variant="primary">
+              {t("New Recurring Block")}
+            </LinkButton>
+            <Button onClick={onClose}>{t("Close")}</Button>
+          </>
+        }
+      >
+        <Stack>
+          <p className="muted">{t("Manage your recurring time entry templates.")}</p>
+          <ErrorBox error={query.error} retry={() => void query.refetch()} />
+          {query.isPending && <Loading />}
+          {query.data && !query.data.blocks.length && <p className="muted">{t("No recurring blocks yet")}</p>}
+          {query.data?.blocks.map((item) => (
+            <Card key={item.id}>
+              <Row between>
+                <strong>
+                  <Data>{item.name}</Data>
+                </strong>
+                <Badge tone={item.is_active ? "good" : "neutral"}>{item.is_active ? t("Active") : t("Inactive")}</Badge>
+              </Row>
+              <p className="muted">
+                <Data>{item.project_name ?? t("Unknown Project")}</Data>
+                {" · "}
+                <Data>{item.recurrence}</Data>
+                {item.weekdays ? (
+                  <>
+                    {" ("}
+                    <Data>{item.weekdays}</Data>
+                    {")"}
+                  </>
+                ) : null}
+                {" · "}
+                <span data-fmt="">
+                  {item.start_time_local} – {item.end_time_local}
+                </span>
+              </p>
+              <Row>
+                <LinkButton small to={`/recurring-blocks/${item.id}/edit`}>
+                  {t("Edit")}
+                </LinkButton>
+                <Button small variant="danger" onClick={() => setBlock(item)}>
+                  {t("Delete")}
+                </Button>
+              </Row>
+            </Card>
+          ))}
+        </Stack>
+      </Dialog>
+      <ConfirmDelete
+        open={block !== null}
+        title={t("Delete Recurring Block")}
+        lost={t("Are you sure you want to delete this recurring block?")}
+        label={t("Delete")}
+        onClose={() => setBlock(null)}
+        onDelete={remove}
+      />
+    </>
   );
 }
 

@@ -21,7 +21,7 @@ F02163,route:GET /api/calendar/data;test:twb-calendar::the_calendar_data_shows_e
 F02164,route:GET /api/v1/calendar/events;test:twb-calendar::event_v1_api_creates_lists_changes_and_deletes,
 F02165,screen:/calendar/new,date and time query parameters fill the new event form
 F02166,screen:/calendar,view and date query parameters
-F02167,"none:old Flask redirect alias to the integrations pages, calendar integrations are in the calsync area (not built)",
+F02167,route:POST /api/v1/calendar-integrations/{id}/disconnect;screen:/calendar/integrations,calendar integrations are in the calsync area
 F02168,screen:/calendar,
 F02169,screen:/calendar,
 F02170,screen:/calendar;route:GET /api/calendar/export,old /api/calendar/export path kept
@@ -50,8 +50,8 @@ F02192,screen:/calendar,
 F02193,screen:/calendar,
 F02194,screen:/calendar,
 F02195,screen:/calendar,
-F02196,none:the old button went to a page that did not exist in the old program (empty shell),
-F02197,screen:/calendar;route:GET /api/v1/calendar/recurring-blocks,"opens the recurring blocks dialog, read from recurring_blocks with SQL"
+F02196,screen:/recurring-blocks/new,recurring blocks are in the timerules area
+F02197,screen:/calendar;route:GET /api/v1/recurring-blocks,"opens the recurring blocks dialog, data from the timerules area"
 F02198,screen:/calendar;route:PUT /api/v1/settings/{page};setting:calendar_color_events,
 F02199,screen:/calendar,
 F02200,screen:/calendar,
@@ -137,8 +137,8 @@ F02279,screen:/calendar,
 F02280,screen:/calendar/:id,
 F02281,screen:/calendar/:id/edit,
 F02282,screen:/calendar/new,
-F02283,"none:old Flask redirect alias to the integrations page, calendar integrations are in the calsync area (not built)",
-F02284,"none:old Flask redirect alias to the integrations page, calendar integrations are in the calsync area (not built)",
+F02283,screen:/calendar/integrations,calendar integrations are in the calsync area
+F02284,route:GET /api/v1/calendar-integrations/google/connect;screen:/calendar/integrations,calendar integrations are in the calsync area
 F02285,kit:Dialog,dialogs close with Escape
 F02286,setting:calendar_color_events;test:twb-calendar::each_person_keeps_the_own_calendar_settings,
 F02287,setting:calendar_color_tasks;test:twb-calendar::each_person_keeps_the_own_calendar_settings,

@@ -42,11 +42,6 @@ pub fn area() -> Area {
                     Need::signed_in(),
                     api::resize_event,
                 )
-                .get(
-                    "/api/v1/calendar/recurring-blocks",
-                    Need::signed_in(),
-                    api::recurring_blocks,
-                )
                 .get("/api/calendar/export", Need::signed_in(), api::export)
                 .get("/api/summary/today", Need::signed_in(), api::summary_today)
         })
@@ -86,7 +81,6 @@ twb_core::export_types!(
     store::ClientChoice,
     store::TaskChoice,
     store::TodaySummary,
-    store::RecurringBlock,
     rules::TypeColors,
     api::CalendarTask,
     api::CalendarEntry,
