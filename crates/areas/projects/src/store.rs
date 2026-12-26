@@ -6,8 +6,8 @@ use ts_rs::TS;
 use twb_core::axum::http::StatusCode;
 use twb_core::rusqlite::{Connection, OptionalExtension, Row, params};
 use twb_core::{
-    Change, Date, Dec4, Error, Filter, Instant, ListQuery, ListSpec, Page, Reader, Result, Tx,
-    User, list,
+    Audience, Change, Date, Dec4, Error, Filter, Instant, ListQuery, ListSpec, Page, Reader,
+    Result, Tx, User, list,
 };
 
 use crate::rules::{self, BillingType, Status};
@@ -243,26 +243,7 @@ fn entry_rows(r: &Reader, project_id: i64, budget: bool) -> Result<Vec<EntryRate
     Ok(rows)
 }
 
-fn override_rate(
-    r: &Reader,
-    project_id: i64,
-    user_id: Option<i64>,
-    day: Date,
-) -> Result<Option<Dec4>> {
-    Ok(r.query_row(
-        "SELECT hourly_rate FROM rate_overrides
-         WHERE project_id = ?1 AND user_id IS ?2
-           AND (effective_from IS NULL OR effective_from <= ?3)
-           AND (effective_to IS NULL OR effective_to >= ?3)
-         ORDER BY (effective_from IS NULL) ASC, effective_from DESC, id DESC LIMIT 1",
-        params![project_id, user_id, day],
-        |x| x.get(0),
-    )
-    .optional()?)
-}
-
-/// The configured rate for an entry: person override, task price, project override, project, client.
-/// `twb_prices::price_for` answers this once the prices area is built.
+/// The configured rate for an entry, from the one price order of the prices area.
 fn configured_rate(r: &Reader, raw: &RawProject, e: &EntryRate) -> Result<(Dec4, bool)> {
     let query = twb_prices::PriceQuery {
         user_id: e.user_id,
@@ -271,51 +252,11 @@ fn configured_rate(r: &Reader, raw: &RawProject, e: &EntryRate) -> Result<(Dec4,
         task_id: e.task_id,
         work_date: e.work_date,
     };
-    if let Ok(price) = twb_prices::price_for(r, &query) {
-        return Ok(match price.rate {
-            Some(rate) => (rate, true),
-            None => (Dec4::ZERO, false),
-        });
-    }
-    // The prices area is not built yet: the same order of rules, from the tables.
-    if let Some(rate) = override_rate(r, raw.id, Some(e.user_id), e.work_date)? {
-        return Ok((rate, true));
-    }
-    if let Some(task_id) = e.task_id
-        && let Some((project_id, rate)) = r
-            .query_row(
-                "SELECT project_id, hourly_rate FROM tasks WHERE id = ?1",
-                [task_id],
-                |x| Ok((x.get::<_, i64>(0)?, x.get::<_, Option<Dec4>>(1)?)),
-            )
-            .optional()?
-        && project_id == raw.id
-        && let Some(rate) = rate
-    {
-        return Ok((rate, true));
-    }
-    if let Some(rate) = override_rate(r, raw.id, None, e.work_date)? {
-        return Ok((rate, true));
-    }
-    if let Some(rate) = raw.hourly_rate
-        && !rate.is_zero()
-    {
-        return Ok((rate, true));
-    }
-    let default_rate: Option<Dec4> = r
-        .query_row(
-            "SELECT default_hourly_rate FROM clients WHERE id = ?1",
-            [raw.client_id],
-            |x| x.get(0),
-        )
-        .optional()?
-        .flatten();
-    if let Some(rate) = default_rate
-        && !rate.is_zero()
-    {
-        return Ok((rate, true));
-    }
-    Ok((Dec4::ZERO, false))
+    let price = twb_prices::price_for(r, &query)?;
+    Ok(match price.rate {
+        Some(rate) => (rate, true),
+        None => (Dec4::ZERO, false),
+    })
 }
 
 pub fn hours_of(seconds: i64) -> Result<Dec4> {
@@ -344,21 +285,20 @@ pub fn billable_money(r: &Reader, raw: &RawProject, budget: bool) -> Result<Dec4
 }
 
 fn costs_total(r: &Reader, project_id: i64) -> Result<(Dec4, Dec4)> {
-    let (all, billable): (Dec4, Dec4) = r.query_row(
-        "SELECT coalesce(sum(amount), 0), coalesce(sum(CASE WHEN billable = 1 THEN amount ELSE 0 END), 0)
-         FROM project_costs WHERE project_id = ?1",
-        [project_id],
-        |x| Ok((x.get(0)?, x.get(1)?)),
+    let costs = twb_prices::projectcosts::of_project(
+        r,
+        project_id,
+        &twb_prices::projectcosts::Which::default(),
     )?;
-    Ok((all, billable))
+    Ok((
+        twb_prices::projectcosts::total(&costs)?,
+        twb_prices::projectcosts::total_billable(&costs)?,
+    ))
 }
 
 fn fees_total(r: &Reader, project_id: i64) -> Result<Dec4> {
-    Ok(r.query_row(
-        "SELECT coalesce(sum(amount), 0) FROM project_fees WHERE project_id = ?1",
-        [project_id],
-        |x| x.get(0),
-    )?)
+    let fees = twb_prices::fees::of_project(r, project_id)?;
+    twb_prices::fees::total(&fees)
 }
 
 fn is_favorite(r: &Reader, user_id: i64, project_id: i64) -> Result<bool> {
@@ -796,9 +736,10 @@ pub fn create(tx: &Tx, user: &User, new: NewProject) -> Result<Project> {
     let raw = raw_by_id(tx, id)?.ok_or_else(|| Error::internal("project was not saved"))?;
     let project = project_view(tx, raw, user)?;
     tx.log(Change::created("project", id, &project.name).after(&project))?;
-    tx.event(
+    tx.event_for(
         "project.created",
         json!({"id": id, "project_id": id, "client_id": client_id}),
+        &Audience::new().project(id),
     )?;
     Ok(project)
 }
@@ -824,12 +765,8 @@ pub struct Edit {
     pub archive_reason: Option<String>,
 }
 
-fn has_billed_fee(c: &Connection, project_id: i64) -> Result<bool> {
-    Ok(c.query_row(
-        "SELECT EXISTS (SELECT 1 FROM project_fees WHERE project_id = ?1 AND invoice_item_id IS NOT NULL)",
-        [project_id],
-        |x| x.get::<_, i64>(0),
-    )? != 0)
+fn has_billed_fee(tx: &Tx, project_id: i64) -> Result<bool> {
+    twb_prices::fees::has_billed(tx, project_id)
 }
 
 pub fn update(tx: &Tx, user: &User, id: i64, edit: Edit) -> Result<Project> {
@@ -859,12 +796,8 @@ pub fn update(tx: &Tx, user: &User, id: i64, edit: Edit) -> Result<Project> {
         billing_type = BillingType::Nonbillable;
     }
     let (billable, is_fixed_fee) = billing_type.flags();
-    if old_raw.is_fixed_fee && !is_fixed_fee && has_billed_fee(tx, id)? {
-        return Err(Error::new(
-            StatusCode::BAD_REQUEST,
-            "has_billed_fees",
-            "This project has a fee on a bill. Take the fee off its bill before billing the project hourly.",
-        ));
+    if old_raw.is_fixed_fee && !is_fixed_fee {
+        twb_prices::fees::check_fixed_fee_change(tx, id, is_fixed_fee)?;
     }
     let hourly_rate = match edit.hourly_rate {
         Some(Some(rate)) => Some(rules::money_non_negative(
@@ -982,6 +915,18 @@ pub fn update(tx: &Tx, user: &User, id: i64, edit: Edit) -> Result<Project> {
             id,
         ],
     )?;
+    if old_raw.client_id != client_id
+        || old_raw.billable != billable
+        || old_raw.is_fixed_fee != is_fixed_fee
+    {
+        let ids: Vec<i64> = {
+            let mut q =
+                tx.prepare("SELECT id FROM time_entries WHERE project_id = ?1 ORDER BY id")?;
+            let rows = q.query_map([id], |x| x.get(0))?;
+            rows.collect::<twb_core::rusqlite::Result<_>>()?
+        };
+        twb_prices::snapshot::pin_moved(tx, &ids)?;
+    }
     let raw = raw_by_id(tx, id)?.ok_or_else(|| Error::not_found("Project not found"))?;
     let project = project_view(tx, raw, user)?;
     tx.log(
@@ -990,14 +935,23 @@ pub fn update(tx: &Tx, user: &User, id: i64, edit: Edit) -> Result<Project> {
             .after(&project),
     )?;
     if old_raw.status != Status::Archived && status == Status::Archived {
-        tx.event(
+        tx.event_for(
             "project.archived",
             json!({"id": id, "project_id": id, "reason": project.archived_reason}),
+            &Audience::new().project(id),
         )?;
     } else if old_raw.status == Status::Archived && status != Status::Archived {
-        tx.event("project.unarchived", json!({"id": id, "project_id": id}))?;
+        tx.event_for(
+            "project.unarchived",
+            json!({"id": id, "project_id": id}),
+            &Audience::new().project(id),
+        )?;
     } else {
-        tx.event("project.updated", json!({"id": id, "project_id": id}))?;
+        tx.event_for(
+            "project.updated",
+            json!({"id": id, "project_id": id}),
+            &Audience::new().project(id),
+        )?;
     }
     Ok(project)
 }
@@ -1025,9 +979,10 @@ pub fn archive(tx: &Tx, user: &User, id: i64, reason: Option<String>) -> Result<
             .before(&before)
             .after(&project),
     )?;
-    tx.event(
+    tx.event_for(
         "project.archived",
         json!({"id": id, "project_id": id, "reason": project.archived_reason}),
+        &Audience::new().project(id),
     )?;
     Ok(project)
 }
@@ -1054,7 +1009,11 @@ pub fn unarchive(tx: &Tx, user: &User, id: i64) -> Result<Project> {
             .before(&before)
             .after(&project),
     )?;
-    tx.event("project.unarchived", json!({"id": id, "project_id": id}))?;
+    tx.event_for(
+        "project.unarchived",
+        json!({"id": id, "project_id": id}),
+        &Audience::new().project(id),
+    )?;
     Ok(project)
 }
 
@@ -1097,9 +1056,17 @@ pub fn set_status(tx: &Tx, user: &User, id: i64, status: Status) -> Result<Proje
             .after(&project),
     )?;
     if before.status == Status::Archived && status != Status::Archived {
-        tx.event("project.unarchived", json!({"id": id, "project_id": id}))?;
+        tx.event_for(
+            "project.unarchived",
+            json!({"id": id, "project_id": id}),
+            &Audience::new().project(id),
+        )?;
     } else {
-        tx.event("project.updated", json!({"id": id, "project_id": id}))?;
+        tx.event_for(
+            "project.updated",
+            json!({"id": id, "project_id": id}),
+            &Audience::new().project(id),
+        )?;
     }
     Ok(project)
 }
@@ -1120,19 +1087,12 @@ pub fn delete_children(tx: &Tx, id: i64) -> Result<()> {
         [id],
     )?;
     tx.execute("DELETE FROM tasks WHERE project_id = ?1", [id])?;
-    tx.execute("DELETE FROM project_costs WHERE project_id = ?1", [id])?;
-    tx.execute(
-        "DELETE FROM recurring_project_costs WHERE project_id = ?1",
-        [id],
-    )?;
-    tx.execute("DELETE FROM project_fees WHERE project_id = ?1", [id])?;
-    tx.execute("DELETE FROM extra_goods WHERE project_id = ?1", [id])?;
+    twb_prices::forget_project(tx, id)?;
     tx.execute(
         "DELETE FROM project_attachments WHERE project_id = ?1",
         [id],
     )?;
     tx.execute("DELETE FROM project_members WHERE project_id = ?1", [id])?;
-    tx.execute("DELETE FROM rate_overrides WHERE project_id = ?1", [id])?;
     tx.execute(
         "DELETE FROM user_favorite_projects WHERE project_id = ?1",
         [id],
@@ -1178,7 +1138,11 @@ pub fn delete(tx: &Tx, user: &User, id: i64) -> Result<()> {
     delete_children(tx, id)?;
     tx.execute("DELETE FROM projects WHERE id = ?1", [id])?;
     tx.log(Change::deleted("project", id, &project.name).before(&project))?;
-    tx.event("project.deleted", json!({"id": id, "project_id": id}))?;
+    tx.event_for(
+        "project.deleted",
+        json!({"id": id, "project_id": id}),
+        &Audience::new().project(id),
+    )?;
     Ok(())
 }
 
@@ -1294,9 +1258,10 @@ pub fn set_members(
             .describe(format!("Changed who may track time on \"{}\"", raw.name))
             .after(&after),
     )?;
-    tx.event(
+    tx.event_for(
         "project.updated",
         json!({"id": project_id, "project_id": project_id}),
+        &Audience::new().project(project_id),
     )?;
     Ok(after)
 }
@@ -1529,13 +1494,6 @@ pub fn duplicate(tx: &Tx, user: &User, id: i64) -> Result<Project> {
         )?;
     }
 
-    // Rate overrides.
-    tx.execute(
-        "INSERT INTO rate_overrides (project_id, user_id, hourly_rate, effective_from, effective_to, created_at, updated_at)
-         SELECT ?1, user_id, hourly_rate, effective_from, effective_to, ?2, ?2 FROM rate_overrides WHERE project_id = ?3",
-        params![new_id, now, id],
-    )?;
-
     // Members.
     tx.execute(
         "INSERT INTO project_members (project_id, user_id, role)
@@ -1543,12 +1501,10 @@ pub fn duplicate(tx: &Tx, user: &User, id: i64) -> Result<Project> {
         params![new_id, id],
     )?;
 
-    // Fees, unbilled in the copy (they belong to no bill).
-    tx.execute(
-        "INSERT INTO project_fees (project_id, name, fee_date, amount, created_by, created_at)
-         SELECT ?1, name, fee_date, amount, ?2, ?3 FROM project_fees WHERE project_id = ?4",
-        params![new_id, user.id, now, id],
-    )?;
+    // Prices, fees and goods belong to the prices area; it copies its own tables.
+    twb_prices::lines::copy_project_prices(tx, id, new_id)?;
+    twb_prices::fees::copy_project(tx, id, new_id, user.id)?;
+    twb_prices::goods::copy_project(tx, id, new_id, user.id)?;
 
     let raw = raw_by_id(tx, new_id)?.ok_or_else(|| Error::internal("copy not saved"))?;
     let project = project_view(tx, raw, user)?;
@@ -1557,119 +1513,12 @@ pub fn duplicate(tx: &Tx, user: &User, id: i64) -> Result<Project> {
             .describe(format!("Copied project \"{}\"", source.name))
             .after(&project),
     )?;
-    tx.event(
+    tx.event_for(
         "project.created",
         json!({"id": new_id, "project_id": new_id, "client_id": source.client_id, "copied_from": id}),
+        &Audience::new().project(new_id),
     )?;
     Ok(project)
-}
-
-// ---------------------------------------------------------------------------
-// Reprice unbilled hours
-// ---------------------------------------------------------------------------
-
-#[derive(Debug, Clone, Serialize, TS)]
-pub struct RepriceResult {
-    pub checked: i64,
-    pub changed: i64,
-    pub no_rate: i64,
-    pub skipped_billed: i64,
-    pub old_amount: Dec4,
-    pub new_amount: Dec4,
-}
-
-fn active_link(c: &Connection, entry_id: i64) -> Result<bool> {
-    Ok(c.query_row(
-        "SELECT EXISTS (SELECT 1 FROM invoice_time_links WHERE time_entry_id = ?1 AND released_at IS NULL)",
-        [entry_id],
-        |x| x.get::<_, i64>(0),
-    )? != 0)
-}
-
-/// Give every unbilled entry of one project the configured price of today's settings (old reprice_unbilled).
-pub fn reprice_unbilled(tx: &Tx, project_id: i64, dry_run: bool) -> Result<RepriceResult> {
-    let raw = raw_by_id(tx, project_id)?.ok_or_else(|| Error::not_found("Project not found"))?;
-    let mut q = tx.prepare(
-        "SELECT id, user_id, client_id, task_id, work_date, coalesce(duration_seconds, 0), billable_rate, billable, paid
-         FROM time_entries WHERE project_id = ?1 ORDER BY id",
-    )?;
-    let entries = q
-        .query_map([project_id], |x| {
-            Ok(EntryRate {
-                id: x.get(0)?,
-                user_id: x.get(1)?,
-                client_id: x.get(2)?,
-                task_id: x.get(3)?,
-                work_date: x.get(4)?,
-                duration_seconds: x.get(5)?,
-                billable_rate: x.get(6)?,
-                billable: x.get(7)?,
-                paid: x.get(8)?,
-            })
-        })?
-        .collect::<twb_core::rusqlite::Result<Vec<_>>>()?;
-    drop(q);
-    let mut result = RepriceResult {
-        checked: 0,
-        changed: 0,
-        no_rate: 0,
-        skipped_billed: 0,
-        old_amount: Dec4::ZERO,
-        new_amount: Dec4::ZERO,
-    };
-    let now = tx.now();
-    for e in &entries {
-        result.checked += 1;
-        if e.paid || active_link(tx, e.id)? {
-            result.skipped_billed += 1;
-            continue;
-        }
-        let (configured, found) = configured_rate(tx, &raw, e)?;
-        let hours = if e.billable {
-            hours_of(e.duration_seconds)?
-        } else {
-            Dec4::ZERO
-        };
-        if !found {
-            result.no_rate += 1;
-            continue;
-        }
-        let new_rate = configured.round_to(2)?;
-        let old_rate = match e.billable_rate {
-            Some(rate) => rate.round_to(2)?,
-            None => new_rate,
-        };
-        if !hours.is_zero() {
-            result.old_amount = result.old_amount.add(hours.mul(old_rate)?)?;
-            result.new_amount = result.new_amount.add(hours.mul(new_rate)?)?;
-        }
-        let differs = match e.billable_rate {
-            Some(stored) => stored != configured,
-            None => true,
-        };
-        if differs {
-            result.changed += 1;
-            if !dry_run {
-                tx.execute(
-                    "UPDATE time_entries SET billable_rate = ?1, updated_at = ?2 WHERE id = ?3",
-                    params![configured, now, e.id],
-                )?;
-            }
-        }
-    }
-    result.old_amount = result.old_amount.round_to(2)?;
-    result.new_amount = result.new_amount.round_to(2)?;
-    if !dry_run && result.changed > 0 {
-        tx.log(
-            Change::new("repriced", "project", project_id, &raw.name)
-                .describe(format!(
-                    "Used the current prices for {} unbilled time entries on \"{}\"",
-                    result.changed, raw.name
-                ))
-                .after(&result),
-        )?;
-    }
-    Ok(result)
 }
 
 /// The price of one entry: its saved rate (to cents) else the configured rate.

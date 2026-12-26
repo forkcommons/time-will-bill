@@ -2,7 +2,8 @@
 //!
 //! With `--background`, it starts `twb` and becomes `twb` (for the LaunchAgent).
 //! Without it, it starts `twb` in the background when needed, then opens the
-//! browser at http://127.0.0.1:8088/.
+//! browser at the setup link in `setup.link` when the first setup is open, else
+//! at http://127.0.0.1:8088/.
 
 use std::env;
 use std::io::{Read, Write};
@@ -33,6 +34,22 @@ fn twb_path() -> PathBuf {
         },
         Err(_) => PathBuf::from("twb"),
     }
+}
+
+/// The link for the first setup: `setup.link` in the data folder, when there is one.
+fn setup_link(data: &PathBuf) -> Option<String> {
+    let text = std::fs::read_to_string(data.join("setup.link")).ok()?;
+    let link = text.trim();
+    if link.is_empty() {
+        None
+    } else {
+        Some(link.to_owned())
+    }
+}
+
+/// What the browser opens: the setup link of an open first setup, else the start page.
+fn open_url(data: &PathBuf) -> String {
+    setup_link(data).unwrap_or_else(|| format!("http://127.0.0.1:{PORT}/"))
 }
 
 fn health_ok() -> bool {
@@ -68,12 +85,18 @@ fn twb_command(twb: &PathBuf, data: &PathBuf) -> Command {
     command
 }
 
+#[cfg(unix)]
 fn run_background(twb: &PathBuf, data: &PathBuf) {
     let mut command = twb_command(twb, data);
     use std::os::unix::process::CommandExt;
     let error = command.exec();
     eprintln!("Time Will Bill cannot start {}: {error}", twb.display());
     std::process::exit(1);
+}
+
+#[cfg(not(unix))]
+fn run_background(_twb: &PathBuf, _data: &PathBuf) {
+    // The package is for macOS only; the test build on Windows needs this to compile.
 }
 
 fn main() {
@@ -110,12 +133,35 @@ fn main() {
         }
     }
 
-    let url = format!("http://127.0.0.1:{PORT}/");
+    let url = open_url(&data);
     match Command::new("/usr/bin/open").arg(&url).status() {
         Ok(_) => {}
         Err(error) => {
             eprintln!("Cannot open the browser: {error}");
             std::process::exit(1);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_launcher_opens_the_setup_link_when_there_is_one() {
+        let dir = std::env::temp_dir().join(format!("twb-launcher-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(
+            open_url(&dir),
+            format!("http://127.0.0.1:{PORT}/"),
+            "no first setup open"
+        );
+        std::fs::write(
+            dir.join("setup.link"),
+            "https://office.example.com/setup#code=abc\n",
+        )
+        .unwrap();
+        assert_eq!(open_url(&dir), "https://office.example.com/setup#code=abc");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

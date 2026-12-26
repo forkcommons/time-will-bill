@@ -22,6 +22,8 @@ pub struct Fee {
     pub amount: Dec4,
     pub invoice_id: Option<i64>,
     pub invoice_item_id: Option<i64>,
+    pub is_billed: bool,
+    pub invoice_number: Option<String>,
     pub created_by: Option<i64>,
     pub created_at: Instant,
 }
@@ -47,8 +49,11 @@ fn refuse(code: &'static str, message: &str) -> Error {
     }
 }
 
+/// The old columns and the bill a fee sits on.
+const FROM: &str = "project_fees f LEFT JOIN invoices i ON i.id = f.invoice_id";
 const COLUMNS: &str =
-    "id, project_id, name, fee_date, amount, invoice_id, invoice_item_id, created_by, created_at";
+    "f.id, f.project_id, f.name, f.fee_date, f.amount, f.invoice_id, f.invoice_item_id,
+    f.invoice_item_id IS NOT NULL, i.invoice_number, f.created_by, f.created_at";
 
 fn read(x: &Row) -> twb_core::rusqlite::Result<Fee> {
     Ok(Fee {
@@ -59,14 +64,16 @@ fn read(x: &Row) -> twb_core::rusqlite::Result<Fee> {
         amount: x.get(4)?,
         invoice_id: x.get(5)?,
         invoice_item_id: x.get(6)?,
-        created_by: x.get(7)?,
-        created_at: x.get(8)?,
+        is_billed: x.get(7)?,
+        invoice_number: x.get(8)?,
+        created_by: x.get(9)?,
+        created_at: x.get(10)?,
     })
 }
 
 pub fn get(r: &Reader, id: i64) -> Result<Fee> {
     r.query_row(
-        &format!("SELECT {COLUMNS} FROM project_fees WHERE id = ?1"),
+        &format!("SELECT {COLUMNS} FROM {FROM} WHERE f.id = ?1"),
         [id],
         read,
     )
@@ -76,14 +83,19 @@ pub fn get(r: &Reader, id: i64) -> Result<Fee> {
 
 fn list(r: &Reader, filter: &str, value: i64) -> Result<Vec<Fee>> {
     let mut q = r.prepare(&format!(
-        "SELECT {COLUMNS} FROM project_fees WHERE {filter} ORDER BY fee_date, id"
+        "SELECT {COLUMNS} FROM {FROM} WHERE {filter} ORDER BY f.fee_date, f.id"
     ))?;
     let rows = q.query_map([value], read)?;
     Ok(rows.collect::<twb_core::rusqlite::Result<_>>()?)
 }
 
 pub fn of_project(r: &Reader, project_id: i64) -> Result<Vec<Fee>> {
-    list(r, "project_id = ?1", project_id)
+    list(r, "f.project_id = ?1", project_id)
+}
+
+/// Sum of these fees.
+pub fn total(fees: &[Fee]) -> Result<Dec4> {
+    Dec4::sum(fees.iter().map(|f| f.amount))
 }
 
 fn clean(input: &FeeInput) -> Result<(String, Date, Dec4)> {
@@ -224,13 +236,30 @@ pub fn check_fixed_fee_change(r: &Reader, project_id: i64, fixed: bool) -> Resul
 /// Unbilled fees of fixed fee projects, oldest first; with `invoice` also the fees on that draft.
 pub fn unbilled(r: &Reader, project_ids: &[i64], invoice: Option<i64>) -> Result<Vec<Fee>> {
     let mut q = r.prepare(&format!(
-        "SELECT {COLUMNS} FROM project_fees f WHERE project_id IN (SELECT value FROM json_each(?1))
+        "SELECT {COLUMNS} FROM {FROM} WHERE f.project_id IN (SELECT value FROM json_each(?1))
            AND EXISTS (SELECT 1 FROM projects p WHERE p.id = f.project_id AND p.is_fixed_fee = 1)
-           AND (invoice_item_id IS NULL OR invoice_id IS ?2 AND ?2 IS NOT NULL)
-         ORDER BY fee_date, id"
+           AND (f.invoice_item_id IS NULL OR f.invoice_id IS ?2 AND ?2 IS NOT NULL)
+         ORDER BY f.fee_date, f.id"
     ))?;
     let rows = q.query_map(params![serde_json::to_string(project_ids)?, invoice], read)?;
     Ok(rows.collect::<twb_core::rusqlite::Result<_>>()?)
+}
+
+/// "Copy a project": its fees go to the copy, on no bill, with the copier as their creator.
+pub fn copy_project(tx: &Tx, from: i64, to: i64, user_id: i64) -> Result<usize> {
+    Ok(tx.execute(
+        "INSERT INTO project_fees (project_id, name, fee_date, amount, created_by, created_at)
+         SELECT ?1, name, fee_date, amount, ?2, ?3 FROM project_fees WHERE project_id = ?4",
+        params![to, user_id, tx.now(), from],
+    )?)
+}
+
+/// Removes the fees of a project that is deleted.
+pub fn delete_for_project(tx: &Tx, project_id: i64) -> Result<usize> {
+    Ok(tx.execute(
+        "DELETE FROM project_fees WHERE project_id = ?1",
+        [project_id],
+    )?)
 }
 
 /// The fees that may go on this draft, with the text of each line ("Project: fee"), in the order

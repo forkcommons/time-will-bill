@@ -47,7 +47,7 @@ function createFields(templates: TemplateOptions): Field[] {
       name: "number_format",
       label: t("Number format"),
       type: "text",
-      placeholder: "INV-{YYYY}-{SEQ}",
+      placeholder: t("INV-{YYYY}-{SEQ}", { YYYY: "{YYYY}", SEQ: "{SEQ}" }),
       help: t(
         "It becomes the default series of the entity; series for clients are added on its page. Empty: the series from Settings.",
       ),

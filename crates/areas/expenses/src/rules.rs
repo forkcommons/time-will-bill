@@ -162,9 +162,9 @@ pub fn parse_tax_rate(text: &str) -> Result<Dec4> {
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 pub struct Utilization {
     pub spent: Dec4,
-    pub budget: Dec4,
+    pub budget_amount: Dec4,
     pub utilization_percent: Dec4,
-    pub remaining: Dec4,
+    pub remaining_amount: Dec4,
     pub over_threshold: bool,
 }
 
@@ -184,9 +184,9 @@ pub fn utilization(
         spent.raw() as i128 * 100 >= budget.raw() as i128 * threshold_percent as i128;
     Ok(Some(Utilization {
         spent,
-        budget,
+        budget_amount: budget,
         utilization_percent,
-        remaining,
+        remaining_amount: remaining,
         over_threshold,
     }))
 }
@@ -300,7 +300,7 @@ mod tests {
     fn a_budget_utilization_is_exact_and_flags_the_threshold() {
         let u = utilization(d("750"), d("1000"), 80).unwrap().unwrap();
         assert_eq!(u.utilization_percent, d("75"));
-        assert_eq!(u.remaining, d("250"));
+        assert_eq!(u.remaining_amount, d("250"));
         assert!(!u.over_threshold);
         let over = utilization(d("800"), d("1000"), 80).unwrap().unwrap();
         assert_eq!(over.utilization_percent, d("80"));

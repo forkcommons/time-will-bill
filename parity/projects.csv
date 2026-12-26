@@ -227,7 +227,7 @@ F03023,route:GET /api/v1/projects/{id}/attachments,
 F03024,test:twb-projects::file_kinds_are_named_by_the_ending,
 F03025,test:twb-projects::file_kinds_are_named_by_the_ending,
 F03026,test:twb-projects::file_kinds_are_named_by_the_ending,
-F03027,test:twb-projects::fixed_fees_are_added_monthly_and_locked_on_a_bill,
+F03027,test:twb-prices::fixed_fees_are_added_monthly_and_locked_on_a_bill,
 F03028,test:twb-projects::the_list_shows_only_projects_this_person_may_see,core user scope
 F03029,merged:F03076,bills area: move project goods to a draft invoice
 F03030,test:twb-projects::the_list_shows_only_projects_this_person_may_see,core user scope
@@ -242,7 +242,7 @@ F03038,route:POST /api/v1/projects,
 F03039,route:POST /api/v1/project-templates/{id}/create-project,
 F03040,test:twb-projects::a_non_billable_client_makes_nonbillable_projects,
 F03041,event:project.created,chat area: listens for the project event
-F03042,test:twb-projects::fixed_fees_are_added_monthly_and_locked_on_a_bill,extras::fees_total_by_project
+F03042,test:twb-prices::fixed_fees_are_added_monthly_and_locked_on_a_bill,extras::fees_total_by_project
 F03043,event:project.created,chat area: listens for the project event
 F03044,route:GET /api/v1/projects,status=active by default
 F03045,route:GET /api/v1/projects,status=active by default
@@ -275,7 +275,7 @@ F03071,route:GET /api/v1/projects,
 F03072,event:project.archived,portal area: client survey on project close
 F03073,event:project.updated,chat area: listens for the project event
 F03074,merged:F03076,bills area: primary project of an invoice
-F03075,test:twb-projects::fixed_fees_are_added_monthly_and_locked_on_a_bill,
+F03075,test:twb-prices::fixed_fees_are_added_monthly_and_locked_on_a_bill,
 F03076,merged:F03265,bills area: projects of an invoice
 F03077,test:twb-projects::only_a_permitted_person_edits_or_deletes,
 F03078,route:GET /api/v1/projects;test:twb-projects::the_list_shows_only_projects_this_person_may_see,?q= searches name and description
@@ -391,11 +391,11 @@ F03187,route:GET /api/v1/projects,repeat tasks area: active projects
 F03188,route:GET /api/v1/projects/{id}/dashboard,analytics area
 F03189,test:twb-projects::only_a_permitted_person_edits_or_deletes,tasks area: milestones permission
 F03190,route:GET /api/v1/projects/{id},comments area
-F03191,test:twb-projects::reprice_unbilled_changes_only_unbilled_entries,rate service reads the entry project
-F03192,test:twb-projects::fixed_fees_are_added_monthly_and_locked_on_a_bill,
+F03191,test:twb-prices::reprice_unbilled_changes_only_unbilled_entries,rate service reads the entry project
+F03192,test:twb-prices::fixed_fees_are_added_monthly_and_locked_on_a_bill,
 F03193,screen:/projects/:id,
-F03194,test:twb-projects::fixed_fees_are_added_monthly_and_locked_on_a_bill,
-F03195,test:twb-projects::fixed_fees_are_added_monthly_and_locked_on_a_bill,
+F03194,test:twb-prices::fixed_fees_are_added_monthly_and_locked_on_a_bill,
+F03195,test:twb-prices::fixed_fees_are_added_monthly_and_locked_on_a_bill,
 F03196,event:project.archived,gamification area
 F03197,merged:F03265,pdf area: project card on a bill
 F03198,merged:F03265,pdf area: project description on a bill

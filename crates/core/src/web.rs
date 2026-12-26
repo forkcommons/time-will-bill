@@ -226,6 +226,13 @@ async fn filtered(response: Response, app: &App, user: &User) -> Response {
     let result: Result<Vec<u8>> = async {
         let bytes = to_bytes(body, usize::MAX).await.map_err(Error::internal)?;
         let mut value: Value = serde_json::from_slice(&bytes)?;
+        // The `fields` of an error hold texts for people, never prices: keep them as they are.
+        let error = parts.status.is_client_error() || parts.status.is_server_error();
+        let fields = if error {
+            value.as_object_mut().and_then(|m| m.remove("fields"))
+        } else {
+            None
+        };
         hide_keys(
             &mut value,
             &app.registry().all_price_keys,
@@ -233,6 +240,9 @@ async fn filtered(response: Response, app: &App, user: &User) -> Response {
             &app.registry().all_cost_keys,
             user.see_costs(),
         );
+        if let (Some(fields), Some(map)) = (fields, value.as_object_mut()) {
+            map.insert("fields".to_owned(), fields);
+        }
         Ok(serde_json::to_vec(&value)?)
     }
     .await;
@@ -274,6 +284,42 @@ pub(crate) fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
         .filter_map(|p| p.trim().split_once('='))
         .find(|(k, _)| *k == name)
         .map(|(_, v)| v.to_owned())
+}
+
+/// The host name of a `Host` header, without its port and in small letters.
+fn host_only(text: &str) -> String {
+    let text = text.trim().to_ascii_lowercase();
+    if let Some(rest) = text.strip_prefix('[')
+        && let Some((inside, _)) = rest.split_once(']')
+    {
+        return inside.to_owned();
+    }
+    match text.rsplit_once(':') {
+        Some((host, port)) if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) => {
+            host.to_owned()
+        }
+        _ => text,
+    }
+}
+
+/// The host name of `app_base_url`, in small letters.
+fn base_host(base: &str) -> Option<String> {
+    url::Url::parse(base.trim())
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_ascii_lowercase))
+}
+
+/// True when `https` should be on: a secure cookie stays off only for a direct plain http request
+/// to another host than `app_base_url` (the office network opened by address).
+fn cookie_https(trusted: bool, forwarded_https: bool, base: &str, host: &str) -> bool {
+    let base_https = base.trim().to_ascii_lowercase().starts_with("https://");
+    let direct_plain = !trusted && !forwarded_https;
+    let same_host = base_host(base).is_some_and(|b| b == host_only(host));
+    if direct_plain && !same_host {
+        false
+    } else {
+        (trusted && forwarded_https) || base_https
+    }
 }
 
 /// Asked from this computer itself: the connection, the address in the browser, and no sign of a proxy.
@@ -339,6 +385,7 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
     let user_agent =
         header_text(headers, "user-agent").map(|v| v.chars().take(300).collect::<String>());
     let has_csrf_header = headers.contains_key(auth::CSRF_HEADER);
+    let host_header = header_text(headers, "host").unwrap_or("").to_owned();
 
     let is_forwarded = ["x-forwarded-for", "x-real-ip", "forwarded"]
         .iter()
@@ -386,10 +433,11 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
             };
             let disabled: String = r.setting("disabled_module_ids")?;
             let disabled: BTreeSet<String> = serde_json::from_str(&disabled).unwrap_or_default();
-            // An https web address means a proxy in front, also one that is not listed.
+            // An https web address means a proxy in front, also one that is not listed. A browser
+            // on the office network that opens the plain address directly gets a cookie without
+            // `Secure`, or the browser would not keep it.
             let address: String = r.setting("app_base_url")?;
-            let https = (trusted && forwarded_https)
-                || address.trim().to_ascii_lowercase().starts_with("https://");
+            let https = cookie_https(trusted, forwarded_https, &address, &host_header);
             let person = match &who {
                 Who::Cookie(user, _) => Some(user.id),
                 Who::Key(key) => Some(key.user.id),
@@ -577,6 +625,21 @@ pub(crate) fn router(app: &App) -> Router {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_secure_flag_stays_off_only_for_a_plain_office_network_address() {
+        let base = "https://office.example.com";
+        assert!(cookie_https(false, false, base, "office.example.com"));
+        assert!(!cookie_https(false, false, base, "192.168.1.10:8088"));
+        assert!(!cookie_https(false, false, base, "192.168.1.10"));
+        // Through a proxy that says https, or with another base, the flag stays.
+        assert!(cookie_https(true, true, base, "192.168.1.10:8088"));
+        assert!(cookie_https(true, false, base, "192.168.1.10:8088"));
+        // No base at all: a direct plain request is not secure.
+        assert!(!cookie_https(false, false, "", "127.0.0.1:8088"));
+        assert_eq!(host_only("[::1]:8088"), "::1");
+        assert_eq!(host_only("Office.Example.com:443"), "office.example.com");
+    }
 
     #[test]
     fn only_a_direct_browser_on_this_computer_is_local() {

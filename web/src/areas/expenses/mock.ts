@@ -17,9 +17,9 @@ export function mock(): MockRoute[] {
   const monthStart = `${today.slice(0, 8)}01`;
   const util = (spent: number, budget: number, threshold: number): Utilization => ({
     spent,
-    budget,
+    budget_amount: budget,
     utilization_percent: Math.round((spent / budget) * 10000) / 100,
-    remaining: Math.round((budget - spent) * 100) / 100,
+    remaining_amount: Math.round((budget - spent) * 100) / 100,
     over_threshold: spent * 100 >= budget * threshold,
   });
   let categories: ExpenseCategory[] = [

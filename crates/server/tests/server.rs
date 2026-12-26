@@ -160,6 +160,10 @@ fn the_program_starts_and_answers_with_safe_headers() {
         for log in std::fs::read_dir(data.join("logs")).unwrap() {
             let text = std::fs::read_to_string(log.unwrap().path()).unwrap();
             assert!(!text.contains(code), "the code is not in the log");
+            assert!(
+                text.contains(&format!("twb setup-link --data {}", data.display())),
+                "the log names the exact setup-link command: {text}"
+            );
         }
         let setup = serde_json::json!({"office_name": "A Test Office", "username": "owner",
             "password": "a-test-password", "code": code});
@@ -357,4 +361,132 @@ async fn a_self_made_account_never_becomes_admin() {
         .post("/api/v1/auth/login", sign_up("Boss"))
         .await;
     assert_eq!(refused.status, 401, "{}", refused.json);
+}
+
+const SHORT_COMMON_NAMES: [&str; 7] = [
+    "budget",
+    "remaining",
+    "total",
+    "value",
+    "hours",
+    "quantity",
+    "count",
+];
+
+#[test]
+fn price_and_cost_keys_have_exact_names() {
+    let out = Command::new(env!("CARGO_BIN_EXE_twb"))
+        .arg("--describe")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let mut keys = Vec::new();
+    for part in ["price_keys", "cost_keys"] {
+        let list = v[part].as_array().unwrap_or_else(|| panic!("{part}"));
+        assert!(!list.is_empty(), "{part}");
+        for key in list {
+            let key = key.as_str().unwrap();
+            assert!(
+                !SHORT_COMMON_NAMES.contains(&key),
+                "{part} has the short common name {key}"
+            );
+            keys.push(key.to_owned());
+        }
+    }
+    assert!(keys.contains(&"budget_amount".to_owned()), "{keys:?}");
+    assert!(keys.contains(&"remaining_amount".to_owned()), "{keys:?}");
+}
+
+#[twb_core::tokio::test]
+async fn project_health_keeps_the_hours_budget_and_remaining_for_a_member() {
+    let app = TestApp::new(twb_server::areas()).await;
+    let admin = app.admin().await;
+    let client_id = app
+        .write(|tx| {
+            tx.execute(
+                "INSERT INTO clients (name, billable, status, created_at, updated_at)
+                 VALUES ('Harbour', 1, 'active', ?1, ?1)",
+                [tx.now()],
+            )?;
+            Ok(tx.last_insert_rowid())
+        })
+        .await;
+    let made = admin
+        .post(
+            "/api/v1/projects",
+            serde_json::json!({"name": "Hours", "client_id": client_id, "budget_amount": 1000, "estimated_hours": 10}),
+        )
+        .await;
+    assert_eq!(made.status, 201, "{}", made.json);
+    let id = made.json["project"]["id"].as_i64().unwrap();
+    let member = app
+        .with_permissions(&["view_projects", "view_clients"])
+        .await;
+    let health = member.get(&format!("/api/v1/projects/{id}/health")).await;
+    assert_eq!(health.status, 200, "{}", health.json);
+    let hours = &health.json["health"]["hours"];
+    assert_eq!(hours["budget"], serde_json::json!(10), "{}", health.json);
+    assert_eq!(hours["remaining"], serde_json::json!(10), "{}", health.json);
+}
+
+#[twb_core::tokio::test]
+async fn the_system_page_lists_the_jobs_of_all_areas() {
+    let app = TestApp::new(twb_server::areas()).await;
+    let admin = app.admin().await;
+    let seen = admin.get("/api/v1/system").await;
+    assert_eq!(seen.status, 200, "{}", seen.json);
+    let jobs = seen.json["jobs"].as_array().unwrap();
+    for name in [
+        "core.mail",
+        "core.cleanup",
+        "prices.recurring_costs",
+        "check_task_deadlines",
+        "approvals.auto_lock",
+    ] {
+        assert!(
+            jobs.iter().any(|j| j["name"] == name),
+            "job {name} is missing: {jobs:?}"
+        );
+    }
+    let project_job = jobs
+        .iter()
+        .find(|j| j["name"] == "prices.recurring_costs")
+        .unwrap();
+    assert_eq!(project_job["schedule"], "daily at 02:00");
+}
+
+#[test]
+fn the_linux_service_trusts_the_local_proxy() {
+    let unit = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../packaging/linux/twb.service"
+    ))
+    .unwrap();
+    assert!(unit.contains("--trusted-proxy 127.0.0.1"), "{unit}");
+    let guide = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../packaging/linux/GUIDE-OFFICE-TUNNEL.md"
+    ))
+    .unwrap();
+    assert!(
+        guide.contains("twb setup-link --data /var/lib/twb"),
+        "{guide}"
+    );
+    let launcher = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../packaging/macos/launcher/src/main.rs"
+    ))
+    .unwrap();
+    assert!(launcher.contains("setup.link"), "{launcher}");
+    let windows = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../packaging/windows/TimeWillBill.iss"
+    ))
+    .unwrap();
+    assert!(windows.contains("setup-link --data"), "{windows}");
 }

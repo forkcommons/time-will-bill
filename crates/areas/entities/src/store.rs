@@ -9,8 +9,8 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use twb_core::rusqlite::{OptionalExtension, Row, params};
 use twb_core::{
-    Change, Date, Dec4, Error, Filter, Instant, ListQuery, ListSpec, Page, Reader, Result, Tx,
-    User, list, modules,
+    Audience, Change, Date, Dec4, Error, Filter, Instant, ListQuery, ListSpec, Page, Reader,
+    Result, Tx, User, list, modules,
 };
 
 use crate::rules;
@@ -1522,9 +1522,10 @@ pub fn create_client_entity(
     let id = tx.last_insert_rowid();
     let entity = get_client_entity(tx, client_id, id)?;
     tx.log(Change::created("client_entity", id, &entity.legal_name).after(&entity))?;
-    tx.event(
+    tx.event_for(
         "client_entity.created",
         serde_json::json!({"id": id, "client_id": client_id}),
+        &Audience::new().client(client_id),
     )?;
     Ok(entity)
 }
@@ -1562,9 +1563,10 @@ pub fn update_client_entity(
             .before(&old)
             .after(&new),
     )?;
-    tx.event(
+    tx.event_for(
         "client_entity.updated",
         serde_json::json!({"id": entity_id, "client_id": client_id}),
+        &Audience::new().client(client_id),
     )?;
     Ok(new)
 }
@@ -1596,9 +1598,10 @@ pub fn toggle_client_entity_archive(
             .before(&old)
             .after(&new),
     )?;
-    tx.event(
+    tx.event_for(
         "client_entity.updated",
         serde_json::json!({"id": entity_id, "client_id": client_id}),
+        &Audience::new().client(client_id),
     )?;
     Ok(new)
 }
@@ -1613,9 +1616,10 @@ pub fn delete_client_entity(tx: &Tx, client_id: i64, entity_id: i64) -> Result<(
         params![entity_id, client_id],
     )?;
     tx.log(Change::deleted("client_entity", entity_id, &old.legal_name).before(&old))?;
-    tx.event(
+    tx.event_for(
         "client_entity.deleted",
         serde_json::json!({"id": entity_id, "client_id": client_id}),
+        &Audience::new().client(client_id),
     )?;
     Ok(())
 }

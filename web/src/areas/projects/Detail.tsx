@@ -5,7 +5,7 @@ import {
   api, Button, Card, ConfirmDelete, Data, DateText, Dialog, EmptyState, ErrorBox, Facts, Form, Grid, Hours, LinkButton,
   Loading, Menu, Money, Num, PageHead, Progress, Row, Stack, StatTile, t, useLive, useToast,
 } from "../../kit";
-import type { Attachment, Fee, Milestone, ProjectDetail } from "./types/index.ts";
+import type { Attachment, Milestone, ProjectDetail } from "./types/index.ts";
 
 function MilestoneDialog({ projectId, onClose }: { projectId: number; onClose: () => void }) {
   const client = useQueryClient();
@@ -25,43 +25,6 @@ function MilestoneDialog({ projectId, onClose }: { projectId: number; onClose: (
           await api.post(`/api/v1/projects/${projectId}/milestones`, values);
           await client.invalidateQueries({ queryKey: ["projects"] });
           toast(t("Milestone added"));
-          onClose();
-        }}
-      />
-    </Dialog>
-  );
-}
-
-function FeeDialog({ projectId, fee, monthly, onClose }: { projectId: number; fee?: Fee; monthly?: boolean; onClose: () => void }) {
-  const client = useQueryClient();
-  const toast = useToast();
-  const fields = monthly
-    ? [
-        { name: "name", label: t("Name"), type: "text" as const, required: true, maxLength: 200 },
-        { name: "amount", label: t("Amount"), type: "money" as const, required: true },
-        { name: "first_date", label: t("First Date"), type: "date" as const, required: true },
-        { name: "months", label: t("Number of Months"), type: "number" as const, required: true, presets: ["3", "12"].map((n) => ({ label: n, value: n })) },
-      ]
-    : [
-        { name: "name", label: t("Name"), type: "text" as const, required: true, maxLength: 200 },
-        { name: "fee_date", label: t("Date"), type: "date" as const, required: true },
-        { name: "amount", label: t("Amount"), type: "money" as const, required: true },
-      ];
-  return (
-    <Dialog open title={fee ? t("Edit Fee") : monthly ? t("Add Monthly Fees") : t("Add Fee")} onClose={onClose}>
-      <Form
-        fields={fields}
-        values={fee ? { name: fee.name, fee_date: fee.fee_date, amount: fee.amount } : undefined}
-        submitLabel={fee ? t("Save") : monthly ? t("Add monthly fees") : t("Add fee")}
-        cancelLabel={t("Cancel")}
-        onCancel={onClose}
-        onSubmit={async (values) => {
-          const body = monthly ? { ...values, months: Number(values.months) } : values;
-          if (fee) await api.put(`/api/v1/projects/${projectId}/fees/${fee.id}`, body);
-          else if (monthly) await api.post(`/api/v1/projects/${projectId}/fees/monthly`, body);
-          else await api.post(`/api/v1/projects/${projectId}/fees`, body);
-          await client.invalidateQueries({ queryKey: ["projects"] });
-          toast(fee ? t("Fee saved") : t("Fee added"));
           onClose();
         }}
       />
@@ -105,8 +68,6 @@ export default function ProjectDetailPage() {
   const toast = useToast();
   const [page, setPage] = useState(1);
   const [milestoneOpen, setMilestoneOpen] = useState(false);
-  const [feeDialog, setFeeDialog] = useState<{ fee?: Fee; monthly?: boolean } | null>(null);
-  const [deleteFee, setDeleteFee] = useState<Fee | null>(null);
   const [attachmentOpen, setAttachmentOpen] = useState(false);
   const [deleteAttachment, setDeleteAttachment] = useState<Attachment | null>(null);
   const [deleteProject, setDeleteProject] = useState(false);
@@ -145,13 +106,6 @@ export default function ProjectDetailPage() {
     await navigate("/projects");
     await refresh();
   };
-  const removeFee = async () => {
-    if (!deleteFee) return;
-    await api.del(`/api/v1/projects/${p.id}/fees/${deleteFee.id}`);
-    toast(t("Fee deleted"));
-    setDeleteFee(null);
-    await refresh();
-  };
   const removeAttachment = async () => {
     if (!deleteAttachment) return;
     await api.del(`/api/v1/projects/attachments/${deleteAttachment.id}`);
@@ -165,7 +119,8 @@ export default function ProjectDetailPage() {
     { label: t("Dashboard"), to: `/projects/${p.id}/dashboard` },
     { label: t("Health"), to: `/projects/${p.id}/health` },
     { label: t("Costs"), to: `/projects/${p.id}/costs` },
-    { label: t("Rates"), to: `/projects/${p.id}/rates` },
+    { label: t("Fixed Fees"), to: `/projects/${p.id}/fees` },
+    { label: t("Price Lines"), to: `/projects/${p.id}/rates` },
     { label: t("Extra Goods"), to: `/projects/${p.id}/goods` },
     { label: t("Entries Overview"), to: `/projects/${p.id}/time-entries` },
     ...(p.can_edit ? [{ label: t("Use current prices for unbilled hours"), to: `/projects/${p.id}/reprice` }] : []),
@@ -216,8 +171,9 @@ export default function ProjectDetailPage() {
         <StatTile label={t("Estimated Cost")} value={<Money value={p.estimated_cost} />} />
         <StatTile label={t("Budget Consumed")} tone={p.budget_threshold_exceeded ? "bad" : "neutral"} value={<Money value={p.budget_consumed_amount} />} />
         <StatTile label={t("Total Costs")} value={<Money value={p.total_costs} />} />
+        <StatTile label={t("Extra Goods")} value={<Money value={d.goods_total} />} />
         <StatTile label={t("Project Value")} value={<Money value={p.total_project_value} />} />
-        {p.is_fixed_fee && <StatTile label={t("Fixed Fees")} value={<Money value={d.fees_total} />} />}
+        <StatTile label={t("Fixed Fees")} value={<Money value={d.fees_total} />} />
       </Grid>
       {p.budget_amount !== null && p.budget_amount > 0 && (
         <Card title={t("Budget Analysis")} actions={<LinkButton to={`/projects/${p.id}/dashboard`} small>{t("Budget Analysis")}</LinkButton>}>
@@ -331,54 +287,30 @@ export default function ProjectDetailPage() {
           </table>
         )}
       </Card>
-      {p.is_fixed_fee && (
-        <Card
-          title={t("Fixed Fees")}
-          actions={p.can_edit && (
-            <>
-              <Button small onClick={() => setFeeDialog({})}>{t("Add Fee")}</Button>
-              <Button small onClick={() => setFeeDialog({ monthly: true })}>{t("Add Monthly Fees")}</Button>
-            </>
-          )}
-        >
-          {!d.fees.length ? (
-            <EmptyState title={t("No fixed fees yet")} text={t("Add the fees that this project bills.")} />
-          ) : (
-            <table className="cards">
-              <thead>
-                <tr>
-                  <th scope="col">{t("Name")}</th>
-                  <th scope="col">{t("Date")}</th>
-                  <th scope="col" className="end">{t("Amount")}</th>
-                  <th scope="col">{t("State")}</th>
-                  {p.can_edit && <th scope="col">{t("Change")}</th>}
-                </tr>
-              </thead>
-              <tbody>
-                {d.fees.map((fee) => (
-                  <tr key={fee.id}>
-                    <td data-label={t("Name")} data-raw="">{fee.name}</td>
-                    <td data-label={t("Date")}><DateText value={fee.fee_date} /></td>
-                    <td data-label={t("Amount")} className="end"><Money value={fee.amount} /></td>
-                    <td data-label={t("State")}>{fee.is_billed ? (fee.invoice_number ? <Data>{fee.invoice_number}</Data> : t("Billed")) : t("Not billed")}</td>
-                    {p.can_edit && (
-                      <td data-label={t("Change")}>
-                        {!fee.is_billed && (
-                          <Row>
-                            <Button small onClick={() => setFeeDialog({ fee })}>{t("Edit")}</Button>
-                            <Button small variant="danger" onClick={() => setDeleteFee(fee)}>{t("Delete")}</Button>
-                          </Row>
-                        )}
-                      </td>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-          <p className="muted">{t("Total")}: <Money value={d.fees_total} /></p>
-        </Card>
-      )}
+      <Card
+        title={t("Fixed Fees")}
+        actions={<LinkButton to={`/projects/${p.id}/fees`} small>{t("Fixed Fees")}</LinkButton>}
+      >
+        <Facts
+          items={[
+            [t("Total"), <Money value={d.fees_total} />],
+            [t("Fees"), <Num value={d.fees.length} />],
+          ]}
+        />
+        {!p.is_fixed_fee && <p className="muted">{t("Fees are for fixed fee projects.")}</p>}
+      </Card>
+      <Card
+        title={t("Extra Goods")}
+        actions={<LinkButton to={`/projects/${p.id}/goods`} small>{t("Extra Goods")}</LinkButton>}
+      >
+        <Facts
+          items={[
+            [t("Total"), <Money value={d.goods_total} />],
+            [t("Billable"), <Money value={d.goods_billable_total} />],
+            [t("Goods"), <Num value={d.goods_count} />],
+          ]}
+        />
+      </Card>
       <Card
         title={t("Costs")}
         actions={<LinkButton to={`/projects/${p.id}/costs`} small>{t("Costs")}</LinkButton>}
@@ -412,9 +344,15 @@ export default function ProjectDetailPage() {
         )}
       </Card>
       <Card
-        title={t("Rates")}
-        actions={<LinkButton to={`/projects/${p.id}/rates`} small>{t("Rates")}</LinkButton>}
+        title={t("Price Lines")}
+        actions={<LinkButton to={`/projects/${p.id}/rates`} small>{t("Price Lines")}</LinkButton>}
       >
+        <Facts
+          items={[
+            [t("Price Lines"), <Num value={d.rate_overrides.length} />],
+            [t("Hourly Rate"), <Money value={p.hourly_rate} />],
+          ]}
+        />
         {d.rate_overrides.length === 0 ? (
           <p className="muted">{t("No rate overrides yet.")}</p>
         ) : (
@@ -512,9 +450,7 @@ export default function ProjectDetailPage() {
         )}
       </Card>
       {milestoneOpen && <MilestoneDialog projectId={p.id} onClose={() => setMilestoneOpen(false)} />}
-      {feeDialog && <FeeDialog projectId={p.id} fee={feeDialog.fee} monthly={feeDialog.monthly} onClose={() => setFeeDialog(null)} />}
       {attachmentOpen && <AttachmentDialog projectId={p.id} onClose={() => setAttachmentOpen(false)} />}
-      <ConfirmDelete open={deleteFee !== null} title={t("Delete Fee")} lost={t("This fee is removed from the project.")} onClose={() => setDeleteFee(null)} onDelete={removeFee} />
       <ConfirmDelete open={deleteAttachment !== null} title={t("Delete Attachment")} lost={t("The file and its record are removed.")} onClose={() => setDeleteAttachment(null)} onDelete={removeAttachment} />
       <ConfirmDelete open={deleteProject} title={t("Delete Project")} label={t("Delete Project")} lost={t("The project and its tasks, milestones, costs, fees and attachments are lost. Projects with time entries or a fee on a bill cannot be deleted.")} onClose={() => setDeleteProject(false)} onDelete={removeProject} />
     </Stack>

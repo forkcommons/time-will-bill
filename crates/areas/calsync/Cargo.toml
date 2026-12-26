@@ -7,10 +7,13 @@ publish.workspace = true
 
 [dependencies]
 twb-core.workspace = true
+base64.workspace = true
+chrono.workspace = true
 rusqlite.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 ts-rs.workspace = true
+url.workspace = true
 
 [dev-dependencies]
 twb-core = { workspace = true, features = ["testing"] }

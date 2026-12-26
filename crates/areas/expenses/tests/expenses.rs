@@ -893,7 +893,7 @@ async fn expense_categories_carry_budgets_and_utilization() {
     let one = admin.get(&format!("{CATS}/{cat_id}")).await;
     assert_eq!(one.json["name"], "Meals");
     assert_eq!(one.json["monthly_utilization"]["spent"], json!(0));
-    assert_eq!(one.json["monthly_utilization"]["budget"], json!(100));
+    assert_eq!(one.json["monthly_utilization"]["budget_amount"], json!(100));
 
     // Update: name, budgets and a cleared description.
     let reply = admin
@@ -931,9 +931,9 @@ async fn expense_categories_carry_budgets_and_utilization() {
     let check = admin.get(&format!("{CATS}/{cat_id}")).await;
     let util = &check.json["monthly_utilization"];
     assert_eq!(util["spent"], json!(60));
-    assert_eq!(util["budget"], json!(100));
+    assert_eq!(util["budget_amount"], json!(100));
     assert_eq!(util["utilization_percent"], json!(60));
-    assert_eq!(util["remaining"], json!(40));
+    assert_eq!(util["remaining_amount"], json!(40));
     assert_eq!(util["over_threshold"], false);
 
     // Another approved expense of 30 pushes it over the threshold.
@@ -1374,4 +1374,24 @@ async fn the_expense_doors_need_sign_in_key_scope_and_module() {
     assert!(choices.json["users"].as_array().unwrap().is_empty());
     let admin_choices = app.admin().await.get(&format!("{BASE}/choices")).await;
     assert!(!admin_choices.json["users"].as_array().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn expense_events_go_only_to_the_owner_and_those_who_see_all() {
+    let app = app().await;
+    let ann = app.member().await;
+    let made = new_expense(&ann, base_expense()).await;
+    let id = made["id"].as_i64().unwrap();
+    let text: String = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT audience FROM core_events WHERE name = 'expense.created' AND json_extract(payload, '$.id') = ?1",
+                [id],
+                |x| x.get(0),
+            )?)
+        })
+        .await;
+    let audience: Value = serde_json::from_str(&text).expect("an audience");
+    assert_eq!(audience["user_id"], json!(ann.user_id), "{audience}");
+    assert_eq!(audience["or_permission"], "view_all_time_entries");
 }

@@ -5206,6 +5206,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tokio",
  "ts-rs",
  "twb-core",
@@ -5292,6 +5293,9 @@ dependencies = [
  "tokio",
  "ts-rs",
  "twb-core",
+ "twb-prices",
+ "twb-projects",
+ "twb-settings",
 ]
 
 [[package]]
@@ -5310,12 +5314,15 @@ dependencies = [
 name = "twb-calsync"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
+ "chrono",
  "rusqlite",
  "serde",
  "serde_json",
  "tokio",
  "ts-rs",
  "twb-core",
+ "url",
 ]
 
 [[package]]
@@ -5637,6 +5644,7 @@ dependencies = [
  "tokio",
  "ts-rs",
  "twb-core",
+ "twb-pdf",
 ]
 
 [[package]]
@@ -5727,6 +5735,9 @@ dependencies = [
  "tokio",
  "ts-rs",
  "twb-core",
+ "twb-prices",
+ "twb-projects",
+ "twb-tasks",
 ]
 
 [[package]]
@@ -6029,12 +6040,18 @@ dependencies = [
 name = "twb-time"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "rusqlite",
  "serde",
  "serde_json",
  "tokio",
  "ts-rs",
+ "twb-approvals",
  "twb-core",
+ "twb-pdf",
+ "twb-prices",
+ "twb-projects",
+ "twb-settings",
 ]
 
 [[package]]
@@ -6053,24 +6070,30 @@ dependencies = [
 name = "twb-timeoff"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "rusqlite",
  "serde",
  "serde_json",
  "tokio",
  "ts-rs",
  "twb-core",
+ "twb-pdf",
 ]
 
 [[package]]
 name = "twb-timerules"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "rusqlite",
  "serde",
  "serde_json",
  "tokio",
  "ts-rs",
+ "twb-approvals",
  "twb-core",
+ "twb-prices",
+ "twb-projects",
 ]
 
 [[package]]
@@ -6089,10 +6112,13 @@ dependencies = [
 name = "twb-webhooks"
 version = "0.1.0"
 dependencies = [
+ "hmac 0.12.1",
  "rusqlite",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tokio",
+ "tracing",
  "ts-rs",
  "twb-core",
 ]

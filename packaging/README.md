@@ -50,8 +50,10 @@ The one setup file has two modes:
   `twb --data DIR --port PORT --listen ADDR --no-browser`.
 
 Data folder permissions in office mode are only SYSTEM, Administrators and Local Service.
-The Start menu link opens the local address. The finish page shows the network address when
-the office network choice is on.
+The Start menu link opens the local address. When the first setup is open, the setup asks
+`twb.exe setup-link --data <data folder>` for the one-time setup link and opens it; the finish
+page shows that link. A silent setup opens nothing. The finish page shows the network address
+when the office network choice is on.
 
 **Update:** run the new setup file. It reads its saved settings from the registry
 (`HKCU\Software\Time Will Bill` or `HKLM\Software\Time Will Bill`, plus `install.json` in the
@@ -80,7 +82,8 @@ office mode), `/LOG=<file>`. `packaging/test/windows-test.ps1` tries the one-per
   `--data "$HOME/Library/Application Support/Time Will Bill" --port 8088 --listen 127.0.0.1 --no-browser`.
 
 Opening the app starts `twb` in the background if the health door does not answer, waits for it,
-and opens `http://127.0.0.1:8088/` in the browser. The app has no Dock icon (`LSUIElement`).
+and opens the browser. While the first setup is open, it reads `setup.link` from the data folder
+and opens that link; otherwise it opens `http://127.0.0.1:8088/`. The app has no Dock icon (`LSUIElement`).
 Data is in `~/Library/Application Support/Time Will Bill`.
 
 `packaging/macos/sign.sh` signs every Mach-O file and the app with Developer ID Application and
@@ -116,13 +119,15 @@ Packages install:
 - guides and `LICENSE` in `/usr/share/doc/twb/`
 
 The service runs as the system user `twb` and group `twb`, data in `/var/lib/twb`,
-listening on `127.0.0.1:8088` only, with systemd limits: no new privileges, read-only system,
+listening on `127.0.0.1:8088` only and trusting `127.0.0.1` as its proxy (`--trusted-proxy 127.0.0.1`),
+with systemd limits: no new privileges, read-only system,
 private tmp and devices, restricted address families, no capabilities, memory/CPU file/task
 limits, and `MemoryMax=2G`. It restarts on failure.
 
 The `.tar.gz` has the same files plus `install.sh`:
-`sudo ./install.sh` installs and starts, `sudo ./install.sh --uninstall` removes the program
-and keeps `/var/lib/twb`.
+`sudo ./install.sh` installs and starts, then prints the one-time setup link from
+`twb setup-link --data /var/lib/twb` (run as the service user `twb`), and
+`sudo ./install.sh --uninstall` removes the program and keeps `/var/lib/twb`.
 
 Package scripts stop the service before replacing `twb` and restart it after. Remove stops and
 disables the service and keeps `/var/lib/twb` and the `twb` user.

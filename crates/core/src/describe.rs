@@ -47,6 +47,8 @@ pub fn describe(areas: Vec<Area>) -> Result<Value> {
         "settings": r.settings.values().collect::<Vec<_>>(),
         "settings_pages": r.settings_pages.values().collect::<Vec<_>>(),
         "jobs": jobs,
+        "price_keys": r.price_keys(),
+        "cost_keys": r.cost_keys(),
         "events": r.events,
         "permissions": r.permissions.values().collect::<Vec<_>>(),
         "modules": MODULES,

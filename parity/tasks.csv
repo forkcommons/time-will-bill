@@ -21,8 +21,8 @@ F03560,route:POST /api/v1/tasks/bulk-delete;test:twb-tasks::bulk_actions_update_
 F03561,route:POST /api/v1/tasks/bulk-due-date;test:twb-tasks::bulk_actions_update_skip_and_count,
 F03562,route:POST /api/v1/tasks/bulk-priority;test:twb-tasks::bulk_actions_update_skip_and_count,
 F03563,route:POST /api/v1/tasks/bulk-status;test:twb-tasks::bulk_actions_update_skip_and_count,
-F03564,route:POST /api/v1/projects/{project_id}/milestones;test:twb-tasks::milestones_follow_tasks_and_edit_rights,
-F03565,route:POST /api/v1/projects/{project_id}/milestones,old project API door now posts to the milestones door
+F03564,route:POST /api/v1/projects/{id}/milestones;test:twb-tasks::milestones_follow_tasks_and_edit_rights,
+F03565,route:POST /api/v1/projects/{id}/milestones,old project API door now posts to the milestones door
 F03566,route:POST /api/v1/tasks;test:twb-tasks::a_task_keeps_its_fields_checklist_dependencies_and_assignees,
 F03567,route:POST /api/v1/tasks;screen:/tasks/new;test:twb-tasks::a_task_keeps_its_fields_checklist_dependencies_and_assignees,"next= is followed by the create screen for /kanban, /gantt, /tasks, /projects"
 F03568,route:POST /api/tasks/create;test:twb-tasks::the_old_json_doors_keep_their_shapes,JSON body
@@ -201,11 +201,11 @@ F03740,column:tasks.status,
 F03741,column:tasks.tags,
 F03742,column:tasks.updated_at,
 F03743,column:comments.task_id,comments of a task; the notes area owns comments
-F03744,route:GET /api/v1/projects/{project_id}/milestones;test:twb-tasks::milestones_follow_tasks_and_edit_rights,
+F03744,route:GET /api/v1/projects/{id}/milestones;test:twb-tasks::milestones_follow_tasks_and_edit_rights,
 F03745,route:PUT /api/v1/milestones/{id};test:twb-tasks::milestones_follow_tasks_and_edit_rights,status completed
-F03746,route:GET /api/v1/projects/{project_id}/milestones;test:twb-tasks::milestones_follow_tasks_and_edit_rights,
-F03747,route:GET /api/v1/projects/{project_id}/milestones;test:twb-tasks::milestones_follow_tasks_and_edit_rights,
-F03748,route:GET /api/v1/projects/{project_id}/milestones;test:twb-tasks::milestones_follow_tasks_and_edit_rights,
+F03746,route:GET /api/v1/projects/{id}/milestones;test:twb-tasks::milestones_follow_tasks_and_edit_rights,
+F03747,route:GET /api/v1/projects/{id}/milestones;test:twb-tasks::milestones_follow_tasks_and_edit_rights,
+F03748,route:GET /api/v1/projects/{id}/milestones;test:twb-tasks::milestones_follow_tasks_and_edit_rights,
 F03749,test:twb-tasks::a_task_keeps_its_fields_checklist_dependencies_and_assignees,
 F03750,test:twb-tasks::a_task_keeps_its_fields_checklist_dependencies_and_assignees;column:task_assignees.user_id,
 F03751,test:twb-tasks::a_task_keeps_its_fields_checklist_dependencies_and_assignees;route:GET /api/v1/tasks/{id},
@@ -259,7 +259,7 @@ F03798,route:GET /api/v1/tasks/{id};test:twb-tasks::a_task_keeps_its_fields_chec
 F03799,route:GET /api/v1/tasks;test:twb-tasks::the_list_filters_sorts_and_counts,
 F03800,"none:the new program has no donation or support prompts (ARCHITECTURE.md, Rules for screens)",
 F03801,route:POST /api/v1/tasks;route:PUT /api/v1/tasks/{id};test:twb-tasks::editing_replaces_assignees_merges_custom_fields_and_clears_values,
-F03802,route:GET /api/v1/projects/{project_id}/milestones;column:milestones.id,client notification of a milestone belongs to the portal area (not built)
+F03802,route:GET /api/v1/projects/{id}/milestones;column:milestones.id,client notification of a milestone belongs to the portal area (not built)
 F03803,job:check_task_deadlines,the tasks job is declared in the area registry
 F03804,route:PUT /api/v1/tasks/{id};test:twb-tasks::only_own_tasks_are_seen_and_another_row_is_not_found,
 F03805,route:GET /api/v1/tasks;test:twb-tasks::the_list_filters_sorts_and_counts,
@@ -349,7 +349,7 @@ F03888,column:time_entries.task_id,entry rate helper of the time and bills areas
 F03889,column:time_entries.task_id,entry rate helper of the time and bills areas
 F03890,event:task.status_changed;event:task.completed,chat integration listens to these events
 F03891,route:POST /api/v1/tasks;route:POST /api/v1/tasks/{id}/assign,
-F03892,route:POST /api/v1/projects/{project_id}/milestones;test:twb-tasks::milestones_follow_tasks_and_edit_rights,
+F03892,route:POST /api/v1/projects/{id}/milestones;test:twb-tasks::milestones_follow_tasks_and_edit_rights,
 F03893,"none:old APScheduler HH:MM string parsing, replaced by registry job schedules and typed settings",
 F03894,column:tasks.name;column:tasks.priority;column:tasks.estimated_hours,project templates area parses tasks for templates (not built yet)
 F03895,route:GET /api/v1/tasks;column:tasks.status,AI suggestions read active tasks
@@ -378,7 +378,7 @@ F03917,screen:/tasks,My Tasks tab (?mine=1)
 F03918,screen:/tasks,Overdue filter (?overdue=1); a manager sees all overdue tasks
 F03919,screen:/tasks,the list applies the search and filters on Enter and on typing
 F03920,screen:/milestones/:id/edit;route:PUT /api/v1/milestones/{id},
-F03921,screen:/projects/:projectId/milestones/new;route:POST /api/v1/projects/{project_id}/milestones,
+F03921,screen:/projects/:projectId/milestones/new;route:POST /api/v1/projects/{id}/milestones,
 F03922,screen:/tasks/:id/edit;route:PUT /api/v1/tasks/{id},
 F03923,screen:/tasks/new;route:POST /api/v1/tasks,
 F03924,perm:assign_tasks;route:POST /api/v1/tasks/{id}/assign,

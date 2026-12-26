@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use twb_core::rusqlite::{OptionalExtension, Row, params};
-use twb_core::{Change, Date, Dec4, Error, Instant, Reader, Result, Tx};
+use twb_core::{Audience, Change, Date, Dec4, Error, Instant, Reader, Result, Tx};
 
 /// Which list a line is on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, TS)]
@@ -63,8 +63,8 @@ pub struct Line {
 #[derive(Debug, Clone, Default, Deserialize, TS)]
 pub struct LineInput {
     #[serde(default)]
-    #[ts(optional)]
-    pub user_id: Option<i64>,
+    #[ts(optional, type = "number | null")]
+    pub user_id: Option<Option<i64>>,
     #[serde(default)]
     #[ts(optional, type = "string")]
     pub hourly_rate: Option<serde_json::Value>,
@@ -75,6 +75,38 @@ pub struct LineInput {
     #[serde(default)]
     #[ts(optional)]
     pub effective_to: Option<String>,
+}
+
+/// A project's price line as the old `/api/v1/rate-overrides` doors send it.
+#[derive(Debug, Clone, Serialize, TS)]
+pub struct RateOverride {
+    pub id: i64,
+    pub project_id: i64,
+    pub user_id: Option<i64>,
+    pub username: Option<String>,
+    pub user_display_name: Option<String>,
+    pub hourly_rate: Dec4,
+    pub effective_from: Option<Date>,
+    pub effective_to: Option<Date>,
+    pub created_at: Instant,
+    pub updated_at: Instant,
+}
+
+impl RateOverride {
+    pub fn of(line: Line) -> Self {
+        Self {
+            id: line.id,
+            project_id: line.project_id.unwrap_or_default(),
+            user_id: line.user_id,
+            username: line.username,
+            user_display_name: line.user_display_name,
+            hourly_rate: line.hourly_rate,
+            effective_from: line.effective_from,
+            effective_to: line.effective_to,
+            created_at: line.created_at,
+            updated_at: line.updated_at,
+        }
+    }
 }
 
 /// An optional `YYYY-MM-DD`.
@@ -142,7 +174,7 @@ struct Checked {
 }
 
 fn check(list: List, input: &LineInput) -> Result<Checked> {
-    let rate = parse_hourly_rate(input.hourly_rate.as_ref())?;
+    let rate = parse_hourly_rate(input.hourly_rate.as_ref())?.round_to(2)?;
     let from = parse_optional_date(input.effective_from.as_deref(), "effective_from")?;
     let to = parse_optional_date(input.effective_to.as_deref(), "effective_to")?;
     if let (Some(f), Some(t)) = (from, to)
@@ -153,11 +185,12 @@ fn check(list: List, input: &LineInput) -> Result<Checked> {
             "effective_to must not be before effective_from",
         ));
     }
-    if list == List::Person && input.user_id.is_none() {
+    let user_id = input.user_id.flatten();
+    if list == List::Person && user_id.is_none() {
         return Err(Error::field("user_id", "Choose a person."));
     }
     Ok(Checked {
-        user_id: input.user_id,
+        user_id,
         rate,
         from,
         to,
@@ -295,10 +328,27 @@ pub fn add(tx: &Tx, list: List, owner: Option<i64>, input: &LineInput) -> Result
     created(tx, list, tx.last_insert_rowid())
 }
 
+/// Who is told on the live screens about a change of this price line.
+fn line_audience(line: &Line) -> Audience {
+    if let Some(id) = line.project_id {
+        Audience::new().project(id)
+    } else if let Some(id) = line.client_id {
+        Audience::new().client(id)
+    } else if let Some(id) = line.user_id {
+        Audience::new().user(id).or_can("see_prices")
+    } else {
+        Audience::new()
+    }
+}
+
 fn created(tx: &Tx, list: List, id: i64) -> Result<Line> {
     let line = line(tx, list, id)?;
     tx.log(Change::created(list.entity(), id, "price").after(&line))?;
-    tx.event("price.changed", serde_json::json!({"id": id}))?;
+    tx.event_for(
+        "price.changed",
+        serde_json::json!({"id": id}),
+        &line_audience(&line),
+    )?;
     Ok(line)
 }
 
@@ -307,7 +357,10 @@ pub fn update(tx: &Tx, list: List, id: i64, input: &LineInput) -> Result<Line> {
     let old = line(tx, list, id)?;
     let text = |d: Option<Date>| d.map(|d| d.to_string());
     let merged = LineInput {
-        user_id: input.user_id.or(old.user_id),
+        user_id: Some(match input.user_id {
+            Some(value) => value,
+            None => old.user_id,
+        }),
         hourly_rate: input
             .hourly_rate
             .clone()
@@ -342,7 +395,11 @@ pub fn update(tx: &Tx, list: List, id: i64, input: &LineInput) -> Result<Line> {
             .before(&old)
             .after(&line),
     )?;
-    tx.event("price.changed", serde_json::json!({"id": id}))?;
+    tx.event_for(
+        "price.changed",
+        serde_json::json!({"id": id}),
+        &line_audience(&line),
+    )?;
     Ok(line)
 }
 
@@ -350,7 +407,11 @@ pub fn remove(tx: &Tx, list: List, id: i64) -> Result<Line> {
     let old = line(tx, list, id)?;
     tx.execute(&format!("DELETE FROM {} WHERE id = ?1", list.table()), [id])?;
     tx.log(Change::deleted(list.entity(), id, "price").before(&old))?;
-    tx.event("price.changed", serde_json::json!({"id": id}))?;
+    tx.event_for(
+        "price.changed",
+        serde_json::json!({"id": id}),
+        &line_audience(&old),
+    )?;
     Ok(old)
 }
 
@@ -367,4 +428,12 @@ pub fn copy_project_prices(tx: &Tx, from: i64, to: i64) -> Result<()> {
         params![from, to],
     )?;
     Ok(())
+}
+
+/// Removes the price lines of a project that is deleted.
+pub fn delete_project_lines(tx: &Tx, project_id: i64) -> Result<usize> {
+    Ok(tx.execute(
+        "DELETE FROM rate_overrides WHERE project_id = ?1",
+        [project_id],
+    )?)
 }
