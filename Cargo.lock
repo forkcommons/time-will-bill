@@ -5747,6 +5747,7 @@ dependencies = [
  "tokio",
  "ts-rs",
  "twb-core",
+ "twb-prices",
 ]
 
 [[package]]
@@ -5759,6 +5760,7 @@ dependencies = [
  "tokio",
  "ts-rs",
  "twb-core",
+ "twb-projects",
 ]
 
 [[package]]
