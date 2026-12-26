@@ -22,6 +22,7 @@ use crate::app::App;
 use crate::db::Tx;
 use crate::error::Result;
 use crate::events::Event;
+use crate::hooks::Hooks;
 use crate::modules::module;
 use crate::settings::Setting;
 
@@ -353,6 +354,7 @@ pub struct Area {
     pages: Vec<(&'static str, &'static [&'static str])>,
     second_step: Option<SecondStep>,
     api_hooks: Option<ApiHooks>,
+    hooks: Option<Hooks>,
 }
 
 impl Area {
@@ -371,12 +373,20 @@ impl Area {
             pages: Vec::new(),
             second_step: None,
             api_hooks: None,
+            hooks: None,
         }
     }
 
     /// The CORS and idempotency rules of the REST API. One area only (`apikeys`).
     pub fn api_hooks(mut self, hooks: ApiHooks) -> Area {
         self.api_hooks = Some(hooks);
+        self
+    }
+
+    /// Hooks that run after a request, after a server error, after an outside call, before a
+    /// reply (headers) and on a clean stop. One area only (`monitoring`).
+    pub fn hooks(mut self, hooks: Hooks) -> Area {
+        self.hooks = Some(hooks);
         self
     }
 
@@ -506,6 +516,7 @@ pub struct Registry {
     pub(crate) settings_columns: HashSet<String>,
     pub(crate) user_columns: HashSet<String>,
     pub(crate) api_hooks: Option<ApiHooks>,
+    pub(crate) hooks: Option<Hooks>,
 }
 
 impl Registry {
@@ -552,6 +563,7 @@ impl Registry {
             settings_columns: HashSet::new(),
             user_columns: HashSet::new(),
             api_hooks: None,
+            hooks: None,
         };
         for (name, description, category) in crate::seed_data::PERMISSIONS.iter().copied() {
             r.permissions.insert(
@@ -642,6 +654,13 @@ impl Registry {
                 && r.api_hooks.replace(hooks).is_some()
             {
                 errors.push(format!("{name}: the API hooks are declared twice"));
+            }
+            if let Some(hooks) = area.hooks {
+                if hooks.is_empty() {
+                    errors.push(format!("{name}: the hooks are declared with none set"));
+                } else if r.hooks.replace(hooks).is_some() {
+                    errors.push(format!("{name}: the hooks are declared twice"));
+                }
             }
             for job in area.jobs {
                 if let Some(first) = job_owner.get(job.name) {
@@ -801,6 +820,35 @@ mod tests {
         ] {
             assert!(err.contains(needle), "missing {needle:?} in:\n{err}");
         }
+    }
+
+    fn stop_hook(_: &App) -> crate::hooks::HookFuture {
+        Box::pin(async { Ok(()) })
+    }
+
+    #[test]
+    fn hooks_are_declared_by_one_area_and_never_empty() {
+        let hooks = || crate::hooks::Hooks {
+            stop: Some(stop_hook),
+            ..Default::default()
+        };
+        assert!(Registry::build(vec![Area::new("a").hooks(hooks())]).is_ok());
+        let err = match Registry::build(vec![
+            Area::new("alpha").hooks(hooks()),
+            Area::new("beta").hooks(hooks()),
+        ]) {
+            Ok(_) => panic!("two areas with hooks must stop the build"),
+            Err(err) => err,
+        };
+        assert!(err.contains("alpha"), "{err}");
+        assert!(err.contains("beta"), "{err}");
+        assert!(err.contains("hooks are declared twice"), "{err}");
+        let empty =
+            match Registry::build(vec![Area::new("a").hooks(crate::hooks::Hooks::default())]) {
+                Ok(_) => panic!("hooks with none set are a mistake"),
+                Err(err) => err,
+            };
+        assert!(empty.contains("none set"), "{empty}");
     }
 
     #[test]

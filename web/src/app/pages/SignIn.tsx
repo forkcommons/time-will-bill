@@ -4,7 +4,8 @@ import { Navigate, useNavigate, useSearchParams } from "react-router";
 import { api, ApiError } from "../../kit/api.ts";
 import { Form } from "../../kit/form.tsx";
 import { t } from "../../kit/t.ts";
-import { Card, ErrorBox } from "../../kit/ui.tsx";
+import { Card, ErrorBox, Loading } from "../../kit/ui.tsx";
+import { useOfficeLanguage } from "../officeLanguage.ts";
 
 export function Bare({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -31,6 +32,8 @@ export default function SignIn() {
   const [step, setStep] = useState<"password" | "code" | "forgot" | "sent">("password");
   const [login, setLogin] = useState({ username: "", password: "" });
   const setup = useQuery({ queryKey: ["setup"], queryFn: () => api.get<{ needed: boolean }>("/api/v1/setup/state") });
+  const ready = useOfficeLanguage();
+  if (!ready) return <Loading />;
   if (setup.data?.needed) return <Navigate to="/setup" replace />;
 
   const signIn = async (body: Record<string, unknown>) => {

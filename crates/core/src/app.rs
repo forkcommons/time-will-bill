@@ -3,12 +3,12 @@
 use std::collections::BTreeSet;
 use std::net::IpAddr;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use rusqlite::OptionalExtension;
-use tokio::sync::{broadcast, watch};
+use tokio::sync::{Notify, broadcast, watch};
 
 use crate::auth::{RateLimit, random_token};
 use crate::db::{Actor, Db, Reader, Shared, Tx, open_writer};
@@ -46,6 +46,10 @@ struct Inner {
     unknown_proxies: Mutex<BTreeSet<IpAddr>>,
     mail_sink: Mutex<Option<Sink>>,
     stand_in: Mutex<Option<String>>,
+    /// The hooks that still run after their reply went out.
+    pending_hooks: AtomicUsize,
+    hooks_done: Notify,
+    stop_hook_done: AtomicBool,
 }
 
 /// Cheap to clone; all clones are the same program.
@@ -160,8 +164,12 @@ impl App {
             unknown_proxies: Mutex::default(),
             mail_sink: Mutex::new(None),
             stand_in: Mutex::new(None),
+            pending_hooks: AtomicUsize::new(0),
+            hooks_done: Notify::new(),
+            stop_hook_done: AtomicBool::new(false),
         }));
         app.write(crate::seed::seed).await?;
+        app.read(crate::perf::refresh).await?;
         if app.has_user().await? {
             app.end_setup();
         } else {
@@ -179,7 +187,14 @@ impl App {
         F: FnOnce(&Reader) -> Result<T> + Send + 'static,
         T: Send + 'static,
     {
-        self.0.db.read(f).await
+        let counter = crate::perf::current_counter();
+        self.0
+            .db
+            .read(move |r| {
+                let _count = crate::perf::count_on_thread(counter);
+                f(r)
+            })
+            .await
     }
 
     /// A change by the program itself (jobs, listeners). Routes use `Ctx::write`, which records the person.
@@ -196,7 +211,14 @@ impl App {
         F: FnOnce(&Tx) -> Result<T> + Send + 'static,
         T: Send + 'static,
     {
-        self.0.db.write(actor, f).await
+        let counter = crate::perf::current_counter();
+        self.0
+            .db
+            .write(actor, move |tx| {
+                let _count = crate::perf::count_on_thread(counter);
+                f(tx)
+            })
+            .await
     }
 
     pub fn registry(&self) -> &Registry {
@@ -309,7 +331,8 @@ impl App {
     }
 
     /// [`App::stop`], and then waits until the work in hand is done: the running jobs, the event
-    /// and the mail that are being handed on. At most 10 seconds.
+    /// and the mail that are being handed on. At most 10 seconds. Then runs the hook for a clean
+    /// stop, when an area registered one.
     pub async fn shutdown(&self) {
         self.stop();
         let tasks = std::mem::take(&mut *self.0.tasks.lock().unwrap_or_else(|e| e.into_inner()));
@@ -323,6 +346,57 @@ impl App {
             .is_err()
         {
             tracing::warn!("stopped with work still running; it is done again at the next start");
+        }
+        if let Some(hook) = self.registry().hooks.as_ref().and_then(|h| h.stop)
+            && !self.0.stop_hook_done.swap(true, Ordering::SeqCst)
+        {
+            let call = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (hook)(self)));
+            match call {
+                Ok(fut) => {
+                    if tokio::time::timeout(Duration::from_secs(10), fut)
+                        .await
+                        .is_err()
+                    {
+                        tracing::warn!("the clean stop hook did not finish in 10 seconds");
+                    }
+                }
+                Err(_) => tracing::warn!("the clean stop hook failed"),
+            }
+        }
+    }
+
+    /// Runs a hook after its reply went out. A hook that fails or panics is logged and changes
+    /// nothing; the reply is not held up.
+    pub(crate) fn spawn_hook(&self, label: &'static str, fut: crate::hooks::HookFuture) {
+        self.0.pending_hooks.fetch_add(1, Ordering::SeqCst);
+        let app = self.clone();
+        tokio::spawn(async move {
+            struct Done(App);
+            impl Drop for Done {
+                fn drop(&mut self) {
+                    if self.0.0.pending_hooks.fetch_sub(1, Ordering::SeqCst) == 1 {
+                        self.0.0.hooks_done.notify_waiters();
+                    }
+                }
+            }
+            let done = Done(app);
+            if let Err(e) = fut.await {
+                tracing::warn!("{label} hook failed: {}", e.message);
+            }
+            drop(done);
+        });
+    }
+
+    /// Returns when no hook that runs after a reply is still running (tests).
+    pub async fn wait_for_hooks(&self) {
+        loop {
+            let notified = self.0.hooks_done.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            if self.0.pending_hooks.load(Ordering::SeqCst) == 0 {
+                return;
+            }
+            notified.await;
         }
     }
 

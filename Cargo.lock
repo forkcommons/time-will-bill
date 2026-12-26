@@ -5443,6 +5443,7 @@ dependencies = [
  "tokio-stream",
  "tower",
  "tracing",
+ "tracing-subscriber",
  "ts-rs",
  "twb-core",
  "twb-schema",

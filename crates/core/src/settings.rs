@@ -41,6 +41,8 @@ pub struct Setting {
     pub changed_by: &'static str,
     /// Sent to every signed-in screen in `GET /api/v1/me`.
     pub public: bool,
+    /// Only an administrator may see the page of this setting or change it.
+    pub admin_only: bool,
     /// The smallest and largest value of a whole number.
     pub range: Option<(i64, i64)>,
 }
@@ -60,6 +62,7 @@ impl Setting {
             person: false,
             changed_by: "manage_settings",
             public: false,
+            admin_only: false,
             range: None,
         }
     }
@@ -124,6 +127,12 @@ impl Setting {
 
     pub const fn public(mut self) -> Self {
         self.public = true;
+        self
+    }
+
+    /// Only an administrator may see and change this setting.
+    pub const fn admin_only(mut self) -> Self {
+        self.admin_only = true;
         self
     }
 }
@@ -355,6 +364,7 @@ impl Tx<'_> {
             new.clone()
         };
         self.store(&spec, None, &stored)?;
+        crate::perf::apply_setting(spec.key, &new);
         if spec.key == "app_base_url" {
             *self
                 .shared

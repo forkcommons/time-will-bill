@@ -76,7 +76,9 @@ pub struct Db(Arc<Inner>);
 fn configure(c: &Connection) -> rusqlite::Result<()> {
     c.busy_timeout(Duration::from_secs(10))?;
     c.pragma_update(None, "foreign_keys", true)?;
-    add_functions(c)
+    add_functions(c)?;
+    crate::perf::trace_connection(c);
+    Ok(())
 }
 
 /// `twb_lower(text)`: small letters in every language. SQLite's own `lower` and `LIKE` know only a to z.

@@ -205,8 +205,48 @@ impl Reply {
     }
 }
 
+/// The host name of an address, without its port, for the outside call hook.
+fn host_of(url: &str) -> String {
+    Url::parse(url.trim())
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_owned))
+        .filter(|h| !h.is_empty())
+        .unwrap_or_else(|| "unknown".to_owned())
+}
+
 /// Sends a request. Use `app.send(..)`.
 pub(crate) async fn send(app: &App, request: Request) -> Result<Reply> {
+    let hook = app.registry().hooks.as_ref().and_then(|h| h.outside_call);
+    let host = if hook.is_some() {
+        host_of(&request.url)
+    } else {
+        String::new()
+    };
+    let started = hook.map(|_| std::time::Instant::now());
+    let result = send_once(app, request).await;
+    if let Some(hook) = hook {
+        let (outcome, status) = match &result {
+            // As the old integration helper: only a status of 500 or more is an HTTP error.
+            Ok(reply) if reply.status < 500 => ("ok", Some(reply.status)),
+            Ok(reply) => ("http_error", Some(reply.status)),
+            Err(_) => ("error", None),
+        };
+        let call = crate::hooks::OutsideCall {
+            host,
+            outcome,
+            status,
+            duration_seconds: started.map_or(0.0, |s| s.elapsed().as_secs_f64()),
+        };
+        let app_for_hook = app.clone();
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| hook(&app_for_hook, call))) {
+            Ok(fut) => app.spawn_hook("outside call", fut),
+            Err(_) => tracing::warn!("outside call hook failed"),
+        }
+    }
+    result
+}
+
+async fn send_once(app: &App, request: Request) -> Result<Reply> {
     let stand_in = app.stand_in_url();
     let allow_private =
         stand_in.is_some() || app.read(|r| r.setting("allow_private_addresses")).await?;

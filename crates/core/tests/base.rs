@@ -668,12 +668,88 @@ async fn a_settings_page_is_read_and_saved_at_one_address() {
         app.read(|r| r.secret_setting("probe_key")).await,
         "hidden-value"
     );
+    // A null clears the secret (the Clear button); the change is in the activity log.
+    let cleared = admin.put(page, json!({"probe_key": null})).await;
+    assert_eq!(cleared.status, 200, "{}", cleared.json);
+    assert_eq!(cleared.json["probe_key"], "");
+    assert_eq!(app.read(|r| r.secret_setting("probe_key")).await, "");
     assert!(
         admin.put(page, json!({"probe_choice": "z"})).await.json["fields"]["probe_choice"]
             .is_string()
     );
     assert_eq!(app.member().await.get(page).await.status, 403);
     assert_eq!(admin.get("/api/v1/settings/none").await.status, 404);
+}
+
+#[tokio::test]
+async fn network_and_diagnostics_pages_are_for_administrators_and_changes_are_logged() {
+    let (app, _) = app().await;
+    let admin = app.admin().await;
+    let member = app.member().await;
+    let chief = app.with_permissions(&["manage_settings"]).await;
+    for page in ["/api/v1/settings/network", "/api/v1/settings/diagnostics"] {
+        assert_eq!(member.get(page).await.status, 403, "{page}");
+        assert_eq!(chief.get(page).await.status, 403, "{page}");
+        assert_eq!(
+            chief
+                .put(page, json!({"allow_private_addresses": true}))
+                .await
+                .status,
+            403,
+            "{page}"
+        );
+    }
+    let got = admin.get("/api/v1/settings/network").await;
+    assert_eq!(got.status, 200, "{}", got.json);
+    assert_eq!(got.json["allow_private_addresses"], false);
+    let saved = admin
+        .put(
+            "/api/v1/settings/network",
+            json!({"allow_private_addresses": true}),
+        )
+        .await;
+    assert_eq!(saved.status, 200, "{}", saved.json);
+    assert_eq!(saved.json["allow_private_addresses"], true);
+
+    let diagnostics = admin
+        .put(
+            "/api/v1/settings/diagnostics",
+            json!({"slow_query_log_ms": "25", "slow_request_log_ms": "50", "perf_query_profile": true}),
+        )
+        .await;
+    assert_eq!(diagnostics.status, 200, "{}", diagnostics.json);
+    assert_eq!(diagnostics.json["slow_query_log_ms"], 25);
+    assert_eq!(diagnostics.json["slow_request_log_ms"], 50);
+    assert_eq!(diagnostics.json["perf_query_profile"], true);
+    let bad = admin
+        .put(
+            "/api/v1/settings/diagnostics",
+            json!({"slow_query_log_ms": "-1"}),
+        )
+        .await;
+    assert_eq!(bad.status, 400);
+    assert!(bad.json["fields"]["slow_query_log_ms"].is_string());
+
+    let logged: Vec<String> = app
+        .read(|r| {
+            let mut q = r.prepare(
+                "SELECT entity_name FROM audit_logs WHERE entity_type = 'setting' AND entity_name IN
+                 ('allow_private_addresses', 'slow_query_log_ms', 'slow_request_log_ms', 'perf_query_profile')
+                 ORDER BY id",
+            )?;
+            let rows = q.query_map([], |x| x.get::<_, String>(0))?;
+            Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+        })
+        .await;
+    assert_eq!(
+        logged,
+        vec![
+            "allow_private_addresses",
+            "slow_query_log_ms",
+            "slow_request_log_ms",
+            "perf_query_profile"
+        ]
+    );
 }
 
 #[tokio::test]

@@ -10,7 +10,7 @@ use twb_core::App;
 use twb_core::axum::Router;
 use twb_core::axum::extract::Request;
 use twb_core::axum::http::{HeaderName, HeaderValue, header};
-use twb_core::axum::middleware::{Next, from_fn};
+use twb_core::axum::middleware::{Next, from_fn, from_fn_with_state};
 use twb_core::axum::response::Response;
 
 /// Only what comes with the program may run. Pictures may also be `data:` and `blob:` (previews);
@@ -53,10 +53,16 @@ async fn security_headers(request: Request, next: Next) -> Response {
     response
 }
 
-/// Everything the browser can ask for.
+/// Everything the browser can ask for. The screens go through the same request hooks as the API.
 pub fn site(app: &App) -> Router {
-    app.router()
+    let screens = Router::new()
         .fallback(screens::serve)
+        .layer(from_fn_with_state(
+            app.clone(),
+            twb_core::web::request_hooks,
+        ));
+    app.router()
+        .fallback_service(screens)
         .layer(from_fn(security_headers))
         .layer(CompressionLayer::new())
 }

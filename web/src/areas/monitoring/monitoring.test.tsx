@@ -54,3 +54,22 @@ it("keeps a wrong interval at the field", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   expect((await screen.findAllByText("Enter a number from 1 to 86400000.")).length).toBeGreaterThan(0);
 });
+
+it("clears a saved secret after asking first", async () => {
+  show();
+  fireEvent.change(await screen.findByLabelText(/OpenTelemetry token/), { target: { value: "secret-token" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(await screen.findByText("Saved")).toBeTruthy();
+  const trigger = await screen.findByRole("button", { name: "Clear OpenTelemetry token" });
+  fireEvent.click(trigger);
+  expect(await screen.findByText("Clear the OpenTelemetry token?")).toBeTruthy();
+  // Cancelling keeps the token and the button.
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByText("Clear the OpenTelemetry token?")).toBeNull();
+  expect(screen.getByRole("button", { name: "Clear OpenTelemetry token" })).toBeTruthy();
+  // Clearing asks once more and then removes it.
+  fireEvent.click(screen.getByRole("button", { name: "Clear OpenTelemetry token" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Clear" }));
+  expect(await screen.findByText("Cleared")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Clear OpenTelemetry token" })).toBeNull();
+});
