@@ -247,7 +247,10 @@ impl App {
                 let _ = task.await;
             }
         };
-        if tokio::time::timeout(Duration::from_secs(10), all).await.is_err() {
+        if tokio::time::timeout(Duration::from_secs(10), all)
+            .await
+            .is_err()
+        {
             tracing::warn!("stopped with work still running; it is done again at the next start");
         }
     }
@@ -366,7 +369,11 @@ impl App {
 
     /// A peer that is not a trusted proxy sent forwarded headers. Said once for each address.
     pub(crate) fn note_unknown_proxy(&self, peer: IpAddr) {
-        let mut seen = self.0.unknown_proxies.lock().unwrap_or_else(|e| e.into_inner());
+        let mut seen = self
+            .0
+            .unknown_proxies
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         if seen.len() < 20 && seen.insert(peer) {
             tracing::warn!("{}", proxy_warning(peer));
         }
@@ -374,7 +381,11 @@ impl App {
 
     /// What is wrong with how the program is set up, in words for the system page.
     pub fn warnings(&self) -> Vec<String> {
-        let seen = self.0.unknown_proxies.lock().unwrap_or_else(|e| e.into_inner());
+        let seen = self
+            .0
+            .unknown_proxies
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         seen.iter().map(|ip| proxy_warning(*ip)).collect()
     }
 

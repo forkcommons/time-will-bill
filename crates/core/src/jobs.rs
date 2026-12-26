@@ -87,7 +87,10 @@ struct Running(Arc<Mutex<HashSet<&'static str>>>, &'static str);
 
 impl Drop for Running {
     fn drop(&mut self) {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).remove(self.1);
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(self.1);
     }
 }
 
@@ -141,17 +144,26 @@ pub(crate) async fn runner(app: App) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::TestApp;
     use crate::registry::Area;
+    use crate::testing::TestApp;
 
     fn jobs_area() -> Area {
         Area::new("j")
             .job(Job::daily("j.daily", 3, 10, |_| async { Ok(()) }))
-            .job(Job::every("j.panics", 60, |_| async { panic!("a fault in a job") }))
+            .job(Job::every("j.panics", 60, |_| async {
+                panic!("a fault in a job")
+            }))
     }
 
     async fn is_due(app: &TestApp, name: &str) -> bool {
-        let job = app.app.registry().jobs.iter().find(|j| j.name == name).cloned().unwrap();
+        let job = app
+            .app
+            .registry()
+            .jobs
+            .iter()
+            .find(|j| j.name == name)
+            .cloned()
+            .unwrap();
         due(&app.app, &job).await.unwrap()
     }
 
@@ -163,7 +175,11 @@ mod tests {
         }
         let ok: bool = app
             .read(|r| {
-                Ok(r.query_row("SELECT ok FROM core_job_runs WHERE name = 'j.panics'", [], |x| x.get(0))?)
+                Ok(r.query_row(
+                    "SELECT ok FROM core_job_runs WHERE name = 'j.panics'",
+                    [],
+                    |x| x.get(0),
+                )?)
             })
             .await;
         assert!(!ok);

@@ -5,7 +5,9 @@ use twb_core::testing::TestApp;
 use twb_core::*;
 
 fn owner() -> Area {
-    Area::new("owner").price_keys(&["fee_of_owner"]).cost_keys(&["cost_of_owner"])
+    Area::new("owner")
+        .price_keys(&["fee_of_owner"])
+        .cost_keys(&["cost_of_owner"])
 }
 
 #[tokio::test]
@@ -44,7 +46,8 @@ fn login(name: &str, password: &str) -> twb_core::serde_json::Value {
 async fn every_forwarded_for_line_is_read() {
     let app = TestApp::new(vec![]).await;
     app.admin().await;
-    app.write(|tx| tx.set_setting("trusted_proxies", "127.0.0.1")).await;
+    app.write(|tx| tx.set_setting("trusted_proxies", "127.0.0.1"))
+        .await;
     // The first line comes from the visitor, the second is added by the proxy.
     app.anonymous()
         .with_header("x-forwarded-for", "203.0.113.5")
@@ -52,7 +55,13 @@ async fn every_forwarded_for_line_is_read() {
         .post("/api/v1/auth/login", login("nobody", "wrong-password"))
         .await;
     let seen: String = app
-        .read(|r| Ok(r.query_row("SELECT ip_address FROM core_login_attempts", [], |x| x.get(0))?))
+        .read(|r| {
+            Ok(
+                r.query_row("SELECT ip_address FROM core_login_attempts", [], |x| {
+                    x.get(0)
+                })?,
+            )
+        })
         .await;
     assert_eq!(seen, "192.0.2.9");
 }
@@ -67,7 +76,12 @@ async fn the_cookie_is_secure_when_the_web_address_is_https() {
         .anonymous()
         .post("/api/v1/auth/login", login("pat", "a-test-password"))
         .await;
-    assert!(reply.headers["set-cookie"].to_str().unwrap().contains("; Secure"));
+    assert!(
+        reply.headers["set-cookie"]
+            .to_str()
+            .unwrap()
+            .contains("; Secure")
+    );
 }
 
 fn open_doors() -> Area {
@@ -76,7 +90,11 @@ fn open_doors() -> Area {
     }
     Area::new("doors").routes(|r| {
         r.get("/api/v1/open", Need::public("test"), who)
-            .get("/api/v1/open-for-keys", Need::public("test").token("read:x"), who)
+            .get(
+                "/api/v1/open-for-keys",
+                Need::public("test").token("read:x"),
+                who,
+            )
             .post("/api/v1/open", Need::public("test"), who)
     })
 }
@@ -88,8 +106,14 @@ async fn a_key_is_a_person_on_an_open_door_only_with_the_scope_of_the_door() {
     let key = app.api_key(&member, &["read:x"]).await;
     let other = app.api_key(&member, &["read:y"]).await;
     assert_eq!(key.get("/api/v1/open").await.json["person"], json!(null));
-    assert_eq!(other.get("/api/v1/open-for-keys").await.json["person"], json!(null));
-    assert_eq!(key.get("/api/v1/open-for-keys").await.json["person"], member.user_id);
+    assert_eq!(
+        other.get("/api/v1/open-for-keys").await.json["person"],
+        json!(null)
+    );
+    assert_eq!(
+        key.get("/api/v1/open-for-keys").await.json["person"],
+        member.user_id
+    );
 }
 
 #[tokio::test]
@@ -108,29 +132,69 @@ async fn a_change_on_an_open_door_needs_the_header_when_there_is_a_session() {
 async fn others_cannot_lock_a_person_out() {
     let app = TestApp::new(vec![]).await;
     with_password(&app, "pat").await;
-    app.write(|tx| tx.set_setting("trusted_proxies", "127.0.0.1")).await;
-    let from = |ip: &str| app.anonymous().with_header("x-forwarded-for", ip.to_owned());
+    app.write(|tx| tx.set_setting("trusted_proxies", "127.0.0.1"))
+        .await;
+    let from = |ip: &str| {
+        app.anonymous()
+            .with_header("x-forwarded-for", ip.to_owned())
+    };
     let door = "/api/v1/auth/login";
     // One address is stopped after 5 wrong tries for a name.
     let guesser = from("192.0.2.1");
     for _ in 0..5 {
-        assert_eq!(guesser.post(door, login("pat", "wrong-password")).await.status, 401);
+        assert_eq!(
+            guesser
+                .post(door, login("pat", "wrong-password"))
+                .await
+                .status,
+            401
+        );
     }
-    assert_eq!(guesser.post(door, login("pat", "a-test-password")).await.status, 429);
+    assert_eq!(
+        guesser
+            .post(door, login("pat", "a-test-password"))
+            .await
+            .status,
+        429
+    );
     // More tries from other addresses only slow down: the right password still works.
     for n in 2..5 {
         let other = from(&format!("192.0.2.{n}"));
-        assert_eq!(other.post(door, login("pat", "wrong-password")).await.status, 401);
+        assert_eq!(
+            other
+                .post(door, login("pat", "wrong-password"))
+                .await
+                .status,
+            401
+        );
     }
     let started = std::time::Instant::now();
-    assert_eq!(from("192.0.2.50").post(door, login("pat", "a-test-password")).await.status, 200);
+    assert_eq!(
+        from("192.0.2.50")
+            .post(door, login("pat", "a-test-password"))
+            .await
+            .status,
+        200
+    );
     assert!(started.elapsed() >= std::time::Duration::from_millis(500));
     // One address that tries many names has a higher limit of its own.
     let sprayer = from("198.51.100.1");
     for n in 0..30 {
-        assert_eq!(sprayer.post(door, login(&format!("name{n}"), "wrong-password")).await.status, 401);
+        assert_eq!(
+            sprayer
+                .post(door, login(&format!("name{n}"), "wrong-password"))
+                .await
+                .status,
+            401
+        );
     }
-    assert_eq!(sprayer.post(door, login("name99", "wrong-password")).await.status, 429);
+    assert_eq!(
+        sprayer
+            .post(door, login("name99", "wrong-password"))
+            .await
+            .status,
+        429
+    );
 }
 
 #[tokio::test]
@@ -164,12 +228,19 @@ async fn the_first_setup_always_needs_the_code_of_the_link() {
     assert_eq!(refused.status, 400, "{}", refused.json);
     assert!(refused.json["fields"]["code"].is_string());
 
-    let link = app.app.setup_link("http://127.0.0.1:8088").unwrap().unwrap();
+    let link = app
+        .app
+        .setup_link("http://127.0.0.1:8088")
+        .unwrap()
+        .unwrap();
     let (start, code) = link.split_once("#code=").unwrap();
     assert_eq!(start, "http://127.0.0.1:8088/setup");
     let file = app.app.data_dir().join(twb_core::SETUP_LINK_FILE);
     assert_eq!(std::fs::read_to_string(&file).unwrap().trim(), link);
-    assert_eq!(here.post("/api/v1/setup", setup(Some(code))).await.status, 201);
+    assert_eq!(
+        here.post("/api/v1/setup", setup(Some(code))).await.status,
+        201
+    );
     // The code ends with the first admin.
     assert!(!file.exists());
     assert_eq!(app.app.setup_link("http://127.0.0.1:8088").unwrap(), None);
@@ -201,7 +272,8 @@ async fn only_the_user_of_the_program_can_read_the_data_folder() {
         trusted_proxies: vec![],
     };
     let app = App::open(options.clone(), vec![]).await.unwrap();
-    let mode = |path: &std::path::Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    let mode =
+        |path: &std::path::Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
     let kept = app
         .files()
         .save("test", "a.txt", b"text", files::Rules::DOCUMENTS)
@@ -211,25 +283,40 @@ async fn only_the_user_of_the_program_can_read_the_data_folder() {
     for folder in [&dir, &dir.join("files"), &dir.join("files/test")] {
         assert_eq!(mode(folder), 0o700, "{}", folder.display());
     }
-    for name in ["twb.db", "twb.db-wal", "twb.db-shm", "secret.key", "setup.code"] {
+    for name in [
+        "twb.db",
+        "twb.db-wal",
+        "twb.db-shm",
+        "secret.key",
+        "setup.code",
+    ] {
         assert_eq!(mode(&dir.join(name)), 0o600, "{name}");
     }
     assert_eq!(mode(&file), 0o600);
     drop(app);
     // A data folder from before is closed at the next start.
-    for (path, open) in [(dir.clone(), 0o755), (dir.join("twb.db"), 0o644), (file.clone(), 0o644)] {
+    for (path, open) in [
+        (dir.clone(), 0o755),
+        (dir.join("twb.db"), 0o644),
+        (file.clone(), 0o644),
+    ] {
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(open)).unwrap();
     }
     let again = App::open(options, vec![]).await.unwrap();
-    assert_eq!((mode(&dir), mode(&dir.join("twb.db")), mode(&file)), (0o700, 0o600, 0o600));
+    assert_eq!(
+        (mode(&dir), mode(&dir.join("twb.db")), mode(&file)),
+        (0o700, 0o600, 0o600)
+    );
     drop(again);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
 fn news() -> Area {
-    Area::new("news")
-        .events(&["news.made"])
-        .routes(|r| r.get("/api/v1/news", Need::perm("view_projects"), || async { Json(json!({})) }))
+    Area::new("news").events(&["news.made"]).routes(|r| {
+        r.get("/api/v1/news", Need::perm("view_projects"), || async {
+            Json(json!({}))
+        })
+    })
 }
 
 type Screen = twb_core::axum::body::BodyDataStream;
@@ -254,7 +341,9 @@ async fn tell(app: &TestApp, id: i64, audience: Audience) {
 async fn live_updates_go_only_to_people_who_may_see_them() {
     let app = TestApp::new(vec![news()]).await;
     let ann = app.with_permissions(&["view_projects"]).await;
-    let bob = app.with_permissions(&["view_projects", "view_all_reports"]).await;
+    let bob = app
+        .with_permissions(&["view_projects", "view_all_reports"])
+        .await;
     let outsider = app.with_permissions(&[]).await;
     let live = "/api/v1/live";
     let (mut a, mut b, mut o) = (
@@ -269,7 +358,12 @@ async fn live_updates_go_only_to_people_who_may_see_them() {
     tell(&app, 2, Audience::new().user(ann.user_id)).await;
     assert!(heard(&mut a).await.unwrap().contains("\"id\":2"));
     assert_eq!(heard(&mut b).await.unwrap(), "");
-    tell(&app, 3, Audience::new().user(ann.user_id).or_can("view_all_reports")).await;
+    tell(
+        &app,
+        3,
+        Audience::new().user(ann.user_id).or_can("view_all_reports"),
+    )
+    .await;
     assert!(heard(&mut a).await.unwrap().contains("\"id\":3"));
     assert!(heard(&mut b).await.unwrap().contains("\"id\":3"));
     tell(&app, 4, Audience::new().permission("view_all_reports")).await;
@@ -323,20 +417,30 @@ async fn a_price_setting_is_hidden_in_the_log_like_other_prices() {
             Ok((old, new))
         })
         .await;
-    assert_eq!((before, after), (json!({"shop_price": null}), json!({"shop_price": null})));
+    assert_eq!(
+        (before, after),
+        (json!({"shop_price": null}), json!({"shop_price": null}))
+    );
 }
 
 #[tokio::test]
 async fn a_person_who_must_change_the_password_can_do_nothing_else() {
     let users = Area::new("users").routes(|r| {
-        r.post("/api/v1/auth/change-password", Need::signed_in(), || async { Json(json!({})) })
+        r.post(
+            "/api/v1/auth/change-password",
+            Need::signed_in(),
+            || async { Json(json!({})) },
+        )
     });
     let app = TestApp::new(vec![open_doors(), users]).await;
     let admin = app.admin().await;
     let key = app.api_key(&admin, &["read:x"]).await;
     let id = admin.user_id;
     app.write(move |tx| {
-        tx.execute("UPDATE users SET password_change_required = 1 WHERE id = ?1", [id])?;
+        tx.execute(
+            "UPDATE users SET password_change_required = 1 WHERE id = ?1",
+            [id],
+        )?;
         Ok(())
     })
     .await;
@@ -346,13 +450,31 @@ async fn a_person_who_must_change_the_password_can_do_nothing_else() {
         (403, Some("password_change_required"))
     );
     assert_eq!(admin.get("/api/v1/live").await.status, 403);
-    assert_eq!(admin.patch("/api/v1/me/settings", json!({"theme": "dark"})).await.status, 403);
+    assert_eq!(
+        admin
+            .patch("/api/v1/me/settings", json!({"theme": "dark"}))
+            .await
+            .status,
+        403
+    );
     // On an open door the person counts as nobody.
     assert_eq!(admin.get("/api/v1/open").await.json["person"], json!(null));
-    assert_eq!(key.get("/api/v1/open-for-keys").await.json["person"], json!(null));
+    assert_eq!(
+        key.get("/api/v1/open-for-keys").await.json["person"],
+        json!(null)
+    );
     assert_eq!(admin.get("/api/v1/me").await.status, 200);
-    assert_eq!(admin.post("/api/v1/auth/change-password", json!({})).await.status, 200);
-    assert_eq!(admin.post("/api/v1/auth/logout", json!(null)).await.status, 204);
+    assert_eq!(
+        admin
+            .post("/api/v1/auth/change-password", json!({}))
+            .await
+            .status,
+        200
+    );
+    assert_eq!(
+        admin.post("/api/v1/auth/logout", json!(null)).await.status,
+        204
+    );
 }
 
 fn slow(ms: u64) {
@@ -384,13 +506,15 @@ async fn a_cancelled_request_keeps_its_connection_until_it_is_done() {
 async fn a_cancelled_change_still_hands_on_its_events() {
     let heard = std::sync::Arc::new(tokio::sync::Notify::new());
     let ears = heard.clone();
-    let area = Area::new("e").events(&["e.made"]).listen("e.made", move |_, _| {
-        let ears = ears.clone();
-        async move {
-            ears.notify_one();
-            Ok(())
-        }
-    });
+    let area = Area::new("e")
+        .events(&["e.made"])
+        .listen("e.made", move |_, _| {
+            let ears = ears.clone();
+            async move {
+                ears.notify_one();
+                Ok(())
+            }
+        });
     let app = TestApp::new(vec![area]).await;
     app.app.start();
     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
@@ -422,13 +546,16 @@ async fn a_listener_that_panics_does_not_stop_the_others() {
         .listen("e.made", move |_, event| {
             let ears = ears.clone();
             async move {
-                ears.lock().unwrap().push(event.payload["id"].as_i64().unwrap());
+                ears.lock()
+                    .unwrap()
+                    .push(event.payload["id"].as_i64().unwrap());
                 Ok(())
             }
         });
     let app = TestApp::new(vec![area]).await;
     for id in 1..3 {
-        app.write(move |tx| tx.event("e.made", json!({"id": id}))).await;
+        app.write(move |tx| tx.event("e.made", json!({"id": id})))
+            .await;
         app.anonymous().get("/api/v1/health").await;
     }
     assert_eq!(*heard.lock().unwrap(), [1, 2]);
@@ -446,14 +573,18 @@ async fn a_failed_listener_is_tried_again_for_days_and_alone() {
         .listen("e.made", move |_, event| {
             let ears = ears.clone();
             async move {
-                ears.lock().unwrap().push(event.payload["id"].as_i64().unwrap());
+                ears.lock()
+                    .unwrap()
+                    .push(event.payload["id"].as_i64().unwrap());
                 Ok(())
             }
         })
         .listen("e.*", move |_, event| {
             let (is_broken, log) = (is_broken.clone(), log.clone());
             async move {
-                log.lock().unwrap().push(event.payload["id"].as_i64().unwrap());
+                log.lock()
+                    .unwrap()
+                    .push(event.payload["id"].as_i64().unwrap());
                 if is_broken.load(Ordering::Relaxed) {
                     Err(Error::invalid("not now"))
                 } else {
@@ -464,7 +595,8 @@ async fn a_failed_listener_is_tried_again_for_days_and_alone() {
     let app = TestApp::new(vec![area]).await;
     let admin = app.admin().await;
     for id in 1..3 {
-        app.write(move |tx| tx.event("e.made", json!({"id": id}))).await;
+        app.write(move |tx| tx.event("e.made", json!({"id": id})))
+            .await;
     }
     // A request has the events handed on.
     let hand_on = || admin.get("/api/v1/health");
@@ -481,7 +613,12 @@ async fn a_failed_listener_is_tried_again_for_days_and_alone() {
     let status = "/api/v1/system/status";
     let mut now = Instant::parse("2026-03-04T10:00:06Z").unwrap();
     let mut hours = 0;
-    while admin.get(status).await.json["failed_events"].as_array().unwrap().len() < 2 {
+    while admin.get(status).await.json["failed_events"]
+        .as_array()
+        .unwrap()
+        .len()
+        < 2
+    {
         now = now.add_seconds(3600);
         hours += 1;
         assert!(hours < 120, "never given up");
@@ -489,7 +626,10 @@ async fn a_failed_listener_is_tried_again_for_days_and_alone() {
         hand_on().await;
     }
     assert!(hours >= 90, "both events had their two days, {hours} h");
-    assert_eq!(tried.lock().unwrap().iter().filter(|id| **id == 1).count(), 12);
+    assert_eq!(
+        tried.lock().unwrap().iter().filter(|id| **id == 1).count(),
+        12
+    );
     assert_eq!(*good.lock().unwrap(), [1, 2]);
     assert_eq!(hand_on().await.json["failed_events"], 2);
     let failed = admin.get(status).await.json["failed_events"].clone();
@@ -508,15 +648,19 @@ async fn stop_waits_for_the_item_in_work_and_starts_no_other() {
     let (started, mut begun) = tokio::sync::mpsc::unbounded_channel();
     let done = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let log = done.clone();
-    let area = Area::new("e").events(&["e.made"]).listen("e.made", move |_, event| {
-        let (started, log) = (started.clone(), log.clone());
-        async move {
-            let _ = started.send(());
-            tokio::time::sleep(std::time::Duration::from_millis(400)).await;
-            log.lock().unwrap().push(event.payload["id"].as_i64().unwrap());
-            Ok(())
-        }
-    });
+    let area = Area::new("e")
+        .events(&["e.made"])
+        .listen("e.made", move |_, event| {
+            let (started, log) = (started.clone(), log.clone());
+            async move {
+                let _ = started.send(());
+                tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+                log.lock()
+                    .unwrap()
+                    .push(event.payload["id"].as_i64().unwrap());
+                Ok(())
+            }
+        });
     let app = TestApp::new(vec![area]).await;
     app.write(|tx| {
         tx.event("e.made", json!({"id": 1}))?;
@@ -528,7 +672,11 @@ async fn stop_waits_for_the_item_in_work_and_starts_no_other() {
     begun.recv().await.unwrap();
     app.app.shutdown().await;
     assert_eq!(*done.lock().unwrap(), [1]);
-    assert_eq!(mail::send_queue(&app.app).await.unwrap(), 0, "no mail after stop");
+    assert_eq!(
+        mail::send_queue(&app.app).await.unwrap(),
+        0,
+        "no mail after stop"
+    );
 }
 
 #[tokio::test]
@@ -539,7 +687,10 @@ async fn a_very_long_text_does_not_stop_the_excel_export() {
     let user = app.read(move |r| Ok(User::load(r, id)?.unwrap())).await;
     let mut t = table::Table::new("Notes", vec![table::Column::new("note", "Note")]);
     t.row(vec!["é".repeat(40_000).into()]);
-    assert!(t.download(&user, table::ExportFormat::Xlsx, "notes", ',').is_ok());
+    assert!(
+        t.download(&user, table::ExportFormat::Xlsx, "notes", ',')
+            .is_ok()
+    );
 }
 
 async fn names(c: Ctx, Query(q): Query<ListQuery>) -> Result<Json<Page<i64>>> {
@@ -553,7 +704,9 @@ async fn names(c: Ctx, Query(q): Query<ListQuery>) -> Result<Json<Page<i64>>> {
             search: &["p.name"],
             ..ListSpec::DEFAULT
         };
-        Ok(Json(list(r, &user, &spec, &q, Filter::new(), |x| x.get(0))?))
+        Ok(Json(list(r, &user, &spec, &q, Filter::new(), |x| {
+            x.get(0)
+        })?))
     })
     .await
 }
@@ -578,7 +731,12 @@ async fn with_names() -> (TestApp, testing::Client) {
 #[tokio::test]
 async fn search_ignores_case_in_every_language() {
     let (_app, admin) = with_names().await;
-    for (q, id) in [("%C3%A9cole", 1), ("%C3%85rhus", 3), ("%C3%A5rhus", 3), ("STRA%C3%9FE", 2)] {
+    for (q, id) in [
+        ("%C3%A9cole", 1),
+        ("%C3%85rhus", 3),
+        ("%C3%A5rhus", 3),
+        ("STRA%C3%9FE", 2),
+    ] {
         let found = admin.get(&format!("/api/v1/names?q={q}")).await.json;
         assert_eq!(found["items"], json!([id]), "{q}: {found}");
     }
@@ -587,7 +745,10 @@ async fn search_ignores_case_in_every_language() {
 #[tokio::test]
 async fn rows_that_sort_the_same_have_a_fixed_order() {
     let (_app, admin) = with_names().await;
-    assert_eq!(admin.get("/api/v1/names").await.json["items"], json!([1, 2, 3]));
+    assert_eq!(
+        admin.get("/api/v1/names").await.json["items"],
+        json!([1, 2, 3])
+    );
     let pages = [
         admin.get("/api/v1/names?per_page=2").await.json["items"].clone(),
         admin.get("/api/v1/names?per_page=2&page=2").await.json["items"].clone(),
@@ -605,7 +766,12 @@ async fn settings_refuse_unknown_zones_currencies_and_numbers_out_of_range() {
         ("mail_port", "0", "25"),
     ] {
         let (refused, taken) = app
-            .write(move |tx| Ok((tx.set_setting(key, wrong).is_err(), tx.set_setting(key, right).is_ok())))
+            .write(move |tx| {
+                Ok((
+                    tx.set_setting(key, wrong).is_err(),
+                    tx.set_setting(key, right).is_ok(),
+                ))
+            })
             .await;
         assert!(refused && taken, "{key} = {wrong}: {refused} {taken}");
     }
@@ -614,5 +780,9 @@ async fn settings_refuse_unknown_zones_currencies_and_numbers_out_of_range() {
     let mut body = setup(Some(&new.setup_code()));
     body["currency"] = json!("EUX");
     let reply = new.anonymous().post("/api/v1/setup", body).await;
-    assert!(reply.json["fields"]["currency"].is_string(), "{}", reply.json);
+    assert!(
+        reply.json["fields"]["currency"].is_string(),
+        "{}",
+        reply.json
+    );
 }

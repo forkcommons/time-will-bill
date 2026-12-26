@@ -146,9 +146,11 @@ fn data_folder(chosen: Option<PathBuf>) -> Result<PathBuf, String> {
 fn print_setup_link(data: Option<PathBuf>) -> Result<(), String> {
     let file = data_folder(data)?.join(twb_core::SETUP_LINK_FILE);
     let link = std::fs::read_to_string(&file).map_err(|e| match e.kind() {
-        std::io::ErrorKind::NotFound => "There is no setup link: the setup is done, or the program has \
+        std::io::ErrorKind::NotFound => {
+            "There is no setup link: the setup is done, or the program has \
              not started with this data folder yet."
-            .to_owned(),
+                .to_owned()
+        }
         _ => format!("cannot read {}: {e}", file.display()),
     })?;
     println!("{}", link.trim());

@@ -439,7 +439,10 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
         }
         // On an open door a key is a person only when the door takes keys and this one has the scope.
         Who::Key(key)
-            if public && !need.token.is_some_and(|s| auth::scope_allows(&key.scopes, s)) =>
+            if public
+                && !need
+                    .token
+                    .is_some_and(|s| auth::scope_allows(&key.scopes, s)) =>
         {
             None
         }

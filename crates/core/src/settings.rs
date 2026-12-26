@@ -9,8 +9,8 @@ use serde::Serialize;
 
 use crate::db::{Change, Reader, Tx};
 use crate::dec::{Dec4, is_currency};
-use crate::time::zone;
 use crate::error::{Error, Result};
+use crate::time::zone;
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -85,19 +85,11 @@ impl Setting {
         Self::new(key, Kind::Text, default, label)
     }
 
-    pub const fn timezone(
-        key: &'static str,
-        default: &'static str,
-        label: &'static str,
-    ) -> Self {
+    pub const fn timezone(key: &'static str, default: &'static str, label: &'static str) -> Self {
         Self::new(key, Kind::TimeZone, default, label)
     }
 
-    pub const fn currency(
-        key: &'static str,
-        default: &'static str,
-        label: &'static str,
-    ) -> Self {
+    pub const fn currency(key: &'static str, default: &'static str, label: &'static str) -> Self {
         Self::new(key, Kind::Currency, default, label)
     }
 
@@ -269,8 +261,7 @@ fn check(spec: &Setting, value: &str) -> Result<String> {
             .ok_or_else(|| wrong("Choose yes or no."))?
             .to_string(),
         Kind::Int => {
-            let number =
-                i64::from_setting(value).ok_or_else(|| wrong("Enter a whole number."))?;
+            let number = i64::from_setting(value).ok_or_else(|| wrong("Enter a whole number."))?;
             if let Some((smallest, largest)) = spec.range
                 && !(smallest..=largest).contains(&number)
             {

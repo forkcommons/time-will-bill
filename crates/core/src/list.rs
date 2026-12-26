@@ -127,9 +127,11 @@ fn tie_break(r: &Reader, spec: &ListSpec) -> String {
     let alias = match words.next() {
         Some(w) if w.eq_ignore_ascii_case("as") => words.next(),
         Some(w)
-            if ["join", "left", "inner", "cross", "natural", "right", "full", "indexed", "not"]
-                .iter()
-                .any(|k| w.eq_ignore_ascii_case(k)) =>
+            if [
+                "join", "left", "inner", "cross", "natural", "right", "full", "indexed", "not",
+            ]
+            .iter()
+            .any(|k| w.eq_ignore_ascii_case(k)) =>
         {
             None
         }

@@ -3,16 +3,16 @@
 
 use std::future::Future;
 
-use serde::{Deserialize, Serialize};
 use rusqlite::OptionalExtension;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::app::App;
 use crate::auth;
 use crate::db::Reader;
+use crate::error::{Error, Result};
 use crate::modules;
 use crate::registry::{Listener, Rule};
-use crate::error::{Error, Result};
 use crate::time::Instant;
 
 #[derive(Debug, Clone)]
@@ -116,7 +116,11 @@ pub(crate) fn may_hear(r: &Reader, token: &str, signal: Option<&Signal>) -> Resu
             is_super_admin: user.is_super_admin,
             hidden_by_role: &user.hidden_modules_by_role,
         };
-        if !modules::is_enabled(module, &serde_json::from_str(&disabled).unwrap_or_default(), &who) {
+        if !modules::is_enabled(
+            module,
+            &serde_json::from_str(&disabled).unwrap_or_default(),
+            &who,
+        ) {
             return Ok(Some(false));
         }
     }
@@ -130,11 +134,17 @@ pub(crate) fn may_hear(r: &Reader, token: &str, signal: Option<&Signal>) -> Resu
     let mut may = uses
         && audience.permission.as_deref().is_none_or(|p| user.can(p))
         && audience.user_id.is_none_or(|id| {
-            id == user.id || audience.or_permission.as_deref().is_some_and(|p| user.can(p))
+            id == user.id
+                || audience
+                    .or_permission
+                    .as_deref()
+                    .is_some_and(|p| user.can(p))
         });
     if may && (audience.project_id.is_some() || audience.client_id.is_some()) {
         let scope = user.scope(r)?;
-        may = audience.project_id.is_none_or(|id| scope.allows_project(id))
+        may = audience
+            .project_id
+            .is_none_or(|id| scope.allows_project(id))
             && audience.client_id.is_none_or(|id| scope.allows_client(id));
     }
     Ok(Some(may))
@@ -148,7 +158,9 @@ const WAITS: [i64; 11] = [
 
 /// Runs a listener or a job in its own task, so that a panic in it is a failure like any other and
 /// does not end the loop that called it.
-pub(crate) async fn contained(work: impl Future<Output = Result<()>> + Send + 'static) -> Result<()> {
+pub(crate) async fn contained(
+    work: impl Future<Output = Result<()>> + Send + 'static,
+) -> Result<()> {
     tokio::spawn(work)
         .await
         .unwrap_or_else(|e| Err(Error::internal(format!("the task stopped: {e}"))))
@@ -285,7 +297,12 @@ fn finish(tx: &crate::db::Tx, id: i64) -> Result<()> {
 pub(crate) async fn dispatch(app: &App) -> Result<()> {
     let _one_at_a_time = app.dispatch_lock().lock().await;
     // A listener that an older version had is not waited for.
-    let known: Vec<String> = app.registry().listeners.iter().map(|l| l.name.clone()).collect();
+    let known: Vec<String> = app
+        .registry()
+        .listeners
+        .iter()
+        .map(|l| l.name.clone())
+        .collect();
     let known = serde_json::to_string(&known)?;
     app.write(move |tx| {
         let gone: Vec<i64> = {

@@ -67,7 +67,8 @@ pub(crate) fn core_area() -> Area {
             )
             .post(
                 "/api/v1/setup",
-                Need::public("makes the first admin; needs the code of the setup link").before_setup(),
+                Need::public("makes the first admin; needs the code of the setup link")
+                    .before_setup(),
                 setup,
             )
             .post("/api/v1/auth/login", Need::public("sign-in"), login)
@@ -84,7 +85,11 @@ pub(crate) fn core_area() -> Area {
             .put("/api/v1/settings/{page}", Need::signed_in(), save_page)
             .get("/api/v1/live", Need::signed_in(), live)
             .get("/api/v1/system/status", Need::admin(), system_status)
-            .post("/api/v1/system/events/{id}/retry", Need::admin(), retry_event)
+            .post(
+                "/api/v1/system/events/{id}/retry",
+                Need::admin(),
+                retry_event,
+            )
             .get("/api/v1/openapi.json", Need::signed_in(), openapi)
         })
         .job(Job::every("core.mail", 30, |app| async move {
@@ -130,7 +135,9 @@ async fn health(c: Ctx) -> Result<Json<Value>> {
 /// What an admin must know about the program itself, for the system page.
 async fn system_status(c: Ctx) -> Result<Json<Value>> {
     let failed = c.read(events::given_up).await?;
-    Ok(Json(json!({"warnings": c.app.warnings(), "failed_events": failed})))
+    Ok(Json(
+        json!({"warnings": c.app.warnings(), "failed_events": failed}),
+    ))
 }
 
 async fn retry_event(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
@@ -144,9 +151,7 @@ async fn retry_event(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
 
 async fn setup_state(c: Ctx) -> Result<Json<Value>> {
     let needed = !c.app.has_user().await?;
-    Ok(Json(
-        json!({"needed": needed, "code_required": needed}),
-    ))
+    Ok(Json(json!({"needed": needed, "code_required": needed})))
 }
 
 fn need_header(headers: &HeaderMap) -> Result<()> {
@@ -624,7 +629,8 @@ const LIVE_CHECK: Duration = Duration::from_secs(5);
 /// what it shows. Who is told what: [`crate::events::Audience`]. The stream ends with the session.
 async fn live(c: Ctx, headers: HeaderMap) -> Result<Response> {
     let token = cookie(&headers, auth::SESSION_COOKIE).ok_or_else(Error::unauthorized)?;
-    let (send, receive) = tokio::sync::mpsc::channel::<std::result::Result<SseEvent, Infallible>>(64);
+    let (send, receive) =
+        tokio::sync::mpsc::channel::<std::result::Result<SseEvent, Infallible>>(64);
     let mut signals = c.app.live();
     let mut stop = c.app.stopped();
     let app = c.app.clone();
@@ -661,9 +667,11 @@ async fn live(c: Ctx, headers: HeaderMap) -> Result<Response> {
             }
         }
     });
-    Ok(Sse::new(tokio_stream::wrappers::ReceiverStream::new(receive))
-        .keep_alive(KeepAlive::default())
-        .into_response())
+    Ok(
+        Sse::new(tokio_stream::wrappers::ReceiverStream::new(receive))
+            .keep_alive(KeepAlive::default())
+            .into_response(),
+    )
 }
 
 async fn openapi(c: Ctx) -> Json<Value> {

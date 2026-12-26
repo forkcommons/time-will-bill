@@ -327,7 +327,11 @@ impl Area {
         F: Fn(App, Event) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<()>> + Send + 'static,
     {
-        let same = self.listeners.iter().filter(|l| l.pattern == pattern).count();
+        let same = self
+            .listeners
+            .iter()
+            .filter(|l| l.pattern == pattern)
+            .count();
         let name = match same {
             0 => format!("{}:{pattern}", self.name),
             n => format!("{}:{pattern}#{}", self.name, n + 1),

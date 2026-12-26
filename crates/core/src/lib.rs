@@ -3,7 +3,6 @@
 
 #![forbid(unsafe_code)]
 
-mod private;
 mod app;
 pub mod auth;
 pub mod db;
@@ -19,6 +18,7 @@ pub mod list;
 pub mod mail;
 mod module_data;
 pub mod modules;
+mod private;
 pub mod registry;
 pub mod seal;
 mod seed;
