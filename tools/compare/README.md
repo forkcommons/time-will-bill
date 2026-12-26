@@ -7,12 +7,22 @@ and shows every difference in hours and money, to the cent.
 Status (Dec 26 2026):
 - **Old side works.** `scenarios/*.json` (45 scenarios) and `results/old/*.json`
   (the committed reference) are complete and reproducible.
-- **New side waits for `twb`.** `new.py` has one client method per action and a
-  doors table at the top (old API paths from `parity/functions.csv`, kind API;
-  everything else is marked `GUESS`). `compare.py` starts `twb`, runs `new.py`,
-  compares and prints differences. It stops with exit code 2 while `twb` is
-  not built. The read-back part of `new.py` for report sums that have no old
-  API door is marked `GUESS` and still needs finishing once the new doors exist.
+- **New side works through the real doors.** Every door in `new.py` (`DOORS`)
+  was checked against `twb --describe` and the running program's OpenAPI
+  description. A door the program does not have (`MISSING AREA`: payments,
+  credits, repeatbills) fails that scenario with a clear reason; it is never
+  faked. `new.py` signs in with a session cookie and the `X-TWB` header.
+- All 45 scenarios run in one command in about 25 seconds with 6 workers.
+- Each scenario starts `twb` on its own empty temp data folder and a free port,
+  does the first setup through `POST /api/v1/setup` with the code in
+  `setup.code`, stops the program cleanly (Ctrl+Break, by PID) and removes the
+  folder.
+- Fields the new program cannot show through a door, or that depend on the day
+  the program runs instead of the scenario clock, are counted and not compared
+  (see `SKIP_PATTERNS` in `compare.py`). This includes the report sums whose
+  area is empty (`billable_money`, `budget_money`, `labor_cost`, `weekly`),
+  prepaid ledger rows and links, payments/credits lists, saved milestone
+  status/is_overdue, and `hours[].prepaid_hours`.
 
 ## Commands
 
@@ -32,14 +42,23 @@ Compare (needs the new `twb` binary; `TWB_BIN` overrides the search):
 ```bash
 python tools/compare/compare.py
 python tools/compare/compare.py --scenario rate_basic
+python tools/compare/compare.py --scenario rate_basic --old-dir <copy of results/old>
 ```
 
-`compare.py` makes a temporary data folder and a free port (127.0.0.1:0), starts
-`twb --data <folder> --listen 127.0.0.1 --port <port>` (these flags are a GUESS,
-see `TWB_ARGS`), waits for `GET /api/v1/health`, runs `new.py`, compares every
-value with `results/old/<scenario>.json`, prints only the differences, and
-stops the process it started by its PID. Exit 1 on an unknown difference or a
-run failure, 0 when only known old faults differ, 2 when `twb` is missing.
+`compare.py` makes an empty temporary data folder and a free port
+(127.0.0.1:0), starts `twb --no-browser --data <folder> --listen 127.0.0.1
+--port <port>`, waits for `GET /api/v1/health`, makes the first setup through
+`POST /api/v1/setup` with the folder's setup code, runs `new.py`, compares
+every value with `results/old/<scenario>.json`, prints only the differences,
+stops the process it started (by its PID) and removes the folder. Workers are
+`TWB_COMPARE_JOBS` (default 6).
+
+Every scenario prints `same`, `allowed` or `wrong`, plus `wrong (run failed)`
+when the new program refuses an input or lacks a door. Exit 1 on an unknown
+difference, a known difference that no longer occurs, a bad known reason or a
+run failure; 0 when only known old faults differ; 2 when `twb` is missing.
+`--old-dir` points at a copy of the reference results, so a changed expected
+number can show the failure without touching the committed reference.
 
 Run `python tools/compare/new.py --print-doors` to list the doors table.
 
@@ -51,14 +70,19 @@ Run `python tools/compare/new.py --print-doors` to list the doors table.
 - `results/old/*.json` — the reference results, kept in git so the reference
   works without Python and without the old program.
 - `new.py` — HTTP client for `twb`: `DOORS` table + one method per action +
-  `run_scenario` writing the same JSON shape as `old.py`.
+  `run_scenario` writing the same JSON shape as `old.py`. Bill numbers have
+  their date token masked (old is frozen to the scenario clock; the new
+  program uses this computer's day). `tax_lines`/`tax_breakdown` are worked out
+  from the bill's door lines and rates with the rules of MONEY.md 1, 4, 5
+  because the bill door returns only the printed tax rows.
 - `compare.py` — starts `twb`, runs `new.py`, diffs the results, applies
   `known.json`.
 - `known.json` — differences that are old FAULTS, not rules. Shape:
-  `[{"scenario": "name", "path": "bills[0].total_amount", "old": "10.00", "new": "10.01", "reason": "..."}]`.
-  Values and path must match exactly. Known differences are always printed
-  with their reason; the coordinator decides what to do with them. Currently
-  `[]` because there is no new program yet.
+  `[{"scenario": "name", "path": "bills[0].total_amount", "old": "10.00", "new": "10.01", "reason": "MONEY.md line 4: ..."}]`.
+  Values and path must match exactly. Every reason must point to a real line of
+  `MONEY.md` (or an existing DECISION file); an unproven reason fails the run.
+  A known difference that no longer occurs fails the run. Known differences are
+  always printed with their reason.
 
 Paths in diffs are JSON paths with list indexes, e.g.
 `bills[0].lines[2].total_amount`, `hours[3].rate`.
@@ -118,26 +142,32 @@ status}], credits [{kind: full/partial/amount, ...}]`.
 ## Old faults seen in the reference results (candidates for known.json)
 
 These are differences inside the old program itself, not new-program diffs.
-They are noted here for the coordinator; none is in `known.json` yet because
-`known.json` needs the exact new value too.
+The ones the new program reproduces are in `known.json` with the line of
+`MONEY.md` that makes the new value right. Report sums that the new program
+does not show yet are in the skip list above.
 
 1. `hours_rounding_quantities`: bill lines use `PrepaidHoursAllocator._hours_from_entry`,
    which quantizes 0.125 h half-even to 0.12; the hour list and `billable_money`
    round 0.125 half-up to 0.13. Result: bill subtotal 187.00 vs report
-   `billable_money` 191.00 for the same hours.
+   `billable_money` 191.00 for the same hours. (MONEY.md line 3; in `known.json`.)
 2. `rounding_half_cents`: SQLite `Numeric` storage rounds through a float
    (`0.005→0.01`, `0.015→0.01`, `2.675→2.67`); a line can show stored
    `total_amount` 10.05 with reloaded `line_net` 10.00 (quantity 1.005 h
-   stored as 1.00, line total stored as 10.05).
+   stored as 1.00, line total stored as 10.05). (MONEY.md line 4; in `known.json`.)
 3. `prepaid_full_partial`: `billable_money`/weekly sums use entry `billable`
    and the full entry hours, so an entry partly covered by prepaid hours counts
    its whole hours (e.g. 6.00 h money) although only 2.00 h are billable.
+   (MONEY.md line 5; report door not built, skipped.)
 4. `currency_decimals`: money is always stored with 2 decimals even when the
    currency has 0 (JPY) or 3 (BHD) decimals; BHD 10.555 stored as 10.55.
+   (MONEY.md line 6; in `known.json`.)
 5. `tax_line_rates_mixed`: the printed first-tax group for 21 % is reduced to
    20.99 to make the printed rows add up to the total tax 30.03 (raw sum);
-   the 21 % group's own rounded tax is 21.00.
+   the 21 % group's own rounded tax is 21.00. (MONEY.md line 7; in `known.json`.)
 6. `fixed_fees_milestones`: milestone status stays `upcoming` when 1 of 2 linked
-   tasks is done (`refresh_status()` is not called automatically).
+   tasks is done (`refresh_status()` is not called automatically). (MONEY.md
+   line 8; the new programme also reads today's day here, so status is skipped
+   while there is no way to set the clock.)
 7. `time_rounding_settings`: a `down` rounding of 13 minutes gives a finished
    entry with `duration_seconds=0` and `billable=true` (billed nowhere).
+   (MONEY.md line 9; the warning event is in `known.json`.)
