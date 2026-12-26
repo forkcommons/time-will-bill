@@ -5270,7 +5270,12 @@ dependencies = [
  "serde_json",
  "tokio",
  "ts-rs",
+ "twb-clients",
  "twb-core",
+ "twb-entities",
+ "twb-expenses",
+ "twb-pdf",
+ "twb-prices",
  "twb-taxes",
 ]
 

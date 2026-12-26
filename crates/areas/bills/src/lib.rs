@@ -1,6 +1,23 @@
-//! Area `bills`. Not built yet: see crates/areas/README.md.
+//! Area `bills`: invoices, their lines, the hours and costs on them, approval, the PDF, e-mail and
+//! the private link.
 
+pub mod approve;
+pub mod calc;
+pub mod create;
+pub mod hours;
+pub mod lines;
 pub mod math;
+pub mod numbering;
+pub mod pdf;
+pub mod send;
+pub mod sent;
+pub mod status;
+pub mod store;
+
+pub use calc::recalculate;
+pub use create::{NewBill, NewLine, create_bill};
+pub use hours::{add_entries as add_unbilled, release_time};
+pub use status::set as status;
 
 use twb_core::Area;
 
