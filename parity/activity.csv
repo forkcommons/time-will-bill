@@ -1,0 +1,156 @@
+id,where,note
+F00001,route:GET /api/v1/activities,"old /api/activities; filters limit, page, user_id, entity_type, action, start_date, end_date"
+F00002,route:GET /api/v1/activities/stats;test:twb-activity::stats_and_timeline_count_the_last_days,?days=; non-admin sees own only
+F00003,route:GET /api/v1/activity;test:twb-activity::the_feed_shows_everybody_and_respects_its_module,old /api/activity; module activity_feed
+F00004,route:GET /api/v1/activities/timeline;test:twb-activity::stats_and_timeline_count_the_last_days,"last 7 days, 20 rows"
+F00005,route:GET /api/v1/audit-logs;test:twb-activity::audit_logs_need_the_permission_and_show_before_and_after,old /api/audit-logs; permission view_audit_logs
+F00006,route:GET /api/v1/audit-logs/status;test:twb-activity::audit_logs_need_the_permission_and_show_before_and_after,table always exists in the new schema; reply has the old keys
+F00007,route:GET /api/v1/activities;test:twb-activity::the_list_shows_actions_and_one_person_sees_only_their_own,API key scope read:reports; non-admin forced own
+F00008,route:GET /api/v1/audit-logs;test:twb-activity::audit_logs_need_the_permission_and_show_before_and_after,API key scope admin:all
+F00009,route:GET /api/v1/audit-logs;column:audit_logs.user_agent,SCIM area writes changes with tx.log; core records user_agent from the request
+F00010,route:GET /api/v1/activity;test:twb-activity::the_feed_shows_everybody_and_respects_its_module,
+F00011,route:GET /api/v1/activity;test:twb-activity::the_feed_shows_everybody_and_respects_its_module,
+F00012,route:GET /api/v1/audit-logs;test:twb-activity::audit_logs_need_the_permission_and_show_before_and_after,
+F00013,merged:F13643,deal activity form; built in the crm area
+F00014,merged:F13645,lead activity form; built in the crm area
+F00015,route:GET /api/v1/audit-logs/entity/{entity_type}/{entity_id};test:twb-activity::audit_logs_need_the_permission_and_show_before_and_after,
+F00016,route:GET /api/v1/activities;test:twb-activity::the_list_shows_actions_and_one_person_sees_only_their_own,
+F00017,route:GET /api/v1/activities/stats;test:twb-activity::stats_and_timeline_count_the_last_days,
+F00018,route:GET /api/v1/activities;test:twb-activity::the_list_shows_actions_and_one_person_sees_only_their_own,
+F00019,route:GET /api/v1/audit-logs;test:twb-activity::audit_logs_need_the_permission_and_show_before_and_after,
+F00020,route:GET /api/v1/audit-logs;test:twb-activity::audit_logs_need_the_permission_and_show_before_and_after,
+F00021,screen:/activity,widget filter on the dashboard and feed filter
+F00022,screen:/audit-logs;kit:DataTable,Show everything clears the filters of the list
+F00023,screen:/activity,dashboard widget entity filter
+F00024,screen:/audit-logs;kit:DataTable,filters apply when chosen
+F00025,screen:/activity,dashboard widget entity filter
+F00026,screen:/activity,dashboard widget Load More
+F00027,screen:/activity,dashboard widget entity filter
+F00028,screen:/activity,dashboard widget entity filter
+F00029,screen:/activity,dashboard widget entity filter
+F00030,screen:/activity,dashboard widget entity filter
+F00031,screen:/activity,dashboard widget entity filter
+F00032,test:twb-activity::the_person_setting_switches_the_feed_and_the_export_has_the_rows,activity::store::export_of_user for the export area
+F00033,merged:F12677,client portal activity feed; built in the portal area
+F00034,merged:F11738,webhook dispatcher; the webhooks area sends payloads from core events
+F00035,route:GET /api/v1/activities;column:activities.entity_type;test:twb-activity::the_list_shows_actions_and_one_person_sees_only_their_own,the project dashboard reads activities of type project and task by SQL
+F00036,column:audit_logs.old_value;column:audit_logs.new_value;test:twb-activity::an_old_audit_row_keeps_its_decoded_values,new changes log full before/after with tx.log; old per-field rows still read
+F00037,test:twb-activity::audit_logs_need_the_permission_and_show_before_and_after,core tx.log replaces secret values; test checks password is hidden
+F00038,column:audit_logs.action,audit rows store the action text; old enum was unused
+F00039,test:twb-activity::audit_logs_need_the_permission_and_show_before_and_after,secret fields hidden by core tx.log; price keys hidden by hide_money
+F00040,none: SQLAlchemy delete hook of the old audit utility. the attendance area must refuse hard deletes in the new program,
+F00041,none: SQLAlchemy automatic audit hook. each area of the new program calls core tx.log for its own changes,
+F00042,test:twb-activity::audit_logs_need_the_permission_and_show_before_and_after,"core tx.log hides keys with password, secret, token, api_key or hash"
+F00043,screen:/audit-logs;route:GET /api/v1/audit-logs,action filter
+F00044,screen:/audit-logs;route:GET /api/v1/audit-logs,"days filter 7, 30, 90, 365, 0"
+F00045,column:activities.action,
+F00046,column:activities.created_at,
+F00047,column:activities.description,
+F00048,column:activities.entity_id,
+F00049,column:activities.entity_name,
+F00050,column:activities.entity_type,
+F00051,column:activities.extra_data,
+F00052,column:activities.id,
+F00053,column:activities.ip_address,
+F00054,column:activities.user_agent,
+F00055,column:activities.user_id,
+F00056,column:audit_logs.action,
+F00057,column:audit_logs.change_description,
+F00058,column:audit_logs.created_at,
+F00059,column:audit_logs.entity_id,
+F00060,column:audit_logs.entity_metadata,
+F00061,column:audit_logs.entity_name,
+F00062,column:audit_logs.entity_type,
+F00063,column:audit_logs.field_name,
+F00064,column:audit_logs.full_new_state,
+F00065,column:audit_logs.full_old_state,
+F00066,column:audit_logs.id,
+F00067,column:audit_logs.ip_address,
+F00068,column:audit_logs.new_value,
+F00069,column:audit_logs.old_value,
+F00070,column:audit_logs.reason,
+F00071,column:audit_logs.request_path,
+F00072,column:audit_logs.user_agent,
+F00073,column:audit_logs.user_id,
+F00074,column:pending_activities.app_name,
+F00075,column:pending_activities.aw_bucket,
+F00076,column:pending_activities.created_at,
+F00077,column:pending_activities.duration_seconds,
+F00078,column:pending_activities.external_uid,
+F00079,column:pending_activities.id,
+F00080,column:pending_activities.matched_rule_id,
+F00081,column:pending_activities.notes,
+F00082,column:pending_activities.started_at,
+F00083,column:pending_activities.status,
+F00084,column:pending_activities.suggested_billable,
+F00085,column:pending_activities.suggested_project_id,
+F00086,column:pending_activities.suggested_task_id,
+F00087,column:pending_activities.title,
+F00088,column:pending_activities.url,
+F00089,column:pending_activities.user_id,
+F00090,column:task_activities.created_at,
+F00091,column:task_activities.details,
+F00092,column:task_activities.event,
+F00093,column:task_activities.id,
+F00094,column:task_activities.task_id,
+F00095,column:task_activities.user_id,
+F00096,test:twb-activity::an_action_has_its_colour_and_icon;screen:/activity,colour maps to kit Badge tones in the screens
+F00097,test:twb-activity::an_action_has_its_colour_and_icon;screen:/activity,icons map to kit Badges in the screens
+F00098,route:GET /api/v1/activities;test:twb-activity::the_list_shows_actions_and_one_person_sees_only_their_own,
+F00099,test:twb-activity::the_list_shows_actions_and_one_person_sees_only_their_own;column:activities.id,core tx.log writes activities and audit rows for a person action
+F00100,test:twb-activity::an_old_audit_row_keeps_its_decoded_values,
+F00101,test:twb-activity::audit_logs_need_the_permission_and_show_before_and_after,core tx.log stores before/after as JSON; secrets stripped
+F00102,test:twb-activity::an_action_has_its_colour_and_icon,
+F00103,test:twb-activity::an_old_audit_row_keeps_its_decoded_values,
+F00104,route:GET /api/v1/audit-logs/entity/{entity_type}/{entity_id};test:twb-activity::audit_logs_need_the_permission_and_show_before_and_after,
+F00105,route:GET /api/v1/audit-logs;test:twb-activity::audit_logs_need_the_permission_and_show_before_and_after,user_id filter
+F00106,route:GET /api/v1/audit-logs/{id};test:twb-activity::audit_logs_need_the_permission_and_show_before_and_after,
+F00107,route:GET /api/v1/audit-logs/{id};test:twb-activity::audit_logs_need_the_permission_and_show_before_and_after,
+F00108,test:twb-activity::an_action_has_its_colour_and_icon,
+F00109,test:twb-activity::an_old_audit_row_keeps_its_decoded_values,
+F00110,test:twb-activity::an_old_audit_row_keeps_its_decoded_values,
+F00111,route:GET /api/v1/audit-logs;test:twb-activity::audit_logs_need_the_permission_and_show_before_and_after,
+F00112,test:twb-activity::audit_logs_need_the_permission_and_show_before_and_after;column:audit_logs.id,core tx.log writes the audit rows in the same transaction
+F00113,merged:F11738,webhooks area sends payloads from core events
+F00114,route:GET /api/v1/audit-logs/status;test:twb-activity::audit_logs_need_the_permission_and_show_before_and_after,
+F00115,none: Flask/SQLAlchemy lazy model import. the new program uses tables directly,
+F00116,column:audit_logs.entity_name;column:activities.entity_name;test:twb-activity::the_list_shows_actions_and_one_person_sees_only_their_own,the name is passed to tx.log by the area that writes the change
+F00117,column:activities.entity_type;column:audit_logs.entity_type,lowercase type names in the new program
+F00118,route:GET /api/v1/audit-logs;column:audit_logs.ip_address;column:audit_logs.user_agent;column:audit_logs.request_path,core Ctx::actor fills the request details
+F00119,merged:F11738,
+F00120,merged:F11738,
+F00121,none: SQLAlchemy flush hook. tx.log writes creates with ids in the same transaction,
+F00122,none: SQLAlchemy flush hook. tx.log writes updates and deletes with before/after,
+F00123,none: old audit table-exists cache. the table exists in every new schema,
+F00124,test:twb-activity::audit_logs_need_the_permission_and_show_before_and_after,core tx.log JSON encodes the before/after values
+F00125,test:twb-activity::audit_logs_need_the_permission_and_show_before_and_after,
+F00126,none: SQLAlchemy model filter. each area calls tx.log for its own tracked changes,
+F00127,merged:F13830,CRM calendar sync; built in the crm area
+F00128,none: SQLAlchemy decorator. the new program has no model registry,
+F00129,none: SQLAlchemy event audit utility. core tx.log writes the audit rows,
+F00130,screen:/audit-logs;route:GET /api/v1/audit-logs,
+F00131,screen:/audit-logs;route:GET /api/v1/audit-logs,
+F00132,screen:/audit-logs;route:GET /api/v1/audit-logs,
+F00133,screen:/audit-logs;route:GET /api/v1/audit-logs,
+F00134,screen:/audit-logs;route:GET /api/v1/audit-logs,
+F00135,screen:/audit-logs;kit:DataTable,filters are kept in the address
+F00136,test:twb-activity::the_person_setting_switches_the_feed_and_the_export_has_the_rows,activity::store::export_of_user for the export area
+F00137,merged:F12677,client portal activity feed; built in the portal area
+F00138,none: SCIM log helper. the sso area logs its changes with core tx.log,
+F00139,merged:F15010,chat channel helper; built in the chat area
+F00140,merged:F11311,Teams connector helper; built in the links area
+F00141,event:activity.created;test:twb-activity::an_activity_is_announced_for_live_screens;screen:/activity,the area listens to every event and announces activity.created; the widget also refreshes every 30s
+F00142,screen:/activity;route:GET /api/v1/activity,module activity_feed from core module data
+F00143,screen:/activity,
+F00144,screen:/audit-logs,
+F00145,screen:/audit-logs/:id,
+F00146,screen:/audit-logs/entity/:entity_type/:entity_id,
+F00147,perm:view_audit_logs;route:GET /api/v1/audit-logs,
+F00148,setting:ui_show_activity_feed;test:twb-activity::the_person_setting_switches_the_feed_and_the_export_has_the_rows,
+F00149,screen:/activity;test:twb-activity::the_feed_shows_everybody_and_respects_its_module,React feed with live updates; dashboard widget refreshes every 30s
+F00150,screen:/activity;test:twb-activity::the_feed_shows_everybody_and_respects_its_module,"React components replace the old script: filter, load more, time text, badges, live refresh, error box"
+F00151,screen:/activity;test:twb-activity::the_feed_shows_everybody_and_respects_its_module,"dashboard Widget.tsx replaces the old widget script: filter, refresh, load more, auto refresh, live updates"
+F00152,column:activities.id,
+F00153,column:audit_logs.id,
+F00154,column:pending_activities.id,
+F00155,column:task_activities.id,

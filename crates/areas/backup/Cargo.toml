@@ -7,7 +7,9 @@ publish.workspace = true
 
 [dependencies]
 twb-core.workspace = true
-rusqlite.workspace = true
+twb-schema.workspace = true
+rusqlite = { workspace = true, features = ["backup"] }
+zip = { version = "4.6", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 serde.workspace = true
 serde_json.workspace = true
 ts-rs.workspace = true
