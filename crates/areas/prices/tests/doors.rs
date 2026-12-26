@@ -322,7 +322,7 @@ async fn a_new_price_in_a_list_ends_the_old_one_and_reprices_only_when_asked_fro
 }
 
 #[tokio::test]
-async fn a_person_price_for_all_projects_and_the_why_answer() {
+async fn a_person_price_for_all_projects() {
     let (app, ann) = world().await;
     let boss = app.admin().await;
     sql(&app, "UPDATE clients SET default_hourly_rate = NULL".into()).await;
@@ -349,23 +349,32 @@ async fn a_person_price_for_all_projects_and_the_why_answer() {
         .status,
         200
     );
-    let why = boss
-        .get(&format!(
-            "/api/v1/prices/why?user_id={ann}&project_id=1&date=2026-03-02"
-        ))
-        .await
-        .json;
-    assert_eq!(
-        why,
-        json!({"hourly_rate": 95, "currency_code": "EUR", "source": "person"})
-    );
+    let price = app
+        .read(move |r| {
+            twb_prices::price_for(
+                r,
+                &twb_prices::PriceQuery {
+                    user_id: ann,
+                    project_id: Some(1),
+                    client_id: None,
+                    task_id: None,
+                    work_date: d("2026-03-02"),
+                },
+            )
+        })
+        .await;
+    assert_eq!((price.rate, price.source), (Some(m("95")), "person"));
     assert_eq!(
         app.member()
             .await
-            .get(&format!("/api/v1/prices/why?user_id={ann}"))
+            .get("/api/v1/price-lists/clients")
             .await
             .status,
         403
+    );
+    assert_eq!(
+        boss.get("/api/v1/price-lists/clients").await.json["clients"][0]["name"],
+        "Acme"
     );
     assert_eq!(
         boss.delete(&format!("/api/v1/price-lists/person/{id}"))

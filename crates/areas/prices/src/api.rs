@@ -5,13 +5,13 @@ use ts_rs::TS;
 use twb_core::axum::http::StatusCode;
 use twb_core::rusqlite::{OptionalExtension, params};
 use twb_core::serde_json::{Value, json};
-use twb_core::{Ctx, Date, Dec4, Error, Json, Path, Query, Reader, Result, User};
+use twb_core::{Ctx, Dec4, Error, Json, Path, Query, Reader, Result, User};
 
 use crate::costs::{self, CostEffect};
 use crate::lines::{self, Line, LineInput, List};
 use crate::projectcosts::{self, CostInput, ProjectCost};
 use crate::snapshot::{self, Reach, Repriced};
-use crate::{PriceQuery, fx, prepaid};
+use crate::{fx, prepaid};
 
 // ---- access ----
 
@@ -233,6 +233,29 @@ fn people(r: &Reader) -> Result<Vec<Person>> {
         })
     })?;
     Ok(rows.collect::<twb_core::rusqlite::Result<_>>()?)
+}
+
+/// The clients this person may see, for choosing whose price list to open.
+pub async fn list_clients(c: Ctx) -> Result<Json<Value>> {
+    let user = c.user()?;
+    let clients = c
+        .read(move |r| {
+            let scope = user.scope(r)?;
+            let mut q = r.prepare("SELECT id, name FROM clients ORDER BY name")?;
+            let rows = q.query_map([], |x| {
+                Ok(Person {
+                    id: x.get(0)?,
+                    name: x.get(1)?,
+                })
+            })?;
+            let all = rows.collect::<twb_core::rusqlite::Result<Vec<_>>>()?;
+            Ok(all
+                .into_iter()
+                .filter(|c| scope.allows_client(c.id))
+                .collect::<Vec<_>>())
+        })
+        .await?;
+    Ok(Json(json!({ "clients": clients })))
 }
 
 pub async fn list_people(c: Ctx) -> Result<Json<Value>> {
@@ -562,59 +585,6 @@ pub async fn reprice(c: Ctx, Json(input): Json<RepriceInput>) -> Result<Json<Rep
         })
         .await?;
     Ok(Json(result))
-}
-
-#[derive(Debug, Deserialize)]
-pub struct Asked {
-    user_id: i64,
-    project_id: Option<i64>,
-    client_id: Option<i64>,
-    task_id: Option<i64>,
-    date: Option<String>,
-}
-
-#[derive(Debug, Serialize, TS)]
-pub struct WhyPrice {
-    pub hourly_rate: Option<Dec4>,
-    pub currency_code: String,
-    /// `user_override task project_override project client_list client person none`
-    pub source: String,
-}
-
-/// Which price an hour would get, and from which rule.
-pub async fn why(c: Ctx, Query(asked): Query<Asked>) -> Result<Json<WhyPrice>> {
-    let user = c.user()?;
-    prices_too(&user)?;
-    let date: Option<Date> = lines::parse_optional_date(asked.date.as_deref(), "date")?;
-    let reply = c
-        .read(move |r| {
-            if let Some(id) = asked.project_id {
-                project_access(r, &user, id)?;
-            }
-            if let Some(id) = asked.client_id {
-                client_access(r, &user, id)?;
-            }
-            let price = crate::price_for(
-                r,
-                &PriceQuery {
-                    user_id: asked.user_id,
-                    project_id: asked.project_id,
-                    client_id: asked.client_id,
-                    task_id: asked.task_id,
-                    work_date: match date {
-                        Some(d) => d,
-                        None => r.today()?,
-                    },
-                },
-            )?;
-            Ok(WhyPrice {
-                hourly_rate: price.rate,
-                currency_code: price.currency,
-                source: price.source.to_owned(),
-            })
-        })
-        .await?;
-    Ok(Json(reply))
 }
 
 #[derive(Debug, Serialize, TS)]

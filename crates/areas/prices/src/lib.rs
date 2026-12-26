@@ -94,7 +94,11 @@ pub fn area() -> Area {
                     api::remove_client_line,
                 )
                 .post("/api/v1/prices/reprice", Need::admin(), api::reprice)
-                .get("/api/v1/prices/why", Need::signed_in(), api::why)
+                .get(
+                    "/api/v1/price-lists/clients",
+                    Need::perm("view_clients"),
+                    api::list_clients,
+                )
                 .get(
                     "/api/v1/clients/{id}/prepaid",
                     Need::perm("view_clients"),
@@ -150,7 +154,6 @@ twb_core::export_types!(
     api::RepriceInput,
     api::Currencies,
     api::PrepaidState,
-    api::WhyPrice,
     api::CurrencyChoice,
     api::FetchInput,
     projectcosts::CostInput,
