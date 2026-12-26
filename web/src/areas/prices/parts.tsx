@@ -52,7 +52,7 @@ export function PriceLines({ list, url, lineUrl, everybody, queryKey }: { list: 
         id={queryKey}
         search={false}
         load={async () => ({ items: list.lines, total: list.lines.length, page: 1, per_page: Math.max(1, list.lines.length) })}
-        perPage={500}
+        perPage={100}
         columns={[
           { id: "who", label: t("Person"), render: who },
           { id: "hourly_rate", label: t("Price per hour"), end: true, render: (l) => <Money value={l.hourly_rate} currency={list.currency_code} /> },

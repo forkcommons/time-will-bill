@@ -48,16 +48,16 @@ export default function Costs() {
             {rows.data && !rows.data.cost_rates.length && <p className="muted">{t("No cost is set for this person. Their hours have an unknown cost.")}</p>}
             {!!rows.data?.cost_rates.length && (
               <div className="table-wrap">
-                <table>
+                <table className="cards">
                   <thead>
                     <tr><th>{t("Valid from")}</th><th className="end">{t("Cost per hour")}</th><th className="end">{t("Actions")}</th></tr>
                   </thead>
                   <tbody>
                     {rows.data.cost_rates.map((row) => (
                       <tr key={row.id}>
-                        <td>{row.start_date ? <DateText value={row.start_date} /> : t("Always")}</td>
-                        <td className="end"><Money value={row.cost_rate} /></td>
-                        <td className="end">
+                        <td data-label={t("Valid from")}>{row.start_date ? <DateText value={row.start_date} /> : t("Always")}</td>
+                        <td className="end" data-label={t("Cost per hour")}><Money value={row.cost_rate} /></td>
+                        <td className="end" data-label={t("Actions")}>
                           <Button small variant="danger" onClick={() => void ask({ action: "delete", row_id: row.id }).catch(setError)}>{t("Delete")}</Button>
                         </td>
                       </tr>

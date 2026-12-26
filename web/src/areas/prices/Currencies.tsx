@@ -73,19 +73,19 @@ export default function CurrenciesPage() {
         <>
           <Card title={t("Currencies")} actions={<Button variant="primary" onClick={() => setCurrency("new")}>{t("Add currency")}</Button>}>
             <div className="table-wrap">
-              <table>
+              <table className="cards">
                 <thead>
                   <tr><th>{t("Code")}</th><th>{t("Name")}</th><th>{t("Symbol")}</th><th className="end">{t("Decimal places")}</th><th>{t("Status")}</th><th className="end">{t("Actions")}</th></tr>
                 </thead>
                 <tbody>
                   {list.data.currencies.map((c) => (
                     <tr key={c.code}>
-                      <td data-raw="">{c.code}</td>
-                      <td data-raw="">{c.name}</td>
-                      <td data-raw="">{c.symbol}</td>
-                      <td className="end"><Num value={c.decimal_places} /></td>
-                      <td>{c.is_active ? <Badge tone="good">{t("Active")}</Badge> : <Badge>{t("Inactive")}</Badge>}</td>
-                      <td className="end"><Button small onClick={() => setCurrency(c)}>{t("Edit")}</Button></td>
+                      <td data-raw="" data-label={t("Code")}>{c.code}</td>
+                      <td data-raw="" data-label={t("Name")}>{c.name}</td>
+                      <td data-raw="" data-label={t("Symbol")}>{c.symbol}</td>
+                      <td className="end" data-label={t("Decimal places")}><Num value={c.decimal_places} /></td>
+                      <td data-label={t("Status")}>{c.is_active ? <Badge tone="good">{t("Active")}</Badge> : <Badge>{t("Inactive")}</Badge>}</td>
+                      <td className="end" data-label={t("Actions")}><Button small onClick={() => setCurrency(c)}>{t("Edit")}</Button></td>
                     </tr>
                   ))}
                 </tbody>
@@ -98,19 +98,19 @@ export default function CurrenciesPage() {
           >
             {!rates.data.exchange_rates.length ? <p className="muted">{t("No exchange rates yet.")}</p> : (
               <div className="table-wrap">
-                <table>
+                <table className="cards">
                   <thead>
                     <tr><th>{t("Date")}</th><th>{t("From")}</th><th>{t("To")}</th><th className="end">{t("Rate")}</th><th>{t("Source")}</th><th className="end">{t("Actions")}</th></tr>
                   </thead>
                   <tbody>
                     {rates.data.exchange_rates.map((r) => (
                       <tr key={r.id}>
-                        <td><DateText value={r.date} /></td>
-                        <td data-raw="">{r.base_code}</td>
-                        <td data-raw="">{r.quote_code}</td>
-                        <td className="end" data-fmt="">{r.rate}</td>
-                        <td data-raw="">{r.source}</td>
-                        <td className="end"><Button small onClick={() => setRate(r)}>{t("Edit")}</Button></td>
+                        <td data-label={t("Date")}><DateText value={r.date} /></td>
+                        <td data-raw="" data-label={t("From")}>{r.base_code}</td>
+                        <td data-raw="" data-label={t("To")}>{r.quote_code}</td>
+                        <td className="end" data-fmt="" data-label={t("Rate")}>{r.rate}</td>
+                        <td data-raw="" data-label={t("Source")}>{r.source}</td>
+                        <td className="end" data-label={t("Actions")}><Button small onClick={() => setRate(r)}>{t("Edit")}</Button></td>
                       </tr>
                     ))}
                   </tbody>

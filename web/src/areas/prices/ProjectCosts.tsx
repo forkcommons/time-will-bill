@@ -98,16 +98,16 @@ export default function ProjectCosts() {
       {!!summary?.category_breakdown.length && (
         <Card title={t("Costs by category")}>
           <div className="table-wrap">
-            <table>
+            <table className="cards">
               <thead>
                 <tr><th>{t("Category")}</th><th className="end">{t("Entries")}</th><th className="end">{t("Amount")}</th></tr>
               </thead>
               <tbody>
                 {summary.category_breakdown.map((c) => (
                   <tr key={`${c.category_id} ${c.category}`}>
-                    <td data-raw="">{c.category}</td>
-                    <td className="end"><Num value={c.count} /></td>
-                    <td className="end"><Money value={c.total_amount} currency={summary.currency_code} /></td>
+                    <td data-raw="" data-label={t("Category")}>{c.category}</td>
+                    <td className="end" data-label={t("Entries")}><Num value={c.count} /></td>
+                    <td className="end" data-label={t("Amount")}><Money value={c.total_amount} currency={summary.currency_code} /></td>
                   </tr>
                 ))}
               </tbody>

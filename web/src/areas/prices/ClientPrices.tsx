@@ -16,17 +16,17 @@ function Prepaid({ clientId }: { clientId: string }) {
         <Stack>
           <p><Hours hours={data.plan_hours} /> {t("each month, starting on day")} <Num value={data.reset_day} /></p>
           <div className="table-wrap">
-            <table>
+            <table className="cards">
               <thead>
                 <tr><th>{t("Month from")}</th><th className="end">{t("Plan")}</th><th className="end">{t("Used")}</th><th className="end">{t("Left")}</th></tr>
               </thead>
               <tbody>
                 {data.periods.map((p) => (
                   <tr key={p.month}>
-                    <td><DateText value={p.month} /></td>
-                    <td className="end"><Hours hours={p.plan_hours} /></td>
-                    <td className="end"><Hours hours={p.consumed_hours} /></td>
-                    <td className="end"><Hours hours={p.remaining_hours} /></td>
+                    <td data-label={t("Month from")}><DateText value={p.month} /></td>
+                    <td className="end" data-label={t("Plan")}><Hours hours={p.plan_hours} /></td>
+                    <td className="end" data-label={t("Used")}><Hours hours={p.consumed_hours} /></td>
+                    <td className="end" data-label={t("Left")}><Hours hours={p.remaining_hours} /></td>
                   </tr>
                 ))}
               </tbody>
