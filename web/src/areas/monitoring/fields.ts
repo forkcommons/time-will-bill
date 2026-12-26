@@ -47,9 +47,8 @@ export const monitoringFields = (): Field[] => [
   {
     name: "sentry_dsn",
     label: t("Error report address (Sentry DSN)"),
-    type: "text",
-    placeholder: t("https://key@sentry.example.com/1"),
-    help: t("Only your own Sentry server receives error reports. Leave empty to send nothing."),
+    type: "password",
+    help: t("Only your own Sentry server receives error reports. Leave empty to keep the saved address."),
   },
   {
     name: "sentry_traces_rate",

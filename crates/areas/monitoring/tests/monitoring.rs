@@ -866,10 +866,7 @@ async fn settings_page_reads_and_saves_with_the_permission() {
     assert_eq!(saved.json["metrics_token"], "");
     assert_eq!(saved.json["otel_metrics_export_interval_ms"], 5000);
     assert_eq!(saved.json["enable_tracing"], false);
-    assert_eq!(
-        saved.json["sentry_dsn"],
-        "https://publickey@sentry.example/42"
-    );
+    assert_eq!(saved.json["sentry_dsn"], "");
     assert_eq!(saved.json["sentry_traces_rate"], 0.25);
 
     let status = admin.get("/api/v1/monitoring/status").await;

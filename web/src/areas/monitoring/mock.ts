@@ -2,7 +2,7 @@
 import { ok, problem, type MockRoute } from "../../../mock/handle.ts";
 import type { MonitoringStatus } from "./types/index.ts";
 
-const SECRET_KEYS = new Set(["otel_exporter_otlp_token", "metrics_token"]);
+const SECRET_KEYS = new Set(["otel_exporter_otlp_token", "metrics_token", "sentry_dsn"]);
 const DEFAULTS: Record<string, unknown> = {
   enable_tracing: true,
   enable_metrics: true,

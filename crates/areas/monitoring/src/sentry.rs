@@ -78,7 +78,7 @@ pub fn auth_header(dsn: &Dsn) -> String {
 
 /// The DSN from the office settings, when it is set and can be read.
 pub fn configured(r: &Reader) -> Result<Option<Dsn>> {
-    let raw: String = r.setting("sentry_dsn")?;
+    let raw = r.secret_setting("sentry_dsn")?;
     Ok(parse_dsn(&raw))
 }
 

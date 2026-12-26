@@ -119,7 +119,7 @@ pub async fn status(c: Ctx) -> Result<Json<MonitoringStatus>> {
                 .trim()
                 .is_empty();
             let otel_configured = !endpoint.is_empty() && otlp_token_set;
-            let dsn: String = tx.setting("sentry_dsn")?;
+            let dsn = tx.secret_setting("sentry_dsn")?;
             let sentry_dsn_set = !dsn.trim().is_empty();
             let sentry_enabled = sentry::parse_dsn(&dsn).is_some();
             let metrics_token_set = !tx.secret_setting("metrics_token")?.trim().is_empty();

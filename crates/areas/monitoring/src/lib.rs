@@ -44,7 +44,7 @@ pub const SETTINGS: &[Setting] = &[
     .changed_by("manage_telemetry"),
     Setting::text("deployment_env", "production", "Deployment name").changed_by("manage_telemetry"),
     Setting::bool("otel_debug_logging", false, "Log export details").changed_by("manage_telemetry"),
-    Setting::text("sentry_dsn", "", "Error report address (Sentry DSN)")
+    Setting::secret("sentry_dsn", "Error report address (Sentry DSN)")
         .changed_by("manage_telemetry"),
     Setting::dec(
         "sentry_traces_rate",
