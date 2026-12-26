@@ -102,7 +102,8 @@ async fn mileage_calculates_amount_miles_and_round_trip() {
     let entry = &reply.json["mileage"];
     assert_eq!(entry["calculated_amount"], json!(4.38));
     assert_eq!(entry["total_amount"], json!(8.76));
-    assert_eq!(entry["total_distance_km"], json!(24.69));
+    // The old column kept distance to two decimals: 12.35 km each way.
+    assert_eq!(entry["total_distance_km"], json!(24.7));
     assert_eq!(entry["distance_miles"], json!(7.67));
     assert_eq!(entry["status"], "pending");
     assert_eq!(entry["notes"], "first trip");

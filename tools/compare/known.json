@@ -724,7 +724,273 @@
     "scenario": "time_rounding_settings",
     "path": "events[0].warnings[0]",
     "old": "<missing>",
-    "new": "2 time entries are too short for a line (0.00 h). They stay unbilled.",
+    "new": "2 very short entries (under a minute) were left out: they stay unbilled",
     "reason": "MONEY.md line 9: time rounded down to zero stays 0 hours and is not on a bill, but the timesheet says so."
+  },
+  {
+    "scenario": "bill_cancel_release",
+    "path": "bills[0].outstanding_amount",
+    "old": "399.30",
+    "new": "0.00",
+    "reason": "MONEY.md line 11: a cancelled or written-off bill owes nothing, its outstanding amount is 0; its stored totals stay as printed."
+  },
+  {
+    "scenario": "bill_cancel_release",
+    "path": "bills[1].outstanding_amount",
+    "old": "242.00",
+    "new": "0.00",
+    "reason": "MONEY.md line 11: a cancelled or written-off bill owes nothing, its outstanding amount is 0; its stored totals stay as printed."
+  },
+  {
+    "scenario": "prepaid_cancel_release",
+    "path": "bills[0].outstanding_amount",
+    "old": "605.00",
+    "new": "0.00",
+    "reason": "MONEY.md line 11: a cancelled or written-off bill owes nothing, its outstanding amount is 0; its stored totals stay as printed."
+  },
+  {
+    "scenario": "fixed_fees_milestones",
+    "path": "report.milestones[0].status",
+    "old": "upcoming",
+    "new": "in_progress",
+    "reason": "MONEY.md line 8: a milestone changes its status when its tasks are done (and when its date has passed); the old program kept its stored status."
+  },
+  {
+    "scenario": "fixed_fees_milestones",
+    "path": "report.milestones[1].status",
+    "old": "upcoming",
+    "new": "missed",
+    "reason": "MONEY.md line 8: a milestone changes its status when its tasks are done (and when its date has passed); the old program kept its stored status."
+  },
+  {
+    "scenario": "hours_rounding_quantities",
+    "path": "events[0].warnings[0]",
+    "old": "2 very short entries (under a minute) were left out: they stay unbilled",
+    "new": "1 very short entry (under a minute) was left out: it stays unbilled",
+    "reason": "MONEY.md line 3: half values are always half-up, also for hours on a bill line; 18 s (0.005 h) rounds to 0.01 h and is billed, so one entry is not left out (old fault)."
+  },
+  {
+    "scenario": "hours_dst_changes",
+    "path": "bills[0].first_tax_amount",
+    "old": "42.00",
+    "new": "21.00",
+    "reason": "MONEY.md line 10: clock change nights count the time that really passed; 01:30 to 03:30 is 1 hour when the clock goes forward and 3 hours when it goes back (old fault: 2 hours both)."
+  },
+  {
+    "scenario": "hours_dst_changes",
+    "path": "bills[0].lines[0].line_net",
+    "old": "200.00",
+    "new": "100.00",
+    "reason": "MONEY.md line 10: clock change nights count the time that really passed; 01:30 to 03:30 is 1 hour when the clock goes forward and 3 hours when it goes back (old fault: 2 hours both)."
+  },
+  {
+    "scenario": "hours_dst_changes",
+    "path": "bills[0].lines[0].quantity",
+    "old": "2.00",
+    "new": "1.00",
+    "reason": "MONEY.md line 10: clock change nights count the time that really passed; 01:30 to 03:30 is 1 hour when the clock goes forward and 3 hours when it goes back (old fault: 2 hours both)."
+  },
+  {
+    "scenario": "hours_dst_changes",
+    "path": "bills[0].lines[0].total_amount",
+    "old": "200.00",
+    "new": "100.00",
+    "reason": "MONEY.md line 10: clock change nights count the time that really passed; 01:30 to 03:30 is 1 hour when the clock goes forward and 3 hours when it goes back (old fault: 2 hours both)."
+  },
+  {
+    "scenario": "hours_dst_changes",
+    "path": "bills[0].outstanding_amount",
+    "old": "242.00",
+    "new": "121.00",
+    "reason": "MONEY.md line 10: clock change nights count the time that really passed; 01:30 to 03:30 is 1 hour when the clock goes forward and 3 hours when it goes back (old fault: 2 hours both)."
+  },
+  {
+    "scenario": "hours_dst_changes",
+    "path": "bills[0].subtotal",
+    "old": "200.00",
+    "new": "100.00",
+    "reason": "MONEY.md line 10: clock change nights count the time that really passed; 01:30 to 03:30 is 1 hour when the clock goes forward and 3 hours when it goes back (old fault: 2 hours both)."
+  },
+  {
+    "scenario": "hours_dst_changes",
+    "path": "bills[0].tax_amount",
+    "old": "42.00",
+    "new": "21.00",
+    "reason": "MONEY.md line 10: clock change nights count the time that really passed; 01:30 to 03:30 is 1 hour when the clock goes forward and 3 hours when it goes back (old fault: 2 hours both)."
+  },
+  {
+    "scenario": "hours_dst_changes",
+    "path": "bills[0].tax_breakdown[0].tax",
+    "old": "42.00",
+    "new": "21.00",
+    "reason": "MONEY.md line 10: clock change nights count the time that really passed; 01:30 to 03:30 is 1 hour when the clock goes forward and 3 hours when it goes back (old fault: 2 hours both)."
+  },
+  {
+    "scenario": "hours_dst_changes",
+    "path": "bills[0].tax_breakdown[0].taxable",
+    "old": "200.00",
+    "new": "100.00",
+    "reason": "MONEY.md line 10: clock change nights count the time that really passed; 01:30 to 03:30 is 1 hour when the clock goes forward and 3 hours when it goes back (old fault: 2 hours both)."
+  },
+  {
+    "scenario": "hours_dst_changes",
+    "path": "bills[0].tax_lines[0].amount",
+    "old": "42.00",
+    "new": "21.00",
+    "reason": "MONEY.md line 10: clock change nights count the time that really passed; 01:30 to 03:30 is 1 hour when the clock goes forward and 3 hours when it goes back (old fault: 2 hours both)."
+  },
+  {
+    "scenario": "hours_dst_changes",
+    "path": "bills[0].tax_lines[0].taxable",
+    "old": "200.00",
+    "new": "100.00",
+    "reason": "MONEY.md line 10: clock change nights count the time that really passed; 01:30 to 03:30 is 1 hour when the clock goes forward and 3 hours when it goes back (old fault: 2 hours both)."
+  },
+  {
+    "scenario": "hours_dst_changes",
+    "path": "bills[0].tax_rows[0].amount",
+    "old": "42.00",
+    "new": "21.00",
+    "reason": "MONEY.md line 10: clock change nights count the time that really passed; 01:30 to 03:30 is 1 hour when the clock goes forward and 3 hours when it goes back (old fault: 2 hours both)."
+  },
+  {
+    "scenario": "hours_dst_changes",
+    "path": "bills[0].total_amount",
+    "old": "242.00",
+    "new": "121.00",
+    "reason": "MONEY.md line 10: clock change nights count the time that really passed; 01:30 to 03:30 is 1 hour when the clock goes forward and 3 hours when it goes back (old fault: 2 hours both)."
+  },
+  {
+    "scenario": "hours_dst_changes",
+    "path": "bills[1].first_tax_amount",
+    "old": "42.00",
+    "new": "63.00",
+    "reason": "MONEY.md line 10: clock change nights count the time that really passed; 01:30 to 03:30 is 1 hour when the clock goes forward and 3 hours when it goes back (old fault: 2 hours both)."
+  },
+  {
+    "scenario": "hours_dst_changes",
+    "path": "bills[1].lines[0].line_net",
+    "old": "200.00",
+    "new": "300.00",
+    "reason": "MONEY.md line 10: clock change nights count the time that really passed; 01:30 to 03:30 is 1 hour when the clock goes forward and 3 hours when it goes back (old fault: 2 hours both)."
+  },
+  {
+    "scenario": "hours_dst_changes",
+    "path": "bills[1].lines[0].quantity",
+    "old": "2.00",
+    "new": "3.00",
+    "reason": "MONEY.md line 10: clock change nights count the time that really passed; 01:30 to 03:30 is 1 hour when the clock goes forward and 3 hours when it goes back (old fault: 2 hours both)."
+  },
+  {
+    "scenario": "hours_dst_changes",
+    "path": "bills[1].lines[0].total_amount",
+    "old": "200.00",
+    "new": "300.00",
+    "reason": "MONEY.md line 10: clock change nights count the time that really passed; 01:30 to 03:30 is 1 hour when the clock goes forward and 3 hours when it goes back (old fault: 2 hours both)."
+  },
+  {
+    "scenario": "hours_dst_changes",
+    "path": "bills[1].outstanding_amount",
+    "old": "242.00",
+    "new": "363.00",
+    "reason": "MONEY.md line 10: clock change nights count the time that really passed; 01:30 to 03:30 is 1 hour when the clock goes forward and 3 hours when it goes back (old fault: 2 hours both)."
+  },
+  {
+    "scenario": "hours_dst_changes",
+    "path": "bills[1].subtotal",
+    "old": "200.00",
+    "new": "300.00",
+    "reason": "MONEY.md line 10: clock change nights count the time that really passed; 01:30 to 03:30 is 1 hour when the clock goes forward and 3 hours when it goes back (old fault: 2 hours both)."
+  },
+  {
+    "scenario": "hours_dst_changes",
+    "path": "bills[1].tax_amount",
+    "old": "42.00",
+    "new": "63.00",
+    "reason": "MONEY.md line 10: clock change nights count the time that really passed; 01:30 to 03:30 is 1 hour when the clock goes forward and 3 hours when it goes back (old fault: 2 hours both)."
+  },
+  {
+    "scenario": "hours_dst_changes",
+    "path": "bills[1].tax_breakdown[0].tax",
+    "old": "42.00",
+    "new": "63.00",
+    "reason": "MONEY.md line 10: clock change nights count the time that really passed; 01:30 to 03:30 is 1 hour when the clock goes forward and 3 hours when it goes back (old fault: 2 hours both)."
+  },
+  {
+    "scenario": "hours_dst_changes",
+    "path": "bills[1].tax_breakdown[0].taxable",
+    "old": "200.00",
+    "new": "300.00",
+    "reason": "MONEY.md line 10: clock change nights count the time that really passed; 01:30 to 03:30 is 1 hour when the clock goes forward and 3 hours when it goes back (old fault: 2 hours both)."
+  },
+  {
+    "scenario": "hours_dst_changes",
+    "path": "bills[1].tax_lines[0].amount",
+    "old": "42.00",
+    "new": "63.00",
+    "reason": "MONEY.md line 10: clock change nights count the time that really passed; 01:30 to 03:30 is 1 hour when the clock goes forward and 3 hours when it goes back (old fault: 2 hours both)."
+  },
+  {
+    "scenario": "hours_dst_changes",
+    "path": "bills[1].tax_lines[0].taxable",
+    "old": "200.00",
+    "new": "300.00",
+    "reason": "MONEY.md line 10: clock change nights count the time that really passed; 01:30 to 03:30 is 1 hour when the clock goes forward and 3 hours when it goes back (old fault: 2 hours both)."
+  },
+  {
+    "scenario": "hours_dst_changes",
+    "path": "bills[1].tax_rows[0].amount",
+    "old": "42.00",
+    "new": "63.00",
+    "reason": "MONEY.md line 10: clock change nights count the time that really passed; 01:30 to 03:30 is 1 hour when the clock goes forward and 3 hours when it goes back (old fault: 2 hours both)."
+  },
+  {
+    "scenario": "hours_dst_changes",
+    "path": "bills[1].total_amount",
+    "old": "242.00",
+    "new": "363.00",
+    "reason": "MONEY.md line 10: clock change nights count the time that really passed; 01:30 to 03:30 is 1 hour when the clock goes forward and 3 hours when it goes back (old fault: 2 hours both)."
+  },
+  {
+    "scenario": "hours_dst_changes",
+    "path": "hours[0].amount",
+    "old": "200.00",
+    "new": "100.00",
+    "reason": "MONEY.md line 10: clock change nights count the time that really passed; 01:30 to 03:30 is 1 hour when the clock goes forward and 3 hours when it goes back (old fault: 2 hours both)."
+  },
+  {
+    "scenario": "hours_dst_changes",
+    "path": "hours[0].hours",
+    "old": "2.00",
+    "new": "1.00",
+    "reason": "MONEY.md line 10: clock change nights count the time that really passed; 01:30 to 03:30 is 1 hour when the clock goes forward and 3 hours when it goes back (old fault: 2 hours both)."
+  },
+  {
+    "scenario": "hours_dst_changes",
+    "path": "hours[1].amount",
+    "old": "200.00",
+    "new": "300.00",
+    "reason": "MONEY.md line 10: clock change nights count the time that really passed; 01:30 to 03:30 is 1 hour when the clock goes forward and 3 hours when it goes back (old fault: 2 hours both)."
+  },
+  {
+    "scenario": "hours_dst_changes",
+    "path": "hours[1].hours",
+    "old": "2.00",
+    "new": "3.00",
+    "reason": "MONEY.md line 10: clock change nights count the time that really passed; 01:30 to 03:30 is 1 hour when the clock goes forward and 3 hours when it goes back (old fault: 2 hours both)."
+  },
+  {
+    "scenario": "hours_dst_changes",
+    "path": "hours[0].duration_seconds",
+    "old": 7200,
+    "new": 3600,
+    "reason": "MONEY.md line 10: clock change nights count the time that really passed; 01:30 to 03:30 is 1 hour when the clock goes forward and 3 hours when it goes back (old fault: 2 hours both)."
+  },
+  {
+    "scenario": "hours_dst_changes",
+    "path": "hours[1].duration_seconds",
+    "old": 7200,
+    "new": 10800,
+    "reason": "MONEY.md line 10: clock change nights count the time that really passed; 01:30 to 03:30 is 1 hour when the clock goes forward and 3 hours when it goes back (old fault: 2 hours both)."
   }
 ]

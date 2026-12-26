@@ -71,8 +71,8 @@ pub struct NewBill {
 
 /// The line checked and turned into a row.
 pub(crate) fn line_row(invoice: i64, position: i64, line: &NewLine) -> Result<Item> {
-    let description = line.description.replace("\r\n", "\n").trim().to_owned();
-    if description.is_empty() {
+    let description = line.description.replace("\r\n", "\n");
+    if description.trim().is_empty() {
         return Err(Error::field("description", "Enter a description."));
     }
     let quantity = match line.quantity {
@@ -99,7 +99,7 @@ pub(crate) fn line_row(invoice: i64, position: i64, line: &NewLine) -> Result<It
         Some(_) => return Err(Error::field("kind", "Unknown kind of line.")),
     };
     let mut item = store::blank_item(invoice, position);
-    item.description = description.chars().take(500).collect();
+    item.description = description;
     item.quantity = quantity;
     item.unit_price = line.unit_price.unwrap_or(Dec4::ZERO);
     item.tax_rate = line.tax_rate;
