@@ -220,6 +220,7 @@ export default function CodeEditor() {
                     <strong data-raw="">{b.name}</strong>
                     <p className="muted" data-raw="">{b.description}</p>
                   </div>
+                  <a className="btn small" href={`/api/v1/invoice-look-templates/builtin/${encodeURIComponent(b.name)}/download`}>{t("Download")}</a>
                   <Button onClick={() => void copyBuiltin(b.name)}>{t("Copy built-in template")}</Button>
                 </div>
               ))}

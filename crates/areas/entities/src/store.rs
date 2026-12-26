@@ -1679,10 +1679,10 @@ pub fn template_label(r: &Reader, reference: &str) -> Result<Option<String>> {
             .optional()?;
         return Ok(name);
     }
-    if let Some(name) = reference.strip_prefix("builtin:") {
-        if twb_pdf::builtin_html(name).is_some() {
-            return Ok(Some(format!("{name} (built-in)")));
-        }
+    if let Some(name) = reference.strip_prefix("builtin:")
+        && twb_pdf::builtin_html(name).is_some()
+    {
+        return Ok(Some(format!("{name} (built-in)")));
     }
     Ok(None)
 }

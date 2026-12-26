@@ -302,6 +302,7 @@ pub async fn preview_pdf(c: &Ctx, entity_id: i64, template: Option<String>) -> R
         date_format: String,
         page_size: String,
         today: Date,
+        currency: String,
     }
     let data = c
         .read(move |r| {
@@ -331,10 +332,14 @@ pub async fn preview_pdf(c: &Ctx, entity_id: i64, template: Option<String>) -> R
                 None => None,
             };
             let today = r.today()?;
-            let currency = invoice
-                .as_ref()
-                .map(|(i, _, _)| i.currency_code.clone())
-                .unwrap_or_else(|| "EUR".to_owned());
+            let currency = match invoice.as_ref() {
+                Some((i, _, _)) => i.currency_code.clone(),
+                None => r
+                    .setting::<String>("currency")
+                    .ok()
+                    .filter(|c| !c.trim().is_empty())
+                    .unwrap_or_else(|| "EUR".to_owned()),
+            };
             Ok(Data {
                 entity,
                 account,
@@ -344,6 +349,7 @@ pub async fn preview_pdf(c: &Ctx, entity_id: i64, template: Option<String>) -> R
                 date_format: html_doc_date_format(r)?,
                 page_size: paper_size(&currency).to_owned(),
                 today,
+                currency,
             })
         })
         .await?;
@@ -356,6 +362,7 @@ pub async fn preview_pdf(c: &Ctx, entity_id: i64, template: Option<String>) -> R
         date_format,
         page_size,
         today,
+        currency,
     } = data;
     let logo = logo_of(c, &entity).await;
     let seller = seller_party(&entity, account.as_ref());
@@ -450,12 +457,14 @@ pub async fn preview_pdf(c: &Ctx, entity_id: i64, template: Option<String>) -> R
                     vat_number: Some("GB987654321".into()),
                     ..Party::default()
                 },
-                &issue_iso,
-                &issue_iso,
-                &due_iso,
-                &due_iso,
-                "EUR",
-                &today.to_string(),
+                &currency,
+                &twb_pdf::SampleDates {
+                    issue_iso: &issue_iso,
+                    issue_text: &issue_iso,
+                    due_iso: &due_iso,
+                    due_text: &due_iso,
+                    today_iso: &today.to_string(),
+                },
             );
             doc.payment_details = payment_details.clone();
             doc.logo = logo;
@@ -465,11 +474,18 @@ pub async fn preview_pdf(c: &Ctx, entity_id: i64, template: Option<String>) -> R
     let _ = resolved;
 
     if let Some(source) = source.filter(|s| !s.trim().is_empty()) {
-        let pdf = twb_core::tokio::task::spawn_blocking(move || {
+        let work = twb_core::tokio::task::spawn_blocking(move || {
             twb_pdf::render_html_bill(&doc, &source, &page_size, &date_format, doc.logo.as_ref())
-        })
-        .await
-        .map_err(Error::internal)?;
+        });
+        let pdf =
+            match twb_core::tokio::time::timeout(std::time::Duration::from_secs(30), work).await {
+                Ok(joined) => joined.map_err(Error::internal)?,
+                Err(_) => {
+                    return Err(Error::invalid(
+                        "The template took too long to print. Make it smaller.",
+                    ));
+                }
+            };
         let pdf = pdf.map_err(|e| match e.template_parts() {
             Some((message, line, hint)) => {
                 let mut err = Error::invalid(message.to_owned());

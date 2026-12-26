@@ -1628,17 +1628,21 @@ impl DesignTextStyle {
     }
 }
 
-/// The old sample invoice (24 hourly lines, 20 % tax) for previews when there is no bill:
-/// `twb_design::doc::sample` and the legal entity preview use it.
+/// Dates of the old sample invoice, as ISO text and as finished text.
+pub struct SampleDates<'a> {
+    pub issue_iso: &'a str,
+    pub issue_text: &'a str,
+    pub due_iso: &'a str,
+    pub due_text: &'a str,
+    pub today_iso: &'a str,
+}
+
+/// The old sample invoice (24 hourly lines, 20 % tax) for previews when there is no bill.
 pub fn sample_bill(
     seller: Party,
     buyer: Party,
-    issue_date_iso: &str,
-    issue_date_text: &str,
-    due_date_iso: &str,
-    due_date_text: &str,
     currency: &str,
-    today_iso: &str,
+    dates: &SampleDates<'_>,
 ) -> BillDoc {
     let lines: [(&str, &str, &str, &str); 3] = [
         (
@@ -1652,12 +1656,12 @@ pub fn sample_bill(
     ];
     let mut doc = BillDoc::invoice("SAMPLE-0001", seller, buyer);
     doc.raw_number = Some("SAMPLE-0001".into());
-    doc.issue_date = issue_date_text.to_owned();
-    doc.issue_date_iso = Some(issue_date_iso.to_owned());
-    doc.due_date = Some(due_date_text.to_owned());
-    doc.due_date_iso = Some(due_date_iso.to_owned());
-    doc.today_iso = Some(today_iso.to_owned());
-    doc.today = Some(today_iso.to_owned());
+    doc.issue_date = dates.issue_text.to_owned();
+    doc.issue_date_iso = Some(dates.issue_iso.to_owned());
+    doc.due_date = Some(dates.due_text.to_owned());
+    doc.due_date_iso = Some(dates.due_iso.to_owned());
+    doc.today_iso = Some(dates.today_iso.to_owned());
+    doc.today = Some(dates.today_iso.to_owned());
     doc.currency = currency.to_owned();
     doc.status = Some(BillStatus::Draft);
     for _ in 0..8 {

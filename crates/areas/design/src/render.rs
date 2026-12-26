@@ -47,6 +47,26 @@ fn canonical_size(size: &str) -> String {
         .unwrap_or_else(|| "A4".to_owned())
 }
 
+/// How long one HTML template may take to print.
+pub const HTML_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
+async fn run_blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T> + Send + 'static,
+) -> Result<T> {
+    let future = async move {
+        match twb_core::tokio::task::spawn_blocking(work).await {
+            Ok(result) => result,
+            Err(e) => Err(Error::internal(e)),
+        }
+    };
+    match twb_core::tokio::time::timeout(HTML_TIMEOUT, future).await {
+        Ok(result) => result,
+        Err(_) => Err(Error::invalid(
+            "The template took too long to print. Make it smaller.",
+        )),
+    }
+}
+
 /// A template error as the API shows it: message, line and hint.
 pub fn template_error(e: twb_pdf::PdfError) -> Error {
     match e.template_parts() {
@@ -227,12 +247,11 @@ pub async fn render_with_ref(
     } else if let Some(source) = html.as_deref().filter(|s| !s.trim().is_empty()) {
         let page_size = page_size.clone();
         let source = source.to_owned();
-        let result = twb_core::tokio::task::spawn_blocking(move || {
+        run_blocking(move || {
             twb_pdf::render_html_bill(&doc, &source, &page_size, &html_format, doc.logo.as_ref())
+                .map_err(template_error)
         })
-        .await
-        .map_err(Error::internal)?;
-        result.map_err(template_error)?
+        .await?
     } else {
         let look = plan.look;
         twb_core::tokio::task::spawn_blocking(move || twb_pdf::render_bill(&doc, &look))
@@ -394,12 +413,11 @@ pub async fn preview_source_html(
 ) -> Result<String> {
     let (doc, format, size) = html_preview_input(app, invoice_id, "A4").await?;
     let source = source.to_owned();
-    twb_core::tokio::task::spawn_blocking(move || {
+    run_blocking(move || {
         twb_pdf::render_html_preview(&doc, &source, &size, &format, doc.logo.as_ref())
+            .map_err(template_error)
     })
     .await
-    .map_err(Error::internal)?
-    .map_err(template_error)
 }
 
 /// Builds the PDF of a template in strict mode (old `/admin/invoice-templates/preview.pdf`).
@@ -411,12 +429,11 @@ pub async fn preview_source_pdf(
 ) -> Result<Vec<u8>> {
     let (doc, format, size) = html_preview_input(app, invoice_id, page_size).await?;
     let source = source.to_owned();
-    twb_core::tokio::task::spawn_blocking(move || {
+    run_blocking(move || {
         twb_pdf::render_html_bill_checked(&doc, &source, &size, &format, doc.logo.as_ref())
+            .map_err(template_error)
     })
     .await
-    .map_err(Error::internal)?
-    .map_err(template_error)
 }
 
 /// Checks a template before saving it: strict variables and the PDF must build.

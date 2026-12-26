@@ -509,7 +509,7 @@ pub async fn html_asset(c: Ctx, Path(path): Path<String>) -> Result<Response> {
     let path = path.trim_start_matches('/').to_owned();
     if path == "logo" {
         let name: String = c
-            .read(|r| Ok(r.setting::<String>("company_logo_filename")?))
+            .read(|r| r.setting::<String>("company_logo_filename"))
             .await?;
         if name.trim().is_empty() {
             return Err(Error::not_found("Not found"));

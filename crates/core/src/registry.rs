@@ -349,16 +349,21 @@ pub struct PrintedBill {
 /// Future of [`BillPrintHook::render`].
 pub type PrintedFuture = Pin<Box<dyn Future<Output = Result<PrintedBill>> + Send>>;
 
+/// Freezes a bill's design when it leaves draft: `(reference, version_id)`, or `None` when frozen.
+pub type BillFreeze =
+    Arc<dyn Fn(&crate::db::Reader, i64) -> Result<Option<(String, Option<i64>)>> + Send + Sync>;
+/// Prints a bill: program, bill id, page size, whether it goes out now.
+pub type BillRender = Arc<dyn Fn(App, i64, String, bool) -> PrintedFuture + Send + Sync>;
+
 /// What the `design` area adds to `bills`: printing a bill with its chosen template and
 /// freezing that template when the bill leaves draft. `bills` calls it through the registry
 /// so the two areas keep their own layer.
 #[derive(Clone)]
 pub struct BillPrintHook {
     /// `(reference, version_id)` to freeze on a bill leaving draft, or `None` when frozen.
-    pub freeze:
-        Arc<dyn Fn(&crate::db::Reader, i64) -> Result<Option<(String, Option<i64>)>> + Send + Sync>,
+    pub freeze: BillFreeze,
     /// Print the bill with the template it resolves to now.
-    pub render: Arc<dyn Fn(App, i64, String, bool) -> PrintedFuture + Send + Sync>,
+    pub render: BillRender,
 }
 
 /// Everything one area brings.

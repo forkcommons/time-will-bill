@@ -1076,6 +1076,12 @@ fn party_seller(seller: &Party, has_logo: bool) -> Json {
         .as_deref()
         .filter(|s| !s.trim().is_empty())
         .or_else(|| seller.tax_id.as_deref().filter(|s| !s.trim().is_empty()))
+        .or_else(|| {
+            seller
+                .registration_number
+                .as_deref()
+                .filter(|s| !s.trim().is_empty())
+        })
         .unwrap_or("")
         .trim()
         .to_owned();
@@ -1408,8 +1414,8 @@ pub fn html_context(doc: &BillDoc, page_size: &str, has_logo: bool) -> Json {
         tax2_rate.map(Json::from).unwrap_or(Json::Null),
     );
     root.insert("tax2_amount".into(), Json::from(tax2_amount));
-    root.insert("tax_lines".into(), Json::Array(root_tax_lines(&doc)));
-    root.insert("tax_rows".into(), Json::Array(root_tax_lines(&doc)));
+    root.insert("tax_lines".into(), Json::Array(root_tax_lines(doc)));
+    root.insert("tax_rows".into(), Json::Array(root_tax_lines(doc)));
     root.insert("has_second_tax".into(), Json::Bool(has_second_tax));
     root.insert("discount".into(), Json::from(discount));
     root.insert("show_breakdown".into(), Json::Bool(show_breakdown));
@@ -1534,24 +1540,22 @@ fn extract_font_faces(css: &str, aliases: &mut BTreeMap<String, String>) -> Stri
             };
             match prop.trim().to_ascii_lowercase().as_str() {
                 "font-family" => family = Some(unquote(value).trim().to_owned()),
-                "src" => {
-                    if src.is_none() {
-                        // First url() in the src list that names a bundled font.
-                        let mut rest = value;
-                        while let Some(found) = first_url(rest) {
-                            let base = found.rsplit(['/', '\\']).next().unwrap_or(&found);
-                            if html_font_family(base).is_some() {
-                                src = Some(found);
-                                break;
-                            }
-                            let lower = rest.to_ascii_lowercase();
-                            let Some(pos) = lower.find("url(") else { break };
-                            let after = pos + 4;
-                            let Some(close) = rest[after..].find(')') else {
-                                break;
-                            };
-                            rest = &rest[after + close + 1..];
+                "src" if src.is_none() => {
+                    // First url() in the src list that names a bundled font.
+                    let mut rest = value;
+                    while let Some(found) = first_url(rest) {
+                        let base = found.rsplit(['/', '\\']).next().unwrap_or(&found);
+                        if html_font_family(base).is_some() {
+                            src = Some(found);
+                            break;
                         }
+                        let lower = rest.to_ascii_lowercase();
+                        let Some(pos) = lower.find("url(") else { break };
+                        let after = pos + 4;
+                        let Some(close) = rest[after..].find(')') else {
+                            break;
+                        };
+                        rest = &rest[after + close + 1..];
                     }
                 }
                 _ => {}
