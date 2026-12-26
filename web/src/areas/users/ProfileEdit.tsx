@@ -82,7 +82,8 @@ export default function ProfileEdit() {
                   name: "preferred_language",
                   label: t("Language"),
                   type: "choice",
-                  options: [{ value: "", label: t("Office default") }, ...Object.entries(LANGUAGES).map(([code, label]) => ({ value: code, label }))],
+                  placeholder: t("Office default"),
+                  options: Object.entries(LANGUAGES).map(([code, label]) => ({ value: code, label })),
                 },
                 ...(profile.data.auth_provider === "local"
                   ? [

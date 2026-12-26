@@ -41,7 +41,7 @@ it("lists people with their roles and actions", async () => {
   expect(await screen.findByText("Total Users")).toBeTruthy();
   expect(await screen.findByText("ann")).toBeTruthy();
   expect(await screen.findByText("sam")).toBeTruthy();
-  expect(screen.getAllByRole("link", { name: "Edit" }).length).toBeGreaterThan(0);
+  expect(screen.getAllByRole("button", { name: /Actions/ }).length).toBeGreaterThan(0);
   expect(screen.getByRole("link", { name: "Create User" })).toBeTruthy();
 });
 

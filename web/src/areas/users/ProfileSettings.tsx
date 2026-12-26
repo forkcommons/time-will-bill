@@ -61,14 +61,16 @@ export default function ProfileSettings() {
           name: "theme_preference",
           label: t("Theme"),
           type: "choice",
-          options: [{ value: "", label: t("System Default") }, { value: "light", label: t("Light") }, { value: "dark", label: t("Dark") }],
+          placeholder: t("System Default"),
+          options: [{ value: "light", label: t("Light") }, { value: "dark", label: t("Dark") }],
         },
         { name: "expand_time_entry_details", label: t('Expand "More details" when logging time'), type: "switch", help: t("Show notes, tags and billable by default on the manual time entry form.") },
         {
           name: "preferred_language",
           label: t("Language"),
           type: "choice",
-          options: [{ value: "", label: t("System Default") }, ...Object.entries(LANGUAGES).map(([code, label]) => ({ value: code, label }))],
+          placeholder: t("System Default"),
+          options: Object.entries(LANGUAGES).map(([code, label]) => ({ value: code, label })),
         },
       ], s)}
       {card(t("Notification Preferences"), [
@@ -138,9 +140,9 @@ export default function ProfileSettings() {
           name: "timezone",
           label: t("Timezone"),
           type: "choice",
+          placeholder: t("System Default"),
           options: [
             { value: "auto", label: t("Automatic (follow device)") },
-            { value: "", label: t("System Default") },
             ...zones().map((z) => ({ value: z, label: z })),
           ],
           help: t("Automatic follows the timezone of your device — ideal when travelling."),
@@ -149,8 +151,8 @@ export default function ProfileSettings() {
           name: "date_format",
           label: t("Date Format"),
           type: "choice",
+          placeholder: t("Use system default"),
           options: [
-            { value: "", label: t("Use system default") },
             { value: "YYYY-MM-DD", label: "YYYY-MM-DD (2025-01-22)" },
             { value: "MM/DD/YYYY", label: "MM/DD/YYYY (01/22/2025)" },
             { value: "DD/MM/YYYY", label: "DD/MM/YYYY (22/01/2025)" },
@@ -161,8 +163,8 @@ export default function ProfileSettings() {
           name: "time_format",
           label: t("Time Format"),
           type: "choice",
+          placeholder: t("Use system default"),
           options: [
-            { value: "", label: t("Use system default") },
             { value: "24h", label: t("24-hour (14:30)") },
             { value: "12h", label: t("12-hour (2:30 PM)") },
           ],
@@ -181,8 +183,8 @@ export default function ProfileSettings() {
           name: "calendar_default_view",
           label: t("Calendar default view"),
           type: "choice",
+          placeholder: t("Remember last view"),
           options: [
-            { value: "", label: t("Remember last view") },
             { value: "day", label: t("Day") },
             { value: "week", label: t("Week") },
             { value: "month", label: t("Month") },

@@ -116,7 +116,7 @@ export default function RoleForm() {
                       {perms.map((p) => (
                         <label key={p.id} className="check">
                           <input type="checkbox" checked={chosen.includes(p.id)} onChange={() => setChosen(toggle(chosen, p.id))} />
-                          <span>
+                          <span className="stack">
                             <Data>{p.name.replaceAll("_", " ")}</Data>
                             {p.description && <span className="muted"><Data>{p.description}</Data></span>}
                           </span>
@@ -145,8 +145,8 @@ export default function RoleForm() {
                       {list.map((m) => (
                         <label key={m.id} className="check">
                           <input type="checkbox" checked={hidden.includes(m.id)} onChange={() => setHidden(toggle(hidden, m.id))} />
-                          <span>
-                            {t("Hide")} <Data>{m.name}</Data>
+                          <span className="stack">
+                            <span>{t("Hide")} <Data>{m.name}</Data></span>
                             {m.description && <span className="muted"><Data>{m.description}</Data></span>}
                           </span>
                         </label>

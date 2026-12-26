@@ -2,10 +2,10 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
 import {
-  api, Badge, Button, Card, ConfirmDelete, Data, DataTable, ErrorBox, Grid, Hours, LinkButton, Money,
-  PageHead, Stack, StatTile, t, useCan, useLive, useMe, useToast, type Page,
+  api, Badge, Card, ConfirmDelete, Data, DataTable, ErrorBox, Grid, Hours, LinkButton, Menu, Money,
+  PageHead, Stack, StatTile, t, useCan, useLive, useMe, useToast, type MenuItem, type Page,
 } from "../../kit";
-import { ActiveBadge, RoleBadges, StatusBadge, usersApi } from "./parts.tsx";
+import { RoleBadges, StatusBadge, usersApi } from "./parts.tsx";
 import type { UserRow, UserStats } from "./types/index.ts";
 
 interface Confirm {
@@ -97,34 +97,45 @@ export default function UserList() {
             },
             { id: "roles", label: t("Roles"), render: (user) => <RoleBadges roles={user.roles} /> },
             { id: "email", label: t("Email"), sort: true, render: (user) => user.email ? <Data>{user.email}</Data> : <span className="muted">—</span> },
-            { id: "status", label: t("Status"), render: (user) => <StatusBadge status={user.status} /> },
+            {
+              id: "status",
+              label: t("Status"),
+              render: (user) => (
+                <span className="row">
+                  <StatusBadge status={user.status} />
+                  <Badge tone={user.is_active ? "good" : "warn"}>{user.is_active ? t("Active") : t("Archived")}</Badge>
+                </span>
+              ),
+            },
             { id: "total_hours", label: t("Hours"), sort: true, end: true, render: (user) => <Hours hours={user.total_hours} /> },
             { id: "cost_rate", label: t("Cost per hour"), sort: true, end: true, render: (user) => <Money value={user.cost_rate} /> },
-            {
-              id: "active",
-              label: t("Active"),
-              render: (user) => <ActiveBadge active={user.is_active} />,
-            },
             {
               id: "actions",
               label: t("Actions"),
               render: (user) => (
-                <span className="row">
-                  {can("edit_users") && <LinkButton to={`/admin/users/${user.id}`} small>{t("Edit")}</LinkButton>}
-                  {can({ permission: ["manage_user_roles", "manage_roles"] }) && <LinkButton to={`/admin/users/${user.id}/roles`} small>{t("Roles")}</LinkButton>}
-                  {can("view_users") && <LinkButton to={`/admin/users/${user.id}/see-as`} small>{t("See as")}</LinkButton>}
-                  {can("edit_users") && (
-                    <Button small onClick={() => void setActive(user, !user.is_active)}>
-                      {user.is_active ? t("Archive") : t("Restore")}
-                    </Button>
-                  )}
-                  {can("delete_users") && user.id !== me.user.id && !user.anonymized_at && (
-                    <>
-                      <Button small variant="danger" onClick={() => setConfirm({ kind: "erase", user })}>{t("Erase (GDPR)")}</Button>
-                      <Button small variant="danger" onClick={() => setConfirm({ kind: "delete", user })}>{t("Delete")}</Button>
-                    </>
-                  )}
-                </span>
+                <Menu
+                  label={t("Actions for {name}", { name: user.username })}
+                  button={<span>{t("Actions")}</span>}
+                  items={[
+                    ...(can("edit_users") ? [{ label: t("Edit"), to: `/admin/users/${user.id}` }] : []),
+                    ...(can({ permission: ["manage_user_roles", "manage_roles"] })
+                      ? [{ label: t("Roles"), to: `/admin/users/${user.id}/roles` }]
+                      : []),
+                    ...(can("view_users") ? [{ label: t("See as"), to: `/admin/users/${user.id}/see-as` }] : []),
+                    ...(can("edit_users")
+                      ? [{
+                          label: user.is_active ? t("Archive") : t("Restore"),
+                          onSelect: () => void setActive(user, !user.is_active),
+                        }]
+                      : []),
+                    ...(can("delete_users") && user.id !== me.user.id && !user.anonymized_at
+                      ? [
+                          { label: t("Erase (GDPR)"), danger: true, onSelect: () => setConfirm({ kind: "erase", user }) },
+                          { label: t("Delete"), danger: true, onSelect: () => setConfirm({ kind: "delete", user }) },
+                        ]
+                      : []),
+                  ] satisfies MenuItem[]}
+                />
               ),
             },
           ]}
