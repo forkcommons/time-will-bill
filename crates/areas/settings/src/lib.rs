@@ -65,12 +65,6 @@ pub const OFFICE: &[Setting] = &[
     Setting::text("company_provincia", "", "Provincia"),
     // Users
     Setting::bool(
-        "allow_self_register",
-        true,
-        "People may make their own account",
-    )
-    .public(),
-    Setting::bool(
         "portal_allowed_custom_domains",
         false,
         "The client portal may use other domain names",
@@ -391,7 +385,6 @@ pub fn area() -> Area {
                 "date_format",
                 "time_format",
                 "company_name",
-                "allow_self_register",
                 "portal_allowed_custom_domains",
             ],
         )

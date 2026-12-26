@@ -21,7 +21,7 @@ tools/                     checks and generators (Python or TypeScript)
 ```
 One area = one crate + one screen folder + one parity file. A worker changes only its own area.
 Shared places (core, schema, pdf, server, kit, tools) are changed only by the coordinator, or by a worker whose brief says so.
-An area may READ tables of any area with SQL. It may WRITE only its own tables. To change another area's data, call that crate's public function.
+An area may READ tables of any area with SQL. It may WRITE only its own tables. To change another area's data, call that crate's public function. Exception: `prices` alone writes `billable_rate`, `cost_rate` and `billable` of `time_entries`, in the same transaction as the change that causes it (a saved price must never differ from the row).
 
 ## Rules for data
 - **Decimals:** `core::Dec4`, an i64 that counts ten-thousandths. All prices, amounts, hours-as-decimals, quantities and percentages use it, in Rust and in SQLite (INTEGER column). Multiply through i128. Never f32/f64 for these, also not "only for display". Rounding is half-up, away from zero, to the decimals of the currency, at the same place where the old program rounds. JSON out: a number (as the old API). JSON in: number or string.

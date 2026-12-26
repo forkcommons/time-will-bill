@@ -481,6 +481,7 @@ export function mock(): MockRoute[] {
       users[0]!.full_name = profileSettings.full_name;
       return ok({ profile: profileView(), ok: true });
     }],
+    ["GET", "/api/v1/settings/users", () => ok({ allow_self_register: false, admin_usernames: "admin", password_reset_token_max_age_seconds: 3600, require_2fa_for_admins: false })],
     ["GET", "/api/v1/settings/profile", () => ok(profileSettings)],
     ["PUT", "/api/v1/settings/profile", ({ body }) => {
       const input = body as Record<string, unknown>;

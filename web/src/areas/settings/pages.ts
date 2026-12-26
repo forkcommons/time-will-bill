@@ -26,7 +26,6 @@ export const officeFields = (currentTimezone?: string, currentCurrency?: string)
     },
     { name: "time_format", label: t("Time format"), type: "choice", required: true, options: choices([["24h", "24 hours"], ["12h", "12 hours (AM/PM)"]]) },
     { name: "company_name", label: t("Office name"), type: "text", required: true },
-    { name: "allow_self_register", label: t("People may make their own account"), type: "switch" },
     { name: "portal_allowed_custom_domains", label: t("The client portal may use other domain names"), type: "switch" },
   ];
 };

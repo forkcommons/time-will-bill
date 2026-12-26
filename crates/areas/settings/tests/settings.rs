@@ -87,18 +87,16 @@ async fn the_office_settings_are_saved_and_logged() {
     assert_eq!(got.status, 200, "{}", got.json);
     assert_eq!(got.json["timezone"], "UTC");
     assert_eq!(got.json["currency"], "EUR");
-    assert_eq!(got.json["allow_self_register"], true);
     assert_eq!(ann.get(page).await.status, 403);
     assert_eq!(ann.put(page, json!({"currency": "USD"})).await.status, 403);
     let saved = admin
         .put(
             page,
-            json!({"currency": "USD", "date_format": "DD/MM/YYYY", "time_format": "12h", "app_base_url": "https://office.example.test", "allow_self_register": false}),
+            json!({"currency": "USD", "date_format": "DD/MM/YYYY", "time_format": "12h", "app_base_url": "https://office.example.test"}),
         )
         .await;
     assert_eq!(saved.status, 200, "{}", saved.json);
     assert_eq!(saved.json["currency"], "USD");
-    assert_eq!(saved.json["allow_self_register"], false);
     // The company page holds the office name and its address.
     let company = admin.get("/api/v1/settings/company").await;
     assert_eq!(company.json["company_name"], "Test Office");

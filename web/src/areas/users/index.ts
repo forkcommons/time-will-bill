@@ -1,4 +1,4 @@
-import { msg } from "../../kit/t.ts";
+import { msg, t } from "../../kit/t.ts";
 import type { Area } from "../../kit/area.ts";
 
 export const routes: Area["routes"] = [
@@ -35,5 +35,19 @@ export const settingsPages: Area["settingsPages"] = [
     scope: "you",
     path: "/api/v1/settings/profile",
     fields: () => [],
+  },
+  {
+    id: "users",
+    title: msg("Accounts and sign-in"),
+    intro: msg("Who may make an account, and how administrators sign in"),
+    scope: "office",
+    path: "/api/v1/settings/users",
+    permission: "manage_settings",
+    fields: () => [
+      { name: "allow_self_register", label: t("People may make their own account"), type: "switch", help: t("Anybody who can open the program can then make an account.") },
+      { name: "admin_usernames", label: t("User names of administrators"), type: "text" },
+      { name: "password_reset_token_max_age_seconds", label: t("Seconds a password reset link stays valid"), type: "number", required: true },
+      { name: "require_2fa_for_admins", label: t("Administrators must set up two-step sign-in"), type: "switch" },
+    ],
   },
 ];
