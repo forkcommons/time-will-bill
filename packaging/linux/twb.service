@@ -43,6 +43,7 @@ LimitNOFILE=4096
 LimitNPROC=256
 TasksMax=256
 MemoryMax=2G
+CPUQuota=200%
 
 [Install]
 WantedBy=multi-user.target

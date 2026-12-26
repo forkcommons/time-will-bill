@@ -58,7 +58,8 @@ Answer:
 1. `1` for a rented server.
 2. The public web address, for example `time.example.com`.
 
-The script writes `/etc/caddy/Caddyfile`, checks it with `caddy validate`, and restarts Caddy.
+The script writes `/etc/caddy/twb.caddy` and adds one import line for it to `/etc/caddy/Caddyfile`, so other sites on the same server stay.
+It checks the result with `caddy validate`, and restarts Caddy.
 If an old Caddyfile was there, the script saves a copy next to it with `.bak.` and the time in its name.
 
 ## 5. Finish setup in the browser

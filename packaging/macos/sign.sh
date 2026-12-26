@@ -113,11 +113,13 @@ printf '%s' "$INSTALLER_IDENTITY" | grep -F -- "($APPLE_TEAM_ID)" >/dev/null || 
 
 verify_package_info() {
   local f="$1"
+  local info_line
   [ -f "$f" ] || fail "missing PackageInfo: $f"
   grep -Fq '<pkg-info' "$f" || fail "PackageInfo missing pkg-info"
   grep -Fq "identifier=\"$PKG_IDENTIFIER\"" "$f" || fail "PackageInfo identifier mismatch"
   grep -Fq 'install-location="/"' "$f" || fail "PackageInfo install-location is not /"
-  PKG_VERSION="$(/usr/bin/sed -n 's/.*version="\([^"]*\)".*/\1/p' "$f" | /usr/bin/head -n 1)"
+  info_line="$(grep -m 1 -F '<pkg-info' "$f")"
+  PKG_VERSION="$(printf '%s' "$info_line" | /usr/bin/sed -n 's/.*version="\([^"]*\)".*/\1/p')"
   [ -n "$PKG_VERSION" ] || fail "PackageInfo has no version"
 }
 
@@ -183,6 +185,7 @@ PAYLOAD_ROOT="$EXPANDED/Payload"
 [ -d "$PAYLOAD_ROOT" ] || fail "expanded Payload root missing"
 [ -f "$EXPANDED/PackageInfo" ] || fail "expanded PackageInfo missing"
 verify_package_info "$EXPANDED/PackageInfo"
+EXPECTED_VERSION="$PKG_VERSION"
 
 APP_DIR="$PAYLOAD_ROOT/Applications/Time Will Bill.app"
 [ -d "$APP_DIR" ] || fail "app bundle missing from payload"
@@ -226,7 +229,7 @@ fi
 SIGNED_EXPANDED="$WORK_DIR/signed-expanded"
 /usr/sbin/pkgutil --expand-full "$SIGNED_PKG" "$SIGNED_EXPANDED"
 verify_package_info "$SIGNED_EXPANDED/PackageInfo"
-[ "$PKG_VERSION" = "$(/usr/bin/sed -n 's/.*version="\([^"]*\)".*/\1/p' "$EXPANDED/PackageInfo" | /usr/bin/head -n 1)" ] || fail "signed package version changed"
+[ "$PKG_VERSION" = "$EXPECTED_VERSION" ] || fail "signed package version changed"
 SIGNED_APP="$SIGNED_EXPANDED/Payload/Applications/Time Will Bill.app"
 [ -d "$SIGNED_APP" ] || fail "signed app bundle missing from payload"
 [ -x "$SIGNED_APP/Contents/MacOS/TimeWillBill" ] || fail "signed TimeWillBill launcher missing"
@@ -241,14 +244,15 @@ verify_signature "$SIGNED_APP"
 
 creds=(--key "$API_KEY_P8" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER_ID")
 submit_json=$(/usr/bin/xcrun notarytool submit "$SIGNED_PKG" "${creds[@]}" --output-format json) || fail "notarytool submit failed"
-submission_id=$(printf '%s' "$submit_json" | /usr/bin/jq -er '.id | select(test("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"))') || fail "invalid submission id"
+command -v jq >/dev/null 2>&1 || fail "jq is required"
+submission_id=$(printf '%s' "$submit_json" | jq -er '.id | select(test("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"))') || fail "invalid submission id"
 printf 'Submission ID: %s\n' "$submission_id"
 wait_rc=0
 wait_json=$(/usr/bin/xcrun notarytool wait "$submission_id" "${creds[@]}" --timeout 120m --output-format json) || wait_rc=$?
-status=$(printf '%s' "${wait_json:-}" | /usr/bin/jq -r '.status // empty' 2>/dev/null || true)
+status=$(printf '%s' "${wait_json:-}" | jq -r '.status // empty' 2>/dev/null || true)
 if [ "$wait_rc" -ne 0 ] || [ -z "$status" ]; then
   info_json=$(/usr/bin/xcrun notarytool info "$submission_id" "${creds[@]}" --output-format json) || fail "notarytool info failed for submission $submission_id"
-  status=$(printf '%s' "$info_json" | /usr/bin/jq -er '.status') || fail "missing status for submission $submission_id"
+  status=$(printf '%s' "$info_json" | jq -er '.status') || fail "missing status for submission $submission_id"
 fi
 if [ "$status" = "Accepted" ]; then
   printf 'Notarization status: Accepted\n'

@@ -29,6 +29,13 @@ for user in "$TARGET_USER" "$CONSOLE_USER"; do
   fi
 done
 
+# Also stop a copy started from the app opened in Finder (not under launchd).
+PATTERN='^/Applications/Time Will Bill\.app/Contents/MacOS/(twb|TimeWillBill)( |$)'
+for pid in $(/usr/bin/pgrep -f "$PATTERN" 2>/dev/null || true); do
+  kill "$pid" 2>/dev/null || true
+done
+sleep 1
+
 $SUDO rm -f "$PLIST"
 $SUDO rm -rf "$APP"
 

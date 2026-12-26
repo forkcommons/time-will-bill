@@ -57,6 +57,7 @@ agent_loaded() {
 
 start_manual() {
   if [ -z "$MANUAL_PID" ] || ! kill -0 "$MANUAL_PID" 2>/dev/null; then
+    echo "WARN: the LaunchAgent did not start the app; started the launcher by hand for this test." >&2
     nohup "$APP/Contents/MacOS/TimeWillBill" --background > "$WORK/launcher.log" 2>&1 &
     MANUAL_PID=$!
   fi
@@ -123,6 +124,14 @@ restart_app "0.1.0" || fail "health 0.1.0 after restart"
 [ "$(cat "$DATA/keep.txt")" = "keep" ] || fail "data file changed after restart"
 
 echo "== update to 0.1.1"
+if [ -n "$MANUAL_PID" ] && kill -0 "$MANUAL_PID" 2>/dev/null; then
+  kill "$MANUAL_PID" 2>/dev/null || true
+  for _ in $(seq 1 30); do
+    kill -0 "$MANUAL_PID" 2>/dev/null || break
+    sleep 0.5
+  done
+  MANUAL_PID=""
+fi
 sudo /usr/sbin/installer -pkg "$NEW_PKG" -target / || fail "installer 0.1.1"
 [ "$("$APP/Contents/MacOS/twb" --version)" = "twb 0.1.1" ] || fail "version after update is $("$APP/Contents/MacOS/twb" --version)"
 ensure_running "0.1.1" || fail "health 0.1.1 after update"

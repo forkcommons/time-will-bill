@@ -48,7 +48,7 @@ function Invoke-Setup([string]$Setup, [string]$Label) {
 }
 
 function Firewall-Rule-Present {
-    $output = & netsh advfirewall firewall show rule name="$ruleName" 2>&1
+    $output = & netsh advfirewall firewall show rule "name=$ruleName" 2>&1
     return ($LASTEXITCODE -eq 0) -and (($output | Out-String) -match [regex]::Escape($ruleName))
 }
 

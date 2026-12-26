@@ -18,7 +18,7 @@ mod service {
     use std::path::{Path, PathBuf};
     use std::process::{Child, Command, Stdio};
     use std::sync::Mutex;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
     use std::time::{Duration, Instant};
 
     type Dword = u32;
@@ -73,6 +73,7 @@ mod service {
     }
 
     static STOP_REQUESTED: AtomicBool = AtomicBool::new(false);
+    static LAST_STATE: AtomicU32 = AtomicU32::new(SERVICE_START_PENDING);
     static CHILD: Mutex<Option<Child>> = Mutex::new(None);
     static STATUS_HANDLE: Mutex<Option<usize>> = Mutex::new(None);
 
@@ -93,6 +94,7 @@ mod service {
         specific_exit_code: Dword,
         wait_hint: Dword,
     ) {
+        LAST_STATE.store(state, Ordering::SeqCst);
         let controls = if state == SERVICE_RUNNING {
             SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN
         } else {
@@ -133,10 +135,13 @@ mod service {
     ) -> Dword {
         match control {
             SERVICE_CONTROL_STOP | SERVICE_CONTROL_SHUTDOWN => {
-                STOP_REQUESTED.store(true, Ordering::SeqCst);
                 publish_status(SERVICE_STOP_PENDING, NO_ERROR, 0, 5000);
+                STOP_REQUESTED.store(true, Ordering::SeqCst);
             }
-            SERVICE_CONTROL_INTERROGATE => {}
+            SERVICE_CONTROL_INTERROGATE => {
+                let state = LAST_STATE.load(Ordering::SeqCst);
+                publish_status(state, NO_ERROR, 0, 0);
+            }
             _ => {}
         }
         NO_ERROR
@@ -241,6 +246,7 @@ mod service {
     fn run_loop(config: &Config) {
         let delays = [10u64, 30, 60];
         let mut restart_count = 0usize;
+        let mut spawned_at = Instant::now();
         loop {
             if stop_requested() {
                 stop_child();
@@ -277,6 +283,7 @@ mod service {
                         if let Ok(mut guard) = CHILD.lock() {
                             *guard = Some(child);
                         }
+                        spawned_at = Instant::now();
                     }
                     Err(_) => {
                         if let Ok(mut guard) = CHILD.lock() {
@@ -285,6 +292,9 @@ mod service {
                     }
                 }
                 continue;
+            }
+            if restart_count > 0 && spawned_at.elapsed() >= Duration::from_secs(120) {
+                restart_count = 0;
             }
             std::thread::sleep(Duration::from_millis(250));
         }

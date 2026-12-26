@@ -53,13 +53,16 @@ Data folder permissions in office mode are only SYSTEM, Administrators and Local
 The Start menu link opens the local address. The finish page shows the network address when
 the office network choice is on.
 
-**Update:** run the new setup file. It reads `install.json` in the app folder, keeps the data
-folder, port and address choice, stops the service, replaces the files, writes the new
-`install.json`, and starts the service again. The one-person mode keeps its Run entry and link.
+**Update:** run the new setup file. It reads its saved settings from the registry
+(`HKCU\Software\Time Will Bill` or `HKLM\Software\Time Will Bill`, plus `install.json` in the
+app folder for tools), keeps the data folder, port and address choice, stops the running app
+or service, replaces the files, writes the new `install.json`, and starts the service again.
+The one-person mode keeps its Run entry and link. A silent one-person update leaves the app
+stopped; the Run entry starts it at the next sign-in, or run `twb.exe` now.
 
 **Remove:** removes the service, firewall rule, Run entry and Start menu link.
 The data folder is kept. The uninstaller asks before it deletes the data; in a silent remove
-the answer is "No" (keep the data), and it shows where the data is.
+the answer is "No" (keep the data), and the uninstall log records where the data is.
 
 Silent options for tests: `/VERYSILENT /CURRENTUSER` (one person) or `/ALLUSERS` (office),
 `/DIR=<app folder>`, `/DATA=<data folder>`, `/PORT=<port>`, `/NETWORK=1` (office network in
@@ -130,9 +133,11 @@ The two guides are in `packaging/linux/` (and in `/usr/share/doc/twb/`):
 - `GUIDE-OFFICE-TUNNEL.md` — office computer with a Cloudflare tunnel.
 
 Both use `sudo twb-configure`. It asks the way (Caddy or Cloudflare tunnel), the public address,
-and the tunnel token (hidden) when needed. It writes `/etc/caddy/Caddyfile` (after `caddy validate`,
-keeping a backup of an old file) or `/etc/cloudflared/token.env` (mode 600) and
-`/etc/systemd/system/cloudflared.service`, and starts the manager. No hand editing.
+and the tunnel token (hidden) when needed. For Caddy it writes `/etc/caddy/twb.caddy`, adds an
+import line to `/etc/caddy/Caddyfile` (keeping other sites and saving a backup of an old file),
+and checks the result with `caddy validate`. For a tunnel it writes `/etc/cloudflared/token.env`
+(mode 600) and `/etc/systemd/system/cloudflared.service`. Then it starts the manager.
+No hand editing.
 
 ## Checksums and signature
 

@@ -70,6 +70,7 @@ Filename: "{code:GetLocalUrl}"; Description: "Open {#ProductName}"; Flags: shell
 [Code]
 const
   RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
+  SettingsKey = 'Software\Time Will Bill';
   ReadyWaitSeconds = 60;
 
 var
@@ -171,108 +172,94 @@ begin
   end;
 end;
 
-function JsonStringValue(const Text, Key: String): String;
-var
-  StartPos, I, N: Integer;
-  C: Char;
+function SameDir(const A, B: String): Boolean;
 begin
-  Result := '';
-  StartPos := Pos('"' + Key + '"', Text);
-  if StartPos = 0 then
-    Exit;
-  I := StartPos + Length(Key) + 2;
-  N := Length(Text);
-  while (I <= N) and (Text[I] <> ':') do
-    Inc(I);
-  Inc(I);
-  while (I <= N) and ((Text[I] = ' ') or (Text[I] = #9) or (Text[I] = #13) or (Text[I] = #10)) do
-    Inc(I);
-  if (I > N) or (Text[I] <> '"') then
-    Exit;
-  Inc(I);
-  while I <= N do
-  begin
-    C := Text[I];
-    if C = '"' then
-      Exit;
-    if C = '\' then
-    begin
-      Inc(I);
-      if I > N then
-        Exit;
-      C := Text[I];
-      if C = 'n' then
-        Result := Result + #10
-      else if C = 'r' then
-        Result := Result + #13
-      else if C = 't' then
-        Result := Result + #9
-      else
-        Result := Result + C;
-    end
-    else
-      Result := Result + C;
-    Inc(I);
-  end;
+  Result := Lowercase(TrimDir(A)) = Lowercase(TrimDir(B));
 end;
 
-function JsonIntValue(const Text, Key: String; Default: Integer): Integer;
+function ReadSettingsFrom(Root: Integer): Boolean;
 var
-  StartPos, I, N, Value: Integer;
-begin
-  Result := Default;
-  StartPos := Pos('"' + Key + '"', Text);
-  if StartPos = 0 then
-    Exit;
-  I := StartPos + Length(Key) + 2;
-  N := Length(Text);
-  while (I <= N) and (Text[I] <> ':') do
-    Inc(I);
-  Inc(I);
-  while (I <= N) and ((Text[I] = ' ') or (Text[I] = #9) or (Text[I] = #13) or (Text[I] = #10)) do
-    Inc(I);
-  Value := 0;
-  while (I <= N) and (Text[I] >= '0') and (Text[I] <= '9') do
-  begin
-    Value := Value * 10 + (Ord(Text[I]) - Ord('0'));
-    Inc(I);
-  end;
-  if Value > 0 then
-    Result := Value;
-end;
-
-function ReadInstallInfo: Boolean;
-var
-  Contents: AnsiString;
-  ModeText, DataText: String;
+  ModeText, DataText, ListenText, PortText, AppText: String;
   StoredPort: Integer;
 begin
   Result := False;
-  if not LoadStringFromFile(AppDir + 'install.json', Contents) then
+  if not RegQueryStringValue(Root, SettingsKey, 'Mode', ModeText) then
     Exit;
-  ModeText := Lowercase(JsonStringValue(Contents, 'mode'));
+  ModeText := Lowercase(ModeText);
+  if (ModeText <> 'service') and (ModeText <> 'user') then
+    Exit;
+  if not RegQueryStringValue(Root, SettingsKey, 'Data', DataText) then
+    Exit;
+  if DataText = '' then
+    Exit;
+  if RegQueryStringValue(Root, SettingsKey, 'AppDir', AppText) then
+    if (AppText <> '') and (not SameDir(AppText, AppDir)) then
+      Exit;
   InstallIsService := (ModeText = 'service');
-  DataText := JsonStringValue(Contents, 'data');
-  if DataText <> '' then
-    DataDir := TrimDir(DataText);
-  StoredPort := JsonIntValue(Contents, 'port', Port);
-  if (StoredPort >= 1) and (StoredPort <= 65535) then
-    Port := StoredPort;
-  ListenAddr := JsonStringValue(Contents, 'listen');
-  if ListenAddr = '' then
-    ListenAddr := '127.0.0.1';
+  DataDir := TrimDir(DataText);
+  if RegQueryStringValue(Root, SettingsKey, 'Listen', ListenText) then
+    if ListenText <> '' then
+      ListenAddr := ListenText;
+  if RegQueryStringValue(Root, SettingsKey, 'Port', PortText) then
+  begin
+    StoredPort := StrToIntDef(PortText, Port);
+    if (StoredPort >= 1) and (StoredPort <= 65535) then
+      Port := StoredPort;
+  end;
   Result := True;
+end;
+
+function ReadInstallInfo: Boolean;
+begin
+  Result := False;
+  if ReadSettingsFrom(HKLM) then
+  begin
+    Result := True;
+    Exit;
+  end;
+  if ReadSettingsFrom(HKCU) then
+  begin
+    Result := True;
+    Exit;
+  end;
+end;
+
+procedure DeleteSettings(Root: Integer);
+begin
+  RegDeleteValue(Root, SettingsKey, 'Mode');
+  RegDeleteValue(Root, SettingsKey, 'Data');
+  RegDeleteValue(Root, SettingsKey, 'Port');
+  RegDeleteValue(Root, SettingsKey, 'Listen');
+  RegDeleteValue(Root, SettingsKey, 'Version');
+  RegDeleteValue(Root, SettingsKey, 'AppDir');
+  RegDeleteKeyIfEmpty(Root, SettingsKey);
 end;
 
 function WriteInstallInfo: Boolean;
 var
   Lines: TArrayOfString;
   ModeText: String;
+  Root: Integer;
 begin
   if InstallIsService then
-    ModeText := 'service'
+  begin
+    ModeText := 'service';
+    Root := HKLM;
+  end
   else
+  begin
     ModeText := 'user';
+    Root := HKCU;
+  end;
+  Result :=
+    RegWriteStringValue(Root, SettingsKey, 'Mode', ModeText) and
+    RegWriteStringValue(Root, SettingsKey, 'Data', DataDir) and
+    RegWriteStringValue(Root, SettingsKey, 'Port', IntToStr(Port)) and
+    RegWriteStringValue(Root, SettingsKey, 'Listen', ListenAddr) and
+    RegWriteStringValue(Root, SettingsKey, 'Version', '{#Version}') and
+    RegWriteStringValue(Root, SettingsKey, 'AppDir', AppDir);
+  if not Result then
+    RecordFailure('Could not write the settings.');
   SetArrayLength(Lines, 7);
   Lines[0] := '{';
   Lines[1] := '  "mode": "' + ModeText + '",';
@@ -281,9 +268,11 @@ begin
   Lines[4] := '  "listen": "' + JsonEscape(ListenAddr) + '",';
   Lines[5] := '  "version": "{#Version}"';
   Lines[6] := '}';
-  Result := SaveStringsToUTF8FileWithoutBOM(AppDir + 'install.json', Lines, False);
-  if not Result then
+  if not SaveStringsToUTF8FileWithoutBOM(AppDir + 'install.json', Lines, False) then
+  begin
     RecordFailure('Could not write install.json.');
+    Result := False;
+  end;
 end;
 
 function WriteServiceJson: Boolean;
@@ -420,6 +409,7 @@ end;
 function EnsureService: Boolean;
 var
   Params: String;
+  ResultCode: Integer;
 begin
   Result := False;
   if ServiceExists then
@@ -433,9 +423,12 @@ begin
     Result := False;
     Exit;
   end;
-  ExecChecked(ExpandConstant('{sys}\sc.exe'), 'description "{#ShortName}" "{#ProductName} time tracking and billing"', '', 'Describe the service');
-  ExecChecked(ExpandConstant('{sys}\sc.exe'), 'failure "{#ShortName}" reset= 86400 actions= restart/10000/restart/30000/restart/60000', '', 'Set the service restart rule');
-  ExecChecked(ExpandConstant('{sys}\sc.exe'), 'failureflag "{#ShortName}" 1', '', 'Set the service restart flag');
+  if (not ExecQuiet(ExpandConstant('{sys}\sc.exe'), 'description "{#ShortName}" "{#ProductName} time tracking and billing"', ResultCode)) or (ResultCode <> 0) then
+    Log('The service description was not set.');
+  if (not ExecQuiet(ExpandConstant('{sys}\sc.exe'), 'failure "{#ShortName}" reset= 86400 actions= restart/10000/restart/30000/restart/60000', ResultCode)) or (ResultCode <> 0) then
+    Log('The service restart rule was not set.');
+  if (not ExecQuiet(ExpandConstant('{sys}\sc.exe'), 'failureflag "{#ShortName}" 1', ResultCode)) or (ResultCode <> 0) then
+    Log('The service restart flag was not set.');
   Result := True;
 end;
 
@@ -480,11 +473,12 @@ end;
 
 function FirewallRuleExists: Boolean;
 var
+  Params: String;
   ResultCode: Integer;
 begin
-  Result := ExecQuiet(ExpandConstant('{sys}\cmd.exe'),
-    '/c netsh advfirewall firewall show rule name="{#ProductName}" >nul', ResultCode) and
-    (ResultCode = 0);
+  Params := '/NoProfile /NonInteractive /Command "if (Get-NetFirewallRule -DisplayName ''{#ProductName}'' -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }"';
+  Result := ExecQuiet(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), Params, ResultCode) and
+            (ResultCode = 0);
 end;
 
 function RemoveFirewallRule: Boolean;
@@ -572,12 +566,12 @@ begin
     DataDir := DataParam;
   DataDir := TrimDir(DataDir);
 
-  if FileExists(AppDir + 'install.json') then
-  begin
+  if ReadInstallInfo then
+    Updating := True
+  else if FileExists(AppDir + 'install.json') then
     Updating := True;
-    ReadInstallInfo;
-  end
-  else
+
+  if not Updating then
     InstallIsService := IsAdminInstallMode;
 
   if Updating and InstallIsService and (not IsAdminInstallMode) then
@@ -597,6 +591,37 @@ begin
   UpdateUrls;
 end;
 
+function PowerShellQuote(const Value: String): String;
+var
+  I: Integer;
+begin
+  Result := '''';
+  for I := 1 to Length(Value) do
+  begin
+    Result := Result + Value[I];
+    if Value[I] = '''' then
+      Result := Result + '''';
+  end;
+  Result := Result + '''';
+end;
+
+function StopPersonalApp: Boolean;
+var
+  Params: String;
+  ResultCode: Integer;
+begin
+  Result := True;
+  Params := '-NoProfile -NonInteractive -Command "$p=' + PowerShellQuote(AppDir + 'twb.exe') +
+    '; Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.ExecutablePath -and ($_.ExecutablePath -ieq $p) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"';
+  if (not ExecQuiet(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), Params, ResultCode)) or (ResultCode <> 0) then
+  begin
+    RecordFailure('The running app could not be stopped.');
+    Result := False;
+    Exit;
+  end;
+  Sleep(500);
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
@@ -608,9 +633,17 @@ begin
   end;
   if Updating then
   begin
-    if InstallIsService and (not StopService) then
+    if InstallIsService then
     begin
-      Result := 'The service could not be stopped. Log: ' + LogPath;
+      if not StopService then
+      begin
+        Result := 'The service could not be stopped. Log: ' + LogPath;
+        Exit;
+      end;
+    end
+    else if not StopPersonalApp then
+    begin
+      Result := 'The running app could not be stopped. Log: ' + LogPath;
       Exit;
     end;
   end
@@ -671,7 +704,8 @@ begin
     InstallFailed := True;
     if FailureMessage = '' then
       FailureMessage := 'Setup could not start the app.';
-    CleanupFailedNew;
+    if not Updating then
+      CleanupFailedNew;
   end
   else
     MakeShortcut;
@@ -742,28 +776,23 @@ begin
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
-var
-  Contents: AnsiString;
-  ModeText, DataText: String;
 begin
   if CurUninstallStep = usUninstall then
   begin
     AppDir := AddBackslashIfNeeded(ExpandConstant('{app}'));
     InstallIsService := False;
     DataDir := AddBackslashIfNeeded(ExpandConstant('{localappdata}')) + '{#ProductName}\data';
-    if LoadStringFromFile(AppDir + 'install.json', Contents) then
+    if not ReadSettingsFrom(HKLM) then
     begin
-      ModeText := Lowercase(JsonStringValue(Contents, 'mode'));
-      InstallIsService := (ModeText = 'service');
-      DataText := JsonStringValue(Contents, 'data');
-      if DataText <> '' then
-        DataDir := DataText;
-    end
-    else if DirExists(AddBackslashIfNeeded(ExpandConstant('{commonappdata}')) + '{#ProductName}') and
-            (not DirExists(AddBackslashIfNeeded(ExpandConstant('{localappdata}')) + '{#ProductName}\data')) then
-    begin
-      InstallIsService := True;
-      DataDir := AddBackslashIfNeeded(ExpandConstant('{commonappdata}')) + '{#ProductName}';
+      if not ReadSettingsFrom(HKCU) then
+      begin
+        if DirExists(AddBackslashIfNeeded(ExpandConstant('{commonappdata}')) + '{#ProductName}') and
+           (not DirExists(AddBackslashIfNeeded(ExpandConstant('{localappdata}')) + '{#ProductName}\data')) then
+        begin
+          InstallIsService := True;
+          DataDir := AddBackslashIfNeeded(ExpandConstant('{commonappdata}')) + '{#ProductName}';
+        end;
+      end;
     end;
     DataDir := TrimDir(DataDir);
     KeepData := True;
@@ -793,6 +822,10 @@ begin
       DeleteRunEntry;
 
     DeleteShortcuts;
+    if InstallIsService then
+      DeleteSettings(HKLM)
+    else
+      DeleteSettings(HKCU);
 
     if DirExists(DataDir) then
     begin

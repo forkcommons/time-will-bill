@@ -6,6 +6,7 @@
 set -euo pipefail
 
 CADDYFILE="/etc/caddy/Caddyfile"
+TWBCADDY="/etc/caddy/twb.caddy"
 CF_DIR="/etc/cloudflared"
 CF_TOKEN_FILE="$CF_DIR/token.env"
 CF_UNIT="/etc/systemd/system/cloudflared.service"
@@ -129,33 +130,79 @@ if [ "$MODE" = "caddy" ]; then
   fi
 
   mkdir -p /etc/caddy
+  stamp="$(date +%Y%m%d-%H%M%S)"
+  main_backup=""
+  twb_backup=""
+  main_created=0
+  twb_created=0
   if [ -f "$CADDYFILE" ]; then
-    backup="$CADDYFILE.bak.$(date +%Y%m%d-%H%M%S)"
-    cp -a "$CADDYFILE" "$backup"
-    printf 'Saved the old Caddyfile as %s\n' "$backup"
+    main_backup="$CADDYFILE.bak.$stamp"
+    cp -a "$CADDYFILE" "$main_backup"
+    printf 'Saved the old Caddyfile as %s\n' "$main_backup"
+  else
+    main_created=1
+  fi
+  if [ -f "$TWBCADDY" ]; then
+    twb_backup="$TWBCADDY.bak.$stamp"
+    cp -a "$TWBCADDY" "$twb_backup"
+  else
+    twb_created=1
   fi
 
-  tmp="$(mktemp /etc/caddy/Caddyfile.XXXXXX)"
+  restore_caddy() {
+    if [ -n "$main_backup" ] && [ -f "$main_backup" ]; then
+      cp -a "$main_backup" "$CADDYFILE"
+    elif [ "$main_created" -eq 1 ]; then
+      rm -f "$CADDYFILE"
+    fi
+    if [ -n "$twb_backup" ] && [ -f "$twb_backup" ]; then
+      cp -a "$twb_backup" "$TWBCADDY"
+    elif [ "$twb_created" -eq 1 ]; then
+      rm -f "$TWBCADDY"
+    fi
+  }
+
+  tmp_twb="$(mktemp /etc/caddy/twb.caddy.XXXXXX)"
   umask 022
-  cat > "$tmp" <<EOF
+  cat > "$tmp_twb" <<EOF
 # Time Will Bill
 $ADDRESS {
     reverse_proxy 127.0.0.1:$TWB_PORT
 }
 EOF
-  if ! caddy validate --config "$tmp" --adapter caddyfile >/dev/null 2>&1; then
-    rm -f "$tmp"
+  chmod 0644 "$tmp_twb"
+  mv -f "$tmp_twb" "$TWBCADDY"
+
+  cand="$(mktemp /etc/caddy/Caddyfile.XXXXXX)"
+  if [ -f "$CADDYFILE" ]; then
+    cp "$CADDYFILE" "$cand"
+  else
+    : > "$cand"
+  fi
+  if ! grep -Fq "import $TWBCADDY" "$cand"; then
+    if [ -s "$cand" ]; then
+      printf '\n' >> "$cand"
+    fi
+    printf 'import %s\n' "$TWBCADDY" >> "$cand"
+  fi
+  chmod 0644 "$cand"
+  if ! caddy validate --config "$cand" --adapter caddyfile >/dev/null 2>&1; then
+    rm -f "$cand"
+    restore_caddy
     die "Caddy did not accept the new configuration."
   fi
-  chmod 0644 "$tmp"
-  mv -f "$tmp" "$CADDYFILE"
+  mv -f "$cand" "$CADDYFILE"
 
   systemctl enable caddy >/dev/null 2>&1 || true
   if ! systemctl restart caddy; then
+    restore_caddy
+    systemctl restart caddy >/dev/null 2>&1 || true
     die "Caddy did not start. Check: journalctl -u caddy -n 30 --no-pager"
   fi
   sleep 1
   if ! systemctl is-active --quiet caddy; then
+    restore_caddy
+    systemctl restart caddy >/dev/null 2>&1 || true
     die "Caddy is not running. Check: journalctl -u caddy -n 30 --no-pager"
   fi
 
@@ -169,6 +216,7 @@ fi
 if ! command -v cloudflared >/dev/null 2>&1; then
   die "cloudflared is not installed. Follow /usr/share/doc/twb/GUIDE-OFFICE-TUNNEL.md first."
 fi
+CLOUDFLARED_BIN="$(command -v cloudflared)"
 
 TOKEN=""
 if [ -n "$TOKEN_FILE" ]; then
@@ -201,7 +249,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 EnvironmentFile=$CF_TOKEN_FILE
-ExecStart=/usr/bin/cloudflared tunnel --no-autoupdate run
+ExecStart=$CLOUDFLARED_BIN tunnel --no-autoupdate run
 Restart=always
 RestartSec=5
 NoNewPrivileges=true
