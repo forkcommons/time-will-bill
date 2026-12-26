@@ -127,7 +127,7 @@ pub async fn send(c: &Ctx, id: i64, request: SendRequest) -> Result<SendResult> 
             Ok((to, subject, inv))
         })
         .await?;
-    let rendered = crate::pdf::render(&c.app, id).await?;
+    let rendered = crate::pdf::render(&c.app, id, true).await?;
     let message = request
         .custom_message
         .map(|m| m.trim().to_owned())

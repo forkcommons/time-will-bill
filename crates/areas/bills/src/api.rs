@@ -622,7 +622,7 @@ async fn mine(c: &Ctx, id: i64) -> Result<()> {
 
 pub async fn pdf(c: Ctx, Path(id): Path<i64>) -> Result<Response> {
     mine(&c, id).await?;
-    let out = crate::pdf::render(&c.app, id).await?;
+    let out = crate::pdf::render(&c.app, id, false).await?;
     files::download(out.bytes, &format!("{}.pdf", out.number))
 }
 
@@ -875,7 +875,7 @@ pub async fn public_pdf(c: Ctx, Path(token): Path<String>) -> Result<Response> {
     let id = c
         .read(move |r| send::by_token(r, &token).map(|i| i.id))
         .await?;
-    let out = crate::pdf::render(&c.app, id).await?;
+    let out = crate::pdf::render(&c.app, id, false).await?;
     // Receipts and supplier bills are what the client is billed for, so they go along, as by mail.
     files::download(out.bytes, &format!("{}.pdf", out.number))
 }

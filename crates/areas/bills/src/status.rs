@@ -304,8 +304,6 @@ pub fn delete(tx: &Tx, id: i64) -> Result<Option<String>> {
         format!("{number} will become a gap: later invoices of the series skipped it.")
     });
     crate::hours::release_time(tx, id, "invoice deleted")?;
-    tx.log(Change::deleted("invoice", id, &inv.invoice_number).before(&inv))?;
-    store::announce(tx, "invoice.deleted", &inv)?;
     // What belongs to the bill alone goes with it. A payment or credit note on it keeps it.
     for table in [
         "invoice_items",
@@ -316,6 +314,8 @@ pub fn delete(tx: &Tx, id: i64) -> Result<Option<String>> {
         tx.execute(&format!("DELETE FROM {table} WHERE invoice_id = ?1"), [id])?;
     }
     tx.execute("DELETE FROM invoices WHERE id = ?1", [id])?;
+    tx.log(Change::deleted("invoice", id, &inv.invoice_number).before(&inv))?;
+    store::announce(tx, "invoice.deleted", &inv)?;
     Ok(gap)
 }
 

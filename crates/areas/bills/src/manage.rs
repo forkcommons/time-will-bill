@@ -23,6 +23,8 @@ pub struct FromWork {
     pub project_ids: Vec<i64>,
     /// The project named on the bill. Empty: the first selected one.
     pub primary_project_id: Option<i64>,
+    /// Only the hours logged on the client itself, on a bill that names no project.
+    pub no_project: bool,
     pub from: Option<Date>,
     pub to: Option<Date>,
     pub issue_date: Option<Date>,
@@ -52,6 +54,9 @@ pub struct Made {
 }
 
 fn projects_of(r: &Reader, user: &User, choice: &FromWork) -> Result<Vec<i64>> {
+    if choice.no_project {
+        return Ok(Vec::new());
+    }
     let all = hours::client_project_ids(r, user, choice.client_id)?;
     if choice.project_ids.is_empty() {
         return Ok(all);
@@ -78,7 +83,7 @@ pub fn open_hours(r: &Reader, user: &User, choice: &FromWork) -> Result<Vec<hour
         r,
         &Reach {
             project_ids: projects_of(r, user, choice)?,
-            client_entries: (choice.project_ids.is_empty()
+            client_entries: ((choice.project_ids.is_empty() || choice.no_project)
                 && hours::may_bill_client_time(r, user)?)
             .then_some(choice.client_id),
             from: choice.from,
@@ -117,7 +122,7 @@ pub fn options(r: &Reader, user: &User, choice: &FromWork) -> Result<WorkOptions
             start: choice.from,
             end: choice.to,
             client_id: Some(choice.client_id),
-            client_entries: choice.project_ids.is_empty(),
+            client_entries: choice.project_ids.is_empty() || choice.no_project,
             invoice_id: None,
             keep_own: false,
         },
@@ -158,7 +163,8 @@ pub fn from_work(tx: &Tx, user: &User, choice: &FromWork) -> Result<Made> {
         .filter(|p| projects.contains(p))
         .or_else(|| choice.project_ids.first().copied())
         .or_else(|| projects.iter().copied().find(|p| has_hours.contains(p)))
-        .or_else(|| projects.first().copied());
+        .or_else(|| projects.first().copied())
+        .filter(|_| !choice.no_project);
     // The bill's money: asked for, else that of the named project.
     let currency_code = match &choice.currency_code {
         Some(c) => Some(create::currency(c)?),
@@ -394,6 +400,21 @@ pub fn cancel(tx: &Tx, id: i64, reason: &str) -> Result<Invoice> {
     cancel_with(tx, id, &reason)
 }
 
+/// The number of the first bill of a chain of reissues: a reissue of ACME-20-2 is ACME-20-3.
+fn root_number(r: &Reader, inv: &Invoice) -> Result<String> {
+    let mut current = inv.clone();
+    let mut seen = std::collections::BTreeSet::new();
+    while let Some(previous) = current.reissue_of_id
+        && seen.insert(current.id)
+    {
+        match store::find(r, previous)? {
+            Some(found) => current = found,
+            None => break,
+        }
+    }
+    Ok(current.invoice_number)
+}
+
 /// Cancels an issued bill and copies it into a new draft that bills the same work.
 pub fn reissue(tx: &Tx, user: &User, id: i64, reason: &str) -> Result<Invoice> {
     let (old, reason) = correctable(tx, id, reason)?;
@@ -415,9 +436,7 @@ pub fn reissue(tx: &Tx, user: &User, id: i64, reason: &str) -> Result<Invoice> {
         Ok(rows.collect::<twb_core::rusqlite::Result<_>>()?)
     };
     let costs = ids("SELECT id, invoice_item_id FROM project_costs WHERE invoice_id = ?1")?;
-    let fees = ids("SELECT id, invoice_item_id FROM project_fees WHERE invoice_id = ?1")?;
     let expenses = ids("SELECT id, NULL FROM expenses WHERE invoice_id = ?1")?;
-    let prepaid = ids("SELECT id, NULL FROM client_prepaid_consumptions WHERE invoice_id = ?1")?;
 
     let mut copy = create_bill(
         tx,
@@ -454,20 +473,18 @@ pub fn reissue(tx: &Tx, user: &User, id: i64, reason: &str) -> Result<Invoice> {
             ..Default::default()
         },
     )?;
-    // The goods go to the new draft first (the cancelled bill keeps its rows); then the old bill
-    // lets go of the rest, which moves to the draft below.
-    twb_prices::goods::hand_back(tx, id, Some(copy.id))?;
-    cancel_with(tx, id, &reason)?;
-    // With number series the client gets the same printed number again.
+    // With number series the reissue of ACME-20 is ACME-20-2: the series does not move, and the
+    // client gets the same printed number again.
     if old.billing_entity_id.is_some()
         && numbering::numbers_by_series(tx, old.billing_entity_id)?
         && !numbering::is_draft_placeholder(&old.invoice_number)
     {
+        let number = numbering::unique_number(tx, &root_number(tx, &old)?, Some(copy.id))?;
         let printed = old.display_number().to_owned();
         tx.execute(
-            "UPDATE invoices SET printed_number = ?1, printed_number_edited = 0, number_series_id = ?2
-             WHERE id = ?3",
-            params![printed, old.number_series_id, copy.id],
+            "UPDATE invoices SET invoice_number = ?1, printed_number = ?2, printed_number_edited = 0,
+               number_series_id = ?3 WHERE id = ?4",
+            params![number, printed, old.number_series_id, copy.id],
         )?;
     }
     tx.execute(
@@ -493,36 +510,27 @@ pub fn reissue(tx: &Tx, user: &User, id: i64, reason: &str) -> Result<Invoice> {
         lines.insert(item.id, store::insert_item(tx, &new, copy.decimals())?);
     }
     let moved = |line: Option<i64>| line.and_then(|l| lines.get(&l).copied());
-    for (line, entry, hours_billed) in links {
-        let line = moved(line);
-        hours::link(tx, copy.id, line, entry, hours_billed, user.id)?;
-        if let Some(line) = line {
-            let mut item = store::item(tx, copy.id, line)?;
-            if item.time_entry_ids.is_none() {
-                item.time_entry_ids = Some(entry.to_string());
-                store::save_item(tx, &item, copy.decimals())?;
-            }
-        }
-    }
+    // What stays billed moves to the draft first, so cancelling does not give it back.
+    twb_prices::goods::hand_back(tx, id, Some(copy.id))?;
+    twb_prices::fees::move_to(tx, copy.id, &lines)?;
     for (cost, line) in costs {
         tx.execute(
-            "UPDATE project_costs SET invoiced = 1, invoice_id = ?1, invoice_item_id = ?2 WHERE id = ?3",
+            "UPDATE project_costs SET invoice_id = ?1, invoice_item_id = ?2 WHERE id = ?3",
             params![copy.id, moved(line), cost],
         )?;
-    }
-    for (fee, line) in fees {
-        if let Some(line) = moved(line) {
-            twb_prices::fees::bill(tx, fee, copy.id, line)?;
-        }
     }
     for (expense, _) in expenses {
         twb_expenses::invoice::mark_as_invoiced(tx, expense, copy.id)?;
     }
-    for (consumption, _) in prepaid {
-        tx.execute(
-            "UPDATE client_prepaid_consumptions SET invoice_id = ?1 WHERE id = ?2",
-            params![copy.id, consumption],
-        )?;
+    tx.execute(
+        "UPDATE client_prepaid_consumptions SET invoice_id = ?1 WHERE invoice_id = ?2",
+        params![copy.id, id],
+    )?;
+    cancel_with(tx, id, &reason)?;
+    // The same hours on the copied lines.
+    for (line, entry, hours_billed) in links {
+        let line = moved(line);
+        hours::link(tx, copy.id, line, entry, hours_billed, user.id)?;
     }
     copy = calc::recalculate(tx, copy.id)?;
     tx.log(

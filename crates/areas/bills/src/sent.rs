@@ -46,7 +46,7 @@ fn insert(
 
 /// Keeps what the bill says now.
 pub fn keep(tx: &Tx, inv: &Invoice, how: &str) -> Result<()> {
-    let doc = crate::pdf::collect(tx, inv.id)?.doc;
+    let doc = crate::pdf::collect(tx, inv.id, false)?.doc;
     insert(
         tx,
         inv,

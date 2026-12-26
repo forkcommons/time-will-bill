@@ -576,3 +576,142 @@ async fn the_list_exports_as_csv() {
     assert!(csv.text().contains("Acme"), "{}", csv.text());
     assert!(csv.text().contains("249.91"), "{}", csv.text());
 }
+
+#[tokio::test]
+async fn a_reissue_keeps_prepaid_hours_and_costs_on_the_new_draft() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let user = admin.user_id;
+    app.write(move |tx| {
+        tx.execute(
+            "UPDATE clients SET prepaid_hours_monthly = 10000 WHERE id = 1",
+            [],
+        )?;
+        tx.execute(
+            "INSERT INTO project_costs (project_id, user_id, description, category, amount,
+               currency_code, billable, invoiced, cost_date, created_at, updated_at)
+             VALUES (1, ?1, 'Licence', 'software', 500000, 'EUR', 1, 0, '2026-02-12',
+               '2026-02-12T00:00:00Z', '2026-02-12T00:00:00Z')",
+            [user],
+        )?;
+        Ok(())
+    })
+    .await;
+    entry(&app, user, 1, "2026-02-10", 7200).await;
+    let reply = admin
+        .post(
+            &format!("{BASE}/from-work"),
+            json!({ "client_id": 1, "tax_rate": "0" }),
+        )
+        .await;
+    assert_eq!(reply.status, 201, "{}", reply.json);
+    let old = id(&reply.json["invoice"]);
+    // One hour prepaid, one billed at 100, and the cost of 50.
+    assert_eq!(
+        money(&reply.json["invoice"]["total_amount"]),
+        150.0,
+        "{}",
+        reply.json
+    );
+    status(&admin, old, "sent").await;
+    let new = admin
+        .post(
+            &format!("{BASE}/{old}/reissue"),
+            json!({ "reason": "typo" }),
+        )
+        .await;
+    assert_eq!(new.status, 201, "{}", new.json);
+    assert_eq!(
+        money(&new.json["invoice"]["total_amount"]),
+        150.0,
+        "{}",
+        new.json
+    );
+    let draft = id(&new.json["invoice"]);
+    let moved: (i64, i64) = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT (SELECT count(*) FROM client_prepaid_consumptions WHERE invoice_id = ?1),
+                        (SELECT count(*) FROM project_costs WHERE invoice_id = ?1 AND invoiced = 1)",
+                [draft],
+                |x| Ok((x.get(0)?, x.get(1)?)),
+            )?)
+        })
+        .await;
+    assert_eq!(moved, (1, 1));
+}
+
+#[tokio::test]
+async fn a_series_numbers_at_issue_without_gap_and_a_reissue_gets_a_suffix() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let entity = admin
+        .post(
+            "/api/v1/legal-entities",
+            json!({ "short_name": "Acme Ltd", "legal_name": "Acme Ltd" }),
+        )
+        .await;
+    assert_eq!(entity.status, 201, "{}", entity.json);
+    let entity = entity.json["billing_entity"]["id"]
+        .as_i64()
+        .or_else(|| entity.json["id"].as_i64())
+        .expect("entity");
+    let set = admin
+        .put(
+            &format!("/api/v1/legal-entities/{entity}"),
+            json!({ "short_name": "Acme Ltd", "legal_name": "Acme Ltd", "numbering": {
+                "posted": true, "number_format": "ACME-{SEQ}", "printed_format": "{SEQ}",
+                "reset_yearly": false, "next_seqs": { "0": "20" } } }),
+        )
+        .await;
+    assert_eq!(set.status, 200, "{}", set.json);
+    let body = json!({ "client_id": 1, "billing_entity_id": entity,
+        "lines": [{ "description": "x", "unit_price": "10" }] });
+    let one = make(&admin, body.clone()).await;
+    let two = make(&admin, body.clone()).await;
+    let three = make(&admin, body.clone()).await;
+    assert!(
+        one["invoice_number"]
+            .as_str()
+            .is_some_and(|n| n.starts_with("DRAFT-")),
+        "{one}"
+    );
+    let (a, b) = tokio::join!(
+        status(&admin, id(&one), "sent"),
+        status(&admin, id(&two), "sent")
+    );
+    assert_eq!((a.0, b.0), (200, 200), "{} {}", a.1, b.1);
+    let mut numbers = vec![
+        a.1["invoice"]["invoice_number"].to_string(),
+        b.1["invoice"]["invoice_number"].to_string(),
+    ];
+    numbers.sort();
+    assert_eq!(numbers, ["\"ACME-20\"", "\"ACME-21\""]);
+
+    // A refused issue leaves the counter where it was.
+    let refused = admin
+        .put(
+            &format!("{BASE}/{}", id(&three)),
+            json!({ "printed_number": "20" }),
+        )
+        .await;
+    assert_eq!(refused.status, 200, "{}", refused.json);
+    let (code, problem) = status(&admin, id(&three), "sent").await;
+    assert_eq!(code, 409, "{problem}");
+    let four = make(&admin, body).await;
+    let (_, issued) = status(&admin, id(&four), "sent").await;
+    assert_eq!(issued["invoice"]["invoice_number"], "ACME-22", "{issued}");
+
+    let again = admin
+        .post(
+            &format!("{BASE}/{}/reissue", id(&four)),
+            json!({ "reason": "typo" }),
+        )
+        .await;
+    assert_eq!(again.status, 201, "{}", again.json);
+    assert_eq!(
+        again.json["invoice"]["invoice_number"], "ACME-22-2",
+        "{}",
+        again.json
+    );
+}

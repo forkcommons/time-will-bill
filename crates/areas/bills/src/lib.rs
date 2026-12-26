@@ -39,6 +39,7 @@ const fn approvals(token: &'static str) -> Need {
 
 pub fn area() -> Area {
     Area::new("bills")
+        .module("invoices")
         .price_keys(&[
             "subtotal",
             "tax2_amount",
@@ -159,7 +160,9 @@ pub fn area() -> Area {
                 .delete("/api/v1/invoices/{id}/link", write(), api::revoke_link)
                 .post(
                     "/api/v1/invoices/{id}/request-approval",
-                    approvals("write:invoices"),
+                    Need::admin_or("create_invoices")
+                        .token("write:invoices")
+                        .module("invoice_approvals"),
                     api::request_approval,
                 )
                 .get(

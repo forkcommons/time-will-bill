@@ -121,8 +121,18 @@ fn attachments(r: &Reader, inv: &Invoice) -> Result<Vec<(String, Option<String>)
     Ok(out)
 }
 
-pub fn collect(r: &Reader, id: i64) -> Result<Collected> {
-    let inv = store::get(r, id)?;
+/// `as_sent`: what the client gets when a draft is sent now: no draft stamp, and the client's
+/// details of today, which sending is about to freeze on the bill.
+pub fn collect(r: &Reader, id: i64, as_sent: bool) -> Result<Collected> {
+    let mut inv = store::get(r, id)?;
+    let as_sent = as_sent && inv.is_draft();
+    if as_sent {
+        (inv.client_name, inv.client_email, inv.client_address) = r.query_row(
+            "SELECT name, email, address FROM clients WHERE id = ?1",
+            [inv.client_id],
+            |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?)),
+        )?;
+    }
     let d = inv.decimals();
     let money = |v: Dec4| v.format(d).unwrap_or_else(|_| v.to_string());
     let (from, logo) = seller(r, &inv)?;
@@ -131,7 +141,7 @@ pub fn collect(r: &Reader, id: i64) -> Result<Collected> {
     doc.due_date = Some(date_text(r, inv.due_date)?);
     doc.currency = inv.currency_code.clone();
     doc.status = match inv.status() {
-        Status::Draft => Some(BillStatus::Draft),
+        Status::Draft if !as_sent => Some(BillStatus::Draft),
         Status::Paid => Some(BillStatus::Paid),
         Status::Overdue => Some(BillStatus::Overdue),
         Status::WrittenOff => Some(BillStatus::WrittenOff),
@@ -254,8 +264,8 @@ pub struct Rendered {
 }
 
 /// The PDF of a bill, with its receipts and supplier bills behind it when it is set so.
-pub async fn render(app: &App, id: i64) -> Result<Rendered> {
-    let mut found = app.read(move |r| collect(r, id)).await?;
+pub async fn render(app: &App, id: i64, as_sent: bool) -> Result<Rendered> {
+    let mut found = app.read(move |r| collect(r, id, as_sent)).await?;
     if let Some(name) = found.logo.take() {
         let mut bytes = app.files().read(&name).await;
         if bytes.is_err() {
