@@ -145,10 +145,6 @@ async fn wrong_input_is_refused_with_the_field() {
             json!({ "client_id": 1, "lines": [{ "description": " " }] }),
             "description",
         ),
-        (
-            json!({ "client_id": 1, "lines": [{ "description": "x", "quantity": "-1" }] }),
-            "quantity",
-        ),
     ] {
         let reply = admin.post(BASE, body.clone()).await;
         assert_eq!(reply.status, 400, "{body}: {}", reply.json);
@@ -159,6 +155,20 @@ async fn wrong_input_is_refused_with_the_field() {
         );
     }
     assert_eq!(count(&app, "SELECT count(*) FROM invoices").await, 0);
+    // A line typed on the draft page is never below 0 (a whole bill sent in may carry such lines).
+    let draft = id(&make(&admin, two_lines()).await);
+    let reply = admin
+        .post(
+            &format!("{BASE}/{draft}/lines"),
+            json!({ "description": "x", "quantity": "-1" }),
+        )
+        .await;
+    assert_eq!(reply.status, 400, "{}", reply.json);
+    assert!(
+        reply.json.to_string().contains("quantity"),
+        "{}",
+        reply.json
+    );
 }
 
 #[tokio::test]
@@ -809,4 +819,88 @@ async fn one_bill_takes_several_projects_or_only_the_direct_hours() {
         .await;
     // The project with the most hours names the bill.
     assert_eq!(made.json["invoice"]["project_id"], 2, "{}", made.json);
+}
+
+/// The bills of the old program's money scenarios, typed in through the door, to the cent.
+#[tokio::test]
+async fn typed_in_bills_come_to_the_old_totals() {
+    macro_rules! scenario {
+        ($name:literal) => {
+            (
+                $name,
+                include_str!(concat!(
+                    "../../../../tools/compare/scenarios/",
+                    $name,
+                    ".json"
+                )),
+                include_str!(concat!(
+                    "../../../../tools/compare/results/old/",
+                    $name,
+                    ".json"
+                )),
+            )
+        };
+    }
+    // Meant differences (MONEY.md 2, 4 and 5), the same as in math.rs and the taxes tests.
+    let changed = [
+        ("discount_invoice_percent", "b1", 592.67),
+        ("currency_decimals", "b_jpy", 1101.0),
+        ("currency_decimals", "b_bhd", 11.611),
+        ("currency_decimals", "b_eur", 12.78),
+        ("currency_decimals", "b_client_cur", 551.0),
+    ];
+    let app = app().await;
+    let admin = app.admin().await;
+    let mut wrong = Vec::new();
+    let mut checked = 0;
+    for (name, input, old) in [
+        scenario!("discount_invoice_percent"),
+        scenario!("discount_line"),
+        scenario!("discount_100_percent"),
+        scenario!("minus_lines"),
+        scenario!("currency_decimals"),
+    ] {
+        let input: Value = twb_core::serde_json::from_str(input).expect("scenario");
+        let old: Value = twb_core::serde_json::from_str(old).expect("old results");
+        for (bill, was) in input["bills"]
+            .as_array()
+            .expect("bills")
+            .iter()
+            .zip(old["bills"].as_array().expect("old bills"))
+        {
+            assert_eq!(bill["key"], was["key"]);
+            let key = bill["key"].as_str().expect("key");
+            let mut body = json!({ "client_id": 1 });
+            for field in ["tax_rate", "discount_percent", "discount_amount", "lines"] {
+                if !bill[field].is_null() {
+                    body[field] = bill[field].clone();
+                }
+            }
+            body["currency_code"] = was["currency"].clone();
+            let reply = admin.post(BASE, body).await;
+            if reply.status != 201 {
+                wrong.push(format!("{name} {key}: {}", reply.json));
+                continue;
+            }
+            let expected = changed
+                .iter()
+                .find(|(n, k, _)| *n == name && *k == key)
+                .map_or_else(
+                    || {
+                        was["total_amount"]
+                            .as_str()
+                            .and_then(|t| t.parse().ok())
+                            .expect("total")
+                    },
+                    |c| c.2,
+                );
+            let total = money(&reply.json["invoice"]["total_amount"]);
+            if (total - expected).abs() > 1e-9 {
+                wrong.push(format!("{name} {key}: {total}, old {expected}"));
+            }
+            checked += 1;
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    assert_eq!(checked, 17);
 }

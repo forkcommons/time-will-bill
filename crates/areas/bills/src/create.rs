@@ -79,9 +79,6 @@ pub(crate) fn line_row(invoice: i64, position: i64, line: &NewLine) -> Result<It
         Some(q) => q,
         None => Dec4::from_int(1)?,
     };
-    if quantity.is_negative() {
-        return Err(Error::field("quantity", "The quantity cannot be below 0."));
-    }
     let percent = line.discount_percent.unwrap_or(Dec4::ZERO);
     if percent.is_negative() || percent > Dec4::from_int(100)? {
         return Err(Error::field(

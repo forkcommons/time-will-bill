@@ -407,6 +407,10 @@ fn renumber(tx: &Tx, order: &[i64]) -> Result<()> {
 
 pub fn add_line(tx: &Tx, id: i64, line: &NewLine) -> Result<Invoice> {
     let before = draft(tx, id)?;
+    // A line typed on the draft page is never below 0; a whole bill sent in may carry correction lines.
+    if line.quantity.is_some_and(|q| q.is_negative()) {
+        return Err(Error::field("quantity", "The quantity cannot be below 0."));
+    }
     let mut item = create::line_row(id, store::next_position(tx, id)?, line)?;
     // An hours line typed without a price takes the rate of the project.
     if item.kind == "manual_hours" && line.unit_price.is_none() {
