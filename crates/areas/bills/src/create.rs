@@ -98,6 +98,7 @@ pub(crate) fn line_row(invoice: i64, position: i64, line: &NewLine) -> Result<It
         Some("manual_hours") => "manual_hours",
         Some(_) => return Err(Error::field("kind", "Unknown kind of line.")),
     };
+    check_rate("tax_rate", line.tax_rate)?;
     let mut item = store::blank_item(invoice, position);
     item.description = description;
     item.quantity = quantity;
@@ -141,8 +142,8 @@ pub(crate) fn currency(code: &str) -> Result<String> {
 }
 
 pub(crate) fn check_rate(field: &'static str, rate: Option<Dec4>) -> Result<()> {
-    if rate.is_some_and(|r| r.is_negative() || r > Dec4::from_int(1000).unwrap_or(Dec4::ZERO)) {
-        return Err(Error::field(field, "Enter a rate from 0 to 1000."));
+    if rate.is_some_and(|r| r.is_negative() || r > Dec4::from_int(100).unwrap_or(Dec4::ZERO)) {
+        return Err(Error::field(field, "Enter a rate from 0 to 100."));
     }
     Ok(())
 }

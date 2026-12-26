@@ -156,7 +156,11 @@ async fn a_cost_on_an_issued_bill_keeps_its_money_and_cannot_be_deleted() {
 async fn members_see_the_money_of_their_own_project_costs_only() {
     let (app, _) = world().await;
     category(&app).await;
-    let (boss, ann) = (app.admin().await, app.member().await);
+    let boss = app.admin().await;
+    // A member who may edit their own project, and may not see prices.
+    let ann = app
+        .with_permissions(&["view_projects", "view_clients", "edit_own_projects"])
+        .await;
     let bob = app
         .with_permissions(&["view_projects", "view_clients"])
         .await;
@@ -1422,4 +1426,117 @@ async fn a_tasks_rate_is_used_when_no_override_applies() {
     .await;
     let preview = boss.get("/api/v1/projects/1/reprice-unbilled").await;
     assert_eq!(preview.json["new_amount"], 270); // 120 + 150
+}
+
+#[tokio::test]
+async fn a_read_only_person_cannot_add_or_change_project_and_recurring_costs() {
+    let (app, _) = world().await;
+    category(&app).await;
+    let boss = app.admin().await;
+    // Can see the project, cannot edit it.
+    let reader = app
+        .with_permissions(&["view_projects", "view_clients"])
+        .await;
+    let cost = reader
+        .post(
+            COSTS,
+            json!({"description": "Taxi", "category_id": 1, "amount": 25, "cost_date": "2026-03-02"}),
+        )
+        .await;
+    assert_eq!(cost.status, 403, "{}", cost.json);
+    let recurring_body = json!({
+        "description": "Hosting",
+        "category_id": 1,
+        "amount": 20,
+        "frequency": "monthly",
+        "next_run_date": "2026-03-01"
+    });
+    let recurring = reader
+        .post("/api/v1/projects/1/recurring-costs", recurring_body.clone())
+        .await;
+    assert_eq!(recurring.status, 403, "{}", recurring.json);
+    assert_eq!(
+        value::<i64>(&app, "SELECT count(*) FROM project_costs".into()).await,
+        0_i64
+    );
+    assert_eq!(
+        value::<i64>(&app, "SELECT count(*) FROM recurring_project_costs".into()).await,
+        0_i64
+    );
+
+    // An existing template of the project: the reader cannot change, generate or delete it.
+    let made = boss
+        .post("/api/v1/projects/1/recurring-costs", recurring_body)
+        .await;
+    assert_eq!(made.status, 201, "{}", made.json);
+    let rid = made.json["recurring_cost"]["id"].as_i64().unwrap();
+    assert_eq!(
+        reader
+            .patch(
+                &format!("/api/v1/recurring-costs/{rid}"),
+                json!({"amount": 30})
+            )
+            .await
+            .status,
+        403
+    );
+    assert_eq!(
+        reader
+            .post(
+                &format!("/api/v1/projects/1/recurring-costs/{rid}/generate-now"),
+                json!({}),
+            )
+            .await
+            .status,
+        403
+    );
+    assert_eq!(
+        reader
+            .delete(&format!("/api/v1/recurring-costs/{rid}"))
+            .await
+            .status,
+        403
+    );
+    // A person who may edit the project (not the creator) may change the template, as the old API did.
+    let editor = app
+        .with_permissions(&["view_projects", "view_clients", "edit_projects"])
+        .await;
+    let changed = editor
+        .patch(
+            &format!("/api/v1/recurring-costs/{rid}"),
+            json!({"amount": 30}),
+        )
+        .await;
+    assert_eq!(changed.status, 200, "{}", changed.json);
+}
+
+#[tokio::test]
+async fn cost_category_lookup_ignores_case_outside_a_to_z() {
+    let (app, ann) = world().await;
+    sql(
+        &app,
+        format!(
+            "INSERT INTO project_costs (project_id, user_id, description, category, amount, currency_code, billable, invoiced, cost_date, created_at, updated_at)
+             VALUES (1, {ann}, 'Coffee', 'CAFÉ', 100000, 'EUR', 1, 0, '2026-03-02', '{NOW}', '{NOW}');
+             INSERT INTO expense_categories (id, name, code, is_active, requires_receipt, requires_approval, created_at, updated_at)
+             VALUES (2, 'CAFÉ', '', 1, 0, 0, '{NOW}', '{NOW}');"
+        ),
+    )
+    .await;
+    let boss = app.admin().await;
+    let list = boss
+        .get("/api/v1/projects/1/costs?category=caf%C3%A9")
+        .await;
+    assert_eq!(list.status, 200, "{}", list.json);
+    assert_eq!(list.json["count"], 1, "{}", list.json);
+    // A category typed in another case finds the linked category too.
+    let made = boss
+        .post(
+            COSTS,
+            json!({"description": "Lunch", "category": "café", "amount": 5, "cost_date": "2026-03-03"}),
+        )
+        .await;
+    assert_eq!(made.status, 201, "{}", made.json);
+    assert_eq!(made.json["cost"]["category_id"], 2, "{}", made.json);
+    assert_eq!(made.json["cost"]["category"], "café");
 }

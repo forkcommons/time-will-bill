@@ -1156,6 +1156,7 @@ pub fn update(
                 .map(|t| !t.is_empty())
                 .unwrap_or(false)
         {
+            twb_prices::fees::release_lines(tx, &[*line])?;
             tx.execute(
                 "DELETE FROM invoice_items WHERE id = ?1 AND invoice_id = ?2",
                 params![line, id],

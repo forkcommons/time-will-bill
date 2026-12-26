@@ -69,6 +69,21 @@ fn read_at(now: Instant) -> impl Fn(&Row) -> twb_core::rusqlite::Result<Reservat
     }
 }
 
+/// Runs work inside its own savepoint; an error rolls the savepoint back so nothing it wrote stays.
+fn with_savepoint<T>(tx: &Tx, name: &'static str, work: impl FnOnce() -> Result<T>) -> Result<T> {
+    tx.execute_batch(&format!("SAVEPOINT {name}"))?;
+    match work() {
+        Ok(value) => {
+            tx.execute_batch(&format!("RELEASE {name}"))?;
+            Ok(value)
+        }
+        Err(error) => {
+            tx.execute_batch(&format!("ROLLBACK TO {name}; RELEASE {name}"))?;
+            Err(error)
+        }
+    }
+}
+
 pub fn find(r: &Reader, id: i64) -> Result<Option<Reservation>> {
     let now = r.now();
     Ok(
@@ -172,52 +187,54 @@ pub fn create(
     if quantity <= Dec4::ZERO {
         return Err(Error::invalid("Reservation quantity must be positive"));
     }
-    warehouses::ensure_row(tx, warehouse_id, stock_item_id)?;
-    let (on_hand, reserved) = warehouses::row_numbers(tx, warehouse_id, stock_item_id)?;
-    let available = on_hand.sub(reserved)?;
-    if quantity > available {
-        return Err(Error::invalid(format!(
-            "Insufficient stock. Available: {available}, Requested: {quantity}"
-        )));
-    }
-    let now = tx.now();
-    let expires_at = expires_in_days
-        .filter(|d| *d != 0)
-        .map(|days| now.add_seconds(days.saturating_mul(86_400)));
-    let next_reserved = reserved.add(quantity)?;
-    tx.execute(
-        "UPDATE warehouse_stock SET quantity_reserved = ?1, updated_at = ?2
-         WHERE warehouse_id = ?3 AND stock_item_id = ?4",
-        params![next_reserved, now, warehouse_id, stock_item_id],
-    )?;
-    tx.execute(
-        "INSERT INTO stock_reservations (stock_item_id, warehouse_id, quantity, reservation_type, reservation_id,
-             status, expires_at, reserved_by, reserved_at, notes)
-         VALUES (?1, ?2, ?3, ?4, ?5, 'reserved', ?6, ?7, ?8, ?9)",
-        params![
-            stock_item_id,
-            warehouse_id,
-            quantity,
-            reservation_type,
-            reservation_id,
-            expires_at,
-            reserved_by,
-            now,
-            clean(notes.as_deref())
-        ],
-    )?;
-    let id = tx.last_insert_rowid();
-    let reservation = get(tx, id)?;
-    tx.log(
-        Change::created(
-            "stock_reservation",
-            id,
-            format!("{reservation_type} #{reservation_id}"),
-        )
-        .after(&reservation),
-    )?;
-    announce(tx, "stock_reservation.created", id)?;
-    Ok(reservation)
+    with_savepoint(tx, "stock_reservation_create", || {
+        warehouses::ensure_row(tx, warehouse_id, stock_item_id)?;
+        let (on_hand, reserved) = warehouses::row_numbers(tx, warehouse_id, stock_item_id)?;
+        let available = on_hand.sub(reserved)?;
+        if quantity > available {
+            return Err(Error::invalid(format!(
+                "Insufficient stock. Available: {available}, Requested: {quantity}"
+            )));
+        }
+        let now = tx.now();
+        let expires_at = expires_in_days
+            .filter(|d| *d != 0)
+            .map(|days| now.add_seconds(days.saturating_mul(86_400)));
+        let next_reserved = reserved.add(quantity)?;
+        tx.execute(
+            "UPDATE warehouse_stock SET quantity_reserved = ?1, updated_at = ?2
+             WHERE warehouse_id = ?3 AND stock_item_id = ?4",
+            params![next_reserved, now, warehouse_id, stock_item_id],
+        )?;
+        tx.execute(
+            "INSERT INTO stock_reservations (stock_item_id, warehouse_id, quantity, reservation_type, reservation_id,
+                 status, expires_at, reserved_by, reserved_at, notes)
+             VALUES (?1, ?2, ?3, ?4, ?5, 'reserved', ?6, ?7, ?8, ?9)",
+            params![
+                stock_item_id,
+                warehouse_id,
+                quantity,
+                reservation_type,
+                reservation_id,
+                expires_at,
+                reserved_by,
+                now,
+                clean(notes.as_deref())
+            ],
+        )?;
+        let id = tx.last_insert_rowid();
+        let reservation = get(tx, id)?;
+        tx.log(
+            Change::created(
+                "stock_reservation",
+                id,
+                format!("{reservation_type} #{reservation_id}"),
+            )
+            .after(&reservation),
+        )?;
+        announce(tx, "stock_reservation.created", id)?;
+        Ok(reservation)
+    })
 }
 
 pub fn fulfill(tx: &Tx, id: i64) -> Result<Reservation> {
@@ -488,58 +505,80 @@ pub fn sync_invoice_line_reservation(
     if !auto_reserve_on_invoice(tx)? {
         return Ok(warnings);
     }
-    let Some(actor) = reserved_by.or_else(|| {
-        tx.query_row(
-            "SELECT created_by FROM invoices WHERE id = ?1",
-            [invoice_id],
-            |x| x.get(0),
-        )
-        .optional()
-        .ok()
-        .flatten()
-    }) else {
+    let actor = match reserved_by {
+        Some(id) => Some(id),
+        None => tx
+            .query_row(
+                "SELECT created_by FROM invoices WHERE id = ?1",
+                [invoice_id],
+                |x| x.get::<_, Option<i64>>(0),
+            )
+            .optional()?
+            .flatten(),
+    };
+    let Some(actor) = actor else {
         return Ok(warnings);
     };
-    if let (Some(prev_item), Some(prev_wh)) = (previous_stock_item_id, previous_warehouse_id)
-        && (Some(prev_item) != stock_item_id || Some(prev_wh) != warehouse_id)
-    {
-        cancel_invoice_reservation(tx, invoice_id, Some(prev_item), Some(prev_wh))?;
-    }
-    let (Some(stock_item_id), Some(warehouse_id)) = (stock_item_id, warehouse_id) else {
-        cancel_invoice_reservation(
-            tx,
-            invoice_id,
-            previous_stock_item_id,
-            previous_warehouse_id,
-        )?;
-        return Ok(warnings);
-    };
-    if let Some(existing) = find_invoice_reservation(tx, invoice_id, stock_item_id, warehouse_id)? {
-        let existing_row = get(tx, existing)?;
-        if existing_row.quantity == quantity {
-            return Ok(warnings);
+    // All or nothing: a refused new hold also gives back the old hold and the cancellations.
+    tx.execute_batch("SAVEPOINT stock_reserve_line")?;
+    let outcome = (|| -> Result<Result<(), Error>> {
+        if let (Some(prev_item), Some(prev_wh)) = (previous_stock_item_id, previous_warehouse_id)
+            && (Some(prev_item) != stock_item_id || Some(prev_wh) != warehouse_id)
+        {
+            cancel_invoice_reservation(tx, invoice_id, Some(prev_item), Some(prev_wh))?;
         }
-        cancel(tx, existing)?;
-    }
-    if quantity <= Dec4::ZERO {
-        return Ok(warnings);
-    }
-    let days = quote_reservation_expiry_days(tx)?;
-    if let Err(e) = create(
-        tx,
-        stock_item_id,
-        warehouse_id,
-        quantity,
-        "invoice",
-        invoice_id,
-        actor,
-        Some(days),
-        Some(format!("Invoice line {item_id}")),
-    ) {
-        warnings.push(format!(
-            "Could not reserve stock for line {description}: {}",
-            e.message
-        ));
+        let (Some(stock_item_id), Some(warehouse_id)) = (stock_item_id, warehouse_id) else {
+            cancel_invoice_reservation(
+                tx,
+                invoice_id,
+                previous_stock_item_id,
+                previous_warehouse_id,
+            )?;
+            return Ok(Ok(()));
+        };
+        if let Some(existing) =
+            find_invoice_reservation(tx, invoice_id, stock_item_id, warehouse_id)?
+        {
+            let existing_row = get(tx, existing)?;
+            if existing_row.quantity == quantity {
+                return Ok(Ok(()));
+            }
+            cancel(tx, existing)?;
+        }
+        if quantity <= Dec4::ZERO {
+            return Ok(Ok(()));
+        }
+        let days = quote_reservation_expiry_days(tx)?;
+        match create(
+            tx,
+            stock_item_id,
+            warehouse_id,
+            quantity,
+            "invoice",
+            invoice_id,
+            actor,
+            Some(days),
+            Some(format!("Invoice line {item_id}")),
+        ) {
+            Ok(_) => Ok(Ok(())),
+            Err(e) => Ok(Err(e)),
+        }
+    })();
+    match outcome {
+        Ok(Ok(())) => {
+            tx.execute_batch("RELEASE stock_reserve_line")?;
+        }
+        Ok(Err(e)) => {
+            tx.execute_batch("ROLLBACK TO stock_reserve_line; RELEASE stock_reserve_line")?;
+            warnings.push(format!(
+                "Could not reserve stock for line {description}: {}",
+                e.message
+            ));
+        }
+        Err(e) => {
+            tx.execute_batch("ROLLBACK TO stock_reserve_line; RELEASE stock_reserve_line")?;
+            return Err(e);
+        }
     }
     Ok(warnings)
 }
@@ -596,16 +635,17 @@ fn invoice_number(r: &Reader, id: i64) -> Result<String> {
 pub fn reduce_for_invoice(tx: &Tx, invoice_id: i64, actor_id: Option<i64>) -> Result<Vec<String>> {
     let mut warnings = Vec::new();
     let number = invoice_number(tx, invoice_id)?;
-    let actor = actor_id.or_else(|| {
-        tx.query_row(
-            "SELECT created_by FROM invoices WHERE id = ?1",
-            [invoice_id],
-            |x| x.get(0),
-        )
-        .optional()
-        .ok()
-        .flatten()
-    });
+    let actor = match actor_id {
+        Some(id) => Some(id),
+        None => tx
+            .query_row(
+                "SELECT created_by FROM invoices WHERE id = ?1",
+                [invoice_id],
+                |x| x.get::<_, Option<i64>>(0),
+            )
+            .optional()?
+            .flatten(),
+    };
 
     let items: Vec<(i64, String, Dec4, i64, i64, Option<Dec4>)> = {
         let mut q = tx.prepare(
@@ -633,7 +673,7 @@ pub fn reduce_for_invoice(tx: &Tx, invoice_id: i64, actor_id: Option<i64>) -> Re
             ));
             continue;
         };
-        let result = (|| -> Result<()> {
+        let result = with_savepoint(tx, "stock_reduce_line", || {
             if let Some(id) = find_invoice_reservation(tx, invoice_id, stock_item_id, warehouse_id)?
             {
                 fulfill(tx, id)?;
@@ -646,7 +686,7 @@ pub fn reduce_for_invoice(tx: &Tx, invoice_id: i64, actor_id: Option<i64>) -> Re
             input.reason = Some(format!("Invoice {number}"));
             record(tx, input)?;
             Ok(())
-        })();
+        });
         if let Err(e) = result {
             warnings.push(format!(
                 "Could not reduce stock for item {description}: {}",
@@ -673,8 +713,8 @@ pub fn reduce_for_invoice(tx: &Tx, invoice_id: i64, actor_id: Option<i64>) -> Re
             ));
             continue;
         };
-        let result = (|| -> Result<()> {
-            let warehouse_id: Option<i64> = tx
+        let result = with_savepoint(tx, "stock_reduce_good", || {
+            let first: Option<i64> = tx
                 .query_row(
                     "SELECT ws.warehouse_id FROM warehouse_stock ws JOIN warehouses w ON w.id = ws.warehouse_id
                      WHERE ws.stock_item_id = ?1 AND w.is_active = 1
@@ -682,17 +722,17 @@ pub fn reduce_for_invoice(tx: &Tx, invoice_id: i64, actor_id: Option<i64>) -> Re
                     [stock_item_id],
                     |x| x.get(0),
                 )
-                .optional()?
-                .or_else(|| {
-                    tx.query_row(
+                .optional()?;
+            let warehouse_id: Option<i64> = match first {
+                Some(id) => Some(id),
+                None => tx
+                    .query_row(
                         "SELECT id FROM warehouses WHERE is_active = 1 ORDER BY id LIMIT 1",
                         [],
                         |x| x.get(0),
                     )
-                    .optional()
-                    .ok()
-                    .flatten()
-                });
+                    .optional()?,
+            };
             let Some(warehouse_id) = warehouse_id else {
                 return Ok(());
             };
@@ -704,7 +744,7 @@ pub fn reduce_for_invoice(tx: &Tx, invoice_id: i64, actor_id: Option<i64>) -> Re
             input.reason = Some(format!("Invoice {number} extra good: {name}"));
             record(tx, input)?;
             Ok(())
-        })();
+        });
         if let Err(e) = result {
             warnings.push(format!(
                 "Could not reduce stock for extra good {name}: {}",

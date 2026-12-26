@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
-import { api, Button, Card, DateText, LinkButton, Loading, Num, PageHead, Row, Stack, Tabs, t, useCan, useToast, type Page } from "../../kit";
+import { api, Button, Card, ConfirmDelete, DateText, Dialog, LinkButton, Loading, Num, PageHead, Row, Stack, Tabs, t, useCan, useToast, type Page } from "../../kit";
 import { Name, ReservationBadge, StockNav, reservationsApi } from "./parts.tsx";
 import type { Reservation } from "./types/index.ts";
 
@@ -13,6 +13,7 @@ export default function ReservationsPage() {
   const toast = useToast();
   const [status, setStatus] = useState("reserved");
   const [page, setPage] = useState(1);
+  const [asking, setAsking] = useState<{ id: number; action: "fulfill" | "cancel" } | null>(null);
   const query = useQuery({
     queryKey: ["stock", "reservations", status, page],
     queryFn: () => api.get<Page<Reservation>>(reservationsApi, { status, page, per_page: 25 }),
@@ -91,8 +92,8 @@ export default function ReservationsPage() {
                       <td data-label={t("Actions")}>
                         {r.status === "reserved" && can("manage_stock_reservations") && (
                           <Row>
-                            <Button small onClick={() => void act(r.id, "fulfill")}>{t("Fulfill")}</Button>
-                            <Button small variant="danger" onClick={() => void act(r.id, "cancel")}>{t("Cancel")}</Button>
+                            <Button small onClick={() => setAsking({ id: r.id, action: "fulfill" })}>{t("Fulfill")}</Button>
+                            <Button small variant="danger" onClick={() => setAsking({ id: r.id, action: "cancel" })}>{t("Cancel")}</Button>
                           </Row>
                         )}
                       </td>
@@ -114,6 +115,41 @@ export default function ReservationsPage() {
           </>
         )}
       </Card>
+      <Dialog
+        title={t("Fulfill Reservation")}
+        open={asking?.action === "fulfill"}
+        onClose={() => setAsking(null)}
+        actions={
+          <>
+            <Button onClick={() => setAsking(null)}>{t("Cancel")}</Button>
+            <Button
+              variant="primary"
+              onClick={async () => {
+                if (!asking) return;
+                const id = asking.id;
+                setAsking(null);
+                await act(id, "fulfill");
+              }}
+            >
+              {t("Fulfill")}
+            </Button>
+          </>
+        }
+      >
+        <p>{t("The reservation is fulfilled and the reserved stock leaves the warehouse.")}</p>
+      </Dialog>
+      <ConfirmDelete
+        open={asking?.action === "cancel"}
+        title={t("Cancel Reservation")}
+        lost={t("The reservation is cancelled and its stock is free again.")}
+        label={t("Cancel Reservation")}
+        onClose={() => setAsking(null)}
+        onDelete={async () => {
+          if (!asking) return;
+          await act(asking.id, "cancel");
+          setAsking(null);
+        }}
+      />
     </Stack>
   );
 }

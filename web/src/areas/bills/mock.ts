@@ -105,7 +105,8 @@ export function mock(): MockRoute[] {
       return ok({ entries: isDraft ? [workEntry] : [], new_entry_ids: isDraft ? [workEntry.id] : [], costs: [], fees: [], expenses: [], goods: [] });
     }],
     ["POST", "/api/v1/invoices/:id/add", ({ params }) => one(params.id)],
-    ["GET", "/api/v1/invoice-approvals", () => ok({ approvals: [{ id: 1, invoice_id: 1, invoice_number: "INV-000001", client_name: "Example Client", status: "pending", stages: [{ stage_number: 1, approver_id: 1, status: "pending", comments: null, approved_at: null, rejected_at: null }], current_stage: 1, total_stages: 1, requested_by: 1, requested_at: `${day(-1)}T08:00:00Z`, approved_by: null, approved_at: null, rejected_by: null, rejected_at: null, rejection_reason: null }] })],
+    ["DELETE", "/api/v1/invoices/:id/lines/:line", ({ params }) => one(params.id)],
+    ["GET", "/api/v1/invoice-approvals", () => ok({ approvals: [{ id: 1, invoice_id: 1, invoice_number: "INV-000001", client_name: "Example Client", status: "pending", stages: [{ stage_number: 1, approver_id: 1, status: "pending", comments: null, approved_at: null, rejected_at: null }], current_stage: 0, total_stages: 1, requested_by: 1, requested_at: `${day(-1)}T08:00:00Z`, approved_by: null, approved_at: null, rejected_by: null, rejected_at: null, rejection_reason: null }] })],
     ["GET", "/api/v1/invoice-approvals/approvers", () => ok({ approvers: [{ id: 1, name: "Sam Example" }] })],
     ["POST", "/api/v1/invoices", ({ body }) => ((body as { client_id?: number }).client_id ? one("1") : problem(400, "Please choose a client.", { fields: { client_id: "Please choose a client." } }))],
     ["POST", "/api/v1/invoices/from-work", ({ body }) => {
