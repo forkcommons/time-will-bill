@@ -594,3 +594,25 @@ async fn rows_that_sort_the_same_have_a_fixed_order() {
     ];
     assert_eq!(pages, [json!([1, 2]), json!([3])]);
 }
+
+#[tokio::test]
+async fn settings_refuse_unknown_zones_currencies_and_numbers_out_of_range() {
+    let app = TestApp::new(vec![]).await;
+    for (key, wrong, right) in [
+        ("timezone", "Europe/Roma", "Europe/Rome"),
+        ("currency", "EUX", "CHF"),
+        ("mail_port", "70000", "465"),
+        ("mail_port", "0", "25"),
+    ] {
+        let (refused, taken) = app
+            .write(move |tx| Ok((tx.set_setting(key, wrong).is_err(), tx.set_setting(key, right).is_ok())))
+            .await;
+        assert!(refused && taken, "{key} = {wrong}: {refused} {taken}");
+    }
+    // The first setup refuses them too.
+    let new = TestApp::new(vec![]).await;
+    let mut body = setup(Some(&new.setup_code()));
+    body["currency"] = json!("EUX");
+    let reply = new.anonymous().post("/api/v1/setup", body).await;
+    assert!(reply.json["fields"]["currency"].is_string(), "{}", reply.json);
+}

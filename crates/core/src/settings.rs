@@ -8,7 +8,8 @@ use rusqlite::types::Value as Sql;
 use serde::Serialize;
 
 use crate::db::{Change, Reader, Tx};
-use crate::dec::Dec4;
+use crate::dec::{Dec4, is_currency};
+use crate::time::zone;
 use crate::error::{Error, Result};
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -18,6 +19,10 @@ pub enum Kind {
     Int,
     Dec,
     Text,
+    /// The name of a time zone, like `Europe/Rome`. Empty only when the default is empty.
+    TimeZone,
+    /// A currency code of ISO 4217, like `EUR`. Empty only when the default is empty.
+    Currency,
     /// One of the listed values.
     Choice(&'static [&'static str]),
     /// Sealed in the database, never sent back to a screen.
@@ -36,6 +41,8 @@ pub struct Setting {
     pub changed_by: &'static str,
     /// Sent to every signed-in screen in `GET /api/v1/me`.
     pub public: bool,
+    /// The smallest and largest value of a whole number.
+    pub range: Option<(i64, i64)>,
 }
 
 impl Setting {
@@ -53,6 +60,7 @@ impl Setting {
             person: false,
             changed_by: "manage_settings",
             public: false,
+            range: None,
         }
     }
 
@@ -75,6 +83,28 @@ impl Setting {
 
     pub const fn text(key: &'static str, default: &'static str, label: &'static str) -> Self {
         Self::new(key, Kind::Text, default, label)
+    }
+
+    pub const fn timezone(
+        key: &'static str,
+        default: &'static str,
+        label: &'static str,
+    ) -> Self {
+        Self::new(key, Kind::TimeZone, default, label)
+    }
+
+    pub const fn currency(
+        key: &'static str,
+        default: &'static str,
+        label: &'static str,
+    ) -> Self {
+        Self::new(key, Kind::Currency, default, label)
+    }
+
+    /// For a whole number: the values that are allowed, both ends included.
+    pub const fn range(mut self, smallest: i64, largest: i64) -> Self {
+        self.range = Some((smallest, largest));
+        self
     }
 
     pub const fn choice(
@@ -238,9 +268,32 @@ fn check(spec: &Setting, value: &str) -> Result<String> {
         Kind::Bool => bool::from_setting(value)
             .ok_or_else(|| wrong("Choose yes or no."))?
             .to_string(),
-        Kind::Int => i64::from_setting(value)
-            .ok_or_else(|| wrong("Enter a whole number."))?
-            .to_string(),
+        Kind::Int => {
+            let number =
+                i64::from_setting(value).ok_or_else(|| wrong("Enter a whole number."))?;
+            if let Some((smallest, largest)) = spec.range
+                && !(smallest..=largest).contains(&number)
+            {
+                return Err(wrong(&format!(
+                    "Enter a number from {smallest} to {largest}."
+                )));
+            }
+            number.to_string()
+        }
+        Kind::TimeZone | Kind::Currency if value.trim().is_empty() && spec.default.is_empty() => {
+            String::new()
+        }
+        Kind::TimeZone => {
+            zone(value).map_err(|e| wrong(&e.message))?;
+            value.trim().to_owned()
+        }
+        Kind::Currency => {
+            let code = value.trim().to_ascii_uppercase();
+            if !is_currency(&code) {
+                return Err(wrong("Enter a currency code, like EUR or USD."));
+            }
+            code
+        }
         Kind::Dec => Dec4::parse(value)
             .map_err(|e| wrong(&e.message))?
             .to_string(),

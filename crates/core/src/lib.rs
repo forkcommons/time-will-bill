@@ -34,7 +34,7 @@ pub mod web;
 
 pub use app::{App, Options, SETUP_LINK_FILE};
 pub use db::{Actor, Change, Db, Reader, Tx};
-pub use dec::{Dec4, Dec8, currency_decimals};
+pub use dec::{Dec4, Dec8, currency_decimals, is_currency};
 pub use error::{Error, Result};
 pub use events::{Audience, Event};
 pub use list::{Filter, ListQuery, ListSpec, Page, list};

@@ -13,7 +13,7 @@ use tokio::sync::broadcast::error::RecvError;
 
 use crate::auth;
 use crate::db::{Change, Reader};
-use crate::dec::Dec4;
+use crate::dec::{Dec4, is_currency};
 use crate::error::{Error, Result};
 use crate::events::{self, Signal};
 use crate::modules;
@@ -25,8 +25,8 @@ use crate::web::{Ctx, Json, Path, cookie};
 
 const SETTINGS: &[Setting] = &[
     Setting::text("company_name", "", "Office name").public(),
-    Setting::text("timezone", "Europe/Rome", "Time zone of the office").public(),
-    Setting::text("currency", "EUR", "Currency").public(),
+    Setting::timezone("timezone", "Europe/Rome", "Time zone of the office").public(),
+    Setting::currency("currency", "EUR", "Currency").public(),
     Setting::text("date_format", "YYYY-MM-DD", "Date format").public(),
     Setting::choice("time_format", &["24h", "12h"], "24h", "Time format").public(),
     Setting::text("app_base_url", "", "Web address of the program"),
@@ -43,7 +43,7 @@ const SETTINGS: &[Setting] = &[
     ),
     Setting::bool("mail_enabled", false, "Send mail"),
     Setting::text("mail_server", "", "Mail server"),
-    Setting::int("mail_port", "587", "Mail server port"),
+    Setting::int("mail_port", "587", "Mail server port").range(1, 65_535),
     Setting::bool("mail_use_tls", true, "Use STARTTLS"),
     Setting::bool("mail_use_ssl", false, "Use TLS from the start"),
     Setting::text("mail_username", "", "Mail user name"),
@@ -330,7 +330,7 @@ fn page_values(r: &Reader, user: &User, settings: &[Setting]) -> Result<Value> {
             } else {
                 r.setting::<Dec4>(s.key)?
             }),
-            Kind::Text | Kind::Choice(_) => {
+            Kind::Text | Kind::TimeZone | Kind::Currency | Kind::Choice(_) => {
                 json!(if person {
                     r.person_setting::<String>(user.id, s.key)?
                 } else {
@@ -464,7 +464,7 @@ async fn setup(c: Ctx, headers: HeaderMap, Json(input): Json<Setup>) -> Result<R
         .unwrap_or_else(|| "EUR".into())
         .trim()
         .to_ascii_uppercase();
-    if currency.len() != 3 || !currency.bytes().all(|b| b.is_ascii_uppercase()) {
+    if !is_currency(&currency) {
         return Err(Error::field(
             "currency",
             "Enter a currency code, like EUR or USD.",
