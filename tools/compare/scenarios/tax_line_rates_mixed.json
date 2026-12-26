@@ -1,0 +1,137 @@
+{
+  "name": "tax_line_rates_mixed",
+  "what": "Mixed line tax rates and VAT categories; tax sums raw and rounds once, then the printed lines carry the odd cent.",
+  "clock": "2026-06-15T10:00:00",
+  "office": {
+    "timezone": "Europe/Brussels",
+    "currency": "EUR",
+    "invoice_group_time_entries": true,
+    "rounding": {
+      "minutes": 1,
+      "method": "nearest",
+      "minimum_minutes": 0,
+      "enforce_global": false
+    },
+    "date_format": "YYYY-MM-DD",
+    "invoice_prefix": "INV",
+    "invoice_start_number": 1000
+  },
+  "currencies": [
+    {
+      "code": "EUR",
+      "name": "Euro",
+      "symbol": "EUR",
+      "decimal_places": 2
+    }
+  ],
+  "users": [
+    {
+      "key": "owner",
+      "name": "owner",
+      "full_name": "Owner",
+      "role": "admin"
+    }
+  ],
+  "clients": [
+    {
+      "key": "acme",
+      "name": "Acme",
+      "default_hourly_rate": "60"
+    }
+  ],
+  "projects": [
+    {
+      "key": "p",
+      "name": "P",
+      "client": "acme",
+      "hourly_rate": "100"
+    }
+  ],
+  "tasks": [],
+  "rate_overrides": [],
+  "tax_rules": [],
+  "milestones": [],
+  "time_entries": [],
+  "expenses": [],
+  "mileage": [],
+  "per_diems": [],
+  "project_costs": [],
+  "fees": [],
+  "monthly_fees": [],
+  "bills": [
+    {
+      "key": "b1",
+      "client": "acme",
+      "project": "p",
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "EUR",
+      "tax_rate": "21",
+      "lines": [
+        {
+          "description": "Invoice rate",
+          "quantity": "1",
+          "unit_price": "100"
+        },
+        {
+          "description": "Exempt",
+          "quantity": "1",
+          "unit_price": "100",
+          "tax_rate": "0",
+          "vat_category": "E"
+        },
+        {
+          "description": "Nine",
+          "quantity": "1",
+          "unit_price": "100",
+          "tax_rate": "9"
+        },
+        {
+          "description": "Half cent ten",
+          "quantity": "1",
+          "unit_price": "0.05",
+          "tax_rate": "10"
+        },
+        {
+          "description": "One cent twenty",
+          "quantity": "1",
+          "unit_price": "0.05",
+          "tax_rate": "20"
+        },
+        {
+          "description": "Half cent thirty",
+          "quantity": "1",
+          "unit_price": "0.05",
+          "tax_rate": "30"
+        }
+      ]
+    },
+    {
+      "key": "b2",
+      "client": "acme",
+      "project": "p",
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "EUR",
+      "tax_rate": "21",
+      "lines": [
+        {
+          "description": "Reverse charge",
+          "quantity": "1",
+          "unit_price": "100",
+          "tax_rate": "0",
+          "vat_category": "AE"
+        },
+        {
+          "description": "Normal",
+          "quantity": "1",
+          "unit_price": "100",
+          "tax_rate": "21",
+          "vat_category": "S"
+        }
+      ]
+    }
+  ],
+  "recurring_bills": [],
+  "fee_checks": []
+}

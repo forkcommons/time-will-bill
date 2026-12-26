@@ -1,0 +1,444 @@
+{
+  "bills": [
+    {
+      "amount_paid": "0.00",
+      "client": "acme",
+      "credits": [],
+      "currency": "EUR",
+      "discount_amount": "0.00",
+      "discount_percent": "0.00",
+      "due_date": "2026-07-30",
+      "expenses": [],
+      "first_tax_amount": "157.92",
+      "invoice_number": "INV-20260615-1000",
+      "is_overdue": false,
+      "issue_date": "2026-06-30",
+      "key": "b1",
+      "late_fee_amount": "0.00",
+      "lines": [
+        {
+          "description": "2025-12-10 - Ana: ana before all",
+          "discount_amount": "0.00",
+          "discount_percent": "0.00",
+          "kind": "time",
+          "line_net": "100.00",
+          "position": 0,
+          "quantity": "1.00",
+          "tax2_applies": true,
+          "tax_rate": null,
+          "time_entries": [
+            "e7"
+          ],
+          "total_amount": "100.00",
+          "unit_price": "100.00",
+          "vat_category": null
+        },
+        {
+          "description": "2026-02-10 - Ana: ana feb",
+          "discount_amount": "0.00",
+          "discount_percent": "0.00",
+          "kind": "time",
+          "line_net": "110.00",
+          "position": 1,
+          "quantity": "1.00",
+          "tax2_applies": true,
+          "tax_rate": null,
+          "time_entries": [
+            "e1"
+          ],
+          "total_amount": "110.00",
+          "unit_price": "110.00",
+          "vat_category": null
+        },
+        {
+          "description": "2026-02-10 - Ben: ben feb",
+          "discount_amount": "0.00",
+          "discount_percent": "0.00",
+          "kind": "time",
+          "line_net": "105.00",
+          "position": 2,
+          "quantity": "1.00",
+          "tax2_applies": true,
+          "tax_rate": null,
+          "time_entries": [
+            "e2"
+          ],
+          "total_amount": "105.00",
+          "unit_price": "105.00",
+          "vat_category": null
+        },
+        {
+          "description": "2026-05-10 - Ben: ben may",
+          "discount_amount": "0.00",
+          "discount_percent": "0.00",
+          "kind": "time",
+          "line_net": "107.00",
+          "position": 3,
+          "quantity": "1.00",
+          "tax2_applies": true,
+          "tax_rate": null,
+          "time_entries": [
+            "e3"
+          ],
+          "total_amount": "107.00",
+          "unit_price": "107.00",
+          "vat_category": null
+        },
+        {
+          "description": "2026-06-10 - Ben: ben jun",
+          "discount_amount": "0.00",
+          "discount_percent": "0.00",
+          "kind": "time",
+          "line_net": "100.00",
+          "position": 4,
+          "quantity": "1.00",
+          "tax2_applies": true,
+          "tax_rate": null,
+          "time_entries": [
+            "e4"
+          ],
+          "total_amount": "100.00",
+          "unit_price": "100.00",
+          "vat_category": null
+        },
+        {
+          "description": "2026-06-10 - Ana: ana jun both windows",
+          "discount_amount": "0.00",
+          "discount_percent": "0.00",
+          "kind": "time",
+          "line_net": "115.00",
+          "position": 5,
+          "quantity": "1.00",
+          "tax2_applies": true,
+          "tax_rate": null,
+          "time_entries": [
+            "e5"
+          ],
+          "total_amount": "115.00",
+          "unit_price": "115.00",
+          "vat_category": null
+        },
+        {
+          "description": "2026-07-10 - Ana: ana jul",
+          "discount_amount": "0.00",
+          "discount_percent": "0.00",
+          "kind": "time",
+          "line_net": "115.00",
+          "position": 6,
+          "quantity": "1.00",
+          "tax2_applies": true,
+          "tax_rate": null,
+          "time_entries": [
+            "e6"
+          ],
+          "total_amount": "115.00",
+          "unit_price": "115.00",
+          "vat_category": null
+        }
+      ],
+      "outstanding_amount": "909.92",
+      "payment_status": "unpaid",
+      "payments": [],
+      "prepaid_links": [],
+      "project": "p",
+      "recurring_invoice": null,
+      "status": "draft",
+      "subtotal": "752.00",
+      "tax2_amount": "0.00",
+      "tax2_compound": false,
+      "tax2_rate": null,
+      "tax_amount": "157.92",
+      "tax_breakdown": [
+        {
+          "category": "S",
+          "rate": "21",
+          "tax": "157.92",
+          "taxable": "752.00"
+        }
+      ],
+      "tax_lines": [
+        {
+          "amount": "157.92",
+          "compound": false,
+          "kind": "first",
+          "rate": "21",
+          "taxable": "752.00"
+        }
+      ],
+      "tax_rate": "21",
+      "tax_rows": [
+        {
+          "amount": "157.92",
+          "compound": false,
+          "kind": "first",
+          "rate": "21"
+        }
+      ],
+      "total_amount": "909.92"
+    }
+  ],
+  "clock": "2026-06-15T10:00:00",
+  "events": [],
+  "fee_checks": [],
+  "hours": [
+    {
+      "amount": "110.00",
+      "billable": true,
+      "break_seconds": 0,
+      "client": null,
+      "cost_amount": "0.00",
+      "cost_rate": null,
+      "duration_seconds": 3600,
+      "end": "2026-02-10T10:00:00",
+      "hours": "1.00",
+      "invoice_number": null,
+      "key": "e1",
+      "paid": false,
+      "prepaid_hours": "0.00",
+      "project": "p",
+      "rate": "110",
+      "rate_found": true,
+      "saved_rate": "110",
+      "start": "2026-02-10T09:00:00",
+      "task": null,
+      "user": "ana"
+    },
+    {
+      "amount": "105.00",
+      "billable": true,
+      "break_seconds": 0,
+      "client": null,
+      "cost_amount": "0.00",
+      "cost_rate": null,
+      "duration_seconds": 3600,
+      "end": "2026-02-10T12:00:00",
+      "hours": "1.00",
+      "invoice_number": null,
+      "key": "e2",
+      "paid": false,
+      "prepaid_hours": "0.00",
+      "project": "p",
+      "rate": "105",
+      "rate_found": true,
+      "saved_rate": "105",
+      "start": "2026-02-10T11:00:00",
+      "task": null,
+      "user": "ben"
+    },
+    {
+      "amount": "107.00",
+      "billable": true,
+      "break_seconds": 0,
+      "client": null,
+      "cost_amount": "0.00",
+      "cost_rate": null,
+      "duration_seconds": 3600,
+      "end": "2026-05-10T10:00:00",
+      "hours": "1.00",
+      "invoice_number": null,
+      "key": "e3",
+      "paid": false,
+      "prepaid_hours": "0.00",
+      "project": "p",
+      "rate": "107",
+      "rate_found": true,
+      "saved_rate": "107",
+      "start": "2026-05-10T09:00:00",
+      "task": null,
+      "user": "ben"
+    },
+    {
+      "amount": "100.00",
+      "billable": true,
+      "break_seconds": 0,
+      "client": null,
+      "cost_amount": "0.00",
+      "cost_rate": null,
+      "duration_seconds": 3600,
+      "end": "2026-06-10T10:00:00",
+      "hours": "1.00",
+      "invoice_number": null,
+      "key": "e4",
+      "paid": false,
+      "prepaid_hours": "0.00",
+      "project": "p",
+      "rate": "100",
+      "rate_found": true,
+      "saved_rate": "100",
+      "start": "2026-06-10T09:00:00",
+      "task": null,
+      "user": "ben"
+    },
+    {
+      "amount": "115.00",
+      "billable": true,
+      "break_seconds": 0,
+      "client": null,
+      "cost_amount": "0.00",
+      "cost_rate": null,
+      "duration_seconds": 3600,
+      "end": "2026-06-10T12:00:00",
+      "hours": "1.00",
+      "invoice_number": null,
+      "key": "e5",
+      "paid": false,
+      "prepaid_hours": "0.00",
+      "project": "p",
+      "rate": "115",
+      "rate_found": true,
+      "saved_rate": "115",
+      "start": "2026-06-10T11:00:00",
+      "task": null,
+      "user": "ana"
+    },
+    {
+      "amount": "115.00",
+      "billable": true,
+      "break_seconds": 0,
+      "client": null,
+      "cost_amount": "0.00",
+      "cost_rate": null,
+      "duration_seconds": 3600,
+      "end": "2026-07-10T10:00:00",
+      "hours": "1.00",
+      "invoice_number": null,
+      "key": "e6",
+      "paid": false,
+      "prepaid_hours": "0.00",
+      "project": "p",
+      "rate": "115",
+      "rate_found": true,
+      "saved_rate": "115",
+      "start": "2026-07-10T09:00:00",
+      "task": null,
+      "user": "ana"
+    },
+    {
+      "amount": "100.00",
+      "billable": true,
+      "break_seconds": 0,
+      "client": null,
+      "cost_amount": "0.00",
+      "cost_rate": null,
+      "duration_seconds": 3600,
+      "end": "2025-12-10T10:00:00",
+      "hours": "1.00",
+      "invoice_number": null,
+      "key": "e7",
+      "paid": false,
+      "prepaid_hours": "0.00",
+      "project": "p",
+      "rate": "100",
+      "rate_found": true,
+      "saved_rate": "100",
+      "start": "2025-12-10T09:00:00",
+      "task": null,
+      "user": "ana"
+    }
+  ],
+  "recurring": [],
+  "report": {
+    "billable_money": "752.00",
+    "budget_money": "752.00",
+    "clients": [
+      {
+        "billable": true,
+        "default_hourly_rate": "60",
+        "estimated_total_cost": "752.00",
+        "key": "acme",
+        "prepaid_hours_monthly": null,
+        "prepaid_reset_day": 1
+      }
+    ],
+    "currencies": [
+      {
+        "code": "EUR",
+        "decimal_places": 2
+      }
+    ],
+    "expenses": [],
+    "fee_totals": {},
+    "fees": [],
+    "hours_total_seconds": 25200,
+    "labor_cost": {
+      "cost": "0.00",
+      "hours": "7.00",
+      "unknown_hours": "7.00"
+    },
+    "mileage": [],
+    "milestones": [],
+    "per_diems": [],
+    "prepaid": [],
+    "prepaid_summaries": [],
+    "projects": [
+      {
+        "budget_amount": null,
+        "budget_consumed_amount": "752.00",
+        "budget_threshold_exceeded": false,
+        "budget_threshold_percent": 80,
+        "estimated_cost": "752.00",
+        "hourly_rate": "100",
+        "is_fixed_fee": false,
+        "key": "p",
+        "total_billable_costs": "0.00",
+        "total_billable_hours": "7.00",
+        "total_hours": "7.00",
+        "total_project_value": "752.00"
+      }
+    ],
+    "today": "2026-06-15",
+    "weekly": [
+      {
+        "billable_hours": "1.00",
+        "billable_money": "100.00",
+        "billable_seconds": 3600,
+        "end": "2025-12-14",
+        "start": "2025-12-08",
+        "tracked_hours": "1.00",
+        "tracked_seconds": 3600,
+        "week": "2025-W50"
+      },
+      {
+        "billable_hours": "2.00",
+        "billable_money": "215.00",
+        "billable_seconds": 7200,
+        "end": "2026-02-15",
+        "start": "2026-02-09",
+        "tracked_hours": "2.00",
+        "tracked_seconds": 7200,
+        "week": "2026-W07"
+      },
+      {
+        "billable_hours": "1.00",
+        "billable_money": "107.00",
+        "billable_seconds": 3600,
+        "end": "2026-05-10",
+        "start": "2026-05-04",
+        "tracked_hours": "1.00",
+        "tracked_seconds": 3600,
+        "week": "2026-W19"
+      },
+      {
+        "billable_hours": "2.00",
+        "billable_money": "215.00",
+        "billable_seconds": 7200,
+        "end": "2026-06-14",
+        "start": "2026-06-08",
+        "tracked_hours": "2.00",
+        "tracked_seconds": 7200,
+        "week": "2026-W24"
+      },
+      {
+        "billable_hours": "1.00",
+        "billable_money": "115.00",
+        "billable_seconds": 3600,
+        "end": "2026-07-12",
+        "start": "2026-07-06",
+        "tracked_hours": "1.00",
+        "tracked_seconds": 3600,
+        "week": "2026-W28"
+      }
+    ]
+  },
+  "scenario": "rate_override_windows"
+}

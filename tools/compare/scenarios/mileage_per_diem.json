@@ -1,0 +1,179 @@
+{
+  "name": "mileage_per_diem",
+  "what": "Mileage distance times rate, round trip doubles it; per diem days minus meals, never below zero; both can make an expense.",
+  "clock": "2026-06-15T10:00:00",
+  "office": {
+    "timezone": "Europe/Brussels",
+    "currency": "EUR",
+    "invoice_group_time_entries": true,
+    "rounding": {
+      "minutes": 1,
+      "method": "nearest",
+      "minimum_minutes": 0,
+      "enforce_global": false
+    },
+    "date_format": "YYYY-MM-DD",
+    "invoice_prefix": "INV",
+    "invoice_start_number": 1000
+  },
+  "currencies": [
+    {
+      "code": "EUR",
+      "name": "Euro",
+      "symbol": "EUR",
+      "decimal_places": 2
+    }
+  ],
+  "users": [
+    {
+      "key": "owner",
+      "name": "owner",
+      "full_name": "Owner",
+      "role": "admin"
+    },
+    {
+      "key": "ana",
+      "name": "ana",
+      "full_name": "Ana",
+      "role": "user"
+    }
+  ],
+  "clients": [
+    {
+      "key": "acme",
+      "name": "Acme",
+      "default_hourly_rate": "60"
+    }
+  ],
+  "projects": [
+    {
+      "key": "p",
+      "name": "P",
+      "client": "acme",
+      "hourly_rate": "100"
+    }
+  ],
+  "tasks": [],
+  "rate_overrides": [],
+  "tax_rules": [],
+  "milestones": [],
+  "time_entries": [],
+  "expenses": [],
+  "mileage": [
+    {
+      "key": "m1",
+      "user": "ana",
+      "project": "p",
+      "date": "2026-06-02",
+      "purpose": "Site visit",
+      "start_location": "Office",
+      "end_location": "Site",
+      "distance_km": "10.5",
+      "rate_per_km": "0.30",
+      "create_expense": false
+    },
+    {
+      "key": "m2",
+      "user": "ana",
+      "project": "p",
+      "date": "2026-06-02",
+      "purpose": "Site visit",
+      "start_location": "Office",
+      "end_location": "Site",
+      "distance_km": "10.5",
+      "rate_per_km": "0.30",
+      "is_round_trip": true,
+      "create_expense": true
+    },
+    {
+      "key": "m3",
+      "user": "ana",
+      "project": "p",
+      "date": "2026-06-03",
+      "purpose": "Client visit",
+      "start_location": "Home",
+      "end_location": "Client",
+      "distance_km": "12.345",
+      "rate_per_km": "0.355",
+      "is_round_trip": true,
+      "create_expense": true
+    },
+    {
+      "key": "m4",
+      "user": "ana",
+      "project": "p",
+      "date": "2026-06-04",
+      "purpose": "Yen trip",
+      "start_location": "A",
+      "end_location": "B",
+      "distance_km": "10",
+      "rate_per_km": "30",
+      "currency": "JPY",
+      "create_expense": false
+    }
+  ],
+  "per_diems": [
+    {
+      "key": "pd1",
+      "user": "ana",
+      "project": "p",
+      "purpose": "Brussels trip",
+      "start": "2026-06-01",
+      "end": "2026-06-03",
+      "country": "BE",
+      "city": "Brussels",
+      "full_day_rate": "50",
+      "half_day_rate": "25",
+      "full_days": 2,
+      "half_days": 1,
+      "breakfast_provided": 1,
+      "breakfast_deduction": "5.5",
+      "lunch_provided": 1,
+      "lunch_deduction": "10",
+      "create_expense": true
+    },
+    {
+      "key": "pd2",
+      "user": "ana",
+      "project": "p",
+      "purpose": "Short trip",
+      "start": "2026-06-04",
+      "end": "2026-06-05",
+      "country": "BE",
+      "full_day_rate": "50",
+      "half_day_rate": "25",
+      "full_days": 0,
+      "half_days": 1,
+      "dinner_provided": 1,
+      "dinner_deduction": "30",
+      "create_expense": false
+    }
+  ],
+  "project_costs": [],
+  "fees": [],
+  "monthly_fees": [],
+  "bills": [
+    {
+      "key": "b1",
+      "client": "acme",
+      "project": "p",
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "EUR",
+      "tax_rate": "21",
+      "lines": [
+        {
+          "description": "Work",
+          "quantity": "1",
+          "unit_price": "100"
+        }
+      ],
+      "expenses": [
+        "Mileage: Office to Site",
+        "Per Diem: Brussels, BE"
+      ]
+    }
+  ],
+  "recurring_bills": [],
+  "fee_checks": []
+}

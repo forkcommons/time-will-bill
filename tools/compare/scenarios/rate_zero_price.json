@@ -1,0 +1,117 @@
+{
+  "name": "rate_zero_price",
+  "what": "A zero price: project rate 0 is dropped to none, task rate 0 is kept, and a zero line bills 0 with 0 tax.",
+  "clock": "2026-06-15T10:00:00",
+  "office": {
+    "timezone": "Europe/Brussels",
+    "currency": "EUR",
+    "invoice_group_time_entries": true,
+    "rounding": {
+      "minutes": 1,
+      "method": "nearest",
+      "minimum_minutes": 0,
+      "enforce_global": false
+    },
+    "date_format": "YYYY-MM-DD",
+    "invoice_prefix": "INV",
+    "invoice_start_number": 1000
+  },
+  "currencies": [
+    {
+      "code": "EUR",
+      "name": "Euro",
+      "symbol": "EUR",
+      "decimal_places": 2
+    }
+  ],
+  "users": [
+    {
+      "key": "owner",
+      "name": "owner",
+      "full_name": "Owner",
+      "role": "admin"
+    },
+    {
+      "key": "ana",
+      "name": "ana",
+      "full_name": "Ana",
+      "role": "user"
+    }
+  ],
+  "clients": [
+    {
+      "key": "acme",
+      "name": "Acme",
+      "default_hourly_rate": "0"
+    }
+  ],
+  "projects": [
+    {
+      "key": "p",
+      "name": "P",
+      "client": "acme",
+      "hourly_rate": "0"
+    }
+  ],
+  "tasks": [
+    {
+      "key": "free",
+      "name": "Free task",
+      "project": "p",
+      "hourly_rate": "0"
+    }
+  ],
+  "rate_overrides": [],
+  "tax_rules": [],
+  "milestones": [],
+  "time_entries": [
+    {
+      "key": "e1",
+      "user": "ana",
+      "project": "p",
+      "start": "2026-06-01T09:00:00",
+      "end": "2026-06-01T10:00:00"
+    },
+    {
+      "key": "e2",
+      "user": "ana",
+      "project": "p",
+      "task": "free",
+      "start": "2026-06-01T10:00:00",
+      "end": "2026-06-01T11:00:00"
+    }
+  ],
+  "expenses": [],
+  "mileage": [],
+  "per_diems": [],
+  "project_costs": [],
+  "fees": [],
+  "monthly_fees": [],
+  "bills": [
+    {
+      "key": "b1",
+      "client": "acme",
+      "project": "p",
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "EUR",
+      "tax_rate": "21",
+      "hours": {
+        "period": {
+          "start": "2026-06-01",
+          "end": "2026-06-01"
+        },
+        "layout": "task"
+      },
+      "lines": [
+        {
+          "description": "Free line",
+          "quantity": "2",
+          "unit_price": "0"
+        }
+      ]
+    }
+  ],
+  "recurring_bills": [],
+  "fee_checks": []
+}

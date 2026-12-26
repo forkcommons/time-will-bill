@@ -1,0 +1,193 @@
+{
+  "name": "time_rounding_settings",
+  "what": "Time rounding per person: nearest, up, down, minimum duration and a duration given directly.",
+  "clock": "2026-06-15T10:00:00",
+  "office": {
+    "timezone": "Europe/Brussels",
+    "currency": "EUR",
+    "invoice_group_time_entries": true,
+    "rounding": {
+      "minutes": 1,
+      "method": "nearest",
+      "minimum_minutes": 0,
+      "enforce_global": false
+    },
+    "date_format": "YYYY-MM-DD",
+    "invoice_prefix": "INV",
+    "invoice_start_number": 1000
+  },
+  "currencies": [
+    {
+      "code": "EUR",
+      "name": "Euro",
+      "symbol": "EUR",
+      "decimal_places": 2
+    }
+  ],
+  "users": [
+    {
+      "key": "owner",
+      "name": "owner",
+      "full_name": "Owner",
+      "role": "admin"
+    },
+    {
+      "key": "rn",
+      "name": "rn",
+      "full_name": "Round Nearest",
+      "role": "user",
+      "rounding": {
+        "enabled": true,
+        "minutes": 15,
+        "method": "nearest",
+        "minimum_minutes": 0
+      }
+    },
+    {
+      "key": "rup",
+      "name": "rup",
+      "full_name": "Round Up",
+      "role": "user",
+      "rounding": {
+        "enabled": true,
+        "minutes": 15,
+        "method": "up",
+        "minimum_minutes": 0
+      }
+    },
+    {
+      "key": "rdown",
+      "name": "rdown",
+      "full_name": "Round Down",
+      "role": "user",
+      "rounding": {
+        "enabled": true,
+        "minutes": 15,
+        "method": "down",
+        "minimum_minutes": 0
+      }
+    },
+    {
+      "key": "rmin",
+      "name": "rmin",
+      "full_name": "Round Minimum",
+      "role": "user",
+      "rounding": {
+        "enabled": true,
+        "minutes": 15,
+        "method": "nearest",
+        "minimum_minutes": 30
+      }
+    },
+    {
+      "key": "def",
+      "name": "def",
+      "full_name": "Default",
+      "role": "user"
+    }
+  ],
+  "clients": [
+    {
+      "key": "acme",
+      "name": "Acme",
+      "default_hourly_rate": "60"
+    }
+  ],
+  "projects": [
+    {
+      "key": "p",
+      "name": "P",
+      "client": "acme",
+      "hourly_rate": "100"
+    }
+  ],
+  "tasks": [],
+  "rate_overrides": [],
+  "tax_rules": [],
+  "milestones": [],
+  "time_entries": [
+    {
+      "key": "e1",
+      "user": "rn",
+      "project": "p",
+      "start": "2026-06-01T09:07:00",
+      "end": "2026-06-01T09:22:00"
+    },
+    {
+      "key": "e2",
+      "user": "rn",
+      "project": "p",
+      "start": "2026-06-01T09:30:00",
+      "end": "2026-06-01T09:37:00"
+    },
+    {
+      "key": "e3",
+      "user": "rn",
+      "project": "p",
+      "start": "2026-06-01T10:00:00",
+      "end": "2026-06-01T10:10:00",
+      "duration_seconds": 450
+    },
+    {
+      "key": "e4",
+      "user": "rup",
+      "project": "p",
+      "start": "2026-06-01T11:00:00",
+      "end": "2026-06-01T11:01:00"
+    },
+    {
+      "key": "e5",
+      "user": "rdown",
+      "project": "p",
+      "start": "2026-06-01T12:00:00",
+      "end": "2026-06-01T12:13:00"
+    },
+    {
+      "key": "e6",
+      "user": "rdown",
+      "project": "p",
+      "start": "2026-06-01T13:00:00",
+      "end": "2026-06-01T13:16:00"
+    },
+    {
+      "key": "e7",
+      "user": "rmin",
+      "project": "p",
+      "start": "2026-06-01T14:00:00",
+      "end": "2026-06-01T14:05:00"
+    },
+    {
+      "key": "e8",
+      "user": "def",
+      "project": "p",
+      "start": "2026-06-01T15:00:00",
+      "end": "2026-06-01T15:16:00"
+    }
+  ],
+  "expenses": [],
+  "mileage": [],
+  "per_diems": [],
+  "project_costs": [],
+  "fees": [],
+  "monthly_fees": [],
+  "bills": [
+    {
+      "key": "b1",
+      "client": "acme",
+      "project": "p",
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "EUR",
+      "tax_rate": "21",
+      "hours": {
+        "period": {
+          "start": "2026-06-01",
+          "end": "2026-06-01"
+        },
+        "layout": "detailed"
+      }
+    }
+  ],
+  "recurring_bills": [],
+  "fee_checks": []
+}

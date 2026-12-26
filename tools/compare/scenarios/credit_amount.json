@@ -1,0 +1,118 @@
+{
+  "name": "credit_amount",
+  "what": "An amount credit note has one line at 0 tax and no second tax; a draft credit still lowers the outstanding amount.",
+  "clock": "2026-06-15T10:00:00",
+  "office": {
+    "timezone": "Europe/Brussels",
+    "currency": "EUR",
+    "invoice_group_time_entries": true,
+    "rounding": {
+      "minutes": 1,
+      "method": "nearest",
+      "minimum_minutes": 0,
+      "enforce_global": false
+    },
+    "date_format": "YYYY-MM-DD",
+    "invoice_prefix": "INV",
+    "invoice_start_number": 1000
+  },
+  "currencies": [
+    {
+      "code": "EUR",
+      "name": "Euro",
+      "symbol": "EUR",
+      "decimal_places": 2
+    }
+  ],
+  "users": [
+    {
+      "key": "owner",
+      "name": "owner",
+      "full_name": "Owner",
+      "role": "admin"
+    }
+  ],
+  "clients": [
+    {
+      "key": "acme",
+      "name": "Acme",
+      "default_hourly_rate": "60"
+    }
+  ],
+  "projects": [
+    {
+      "key": "p",
+      "name": "P",
+      "client": "acme",
+      "hourly_rate": "100"
+    }
+  ],
+  "tasks": [],
+  "rate_overrides": [],
+  "tax_rules": [],
+  "milestones": [],
+  "time_entries": [],
+  "expenses": [],
+  "mileage": [],
+  "per_diems": [],
+  "project_costs": [],
+  "fees": [],
+  "monthly_fees": [],
+  "bills": [
+    {
+      "key": "b1",
+      "client": "acme",
+      "project": "p",
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "EUR",
+      "tax_rate": "21",
+      "status": "sent",
+      "lines": [
+        {
+          "description": "Work",
+          "quantity": "1",
+          "unit_price": "100"
+        }
+      ],
+      "credits": [
+        {
+          "kind": "amount",
+          "amount": "50",
+          "reason": "Goodwill",
+          "description": "Goodwill credit",
+          "auto_issue": true
+        }
+      ]
+    },
+    {
+      "key": "b2",
+      "client": "acme",
+      "project": "p",
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "EUR",
+      "tax_rate": "5",
+      "tax2_rate": "10",
+      "tax2_compound": true,
+      "status": "sent",
+      "lines": [
+        {
+          "description": "Work",
+          "quantity": "1",
+          "unit_price": "100"
+        }
+      ],
+      "credits": [
+        {
+          "kind": "amount",
+          "amount": "20",
+          "reason": "Small",
+          "auto_issue": false
+        }
+      ]
+    }
+  ],
+  "recurring_bills": [],
+  "fee_checks": []
+}

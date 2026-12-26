@@ -1,0 +1,410 @@
+{
+  "bills": [
+    {
+      "amount_paid": "0.00",
+      "client": "acme",
+      "credits": [],
+      "currency": "EUR",
+      "discount_amount": "0.00",
+      "discount_percent": "0.00",
+      "due_date": "2026-07-30",
+      "expenses": [],
+      "first_tax_amount": "30.03",
+      "invoice_number": "INV-20260615-1000",
+      "is_overdue": false,
+      "issue_date": "2026-06-30",
+      "key": "b1",
+      "late_fee_amount": "0.00",
+      "lines": [
+        {
+          "description": "Invoice rate",
+          "discount_amount": "0.00",
+          "discount_percent": "0.00",
+          "kind": "manual",
+          "line_net": "100.00",
+          "position": 0,
+          "quantity": "1.00",
+          "tax2_applies": true,
+          "tax_rate": null,
+          "time_entries": [],
+          "total_amount": "100.00",
+          "unit_price": "100.00",
+          "vat_category": null
+        },
+        {
+          "description": "Exempt",
+          "discount_amount": "0.00",
+          "discount_percent": "0.00",
+          "kind": "manual",
+          "line_net": "100.00",
+          "position": 1,
+          "quantity": "1.00",
+          "tax2_applies": true,
+          "tax_rate": "0",
+          "time_entries": [],
+          "total_amount": "100.00",
+          "unit_price": "100.00",
+          "vat_category": "E"
+        },
+        {
+          "description": "Nine",
+          "discount_amount": "0.00",
+          "discount_percent": "0.00",
+          "kind": "manual",
+          "line_net": "100.00",
+          "position": 2,
+          "quantity": "1.00",
+          "tax2_applies": true,
+          "tax_rate": "9",
+          "time_entries": [],
+          "total_amount": "100.00",
+          "unit_price": "100.00",
+          "vat_category": null
+        },
+        {
+          "description": "Half cent ten",
+          "discount_amount": "0.00",
+          "discount_percent": "0.00",
+          "kind": "manual",
+          "line_net": "0.05",
+          "position": 3,
+          "quantity": "1.00",
+          "tax2_applies": true,
+          "tax_rate": "10",
+          "time_entries": [],
+          "total_amount": "0.05",
+          "unit_price": "0.05",
+          "vat_category": null
+        },
+        {
+          "description": "One cent twenty",
+          "discount_amount": "0.00",
+          "discount_percent": "0.00",
+          "kind": "manual",
+          "line_net": "0.05",
+          "position": 4,
+          "quantity": "1.00",
+          "tax2_applies": true,
+          "tax_rate": "20",
+          "time_entries": [],
+          "total_amount": "0.05",
+          "unit_price": "0.05",
+          "vat_category": null
+        },
+        {
+          "description": "Half cent thirty",
+          "discount_amount": "0.00",
+          "discount_percent": "0.00",
+          "kind": "manual",
+          "line_net": "0.05",
+          "position": 5,
+          "quantity": "1.00",
+          "tax2_applies": true,
+          "tax_rate": "30",
+          "time_entries": [],
+          "total_amount": "0.05",
+          "unit_price": "0.05",
+          "vat_category": null
+        }
+      ],
+      "outstanding_amount": "330.18",
+      "payment_status": "unpaid",
+      "payments": [],
+      "prepaid_links": [],
+      "project": "p",
+      "recurring_invoice": null,
+      "status": "draft",
+      "subtotal": "300.15",
+      "tax2_amount": "0.00",
+      "tax2_compound": false,
+      "tax2_rate": null,
+      "tax_amount": "30.03",
+      "tax_breakdown": [
+        {
+          "category": "E",
+          "rate": "0",
+          "tax": "0.00",
+          "taxable": "100.00"
+        },
+        {
+          "category": "S",
+          "rate": "9",
+          "tax": "9.00",
+          "taxable": "100.00"
+        },
+        {
+          "category": "S",
+          "rate": "10",
+          "tax": "0.01",
+          "taxable": "0.05"
+        },
+        {
+          "category": "S",
+          "rate": "20",
+          "tax": "0.01",
+          "taxable": "0.05"
+        },
+        {
+          "category": "S",
+          "rate": "21",
+          "tax": "20.99",
+          "taxable": "100.00"
+        },
+        {
+          "category": "S",
+          "rate": "30",
+          "tax": "0.02",
+          "taxable": "0.05"
+        }
+      ],
+      "tax_lines": [
+        {
+          "amount": "0.00",
+          "compound": false,
+          "kind": "first",
+          "rate": "0",
+          "taxable": "100.00"
+        },
+        {
+          "amount": "9.00",
+          "compound": false,
+          "kind": "first",
+          "rate": "9",
+          "taxable": "100.00"
+        },
+        {
+          "amount": "0.01",
+          "compound": false,
+          "kind": "first",
+          "rate": "10",
+          "taxable": "0.05"
+        },
+        {
+          "amount": "0.01",
+          "compound": false,
+          "kind": "first",
+          "rate": "20",
+          "taxable": "0.05"
+        },
+        {
+          "amount": "20.99",
+          "compound": false,
+          "kind": "first",
+          "rate": "21",
+          "taxable": "100.00"
+        },
+        {
+          "amount": "0.02",
+          "compound": false,
+          "kind": "first",
+          "rate": "30",
+          "taxable": "0.05"
+        }
+      ],
+      "tax_rate": "21",
+      "tax_rows": [
+        {
+          "amount": "0.00",
+          "compound": false,
+          "kind": "first",
+          "rate": "0"
+        },
+        {
+          "amount": "9.00",
+          "compound": false,
+          "kind": "first",
+          "rate": "9"
+        },
+        {
+          "amount": "0.01",
+          "compound": false,
+          "kind": "first",
+          "rate": "10"
+        },
+        {
+          "amount": "0.01",
+          "compound": false,
+          "kind": "first",
+          "rate": "20"
+        },
+        {
+          "amount": "20.99",
+          "compound": false,
+          "kind": "first",
+          "rate": "21"
+        },
+        {
+          "amount": "0.02",
+          "compound": false,
+          "kind": "first",
+          "rate": "30"
+        }
+      ],
+      "total_amount": "330.18"
+    },
+    {
+      "amount_paid": "0.00",
+      "client": "acme",
+      "credits": [],
+      "currency": "EUR",
+      "discount_amount": "0.00",
+      "discount_percent": "0.00",
+      "due_date": "2026-07-30",
+      "expenses": [],
+      "first_tax_amount": "21.00",
+      "invoice_number": "INV-20260615-1001",
+      "is_overdue": false,
+      "issue_date": "2026-06-30",
+      "key": "b2",
+      "late_fee_amount": "0.00",
+      "lines": [
+        {
+          "description": "Reverse charge",
+          "discount_amount": "0.00",
+          "discount_percent": "0.00",
+          "kind": "manual",
+          "line_net": "100.00",
+          "position": 0,
+          "quantity": "1.00",
+          "tax2_applies": true,
+          "tax_rate": "0",
+          "time_entries": [],
+          "total_amount": "100.00",
+          "unit_price": "100.00",
+          "vat_category": "AE"
+        },
+        {
+          "description": "Normal",
+          "discount_amount": "0.00",
+          "discount_percent": "0.00",
+          "kind": "manual",
+          "line_net": "100.00",
+          "position": 1,
+          "quantity": "1.00",
+          "tax2_applies": true,
+          "tax_rate": "21",
+          "time_entries": [],
+          "total_amount": "100.00",
+          "unit_price": "100.00",
+          "vat_category": "S"
+        }
+      ],
+      "outstanding_amount": "221.00",
+      "payment_status": "unpaid",
+      "payments": [],
+      "prepaid_links": [],
+      "project": "p",
+      "recurring_invoice": null,
+      "status": "draft",
+      "subtotal": "200.00",
+      "tax2_amount": "0.00",
+      "tax2_compound": false,
+      "tax2_rate": null,
+      "tax_amount": "21.00",
+      "tax_breakdown": [
+        {
+          "category": "AE",
+          "rate": "0",
+          "tax": "0.00",
+          "taxable": "100.00"
+        },
+        {
+          "category": "S",
+          "rate": "21",
+          "tax": "21.00",
+          "taxable": "100.00"
+        }
+      ],
+      "tax_lines": [
+        {
+          "amount": "0.00",
+          "compound": false,
+          "kind": "first",
+          "rate": "0",
+          "taxable": "100.00"
+        },
+        {
+          "amount": "21.00",
+          "compound": false,
+          "kind": "first",
+          "rate": "21",
+          "taxable": "100.00"
+        }
+      ],
+      "tax_rate": "21",
+      "tax_rows": [
+        {
+          "amount": "0.00",
+          "compound": false,
+          "kind": "first",
+          "rate": "0"
+        },
+        {
+          "amount": "21.00",
+          "compound": false,
+          "kind": "first",
+          "rate": "21"
+        }
+      ],
+      "total_amount": "221.00"
+    }
+  ],
+  "clock": "2026-06-15T10:00:00",
+  "events": [],
+  "fee_checks": [],
+  "hours": [],
+  "recurring": [],
+  "report": {
+    "billable_money": "0.00",
+    "budget_money": "0.00",
+    "clients": [
+      {
+        "billable": true,
+        "default_hourly_rate": "60",
+        "estimated_total_cost": "0.00",
+        "key": "acme",
+        "prepaid_hours_monthly": null,
+        "prepaid_reset_day": 1
+      }
+    ],
+    "currencies": [
+      {
+        "code": "EUR",
+        "decimal_places": 2
+      }
+    ],
+    "expenses": [],
+    "fee_totals": {},
+    "fees": [],
+    "hours_total_seconds": 0,
+    "labor_cost": {
+      "cost": "0.00",
+      "hours": "0.00",
+      "unknown_hours": "0.00"
+    },
+    "mileage": [],
+    "milestones": [],
+    "per_diems": [],
+    "prepaid": [],
+    "prepaid_summaries": [],
+    "projects": [
+      {
+        "budget_amount": null,
+        "budget_consumed_amount": "0.00",
+        "budget_threshold_exceeded": false,
+        "budget_threshold_percent": 80,
+        "estimated_cost": "0.00",
+        "hourly_rate": "100",
+        "is_fixed_fee": false,
+        "key": "p",
+        "total_billable_costs": "0.00",
+        "total_billable_hours": "0.00",
+        "total_hours": "0.00",
+        "total_project_value": "0.00"
+      }
+    ],
+    "today": "2026-06-15",
+    "weekly": []
+  },
+  "scenario": "tax_line_rates_mixed"
+}

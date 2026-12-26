@@ -1,0 +1,156 @@
+{
+  "name": "prepaid_reset_cross_month",
+  "what": "Prepaid cycles on reset day 15 cross months; reset day 31 is kept as 28; client-only hours use the plan too.",
+  "clock": "2026-06-15T10:00:00",
+  "office": {
+    "timezone": "Europe/Brussels",
+    "currency": "EUR",
+    "invoice_group_time_entries": true,
+    "rounding": {
+      "minutes": 1,
+      "method": "nearest",
+      "minimum_minutes": 0,
+      "enforce_global": false
+    },
+    "date_format": "YYYY-MM-DD",
+    "invoice_prefix": "INV",
+    "invoice_start_number": 1000
+  },
+  "currencies": [
+    {
+      "code": "EUR",
+      "name": "Euro",
+      "symbol": "EUR",
+      "decimal_places": 2
+    }
+  ],
+  "users": [
+    {
+      "key": "owner",
+      "name": "owner",
+      "full_name": "Owner",
+      "role": "admin"
+    },
+    {
+      "key": "ana",
+      "name": "ana",
+      "full_name": "Ana",
+      "role": "user"
+    }
+  ],
+  "clients": [
+    {
+      "key": "acme",
+      "name": "Acme",
+      "default_hourly_rate": "60",
+      "prepaid_hours_monthly": "8",
+      "prepaid_reset_day": 15
+    },
+    {
+      "key": "c2",
+      "name": "Reset 31",
+      "default_hourly_rate": "60",
+      "prepaid_hours_monthly": "5",
+      "prepaid_reset_day": 31
+    }
+  ],
+  "projects": [
+    {
+      "key": "p",
+      "name": "P",
+      "client": "acme",
+      "hourly_rate": "100"
+    }
+  ],
+  "tasks": [],
+  "rate_overrides": [],
+  "tax_rules": [],
+  "milestones": [],
+  "time_entries": [
+    {
+      "key": "e1",
+      "user": "ana",
+      "project": "p",
+      "start": "2026-06-10T09:00:00",
+      "end": "2026-06-10T14:00:00"
+    },
+    {
+      "key": "e2",
+      "user": "ana",
+      "project": "p",
+      "start": "2026-06-20T09:00:00",
+      "end": "2026-06-20T14:00:00"
+    },
+    {
+      "key": "e3",
+      "user": "ana",
+      "project": "p",
+      "start": "2026-07-10T09:00:00",
+      "end": "2026-07-10T13:00:00"
+    },
+    {
+      "key": "e4",
+      "user": "ana",
+      "project": "p",
+      "start": "2026-07-20T09:00:00",
+      "end": "2026-07-20T11:00:00"
+    },
+    {
+      "key": "e5",
+      "user": "ana",
+      "client": "c2",
+      "start": "2026-06-27T09:00:00",
+      "end": "2026-06-27T11:00:00"
+    },
+    {
+      "key": "e6",
+      "user": "ana",
+      "client": "c2",
+      "start": "2026-06-28T09:00:00",
+      "end": "2026-06-28T11:00:00"
+    }
+  ],
+  "expenses": [],
+  "mileage": [],
+  "per_diems": [],
+  "project_costs": [],
+  "fees": [],
+  "monthly_fees": [],
+  "bills": [
+    {
+      "key": "b1",
+      "client": "acme",
+      "project": "p",
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "EUR",
+      "tax_rate": "21",
+      "hours": {
+        "period": {
+          "start": "2026-06-01",
+          "end": "2026-07-31"
+        },
+        "layout": "task"
+      }
+    },
+    {
+      "key": "b2",
+      "client": "c2",
+      "project": null,
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "EUR",
+      "tax_rate": "21",
+      "hours": {
+        "projects": [],
+        "period": {
+          "start": "2026-06-01",
+          "end": "2026-06-30"
+        },
+        "layout": "detailed"
+      }
+    }
+  ],
+  "recurring_bills": [],
+  "fee_checks": []
+}

@@ -1,0 +1,253 @@
+{
+  "name": "rate_precedence_all",
+  "what": "Which rate an hour gets: saved rate, person override, task, project override, project, client.",
+  "clock": "2026-06-15T10:00:00",
+  "office": {
+    "timezone": "Europe/Brussels",
+    "currency": "EUR",
+    "invoice_group_time_entries": true,
+    "rounding": {
+      "minutes": 1,
+      "method": "nearest",
+      "minimum_minutes": 0,
+      "enforce_global": false
+    },
+    "date_format": "YYYY-MM-DD",
+    "invoice_prefix": "INV",
+    "invoice_start_number": 1000
+  },
+  "currencies": [
+    {
+      "code": "EUR",
+      "name": "Euro",
+      "symbol": "EUR",
+      "decimal_places": 2
+    }
+  ],
+  "users": [
+    {
+      "key": "owner",
+      "name": "owner",
+      "full_name": "Owner",
+      "role": "admin"
+    },
+    {
+      "key": "ana",
+      "name": "ana",
+      "full_name": "Ana",
+      "role": "user",
+      "cost_rates": [
+        {
+          "from": null,
+          "rate": "30"
+        }
+      ]
+    },
+    {
+      "key": "ben",
+      "name": "ben",
+      "full_name": "Ben",
+      "role": "user",
+      "cost_rates": [
+        {
+          "from": null,
+          "rate": "22"
+        }
+      ]
+    }
+  ],
+  "clients": [
+    {
+      "key": "acme",
+      "name": "Acme",
+      "default_hourly_rate": "60"
+    }
+  ],
+  "projects": [
+    {
+      "key": "p_user",
+      "name": "P User",
+      "client": "acme",
+      "hourly_rate": "100"
+    },
+    {
+      "key": "p_task",
+      "name": "P Task",
+      "client": "acme",
+      "hourly_rate": "100"
+    },
+    {
+      "key": "p_ovr",
+      "name": "P Override",
+      "client": "acme",
+      "hourly_rate": "100"
+    },
+    {
+      "key": "p_proj",
+      "name": "P Project",
+      "client": "acme",
+      "hourly_rate": "100"
+    },
+    {
+      "key": "p_client",
+      "name": "P Client",
+      "client": "acme",
+      "hourly_rate": null
+    },
+    {
+      "key": "p_saved",
+      "name": "P Saved",
+      "client": "acme",
+      "hourly_rate": "100"
+    }
+  ],
+  "tasks": [
+    {
+      "key": "design",
+      "name": "Design",
+      "project": "p_task",
+      "hourly_rate": "110"
+    },
+    {
+      "key": "design_user",
+      "name": "Design",
+      "project": "p_user",
+      "hourly_rate": "110"
+    }
+  ],
+  "rate_overrides": [
+    {
+      "project": "p_user",
+      "user": "ana",
+      "rate": "120",
+      "from": "2026-01-01",
+      "to": "2026-12-31"
+    },
+    {
+      "project": "p_user",
+      "user": null,
+      "rate": "105",
+      "from": "2026-01-01",
+      "to": "2026-12-31"
+    },
+    {
+      "project": "p_task",
+      "user": null,
+      "rate": "105",
+      "from": "2026-01-01",
+      "to": "2026-12-31"
+    },
+    {
+      "project": "p_ovr",
+      "user": null,
+      "rate": "105",
+      "from": "2026-06-01",
+      "to": "2026-06-30"
+    }
+  ],
+  "tax_rules": [],
+  "milestones": [],
+  "time_entries": [
+    {
+      "key": "e1",
+      "user": "ana",
+      "project": "p_user",
+      "task": "design_user",
+      "start": "2026-06-01T09:00:00",
+      "end": "2026-06-01T10:00:00",
+      "notes": "user override beats task"
+    },
+    {
+      "key": "e2",
+      "user": "ben",
+      "project": "p_user",
+      "start": "2026-06-01T11:00:00",
+      "end": "2026-06-01T12:00:00",
+      "notes": "project override"
+    },
+    {
+      "key": "e3",
+      "user": "ben",
+      "project": "p_task",
+      "task": "design",
+      "start": "2026-06-02T09:00:00",
+      "end": "2026-06-02T10:00:00",
+      "notes": "task price"
+    },
+    {
+      "key": "e4",
+      "user": "ana",
+      "project": "p_task",
+      "start": "2026-06-02T11:00:00",
+      "end": "2026-06-02T12:00:00",
+      "notes": "project override"
+    },
+    {
+      "key": "e5",
+      "user": "ana",
+      "project": "p_ovr",
+      "start": "2026-06-10T09:00:00",
+      "end": "2026-06-10T10:00:00",
+      "notes": "override window inside"
+    },
+    {
+      "key": "e6",
+      "user": "ana",
+      "project": "p_ovr",
+      "start": "2026-07-02T09:00:00",
+      "end": "2026-07-02T10:00:00",
+      "notes": "override window outside"
+    },
+    {
+      "key": "e7",
+      "user": "ana",
+      "project": "p_client",
+      "start": "2026-06-03T09:00:00",
+      "end": "2026-06-03T10:00:00",
+      "notes": "client default"
+    },
+    {
+      "key": "e8",
+      "user": "ana",
+      "project": "p_saved",
+      "saved_rate": "130",
+      "start": "2026-06-04T09:00:00",
+      "end": "2026-06-04T10:00:00",
+      "notes": "saved rate"
+    }
+  ],
+  "expenses": [],
+  "mileage": [],
+  "per_diems": [],
+  "project_costs": [],
+  "fees": [],
+  "monthly_fees": [],
+  "bills": [
+    {
+      "key": "b1",
+      "client": "acme",
+      "project": "p_user",
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "EUR",
+      "tax_rate": "21",
+      "hours": {
+        "projects": [
+          "p_user",
+          "p_task",
+          "p_ovr",
+          "p_proj",
+          "p_client",
+          "p_saved"
+        ],
+        "period": {
+          "start": "2026-06-01",
+          "end": "2026-07-31"
+        },
+        "layout": "detailed"
+      }
+    }
+  ],
+  "recurring_bills": [],
+  "fee_checks": []
+}

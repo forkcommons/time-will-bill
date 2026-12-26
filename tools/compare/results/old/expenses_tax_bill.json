@@ -1,0 +1,242 @@
+{
+  "bills": [
+    {
+      "amount_paid": "0.00",
+      "client": "acme",
+      "credits": [],
+      "currency": "EUR",
+      "discount_amount": "0.00",
+      "discount_percent": "0.00",
+      "due_date": "2026-07-30",
+      "expenses": [
+        {
+          "amount": "25.00",
+          "status": "pending",
+          "tax_amount": "5.25",
+          "title": "Lunch",
+          "total_amount": "30.25"
+        },
+        {
+          "amount": "200.00",
+          "status": "pending",
+          "tax_amount": "0.00",
+          "title": "Flight",
+          "total_amount": "200.00"
+        },
+        {
+          "amount": "10.00",
+          "status": "pending",
+          "tax_amount": "0.00",
+          "title": "NoTax",
+          "total_amount": "10.00"
+        }
+      ],
+      "first_tax_amount": "71.45",
+      "invoice_number": "INV-20260615-1000",
+      "is_overdue": false,
+      "issue_date": "2026-06-30",
+      "key": "b1",
+      "late_fee_amount": "0.00",
+      "lines": [
+        {
+          "description": "Work",
+          "discount_amount": "0.00",
+          "discount_percent": "0.00",
+          "kind": "manual",
+          "line_net": "100.00",
+          "position": 0,
+          "quantity": "1.00",
+          "tax2_applies": true,
+          "tax_rate": null,
+          "time_entries": [],
+          "total_amount": "100.00",
+          "unit_price": "100.00",
+          "vat_category": null
+        }
+      ],
+      "outstanding_amount": "411.70",
+      "payment_status": "unpaid",
+      "payments": [],
+      "prepaid_links": [],
+      "project": "p",
+      "recurring_invoice": null,
+      "status": "draft",
+      "subtotal": "340.25",
+      "tax2_amount": "0.00",
+      "tax2_compound": false,
+      "tax2_rate": null,
+      "tax_amount": "71.45",
+      "tax_breakdown": [
+        {
+          "category": "S",
+          "rate": "21",
+          "tax": "71.45",
+          "taxable": "340.25"
+        }
+      ],
+      "tax_lines": [
+        {
+          "amount": "71.45",
+          "compound": false,
+          "kind": "first",
+          "rate": "21",
+          "taxable": "340.25"
+        }
+      ],
+      "tax_rate": "21",
+      "tax_rows": [
+        {
+          "amount": "71.45",
+          "compound": false,
+          "kind": "first",
+          "rate": "21"
+        }
+      ],
+      "total_amount": "411.70"
+    },
+    {
+      "amount_paid": "0.00",
+      "client": "acme",
+      "credits": [],
+      "currency": "EUR",
+      "discount_amount": "0.00",
+      "discount_percent": "0.00",
+      "due_date": "2026-07-30",
+      "expenses": [],
+      "first_tax_amount": "0.00",
+      "invoice_number": "INV-20260615-1001",
+      "is_overdue": false,
+      "issue_date": "2026-06-30",
+      "key": "b2",
+      "late_fee_amount": "0.00",
+      "lines": [],
+      "outstanding_amount": "0.00",
+      "payment_status": "unpaid",
+      "payments": [],
+      "prepaid_links": [],
+      "project": "p",
+      "recurring_invoice": null,
+      "status": "draft",
+      "subtotal": "0.00",
+      "tax2_amount": "0.00",
+      "tax2_compound": false,
+      "tax2_rate": null,
+      "tax_amount": "0.00",
+      "tax_breakdown": [],
+      "tax_lines": [],
+      "tax_rate": "21",
+      "tax_rows": [
+        {
+          "amount": "0.00",
+          "compound": false,
+          "kind": "first",
+          "rate": "21"
+        }
+      ],
+      "total_amount": "0.00"
+    }
+  ],
+  "clock": "2026-06-15T10:00:00",
+  "events": [],
+  "fee_checks": [],
+  "hours": [],
+  "recurring": [],
+  "report": {
+    "billable_money": "0.00",
+    "budget_money": "0.00",
+    "clients": [
+      {
+        "billable": true,
+        "default_hourly_rate": "60",
+        "estimated_total_cost": "0.00",
+        "key": "acme",
+        "prepaid_hours_monthly": null,
+        "prepaid_reset_day": 1
+      }
+    ],
+    "currencies": [
+      {
+        "code": "EUR",
+        "decimal_places": 2
+      }
+    ],
+    "expenses": [
+      {
+        "amount": "25.00",
+        "invoice": "b1",
+        "invoiced": true,
+        "key": "x1",
+        "status": "pending",
+        "tax_amount": "5.25",
+        "tax_rate": "21",
+        "title": "Lunch",
+        "total_amount": "30.25"
+      },
+      {
+        "amount": "200.00",
+        "invoice": "b1",
+        "invoiced": true,
+        "key": "x2",
+        "status": "pending",
+        "tax_amount": "0.00",
+        "tax_rate": "0",
+        "title": "Flight",
+        "total_amount": "200.00"
+      },
+      {
+        "amount": "50.00",
+        "invoice": null,
+        "invoiced": false,
+        "key": "x3",
+        "status": "rejected",
+        "tax_amount": "0.00",
+        "tax_rate": "0",
+        "title": "Rejected",
+        "total_amount": "50.00"
+      },
+      {
+        "amount": "10.00",
+        "invoice": "b1",
+        "invoiced": true,
+        "key": "x4",
+        "status": "pending",
+        "tax_amount": "0.00",
+        "tax_rate": "0",
+        "title": "NoTax",
+        "total_amount": "10.00"
+      }
+    ],
+    "fee_totals": {},
+    "fees": [],
+    "hours_total_seconds": 0,
+    "labor_cost": {
+      "cost": "0.00",
+      "hours": "0.00",
+      "unknown_hours": "0.00"
+    },
+    "mileage": [],
+    "milestones": [],
+    "per_diems": [],
+    "prepaid": [],
+    "prepaid_summaries": [],
+    "projects": [
+      {
+        "budget_amount": null,
+        "budget_consumed_amount": "0.00",
+        "budget_threshold_exceeded": false,
+        "budget_threshold_percent": 80,
+        "estimated_cost": "0.00",
+        "hourly_rate": "100",
+        "is_fixed_fee": false,
+        "key": "p",
+        "total_billable_costs": "0.00",
+        "total_billable_hours": "0.00",
+        "total_hours": "0.00",
+        "total_project_value": "0.00"
+      }
+    ],
+    "today": "2026-06-15",
+    "weekly": []
+  },
+  "scenario": "expenses_tax_bill"
+}

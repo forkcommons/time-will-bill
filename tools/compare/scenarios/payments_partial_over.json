@@ -1,0 +1,172 @@
+{
+  "name": "payments_partial_over",
+  "what": "Payments: partial, pending ignored, overpayment, outstanding, and a payment on a cancelled bill refused.",
+  "clock": "2026-06-15T10:00:00",
+  "office": {
+    "timezone": "Europe/Brussels",
+    "currency": "EUR",
+    "invoice_group_time_entries": true,
+    "rounding": {
+      "minutes": 1,
+      "method": "nearest",
+      "minimum_minutes": 0,
+      "enforce_global": false
+    },
+    "date_format": "YYYY-MM-DD",
+    "invoice_prefix": "INV",
+    "invoice_start_number": 1000
+  },
+  "currencies": [
+    {
+      "code": "EUR",
+      "name": "Euro",
+      "symbol": "EUR",
+      "decimal_places": 2
+    }
+  ],
+  "users": [
+    {
+      "key": "owner",
+      "name": "owner",
+      "full_name": "Owner",
+      "role": "admin"
+    }
+  ],
+  "clients": [
+    {
+      "key": "acme",
+      "name": "Acme",
+      "default_hourly_rate": "60"
+    }
+  ],
+  "projects": [
+    {
+      "key": "p",
+      "name": "P",
+      "client": "acme",
+      "hourly_rate": "100"
+    }
+  ],
+  "tasks": [],
+  "rate_overrides": [],
+  "tax_rules": [],
+  "milestones": [],
+  "time_entries": [],
+  "expenses": [],
+  "mileage": [],
+  "per_diems": [],
+  "project_costs": [],
+  "fees": [],
+  "monthly_fees": [],
+  "bills": [
+    {
+      "key": "b1",
+      "client": "acme",
+      "project": "p",
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "EUR",
+      "tax_rate": "21",
+      "status": "sent",
+      "lines": [
+        {
+          "description": "Work",
+          "quantity": "1",
+          "unit_price": "100"
+        }
+      ],
+      "payments": [
+        {
+          "amount": "50",
+          "date": "2026-07-01",
+          "method": "bank_transfer"
+        },
+        {
+          "amount": "30",
+          "date": "2026-07-02",
+          "method": "cash",
+          "status": "pending"
+        },
+        {
+          "amount": "40",
+          "date": "2026-07-03",
+          "method": "bank_transfer"
+        }
+      ]
+    },
+    {
+      "key": "b2",
+      "client": "acme",
+      "project": "p",
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "EUR",
+      "tax_rate": "0",
+      "status": "sent",
+      "lines": [
+        {
+          "description": "Small",
+          "quantity": "1",
+          "unit_price": "50"
+        }
+      ],
+      "payments": [
+        {
+          "amount": "60",
+          "date": "2026-07-01",
+          "method": "cash"
+        }
+      ]
+    },
+    {
+      "key": "b3",
+      "client": "acme",
+      "project": "p",
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "EUR",
+      "tax_rate": "0",
+      "status": "draft",
+      "lines": [
+        {
+          "description": "Draft",
+          "quantity": "1",
+          "unit_price": "100"
+        }
+      ],
+      "payments": [
+        {
+          "amount": "100",
+          "date": "2026-07-01",
+          "method": "bank_transfer"
+        }
+      ]
+    },
+    {
+      "key": "b4",
+      "client": "acme",
+      "project": "p",
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "EUR",
+      "tax_rate": "0",
+      "status": "cancelled",
+      "lines": [
+        {
+          "description": "Gone",
+          "quantity": "1",
+          "unit_price": "10"
+        }
+      ],
+      "payments": [
+        {
+          "amount": "5",
+          "date": "2026-07-01",
+          "method": "cash"
+        }
+      ]
+    }
+  ],
+  "recurring_bills": [],
+  "fee_checks": []
+}

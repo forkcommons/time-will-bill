@@ -1,0 +1,204 @@
+{
+  "name": "costs_layouts",
+  "what": "Project costs on a bill: one line per cost, one per category, or one line for all.",
+  "clock": "2026-06-15T10:00:00",
+  "office": {
+    "timezone": "Europe/Brussels",
+    "currency": "EUR",
+    "invoice_group_time_entries": true,
+    "rounding": {
+      "minutes": 1,
+      "method": "nearest",
+      "minimum_minutes": 0,
+      "enforce_global": false
+    },
+    "date_format": "YYYY-MM-DD",
+    "invoice_prefix": "INV",
+    "invoice_start_number": 1000
+  },
+  "currencies": [
+    {
+      "code": "EUR",
+      "name": "Euro",
+      "symbol": "EUR",
+      "decimal_places": 2
+    }
+  ],
+  "users": [
+    {
+      "key": "owner",
+      "name": "owner",
+      "full_name": "Owner",
+      "role": "admin"
+    },
+    {
+      "key": "ana",
+      "name": "ana",
+      "full_name": "Ana",
+      "role": "user"
+    }
+  ],
+  "clients": [
+    {
+      "key": "acme",
+      "name": "Acme",
+      "default_hourly_rate": "60"
+    }
+  ],
+  "projects": [
+    {
+      "key": "p",
+      "name": "P",
+      "client": "acme",
+      "hourly_rate": "100"
+    }
+  ],
+  "tasks": [],
+  "rate_overrides": [],
+  "tax_rules": [],
+  "milestones": [],
+  "time_entries": [],
+  "expenses": [],
+  "mileage": [],
+  "per_diems": [],
+  "project_costs": [
+    {
+      "key": "c1",
+      "project": "p",
+      "user": "ana",
+      "description": "Hosting",
+      "category": "software",
+      "amount": "50",
+      "date": "2026-06-05"
+    },
+    {
+      "key": "c2",
+      "project": "p",
+      "user": "ana",
+      "description": "Flight",
+      "category": "travel",
+      "amount": "200",
+      "date": "2026-06-06"
+    },
+    {
+      "key": "c3",
+      "project": "p",
+      "user": "ana",
+      "description": "Hotel",
+      "category": "travel",
+      "amount": "150",
+      "date": "2026-06-07"
+    },
+    {
+      "key": "c4",
+      "project": "p",
+      "user": "ana",
+      "description": "Dinner",
+      "category": "meals",
+      "amount": "40",
+      "date": "2026-06-07"
+    },
+    {
+      "key": "c5",
+      "project": "p",
+      "user": "ana",
+      "description": "Server",
+      "category": "software",
+      "amount": "30",
+      "date": "2026-06-08"
+    },
+    {
+      "key": "c6",
+      "project": "p",
+      "user": "ana",
+      "description": "Train",
+      "category": "travel",
+      "amount": "80",
+      "date": "2026-06-09"
+    },
+    {
+      "key": "c7",
+      "project": "p",
+      "user": "ana",
+      "description": "Lunch",
+      "category": "meals",
+      "amount": "20",
+      "date": "2026-06-10"
+    },
+    {
+      "key": "c8",
+      "project": "p",
+      "user": "ana",
+      "description": "Design",
+      "category": "services",
+      "amount": "100",
+      "date": "2026-06-11"
+    },
+    {
+      "key": "c9",
+      "project": "p",
+      "user": "ana",
+      "description": "Print",
+      "category": "supplies",
+      "amount": "25",
+      "date": "2026-06-12"
+    }
+  ],
+  "fees": [],
+  "monthly_fees": [],
+  "bills": [
+    {
+      "key": "b_cost",
+      "client": "acme",
+      "project": "p",
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "EUR",
+      "tax_rate": "21",
+      "costs": {
+        "layout": "cost",
+        "items": [
+          "Hosting",
+          "Flight",
+          "Hotel",
+          "Dinner"
+        ]
+      }
+    },
+    {
+      "key": "b_cat",
+      "client": "acme",
+      "project": "p",
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "EUR",
+      "tax_rate": "21",
+      "costs": {
+        "layout": "category",
+        "items": [
+          "Server",
+          "Train",
+          "Lunch"
+        ]
+      }
+    },
+    {
+      "key": "b_one",
+      "client": "acme",
+      "project": "p",
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "EUR",
+      "tax_rate": "21",
+      "costs": {
+        "layout": "one_line",
+        "items": [
+          "Design",
+          "Print"
+        ]
+      }
+    }
+  ],
+  "recurring_bills": [],
+  "fee_checks": []
+}

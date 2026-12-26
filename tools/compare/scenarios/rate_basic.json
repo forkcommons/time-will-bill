@@ -1,0 +1,54 @@
+{
+  "name": "rate_basic",
+  "what": "Project rate wins over client rate; project without a rate uses the client rate; no rate bills at 0 with a warning.",
+  "clock": "2026-06-15T10:00:00",
+  "office": {
+    "timezone": "Europe/Brussels",
+    "currency": "EUR",
+    "invoice_group_time_entries": true,
+    "rounding": {"minutes": 1, "method": "nearest", "minimum_minutes": 0, "enforce_global": false},
+    "date_format": "YYYY-MM-DD",
+    "invoice_prefix": "INV",
+    "invoice_start_number": 1000
+  },
+  "currencies": [{"code": "EUR", "name": "Euro", "symbol": "EUR", "decimal_places": 2}],
+  "users": [
+    {"key": "owner", "name": "owner", "full_name": "Owner", "role": "admin", "cost_rates": [{"from": null, "rate": "25"}]},
+    {"key": "ana", "name": "ana", "full_name": "Ana", "role": "user"}
+  ],
+  "clients": [
+    {"key": "acme", "name": "Acme", "default_hourly_rate": "60"},
+    {"key": "bore", "name": "Bore", "default_hourly_rate": null}
+  ],
+  "projects": [
+    {"key": "web", "name": "Web", "client": "acme", "hourly_rate": "100"},
+    {"key": "app", "name": "App", "client": "acme", "hourly_rate": null},
+    {"key": "free", "name": "Free", "client": "bore", "hourly_rate": null}
+  ],
+  "tasks": [],
+  "time_entries": [
+    {"key": "e1", "user": "ana", "project": "web", "start": "2026-06-01T09:00:00", "end": "2026-06-01T11:00:00", "notes": "Build"},
+    {"key": "e2", "user": "ana", "project": "app", "start": "2026-06-02T09:00:00", "end": "2026-06-02T10:30:00", "notes": "Fix"},
+    {"key": "e3", "user": "ana", "project": "free", "start": "2026-06-03T09:00:00", "end": "2026-06-03T10:00:00", "notes": "Look"}
+  ],
+  "bills": [
+    {
+      "key": "b1", "client": "acme", "project": "web",
+      "issue_date": "2026-06-30", "due_date": "2026-07-30", "currency": "EUR",
+      "tax_rate": "21",
+      "hours": {"period": {"start": "2026-06-01", "end": "2026-06-30"}, "layout": "task"}
+    },
+    {
+      "key": "b2", "client": "acme", "project": "app",
+      "issue_date": "2026-06-30", "due_date": "2026-07-30", "currency": "EUR",
+      "tax_rate": "21",
+      "hours": {"period": {"start": "2026-06-01", "end": "2026-06-30"}, "layout": "task"}
+    },
+    {
+      "key": "b3", "client": "bore", "project": "free",
+      "issue_date": "2026-06-30", "due_date": "2026-07-30", "currency": "EUR",
+      "tax_rate": "0",
+      "hours": {"period": {"start": "2026-06-01", "end": "2026-06-30"}, "layout": "task"}
+    }
+  ]
+}

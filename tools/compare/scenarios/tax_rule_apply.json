@@ -1,0 +1,169 @@
+{
+  "name": "tax_rule_apply",
+  "what": "Tax rules: project rule beats client rule, inactive and out-of-date rules are ignored, highest active rate wins.",
+  "clock": "2026-06-15T10:00:00",
+  "office": {
+    "timezone": "Europe/Brussels",
+    "currency": "EUR",
+    "invoice_group_time_entries": true,
+    "rounding": {
+      "minutes": 1,
+      "method": "nearest",
+      "minimum_minutes": 0,
+      "enforce_global": false
+    },
+    "date_format": "YYYY-MM-DD",
+    "invoice_prefix": "INV",
+    "invoice_start_number": 1000
+  },
+  "currencies": [
+    {
+      "code": "EUR",
+      "name": "Euro",
+      "symbol": "EUR",
+      "decimal_places": 2
+    }
+  ],
+  "users": [
+    {
+      "key": "owner",
+      "name": "owner",
+      "full_name": "Owner",
+      "role": "admin"
+    }
+  ],
+  "clients": [
+    {
+      "key": "c1",
+      "name": "Client One",
+      "default_hourly_rate": "60"
+    }
+  ],
+  "projects": [
+    {
+      "key": "p1",
+      "name": "P1",
+      "client": "c1",
+      "hourly_rate": "100"
+    },
+    {
+      "key": "p2",
+      "name": "P2",
+      "client": "c1",
+      "hourly_rate": "100"
+    }
+  ],
+  "tasks": [],
+  "rate_overrides": [],
+  "tax_rules": [
+    {
+      "name": "Client 21",
+      "client": "c1",
+      "rate": "21",
+      "active": true
+    },
+    {
+      "name": "Client 19",
+      "client": "c1",
+      "rate": "19",
+      "active": true
+    },
+    {
+      "name": "Project 9",
+      "project": "p1",
+      "rate": "9",
+      "active": true,
+      "from": "2026-01-01",
+      "to": "2026-12-31"
+    },
+    {
+      "name": "Project inactive",
+      "project": "p1",
+      "rate": "15",
+      "active": false
+    },
+    {
+      "name": "Project future",
+      "project": "p1",
+      "rate": "25",
+      "active": true,
+      "from": "2027-01-01"
+    }
+  ],
+  "milestones": [],
+  "time_entries": [],
+  "expenses": [],
+  "mileage": [],
+  "per_diems": [],
+  "project_costs": [],
+  "fees": [],
+  "monthly_fees": [],
+  "bills": [
+    {
+      "key": "b1",
+      "client": "c1",
+      "project": "p1",
+      "issue_date": "2026-06-15",
+      "due_date": "2026-07-15",
+      "currency": "EUR",
+      "tax_rate": "5",
+      "lines": [
+        {
+          "description": "A",
+          "quantity": "1",
+          "unit_price": "100"
+        }
+      ]
+    },
+    {
+      "key": "b2",
+      "client": "c1",
+      "project": "p2",
+      "issue_date": "2026-06-15",
+      "due_date": "2026-07-15",
+      "currency": "EUR",
+      "tax_rate": "5",
+      "lines": [
+        {
+          "description": "B",
+          "quantity": "1",
+          "unit_price": "100"
+        }
+      ]
+    },
+    {
+      "key": "b3",
+      "client": "c1",
+      "project": "p1",
+      "issue_date": "2027-02-01",
+      "due_date": "2027-03-01",
+      "currency": "EUR",
+      "tax_rate": "5",
+      "lines": [
+        {
+          "description": "C",
+          "quantity": "1",
+          "unit_price": "100"
+        }
+      ]
+    },
+    {
+      "key": "b4",
+      "client": "c1",
+      "project": "p2",
+      "issue_date": "2027-02-01",
+      "due_date": "2027-03-01",
+      "currency": "EUR",
+      "tax_rate": "0",
+      "lines": [
+        {
+          "description": "D",
+          "quantity": "1",
+          "unit_price": "100"
+        }
+      ]
+    }
+  ],
+  "recurring_bills": [],
+  "fee_checks": []
+}

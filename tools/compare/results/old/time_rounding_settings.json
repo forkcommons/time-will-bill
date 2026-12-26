@@ -1,0 +1,409 @@
+{
+  "bills": [
+    {
+      "amount_paid": "0.00",
+      "client": "acme",
+      "credits": [],
+      "currency": "EUR",
+      "discount_amount": "0.00",
+      "discount_percent": "0.00",
+      "due_date": "2026-07-30",
+      "expenses": [],
+      "first_tax_amount": "37.17",
+      "invoice_number": "INV-20260615-1000",
+      "is_overdue": false,
+      "issue_date": "2026-06-30",
+      "key": "b1",
+      "late_fee_amount": "0.00",
+      "lines": [
+        {
+          "description": "2026-06-01 - Round Nearest",
+          "discount_amount": "0.00",
+          "discount_percent": "0.00",
+          "kind": "time",
+          "line_net": "25.00",
+          "position": 0,
+          "quantity": "0.25",
+          "tax2_applies": true,
+          "tax_rate": null,
+          "time_entries": [
+            "e1"
+          ],
+          "total_amount": "25.00",
+          "unit_price": "100.00",
+          "vat_category": null
+        },
+        {
+          "description": "2026-06-01 - Round Nearest",
+          "discount_amount": "0.00",
+          "discount_percent": "0.00",
+          "kind": "time",
+          "line_net": "25.00",
+          "position": 1,
+          "quantity": "0.25",
+          "tax2_applies": true,
+          "tax_rate": null,
+          "time_entries": [
+            "e3"
+          ],
+          "total_amount": "25.00",
+          "unit_price": "100.00",
+          "vat_category": null
+        },
+        {
+          "description": "2026-06-01 - Round Up",
+          "discount_amount": "0.00",
+          "discount_percent": "0.00",
+          "kind": "time",
+          "line_net": "25.00",
+          "position": 2,
+          "quantity": "0.25",
+          "tax2_applies": true,
+          "tax_rate": null,
+          "time_entries": [
+            "e4"
+          ],
+          "total_amount": "25.00",
+          "unit_price": "100.00",
+          "vat_category": null
+        },
+        {
+          "description": "2026-06-01 - Round Down",
+          "discount_amount": "0.00",
+          "discount_percent": "0.00",
+          "kind": "time",
+          "line_net": "25.00",
+          "position": 3,
+          "quantity": "0.25",
+          "tax2_applies": true,
+          "tax_rate": null,
+          "time_entries": [
+            "e6"
+          ],
+          "total_amount": "25.00",
+          "unit_price": "100.00",
+          "vat_category": null
+        },
+        {
+          "description": "2026-06-01 - Round Minimum",
+          "discount_amount": "0.00",
+          "discount_percent": "0.00",
+          "kind": "time",
+          "line_net": "50.00",
+          "position": 4,
+          "quantity": "0.50",
+          "tax2_applies": true,
+          "tax_rate": null,
+          "time_entries": [
+            "e7"
+          ],
+          "total_amount": "50.00",
+          "unit_price": "100.00",
+          "vat_category": null
+        },
+        {
+          "description": "2026-06-01 - Default",
+          "discount_amount": "0.00",
+          "discount_percent": "0.00",
+          "kind": "time",
+          "line_net": "27.00",
+          "position": 5,
+          "quantity": "0.27",
+          "tax2_applies": true,
+          "tax_rate": null,
+          "time_entries": [
+            "e8"
+          ],
+          "total_amount": "27.00",
+          "unit_price": "100.00",
+          "vat_category": null
+        }
+      ],
+      "outstanding_amount": "214.17",
+      "payment_status": "unpaid",
+      "payments": [],
+      "prepaid_links": [],
+      "project": "p",
+      "recurring_invoice": null,
+      "status": "draft",
+      "subtotal": "177.00",
+      "tax2_amount": "0.00",
+      "tax2_compound": false,
+      "tax2_rate": null,
+      "tax_amount": "37.17",
+      "tax_breakdown": [
+        {
+          "category": "S",
+          "rate": "21",
+          "tax": "37.17",
+          "taxable": "177.00"
+        }
+      ],
+      "tax_lines": [
+        {
+          "amount": "37.17",
+          "compound": false,
+          "kind": "first",
+          "rate": "21",
+          "taxable": "177.00"
+        }
+      ],
+      "tax_rate": "21",
+      "tax_rows": [
+        {
+          "amount": "37.17",
+          "compound": false,
+          "kind": "first",
+          "rate": "21"
+        }
+      ],
+      "total_amount": "214.17"
+    }
+  ],
+  "clock": "2026-06-15T10:00:00",
+  "events": [],
+  "fee_checks": [],
+  "hours": [
+    {
+      "amount": "25.00",
+      "billable": true,
+      "break_seconds": 0,
+      "client": null,
+      "cost_amount": "0.00",
+      "cost_rate": null,
+      "duration_seconds": 900,
+      "end": "2026-06-01T09:22:00",
+      "hours": "0.25",
+      "invoice_number": null,
+      "key": "e1",
+      "paid": false,
+      "prepaid_hours": "0.00",
+      "project": "p",
+      "rate": "100",
+      "rate_found": true,
+      "saved_rate": "100",
+      "start": "2026-06-01T09:07:00",
+      "task": null,
+      "user": "rn"
+    },
+    {
+      "amount": "0.00",
+      "billable": true,
+      "break_seconds": 0,
+      "client": null,
+      "cost_amount": "0.00",
+      "cost_rate": null,
+      "duration_seconds": 0,
+      "end": "2026-06-01T09:37:00",
+      "hours": "0.00",
+      "invoice_number": null,
+      "key": "e2",
+      "paid": false,
+      "prepaid_hours": "0.00",
+      "project": "p",
+      "rate": "100",
+      "rate_found": true,
+      "saved_rate": "100",
+      "start": "2026-06-01T09:30:00",
+      "task": null,
+      "user": "rn"
+    },
+    {
+      "amount": "25.00",
+      "billable": true,
+      "break_seconds": 0,
+      "client": null,
+      "cost_amount": "0.00",
+      "cost_rate": null,
+      "duration_seconds": 900,
+      "end": "2026-06-01T10:10:00",
+      "hours": "0.25",
+      "invoice_number": null,
+      "key": "e3",
+      "paid": false,
+      "prepaid_hours": "0.00",
+      "project": "p",
+      "rate": "100",
+      "rate_found": true,
+      "saved_rate": "100",
+      "start": "2026-06-01T10:00:00",
+      "task": null,
+      "user": "rn"
+    },
+    {
+      "amount": "25.00",
+      "billable": true,
+      "break_seconds": 0,
+      "client": null,
+      "cost_amount": "0.00",
+      "cost_rate": null,
+      "duration_seconds": 900,
+      "end": "2026-06-01T11:01:00",
+      "hours": "0.25",
+      "invoice_number": null,
+      "key": "e4",
+      "paid": false,
+      "prepaid_hours": "0.00",
+      "project": "p",
+      "rate": "100",
+      "rate_found": true,
+      "saved_rate": "100",
+      "start": "2026-06-01T11:00:00",
+      "task": null,
+      "user": "rup"
+    },
+    {
+      "amount": "0.00",
+      "billable": true,
+      "break_seconds": 0,
+      "client": null,
+      "cost_amount": "0.00",
+      "cost_rate": null,
+      "duration_seconds": 0,
+      "end": "2026-06-01T12:13:00",
+      "hours": "0.00",
+      "invoice_number": null,
+      "key": "e5",
+      "paid": false,
+      "prepaid_hours": "0.00",
+      "project": "p",
+      "rate": "100",
+      "rate_found": true,
+      "saved_rate": "100",
+      "start": "2026-06-01T12:00:00",
+      "task": null,
+      "user": "rdown"
+    },
+    {
+      "amount": "25.00",
+      "billable": true,
+      "break_seconds": 0,
+      "client": null,
+      "cost_amount": "0.00",
+      "cost_rate": null,
+      "duration_seconds": 900,
+      "end": "2026-06-01T13:16:00",
+      "hours": "0.25",
+      "invoice_number": null,
+      "key": "e6",
+      "paid": false,
+      "prepaid_hours": "0.00",
+      "project": "p",
+      "rate": "100",
+      "rate_found": true,
+      "saved_rate": "100",
+      "start": "2026-06-01T13:00:00",
+      "task": null,
+      "user": "rdown"
+    },
+    {
+      "amount": "50.00",
+      "billable": true,
+      "break_seconds": 0,
+      "client": null,
+      "cost_amount": "0.00",
+      "cost_rate": null,
+      "duration_seconds": 1800,
+      "end": "2026-06-01T14:05:00",
+      "hours": "0.50",
+      "invoice_number": null,
+      "key": "e7",
+      "paid": false,
+      "prepaid_hours": "0.00",
+      "project": "p",
+      "rate": "100",
+      "rate_found": true,
+      "saved_rate": "100",
+      "start": "2026-06-01T14:00:00",
+      "task": null,
+      "user": "rmin"
+    },
+    {
+      "amount": "27.00",
+      "billable": true,
+      "break_seconds": 0,
+      "client": null,
+      "cost_amount": "0.00",
+      "cost_rate": null,
+      "duration_seconds": 960,
+      "end": "2026-06-01T15:16:00",
+      "hours": "0.27",
+      "invoice_number": null,
+      "key": "e8",
+      "paid": false,
+      "prepaid_hours": "0.00",
+      "project": "p",
+      "rate": "100",
+      "rate_found": true,
+      "saved_rate": "100",
+      "start": "2026-06-01T15:00:00",
+      "task": null,
+      "user": "def"
+    }
+  ],
+  "recurring": [],
+  "report": {
+    "billable_money": "177.00",
+    "budget_money": "177.00",
+    "clients": [
+      {
+        "billable": true,
+        "default_hourly_rate": "60",
+        "estimated_total_cost": "177.00",
+        "key": "acme",
+        "prepaid_hours_monthly": null,
+        "prepaid_reset_day": 1
+      }
+    ],
+    "currencies": [
+      {
+        "code": "EUR",
+        "decimal_places": 2
+      }
+    ],
+    "expenses": [],
+    "fee_totals": {},
+    "fees": [],
+    "hours_total_seconds": 6360,
+    "labor_cost": {
+      "cost": "0.00",
+      "hours": "1.77",
+      "unknown_hours": "1.77"
+    },
+    "mileage": [],
+    "milestones": [],
+    "per_diems": [],
+    "prepaid": [],
+    "prepaid_summaries": [],
+    "projects": [
+      {
+        "budget_amount": null,
+        "budget_consumed_amount": "177.00",
+        "budget_threshold_exceeded": false,
+        "budget_threshold_percent": 80,
+        "estimated_cost": "177.00",
+        "hourly_rate": "100",
+        "is_fixed_fee": false,
+        "key": "p",
+        "total_billable_costs": "0.00",
+        "total_billable_hours": "1.77",
+        "total_hours": "1.77",
+        "total_project_value": "177.00"
+      }
+    ],
+    "today": "2026-06-15",
+    "weekly": [
+      {
+        "billable_hours": "1.77",
+        "billable_money": "177.00",
+        "billable_seconds": 6360,
+        "end": "2026-06-07",
+        "start": "2026-06-01",
+        "tracked_hours": "1.77",
+        "tracked_seconds": 6360,
+        "week": "2026-W23"
+      }
+    ]
+  },
+  "scenario": "time_rounding_settings"
+}

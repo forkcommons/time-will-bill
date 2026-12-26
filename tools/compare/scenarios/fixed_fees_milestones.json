@@ -1,0 +1,210 @@
+{
+  "name": "fixed_fees_milestones",
+  "what": "Fixed fees: single, monthly on the 31st (clamped), amount keeps cents; a billed fee cannot change or be deleted; milestones have no money.",
+  "clock": "2026-06-15T10:00:00",
+  "office": {
+    "timezone": "Europe/Brussels",
+    "currency": "EUR",
+    "invoice_group_time_entries": true,
+    "rounding": {
+      "minutes": 1,
+      "method": "nearest",
+      "minimum_minutes": 0,
+      "enforce_global": false
+    },
+    "date_format": "YYYY-MM-DD",
+    "invoice_prefix": "INV",
+    "invoice_start_number": 1000
+  },
+  "currencies": [
+    {
+      "code": "EUR",
+      "name": "Euro",
+      "symbol": "EUR",
+      "decimal_places": 2
+    }
+  ],
+  "users": [
+    {
+      "key": "owner",
+      "name": "owner",
+      "full_name": "Owner",
+      "role": "admin"
+    },
+    {
+      "key": "ana",
+      "name": "ana",
+      "full_name": "Ana",
+      "role": "user"
+    }
+  ],
+  "clients": [
+    {
+      "key": "acme",
+      "name": "Acme",
+      "default_hourly_rate": "60"
+    }
+  ],
+  "projects": [
+    {
+      "key": "pf",
+      "name": "Project Alpha",
+      "client": "acme",
+      "hourly_rate": "100",
+      "is_fixed_fee": true
+    }
+  ],
+  "tasks": [
+    {
+      "key": "t1",
+      "project": "pf",
+      "name": "One",
+      "milestone": "ms1",
+      "status": "done"
+    },
+    {
+      "key": "t2",
+      "project": "pf",
+      "name": "Two",
+      "milestone": "ms1",
+      "status": "todo"
+    },
+    {
+      "key": "t3",
+      "project": "pf",
+      "name": "Three",
+      "milestone": "ms2",
+      "status": "todo"
+    },
+    {
+      "key": "t4",
+      "project": "pf",
+      "name": "Four",
+      "milestone": "ms3",
+      "status": "done"
+    }
+  ],
+  "rate_overrides": [],
+  "tax_rules": [],
+  "milestones": [
+    {
+      "key": "ms1",
+      "project": "pf",
+      "name": "Phase 1",
+      "due_date": "2026-06-30",
+      "status": "upcoming"
+    },
+    {
+      "key": "ms2",
+      "project": "pf",
+      "name": "Phase 2",
+      "due_date": "2026-06-01",
+      "status": "upcoming"
+    },
+    {
+      "key": "ms3",
+      "project": "pf",
+      "name": "Phase 3",
+      "due_date": "2026-06-30",
+      "status": "completed"
+    }
+  ],
+  "time_entries": [],
+  "expenses": [],
+  "mileage": [],
+  "per_diems": [],
+  "project_costs": [],
+  "fees": [
+    {
+      "key": "f1",
+      "project": "pf",
+      "name": "Setup",
+      "date": "2026-06-01",
+      "amount": "500"
+    },
+    {
+      "key": "f3",
+      "project": "pf",
+      "name": "Decimal fee",
+      "date": "2026-06-02",
+      "amount": "12.345"
+    },
+    {
+      "key": "f5",
+      "project": "pf",
+      "name": "Unbilled",
+      "date": "2026-06-03",
+      "amount": "50"
+    }
+  ],
+  "monthly_fees": [
+    {
+      "key": "f2",
+      "project": "pf",
+      "name": "Retainer",
+      "amount": "100",
+      "first_date": "2026-01-31",
+      "months": 4
+    }
+  ],
+  "bills": [
+    {
+      "key": "b1",
+      "client": "acme",
+      "project": "pf",
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "EUR",
+      "tax_rate": "0",
+      "fees": [
+        "Setup"
+      ]
+    },
+    {
+      "key": "b2",
+      "client": "acme",
+      "project": "pf",
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "EUR",
+      "tax_rate": "0",
+      "fees": [
+        "Retainer"
+      ]
+    },
+    {
+      "key": "b3",
+      "client": "acme",
+      "project": "pf",
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "EUR",
+      "tax_rate": "0",
+      "fees": [
+        "Decimal fee"
+      ]
+    }
+  ],
+  "recurring_bills": [],
+  "fee_checks": [
+    {
+      "key": "u1",
+      "action": "update",
+      "fee": "Setup",
+      "amount": "999"
+    },
+    {
+      "key": "u2",
+      "action": "update",
+      "fee": "Unbilled",
+      "name": "Unbilled 2",
+      "amount": "55",
+      "date": "2026-07-01"
+    },
+    {
+      "key": "d1",
+      "action": "delete",
+      "fee": "Unbilled 2"
+    }
+  ]
+}

@@ -1,0 +1,117 @@
+{
+  "name": "discount_line",
+  "what": "Line discounts: percent and amount (amount wins), zero percent, 100 percent, a discount over the gross, and zero quantity.",
+  "clock": "2026-06-15T10:00:00",
+  "office": {
+    "timezone": "Europe/Brussels",
+    "currency": "EUR",
+    "invoice_group_time_entries": true,
+    "rounding": {
+      "minutes": 1,
+      "method": "nearest",
+      "minimum_minutes": 0,
+      "enforce_global": false
+    },
+    "date_format": "YYYY-MM-DD",
+    "invoice_prefix": "INV",
+    "invoice_start_number": 1000
+  },
+  "currencies": [
+    {
+      "code": "EUR",
+      "name": "Euro",
+      "symbol": "EUR",
+      "decimal_places": 2
+    }
+  ],
+  "users": [
+    {
+      "key": "owner",
+      "name": "owner",
+      "full_name": "Owner",
+      "role": "admin"
+    }
+  ],
+  "clients": [
+    {
+      "key": "acme",
+      "name": "Acme",
+      "default_hourly_rate": "60"
+    }
+  ],
+  "projects": [
+    {
+      "key": "p",
+      "name": "P",
+      "client": "acme",
+      "hourly_rate": "100"
+    }
+  ],
+  "tasks": [],
+  "rate_overrides": [],
+  "tax_rules": [],
+  "milestones": [],
+  "time_entries": [],
+  "expenses": [],
+  "mileage": [],
+  "per_diems": [],
+  "project_costs": [],
+  "fees": [],
+  "monthly_fees": [],
+  "bills": [
+    {
+      "key": "b1",
+      "client": "acme",
+      "project": "p",
+      "issue_date": "2026-06-30",
+      "due_date": "2026-07-30",
+      "currency": "EUR",
+      "tax_rate": "21",
+      "lines": [
+        {
+          "description": "Ten percent",
+          "quantity": "2",
+          "unit_price": "100",
+          "discount_percent": "10"
+        },
+        {
+          "description": "Amount wins",
+          "quantity": "2",
+          "unit_price": "100",
+          "discount_percent": "50",
+          "discount_amount": "15"
+        },
+        {
+          "description": "No discount",
+          "quantity": "1",
+          "unit_price": "100",
+          "discount_percent": "0"
+        },
+        {
+          "description": "All off",
+          "quantity": "1",
+          "unit_price": "100",
+          "discount_percent": "100"
+        },
+        {
+          "description": "Awkward",
+          "quantity": "3",
+          "unit_price": "33.33",
+          "discount_percent": "12.5"
+        },
+        {
+          "description": "Zero quantity",
+          "quantity": "0",
+          "unit_price": "100"
+        },
+        {
+          "description": "Fraction",
+          "quantity": "2.5",
+          "unit_price": "12.34"
+        }
+      ]
+    }
+  ],
+  "recurring_bills": [],
+  "fee_checks": []
+}
