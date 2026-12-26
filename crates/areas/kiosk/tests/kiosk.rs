@@ -7,6 +7,7 @@ async fn app() -> TestApp {
         twb_settings::area(),
         twb_time::area(),
         twb_workday::area(),
+        twb_stock::area(),
         twb_kiosk::area(),
     ])
     .await
@@ -377,26 +378,16 @@ async fn a_stock_transfer_moves_quantity_between_warehouses() {
         })
         .await;
     assert_eq!(rows.len(), 2);
-    assert_eq!(
-        rows[0],
-        (
-            "transfer".into(),
-            stock.main,
-            -40_000,
-            Some("transfer".into()),
-            "Transfer out".into()
-        )
-    );
-    assert_eq!(
-        rows[1],
-        (
-            "transfer".into(),
-            stock.depot,
-            40_000,
-            Some("transfer".into()),
-            "Transfer in".into()
-        )
-    );
+    assert_eq!(rows[0].0, "transfer");
+    assert_eq!(rows[0].1, stock.main);
+    assert_eq!(rows[0].2, -40_000);
+    assert_eq!(rows[0].3.as_deref(), Some("transfer"));
+    assert_eq!(rows[0].4, "Transfer from MAIN to DEPOT");
+    assert_eq!(rows[1].0, "transfer");
+    assert_eq!(rows[1].1, stock.depot);
+    assert_eq!(rows[1].2, 40_000);
+    assert_eq!(rows[1].3.as_deref(), Some("transfer"));
+    assert_eq!(rows[1].4, "Transfer from MAIN to DEPOT");
 
     let same = worker
         .post(

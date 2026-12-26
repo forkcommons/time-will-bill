@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use ts_rs::TS;
 use twb_core::axum::http::StatusCode;
 use twb_core::rusqlite::{OptionalExtension, params};
-use twb_core::{Ctx, Dec4, Error, Instant, Json, Reader, Result, Tx, User};
+use twb_core::{Ctx, Dec4, Error, Instant, Json, Reader, Result, User};
 
 // ---------------------------------------------------------------------------
 // Reading the body
@@ -127,21 +127,30 @@ pub struct WarehouseList {
 }
 
 pub async fn warehouses(c: Ctx) -> Result<Json<WarehouseList>> {
+    let user = c.user()?;
     let warehouses = c
-        .read(|r| {
-            let mut q = r.prepare(
-                "SELECT id, name, code FROM warehouses WHERE is_active = 1 ORDER BY code",
-            )?;
-            let rows = q.query_map([], |x| {
-                Ok(WarehouseChoice {
-                    id: x.get(0)?,
-                    name: x.get(1)?,
-                    code: x.get(2)?,
-                })
-            })?;
-            Ok(WarehouseList {
-                warehouses: rows.collect::<twb_core::rusqlite::Result<_>>()?,
-            })
+        .read(move |r| {
+            let mut all = Vec::new();
+            let mut page = 1u32;
+            loop {
+                let query = twb_core::ListQuery {
+                    page: Some(page),
+                    per_page: Some(100),
+                    ..twb_core::ListQuery::default()
+                };
+                let found = twb_stock::warehouses::page(r, &user, None, true, &query)?;
+                let total = found.total;
+                all.extend(found.items.into_iter().map(|w| WarehouseChoice {
+                    id: w.id,
+                    name: w.name,
+                    code: w.code,
+                }));
+                if (all.len() as i64) >= total {
+                    break;
+                }
+                page += 1;
+            }
+            Ok(WarehouseList { warehouses: all })
         })
         .await?;
     Ok(Json(warehouses))
@@ -221,41 +230,37 @@ pub async fn barcode_lookup(c: Ctx, Json(body): Json<Value>) -> Result<Json<Barc
     };
     let reply = c
         .read(move |r| {
-            let columns = "id, sku, name, barcode, unit, description, category, image_url, is_trackable";
-            let read_item = |row: &twb_core::rusqlite::Row| -> twb_core::rusqlite::Result<KioskItem> {
-                Ok(KioskItem {
-                    id: row.get(0)?,
-                    sku: row.get(1)?,
-                    name: row.get(2)?,
-                    barcode: row.get(3)?,
-                    unit: row.get(4)?,
-                    description: row.get(5)?,
-                    category: row.get(6)?,
-                    image_url: row.get(7)?,
-                    is_trackable: row.get(8)?,
-                })
-            };
-            let item: Option<KioskItem> = r
+            let by_barcode: Option<i64> = r
                 .query_row(
-                    &format!(
-                        "SELECT {columns} FROM stock_items WHERE barcode = ?1 AND is_active = 1 ORDER BY id LIMIT 1"
-                    ),
+                    "SELECT id FROM stock_items WHERE barcode = ?1 AND is_active = 1 ORDER BY id LIMIT 1",
                     [&barcode],
-                    read_item,
+                    |x| x.get(0),
                 )
                 .optional()?;
-            let item = match item {
-                Some(item) => item,
+            let found_id = match by_barcode {
+                Some(id) => Some(id),
                 None => r
                     .query_row(
-                        &format!(
-                            "SELECT {columns} FROM stock_items WHERE twb_lower(sku) = twb_lower(?1) AND is_active = 1 ORDER BY id LIMIT 1"
-                        ),
+                        "SELECT id FROM stock_items WHERE twb_lower(sku) = twb_lower(?1) AND is_active = 1 ORDER BY id LIMIT 1",
                         [&barcode],
-                        read_item,
+                        |x| x.get(0),
                     )
-                    .optional()?
-                    .ok_or_else(|| not_found("Item not found"))?,
+                    .optional()?,
+            };
+            let found_id = found_id.ok_or_else(|| not_found("Item not found"))?;
+            let stock_item = twb_stock::items::find(r, found_id)?
+                .filter(|item| item.is_active)
+                .ok_or_else(|| not_found("Item not found"))?;
+            let item = KioskItem {
+                id: stock_item.id,
+                sku: stock_item.sku,
+                name: stock_item.name,
+                barcode: stock_item.barcode,
+                unit: stock_item.unit,
+                description: stock_item.description,
+                category: stock_item.category,
+                image_url: stock_item.image_url,
+                is_trackable: stock_item.is_trackable,
             };
             let mut q = r.prepare(
                 "SELECT ws.warehouse_id, w.name, w.code, ws.quantity_on_hand, ws.quantity_reserved, ws.location
@@ -285,71 +290,6 @@ pub async fn barcode_lookup(c: Ctx, Json(body): Json<Value>) -> Result<Json<Barc
         })
         .await?;
     Ok(Json(reply))
-}
-
-fn ensure_warehouse_stock(tx: &Tx, warehouse_id: i64, stock_item_id: i64) -> Result<()> {
-    let found: Option<i64> = tx
-        .query_row(
-            "SELECT id FROM warehouse_stock WHERE warehouse_id = ?1 AND stock_item_id = ?2",
-            params![warehouse_id, stock_item_id],
-            |x| x.get(0),
-        )
-        .optional()?;
-    if found.is_none() {
-        let now = tx.now();
-        tx.execute(
-            "INSERT INTO warehouse_stock (warehouse_id, stock_item_id, quantity_on_hand, quantity_reserved,
-                 created_at, updated_at) VALUES (?1, ?2, 0, 0, ?3, ?3)",
-            params![warehouse_id, stock_item_id, now],
-        )?;
-    }
-    Ok(())
-}
-
-#[allow(clippy::too_many_arguments)]
-fn record_movement(
-    tx: &Tx,
-    movement_type: &str,
-    stock_item_id: i64,
-    warehouse_id: i64,
-    quantity: Dec4,
-    moved_by: i64,
-    reference_type: Option<&str>,
-    reference_id: Option<i64>,
-    reason: Option<&str>,
-    notes: Option<&str>,
-) -> Result<(i64, Dec4)> {
-    let now = tx.now();
-    tx.execute(
-        "INSERT INTO stock_movements (movement_type, stock_item_id, warehouse_id, quantity,
-             reference_type, reference_id, unit_cost, reason, notes, moved_by, moved_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, ?7, ?8, ?9, ?10)",
-        params![
-            movement_type,
-            stock_item_id,
-            warehouse_id,
-            quantity,
-            reference_type,
-            reference_id,
-            reason,
-            notes,
-            moved_by,
-            now
-        ],
-    )?;
-    let movement_id = tx.last_insert_rowid();
-    ensure_warehouse_stock(tx, warehouse_id, stock_item_id)?;
-    tx.execute(
-        "UPDATE warehouse_stock SET quantity_on_hand = quantity_on_hand + ?1, updated_at = ?2
-         WHERE warehouse_id = ?3 AND stock_item_id = ?4",
-        params![quantity, now, warehouse_id, stock_item_id],
-    )?;
-    let new_quantity: Dec4 = tx.query_row(
-        "SELECT quantity_on_hand FROM warehouse_stock WHERE warehouse_id = ?1 AND stock_item_id = ?2",
-        params![warehouse_id, stock_item_id],
-        |x| x.get(0),
-    )?;
-    Ok((movement_id, new_quantity))
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -385,52 +325,29 @@ pub async fn adjust_stock(c: Ctx, Json(body): Json<Value>) -> Result<Json<Adjust
     let moved_by = user.id;
     let reply = c
         .write(move |tx| {
-            let item_active: Option<bool> = tx
-                .query_row(
-                    "SELECT is_active FROM stock_items WHERE id = ?1",
-                    [stock_item_id],
-                    |x| x.get(0),
-                )
-                .optional()?;
-            if item_active != Some(true) {
+            if !twb_stock::items::find(tx, stock_item_id)?.is_some_and(|item| item.is_active) {
                 return Err(not_found("Item not found or inactive"));
             }
-            let warehouse_active: Option<bool> = tx
-                .query_row(
-                    "SELECT is_active FROM warehouses WHERE id = ?1",
-                    [warehouse_id],
-                    |x| x.get(0),
-                )
-                .optional()?;
-            if warehouse_active != Some(true) {
+            if !twb_stock::warehouses::find(tx, warehouse_id)?.is_some_and(|w| w.is_active) {
                 return Err(not_found("Warehouse not found or inactive"));
             }
-            let (movement_id, new_quantity) = record_movement(
+            let movement = twb_stock::movements::create_adjustment(
                 tx,
-                "adjustment",
                 stock_item_id,
                 warehouse_id,
                 quantity,
+                Some(reason.clone()),
+                notes.clone(),
+                None,
                 moved_by,
-                None,
-                None,
-                Some(&reason),
-                notes.as_deref(),
             )?;
-            tx.log(
-                twb_core::Change::created("stock_movement", movement_id, "Kiosk stock adjustment")
-                    .after(&json!({
-                        "movement_type": "adjustment",
-                        "stock_item_id": stock_item_id,
-                        "warehouse_id": warehouse_id,
-                        "quantity": quantity,
-                    })),
-            )?;
+            let new_quantity =
+                twb_stock::movements::stock_row(tx, warehouse_id, stock_item_id)?.quantity_on_hand;
             tx.event(
                 "stock_movement.kiosk_adjustment",
                 json!({
-                    "id": movement_id,
-                    "movement_id": movement_id,
+                    "id": movement.id,
+                    "movement_id": movement.id,
                     "stock_item_id": stock_item_id,
                     "warehouse_id": warehouse_id,
                     "quantity": quantity,
@@ -438,7 +355,7 @@ pub async fn adjust_stock(c: Ctx, Json(body): Json<Value>) -> Result<Json<Adjust
             )?;
             Ok(AdjustReply {
                 success: true,
-                movement_id,
+                movement_id: movement.id,
                 new_quantity,
                 message: "Stock adjustment recorded successfully".to_owned(),
             })
@@ -484,92 +401,47 @@ pub async fn transfer_stock(c: Ctx, Json(body): Json<Value>) -> Result<Json<Tran
     let moved_by = user.id;
     let reply = c
         .write(move |tx| {
-            let item_active: Option<bool> = tx
-                .query_row(
-                    "SELECT is_active FROM stock_items WHERE id = ?1",
-                    [stock_item_id],
-                    |x| x.get(0),
-                )
-                .optional()?;
-            if item_active != Some(true) {
+            if !twb_stock::items::find(tx, stock_item_id)?.is_some_and(|item| item.is_active) {
                 return Err(not_found("Item not found or inactive"));
             }
-            let from_active: Option<bool> = tx
-                .query_row(
-                    "SELECT is_active FROM warehouses WHERE id = ?1",
-                    [from_warehouse_id],
-                    |x| x.get(0),
-                )
-                .optional()?;
-            if from_active != Some(true) {
+            if !twb_stock::warehouses::find(tx, from_warehouse_id)?.is_some_and(|w| w.is_active) {
                 return Err(not_found("Source warehouse not found or inactive"));
             }
-            let to_active: Option<bool> = tx
+            if !twb_stock::warehouses::find(tx, to_warehouse_id)?.is_some_and(|w| w.is_active) {
+                return Err(not_found("Destination warehouse not found or inactive"));
+            }
+            let available: Option<Dec4> = tx
                 .query_row(
-                    "SELECT is_active FROM warehouses WHERE id = ?1",
-                    [to_warehouse_id],
+                    "SELECT quantity_on_hand - quantity_reserved FROM warehouse_stock
+                     WHERE warehouse_id = ?1 AND stock_item_id = ?2",
+                    params![from_warehouse_id, stock_item_id],
                     |x| x.get(0),
                 )
                 .optional()?;
-            if to_active != Some(true) {
-                return Err(not_found("Destination warehouse not found or inactive"));
-            }
-            let from_stock: Option<(Dec4, Dec4)> = tx
-                .query_row(
-                    "SELECT quantity_on_hand, quantity_reserved FROM warehouse_stock
-                     WHERE warehouse_id = ?1 AND stock_item_id = ?2",
-                    params![from_warehouse_id, stock_item_id],
-                    |x| Ok((x.get(0)?, x.get(1)?)),
-                )
-                .optional()?;
-            let available = match from_stock {
-                Some((on_hand, reserved)) => on_hand.sub(reserved)?,
-                None => return Err(bad("Insufficient stock available")),
-            };
-            if available < quantity {
+            if !available.is_some_and(|avail| avail >= quantity) {
                 return Err(bad("Insufficient stock available"));
             }
-            let reference_id = tx.now().unix().saturating_mul(1000);
-            let (out_id, from_quantity) = record_movement(
+            let (reference_id, out_id, _in_id) = twb_stock::movements::create_transfer(
                 tx,
-                "transfer",
                 stock_item_id,
                 from_warehouse_id,
-                quantity.neg()?,
-                moved_by,
-                Some("transfer"),
-                Some(reference_id),
-                Some("Transfer out"),
-                notes.as_deref(),
-            )?;
-            let (_in_id, to_quantity) = record_movement(
-                tx,
-                "transfer",
-                stock_item_id,
                 to_warehouse_id,
                 quantity,
                 moved_by,
-                Some("transfer"),
-                Some(reference_id),
-                Some("Transfer in"),
-                notes.as_deref(),
+                notes.clone(),
+                None,
             )?;
-            tx.log(
-                twb_core::Change::created("stock_movement", out_id, "Kiosk stock transfer").after(
-                    &json!({
-                        "movement_type": "transfer",
-                        "stock_item_id": stock_item_id,
-                        "from_warehouse_id": from_warehouse_id,
-                        "to_warehouse_id": to_warehouse_id,
-                        "quantity": quantity,
-                    }),
-                ),
-            )?;
+            let from_quantity =
+                twb_stock::movements::stock_row(tx, from_warehouse_id, stock_item_id)?
+                    .quantity_on_hand;
+            let to_quantity = twb_stock::movements::stock_row(tx, to_warehouse_id, stock_item_id)?
+                .quantity_on_hand;
             tx.event(
                 "stock_movement.kiosk_transfer",
                 json!({
                     "id": out_id,
                     "movement_id": out_id,
+                    "reference_id": reference_id,
                     "stock_item_id": stock_item_id,
                     "from_warehouse_id": from_warehouse_id,
                     "to_warehouse_id": to_warehouse_id,
