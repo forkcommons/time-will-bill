@@ -1,6 +1,6 @@
 // Shared pieces of the time screens.
 import { useEffect, useState, type KeyboardEvent } from "react";
-import { api, Badge, Button, t, useSettings, useToast, type Tone } from "../../kit";
+import { api, Badge, Button, Dialog, ErrorBox, Stack, t, useSettings, useToast, type Tone } from "../../kit";
 import type { Entry } from "./types/index.ts";
 
 export const entriesApi = "/api/v1/time-entries";
@@ -200,6 +200,65 @@ export function invalidateTimer(client: { invalidateQueries: (args: { queryKey: 
     client.invalidateQueries({ queryKey: ["time-entries"] }),
     client.invalidateQueries({ queryKey: ["timesheet"] }),
   ]);
+}
+
+/** The small Create Task window of the timesheet day and week entry: a name in the chosen project. */
+export function NewTaskDialog({ open, projectId, onClose, onCreated }: {
+  open: boolean;
+  projectId: number | null;
+  onClose: () => void;
+  onCreated: (task: { id: number; name: string }) => void;
+}) {
+  const toast = useToast();
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const submit = async () => {
+    if (!name.trim() || !projectId) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const reply = await api.post<{ task?: { id: number; name: string }; id?: number; name?: string }>("/api/tasks/create", {
+        name: name.trim(),
+        project_id: projectId,
+      });
+      const task = reply.task ?? { id: Number(reply.id), name: String(reply.name ?? name.trim()) };
+      toast(t("Task created"));
+      setName("");
+      onCreated(task);
+      onClose();
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog
+      open={open}
+      title={t("Create Task")}
+      onClose={() => {
+        if (busy) return;
+        setError(null);
+        onClose();
+      }}
+      actions={
+        <>
+          <Button onClick={onClose}>{t("Cancel")}</Button>
+          <Button variant="primary" disabled={busy || !name.trim() || !projectId} onClick={() => void submit()}>{t("Create Task")}</Button>
+        </>
+      }
+    >
+      <Stack gap="small">
+        <ErrorBox error={error} />
+        <label className="field">
+          <span>{t("Task Name")}</span>
+          <input type="text" value={name} autoFocus onChange={(e) => setName(e.target.value)} />
+          <span className="help">{t("Tasks belong to a project. Other details can be filled later.")}</span>
+        </label>
+      </Stack>
+    </Dialog>
+  );
 }
 
 export { api, Button, t };

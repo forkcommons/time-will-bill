@@ -246,7 +246,6 @@ twb_core::export_types!(
     store::Entry,
     store::BulkResult,
     extras::Favorite,
-    extras::Approval,
     extras::FocusSession,
     extras::FocusSummary,
     extras::UserChoice,
@@ -270,6 +269,7 @@ twb_core::export_types!(
     api::TimerPageProject,
     api::TimerPageSettings,
     api::FormOptions,
+    api::CustomFieldChoice,
 );
 
 #[cfg(test)]

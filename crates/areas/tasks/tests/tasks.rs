@@ -1757,3 +1757,239 @@ async fn a_task_with_comments_is_skipped_by_bulk_delete_not_stopping_the_rest() 
     let single = w.ann.delete(&format!("{API}/{b}")).await;
     assert_eq!(single.status, 409, "{}", single.json);
 }
+
+#[tokio::test]
+async fn moving_a_task_moves_its_open_hours_reprices_them_and_says_how_many_stayed() {
+    let w = world().await;
+    let ann = &w.ann;
+    let id = make_task(ann, w.project, json!({"name": "Moving"})).await;
+    let project = w.project;
+    let other = w.other_project;
+    let ann_id = ann.user_id;
+    w.app
+        .write(move |tx| {
+            tx.execute(
+                "UPDATE projects SET hourly_rate = 1000000 WHERE id = ?1",
+                [project],
+            )?;
+            tx.execute(
+                "UPDATE projects SET hourly_rate = 1500000 WHERE id = ?1",
+                [other],
+            )?;
+            Ok(())
+        })
+        .await;
+    let open = {
+        let app = &w.app;
+        let entry = |date: &'static str, start: &'static str, end: &'static str| async move {
+            app.write(move |tx| {
+                tx.execute(
+                    "INSERT INTO time_entries (user_id, project_id, task_id, work_date, start_time, end_time,
+                         duration_seconds, billable, created_at, updated_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, 3600, 1, ?7, ?7)",
+                    twb_core::rusqlite::params![
+                        ann_id,
+                        project,
+                        id,
+                        date,
+                        format!("{date}T{start}:00Z"),
+                        format!("{date}T{end}:00Z"),
+                        tx.now()
+                    ],
+                )?;
+                Ok(tx.last_insert_rowid())
+            })
+            .await
+        };
+        let open = entry("2026-03-04", "09:00", "10:00").await;
+        let billed = entry("2026-03-04", "11:00", "12:00").await;
+        let closed = entry("2026-03-11", "09:00", "10:00").await;
+        (open, billed, closed)
+    };
+    let (_open_id, billed_id, closed_id) = open;
+    w.app
+        .write(move |tx| {
+            let now = tx.now();
+            tx.execute(
+                "INSERT INTO invoices (invoice_number, project_id, client_name, client_id, status, issue_date, due_date, created_by, created_at, updated_at)
+                 VALUES ('2026-010', ?1, 'Example Client', (SELECT client_id FROM projects WHERE id = ?1), 'sent', '2026-03-04', '2026-04-04', ?2, ?3, ?3)",
+                twb_core::rusqlite::params![project, ann_id, now],
+            )?;
+            let invoice = tx.last_insert_rowid();
+            tx.execute(
+                "INSERT INTO invoice_time_links (time_entry_id, invoice_id, hours, created_at) VALUES (?1, ?2, 10000, ?3)",
+                twb_core::rusqlite::params![billed_id, invoice, now],
+            )?;
+            tx.execute(
+                "INSERT INTO timesheet_periods (user_id, period_type, period_start, period_end, status, created_at, updated_at)
+                 VALUES (?1, 'weekly', '2026-03-09', '2026-03-15', 'closed', ?2, ?2)",
+                twb_core::rusqlite::params![ann_id, now],
+            )?;
+            Ok(())
+        })
+        .await;
+    let changed = ann
+        .put(&format!("{API}/{id}"), json!({"project_id": other}))
+        .await;
+    assert_eq!(changed.status, 200, "{}", changed.json);
+    assert_eq!(changed.json["task"]["project_id"], other);
+    assert_eq!(changed.json["entries_moved"], 1);
+    assert_eq!(changed.json["entries_stayed"], 2);
+    let (open_project, open_rate, billed_project, closed_project): (i64, Option<i64>, i64, i64) = w
+        .app
+        .read({
+            let ids = (open.0, billed_id, closed_id);
+            move |r| {
+                let one = |entry_id: i64| -> twb_core::Result<(i64, Option<i64>)> {
+                    Ok(r.query_row(
+                        "SELECT project_id, billable_rate FROM time_entries WHERE id = ?1",
+                        [entry_id],
+                        |x| Ok((x.get(0)?, x.get(1)?)),
+                    )?)
+                };
+                let (project, rate) = one(ids.0)?;
+                let billed = one(ids.1)?.0;
+                let closed = one(ids.2)?.0;
+                Ok((project, rate, billed, closed))
+            }
+        })
+        .await;
+    assert_eq!(open_project, other);
+    assert_eq!(open_rate, Some(1_500_000));
+    assert_eq!(billed_project, w.project);
+    assert_eq!(closed_project, w.project);
+
+    // The bulk door reports the same counts.
+    let second = make_task(ann, w.project, json!({"name": "Bulk moving"})).await;
+    w.app
+        .write(move |tx| {
+            tx.execute(
+                "INSERT INTO time_entries (user_id, project_id, task_id, work_date, start_time, end_time,
+                     duration_seconds, billable, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, '2026-03-04', '2026-03-04T13:00:00Z', '2026-03-04T14:00:00Z',
+                     3600, 1, ?4, ?4)",
+                twb_core::rusqlite::params![ann_id, project, second, tx.now()],
+            )?;
+            Ok(())
+        })
+        .await;
+    let bulk = ann
+        .post(
+            &format!("{API}/bulk-move-project"),
+            json!({"task_ids": [second], "project_id": other}),
+        )
+        .await;
+    assert_eq!(bulk.status, 200, "{}", bulk.json);
+    assert_eq!(bulk.json["entries_moved"], 1);
+    assert_eq!(bulk.json["entries_stayed"], 0);
+}
+
+#[tokio::test]
+async fn deleting_a_task_detaches_optional_links_and_names_what_stops_it() {
+    let w = world().await;
+    let ann = &w.ann;
+    let id = make_task(ann, w.project, json!({"name": "Linked"})).await;
+    let owner = ann.user_id;
+    let project = w.project;
+    w.app
+        .write(move |tx| {
+            let now = tx.now();
+            tx.execute(
+                "INSERT INTO calendar_events (user_id, title, start_time, end_time, task_id, created_at, updated_at)
+                 VALUES (?1, 'Review', '2026-03-04T09:00:00Z', '2026-03-04T10:00:00Z', ?2, ?3, ?3)",
+                twb_core::rusqlite::params![owner, id, now],
+            )?;
+            tx.execute(
+                "INSERT INTO issues (client_id, task_id, title, created_at, updated_at)
+                 VALUES ((SELECT client_id FROM projects WHERE id = ?1), ?2, 'Issue', ?3, ?3)",
+                twb_core::rusqlite::params![project, id, now],
+            )?;
+            tx.execute(
+                "INSERT INTO focus_sessions (user_id, task_id, started_at, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?3, ?3)",
+                twb_core::rusqlite::params![owner, id, now],
+            )?;
+            tx.execute(
+                "INSERT INTO time_entry_templates (user_id, name, task_id, created_at, updated_at)
+                 VALUES (?1, 'Template', ?2, ?3, ?3)",
+                twb_core::rusqlite::params![owner, id, now],
+            )?;
+            tx.execute(
+                "INSERT INTO recurring_blocks (user_id, project_id, task_id, name, start_time_local, end_time_local, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, 'Block', '09:00', '10:00', ?4, ?4)",
+                twb_core::rusqlite::params![owner, project, id, now],
+            )?;
+            tx.execute(
+                "INSERT INTO activitywatch_rules (user_id, name, pattern_value, task_id, created_at, updated_at)
+                 VALUES (?1, 'Rule', 'Code', ?2, ?3, ?3)",
+                twb_core::rusqlite::params![owner, id, now],
+            )?;
+            tx.execute(
+                "INSERT INTO pending_activities (user_id, started_at, suggested_task_id, created_at)
+                 VALUES (?1, ?2, ?3, ?2)",
+                twb_core::rusqlite::params![owner, now, id],
+            )?;
+            tx.execute(
+                "INSERT INTO task_activities (task_id, event, created_at) VALUES (?1, 'created', ?2)",
+                twb_core::rusqlite::params![id, now],
+            )?;
+            Ok(())
+        })
+        .await;
+    let deleted = ann.delete(&format!("{API}/{id}")).await;
+    assert_eq!(deleted.status, 200, "{}", deleted.json);
+    let linked: (i64, i64, i64, i64, i64, i64, i64, i64) = w
+        .app
+        .read(move |r| {
+            let count =
+                |sql: &str| -> twb_core::Result<i64> { Ok(r.query_row(sql, [id], |x| x.get(0))?) };
+            Ok((
+                count("SELECT count(*) FROM calendar_events WHERE task_id = ?1")?,
+                count("SELECT count(*) FROM issues WHERE task_id = ?1")?,
+                count("SELECT count(*) FROM focus_sessions WHERE task_id = ?1")?,
+                count("SELECT count(*) FROM time_entry_templates WHERE task_id = ?1")?,
+                count("SELECT count(*) FROM recurring_blocks WHERE task_id = ?1")?,
+                count("SELECT count(*) FROM activitywatch_rules WHERE task_id = ?1")?,
+                count("SELECT count(*) FROM pending_activities WHERE suggested_task_id = ?1")?,
+                count("SELECT count(*) FROM task_activities WHERE task_id = ?1")?,
+            ))
+        })
+        .await;
+    assert_eq!(linked, (0, 0, 0, 0, 0, 0, 0, 0));
+    // The rows themselves still exist.
+    let kept: (i64, i64, i64, i64, i64, i64, i64) = w
+        .app
+        .read(move |r| {
+            let count =
+                |sql: &str| -> twb_core::Result<i64> { Ok(r.query_row(sql, [], |x| x.get(0))?) };
+            Ok((
+                count("SELECT count(*) FROM calendar_events WHERE title = 'Review'")?,
+                count("SELECT count(*) FROM issues WHERE title = 'Issue'")?,
+                count("SELECT count(*) FROM focus_sessions")?,
+                count("SELECT count(*) FROM time_entry_templates WHERE name = 'Template'")?,
+                count("SELECT count(*) FROM recurring_blocks WHERE name = 'Block'")?,
+                count("SELECT count(*) FROM activitywatch_rules WHERE name = 'Rule'")?,
+                count("SELECT count(*) FROM pending_activities")?,
+            ))
+        })
+        .await;
+    assert_eq!(kept, (1, 1, 1, 1, 1, 1, 1));
+
+    // Hours stop the delete with a clear text.
+    let with_hours = make_task(ann, w.project, json!({"name": "Has hours"})).await;
+    hours(
+        &w.app,
+        owner,
+        with_hours,
+        w.project,
+        "2026-03-04",
+        3600,
+        true,
+    )
+    .await;
+    let refused = ann.delete(&format!("{API}/{with_hours}")).await;
+    assert_eq!(refused.status, 409, "{}", refused.json);
+    let message = refused.json["error"].as_str().unwrap_or("");
+    assert!(message.contains("time entries"), "{message}");
+    assert!(message.contains("Move or delete"), "{message}");
+}

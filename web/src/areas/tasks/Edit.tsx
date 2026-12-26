@@ -46,12 +46,17 @@ function EditForm({ task, options }: { task: Task; options: TaskOptions }) {
   const save = async (values: Values) => {
     const projectId = selectedProjectId(values);
     if (projectId === null) return;
-    await api.put(`${tasksApi}/${task.id}`, taskInputFromForm(values, options, projectId));
+    const reply = await api.put<{ entries_moved?: number; entries_stayed?: number }>(`${tasksApi}/${task.id}`, taskInputFromForm(values, options, projectId));
     await Promise.all([
       client.invalidateQueries({ queryKey: ["tasks"] }),
       client.invalidateQueries({ queryKey: ["my-tasks"] }),
+      client.invalidateQueries({ queryKey: ["time-entries"] }),
     ]);
-    toast(t("Task updated successfully"));
+    if (projectId !== task.project_id && (reply.entries_moved !== undefined || reply.entries_stayed !== undefined)) {
+      toast(t("Moved {moved} time entries to the new project. {stayed} stayed.", { moved: reply.entries_moved ?? 0, stayed: reply.entries_stayed ?? 0 }));
+    } else {
+      toast(t("Task updated successfully"));
+    }
     await navigate(`/tasks/${task.id}`);
   };
 

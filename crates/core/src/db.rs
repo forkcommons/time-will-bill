@@ -146,6 +146,7 @@ impl Db {
     }
 
     /// Closes every connection now, so that Windows lets go of the database file.
+    #[cfg(feature = "testing")]
     pub(crate) fn close(&self) {
         if let Ok(mut writer) = self.0.writer.lock() {
             *writer = None;

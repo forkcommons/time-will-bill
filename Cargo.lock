@@ -5302,12 +5302,16 @@ dependencies = [
 name = "twb-calendar"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "rusqlite",
  "serde",
  "serde_json",
  "tokio",
  "ts-rs",
  "twb-core",
+ "twb-settings",
+ "twb-time",
+ "twb-timeoff",
 ]
 
 [[package]]
@@ -5572,6 +5576,7 @@ dependencies = [
  "tokio",
  "ts-rs",
  "twb-core",
+ "twb-tasks",
 ]
 
 [[package]]
@@ -5830,12 +5835,14 @@ dependencies = [
 name = "twb-repeattasks"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "rusqlite",
  "serde",
  "serde_json",
  "tokio",
  "ts-rs",
  "twb-core",
+ "twb-tasks",
 ]
 
 [[package]]
@@ -6022,6 +6029,7 @@ dependencies = [
  "tokio",
  "ts-rs",
  "twb-core",
+ "twb-time",
 ]
 
 [[package]]
@@ -6048,6 +6056,7 @@ dependencies = [
  "ts-rs",
  "twb-approvals",
  "twb-core",
+ "twb-notes",
  "twb-pdf",
  "twb-prices",
  "twb-projects",
