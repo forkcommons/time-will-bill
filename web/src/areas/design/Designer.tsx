@@ -88,6 +88,20 @@ function elementLabel(element: DesignElement): string {
   return element.type;
 }
 
+function overlapBox(element: DesignElement): { w: number; h: number } {
+  if (element.type === "text") {
+    const style = styleOf(element);
+    const size = numOf(style.size, 10);
+    const plain = strOf(element.text).replace(/\{\{[^}]*\}\}/g, "Sample").replace(/\{%[^%]*%\}/g, "");
+    const lines = plain.split("\n");
+    const longest = Math.max(1, ...lines.map((line) => line.length));
+    const w = Math.min(numOf(element.width, 400), Math.max(20, longest * size * 0.55));
+    const h = numOf(element.height) > 0 ? numOf(element.height) : Math.max(1, lines.length) * size * 1.25;
+    return { w, h };
+  }
+  return elementBox(element);
+}
+
 function elementBox(element: DesignElement): { w: number; h: number } {
   const w = numOf(element.width, element.type === "text" ? 400 : element.type === "table" ? 515 : 100);
   const h = numOf(element.height, element.type === "circle" ? w : element.type === "line" ? 1 : element.type === "qr_code" ? 80 : element.type === "barcode" ? 50 : element.type === "text" ? 20 : 100);
@@ -169,14 +183,13 @@ export default function Designer() {
   const [design, setDesign] = useState<DesignData | null>(null);
   const [dateFormat, setDateFormat] = useState("%d.%m.%Y");
   const [selected, setSelected] = useState<number | null>(null);
-  const [zoom, setZoom] = useState(0.75);
+  const [zoom, setZoom] = useState(0.45);
   const [snapGrid, setSnapGrid] = useState(true);
   const [smart, setSmart] = useState(true);
   const [guides, setGuides] = useState<Guide[]>([]);
   const [dirty, setDirty] = useState(false);
   const [paletteTab, setPaletteTab] = useState("elements");
   const [search, setSearch] = useState("");
-  const [codeOpen, setCodeOpen] = useState(false);
   const [resetOpen, setResetOpen] = useState(false);
   const [clearOpen, setClearOpen] = useState(false);
   const [preview, setPreview] = useState<PreviewState>({ open: false, url: null, loading: false, error: null, zoom: 1 });
@@ -186,6 +199,7 @@ export default function Designer() {
   const future = useRef<DesignData[]>([]);
   const clipboard = useRef<DesignElement | null>(null);
   const loadedSize = useRef<string | null>(null);
+  const fittedSize = useRef<string | null>(null);
   const drag = useRef<DragState | null>(null);
   const pageRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -218,6 +232,13 @@ export default function Designer() {
   }, [q.data]);
 
   const points = pagePoints(pageSize);
+  useEffect(() => {
+    if (!design || fittedSize.current === pageSize) return;
+    const width = viewportRef.current?.clientWidth;
+    if (!width) return;
+    fittedSize.current = pageSize;
+    setZoom(Math.min(1, Math.max(0.25, (width - 24) / points.width)));
+  }, [design, pageSize, points.width]);
   const margin = design?.page.margin ?? { top: 20, right: 20, bottom: 20, left: 20 };
   const marginPt = { top: (margin.top / 25.4) * 72, right: (margin.right / 25.4) * 72, bottom: (margin.bottom / 25.4) * 72, left: (margin.left / 25.4) * 72 };
 
@@ -585,12 +606,16 @@ export default function Designer() {
   for (let i = 0; i < design.elements.length; i++) {
     const a = design.elements[i];
     if (!a || a.hidden || a.type === "line" || a.type === "spacer") continue;
-    const ab = elementBox(a);
+    const ab = overlapBox(a);
     for (let j = i + 1; j < design.elements.length; j++) {
       const b = design.elements[j];
       if (!b || b.hidden || b.type === "line" || b.type === "spacer") continue;
-      const bb = elementBox(b);
-      const overlap = numOf(a.x) < numOf(b.x) + bb.w && numOf(b.x) < numOf(a.x) + ab.w && numOf(a.y) < numOf(b.y) + bb.h && numOf(b.y) < numOf(a.y) + ab.h;
+      const bb = overlapBox(b);
+      const overlap =
+        numOf(a.x) + 0.5 < numOf(b.x) + bb.w &&
+        numOf(b.x) + 0.5 < numOf(a.x) + ab.w &&
+        numOf(a.y) + 0.5 < numOf(b.y) + bb.h &&
+        numOf(b.y) + 0.5 < numOf(a.y) + ab.h;
       if (overlap) warnings.push({ index: i, text: t("Overlaps another element") });
     }
   }
@@ -777,7 +802,6 @@ export default function Designer() {
         back={{ to: "/bill-design", label: t("Bill design") }}
         actions={
           <>
-            <Button onClick={() => setCodeOpen(true)}>{t("View code")}</Button>
             <Button onClick={generatePreview}>{t("Generate preview")}</Button>
             <Button variant="primary" onClick={() => void save()}>{t("Save design")}</Button>
           </>
@@ -1022,9 +1046,9 @@ export default function Designer() {
                 <ul>
                   {warnings.map((w, i) => (
                     <li key={i}>
-                      <button type="button" className="link-btn" onClick={() => setSelected(w.index)}>
+                      <Button small variant="quiet" onClick={() => setSelected(w.index)}>
                         <span data-raw="">{elementLabel(design.elements[w.index] ?? { type: "" })}</span>: {w.text}
-                      </button>
+                      </Button>
                     </li>
                   ))}
                 </ul>
@@ -1041,19 +1065,6 @@ export default function Designer() {
                 <p className="muted">{t("The page is empty. Add elements from the toolbox.")}</p>
               ) : (
                 <Stack gap="small">
-                  {design.elements.map((el, index) => ({ el, index })).reverse().map(({ el, index }) => (
-                    <div key={index} className="row" style={{ gap: "0.25rem" }}>
-                      <button
-                        type="button"
-                        className={index === selected ? "btn small primary" : "btn small"}
-                        style={{ flex: 1, justifyContent: "flex-start" }}
-                        onClick={() => setSelected(index)}
-                      >
-                        <span data-raw="">{elementLabel(el)}</span>
-                      </button>
-                      <Button small onClick={() => toggleHidden(index)}>{el.hidden ? t("Show") : t("Hide")}</Button>
-                    </div>
-                  ))}
                   {selected !== null && (
                     <div className="row">
                       <Button small onClick={() => moveLayer("up")}>{t("Move up")}</Button>
@@ -1062,22 +1073,31 @@ export default function Designer() {
                       <Button small onClick={() => moveLayer("bottom")}>{t("Move to bottom")}</Button>
                     </div>
                   )}
+                  <div role="region" aria-label={t("Layers")} tabIndex={0} style={{ maxHeight: "18rem", overflow: "auto" }}>
+                    <Stack gap="small">
+                      {design.elements.map((el, index) => ({ el, index })).reverse().map(({ el, index }) => (
+                        <div key={index} className="row" style={{ gap: "0.25rem", flexWrap: "nowrap" }}>
+                          <Button
+                            small
+                            variant={index === selected ? "primary" : "plain"}
+                            style={{ flex: 1, minWidth: 0, justifyContent: "flex-start", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", display: "block" }}
+                            onClick={() => setSelected(index)}
+                            title={elementLabel(el)}
+                            data-raw=""
+                          >
+                            <span data-raw="">{elementLabel(el)}</span>
+                          </Button>
+                          <Button small onClick={() => toggleHidden(index)}>{el.hidden ? t("Show") : t("Hide")}</Button>
+                        </div>
+                      ))}
+                    </Stack>
+                  </div>
                 </Stack>
               )}
             </div>
           </Stack>
         </Card>
       </div>
-
-      <Dialog open={codeOpen} onClose={() => setCodeOpen(false)} title={t("Generated design JSON")} wide>
-        <textarea
-          readOnly
-          rows={16}
-          aria-label={t("Generated design JSON")}
-          value={JSON.stringify(design, null, 2)}
-          style={{ inlineSize: "100%", fontFamily: "monospace", fontSize: "0.8rem" }}
-        />
-      </Dialog>
 
       <Dialog
         open={resetOpen}

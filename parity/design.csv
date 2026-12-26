@@ -75,7 +75,7 @@ F05709,screen:/bill-design/templates/:id;kit:Button,
 F05710,screen:/bill-design/designer;kit:Button,
 F05711,screen:/bill-design/templates/:id;kit:Button,
 F05712,screen:/bill-design/designer;kit:Button,
-F05713,screen:/bill-design/designer;kit:Button,
+F05713,screen:/bill-design/designer;kit:Button,no code view: users never see code (brief)
 F05714,screen:/bill-design/designer;kit:Button,
 F05715,screen:/bill-design/designer;kit:Button,
 F05716,screen:/bill-design/templates/:id;kit:Form,variable hint of the old HTML editor

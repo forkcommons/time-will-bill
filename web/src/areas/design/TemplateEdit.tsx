@@ -63,6 +63,7 @@ export default function TemplateEdit() {
   const client = useQueryClient();
   const toast = useToast();
   const [asking, setAsking] = useState(false);
+  const [draft, setDraft] = useState<Values | null>(null);
   const [preview, setPreview] = useState<{ open: boolean; url: string | null; error: unknown; busy: boolean }>({
     open: false,
     url: null,
@@ -101,13 +102,14 @@ export default function TemplateEdit() {
   });
 
   const showPreview = async () => {
+    const current = draft ?? values;
     const look = template?.look ?? {};
     setPreview({ open: true, url: null, error: null, busy: true });
     try {
       const blob = await postPdf("/api/v1/bill-design/preview", {
-        preset: look.preset ?? "",
-        accent: look.accent ?? "",
-        font: look.font ?? "",
+        preset: String(current.preset ?? look.preset ?? ""),
+        accent: String(current.accent ?? look.accent ?? ""),
+        font: String(current.font ?? look.font ?? ""),
         size: "A4",
       });
       setPreview((old) => {
@@ -137,6 +139,7 @@ export default function TemplateEdit() {
         <Form
           fields={fields}
           values={values}
+          onChange={setDraft}
           submitLabel={t("Save")}
           cancelLabel={t("Cancel")}
           onCancel={() => void navigate("/bill-design/templates")}
