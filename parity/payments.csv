@@ -1,0 +1,221 @@
+id,where,note
+F07553,route:DELETE /api/v1/payments/{id},delete a payment
+F07554,route:GET /api/v1/analytics/payment-summary,payment summary
+F07555,route:GET /api/v1/analytics/payments-by-method,payments by method
+F07556,route:GET /api/v1/analytics/payments-by-status,payments by status
+F07557,route:GET /api/v1/analytics/payments-over-time,payments over time
+F07558,route:GET /api/v1/analytics/revenue-vs-payments,revenue vs payments
+F07559,route:GET /api/v1/payments/stats,payment stats
+F07560,route:GET /api/v1/payments,list payments
+F07561,route:GET /api/v1/payments/{id},get a payment
+F07562,route:PATCH /api/v1/payments/{id};route:PUT /api/v1/payments/{id},update a payment
+F07563,route:POST /api/v1/payments,create a payment
+F07564,route:POST /api/v1/payments/bulk-delete;test:twb-payments::updating_refunding_and_deleting_a_payment_moves_the_bill_back_and_forth,payment_ids[]
+F07565,route:POST /api/v1/payments/bulk-status;test:twb-payments::updating_refunding_and_deleting_a_payment_moves_the_bill_back_and_forth,"payment_ids[], status"
+F07566,route:POST /api/v1/payments;test:twb-payments::partial_and_pending_payments_add_up_and_overpayment_is_named,"payment_date, currency, method, reference, notes, status"
+F07567,route:POST /api/v1/payments;test:twb-payments::partial_and_pending_payments_add_up_and_overpayment_is_named,"invoice_id, amount, currency, payment_date, method, reference, notes, status, gateway_transaction_id, gateway_fee"
+F07568,route:PUT /api/v1/payments/{id};route:PATCH /api/v1/payments/{id};test:twb-payments::updating_refunding_and_deleting_a_payment_moves_the_bill_back_and_forth,edit fields
+F07569,route:GET /api/v1/payments/export;test:twb-payments::stats_analytics_and_exports_work,export filters
+F07570,route:GET /api/v1/payments;test:twb-payments::another_persons_payment_is_not_found_and_prices_are_hidden,"invoice_id, page, per_page"
+F07571,route:GET /api/v1/payments;test:twb-payments::partial_and_pending_payments_add_up_and_overpayment_is_named,"status, method, date_from, date_to, invoice_id"
+F07572,route:GET /api/v1/payments/stats;test:twb-payments::stats_analytics_and_exports_work,"date_from, date_to"
+F07573,merged:F07746,client portal return; the ledger row is made by ensure_payment_ledger
+F07574,route:GET /api/v1/analytics/payment-summary,days
+F07575,route:GET /api/v1/analytics/payments-by-method,days
+F07576,route:GET /api/v1/analytics/payments-by-status,days
+F07577,route:GET /api/v1/analytics/payments-over-time,days
+F07578,route:POST /api/v1/payments/{id}/refund;test:twb-payments::updating_refunding_and_deleting_a_payment_moves_the_bill_back_and_forth,reason
+F07579,route:GET /api/v1/analytics/revenue-vs-payments,days
+F07580,route:DELETE /api/v1/payments/{id};screen:/payments/*;test:twb-payments::updating_refunding_and_deleting_a_payment_moves_the_bill_back_and_forth,delete payment
+F07581,route:POST /api/v1/payments/{id}/refund;screen:/payments/*;test:twb-payments::updating_refunding_and_deleting_a_payment_moves_the_bill_back_and_forth,refund payment
+F07582,route:POST /api/v1/payments/bulk-delete;screen:/payments;test:twb-payments::updating_refunding_and_deleting_a_payment_moves_the_bill_back_and_forth,bulk delete
+F07583,route:POST /api/v1/payments/bulk-status;screen:/payments;test:twb-payments::updating_refunding_and_deleting_a_payment_moves_the_bill_back_and_forth,bulk status
+F07584,column:invoices.payment_details_text,bill design payment_details reads the bill payment details
+F07585,column:invoices.notes,bill design payment_purpose reads the bill notes
+F07586,screen:/payments;kit:DataTable,bulk actions in the selection bar
+F07587,screen:/payments/new;screen:/payments/*,Cancel button
+F07588,screen:/payments,bulk status actions
+F07589,screen:/payments,bulk delete action
+F07590,screen:/payments/*;kit:ConfirmDelete,delete payment asks first
+F07591,screen:/payments,export link
+F07592,screen:/payments;route:GET /api/v1/payments/export,Excel export
+F07593,screen:/payments;kit:DataTable,filters in the list
+F07594,screen:/payments/new,Record Payment submit
+F07595,screen:/payments,Record Payment button
+F07596,screen:/payments/*,Refund Payment button
+F07597,screen:/payments;kit:DataTable,filters always shown on the list
+F07598,screen:/payments/*,Update Payment submit
+F07599,screen:/payments,bulk status update
+F07600,merged:F07752;test:twb-payments::partial_and_pending_payments_add_up_and_overpayment_is_named,invoice becomes paid or stays cancelled
+F07601,merged:F07692;test:twb-payments::partial_and_pending_payments_add_up_and_overpayment_is_named,create_payment result
+F07602,test:twb-payments::partial_and_pending_payments_add_up_and_overpayment_is_named;test:twb-payments::a_draft_asking_for_approval_cannot_be_paid,fully_paid / overpaid
+F07603,test:twb-payments::partial_and_pending_payments_add_up_and_overpayment_is_named;test:twb-payments::a_draft_asking_for_approval_cannot_be_paid,fully_paid / overpaid
+F07604,test:twb-payments::wrong_input_and_a_cancelled_bill_are_refused;test:twb-payments::partial_and_pending_payments_add_up_and_overpayment_is_named,cancelled / paid
+F07605,route:POST /api/v1/payments;test:twb-payments::partial_and_pending_payments_add_up_and_overpayment_is_named,create_payment success shape
+F07606,test:twb-payments::stripe_calls_follow_the_documented_shape_through_a_stand_in;test:twb-payments::stripe_amounts_use_the_currency_smallest_unit,create_payment_intent fields
+F07607,test:twb-payments::stats_analytics_and_exports_work;route:GET /api/v1/payments/export,"amount, gateway fee and net columns"
+F07608,test:twb-payments::updating_refunding_and_deleting_a_payment_moves_the_bill_back_and_forth;test:twb-payments::partial_and_pending_payments_add_up_and_overpayment_is_named,delete_payment recomputes the bill
+F07609,test:twb-payments::updating_refunding_and_deleting_a_payment_moves_the_bill_back_and_forth;test:twb-payments::partial_and_pending_payments_add_up_and_overpayment_is_named,delete_payment status
+F07610,test:twb-payments::updating_refunding_and_deleting_a_payment_moves_the_bill_back_and_forth;test:twb-payments::partial_and_pending_payments_add_up_and_overpayment_is_named,edit_payment status
+F07611,column:invoices.payment_status,invoice payment status
+F07612,column:invoices.payment_status,invoice payment status
+F07613,route:GET /api/v1/payments;test:twb-payments::wrong_input_and_a_cancelled_bill_are_refused,payment statuses
+F07614,test:twb-payments::stats_analytics_and_exports_work;route:GET /api/v1/analytics/payment-summary,summary statuses
+F07615,test:twb-payments::gateway_transactions_and_the_provider_registry_work;test:twb-payments::wrong_input_and_a_cancelled_bill_are_refused,process_payment on a cancelled bill is refused
+F07616,test:twb-payments::gateway_transactions_and_the_provider_registry_work;route:POST /api/v1/payments,process_payment result
+F07617,merged:F07752;test:twb-payments::partial_and_pending_payments_add_up_and_overpayment_is_named,bill payment status after a payment
+F07618,merged:F07752;test:twb-payments::partial_and_pending_payments_add_up_and_overpayment_is_named,bill status after a payment
+F07619,test:twb-payments::updating_refunding_and_deleting_a_payment_moves_the_bill_back_and_forth;test:twb-payments::wrong_input_and_a_cancelled_bill_are_refused,refund changes status to refunded
+F07620,test:twb-payments::partial_and_pending_payments_add_up_and_overpayment_is_named;test:twb-payments::a_draft_asking_for_approval_cannot_be_paid,settled bill becomes paid
+F07621,test:twb-payments::updating_refunding_and_deleting_a_payment_moves_the_bill_back_and_forth;test:twb-payments::partial_and_pending_payments_add_up_and_overpayment_is_named,update_payment recomputes the bill
+F07622,test:twb-payments::updating_refunding_and_deleting_a_payment_moves_the_bill_back_and_forth;test:twb-payments::partial_and_pending_payments_add_up_and_overpayment_is_named,update_payment status
+F07623,test:twb-payments::updating_refunding_and_deleting_a_payment_moves_the_bill_back_and_forth;test:twb-payments::partial_and_pending_payments_add_up_and_overpayment_is_named,update_payment statuses
+F07624,route:PUT /api/v1/payments/{id};test:twb-payments::updating_refunding_and_deleting_a_payment_moves_the_bill_back_and_forth,update_payment result
+F07625,test:twb-payments::gateway_transactions_and_the_provider_registry_work;route:GET /api/v1/analytics/payment-summary,update_transaction_status on paid bills
+F07626,column:invoices.payment_status;test:twb-payments::partial_and_pending_payments_add_up_and_overpayment_is_named,payment statuses
+F07627,merged:F07768,"Harvest import constant; import belongs to the harvest area (not built), payments are stored in payments"
+F07628,screen:/payments;test:twb-payments::updating_refunding_and_deleting_a_payment_moves_the_bill_back_and_forth,bulk status choices
+F07629,screen:/payments/new;test:twb-payments::stripe_amounts_use_the_currency_smallest_unit,payment methods
+F07630,screen:/payments/*;test:twb-payments::stripe_amounts_use_the_currency_smallest_unit,payment methods
+F07631,screen:/payments/new;test:twb-payments::wrong_input_and_a_cancelled_bill_are_refused,payment statuses
+F07632,screen:/payments/*;test:twb-payments::wrong_input_and_a_cancelled_bill_are_refused,payment statuses
+F07633,screen:/payments;test:twb-payments::wrong_input_and_a_cancelled_bill_are_refused,payment statuses
+F07634,column:payment_accounts.bank_name,payment_accounts.bank_name
+F07635,column:payment_accounts.billing_entity_id,payment_accounts.billing_entity_id
+F07636,column:payment_accounts.created_at,payment_accounts.created_at
+F07637,column:payment_accounts.currency,payment_accounts.currency
+F07638,column:payment_accounts.details_text,payment_accounts.details_text
+F07639,column:payment_accounts.iban,payment_accounts.iban
+F07640,column:payment_accounts.id,payment_accounts.id
+F07641,column:payment_accounts.status,payment_accounts.status
+F07642,column:payment_accounts.updated_at,payment_accounts.updated_at
+F07643,column:payment_transactions.amount,payment_transactions.amount
+F07644,column:payment_transactions.created_at,payment_transactions.created_at
+F07645,column:payment_transactions.currency,payment_transactions.currency
+F07646,column:payment_transactions.error_code,payment_transactions.error_code
+F07647,column:payment_transactions.error_message,payment_transactions.error_message
+F07648,column:payment_transactions.gateway_fee,payment_transactions.gateway_fee
+F07649,column:payment_transactions.gateway_id,payment_transactions.gateway_id
+F07650,column:payment_transactions.gateway_response,payment_transactions.gateway_response
+F07651,column:payment_transactions.id,payment_transactions.id
+F07652,column:payment_transactions.invoice_id,payment_transactions.invoice_id
+F07653,column:payment_transactions.net_amount,payment_transactions.net_amount
+F07654,column:payment_transactions.payment_method,payment_transactions.payment_method
+F07655,column:payment_transactions.processed_at,payment_transactions.processed_at
+F07656,column:payment_transactions.status,payment_transactions.status
+F07657,column:payment_transactions.transaction_id,payment_transactions.transaction_id
+F07658,column:payment_transactions.updated_at,payment_transactions.updated_at
+F07659,column:payments.amount,payments.amount
+F07660,column:payments.created_at,payments.created_at
+F07661,column:payments.currency,payments.currency
+F07662,column:payments.gateway_fee,payments.gateway_fee
+F07663,column:payments.gateway_transaction_id,payments.gateway_transaction_id
+F07664,column:payments.id,payments.id
+F07665,column:payments.invoice_id,payments.invoice_id
+F07666,column:payments.method,payments.method
+F07667,column:payments.net_amount,payments.net_amount
+F07668,column:payments.notes,payments.notes
+F07669,column:payments.payment_date,payments.payment_date
+F07670,column:payments.received_by,payments.received_by
+F07671,column:payments.reference,payments.reference
+F07672,column:payments.status,payments.status
+F07673,column:payments.updated_at,payments.updated_at
+F07674,test:twb-entities::an_admin_saves_accounts_and_deletes_only_unused_ones,entities area payment accounts
+F07675,test:twb-credits::a_full_credit_copies_the_bill_has_its_own_number_and_cancels_the_bill;route:POST /api/v1/credit-notes,credit note totals
+F07676,test:twb-credits::a_partial_credit_shares_discounts_and_refuses_more_than_is_open;test:twb-credits::a_full_credit_copies_the_bill_has_its_own_number_and_cancels_the_bill,line discount in credit note items
+F07677,test:twb-credits::a_full_credit_copies_the_bill_has_its_own_number_and_cancels_the_bill;test:twb-credits::a_partial_credit_shares_discounts_and_refuses_more_than_is_open,line net in credit note items
+F07678,test:twb-expenses::the_old_choices_are_kept,expenses area PAYMENT_METHODS
+F07679,test:twb-payments::stripe_amounts_use_the_currency_smallest_unit;test:twb-payments::stats_analytics_and_exports_work,payment_percentage in payments::rules
+F07680,merged:F07752,deprecated old method; payments are recorded by payments::store::create and bills::status::settle
+F07681,route:GET /api/v1/payments;test:twb-payments::partial_and_pending_payments_add_up_and_overpayment_is_named,payments newest first by date
+F07682,test:twb-payments::partial_and_pending_payments_add_up_and_overpayment_is_named;test:twb-payments::updating_refunding_and_deleting_a_payment_moves_the_bill_back_and_forth,payment status follows the paid amount
+F07683,test:twb-payments::updating_refunding_and_deleting_a_payment_moves_the_bill_back_and_forth;test:twb-payments::partial_and_pending_payments_add_up_and_overpayment_is_named,net_amount after the gateway fee
+F07684,test:twb-entities::an_admin_saves_accounts_and_deletes_only_unused_ones,entities area PaymentAccount::iban_short
+F07685,test:twb-entities::an_admin_saves_accounts_and_deletes_only_unused_ones,entities area PaymentAccount::is_active
+F07686,test:twb-entities::an_admin_saves_accounts_and_deletes_only_unused_ones,entities area account is_used
+F07687,test:twb-entities::an_admin_saves_accounts_and_deletes_only_unused_ones,entities area PaymentAccount::label
+F07688,test:twb-entities::an_admin_saves_accounts_and_deletes_only_unused_ones,entities area PaymentAccount::printed_text
+F07689,test:twb-payments::a_completed_payment_notices_the_client_and_sends_the_receipt;route:POST /api/v1/payments,receipt mail queued after a completed payment
+F07690,test:twb-payments::a_completed_payment_notices_the_client_and_sends_the_receipt;merged:F07689,payment_receipt template in rules::receipt_html
+F07691,test:twb-payments::stats_analytics_and_exports_work;route:GET /api/v1/analytics/payment-summary,user payment scope in report::user_payment_scope
+F07692,route:POST /api/v1/payments;test:twb-payments::partial_and_pending_payments_add_up_and_overpayment_is_named,payments::store::create
+F07693,test:twb-payments::stripe_calls_follow_the_documented_shape_through_a_stand_in;test:twb-payments::the_stripe_stand_in_reports_a_rate_limit_and_a_refusal,Stripe PaymentIntent create
+F07694,test:twb-payments::stats_analytics_and_exports_work;route:GET /api/v1/payments/export,payments export table
+F07695,route:DELETE /api/v1/payments/{id};test:twb-payments::updating_refunding_and_deleting_a_payment_moves_the_bill_back_and_forth,payments::store::delete
+F07696,event:payment.created;event:payment.refunded;test:twb-payments::partial_and_pending_payments_add_up_and_overpayment_is_named,payment events
+F07697,test:twb-payments::another_persons_payment_is_not_found_and_prices_are_hidden;route:GET /api/v1/payments,payment list scope
+F07698,route:GET /api/v1/payments;test:twb-payments::partial_and_pending_payments_add_up_and_overpayment_is_named,date range filter
+F07699,route:GET /api/v1/payments;test:twb-payments::partial_and_pending_payments_add_up_and_overpayment_is_named,status filter
+F07700,route:GET /api/v1/payments;test:twb-payments::partial_and_pending_payments_add_up_and_overpayment_is_named,payments of one invoice
+F07701,test:twb-payments::stripe_calls_follow_the_documented_shape_through_a_stand_in;test:twb-payments::the_stripe_stand_in_reports_a_rate_limit_and_a_refusal,Stripe PaymentIntent retrieve
+F07702,test:twb-payments::stripe_amounts_use_the_currency_smallest_unit;screen:/payments/*,method display in rules::method_display
+F07703,test:twb-payments::stripe_amounts_use_the_currency_smallest_unit;screen:/payments/new,methods in rules::methods
+F07704,test:twb-payments::stripe_amounts_use_the_currency_smallest_unit;screen:/payments/*,status display in rules::status_display
+F07705,test:twb-payments::stripe_amounts_use_the_currency_smallest_unit;screen:/payments/new,statuses in rules::statuses
+F07706,route:GET /api/v1/payments/stats;test:twb-payments::partial_and_pending_payments_add_up_and_overpayment_is_named,total payment amount
+F07707,test:twb-payments::partial_and_pending_payments_add_up_and_overpayment_is_named;test:twb-payments::updating_refunding_and_deleting_a_payment_moves_the_bill_back_and_forth,total paid on the bill
+F07708,test:twb-bills::money_received_blocks_cancelling_and_overdue_is_marked_daily,bills::status::has_payments
+F07709,test:twb-payments::gateway_transactions_and_the_provider_registry_work;test:twb-payments::stripe_calls_follow_the_documented_shape_through_a_stand_in,gateway::process_payment
+F07710,event:payment.created;event:payment.processed,accounting connectors listen to payment events
+F07711,route:PUT /api/v1/payments/{id};test:twb-payments::updating_refunding_and_deleting_a_payment_moves_the_bill_back_and_forth,payments::store::update
+F07712,test:twb-payments::gateway_transactions_and_the_provider_registry_work;test:twb-payments::stripe_calls_follow_the_documented_shape_through_a_stand_in,gateway::PaymentProvider interface
+F07713,test:twb-payments::partial_and_pending_payments_add_up_and_overpayment_is_named;test:twb-payments::stats_analytics_and_exports_work,payments read helpers in payments::store and report
+F07714,test:twb-payments::partial_and_pending_payments_add_up_and_overpayment_is_named;test:twb-payments::updating_refunding_and_deleting_a_payment_moves_the_bill_back_and_forth,payment service is payments::store
+F07715,test:twb-payments::gateway_transactions_and_the_provider_registry_work;test:twb-payments::stripe_calls_follow_the_documented_shape_through_a_stand_in,gateway::get_provider registry
+F07716,screen:/payments/new;route:POST /api/v1/payments,amount field
+F07717,screen:/payments/*;route:PUT /api/v1/payments/{id},amount field
+F07718,screen:/payments/new;route:POST /api/v1/payments,currency field
+F07719,screen:/payments/*;route:PUT /api/v1/payments/{id},currency field
+F07720,screen:/payments;route:GET /api/v1/payments,date_from filter
+F07721,screen:/payments;route:GET /api/v1/payments,date_to filter
+F07722,screen:/payments/new;route:POST /api/v1/payments,gateway_fee field
+F07723,screen:/payments/*;route:PUT /api/v1/payments/{id},gateway_fee field
+F07724,screen:/payments/new;route:POST /api/v1/payments,gateway_transaction_id field
+F07725,screen:/payments/*;route:PUT /api/v1/payments/{id},gateway_transaction_id field
+F07726,screen:/payments/new;route:POST /api/v1/payments,invoice_id field
+F07727,screen:/payments/new;route:POST /api/v1/payments,method field
+F07728,screen:/payments/*;route:PUT /api/v1/payments/{id},method field
+F07729,screen:/payments;route:GET /api/v1/payments,method filter
+F07730,screen:/payments/new;route:POST /api/v1/payments,notes field
+F07731,screen:/payments/*;route:PUT /api/v1/payments/{id},notes field
+F07732,screen:/payments/new;route:POST /api/v1/payments,payment_date field
+F07733,screen:/payments/*;route:PUT /api/v1/payments/{id},payment_date field
+F07734,screen:/payments/new;route:POST /api/v1/payments,reference field
+F07735,screen:/payments/*;route:PUT /api/v1/payments/{id},reference field
+F07736,screen:/payments/new;route:POST /api/v1/payments,status field
+F07737,screen:/payments/*;route:PUT /api/v1/payments/{id},status field
+F07738,screen:/payments;route:GET /api/v1/payments,status filter
+F07739,screen:/payments;kit:DataTable,the list filter form
+F07740,route:POST /api/v1/payments/bulk-delete;screen:/payments,bulk delete form
+F07741,route:POST /api/v1/payments/bulk-status;screen:/payments,bulk status form
+F07742,route:POST /api/v1/payments;screen:/payments/new,create payment form
+F07743,route:DELETE /api/v1/payments/{id};screen:/payments/*,delete payment form
+F07744,route:PUT /api/v1/payments/{id};screen:/payments/*,edit payment form
+F07745,route:POST /api/v1/payments/{id}/refund;screen:/payments/*,refund payment form
+F07746,test:twb-payments::gateway_transactions_and_the_provider_registry_work;test:twb-payments::stripe_calls_follow_the_documented_shape_through_a_stand_in,gateway::ensure_payment_ledger
+F07747,route:GET /api/v1/invoices/{id}/pdf;column:invoices.payment_details_text,bill PDF prints the payment details
+F07748,merged:F07584,electronic invoice payment means; einvoice area (not built)
+F07749,merged:F07585,electronic invoice payment terms; einvoice area (not built)
+F07750,route:GET /api/v1/payments/{id};test:twb-payments::another_persons_payment_is_not_found_and_prices_are_hidden,loads the payment and checks the bill
+F07751,merged:F07768,Harvest import of payments belongs to the harvest area (not built); the rows are payments
+F07752,test:twb-payments::partial_and_pending_payments_add_up_and_overpayment_is_named;test:twb-payments::a_draft_asking_for_approval_cannot_be_paid;test:twb-credits::a_full_credit_cancels_a_paid_bill_too,bills::status::settle
+F07753,event:payment.created,QuickBooks connector listens to payment events; links area (not built)
+F07754,route:GET /api/v1/payments;screen:/payments,module payments declared on the area
+F07755,screen:/payments,payments list
+F07756,screen:/payments/*,payment view
+F07757,route:GET /api/v1/payments/export;screen:/payments,payments export
+F07758,screen:/payments,text is escaped by React
+F07759,screen:/payments/*;route:PUT /api/v1/payments/{id},edit payment page and door
+F07760,screen:/payments/new;route:POST /api/v1/payments,create payment page and door
+F07761,perm:manage_payments,permission seeded by core
+F07762,setting:ui_show_payments,person setting declared in the payments area
+F07763,screen:/payments/new,invoice details follow the chosen invoice
+F07764,screen:/payments;kit:DataTable,"list menu, filters and bulk actions are kit parts"
+F07765,screen:/payments/*;kit:ConfirmDelete,delete and refund ask first
+F07766,column:payment_accounts.id,payment_accounts table (entities area)
+F07767,column:payment_transactions.id,payment_transactions table
+F07768,column:payments.id,payments table
+F07769,event:payment.created,webhook event
+F07770,event:payment.failed,webhook event
+F07771,event:payment.processed,webhook event
+F07772,event:payment.refunded,webhook event

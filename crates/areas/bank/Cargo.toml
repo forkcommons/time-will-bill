@@ -12,6 +12,7 @@ serde.workspace = true
 serde_json.workspace = true
 ts-rs.workspace = true
 twb-bills = { path = "../bills" }
+twb-payments = { path = "../payments" }
 csv = "1"
 regex = "1"
 roxmltree = "0.21"

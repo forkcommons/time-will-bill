@@ -11,6 +11,7 @@ async fn app() -> TestApp {
     TestApp::new(vec![
         twb_settings::area(),
         twb_bills::area(),
+        twb_payments::area(),
         twb_bank::area(),
     ])
     .await

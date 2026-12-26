@@ -5290,6 +5290,7 @@ dependencies = [
  "ts-rs",
  "twb-bills",
  "twb-core",
+ "twb-payments",
  "twb-settings",
 ]
 
@@ -5453,7 +5454,18 @@ dependencies = [
  "serde_json",
  "tokio",
  "ts-rs",
+ "twb-approvals",
+ "twb-bills",
+ "twb-clients",
  "twb-core",
+ "twb-entities",
+ "twb-expenses",
+ "twb-payments",
+ "twb-pdf",
+ "twb-prices",
+ "twb-settings",
+ "twb-taxes",
+ "twb-users",
 ]
 
 [[package]]
@@ -5779,12 +5791,22 @@ dependencies = [
 name = "twb-payments"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "rusqlite",
  "serde",
  "serde_json",
  "tokio",
  "ts-rs",
+ "twb-approvals",
+ "twb-bills",
+ "twb-clients",
  "twb-core",
+ "twb-entities",
+ "twb-expenses",
+ "twb-prices",
+ "twb-settings",
+ "twb-taxes",
+ "twb-users",
 ]
 
 [[package]]
