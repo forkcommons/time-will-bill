@@ -1601,37 +1601,6 @@ pub async fn check_all_budget_alerts(app: twb_core::App) -> Result<()> {
     Ok(())
 }
 
-/// Old `notify_budget_alert`: a notification for the client portal.
-/// The clients area has no public "create notification" yet, so this writes the table with SQL.
-pub fn notify_budget_alert(
-    tx: &Tx,
-    project_id: i64,
-    client_id: i64,
-    budget_percentage: Dec4,
-) -> Result<Option<i64>> {
-    let Some(raw) = twb_projects::store::raw_by_id(tx, project_id)? else {
-        return Ok(None);
-    };
-    let percent = budget_percentage.format(0)?;
-    tx.execute(
-        "INSERT INTO client_notifications (client_id, type, title, message, link_url, link_text,
-             is_read, extra_data, created_at)
-         VALUES (?1, 'budget_alert', ?2, ?3, '/client-portal/projects', 'View Project', 0, ?4, ?5)",
-        params![
-            client_id,
-            format!("Budget Alert: {}", raw.name),
-            format!(
-                "Project {} has reached {}% of its budget.",
-                raw.name, percent
-            ),
-            serde_json::json!({"project_id": project_id, "budget_percentage": budget_percentage})
-                .to_string(),
-            tx.now()
-        ],
-    )?;
-    Ok(Some(tx.last_insert_rowid()))
-}
-
 // ---------------------------------------------------------------------------
 // The whole budget view of one project
 // ---------------------------------------------------------------------------
