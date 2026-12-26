@@ -318,3 +318,15 @@ fn the_tax_of_a_scanned_receipt_is_the_number_after_tax_or_vat() {
     assert_eq!(tax_from_receipt_text("TAXI 12.00"), None);
     assert_eq!(tax_from_receipt_text("nothing"), None);
 }
+
+#[test]
+fn the_tax_lines_of_a_credit_note_add_up_to_its_tax() {
+    // Credited lines carry their own rate; the second tax is not on all of them.
+    let mut goods = line("-10.01", "9");
+    goods.tax2_applies = false;
+    let lines = [line("100.05", "21"), goods];
+    let t = totals(&lines, &two("5", true), Discount::default(), 2).unwrap();
+    let sum = Dec4::sum(t.tax_lines.iter().map(|l| l.amount)).unwrap();
+    assert_eq!((sum, t.first_tax.add(t.tax2).unwrap()), (t.tax, t.tax));
+    assert_eq!(t.tax_lines.last().unwrap().kind, Kind::Second);
+}

@@ -1,0 +1,73 @@
+id,where,note
+F08596,route:DELETE /api/v1/tax-rules/{id},
+F08597,route:GET /api/v1/tax-rules; screen:/tax-rules,
+F08598,route:PATCH /api/v1/tax-rules/{id}; route:PUT /api/v1/tax-rules/{id}; screen:/tax-rules/:id,
+F08599,route:POST /api/v1/tax-rules; screen:/tax-rules/new,
+F08600,route:POST /api/v1/tax-rules; test:twb-taxes::an_admin_makes_lists_changes_and_deletes_a_tax_rule,
+F08601,test:twb-taxes::a_rate_prints_without_useless_zeros,words::format_rate
+F08602,test:twb-taxes::offices_with_dollars_say_tax_and_others_vat,words::default_vat_letter
+F08603,test:twb-taxes::offices_with_dollars_say_tax_and_others_vat,words::tax_word
+F08604,test:twb-taxes::the_tax_number_printed_is_the_vat_number_else_the_registration_number; test:twb-pdf::bill_prints_two_taxes_discount_part_payments_signature_and_all_stamps,words::tax_number; name in crates/pdf/src/context.rs
+F08605,test:twb-pdf::bill_prints_two_taxes_discount_part_payments_signature_and_all_stamps,buyer.vat_number in crates/pdf/src/context.rs
+F08606,test:twb-taxes::a_rate_prints_without_useless_zeros,the caller of the PDF hands over words::format_rate
+F08607,test:twb-pdf::bill_prints_two_taxes_discount_part_payments_signature_and_all_stamps,has_second_tax in crates/pdf/src/context.rs
+F08608,test:twb-taxes::the_tax_number_printed_is_the_vat_number_else_the_registration_number; test:twb-pdf::bill_prints_two_taxes_discount_part_payments_signature_and_all_stamps,company_tax_id in crates/pdf/src/context.rs
+F08609,test:twb-pdf::bill_prints_two_taxes_discount_part_payments_signature_and_all_stamps,company_vat_number in crates/pdf/src/context.rs
+F08610,test:twb-pdf::bill_prints_two_taxes_discount_part_payments_signature_and_all_stamps,tax2_amount in crates/pdf/src/context.rs
+F08611,test:twb-pdf::bill_prints_two_taxes_discount_part_payments_signature_and_all_stamps,tax2_rate in crates/pdf/src/context.rs
+F08612,test:twb-pdf::bill_prints_two_taxes_discount_part_payments_signature_and_all_stamps,tax_amount in crates/pdf/src/context.rs
+F08613,test:twb-pdf::bill_prints_two_taxes_discount_part_payments_signature_and_all_stamps,tax_lines in crates/pdf/src/context.rs
+F08614,test:twb-pdf::bill_prints_two_taxes_discount_part_payments_signature_and_all_stamps,tax_rate in crates/pdf/src/context.rs
+F08615,test:twb-taxes::a_yes_or_no_is_true_false_1_or_0,words::is_ticked
+F08616,test:twb-taxes::a_yes_or_no_is_true_false_1_or_0,words::parse_flag
+F08617,merged:F08616,
+F08618,test:twb-taxes::an_electronic_bill_resolves_its_vat_letter_rate_and_reason,
+F08619,test:twb-taxes::the_vat_categories_are_the_nine_of_the_old_program,words::VAT_CATEGORIES; the settings screen is the area of those settings
+F08620,test:twb-taxes::a_credit_note_has_one_row_of_tax_in_electronic_bills,math::credit_breakdown
+F08621,merged:F08620,
+F08622,test:twb-taxes::offices_with_dollars_say_tax_and_others_vat,
+F08623,test:twb-taxes::the_vat_categories_are_the_nine_of_the_old_program,
+F08624,merged:F08623,
+F08625,merged:F08623,
+F08626,test:twb-taxes::the_vat_categories_are_the_nine_of_the_old_program,words::VAT_EXEMPTION_PRESETS
+F08627,merged:F08623,
+F08628,test:twb-taxes::fatturapa_takes_its_letter_and_nature_code_from_the_bill,words::natura_for_category
+F08629,column:tax_rules.active,
+F08630,column:tax_rules.client_id,
+F08631,column:tax_rules.compound,
+F08632,column:tax_rules.country,
+F08633,column:tax_rules.created_at,
+F08634,column:tax_rules.end_date,
+F08635,column:tax_rules.id,
+F08636,column:tax_rules.inclusive,
+F08637,column:tax_rules.name,
+F08638,column:tax_rules.project_id,
+F08639,column:tax_rules.rate_percent,
+F08640,column:tax_rules.region,
+F08641,column:tax_rules.start_date,
+F08642,column:tax_rules.tax_code,
+F08643,column:tax_rules.updated_at,
+F08644,test:twb-taxes::the_tax_lines_of_a_credit_note_add_up_to_its_tax,math::Totals.first_tax
+F08645,test:twb-taxes::the_tax_lines_of_a_credit_note_add_up_to_its_tax,math::totals
+F08646,test:twb-taxes::a_rate_prints_without_useless_zeros,words::format_rate
+F08647,test:twb-taxes::two_vat_letters_with_one_rate_print_as_one_row,math::printed_rows
+F08648,test:twb-taxes::offices_with_dollars_say_tax_and_others_vat,words::paper_for
+F08649,test:twb-taxes::a_yes_or_no_is_true_false_1_or_0,words::parse_flag
+F08650,test:twb-taxes::a_typed_tax_rate_takes_a_comma_or_a_point_and_four_decimals,words::parse_rate
+F08651,test:twb-taxes::a_rate_prints_without_useless_zeros,words::rate_text: at least two decimals
+F08652,test:twb-taxes::an_electronic_bill_resolves_its_vat_letter_rate_and_reason,words::resolve_vat_category
+F08653,test:twb-taxes::offices_with_dollars_say_tax_and_others_vat,words::tax_word
+F08654,test:twb-taxes::offices_with_dollars_say_tax_and_others_vat,words::uses_vat
+F08655,merged:F08650,the module is crates/areas/taxes/src/words.rs
+F08656,test:twb-taxes::tax_lines_go_out_with_kind_rate_compound_taxable_and_amount,math::TaxLine
+F08657,test:twb-taxes::the_tax_of_a_scanned_receipt_is_the_number_after_tax_or_vat,words::tax_from_receipt_text
+F08658,test:twb-pdf::bill_prints_two_taxes_discount_part_payments_signature_and_all_stamps,the seller tax number is printed by crates/pdf/src/bill.rs
+F08659,test:twb-taxes::an_electronic_bill_refuses_a_second_tax,words::refuse_second_tax; the writers must call it
+F08660,merged:F08659,
+F08661,merged:F08659,
+F08662,merged:F08659,
+F08663,test:twb-taxes::a_rule_of_the_project_wins_then_the_client_then_the_custom_fields,store::default_rate
+F08664,test:twb-taxes::a_rate_prints_without_useless_zeros,words::rate_text
+F08665,test:twb-taxes::an_imported_bill_tells_whether_its_second_tax_was_compound,math::imported_tax_check
+F08666,test:twb-taxes::fatturapa_takes_its_letter_and_nature_code_from_the_bill,words::fatturapa_category
+F08667,column:tax_rules.id,
