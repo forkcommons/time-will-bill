@@ -376,7 +376,11 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
             };
             let disabled: String = r.setting("disabled_module_ids")?;
             let disabled: BTreeSet<String> = serde_json::from_str(&disabled).unwrap_or_default();
-            Ok((ip, trusted && forwarded_https, who, disabled))
+            // An https web address means a proxy in front, also one that is not listed.
+            let address: String = r.setting("app_base_url")?;
+            let https = (trusted && forwarded_https)
+                || address.trim().to_ascii_lowercase().starts_with("https://");
+            Ok((ip, https, who, disabled))
         })
         .await?;
 

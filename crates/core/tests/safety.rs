@@ -56,3 +56,16 @@ async fn every_forwarded_for_line_is_read() {
         .await;
     assert_eq!(seen, "192.0.2.9");
 }
+
+#[tokio::test]
+async fn the_cookie_is_secure_when_the_web_address_is_https() {
+    let app = TestApp::new(vec![]).await;
+    with_password(&app, "pat").await;
+    app.write(|tx| tx.set_setting("app_base_url", "https://office.example.com"))
+        .await;
+    let reply = app
+        .anonymous()
+        .post("/api/v1/auth/login", login("pat", "a-test-password"))
+        .await;
+    assert!(reply.headers["set-cookie"].to_str().unwrap().contains("; Secure"));
+}
