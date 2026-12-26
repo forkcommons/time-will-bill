@@ -122,7 +122,10 @@ fn the_program_starts_and_answers_with_safe_headers() {
 
         let (status, body, headers) = get(&format!("{url}/api/v1/health"));
         assert_eq!(status, 200, "{body}");
-        assert!(body.contains("\"ok\""));
+        assert!(
+            body.contains("\"status\":\"healthy\"") && body.contains("\"timestamp\""),
+            "{body}"
+        );
         let csp = headers["content-security-policy"].to_str().unwrap();
         assert!(csp.contains("default-src 'self'") && !csp.contains("unsafe-eval"));
         assert_eq!(headers["x-content-type-options"], "nosniff");
@@ -269,4 +272,60 @@ async fn the_first_setup_makes_the_admin_and_sign_in_has_a_limit() {
             .status,
         200
     );
+}
+
+/// Through the whole program as it is served: compression must not hold live messages back.
+#[twb_core::tokio::test]
+async fn live_updates_are_not_compressed() {
+    let app = TestApp::new(twb_server::areas()).await;
+    let listener = twb_core::tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let site = twb_server::site(&app.app);
+    let server = twb_core::tokio::spawn(async move { twb_core::axum::serve(listener, site).await });
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let setup = serde_json::json!({"office_name": "A Test Office", "username": "owner", "password": "a-test-password"});
+    let made = client
+        .post(format!("{url}/api/v1/setup"))
+        .header("x-twb", "1")
+        .header("content-type", "application/json")
+        .body(setup.to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(made.status().as_u16(), 201);
+    let cookie = made.headers()["set-cookie"]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_owned();
+    let get = |path: &str| {
+        client
+            .get(format!("{url}{path}"))
+            .header("cookie", &cookie)
+            .header("accept-encoding", "gzip")
+    };
+    let other = get("/api/v1/openapi.json").send().await.unwrap();
+    assert_eq!(other.headers()["content-encoding"], "gzip");
+    let mut live = get("/api/v1/live").send().await.unwrap();
+    assert!(!live.headers().contains_key("content-encoding"));
+    app.app
+        .write(|tx| tx.event("weekly_goal.deleted", serde_json::json!({"id": 3})))
+        .await
+        .unwrap();
+    // Nothing runs the background task here: a request through TestApp hands the event on.
+    app.anonymous().get("/api/v1/health").await;
+    let frame = twb_core::tokio::time::timeout(std::time::Duration::from_secs(5), live.chunk())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert!(
+        String::from_utf8_lossy(&frame).contains("weekly_goal.deleted"),
+        "{frame:?}"
+    );
+    server.abort();
 }

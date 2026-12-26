@@ -711,3 +711,51 @@ async fn the_second_step_is_asked_for_and_checked() {
         right.json
     );
 }
+
+#[tokio::test]
+async fn an_area_takes_over_the_door_for_a_forgotten_password() {
+    let area = Area::new("users").routes(|r| {
+        r.post(
+            "/api/v1/auth/forgot",
+            Need::public("forgotten password"),
+            || async { StatusCode::ACCEPTED },
+        )
+    });
+    let app = TestApp::new(vec![area]).await;
+    app.admin().await;
+    assert_eq!(
+        app.anonymous()
+            .post("/api/v1/auth/forgot", json!({}))
+            .await
+            .status,
+        202
+    );
+}
+
+#[tokio::test]
+async fn only_a_trusted_proxy_may_say_that_the_connection_is_safe() {
+    let (app, _) = app().await;
+    let hash = auth::hash_password("a-test-password").unwrap();
+    app.write(move |tx| {
+        tx.execute(
+            "INSERT INTO users (username, password_hash, created_at) VALUES ('pat', ?1, ?2)",
+            (hash, tx.now()),
+        )?;
+        Ok(())
+    })
+    .await;
+    let through_proxy = app.anonymous().with_header("x-forwarded-proto", "https");
+    let body = json!({"username": "pat", "password": "a-test-password"});
+    let cookie = |reply: testing::Reply| {
+        reply.headers["set-cookie"]
+            .to_str()
+            .unwrap()
+            .contains("Secure")
+    };
+    assert!(!cookie(
+        through_proxy.post("/api/v1/auth/login", body.clone()).await
+    ));
+    app.write(|tx| tx.set_setting("trusted_proxies", "127.0.0.1"))
+        .await;
+    assert!(cookie(through_proxy.post("/api/v1/auth/login", body).await));
+}

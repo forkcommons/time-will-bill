@@ -63,5 +63,5 @@ F15218,screen:/goals,
 F15219,screen:/goals/:id,
 F15220,screen:/goals/:id/edit,
 F15221,screen:/goals/new,
-F15222,setting:ui_show_weekly_goals,
+F15222,setting:ui_show_weekly_goals,"read and saved at /api/v1/settings/goals; the menu does not hide the entry yet"
 F15223,column:weekly_time_goals.id,

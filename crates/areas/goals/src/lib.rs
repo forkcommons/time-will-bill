@@ -37,6 +37,7 @@ pub fn area() -> Area {
             "Show Weekly goals in the menu",
         )
         .person()])
+        .settings_page("goals", &["ui_show_weekly_goals"])
         .events(&[
             "weekly_goal.created",
             "weekly_goal.updated",

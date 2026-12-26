@@ -305,3 +305,24 @@ async fn the_goal_of_this_week_is_made_when_it_is_asked_for() {
     assert_eq!(exported.len(), 1);
     assert_eq!(exported[0].week_start.to_string(), "2026-03-02");
 }
+
+#[tokio::test]
+async fn each_person_sets_the_own_menu_entry() {
+    let app = app().await;
+    let (ann, bob) = (app.member().await, app.manager().await);
+    let page = "/api/v1/settings/goals";
+    assert_eq!(
+        ann.get(page).await.json,
+        json!({"ui_show_weekly_goals": true})
+    );
+    assert_eq!(
+        ann.put(page, json!({"ui_show_weekly_goals": false}))
+            .await
+            .json,
+        json!({"ui_show_weekly_goals": false})
+    );
+    assert_eq!(
+        bob.get(page).await.json,
+        json!({"ui_show_weekly_goals": true})
+    );
+}

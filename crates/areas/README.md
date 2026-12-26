@@ -39,7 +39,9 @@ tx.log(Change::deleted("weekly_goal", id, &old.week_label).before(&old))?;   // 
 tx.event("weekly_goal.deleted", json!({"id": id, "user_id": user.id}))      // declared in area()
 ```
 - **Scope**: the permission opens the door, `user.scope(r)?` says which rows: `.own("t.user_id")`, `.own_or_all(col, user.can("view_all_x"))`, `.clients("c.id")`, `.projects("p.id")`, `.allows_project(id)`. A row the person may not see is `Error::not_found`.
+- **PDF**: only an area that makes one adds `twb-pdf = { path = "../../pdf" }` (slow to build).
 - **Numbers**: `Dec4` with `add`, `sub`, `mul_round(price, decimals)`, `percent`, `percent_of`, `div_to`; `currency_decimals("JPY")`. No floats. Round where the old program rounds.
+- **Rounding**: the rules are in MONEY.md.
 - **Time**: `tx.now()`, `tx.today()` (office), `tx.today_for(&user)`, `Date`, `Instant`.
 - **Lists** (see `goals::store::page`): `list(r, &user, &ListSpec{..}, &query, filter, map_row)`, reply `page.also_as("old_key")`; `?page&per_page&sort=-name&q`. Price columns go in `price_sort`. Never put a price in `search` or a filter for people without `see_prices`.
 - **Hidden money**: keys in `price_keys` / `cost_keys` become `null` in your JSON replies; the screen type is then `number | null` in fact. Files: build a `table::Table`, mark columns `.price()` / `.cost()`, `table.download(&user, ExportFormat::Csv, "name", ',')`. Never put a price in a text (a log description, a mail to a member).

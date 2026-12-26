@@ -104,10 +104,15 @@ pub(crate) fn core_area() -> Area {
 }
 
 async fn health(c: Ctx) -> Result<Json<Value>> {
-    c.read(|r| Ok(r.query_row("SELECT 1", [], |_| Ok(()))?))
+    let now = c
+        .read(|r| {
+            r.query_row("SELECT 1", [], |_| Ok(()))?;
+            Ok(r.now())
+        })
         .await?;
+    // `status` and `timestamp` as the old program.
     Ok(Json(
-        json!({"status": "ok", "version": env!("CARGO_PKG_VERSION")}),
+        json!({"status": "healthy", "timestamp": now, "version": env!("CARGO_PKG_VERSION")}),
     ))
 }
 
