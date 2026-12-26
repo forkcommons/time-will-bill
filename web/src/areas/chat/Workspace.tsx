@@ -227,12 +227,11 @@ export default function ChatWorkspace() {
   }, [messages.data, client]);
 
   useEffect(() => {
-    if (!activeId) return;
     const beat = () => void api.post(`${chatApi}/heartbeat`).catch(() => {});
     beat();
     const timer = window.setInterval(beat, 60_000);
     return () => window.clearInterval(timer);
-  }, [activeId]);
+  }, []);
 
   useLive("chat.", (event) => {
     if (event.event === "chat.typing") {
@@ -240,6 +239,11 @@ export default function ChatWorkspace() {
       return;
     }
     if (event.event === "chat.read") return;
+    if (event.event === "chat.unread") {
+      void client.invalidateQueries({ queryKey: ["chat", "channels"] });
+      void client.invalidateQueries({ queryKey: ["chat", "unread"] });
+      return;
+    }
     void client.invalidateQueries({ queryKey: ["chat"] });
   });
   useLive("presence.", () => {

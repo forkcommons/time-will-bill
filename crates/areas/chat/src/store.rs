@@ -1856,6 +1856,10 @@ pub fn mark_read(tx: &Tx, user: &User, channel_id: i64, message_id: Option<i64>)
         return Err(Error::not_found("Message not found"));
     }
     let current = membership.last_read_message_id.unwrap_or(0);
+    // Nothing moved: no write and no live event (a screen that lists the messages again must not loop).
+    if message_id <= current && membership.last_read_at.is_some() {
+        return Ok(membership);
+    }
     let now = tx.now();
     if message_id > current {
         tx.execute(
@@ -2438,7 +2442,29 @@ fn timer_reply(tx: &Tx, user: &User, text: &str) -> Result<String> {
 // ---------------------------------------------------------------------------
 
 fn emit_to_members(tx: &Tx, channel_id: i64, event: &str, payload: Value) -> Result<()> {
-    for uid in member_ids(tx, channel_id)? {
+    let mut ids: std::collections::BTreeSet<i64> =
+        member_ids(tx, channel_id)?.into_iter().collect();
+    // An admin may open a public or private channel without being a member; the old socket room let them listen.
+    let channel_type: Option<String> = tx
+        .query_row(
+            "SELECT channel_type FROM chat_channels WHERE id = ?1",
+            [channel_id],
+            |x| x.get(0),
+        )
+        .optional()?;
+    if matches!(channel_type.as_deref(), Some("public" | "private")) {
+        let mut q = tx.prepare(
+            "SELECT DISTINCT u.id FROM users u
+             LEFT JOIN user_roles ur ON ur.user_id = u.id
+             LEFT JOIN roles r ON r.id = ur.role_id
+             WHERE u.is_active = 1 AND (u.role = 'admin' OR r.name IN ('admin', 'super_admin'))",
+        )?;
+        let admins = q.query_map([], |x| x.get::<_, i64>(0))?;
+        for id in admins {
+            ids.insert(id?);
+        }
+    }
+    for uid in ids {
         tx.event_for(event, payload.clone(), &Audience::new().user(uid))?;
     }
     Ok(())

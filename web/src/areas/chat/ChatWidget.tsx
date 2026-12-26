@@ -73,9 +73,23 @@ export default function ChatWidget() {
     enabled: open && channelId !== null,
   });
 
-  useLive("chat.", () => {
+  useLive("chat.", (event) => {
+    if (event.event === "chat.read") return;
+    if (event.event === "chat.unread") {
+      void client.invalidateQueries({ queryKey: ["chat", "unread"] });
+      void client.invalidateQueries({ queryKey: ["chat", "channels"] });
+      return;
+    }
     void client.invalidateQueries({ queryKey: ["chat"] });
   });
+
+  useEffect(() => {
+    if (onWorkspace) return;
+    const beat = () => void api.post(`${chatApi}/heartbeat`).catch(() => {});
+    beat();
+    const timer = window.setInterval(beat, 60_000);
+    return () => window.clearInterval(timer);
+  }, [onWorkspace]);
 
   useEffect(() => {
     if (!initialised) {
