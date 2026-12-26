@@ -16,6 +16,7 @@ export default function Setup() {
   const [step, setStep] = useState(0);
   const [values, setValues] = useState<Values>({ currency: "EUR", timezone: Intl.DateTimeFormat().resolvedOptions().timeZone });
   const [done, setDone] = useState(false);
+  const [optional, setOptional] = useState(false);
   // The setup link carries the code behind "#", which no server gets. Take it and remove it from the address bar.
   const [linkCode] = useState(() => {
     const code = new URLSearchParams(location.hash.slice(1)).get("code") ?? "";
@@ -82,9 +83,118 @@ export default function Setup() {
       throw e;
     }
     await api.postOpen("/api/v1/auth/login", { username: all.username, password: all.password });
+    // After the three steps: the other choices of the old wizard, which may be done later.
+    setOptional(true);
+  };
+
+  const optionalFields: Field[] = [
+    {
+      name: "module_preset",
+      label: t("What will you use Time Will Bill for?"),
+      type: "choice",
+      options: [
+        { value: "everything", label: t("Show me everything") },
+        { value: "office", label: t("A small office") },
+        { value: "solo", label: t("Focus mode (just me)") },
+        { value: "team", label: t("A team or agency") },
+        { value: "compliance", label: t("We have compliance or audit needs") },
+      ],
+      help: t("Whole parts of the program are switched off for the modules you do not need. You can change this later."),
+    },
+    {
+      name: "date_format",
+      label: t("Date format"),
+      type: "choice",
+      options: ["YYYY-MM-DD", "MM/DD/YYYY", "DD/MM/YYYY", "DD.MM.YYYY"].map((v) => ({ value: v, label: v })),
+    },
+    {
+      name: "time_format",
+      label: t("Time format"),
+      type: "choice",
+      options: [
+        { value: "24h", label: t("24-hour (14:30)") },
+        { value: "12h", label: t("12-hour (2:30 PM)") },
+      ],
+    },
+    { name: "rounding_minutes", label: t("Rounding interval in minutes"), type: "number", help: t("From 1 to 60 minutes.") },
+    {
+      name: "rounding_method",
+      label: t("Rounding method"),
+      type: "choice",
+      options: [
+        { value: "nearest", label: t("Nearest") },
+        { value: "up", label: t("Round up") },
+        { value: "down", label: t("Round down") },
+        { value: "boundary", label: t("Start down, end up") },
+      ],
+    },
+    { name: "idle_timeout_minutes", label: t("Idle check after minutes"), type: "number", help: t("From 1 to 480 minutes.") },
+    { name: "company_address", label: t("Address"), type: "text" },
+    { name: "company_phone", label: t("Office phone"), type: "text" },
+    { name: "company_website", label: t("Office web site"), type: "text" },
+  ];
+
+  const saveOptional = async (entered: Values) => {
+    const rounding = Math.floor(Number(entered.rounding_minutes));
+    if (!(rounding >= 1 && rounding <= 60)) {
+      throw new ApiError(422, "", "", { rounding_minutes: t("Enter a number from 1 to 60.") });
+    }
+    const idle = Math.floor(Number(entered.idle_timeout_minutes));
+    if (!(idle >= 1 && idle <= 480)) {
+      throw new ApiError(422, "", "", { idle_timeout_minutes: t("Enter a number from 1 to 480.") });
+    }
+    await api.post("/api/v1/admin/modules/preset", { preset: entered.module_preset });
+    await api.put("/api/v1/settings/office", {
+      date_format: entered.date_format,
+      time_format: entered.time_format,
+    });
+    await api.put("/api/v1/settings/timers", {
+      rounding_minutes: String(rounding),
+      rounding_method: entered.rounding_method,
+      idle_timeout_minutes: String(idle),
+    });
+    await api.put("/api/v1/settings/company", {
+      company_address: entered.company_address ?? "",
+      company_phone: entered.company_phone ?? "",
+      company_website: entered.company_website ?? "",
+    });
     client.clear();
     await navigate("/", { replace: true });
   };
+
+  const later = async () => {
+    client.clear();
+    await navigate("/", { replace: true });
+  };
+
+  if (optional) {
+    return (
+      <Bare title={t("A few more choices")}>
+        <p className="steps">{t("This step is optional. You can change all of it later in Settings.")}</p>
+        <Card title={t("Your office")}>
+          <Form
+            noGuard
+            fields={optionalFields}
+            values={{
+              module_preset: "everything",
+              date_format: "YYYY-MM-DD",
+              time_format: "24h",
+              rounding_minutes: "1",
+              rounding_method: "nearest",
+              idle_timeout_minutes: "30",
+              company_address: "",
+              company_phone: "",
+              company_website: "",
+            }}
+            submitLabel={t("Save and finish")}
+            cancelLabel={t("Later")}
+            onCancel={() => void later()}
+            onSubmit={saveOptional}
+          />
+        </Card>
+      </Bare>
+    );
+  }
 
   return (
     <Bare title={t("Set up your office")}>

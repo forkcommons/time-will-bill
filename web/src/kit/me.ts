@@ -18,6 +18,7 @@ export interface Me {
     is_admin: boolean;
     avatar_url?: string | null;
     password_change_required?: boolean;
+    two_factor_setup_required?: boolean;
     has_password?: boolean;
     auth_provider?: string;
   };

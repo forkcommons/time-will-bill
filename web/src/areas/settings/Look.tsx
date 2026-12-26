@@ -24,9 +24,17 @@ export default function Look() {
     <Stack gap="large">
       <PageHead title={t("Look")} sub={t("Choose the theme, the accent colour and the size of the letters.")} />
       <Card title={t("Preview")}>
-        <div style={{ ...preview, padding: "1rem", border: "1px solid var(--line)", borderRadius: "var(--radius)", background: "var(--surface)", color: "var(--text)" }}>
-          <span aria-hidden="true" style={{ background: "var(--accent)", display: "inline-block", width: "2rem", height: "2rem", borderRadius: "var(--radius)" }} />
-          <p style={{ fontSize: "var(--twb-font-size)", marginTop: "0.5rem" }}>{t("This is how the letters look.")}</p>
+        <div className="grid">
+          <div data-theme="light" style={{ ...preview, padding: "1rem", border: "1px solid var(--line)", borderRadius: "var(--radius)", background: "var(--bg)", color: "var(--text)" }}>
+            <span aria-hidden="true" style={{ background: "var(--accent)", display: "inline-block", width: "2rem", height: "2rem", borderRadius: "var(--radius)" }} />
+            <p style={{ fontSize: "var(--twb-font-size)", marginTop: "0.5rem" }}>{t("This is how the letters look.")}</p>
+            <p><a href="#preview-light" onClick={(e) => e.preventDefault()}>{t("A link")}</a></p>
+          </div>
+          <div data-theme="dark" style={{ ...preview, padding: "1rem", border: "1px solid var(--line)", borderRadius: "var(--radius)", background: "var(--bg)", color: "var(--text)" }}>
+            <span aria-hidden="true" style={{ background: "var(--accent)", display: "inline-block", width: "2rem", height: "2rem", borderRadius: "var(--radius)" }} />
+            <p style={{ fontSize: "var(--twb-font-size)", marginTop: "0.5rem" }}>{t("This is how the letters look.")}</p>
+            <p><a href="#preview-dark" onClick={(e) => e.preventDefault()}>{t("A link")}</a></p>
+          </div>
         </div>
       </Card>
       <Card>
@@ -35,7 +43,11 @@ export default function Look() {
           values={values}
           onSubmit={async (next) => {
             await api.put("/api/v1/settings/look", next);
-            await Promise.all([client.invalidateQueries({ queryKey: ["settings", "look"] }), client.invalidateQueries({ queryKey: ["me"] })]);
+            await Promise.all([
+              client.invalidateQueries({ queryKey: ["settings", "look"] }),
+              client.invalidateQueries({ queryKey: ["look"] }),
+              client.invalidateQueries({ queryKey: ["me"] }),
+            ]);
             toast(t("Saved"));
           }}
         />

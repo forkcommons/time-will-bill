@@ -171,7 +171,26 @@ pub async fn create(
                 .description
                 .map(|d| d.trim().to_owned())
                 .filter(|d| !d.is_empty());
-            let expires_at = rules::expires_at(tx.now(), input.expires_days);
+            // Days that were not sent come from the setting `api_token_default_expiry_days`
+            // (0: no expiry); days sent as 0 still mean no expiry.
+            let expires_days = match input.expires_days {
+                Some(days) => Some(days),
+                None => {
+                    if tx
+                        .registry()
+                        .settings
+                        .contains_key("api_token_default_expiry_days")
+                    {
+                        Some(
+                            tx.setting::<i64>("api_token_default_expiry_days")
+                                .unwrap_or(90),
+                        )
+                    } else {
+                        None
+                    }
+                }
+            };
+            let expires_at = rules::expires_at(tx.now(), expires_days);
             let (row, plain) = store::create(
                 tx,
                 &actor,

@@ -26,6 +26,10 @@ pub struct ExpenseCategory {
     pub requires_approval: bool,
     pub default_tax_rate: Option<Dec4>,
     pub is_active: bool,
+    /// The unit of this category, such as "mile" or "night". With `unit_price` the person types a
+    /// quantity and the program works out the amount.
+    pub unit: Option<String>,
+    pub unit_price: Option<Dec4>,
     pub created_at: Instant,
     pub updated_at: Instant,
     pub monthly_utilization: Option<Utilization>,
@@ -49,6 +53,8 @@ pub struct CategoryValues {
     pub requires_approval: bool,
     pub default_tax_rate: Option<Dec4>,
     pub is_active: bool,
+    pub unit: Option<String>,
+    pub unit_price: Option<Dec4>,
 }
 
 impl Default for CategoryValues {
@@ -67,6 +73,8 @@ impl Default for CategoryValues {
             requires_approval: true,
             default_tax_rate: None,
             is_active: true,
+            unit: None,
+            unit_price: None,
         }
     }
 }
@@ -74,7 +82,7 @@ impl Default for CategoryValues {
 const COLUMNS: &str =
     "id, name, description, code, color, icon, monthly_budget, quarterly_budget, yearly_budget,
     budget_threshold_percent, requires_receipt, requires_approval, default_tax_rate, is_active,
-    created_at, updated_at";
+    unit, unit_price, created_at, updated_at";
 
 fn read_category(row: &Row) -> twb_core::rusqlite::Result<ExpenseCategory> {
     Ok(ExpenseCategory {
@@ -92,8 +100,10 @@ fn read_category(row: &Row) -> twb_core::rusqlite::Result<ExpenseCategory> {
         requires_approval: row.get(11)?,
         default_tax_rate: row.get(12)?,
         is_active: row.get(13)?,
-        created_at: row.get(14)?,
-        updated_at: row.get(15)?,
+        unit: row.get(14)?,
+        unit_price: row.get(15)?,
+        created_at: row.get(16)?,
+        updated_at: row.get(17)?,
         monthly_utilization: None,
         quarterly_utilization: None,
         yearly_utilization: None,
@@ -365,6 +375,25 @@ pub fn check(r: &Reader, values: &CategoryValues, except_id: Option<i64>) -> Res
             "The code is too long. Use 20 characters at most.",
         ));
     }
+    if let Some(unit) = &values.unit
+        && unit.chars().count() > 40
+    {
+        return Err(Error::field(
+            "unit",
+            "The unit is too long. Use 40 characters at most.",
+        ));
+    }
+    if let Some(price) = values.unit_price
+        && price.is_negative()
+    {
+        return Err(Error::field(
+            "unit_price",
+            "The unit price cannot be negative.",
+        ));
+    }
+    if values.unit_price.is_some() && values.unit.as_deref().is_none_or(str::is_empty) {
+        return Err(Error::field("unit", "Enter the unit, like mile or night."));
+    }
     if !(0..=100).contains(&values.budget_threshold_percent) {
         return Err(Error::field(
             "budget_threshold_percent",
@@ -380,8 +409,8 @@ pub fn create(tx: &Tx, values: CategoryValues) -> Result<ExpenseCategory> {
     tx.execute(
         "INSERT INTO expense_categories (name, description, code, color, icon, monthly_budget,
              quarterly_budget, yearly_budget, budget_threshold_percent, requires_receipt, requires_approval,
-             default_tax_rate, is_active, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?14)",
+             default_tax_rate, is_active, unit, unit_price, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?16)",
         params![
             values.name.trim(),
             values.description,
@@ -396,6 +425,8 @@ pub fn create(tx: &Tx, values: CategoryValues) -> Result<ExpenseCategory> {
             values.requires_approval,
             values.default_tax_rate,
             values.is_active,
+            values.unit,
+            values.unit_price,
             now
         ],
     )?;
@@ -430,6 +461,8 @@ pub fn update(
         requires_approval: old.requires_approval,
         default_tax_rate: old.default_tax_rate,
         is_active: old.is_active,
+        unit: old.unit.clone(),
+        unit_price: old.unit_price,
     };
     apply(&mut values)?;
     check(tx, &values, Some(id))?;
@@ -437,7 +470,7 @@ pub fn update(
         "UPDATE expense_categories SET name = ?1, description = ?2, code = ?3, color = ?4, icon = ?5,
              monthly_budget = ?6, quarterly_budget = ?7, yearly_budget = ?8, budget_threshold_percent = ?9,
              requires_receipt = ?10, requires_approval = ?11, default_tax_rate = ?12, is_active = ?13,
-             updated_at = ?14 WHERE id = ?15",
+             unit = ?14, unit_price = ?15, updated_at = ?16 WHERE id = ?17",
         params![
             values.name.trim(),
             values.description,
@@ -452,6 +485,8 @@ pub fn update(
             values.requires_approval,
             values.default_tax_rate,
             values.is_active,
+            values.unit,
+            values.unit_price,
             tx.now(),
             id
         ],

@@ -29,6 +29,8 @@ const MAX_BODY: usize = 20 * 1024 * 1024;
 
 /// What stays open to a person who must change the password first (sign-out is an open door).
 const BEFORE_NEW_PASSWORD: [&str; 2] = ["/api/v1/me", "/api/v1/auth/change-password"];
+/// What stays open to an administrator who must set up the second step of sign-in first.
+const BEFORE_TWO_STEP: [&str; 3] = ["/api/v1/me", "/api/v1/profile/2fa", "/api/v1/live"];
 
 /// What a handler knows about the request. Take it as the first argument.
 #[derive(Clone)]
@@ -41,12 +43,21 @@ pub struct Ctx {
     pub local: bool,
     pub https: bool,
     pub path: String,
+    /// The number of the API key of this request, when an API key called it.
+    pub key_id: Option<i64>,
+    /// The reply keys that this door keeps visible to a person without `see_prices`.
+    pub shows: &'static [&'static str],
 }
 
 impl Ctx {
     /// The signed-in person; 401 on a public route without one.
     pub fn user(&self) -> Result<Arc<User>> {
         self.user.clone().ok_or_else(Error::unauthorized)
+    }
+
+    /// True when this door shows this reply key to a person without `see_prices`.
+    pub fn shows_key(&self, key: &str) -> bool {
+        self.shows.contains(&key)
     }
 
     pub fn actor(&self) -> Actor {
@@ -189,30 +200,32 @@ pub(crate) fn hide_keys(
     value: &mut Value,
     price: &HashSet<&'static str>,
     see_prices: bool,
+    shows: &[&'static str],
     cost: &HashSet<&'static str>,
     see_costs: bool,
 ) {
     match value {
         Value::Object(map) => {
             for (key, v) in map.iter_mut() {
-                if (!see_prices && price.contains(key.as_str()))
+                let shown = shows.contains(&key.as_str());
+                if (!see_prices && !shown && price.contains(key.as_str()))
                     || (!see_costs && cost.contains(key.as_str()))
                 {
                     *v = Value::Null;
                 } else {
-                    hide_keys(v, price, see_prices, cost, see_costs);
+                    hide_keys(v, price, see_prices, shows, cost, see_costs);
                 }
             }
         }
         Value::Array(list) => list
             .iter_mut()
-            .for_each(|v| hide_keys(v, price, see_prices, cost, see_costs)),
+            .for_each(|v| hide_keys(v, price, see_prices, shows, cost, see_costs)),
         _ => {}
     }
 }
 
 /// The price filter on a finished reply.
-async fn filtered(response: Response, app: &App, user: &User) -> Response {
+async fn filtered(response: Response, app: &App, user: &User, shows: &[&'static str]) -> Response {
     let json = response
         .headers()
         .get(header::CONTENT_TYPE)
@@ -237,6 +250,7 @@ async fn filtered(response: Response, app: &App, user: &User) -> Response {
             &mut value,
             &app.registry().all_price_keys,
             user.see_prices(),
+            shows,
             &app.registry().all_cost_keys,
             user.see_costs(),
         );
@@ -386,6 +400,7 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
         header_text(headers, "user-agent").map(|v| v.chars().take(300).collect::<String>());
     let has_csrf_header = headers.contains_key(auth::CSRF_HEADER);
     let host_header = header_text(headers, "host").unwrap_or("").to_owned();
+    let idempotency_header = header_text(headers, "idempotency-key").map(str::to_owned);
 
     let is_forwarded = ["x-forwarded-for", "x-real-ip", "forwarded"]
         .iter()
@@ -393,7 +408,7 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
     let proxy_app = app.clone();
     let extra = app.extra_proxies().to_vec();
     let public = matches!(need.rule, Rule::Public(_));
-    let (ip, https, who, disabled, must_change) = app
+    let (ip, https, who, disabled, must_change, limits, must_setup_2fa) = app
         .read(move |r| {
             let setting: String = r.setting("trusted_proxies")?;
             let proxies: Vec<&str> = setting
@@ -451,14 +466,45 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
                 )?,
                 None => false,
             };
-            Ok((ip, https, who, disabled, must_change))
+            let must_setup_2fa = match person {
+                Some(id) => {
+                    let required = r.registry().settings.contains_key("require_2fa_for_admins")
+                        && r.setting::<bool>("require_2fa_for_admins").unwrap_or(false);
+                    let admin = match &who {
+                        Who::Cookie(u, _) => u.is_admin,
+                        Who::Key(k) => k.user.is_admin,
+                        _ => false,
+                    };
+                    if required && admin {
+                        let enabled: bool = r.query_row(
+                            "SELECT two_factor_enabled FROM users WHERE id = ?1",
+                            [id],
+                            |x| x.get(0),
+                        )?;
+                        !enabled
+                    } else {
+                        false
+                    }
+                }
+                None => false,
+            };
+            let limits = auth::api_rate_limits(r);
+            Ok((
+                ip,
+                https,
+                who,
+                disabled,
+                must_change,
+                limits,
+                must_setup_2fa,
+            ))
         })
         .await?;
 
-    let user: Option<Arc<User>> = match who {
-        Who::Nobody => None,
+    let (user, key_id): (Option<Arc<User>>, Option<i64>) = match who {
+        Who::Nobody => (None, None),
         // A public route may have its own kind of key.
-        Who::BadKey if public => None,
+        Who::BadKey if public => (None, None),
         Who::BadKey => {
             return Err(Error::new(
                 StatusCode::UNAUTHORIZED,
@@ -483,7 +529,7 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
                 app.write(move |tx| auth::touch_session(tx, &token, id))
                     .await?;
             }
-            Some(Arc::from(user))
+            (Some(Arc::from(user)), None)
         }
         // On an open door a key is a person only when the door takes keys and this one has the scope.
         Who::Key(key)
@@ -492,7 +538,7 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
                     .token
                     .is_some_and(|s| auth::scope_allows(&key.scopes, s)) =>
         {
-            None
+            (None, None)
         }
         Who::Key(key) => {
             let Some(scope) = need.token else {
@@ -511,7 +557,8 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
             }
             let now = app.now();
             if let Some(id) = key.key_id {
-                app.limit().take(id, now)?;
+                let (per_minute, per_hour) = limits;
+                app.limit().take(id, now, per_minute, per_hour)?;
                 app.write(move |tx| {
                     tx.execute(
                         "UPDATE api_tokens SET last_used_at = ?1, usage_count = usage_count + 1 WHERE id = ?2",
@@ -521,7 +568,7 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
                 })
                 .await?;
             }
-            Some(Arc::new(key.user))
+            (Some(Arc::new(key.user)), key.key_id)
         }
     };
 
@@ -532,6 +579,13 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
             StatusCode::FORBIDDEN,
             "password_change_required",
             "Change your password first.",
+        ));
+    }
+    if must_setup_2fa && !public && !BEFORE_TWO_STEP.contains(&request.uri().path()) {
+        return Err(Error::new(
+            StatusCode::FORBIDDEN,
+            "two_factor_setup_required",
+            "Set up two-step sign-in first.",
         ));
     }
 
@@ -570,6 +624,31 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
         }
     }
 
+    // A door that asks for it replays the saved reply of an API key when the same `Idempotency-Key`
+    // comes back, and keeps a successful reply for the next try.
+    let hooks = app.registry().api_hooks;
+    let idem = match (need.idempotency, key_id, hooks) {
+        (Some(scope), Some(id), Some(h)) => {
+            (h.idempotency_key)(idempotency_header.as_deref()).map(|key| (scope, id, key, h))
+        }
+        _ => None,
+    };
+    if let Some((scope, id, key, hooks)) = &idem {
+        let (scope, id, key, hooks) = (*scope, *id, key.clone(), *hooks);
+        let saved = app
+            .read(move |r| (hooks.idempotency_lookup)(r, id, scope, &key))
+            .await?;
+        if let Some((status, body)) = saved {
+            let code = StatusCode::from_u16(status).unwrap_or(StatusCode::OK);
+            return Ok((
+                code,
+                [(header::CONTENT_TYPE, "application/json")],
+                Body::from(body),
+            )
+                .into_response());
+        }
+    }
+
     let ctx = Ctx {
         app: app.clone(),
         user: user.clone(),
@@ -578,13 +657,39 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
         local,
         https,
         path: request.uri().path().to_owned(),
+        key_id,
+        shows: need.shows,
     };
     request.extensions_mut().insert(ctx);
     let response = next.run(request).await;
-    Ok(match user {
-        Some(user) => filtered(response, &app, &user).await,
+    let mut response = match user {
+        Some(user) => filtered(response, &app, &user, need.shows).await,
         None => response,
-    })
+    };
+    if let (Some((scope, id, key, hooks)), true) = (&idem, response.status().is_success()) {
+        let (scope, id, key, hooks) = (*scope, *id, key.clone(), *hooks);
+        let json = response
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.contains("json"));
+        if json {
+            let (mut parts, body) = response.into_parts();
+            let bytes = to_bytes(body, usize::MAX).await.map_err(Error::internal)?;
+            if let Ok(value) = serde_json::from_slice::<Value>(&bytes) {
+                let status = parts.status.as_u16();
+                let body_json = value.clone();
+                let _ = app
+                    .write(move |tx| {
+                        (hooks.idempotency_store)(tx, id, scope, &key, status, &body_json)
+                    })
+                    .await;
+            }
+            parts.headers.remove(header::CONTENT_LENGTH);
+            response = Response::from_parts(parts, Body::from(bytes));
+        }
+    }
+    Ok(response)
 }
 
 async fn guard(
@@ -598,6 +703,93 @@ async fn guard(
     }
 }
 
+/// CORS for `/api/v1`: answers of preflight and of every other call. The rules come from the area
+/// `apikeys`; without them no other site may read.
+async fn cors(State(app): State<App>, request: axum::extract::Request, next: Next) -> Response {
+    let path = request.uri().path().to_owned();
+    if !path.starts_with("/api/v1/") {
+        return next.run(request).await;
+    }
+    let Some(hooks) = app.registry().api_hooks else {
+        return next.run(request).await;
+    };
+    let headers = request.headers();
+    let host = header_text(headers, "host").unwrap_or("").to_owned();
+    let forwarded_proto = header_text(headers, "x-forwarded-proto").map(str::to_owned);
+    let forwarded_host = header_text(headers, "x-forwarded-host").map(str::to_owned);
+    let scheme = forwarded_proto
+        .as_deref()
+        .and_then(|p| p.split(',').next())
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .unwrap_or("http")
+        .to_owned();
+    let origin = header_text(headers, "origin").map(str::to_owned);
+    let base = app.base_url();
+    let setting = app
+        .read(|r| {
+            Ok(
+                if r.registry().settings.contains_key("cors_allowed_origins") {
+                    r.setting::<String>("cors_allowed_origins")?
+                } else {
+                    String::new()
+                },
+            )
+        })
+        .await
+        .unwrap_or_default();
+    let allowed = (hooks.cors_allowed_origins)(&setting, &base);
+    if request.method() == Method::OPTIONS {
+        let headers = (hooks.cors_preflight)(
+            origin.as_deref(),
+            &allowed,
+            &scheme,
+            &host,
+            forwarded_proto.as_deref(),
+            forwarded_host.as_deref(),
+        );
+        let mut response = StatusCode::NO_CONTENT.into_response();
+        if let Some(list) = headers {
+            for (name, value) in list {
+                if let (Ok(name), Ok(value)) = (
+                    header::HeaderName::from_bytes(name.as_bytes()),
+                    header::HeaderValue::from_str(&value),
+                ) {
+                    response.headers_mut().insert(name, value);
+                }
+            }
+        }
+        return response;
+    }
+    let origin_for_check = origin.as_deref();
+    let permitted = (hooks.cors_origin_allowed)(
+        origin_for_check,
+        &allowed,
+        &scheme,
+        &host,
+        forwarded_proto.as_deref(),
+        forwarded_host.as_deref(),
+    );
+    let mut response = next.run(request).await;
+    if permitted
+        && let Some(origin) = origin
+        && let Ok(value) = header::HeaderValue::from_str(&origin)
+    {
+        let h = response.headers_mut();
+        h.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, value);
+        h.insert(header::VARY, header::HeaderValue::from_static("Origin"));
+        h.insert(
+            header::ACCESS_CONTROL_ALLOW_METHODS,
+            header::HeaderValue::from_static("GET, POST, PUT, PATCH, DELETE, OPTIONS"),
+        );
+        h.insert(
+            header::ACCESS_CONTROL_ALLOW_HEADERS,
+            header::HeaderValue::from_static("Authorization, Content-Type, Accept, X-Request-ID"),
+        );
+    }
+    response
+}
+
 pub(crate) fn router(app: &App) -> Router {
     let mut router: Router<App> = Router::new();
     for (route, _) in &app.registry().routes {
@@ -605,20 +797,27 @@ pub(crate) fn router(app: &App) -> Router {
             app: app.clone(),
             need: route.need,
         });
+        let limit = if route.need.streamed_body {
+            DefaultBodyLimit::disable()
+        } else {
+            DefaultBodyLimit::max(MAX_BODY)
+        };
         router = router.route(
             route.path,
             route
                 .handler
                 .clone()
-                .route_layer(from_fn_with_state(door, guard)),
+                .route_layer(from_fn_with_state(door, guard))
+                .layer(limit),
         );
     }
     router
         .route(
             "/api/{*rest}",
-            axum::routing::any(|| async { Error::not_found("There is nothing at this address.") }),
+            axum::routing::any(|| async { Error::not_found("There is nothing at this address.") })
+                .layer(DefaultBodyLimit::max(MAX_BODY)),
         )
-        .layer(DefaultBodyLimit::max(MAX_BODY))
+        .layer(from_fn_with_state(app.clone(), cors))
         .with_state(app.clone())
 }
 
@@ -653,5 +852,34 @@ mod tests {
         let mut h = HeaderMap::new();
         h.insert("host", "office.example.com".parse().unwrap());
         assert!(!is_local(lo, &h));
+    }
+
+    #[test]
+    fn a_door_may_keep_the_price_keys_it_names_visible() {
+        let price: HashSet<&'static str> = ["amount", "tax_amount", "total_amount", "other_price"]
+            .into_iter()
+            .collect();
+        let cost = HashSet::new();
+        let mut value = serde_json::json!({
+            "amount": 10, "tax_amount": 2, "total_amount": 12, "other_price": 5,
+            "nested": {"amount": 3}
+        });
+        hide_keys(
+            &mut value,
+            &price,
+            false,
+            &["amount", "tax_amount", "total_amount"],
+            &cost,
+            false,
+        );
+        assert_eq!(value["amount"], serde_json::json!(10));
+        assert_eq!(value["tax_amount"], serde_json::json!(2));
+        assert_eq!(value["total_amount"], serde_json::json!(12));
+        assert_eq!(value["other_price"], Value::Null);
+        assert_eq!(value["nested"]["amount"], serde_json::json!(3));
+        // Without the door's list, the same keys are hidden again.
+        hide_keys(&mut value, &price, false, &[], &cost, false);
+        assert_eq!(value["amount"], Value::Null);
+        assert_eq!(value["total_amount"], Value::Null);
     }
 }

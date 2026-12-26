@@ -88,11 +88,6 @@ pub fn area() -> Area {
                 Need::signed_in(),
                 api::send_portal_password_email,
             )
-            .post(
-                "/api/v1/clients/{id}/invoice-unbilled",
-                Need::signed_in().token("write:invoices"),
-                api::invoice_unbilled,
-            )
             .get(
                 "/api/v1/clients/{id}/attachments",
                 Need::signed_in(),

@@ -1,1 +1,247 @@
-[]
+[
+  {
+    "scenario": "rounding_half_cents",
+    "path": "bills[0].lines[1].total_amount",
+    "old": "1.00",
+    "new": "1.01",
+    "reason": "Halves of a cent round up; the old program rounded some down."
+  },
+  {
+    "scenario": "rounding_half_cents",
+    "path": "bills[0].lines[2].total_amount",
+    "old": "2.67",
+    "new": "2.68",
+    "reason": "Halves of a cent round up; the old program rounded some down."
+  },
+  {
+    "scenario": "rounding_half_cents",
+    "path": "bills[0].lines[3].total_amount",
+    "old": "0.01",
+    "new": "0.02",
+    "reason": "Halves of a cent round up; the old program rounded some down."
+  },
+  {
+    "scenario": "rounding_half_cents",
+    "path": "bills[0].lines[6].total_amount",
+    "old": "1.00",
+    "new": "1.01",
+    "reason": "Halves of a cent round up; the old program rounded some down."
+  },
+  {
+    "scenario": "rounding_half_cents",
+    "path": "bills[0].subtotal",
+    "old": "19.13",
+    "new": "19.20",
+    "reason": "Halves of a cent round up; the old program rounded some down."
+  },
+  {
+    "scenario": "rounding_half_cents",
+    "path": "bills[0].tax_amount",
+    "old": "4.02",
+    "new": "4.03",
+    "reason": "Halves of a cent round up; the old program rounded some down."
+  },
+  {
+    "scenario": "rounding_half_cents",
+    "path": "bills[0].total_amount",
+    "old": "23.15",
+    "new": "23.23",
+    "reason": "Halves of a cent round up; the old program rounded some down."
+  },
+  {
+    "scenario": "rounding_half_cents",
+    "path": "bills[0].outstanding_amount",
+    "old": "23.15",
+    "new": "23.23",
+    "reason": "Halves of a cent round up; the old program rounded some down."
+  },
+  {
+    "scenario": "currency_decimals",
+    "path": "bills[2].lines[0].total_amount",
+    "old": "10.55",
+    "new": "10.56",
+    "reason": "Each currency has its own decimals and halves round up (MONEY.md 4); the old program used two everywhere."
+  },
+  {
+    "scenario": "currency_decimals",
+    "path": "bills[2].subtotal",
+    "old": "10.55",
+    "new": "10.56",
+    "reason": "Each currency has its own decimals and halves round up (MONEY.md 4); the old program used two everywhere."
+  },
+  {
+    "scenario": "currency_decimals",
+    "path": "bills[2].total_amount",
+    "old": "12.77",
+    "new": "12.78",
+    "reason": "Each currency has its own decimals and halves round up (MONEY.md 4); the old program used two everywhere."
+  },
+  {
+    "scenario": "currency_decimals",
+    "path": "bills[2].outstanding_amount",
+    "old": "12.77",
+    "new": "12.78",
+    "reason": "Each currency has its own decimals and halves round up (MONEY.md 4); the old program used two everywhere."
+  },
+  {
+    "scenario": "currency_decimals",
+    "path": "bills[0].lines[0].total_amount",
+    "old": "1000.55",
+    "new": "1001.00",
+    "reason": "Each currency has its own decimals and halves round up (MONEY.md 4); the old program used two everywhere."
+  },
+  {
+    "scenario": "currency_decimals",
+    "path": "bills[0].subtotal",
+    "old": "1000.55",
+    "new": "1001.00",
+    "reason": "Each currency has its own decimals and halves round up (MONEY.md 4); the old program used two everywhere."
+  },
+  {
+    "scenario": "currency_decimals",
+    "path": "bills[0].tax_amount",
+    "old": "100.06",
+    "new": "100.00",
+    "reason": "Each currency has its own decimals and halves round up (MONEY.md 4); the old program used two everywhere."
+  },
+  {
+    "scenario": "currency_decimals",
+    "path": "bills[0].total_amount",
+    "old": "1100.61",
+    "new": "1101.00",
+    "reason": "Each currency has its own decimals and halves round up (MONEY.md 4); the old program used two everywhere."
+  },
+  {
+    "scenario": "currency_decimals",
+    "path": "bills[0].outstanding_amount",
+    "old": "1100.61",
+    "new": "1101.00",
+    "reason": "Each currency has its own decimals and halves round up (MONEY.md 4); the old program used two everywhere."
+  },
+  {
+    "scenario": "currency_decimals",
+    "path": "bills[3].lines[0].total_amount",
+    "old": "500.50",
+    "new": "501.00",
+    "reason": "Each currency has its own decimals and halves round up (MONEY.md 4); the old program used two everywhere."
+  },
+  {
+    "scenario": "currency_decimals",
+    "path": "bills[3].subtotal",
+    "old": "500.50",
+    "new": "501.00",
+    "reason": "Each currency has its own decimals and halves round up (MONEY.md 4); the old program used two everywhere."
+  },
+  {
+    "scenario": "currency_decimals",
+    "path": "bills[3].tax_amount",
+    "old": "50.05",
+    "new": "50.00",
+    "reason": "Each currency has its own decimals and halves round up (MONEY.md 4); the old program used two everywhere."
+  },
+  {
+    "scenario": "currency_decimals",
+    "path": "bills[3].total_amount",
+    "old": "550.55",
+    "new": "551.00",
+    "reason": "Each currency has its own decimals and halves round up (MONEY.md 4); the old program used two everywhere."
+  },
+  {
+    "scenario": "currency_decimals",
+    "path": "bills[3].outstanding_amount",
+    "old": "550.55",
+    "new": "551.00",
+    "reason": "Each currency has its own decimals and halves round up (MONEY.md 4); the old program used two everywhere."
+  },
+  {
+    "scenario": "currency_decimals",
+    "path": "bills[1].lines[0].total_amount",
+    "old": "10.55",
+    "new": "10.555",
+    "reason": "Each currency has its own decimals and halves round up (MONEY.md 4); the old program used two everywhere."
+  },
+  {
+    "scenario": "currency_decimals",
+    "path": "bills[1].subtotal",
+    "old": "10.55",
+    "new": "10.555",
+    "reason": "Each currency has its own decimals and halves round up (MONEY.md 4); the old program used two everywhere."
+  },
+  {
+    "scenario": "currency_decimals",
+    "path": "bills[1].tax_amount",
+    "old": "1.06",
+    "new": "1.056",
+    "reason": "Each currency has its own decimals and halves round up (MONEY.md 4); the old program used two everywhere."
+  },
+  {
+    "scenario": "currency_decimals",
+    "path": "bills[1].total_amount",
+    "old": "11.61",
+    "new": "11.611",
+    "reason": "Each currency has its own decimals and halves round up (MONEY.md 4); the old program used two everywhere."
+  },
+  {
+    "scenario": "currency_decimals",
+    "path": "bills[1].outstanding_amount",
+    "old": "11.61",
+    "new": "11.611",
+    "reason": "Each currency has its own decimals and halves round up (MONEY.md 4); the old program used two everywhere."
+  },
+  {
+    "scenario": "discount_invoice_percent",
+    "path": "bills[0].tax_amount",
+    "old": "82.66",
+    "new": "82.67",
+    "reason": "The tax total is the sum of the printed rows (MONEY.md 5)."
+  },
+  {
+    "scenario": "discount_invoice_percent",
+    "path": "bills[0].total_amount",
+    "old": "592.66",
+    "new": "592.67",
+    "reason": "The tax total is the sum of the printed rows (MONEY.md 5)."
+  },
+  {
+    "scenario": "discount_invoice_percent",
+    "path": "bills[0].outstanding_amount",
+    "old": "592.66",
+    "new": "592.67",
+    "reason": "The tax total is the sum of the printed rows (MONEY.md 5)."
+  },
+  {
+    "scenario": "tax_line_rates_mixed",
+    "path": "bills[0].tax_amount",
+    "old": "30.03",
+    "new": "30.04",
+    "reason": "The tax total is the sum of the printed rows (MONEY.md 5)."
+  },
+  {
+    "scenario": "tax_line_rates_mixed",
+    "path": "bills[0].total_amount",
+    "old": "330.18",
+    "new": "330.19",
+    "reason": "The tax total is the sum of the printed rows (MONEY.md 5)."
+  },
+  {
+    "scenario": "tax_line_rates_mixed",
+    "path": "bills[0].outstanding_amount",
+    "old": "330.18",
+    "new": "330.19",
+    "reason": "The tax total is the sum of the printed rows (MONEY.md 5)."
+  },
+  {
+    "scenario": "tax_line_rates_mixed",
+    "path": "bills[0].first_tax_amount",
+    "old": "30.03",
+    "new": "30.04",
+    "reason": "The tax total is the sum of the printed rows (MONEY.md 5)."
+  },
+  {
+    "scenario": "discount_invoice_percent",
+    "path": "bills[0].first_tax_amount",
+    "old": "82.66",
+    "new": "82.67",
+    "reason": "The tax total is the sum of the printed rows (MONEY.md 5)."
+  }
+]

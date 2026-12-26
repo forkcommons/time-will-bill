@@ -31,3 +31,4 @@
   --body: "Public Sans", system-ui, sans-serif;
   --radius: 8px;
 }
+html { font-size: var(--twb-font-size, 16px); }

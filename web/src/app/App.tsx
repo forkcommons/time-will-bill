@@ -1,5 +1,5 @@
-import { lazy, Suspense, useCallback, useEffect, useState, type ComponentType } from "react";
-import { MutationCache, QueryCache, QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ComponentType } from "react";
+import { MutationCache, QueryCache, QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createBrowserRouter, RouterProvider, type RouteObject } from "react-router";
 import { api, ApiError, setSignedOutHandler, withParams } from "../kit/api.ts";
 import { WidgetsContext, type AreaRoute } from "../kit/area.ts";
@@ -10,7 +10,7 @@ import { ErrorBox, Loading } from "../kit/ui.tsx";
 import { routes as areaRoutes, widgets } from "./areas.ts";
 import { Frame } from "./Frame.tsx";
 import { Broken, Home, NoPermission, NotFound, SettingsRoute, YourSettings } from "./pages/simple.tsx";
-import { applyTheme, PrefsContext, store, stored, type Theme } from "./prefs.ts";
+import { applyLook, applyTheme, PrefsContext, store, stored, type Theme } from "./prefs.ts";
 
 const client = new QueryClient({
   queryCache: new QueryCache(),
@@ -26,8 +26,14 @@ const client = new QueryClient({
 /** The signed-in part: loads the person, then shows the frame. */
 function Shell() {
   const me = useQuery({ queryKey: ["me"], queryFn: () => api.get<Me>("/api/v1/me") });
+  const look = useQuery({
+    queryKey: ["look"],
+    queryFn: () => api.get<{ theme_vars: { name: string; value: string }[] }>("/api/v1/settings/look"),
+    enabled: me.data !== undefined,
+    retry: false,
+  });
   const settings = me.data?.settings;
-  const prefs = usePrefsOfMe(settings?.language, settings?.theme);
+  const prefs = usePrefsOfMe(settings?.language, settings?.theme, look.data?.theme_vars);
   if (me.error && !me.data) return <ErrorBox error={me.error} retry={() => void me.refetch()} />;
   if (!me.data || !prefs.ready) return <Loading />;
   return (
@@ -42,14 +48,30 @@ function Shell() {
   );
 }
 
-const save = (body: Record<string, string>) => void api.patch("/api/v1/me/settings", body).catch(() => {});
-
-function usePrefsOfMe(mine: string | undefined, myTheme: Theme | undefined) {
+function usePrefsOfMe(
+  mine: string | undefined,
+  myTheme: Theme | undefined,
+  lookVars: { name: string; value: string }[] | undefined,
+) {
+  const client = useQueryClient();
   const [chosenTheme, setChosenTheme] = useState(() => stored("twb.theme") as Theme | null);
   const [chosenLanguage, setChosenLanguage] = useState(() => stored("twb.language"));
   const [loaded, setLoaded] = useState("");
   const theme = chosenTheme ?? myTheme ?? "system";
   const wanted = chosenLanguage ?? mine ?? "en";
+  const applied = useRef<string[]>([]);
+
+  // The chosen look: the CSS variables of `/api/v1/settings/look` on every screen.
+  useEffect(() => {
+    applied.current = applyLook(document.documentElement, lookVars ?? [], applied.current);
+  }, [lookVars]);
+  // The server value wins when it changes (Look page, profile settings).
+  useEffect(() => {
+    if (myTheme && myTheme !== chosenTheme) {
+      store("twb.theme", myTheme);
+      setChosenTheme(myTheme);
+    }
+  }, [myTheme, chosenTheme]);
 
   useEffect(() => {
     applyTheme(theme);
@@ -62,16 +84,34 @@ function usePrefsOfMe(mine: string | undefined, myTheme: Theme | undefined) {
     void loadLanguage(wanted).finally(() => setLoaded(wanted));
   }, [wanted]);
 
-  const setTheme = useCallback((next: Theme) => {
-    store("twb.theme", next);
-    setChosenTheme(next);
-    save({ theme: next });
-  }, []);
-  const setLanguage = useCallback((next: string) => {
-    store("twb.language", next);
-    setChosenLanguage(next);
-    save({ language: next });
-  }, []);
+  const save = useCallback(
+    (body: Record<string, string>) => {
+      void api
+        .patch("/api/v1/me/settings", body)
+        .catch(() => {})
+        .finally(() => {
+          void client.invalidateQueries({ queryKey: ["me"] });
+          void client.invalidateQueries({ queryKey: ["look"] });
+        });
+    },
+    [client],
+  );
+  const setTheme = useCallback(
+    (next: Theme) => {
+      store("twb.theme", next);
+      setChosenTheme(next);
+      save({ theme: next });
+    },
+    [save],
+  );
+  const setLanguage = useCallback(
+    (next: string) => {
+      store("twb.language", next);
+      setChosenLanguage(next);
+      save({ language: next });
+    },
+    [save],
+  );
   return { theme, setTheme, language: loaded || wanted, setLanguage, ready: loaded !== "" };
 }
 

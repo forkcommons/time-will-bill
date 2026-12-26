@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { api, Card, Data, DateText, ErrorBox, Facts, Form, Grid, LinkButton, Loading, Money, Num, PageHead, Stack, StatTile, t, useLive, useMe, useToast, type Values } from "../../kit";
+import { api, Button, Card, Data, DateText, ErrorBox, Facts, Form, Grid, LinkButton, Loading, Money, Num, PageHead, Stack, StatTile, t, useLive, useMe, useToast, type Values } from "../../kit";
 import { StatusBadge, perDiemApi, statusTone } from "./parts.tsx";
 import { usePerDiem } from "./hooks.ts";
 import type { PerDiem } from "./types/index.ts";
@@ -27,6 +27,12 @@ export default function PerDiemDetail() {
     await api.post(`${perDiemApi}/${claim.id}/reject`, values);
     await client.invalidateQueries({ queryKey: ["per-diems"] });
     toast(t("Per diem claim rejected"));
+  };
+  const reimburse = async () => {
+    await api.post(`${perDiemApi}/${claim.id}/reimburse`, {});
+    await query.refetch();
+    void client.invalidateQueries({ queryKey: ["per-diems"] });
+    toast(t("Per diem claim marked as reimbursed"));
   };
 
   const location = <Data>{claim.city ? `${claim.city}, ${claim.country}` : claim.country}</Data>;
@@ -142,6 +148,13 @@ export default function PerDiemDetail() {
               onSubmit={reject}
             />
           </Stack>
+        </Card>
+      )}
+      {me.user.is_admin && claim.status === "approved" && (
+        <Card title={t("Reimbursement")}>
+          <div>
+            <Button onClick={() => void reimburse()}>{t("Mark as Reimbursed")}</Button>
+          </div>
         </Card>
       )}
       <Card title={t("Metadata")}>

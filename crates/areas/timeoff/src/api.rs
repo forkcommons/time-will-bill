@@ -404,6 +404,16 @@ pub async fn reject_request(
     review(c, id, body, false).await
 }
 
+pub async fn cancel_request(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
+    let user = c.user()?;
+    let updated = c
+        .write(move |tx| store::cancel_request(tx, &user, id))
+        .await?;
+    Ok(Json(
+        json!({"message": "Time-off request cancelled", "time_off_request": updated}),
+    ))
+}
+
 pub async fn delete_request(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
     let user = c.user()?;
     c.write(move |tx| store::delete_request(tx, &user, id))

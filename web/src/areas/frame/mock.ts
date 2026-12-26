@@ -27,7 +27,10 @@ export function mock(): MockRoute[] {
       priority: "normal",
     },
   ];
-  let switches: Switch[] = [{ key: "ui_show_weekly_goals", label: "Show Weekly goals in the menu", value: true }];
+  let switches: Switch[] = [
+    { key: "ui_show_weekly_goals", label: "Show Weekly goals in the menu", value: true },
+    { key: "ui_show_expenses", label: "Show Expenses in the menu", value: true },
+  ];
   let overrides: Record<string, string> = {};
   let timer: {
     id: number;

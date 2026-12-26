@@ -1,4 +1,4 @@
-.frame { display: grid; grid-template-columns: 15rem minmax(0, 1fr); min-block-size: 100vh; }
+.frame { display: grid; grid-template-columns: var(--twb-sidebar-width, 15rem) minmax(0, 1fr); min-block-size: 100vh; }
 .frame.folded { grid-template-columns: minmax(0, 1fr); }
 .frame.folded .rail { display: none; }
 .skip { position: absolute; inset-inline-start: 0.5rem; inset-block-start: -5rem; z-index: 70; padding: 0.6rem 1rem; border-radius: var(--radius); background: var(--accent); color: var(--on-accent); }
@@ -9,7 +9,7 @@
 .menu-group { margin-block-end: 0.5rem; }
 .menu-group > button { display: flex; justify-content: space-between; inline-size: 100%; padding: 0.45rem 0.6rem; border: 0; background: none; color: var(--rail-muted); font: 700 0.78rem var(--body); text-align: start; cursor: pointer; }
 .menu-group ul { margin: 0; padding: 0; list-style: none; }
-.menu-group a { display: block; padding: 0.45rem 0.6rem; border-radius: 6px; color: var(--rail-text); text-decoration: none; }
+.menu-group a { display: block; padding: 0.45rem 0.6rem; border-radius: 6px; color: var(--rail-text); text-decoration: none; overflow-wrap: anywhere; }
 .menu-group a:hover { background: color-mix(in srgb, var(--rail-active) 60%, transparent); }
 .menu-group a.active { background: var(--rail-active); color: #fff; font-weight: 700; }
 .page { display: flex; flex-direction: column; min-inline-size: 0; }

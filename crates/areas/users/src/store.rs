@@ -104,6 +104,8 @@ pub struct UserDetail {
     pub cost_rates: Vec<CostRateRow>,
     pub has_password: bool,
     pub slack_user_id: Option<String>,
+    pub notification_remind_to_log: bool,
+    pub reminder_to_log_time: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -913,17 +915,21 @@ pub fn user_detail(r: &Reader, id: i64) -> Result<UserDetail> {
         })?
         .collect::<twb_core::rusqlite::Result<Vec<_>>>()?;
     drop(q);
-    let (hash, slack): (Option<String>, Option<String>) = r.query_row(
-        "SELECT password_hash, slack_user_id FROM users WHERE id = ?1",
-        [id],
-        |x| Ok((x.get(0)?, x.get(1)?)),
-    )?;
+    let (hash, slack, remind, remind_time): (Option<String>, Option<String>, bool, Option<String>) =
+        r.query_row(
+            "SELECT password_hash, slack_user_id, notification_remind_to_log, reminder_to_log_time
+         FROM users WHERE id = ?1",
+            [id],
+            |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?, x.get(3)?)),
+        )?;
     Ok(UserDetail {
         user,
         assigned_client_ids,
         cost_rates,
         has_password: hash.is_some_and(|h| !h.is_empty()),
         slack_user_id: slack,
+        notification_remind_to_log: remind,
+        reminder_to_log_time: remind_time,
     })
 }
 
@@ -1108,6 +1114,8 @@ pub struct UserEdit {
     pub password_hash: Option<String>,
     pub force_password_change: Option<bool>,
     pub password_changed: bool,
+    pub notification_remind_to_log: Option<bool>,
+    pub reminder_to_log_time: Option<Option<String>>,
 }
 
 pub fn update_user(tx: &Tx, actor: &User, id: i64, edit: UserEdit) -> Result<UserRow> {
@@ -1204,6 +1212,15 @@ pub fn update_user(tx: &Tx, actor: &User, id: i64, edit: UserEdit) -> Result<Use
     if !is_active && old.is_active && old.is_admin && active_admin_count(tx)? <= 1 {
         return Err(Error::conflict("Cannot archive the last administrator"));
     }
+    if let Some(time) = &edit.reminder_to_log_time
+        && let Some(text) = time
+        && !rules::check_time_of_day(text)
+    {
+        return Err(Error::field(
+            "reminder_to_log_time",
+            "Enter a time, like 17:00.",
+        ));
+    }
     let now = tx.now();
     if let Some(hash) = &edit.password_hash {
         rules::user_can_reset_password_for(actor, &target)?;
@@ -1234,6 +1251,18 @@ pub fn update_user(tx: &Tx, actor: &User, id: i64, edit: UserEdit) -> Result<Use
             id
         ],
     )?;
+    if let Some(remind) = edit.notification_remind_to_log {
+        tx.execute(
+            "UPDATE users SET notification_remind_to_log = ?1 WHERE id = ?2",
+            params![remind, id],
+        )?;
+    }
+    if let Some(time) = &edit.reminder_to_log_time {
+        tx.execute(
+            "UPDATE users SET reminder_to_log_time = ?1 WHERE id = ?2",
+            params![time, id],
+        )?;
+    }
     if changing_roles {
         tx.execute("DELETE FROM user_roles WHERE user_id = ?1", [id])?;
         for (role_id, _) in &roles {
@@ -2967,7 +2996,7 @@ pub fn mint_app_token(tx: &Tx, user: &User) -> Result<String> {
         .filter(|s| !s.is_empty())
         .collect();
     let name = format!("App login - {}", user.username);
-    let expires = Some(tx.now().add_seconds(90 * 86_400));
+    let expires = auth::app_token_expiry(tx);
     let (_, plain) = auth::create_api_token(tx, user.id, &name, &list, expires)?;
     Ok(plain)
 }

@@ -6,4 +6,3 @@ export type { DataBackupCreated } from "./DataBackupCreated.ts";
 export type { DeleteReply } from "./DeleteReply.ts";
 export type { RestoreReply } from "./RestoreReply.ts";
 export type { RestoreStatistics } from "./RestoreStatistics.ts";
-export type { WizardStartReply } from "./WizardStartReply.ts";

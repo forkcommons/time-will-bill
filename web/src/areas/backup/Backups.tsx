@@ -130,7 +130,7 @@ export default function BackupsPage() {
             {t("Configured in Backup Settings (retention: {days} days)", { days: meta.data?.retention_days ?? 30 })}
           </li>
           <li><strong>{t("Before Restore:")}</strong> {t("Always create a backup before restoring to prevent data loss")}</li>
-          <li>
+          <li style={{ overflowWrap: "anywhere" }}>
             <strong>{t("Storage Location:")}</strong>{" "}
             {meta.data ? t("Backups are stored in {folder}", { folder: meta.data.backups_dir }) : "—"}
           </li>

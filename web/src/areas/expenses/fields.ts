@@ -7,9 +7,15 @@ function receiptUrl(expense?: Expense) {
   return /\.(png|jpe?g|gif)$/i.test(expense.receipt_path) ? `/api/v1/expenses/${expense.id}/receipt` : undefined;
 }
 
-export function expenseFields(choices: Choices, expense?: Expense): Field[] {
+export function expenseFields(choices: Choices, expense?: Expense, directory: ExpenseCategory[] = []): Field[] {
   const current = expense?.category;
   const categories = current && !choices.categories.includes(current) ? [current, ...choices.categories] : choices.categories;
+  const normalize = (value: unknown) => String(value ?? "").trim().toLowerCase();
+  const unitInfo = (category: unknown) => {
+    const key = normalize(category);
+    const found = directory.find((c) => normalize(c.name) === key || (c.code !== null && normalize(c.code) === key));
+    return found && found.unit_price !== null ? found : null;
+  };
   return [
     {
       name: "title",
@@ -34,7 +40,20 @@ export function expenseFields(choices: Choices, expense?: Expense): Field[] {
       options: categories.map((value) => ({ value, label: value })),
     },
     { name: "expense_date", label: t("Expense Date"), type: "date", required: true },
-    { name: "amount", label: t("Amount"), type: "money", required: true },
+    {
+      name: "amount",
+      label: t("Amount"),
+      type: "money",
+      required: true,
+      showIf: (v) => !unitInfo(v.category),
+    },
+    {
+      name: "quantity",
+      label: t("Quantity"),
+      type: "number",
+      showIf: (v) => Boolean(unitInfo(v.category)),
+      help: t("How many units. The amount is worked out from the quantity and the price of the category."),
+    },
     { name: "tax_amount", label: t("Tax Amount"), type: "money" },
     {
       name: "currency_code",
@@ -104,6 +123,15 @@ export function categoryFields(): Field[] {
     },
     { name: "code", label: t("Code"), type: "text", maxLength: 20, placeholder: t("For example: TRAVEL") },
     { name: "description", label: t("Description"), type: "textarea" },
+    {
+      name: "unit",
+      label: t("Unit"),
+      type: "text",
+      maxLength: 40,
+      placeholder: t("For example: mile or night"),
+      help: t("With a price for one unit the person types a quantity and the program works out the amount."),
+    },
+    { name: "unit_price", label: t("Price for one unit"), type: "money" },
     { name: "color", label: t("Color"), type: "color" },
     {
       name: "icon",
@@ -163,6 +191,8 @@ export const newCategoryValues = () => ({
   requires_receipt: true,
   requires_approval: true,
   is_active: true,
+  unit: "",
+  unit_price: "",
 });
 
 /** The form values of a category that was loaded. */
@@ -173,4 +203,6 @@ export const categoryValues = (category: ExpenseCategory) => ({
   yearly_budget: category.yearly_budget ?? "",
   default_tax_rate: category.default_tax_rate ?? "",
   budget_threshold_percent: String(category.budget_threshold_percent),
+  unit: category.unit ?? "",
+  unit_price: category.unit_price ?? "",
 });

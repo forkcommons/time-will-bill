@@ -1,0 +1,65 @@
+id,where,note
+F12921,route:DELETE /api/v1/time-entry-templates/{id};test:twb-hourtemplates::a_template_can_be_edited_and_then_deleted,
+F12922,route:GET /api/projects/{project_id}/tasks,deprecated alias is served by the tasks area
+F12923,route:GET /api/templates;test:twb-hourtemplates::using_a_template_counts_it_and_sets_last_used,
+F12924,route:GET /api/templates/{id},
+F12925,route:GET /api/v1/time-entry-templates;test:twb-hourtemplates::a_template_keeps_its_defaults_and_hours,old key templates and pagination are kept next to items/total/page/per_page
+F12926,route:GET /api/v1/time-entry-templates/{id},another person: 403 as the old API v1
+F12927,route:PUT /api/v1/time-entry-templates/{id};route:PATCH /api/v1/time-entry-templates/{id},
+F12928,route:POST /api/templates/{id}/use;test:twb-hourtemplates::using_a_template_counts_it_and_sets_last_used,
+F12929,route:POST /api/v1/time-entry-templates,
+F12930,route:POST /api/v1/time-entry-templates;screen:/templates/new,User-Agent is recorded in the activity log by the base; test:twb-hourtemplates::a_template_keeps_its_defaults_and_hours
+F12931,route:POST /api/v1/time-entry-templates;test:twb-hourtemplates::a_template_keeps_its_defaults_and_hours,
+F12932,route:DELETE /api/v1/time-entry-templates/{id},the User-Agent is recorded by the activity log; test:twb-hourtemplates::a_template_can_be_edited_and_then_deleted
+F12933,route:PUT /api/v1/time-entry-templates/{id};screen:/templates/:id/edit,
+F12934,route:GET /api/v1/time-entry-templates;test:twb-hourtemplates::a_template_keeps_its_defaults_and_hours,
+F12935,route:DELETE /api/v1/time-entry-templates/{id};screen:/templates,the delete question and the delete button are on the list and the detail screen
+F12936,screen:/templates/new,
+F12937,screen:/templates,
+F12938,screen:/templates,
+F12939,screen:/templates/:id,
+F12940,screen:/templates/:id,
+F12941,screen:/templates,
+F12942,screen:/templates/:id/edit,
+F12943,screen:/templates,
+F12944,screen:/templates/:id,
+F12945,column:time_entry_templates.billable,
+F12946,column:time_entry_templates.created_at,
+F12947,column:time_entry_templates.default_duration_minutes,
+F12948,column:time_entry_templates.default_notes,
+F12949,column:time_entry_templates.description,
+F12950,column:time_entry_templates.id,
+F12951,column:time_entry_templates.last_used_at,
+F12952,column:time_entry_templates.name,
+F12953,column:time_entry_templates.project_id,
+F12954,column:time_entry_templates.tags,
+F12955,column:time_entry_templates.task_id,
+F12956,column:time_entry_templates.updated_at,
+F12957,column:time_entry_templates.usage_count,
+F12958,column:time_entry_templates.user_id,
+F12959,screen:/templates/new,field default_duration
+F12960,screen:/templates/:id/edit,field default_duration
+F12961,screen:/templates/new,field default_notes
+F12962,screen:/templates/:id/edit,field default_notes
+F12963,screen:/templates/new,field name
+F12964,screen:/templates/:id/edit,field name
+F12965,screen:/templates/new,field project_id
+F12966,screen:/templates/:id/edit,field project_id
+F12967,screen:/templates/new,field tags
+F12968,screen:/templates/:id/edit,field tags
+F12969,screen:/templates/new,field task_id
+F12970,screen:/templates/:id/edit,field task_id
+F12971,route:POST /api/v1/time-entry-templates;screen:/templates/new,
+F12972,route:DELETE /api/v1/time-entry-templates/{id};screen:/templates,
+F12973,route:DELETE /api/v1/time-entry-templates/{id};screen:/templates/:id,
+F12974,route:PUT /api/v1/time-entry-templates/{id};screen:/templates/:id/edit,
+F12975,screen:/templates,
+F12976,screen:/templates/:id,
+F12977,screen:/templates/:id/edit;route:PUT /api/v1/time-entry-templates/{id},
+F12978,screen:/templates/new;route:POST /api/v1/time-entry-templates,
+F12979,setting:ui_show_time_entry_templates;test:twb-hourtemplates::the_person_setting_hides_the_menu_switch,
+F12980,screen:/templates/new;route:GET /api/v1/tasks,tasks are loaded for the chosen project from the tasks area
+F12981,screen:/templates/:id/edit;route:GET /api/v1/tasks,
+F12982,screen:/templates;route:POST /api/templates/{id}/use,
+F12983,screen:/templates/:id;route:POST /api/templates/{id}/use,
+F12984,column:time_entry_templates.id,

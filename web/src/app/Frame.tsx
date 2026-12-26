@@ -252,6 +252,10 @@ export function Frame() {
   if (me.user.password_change_required === true && location.pathname !== "/change-password") {
     return <Navigate to="/change-password" replace />;
   }
+  // An administrator who must set up the second step first can open only that page.
+  if (me.user.two_factor_setup_required === true && location.pathname !== "/profile/2fa") {
+    return <Navigate to="/profile/2fa" replace />;
+  }
   const phone = PHONE_BAR.flatMap((id) => entries.filter((e) => e.id === id));
   return (
     <div className={cx("frame", folded && "folded", drawer && "drawer")}>
