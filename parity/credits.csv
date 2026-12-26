@@ -1,0 +1,90 @@
+id,where,note
+F07087,route:DELETE /api/v1/credit-notes/{id},delete a credit note
+F07088,route:GET /api/v1/credit-notes,list credit notes
+F07089,route:GET /api/v1/credit-notes/{id},get a credit note
+F07090,route:GET /api/v1/credit-notes/{id}/pdf,credit note PDF
+F07091,route:GET /api/v1/credit-notes/{id}/ubl,Peppol UBL 381
+F07092,route:PATCH /api/v1/credit-notes/{id};route:PUT /api/v1/credit-notes/{id},update a credit note
+F07093,route:POST /api/v1/credit-notes,"create a credit note (full, partial or amount)"
+F07094,route:POST /api/v1/credit-notes;test:twb-credits::a_full_credit_copies_the_bill_has_its_own_number_and_cancels_the_bill,reason field
+F07095,route:GET /api/v1/credit-notes,"page, per_page, invoice_id"
+F07096,route:POST /api/v1/credit-notes/{id}/issue;screen:/credit-notes/*,issue a draft credit note
+F07097,route:POST /api/v1/credit-notes;screen:/credit-notes/new,create from an invoice; the same create door with invoice_id and kind
+F07098,screen:/credit-notes/*,Back to Invoice link
+F07099,screen:/credit-notes/*;route:GET /api/v1/credit-notes/{id}/fatturapa,FatturaPA TD04 download
+F07100,screen:/credit-notes/*;route:POST /api/v1/credit-notes/{id}/issue,Issue button
+F07101,screen:/credit-notes/*;route:GET /api/v1/credit-notes/{id}/pdf,PDF download
+F07102,screen:/credit-notes/*;route:GET /api/v1/credit-notes/{id}/ubl,UBL 381 download
+F07103,screen:/credit-notes,View link opens the credit note
+F07104,test:twb-credits::a_full_credit_copies_the_bill_has_its_own_number_and_cancels_the_bill;test:twb-credits::a_partial_credit_shares_discounts_and_refuses_more_than_is_open,billed_lines in credits::store::billed_lines
+F07105,route:POST /api/v1/invoices/{id}/cancel;test:twb-bills::money_received_blocks_cancelling_and_overdue_is_marked_daily,correction belongs to the bills area
+F07106,column:credit_note_items.created_at,credit_note_items.created_at
+F07107,column:credit_note_items.credit_note_id,credit_note_items.credit_note_id
+F07108,column:credit_note_items.description,credit_note_items.description
+F07109,column:credit_note_items.discount_amount,credit_note_items.discount_amount
+F07110,column:credit_note_items.discount_percent,credit_note_items.discount_percent
+F07111,column:credit_note_items.id,credit_note_items.id
+F07112,column:credit_note_items.invoice_item_id,credit_note_items.invoice_item_id
+F07113,column:credit_note_items.position,credit_note_items.position
+F07114,column:credit_note_items.quantity,credit_note_items.quantity
+F07115,column:credit_note_items.tax2_applies,credit_note_items.tax2_applies
+F07116,column:credit_note_items.tax_rate,credit_note_items.tax_rate
+F07117,column:credit_note_items.total_amount,credit_note_items.total_amount
+F07118,column:credit_note_items.unit_price,credit_note_items.unit_price
+F07119,column:credit_note_items.vat_category,credit_note_items.vat_category
+F07120,column:credit_notes.amount,credit_notes.amount
+F07121,column:credit_notes.created_at,credit_notes.created_at
+F07122,column:credit_notes.created_by,credit_notes.created_by
+F07123,column:credit_notes.credit_number,credit_notes.credit_number
+F07124,column:credit_notes.currency_code,credit_notes.currency_code
+F07125,column:credit_notes.id,credit_notes.id
+F07126,column:credit_notes.invoice_id,credit_notes.invoice_id
+F07127,column:credit_notes.issue_date,credit_notes.issue_date
+F07128,column:credit_notes.notes,credit_notes.notes
+F07129,column:credit_notes.reason,credit_notes.reason
+F07130,column:credit_notes.status,credit_notes.status
+F07131,column:credit_notes.subtotal,credit_notes.subtotal
+F07132,column:credit_notes.tax2_amount,credit_notes.tax2_amount
+F07133,column:credit_notes.tax2_compound,credit_notes.tax2_compound
+F07134,column:credit_notes.tax2_rate,credit_notes.tax2_rate
+F07135,column:credit_notes.tax_amount,credit_notes.tax_amount
+F07136,column:credit_notes.tax_rate,credit_notes.tax_rate
+F07137,column:credit_notes.total_amount,credit_notes.total_amount
+F07138,column:credit_notes.updated_at,credit_notes.updated_at
+F07139,column:credit_notes.vat_category,credit_notes.vat_category
+F07140,route:POST /api/v1/credit-notes;test:twb-credits::a_full_credit_copies_the_bill_has_its_own_number_and_cancels_the_bill,credit note number CN-YYYY-NNN in rules::next_number
+F07141,route:POST /api/v1/invoices/{id}/cancel;test:twb-bills::issuing_marks_the_hours_and_cancelling_frees_them,bills area can_correct
+F07142,route:POST /api/v1/invoices/{id}/cancel;test:twb-bills::issuing_marks_the_hours_and_cancelling_frees_them,bills area cancel
+F07143,route:GET /api/v1/invoices/{id};column:invoices.cancel_reason,cancellation reason on the bill
+F07144,route:POST /api/v1/credit-notes;test:twb-credits::an_amount_credit_has_no_tax_and_is_refused_over_the_open_amount,amount credit
+F07145,route:POST /api/v1/credit-notes;test:twb-credits::a_full_credit_copies_the_bill_has_its_own_number_and_cancels_the_bill,full credit
+F07146,route:POST /api/v1/credit-notes;test:twb-credits::a_partial_credit_shares_discounts_and_refuses_more_than_is_open,partial credit
+F07147,event:credit_note.created;test:twb-credits::a_full_credit_copies_the_bill_has_its_own_number_and_cancels_the_bill,credit_note.created event
+F07148,test:twb-credits::another_persons_credit_note_is_not_found_and_prices_are_hidden,list scope: admin or owner of the bill
+F07149,route:GET /api/v1/credit-notes/{id}/pdf;test:twb-credits::the_pdf_ubl_and_fatturapa_documents_are_built,credit note PDF
+F07150,merged:F07149,PDF generator is credits::pdf
+F07151,merged:F07093,credit note service is credits::store
+F07152,route:POST /api/v1/invoices/{id}/cancel;route:POST /api/v1/invoices/{id}/reissue,invoice correction belongs to the bills area
+F07153,screen:/credit-notes/*;route:POST /api/v1/credit-notes/{id}/issue,issue form
+F07154,merged:F07146;test:twb-credits::a_partial_credit_shares_discounts_and_refuses_more_than_is_open,lines share discounts in credits::store::create
+F07155,merged:F07145;test:twb-credits::a_full_credit_copies_the_bill_has_its_own_number_and_cancels_the_bill,"billed lines: lines, goods, expenses"
+F07156,test:twb-bills::issuing_marks_the_hours_and_cancelling_frees_them,cancel releases hours through bills
+F07157,test:twb-credits::another_persons_credit_note_is_not_found_and_prices_are_hidden,access check on the bill
+F07158,test:twb-bills::a_reissue_takes_the_work_to_a_new_draft,header copy in bills::manage::reissue
+F07159,route:GET /api/v1/credit-notes/{id};test:twb-credits::a_full_credit_copies_the_bill_has_its_own_number_and_cancels_the_bill,tax fields in the credit note reply
+F07160,test:twb-credits::a_full_credit_copies_the_bill_has_its_own_number_and_cancels_the_bill;test:twb-credits::a_partial_credit_shares_discounts_and_refuses_more_than_is_open,tax lines in rules::tax_lines
+F07161,event:credit_note.created;merged:F07147,created event
+F07162,route:GET /api/v1/credit-notes/{id};test:twb-credits::another_persons_credit_note_is_not_found_and_prices_are_hidden,404 for a missing or unseen credit note
+F07163,merged:F07144;test:twb-credits::an_amount_credit_has_no_tax_and_is_refused_over_the_open_amount,bare credit note in credits::store::create
+F07164,test:twb-bills::a_series_numbers_at_issue_without_gap_and_a_reissue_gets_a_suffix,next number in bills::manage::reissue
+F07165,test:twb-bills::money_received_blocks_cancelling_and_overdue_is_marked_daily,reason required in bills correction
+F07166,test:twb-bills::a_series_numbers_at_issue_without_gap_and_a_reissue_gets_a_suffix,root number in bills
+F07167,test:twb-bills::a_reissue_keeps_prepaid_hours_and_costs_on_the_new_draft,time links in bills::manage::reissue
+F07168,screen:/credit-notes,credit note list
+F07169,screen:/credit-notes/*,credit note view
+F07170,route:GET /api/v1/credit-notes/{id}/fatturapa,FatturaPA TD04
+F07171,route:GET /api/v1/credit-notes/{id}/pdf,PDF
+F07172,route:GET /api/v1/credit-notes/{id}/ubl,UBL 381
+F07173,column:credit_note_items.id,credit_note_items table
+F07174,column:credit_notes.id,credit_notes table
+F07175,event:credit_note.created,webhook event
