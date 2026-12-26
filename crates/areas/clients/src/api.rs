@@ -529,6 +529,17 @@ pub async fn custom_fields(c: Ctx) -> Result<Json<CustomFieldsReply>> {
     Ok(Json(CustomFieldsReply { custom_fields }))
 }
 
+#[derive(Debug, Serialize, TS)]
+pub struct ReminderPoliciesReply {
+    pub reminder_policies: Vec<store::ReminderPolicy>,
+}
+
+pub async fn reminder_policies(c: Ctx) -> Result<Json<ReminderPoliciesReply>> {
+    let _ = c.user()?;
+    let reminder_policies = c.read(store::reminder_policies).await?;
+    Ok(Json(ReminderPoliciesReply { reminder_policies }))
+}
+
 // ==================== Export ====================
 
 fn csv_cell(text: &str) -> String {

@@ -27,6 +27,8 @@ export type { NoteChange } from "./NoteChange.ts";
 export type { NoteInput } from "./NoteInput.ts";
 export type { Page } from "./Page.ts";
 export type { PrepaidOverview } from "./PrepaidOverview.ts";
+export type { ReminderPoliciesReply } from "./ReminderPoliciesReply.ts";
+export type { ReminderPolicy } from "./ReminderPolicy.ts";
 export type { RenderedLink } from "./RenderedLink.ts";
 export type { TemplateInput } from "./TemplateInput.ts";
 export type { UnbilledPreview } from "./UnbilledPreview.ts";

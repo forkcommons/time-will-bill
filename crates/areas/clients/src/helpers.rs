@@ -607,6 +607,7 @@ pub struct RenderedLink {
     pub url: String,
     pub icon: Option<String>,
     pub description: Option<String>,
+    pub field_key: String,
 }
 
 /// The old `Client.get_rendered_links`: active link templates that match a custom field value.
@@ -659,10 +660,121 @@ pub fn rendered_links(r: &Reader, client_id: i64) -> Result<Vec<RenderedLink>> {
                 url,
                 icon,
                 description,
+                field_key,
             });
         }
     }
     Ok(out)
+}
+
+// ==================== Portal sign-in helpers ====================
+// The old Client portal methods. The portal area builds the sign-in screens on these.
+
+/// The old `Client.generate_password_setup_token`.
+pub fn generate_password_setup_token(tx: &Tx, client_id: i64) -> Result<String> {
+    store::set_password_setup_token(tx, client_id).map(|(token, _)| token)
+}
+
+/// The old `Client.verify_password_setup_token`.
+pub fn verify_password_setup_token(r: &Reader, client_id: i64, token: &str) -> Result<bool> {
+    let row: Option<(Option<String>, Option<Instant>)> = r
+        .query_row(
+            "SELECT password_setup_token, password_setup_token_expires FROM clients WHERE id = ?1",
+            [client_id],
+            |x| Ok((x.get(0)?, x.get(1)?)),
+        )
+        .optional()?;
+    let Some((stored, expires)) = row else {
+        return Ok(false);
+    };
+    if token.is_empty() || stored.as_deref() != Some(token) {
+        return Ok(false);
+    }
+    Ok(expires.is_none_or(|e| e > r.now()))
+}
+
+/// The old `Client.find_by_password_token`: the client id of a valid token.
+pub fn find_by_password_token(r: &Reader, token: &str) -> Result<Option<i64>> {
+    if token.is_empty() {
+        return Ok(None);
+    }
+    let row: Option<(i64, Option<Instant>)> = r
+        .query_row(
+            "SELECT id, password_setup_token_expires FROM clients WHERE password_setup_token = ?1",
+            [token],
+            |x| Ok((x.get(0)?, x.get(1)?)),
+        )
+        .optional()?;
+    Ok(row
+        .filter(|(_, expires)| expires.is_none_or(|e| e > r.now()))
+        .map(|(id, _)| id))
+}
+
+/// The old `Client.clear_password_setup_token`.
+pub fn clear_password_setup_token(tx: &Tx, client_id: i64) -> Result<()> {
+    tx.execute(
+        "UPDATE clients SET password_setup_token = NULL, password_setup_token_expires = NULL,
+             updated_at = ?1 WHERE id = ?2",
+        params![tx.now(), client_id],
+    )?;
+    Ok(())
+}
+
+/// The old `Client.set_portal_password`; pass a hash, or None to remove the password.
+pub fn set_portal_password(tx: &Tx, client_id: i64, password_hash: Option<&str>) -> Result<()> {
+    tx.execute(
+        "UPDATE clients SET portal_password_hash = ?1, updated_at = ?2 WHERE id = ?3",
+        params![password_hash, tx.now(), client_id],
+    )?;
+    Ok(())
+}
+
+/// The old `Client.check_portal_password`.
+pub fn check_portal_password(r: &Reader, client_id: i64, password: &str) -> Result<bool> {
+    let hash: Option<Option<String>> = r
+        .query_row(
+            "SELECT portal_password_hash FROM clients WHERE id = ?1",
+            [client_id],
+            |x| x.get(0),
+        )
+        .optional()?;
+    let Some(hash) = hash else {
+        return Ok(false);
+    };
+    if password.is_empty() {
+        return Ok(false);
+    }
+    Ok(twb_core::auth::verify_password(password, hash.as_deref()))
+}
+
+/// The old `Client.find_portal_by_username`: an enabled portal client, by name in any case.
+pub fn find_portal_by_username(r: &Reader, username: &str) -> Result<Option<i64>> {
+    let name = username.trim().to_lowercase();
+    if name.is_empty() {
+        return Ok(None);
+    }
+    Ok(r.query_row(
+        "SELECT id FROM clients WHERE portal_enabled = 1 AND lower(portal_username) = ?1",
+        [name],
+        |x| x.get(0),
+    )
+    .optional()?)
+}
+
+/// The old `Client.authenticate_portal`: enabled, active and the right password.
+pub fn authenticate_portal(r: &Reader, username: &str, password: &str) -> Result<Option<i64>> {
+    let Some(id) = find_portal_by_username(r, username)? else {
+        return Ok(None);
+    };
+    if !check_portal_password(r, id, password)? {
+        return Ok(None);
+    }
+    let active: bool = r.query_row(
+        "SELECT status = 'active' FROM clients WHERE id = ?1",
+        [id],
+        |x| x.get(0),
+    )?;
+    Ok(active.then_some(id))
 }
 
 // ==================== Export ====================

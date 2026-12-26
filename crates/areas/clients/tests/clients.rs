@@ -362,6 +362,23 @@ async fn a_client_of_another_person_is_not_found() {
             .status,
         403
     );
+    let (ann_id, bob_id) = (ann.user_id, bob.user_id);
+    let scope = app
+        .read(move |r| {
+            let ann = twb_core::User::load(r, ann_id)?.expect("ann");
+            let bob = twb_core::User::load(r, bob_id)?.expect("bob");
+            Ok((
+                twb_clients::helpers::get_allowed_client_ids(r, &ann)?,
+                twb_clients::helpers::get_allowed_client_ids(r, &bob)?,
+                twb_clients::helpers::user_can_access_client(r, &ann, id)?,
+                twb_clients::helpers::user_can_access_client(r, &bob, id)?,
+            ))
+        })
+        .await;
+    assert_eq!(scope.0, Some(vec![id]));
+    assert_eq!(scope.1, Some(vec![]));
+    assert!(scope.2);
+    assert!(!scope.3);
 }
 
 #[tokio::test]
@@ -617,6 +634,7 @@ async fn notes_follow_the_author_and_the_client() {
     assert_eq!(list.json["notes"][0]["id"], important_id);
     assert_eq!(list.json["notes"][0]["is_important"], true);
     assert_eq!(list.json["notes"][0]["author_name"], admin.username);
+    assert_eq!(list.json["notes"][0]["client_name"], "Acme");
     assert_eq!(list.json["notes"][0]["can_edit"], false);
 
     // The author may edit, another manager may not, an admin may.
@@ -803,6 +821,10 @@ async fn contacts_live_under_their_client() {
         )
         .await;
     assert_eq!(toggled.status, 200, "{}", toggled.json);
+    let primary: Option<i64> = app
+        .read(move |r| Ok(twb_clients::store::primary_contact(r, client_id)?.map(|c| c.id)))
+        .await;
+    assert_eq!(primary, Some(first_id));
     let list = boss.get(&base).await;
     let grace = list.json["contacts"]
         .as_array()
@@ -1284,6 +1306,18 @@ async fn the_locked_client_and_billable_helpers_follow_the_old_rules() {
         .await;
     assert_eq!(enforced, Some(id));
 
+    let active = app.read(twb_clients::store::get_active_clients).await;
+    assert_eq!(active.len(), 1);
+    assert_eq!(active[0].id, id);
+    let boss_id = boss.user_id;
+    let active_for = app
+        .read(move |r| {
+            let user = twb_core::User::load(r, boss_id)?.expect("manager");
+            twb_clients::store::get_active_clients_for_user(r, &user)
+        })
+        .await;
+    assert_eq!(active_for.len(), 1);
+
     // An archived client is not the locked client.
     boss.post(&format!("{CLIENTS}/{id}/archive"), json!({}))
         .await;
@@ -1291,6 +1325,11 @@ async fn the_locked_client_and_billable_helpers_follow_the_old_rules() {
         app.read(twb_clients::helpers::get_locked_client)
             .await
             .is_none()
+    );
+    assert!(
+        app.read(twb_clients::store::get_active_clients)
+            .await
+            .is_empty()
     );
     let none: Option<i64> = app
         .write(|tx| {
@@ -1576,6 +1615,7 @@ async fn custom_fields_and_links_and_search_helpers() {
 
     let detail = boss.get(&format!("{CLIENTS}/{client_id}")).await;
     assert_eq!(detail.json["links"][0]["url"], "https://erp.test/42");
+    assert_eq!(detail.json["client"]["custom_fields"]["erp"], "42");
 
     let count = app
         .read(|r| twb_clients::store::count_clients_with_value(r, "erp"))
@@ -1598,6 +1638,20 @@ async fn custom_fields_and_links_and_search_helpers() {
         })
         .await;
     assert_eq!(found.len(), 1);
+
+    // A custom field can be removed again by sending an empty map.
+    let cleared = boss
+        .patch(
+            &format!("{CLIENTS}/{client_id}"),
+            json!({"custom_fields": {}}),
+        )
+        .await;
+    assert_eq!(cleared.status, 200, "{}", cleared.json);
+    assert_eq!(cleared.json["client"]["custom_fields"], json!({}));
+    let count = app
+        .read(|r| twb_clients::store::count_clients_with_value(r, "erp"))
+        .await;
+    assert_eq!(count, 0);
 }
 
 #[tokio::test]
@@ -1664,6 +1718,101 @@ async fn client_projects_and_unbilled_preview() {
     assert!(detail_ids.contains(&active));
     assert_eq!(detail.json["unbilled_preview"]["entry_count"], 2);
     assert_eq!(detail.json["can_invoice_unbilled_time"], true);
+    assert_eq!(detail.json["client"]["total_projects"], 3);
+    assert_eq!(detail.json["client"]["active_projects"], 1);
+    assert_eq!(detail.json["client"]["total_hours"], json!(2));
+    assert_eq!(detail.json["client"]["total_billable_hours"], json!(2));
+    assert_eq!(detail.json["client"]["estimated_total_cost"], json!(150));
+    assert_eq!(detail.json["client"]["is_active"], true);
+}
+
+#[tokio::test]
+async fn portal_sign_in_helpers_follow_the_old_rules() {
+    let app = app().await;
+    let boss = app.manager().await;
+    let id = make_id(&boss, "Portal Client").await;
+    let enabled = boss
+        .put(
+            &format!("{CLIENTS}/{id}"),
+            json!({"portal_enabled": true, "portal_username": "Portal-Name",
+                   "portal_password": "secretpass123"}),
+        )
+        .await;
+    assert_eq!(enabled.status, 200, "{}", enabled.json);
+
+    let token: String = app
+        .write(move |tx| twb_clients::helpers::generate_password_setup_token(tx, id))
+        .await;
+    assert!(
+        app.read({
+            let token = token.clone();
+            move |r| twb_clients::helpers::verify_password_setup_token(r, id, &token)
+        })
+        .await
+    );
+    assert!(
+        !app.read(move |r| twb_clients::helpers::verify_password_setup_token(r, id, "wrong"))
+            .await
+    );
+    assert_eq!(
+        app.read({
+            let token = token.clone();
+            move |r| twb_clients::helpers::find_by_password_token(r, &token)
+        })
+        .await,
+        Some(id)
+    );
+    app.write(move |tx| twb_clients::helpers::clear_password_setup_token(tx, id))
+        .await;
+    assert!(
+        !app.read({
+            let token = token.clone();
+            move |r| twb_clients::helpers::verify_password_setup_token(r, id, &token)
+        })
+        .await
+    );
+    assert_eq!(
+        app.read(move |r| twb_clients::helpers::find_by_password_token(r, &token))
+            .await,
+        None
+    );
+
+    assert!(
+        app.read(move |r| twb_clients::helpers::check_portal_password(r, id, "secretpass123"))
+            .await
+    );
+    assert!(
+        !app.read(move |r| twb_clients::helpers::check_portal_password(r, id, "wrong"))
+            .await
+    );
+    assert_eq!(
+        app.read(|r| twb_clients::helpers::find_portal_by_username(r, "portal-name"))
+            .await,
+        Some(id)
+    );
+    assert_eq!(
+        app.read(|r| twb_clients::helpers::authenticate_portal(r, "PORTAL-NAME", "secretpass123"))
+            .await,
+        Some(id)
+    );
+    assert_eq!(
+        app.read(|r| twb_clients::helpers::authenticate_portal(r, "portal-name", "wrong"))
+            .await,
+        None
+    );
+    boss.post(&format!("{CLIENTS}/{id}/archive"), json!({}))
+        .await;
+    assert_eq!(
+        app.read(|r| twb_clients::helpers::authenticate_portal(r, "portal-name", "secretpass123"))
+            .await,
+        None
+    );
+    app.write(move |tx| twb_clients::helpers::set_portal_password(tx, id, None))
+        .await;
+    assert!(
+        !app.read(move |r| twb_clients::helpers::check_portal_password(r, id, "secretpass123"))
+            .await
+    );
 }
 
 #[tokio::test]

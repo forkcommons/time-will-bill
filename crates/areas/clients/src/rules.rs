@@ -380,6 +380,8 @@ mod tests {
     #[test]
     fn statuses_are_listed() {
         assert_eq!(statuses().len(), 2);
+        assert_eq!(ClientStatus::Active.label(), "Active");
+        assert_eq!(ClientStatus::Inactive.label(), "Inactive");
         assert_eq!(
             ClientStatus::parse("inactive").unwrap().as_str(),
             "inactive"

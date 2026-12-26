@@ -7,7 +7,7 @@ export function core(): MockRoute[] {
   let kit: Record<string, unknown> = { office_name: "Example Office", rounding_minutes: 6, idle: true };
   const settings: Record<string, unknown> = { office_name: "Example Office", currency: "EUR", timezone: "Europe/Amsterdam", week_start_day: 1, time_format: "24h" };
   return [
-    ["GET", "/api/v1/me", () => (signedIn ? ok({ user: { id: 1, username: "sam", name: "Sam Example", is_admin: true }, permissions: [], modules: ["weekly_goals"], settings }) : problem(401, "Please sign in."))],
+    ["GET", "/api/v1/me", () => (signedIn ? ok({ user: { id: 1, username: "sam", name: "Sam Example", is_admin: true }, permissions: [], modules: ["weekly_goals", "clients", "contacts"], settings }) : problem(401, "Please sign in."))],
     ["PATCH", "/api/v1/me/settings", () => ok({ ok: true })],
     ["POST", "/api/v1/auth/login", ({ body }) => {
       const input = body as { username: string; password: string; code?: string };

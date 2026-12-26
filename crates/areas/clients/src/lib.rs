@@ -27,6 +27,11 @@ pub fn area() -> Area {
                 Need::signed_in(),
                 api::custom_fields,
             )
+            .get(
+                "/api/v1/clients/reminder-policies",
+                Need::signed_in(),
+                api::reminder_policies,
+            )
             .get("/api/v1/clients/export.csv", Need::signed_in(), api::export)
             .post(
                 "/api/v1/clients/bulk-delete",
@@ -263,6 +268,8 @@ twb_core::export_types!(
     store::ClientChoice,
     store::CustomFieldDef,
     api::CustomFieldsReply,
+    api::ReminderPoliciesReply,
+    store::ReminderPolicy,
     store::Attachment,
     store::ClientProject,
     store::ClientEntry,

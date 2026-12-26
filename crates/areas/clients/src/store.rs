@@ -2230,6 +2230,28 @@ pub fn set_password_setup_token(tx: &Tx, client_id: i64) -> Result<(String, Stri
     Ok((token, expires.to_string()))
 }
 
+#[derive(Debug, Clone, Serialize, TS)]
+pub struct ReminderPolicy {
+    pub id: i64,
+    pub name: String,
+    pub is_default: bool,
+}
+
+/// Active reminder policies for the choice of a client (the table belongs to the reminders area).
+pub fn reminder_policies(r: &Reader) -> Result<Vec<ReminderPolicy>> {
+    let mut q = r.prepare(
+        "SELECT id, name, is_default FROM reminder_policies WHERE active = 1 ORDER BY name, id",
+    )?;
+    let rows = q.query_map([], |x| {
+        Ok(ReminderPolicy {
+            id: x.get(0)?,
+            name: x.get(1)?,
+            is_default: x.get(2)?,
+        })
+    })?;
+    Ok(rows.collect::<twb_core::rusqlite::Result<_>>()?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
