@@ -112,3 +112,40 @@ Reply (200):
 ```json
 {"ok": true, "url": "https://example.slack.com/", "team": "Example", "user": "timewillbill", "team_id": "T0001", "user_id": "U_BOT"}
 ```
+
+## Links area examples (made up)
+
+```
+POST https://slack.com/api/oauth.v2.access
+Content-Type: application/x-www-form-urlencoded
+
+client_id=CLIENT&client_secret=SECRET&code=AUTH_CODE&redirect_uri=https://office.example.test/api/v1/integrations/slack/callback
+
+HTTP/1.1 200 OK
+{"ok":true,"access_token":"ACCESS","refresh_token":"REFRESH","expires_in":3600,"scope":"chat:write,users:read","team":{"id":"TEAM1","name":"Test Team"},"authed_user":{"id":"U1"}}
+
+GET https://slack.com/api/conversations.list?types=public_channel,private_channel&exclude_archived=true
+Authorization: Bearer ACCESS
+
+HTTP/1.1 200 OK
+{"ok":true,"channels":[{"id":"C1","name":"general","is_private":false}]}
+
+POST /api/integrations/slack/events
+X-Slack-Signature: v0=<hex>
+X-Slack-Request-Timestamp: 1772618400
+Content-Type: application/json
+
+{"type":"url_verification","challenge":"abc123"}
+
+HTTP/1.1 200 OK
+{"challenge":"abc123"}
+
+POST https://slack.com/api/chat.postMessage
+Authorization: Bearer xoxb-token
+Content-Type: application/json; charset=utf-8
+
+{"channel":"C1","text":":wave: Time Will Bill test message."}
+
+HTTP/1.1 200 OK
+{"ok":true,"channel":"C1","ts":"1"}
+```

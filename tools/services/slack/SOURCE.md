@@ -66,3 +66,35 @@
 | `POST https://slack.com/api/chat.postMessage` JSON `{"channel","text"}` with `Authorization: Bearer` | chat.postMessage | Right; checks HTTP 200 and `ok: true`. |
 | `POST https://slack.com/api/auth.test` with `Authorization: Bearer` | auth.test | Right; reads `ok` and `user`. |
 | Sealing of `bot_token` and `signing_secret` in the `integrations` config | not in Slack docs (our program rule) | Right: never stored in plain text. |
+
+## Slack OAuth connector, bot connector and sync (links area)
+
+- Read: 2026-12-26.
+- Docs:
+  - OAuth v2 access (`oauth.v2.access`): `https://docs.slack.dev/reference/methods/oauth.v2.access`
+  - `conversations.list`: `https://docs.slack.dev/reference/methods/conversations.list`
+  - `users.list`: `https://docs.slack.dev/reference/methods/users.list`
+  - `auth.test`: `https://docs.slack.dev/reference/methods/auth.test`
+  - `chat.postMessage`: `https://docs.slack.dev/reference/methods/chat.postMessage`
+  - Verifying requests from Slack (`v0` signature): `https://docs.slack.dev/authentication/verifying-requests-from-slack/`
+- API version: Slack Web API (`https://slack.com/api/`). No dated API version for these methods.
+- What we use:
+  1. OAuth connector (`provider = "slack"`): authorize at `https://slack.com/oauth/v2/authorize` with
+     scopes `chat:write,chat:write.public,users:read,channels:read,groups:read` and `state`; exchange
+     the code at `https://slack.com/api/oauth.v2.access` (form body) and refresh with `grant_type=refresh_token`.
+  2. Sync: `GET conversations.list?types=public_channel,private_channel&exclude_archived=true` and
+     `GET users.list` with `Authorization: Bearer <token>`; channels and users are stored on the
+     integration configuration.
+  3. Bot connector (`provider = "slack_connector"`): bot token and signing secret; slash commands
+     arrive at `POST /api/integrations/slack/events` (form body, `v0` signature verified); replies are
+     HTTP 200 JSON `{"response_type":"ephemeral","text":"..."}`. URL verification challenges are JSON
+     `{"type":"url_verification","challenge":"..."}` and the reply is `{"challenge":"..."}`.
+  4. Timer start/stop notices and the daily summary post to `chat.postMessage` with JSON
+     `{"channel":"C1","text":"..."}` and `Authorization: Bearer`.
+- Limits and error replies: Web API methods return HTTP 200 with `{"ok":false,"error":"..."}` for
+  `invalid_auth`, `not_authed`, `token_expired`, `token_revoked`, `missing_scope`, `channel_not_found`,
+  `not_in_channel`, `ratelimited`, `internal_error`; a 429 with `Retry-After` is also possible. The
+  connector treats any non-200 or `ok:false` as failure and retries 429/5xx through the shared helper.
+  Signatures older than 300 seconds are refused with 401 `{"ok":false,"error":"Invalid signature"}`.
+- Doubt: the bot connector's slash command reply shape is the old program's ephemeral JSON; Slack's
+  slash-command page also allows plain text and blocks; JSON is documented and kept.

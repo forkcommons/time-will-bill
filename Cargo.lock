@@ -5766,12 +5766,27 @@ dependencies = [
 name = "twb-links"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "chrono-tz",
+ "hmac 0.12.1",
+ "regex",
  "rusqlite",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tokio",
  "ts-rs",
+ "twb-bills",
+ "twb-clients",
  "twb-core",
+ "twb-einvoice",
+ "twb-projects",
+ "twb-settings",
+ "twb-tasks",
+ "twb-time",
+ "url",
+ "zip",
 ]
 
 [[package]]
