@@ -1,0 +1,396 @@
+{
+  "license": "GPL-3.0-or-later",
+  "source": "Compiled from public national and regional holiday laws. This file is original work of this project, distributed under the same licence as the program. It follows the same public-holiday facts as the open python-holidays and date-holidays data sets, without copying their files.",
+  "years": {"first": 2020, "last": 2035},
+  "countries": [
+    {
+      "code": "BE", "name": "Belgium",
+      "rules": [
+        {"name":"New Year's Day","kind":"fixed","month":1,"day":1},
+        {"name":"Easter Monday","kind":"easter","offset":1},
+        {"name":"Labour Day","kind":"fixed","month":5,"day":1},
+        {"name":"Ascension Day","kind":"easter","offset":39},
+        {"name":"Whit Monday","kind":"easter","offset":50},
+        {"name":"Belgian National Day","kind":"fixed","month":7,"day":21},
+        {"name":"Assumption of Mary","kind":"fixed","month":8,"day":15},
+        {"name":"All Saints' Day","kind":"fixed","month":11,"day":1},
+        {"name":"Armistice Day","kind":"fixed","month":11,"day":11},
+        {"name":"Christmas Day","kind":"fixed","month":12,"day":25}
+      ]
+    },
+    {
+      "code": "NL", "name": "Netherlands",
+      "rules": [
+        {"name":"New Year's Day","kind":"fixed","month":1,"day":1},
+        {"name":"Easter Sunday","kind":"easter","offset":0},
+        {"name":"Easter Monday","kind":"easter","offset":1},
+        {"name":"King's Day","kind":"fixed","month":4,"day":27},
+        {"name":"Liberation Day","kind":"fixed","month":5,"day":5},
+        {"name":"Ascension Day","kind":"easter","offset":39},
+        {"name":"Whit Sunday","kind":"easter","offset":49},
+        {"name":"Whit Monday","kind":"easter","offset":50},
+        {"name":"Christmas Day","kind":"fixed","month":12,"day":25},
+        {"name":"Boxing Day","kind":"fixed","month":12,"day":26}
+      ]
+    },
+    {
+      "code": "DE", "name": "Germany",
+      "rules": [
+        {"name":"New Year's Day","kind":"fixed","month":1,"day":1},
+        {"name":"Good Friday","kind":"easter","offset":-2},
+        {"name":"Easter Monday","kind":"easter","offset":1},
+        {"name":"Labour Day","kind":"fixed","month":5,"day":1},
+        {"name":"Ascension Day","kind":"easter","offset":39},
+        {"name":"Whit Monday","kind":"easter","offset":50},
+        {"name":"German Unity Day","kind":"fixed","month":10,"day":3},
+        {"name":"Christmas Day","kind":"fixed","month":12,"day":25},
+        {"name":"Second Day of Christmas","kind":"fixed","month":12,"day":26}
+      ],
+      "regions": [
+        {"code": "BW", "name": "Baden-Wuerttemberg", "rules": [
+          {"name":"Epiphany","kind":"fixed","month":1,"day":6},
+          {"name":"Corpus Christi","kind":"easter","offset":60},
+          {"name":"All Saints' Day","kind":"fixed","month":11,"day":1}
+        ]},
+        {"code": "BY", "name": "Bavaria", "rules": [
+          {"name":"Epiphany","kind":"fixed","month":1,"day":6},
+          {"name":"Corpus Christi","kind":"easter","offset":60},
+          {"name":"All Saints' Day","kind":"fixed","month":11,"day":1}
+        ]},
+        {"code": "BE", "name": "Berlin", "rules": [
+          {"name":"International Women's Day","kind":"fixed","month":3,"day":8}
+        ]},
+        {"code": "BB", "name": "Brandenburg", "rules": [
+          {"name":"Reformation Day","kind":"fixed","month":10,"day":31}
+        ]},
+        {"code": "HB", "name": "Bremen", "rules": [
+          {"name":"Reformation Day","kind":"fixed","month":10,"day":31}
+        ]},
+        {"code": "HH", "name": "Hamburg", "rules": [
+          {"name":"Reformation Day","kind":"fixed","month":10,"day":31}
+        ]},
+        {"code": "HE", "name": "Hesse", "rules": [
+          {"name":"Corpus Christi","kind":"easter","offset":60}
+        ]},
+        {"code": "MV", "name": "Mecklenburg-Western Pomerania", "rules": [
+          {"name":"International Women's Day","kind":"fixed","month":3,"day":8},
+          {"name":"Reformation Day","kind":"fixed","month":10,"day":31}
+        ]},
+        {"code": "NI", "name": "Lower Saxony", "rules": [
+          {"name":"Reformation Day","kind":"fixed","month":10,"day":31}
+        ]},
+        {"code": "NW", "name": "North Rhine-Westphalia", "rules": [
+          {"name":"Corpus Christi","kind":"easter","offset":60},
+          {"name":"All Saints' Day","kind":"fixed","month":11,"day":1}
+        ]},
+        {"code": "RP", "name": "Rhineland-Palatinate", "rules": [
+          {"name":"Corpus Christi","kind":"easter","offset":60},
+          {"name":"All Saints' Day","kind":"fixed","month":11,"day":1}
+        ]},
+        {"code": "SL", "name": "Saarland", "rules": [
+          {"name":"Corpus Christi","kind":"easter","offset":60},
+          {"name":"Assumption of Mary","kind":"fixed","month":8,"day":15},
+          {"name":"All Saints' Day","kind":"fixed","month":11,"day":1}
+        ]},
+        {"code": "SN", "name": "Saxony", "rules": [
+          {"name":"Reformation Day","kind":"fixed","month":10,"day":31},
+          {"name":"Repentance and Prayer Day","kind":"weekday_before","month":11,"day":23,"weekday":3}
+        ]},
+        {"code": "ST", "name": "Saxony-Anhalt", "rules": [
+          {"name":"Epiphany","kind":"fixed","month":1,"day":6},
+          {"name":"Reformation Day","kind":"fixed","month":10,"day":31}
+        ]},
+        {"code": "SH", "name": "Schleswig-Holstein", "rules": [
+          {"name":"Reformation Day","kind":"fixed","month":10,"day":31}
+        ]},
+        {"code": "TH", "name": "Thuringia", "rules": [
+          {"name":"World Children's Day","kind":"fixed","month":9,"day":20},
+          {"name":"Reformation Day","kind":"fixed","month":10,"day":31}
+        ]}
+      ]
+    },
+    {
+      "code": "AT", "name": "Austria",
+      "rules": [
+        {"name":"New Year's Day","kind":"fixed","month":1,"day":1},
+        {"name":"Epiphany","kind":"fixed","month":1,"day":6},
+        {"name":"Easter Monday","kind":"easter","offset":1},
+        {"name":"Labour Day","kind":"fixed","month":5,"day":1},
+        {"name":"Ascension Day","kind":"easter","offset":39},
+        {"name":"Whit Monday","kind":"easter","offset":50},
+        {"name":"Corpus Christi","kind":"easter","offset":60},
+        {"name":"Assumption of Mary","kind":"fixed","month":8,"day":15},
+        {"name":"National Day","kind":"fixed","month":10,"day":26},
+        {"name":"All Saints' Day","kind":"fixed","month":11,"day":1},
+        {"name":"Immaculate Conception","kind":"fixed","month":12,"day":8},
+        {"name":"Christmas Day","kind":"fixed","month":12,"day":25},
+        {"name":"St. Stephen's Day","kind":"fixed","month":12,"day":26}
+      ]
+    },
+    {
+      "code": "CH", "name": "Switzerland",
+      "rules": [
+        {"name":"New Year's Day","kind":"fixed","month":1,"day":1},
+        {"name":"Good Friday","kind":"easter","offset":-2},
+        {"name":"Easter Monday","kind":"easter","offset":1},
+        {"name":"Labour Day","kind":"fixed","month":5,"day":1},
+        {"name":"Ascension Day","kind":"easter","offset":39},
+        {"name":"Whit Monday","kind":"easter","offset":50},
+        {"name":"Swiss National Day","kind":"fixed","month":8,"day":1},
+        {"name":"Christmas Day","kind":"fixed","month":12,"day":25},
+        {"name":"St. Stephen's Day","kind":"fixed","month":12,"day":26}
+      ]
+    },
+    {
+      "code": "FR", "name": "France",
+      "rules": [
+        {"name":"New Year's Day","kind":"fixed","month":1,"day":1},
+        {"name":"Easter Monday","kind":"easter","offset":1},
+        {"name":"Labour Day","kind":"fixed","month":5,"day":1},
+        {"name":"Victory in Europe Day","kind":"fixed","month":5,"day":8},
+        {"name":"Ascension Day","kind":"easter","offset":39},
+        {"name":"Whit Monday","kind":"easter","offset":50},
+        {"name":"Bastille Day","kind":"fixed","month":7,"day":14},
+        {"name":"Assumption of Mary","kind":"fixed","month":8,"day":15},
+        {"name":"All Saints' Day","kind":"fixed","month":11,"day":1},
+        {"name":"Armistice Day","kind":"fixed","month":11,"day":11},
+        {"name":"Christmas Day","kind":"fixed","month":12,"day":25}
+      ],
+      "regions": [
+        {"code": "ALSACE", "name": "Alsace-Moselle", "rules": [
+          {"name":"Good Friday","kind":"easter","offset":-2},
+          {"name":"St. Stephen's Day","kind":"fixed","month":12,"day":26}
+        ]}
+      ]
+    },
+    {
+      "code": "IT", "name": "Italy",
+      "rules": [
+        {"name":"New Year's Day","kind":"fixed","month":1,"day":1},
+        {"name":"Epiphany","kind":"fixed","month":1,"day":6},
+        {"name":"Easter Monday","kind":"easter","offset":1},
+        {"name":"Liberation Day","kind":"fixed","month":4,"day":25},
+        {"name":"Labour Day","kind":"fixed","month":5,"day":1},
+        {"name":"Republic Day","kind":"fixed","month":6,"day":2},
+        {"name":"Assumption of Mary","kind":"fixed","month":8,"day":15},
+        {"name":"All Saints' Day","kind":"fixed","month":11,"day":1},
+        {"name":"Immaculate Conception","kind":"fixed","month":12,"day":8},
+        {"name":"Christmas Day","kind":"fixed","month":12,"day":25},
+        {"name":"St. Stephen's Day","kind":"fixed","month":12,"day":26}
+      ]
+    },
+    {
+      "code": "ES", "name": "Spain",
+      "rules": [
+        {"name":"New Year's Day","kind":"fixed","month":1,"day":1},
+        {"name":"Epiphany","kind":"fixed","month":1,"day":6},
+        {"name":"Good Friday","kind":"easter","offset":-2},
+        {"name":"Labour Day","kind":"fixed","month":5,"day":1},
+        {"name":"Assumption of Mary","kind":"fixed","month":8,"day":15},
+        {"name":"National Day","kind":"fixed","month":10,"day":12},
+        {"name":"All Saints' Day","kind":"fixed","month":11,"day":1},
+        {"name":"Constitution Day","kind":"fixed","month":12,"day":6},
+        {"name":"Immaculate Conception","kind":"fixed","month":12,"day":8},
+        {"name":"Christmas Day","kind":"fixed","month":12,"day":25}
+      ]
+    },
+    {
+      "code": "PT", "name": "Portugal",
+      "rules": [
+        {"name":"New Year's Day","kind":"fixed","month":1,"day":1},
+        {"name":"Good Friday","kind":"easter","offset":-2},
+        {"name":"Easter Sunday","kind":"easter","offset":0},
+        {"name":"Freedom Day","kind":"fixed","month":4,"day":25},
+        {"name":"Labour Day","kind":"fixed","month":5,"day":1},
+        {"name":"Corpus Christi","kind":"easter","offset":60},
+        {"name":"Portugal Day","kind":"fixed","month":6,"day":10},
+        {"name":"Assumption of Mary","kind":"fixed","month":8,"day":15},
+        {"name":"Republic Day","kind":"fixed","month":10,"day":5},
+        {"name":"All Saints' Day","kind":"fixed","month":11,"day":1},
+        {"name":"Restoration of Independence","kind":"fixed","month":12,"day":1},
+        {"name":"Immaculate Conception","kind":"fixed","month":12,"day":8},
+        {"name":"Christmas Day","kind":"fixed","month":12,"day":25}
+      ]
+    },
+    {
+      "code": "FI", "name": "Finland",
+      "rules": [
+        {"name":"New Year's Day","kind":"fixed","month":1,"day":1},
+        {"name":"Epiphany","kind":"fixed","month":1,"day":6},
+        {"name":"Good Friday","kind":"easter","offset":-2},
+        {"name":"Easter Sunday","kind":"easter","offset":0},
+        {"name":"Easter Monday","kind":"easter","offset":1},
+        {"name":"Labour Day","kind":"fixed","month":5,"day":1},
+        {"name":"Ascension Day","kind":"easter","offset":39},
+        {"name":"Midsummer Eve","kind":"weekday_on_or_after","month":6,"day":19,"weekday":5},
+        {"name":"Midsummer Day","kind":"weekday_on_or_after","month":6,"day":20,"weekday":6},
+        {"name":"All Saints' Day","kind":"weekday_on_or_after","month":10,"day":31,"weekday":6},
+        {"name":"Independence Day","kind":"fixed","month":12,"day":6},
+        {"name":"Christmas Eve","kind":"fixed","month":12,"day":24},
+        {"name":"Christmas Day","kind":"fixed","month":12,"day":25},
+        {"name":"Boxing Day","kind":"fixed","month":12,"day":26}
+      ]
+    },
+    {
+      "code": "SE", "name": "Sweden",
+      "rules": [
+        {"name":"New Year's Day","kind":"fixed","month":1,"day":1},
+        {"name":"Epiphany","kind":"fixed","month":1,"day":6},
+        {"name":"Good Friday","kind":"easter","offset":-2},
+        {"name":"Easter Sunday","kind":"easter","offset":0},
+        {"name":"Easter Monday","kind":"easter","offset":1},
+        {"name":"Labour Day","kind":"fixed","month":5,"day":1},
+        {"name":"Ascension Day","kind":"easter","offset":39},
+        {"name":"Whit Sunday","kind":"easter","offset":49},
+        {"name":"National Day","kind":"fixed","month":6,"day":6},
+        {"name":"Midsummer Eve","kind":"weekday_on_or_after","month":6,"day":19,"weekday":5},
+        {"name":"Midsummer Day","kind":"weekday_on_or_after","month":6,"day":20,"weekday":6},
+        {"name":"All Saints' Day","kind":"weekday_on_or_after","month":10,"day":31,"weekday":6},
+        {"name":"Christmas Eve","kind":"fixed","month":12,"day":24},
+        {"name":"Christmas Day","kind":"fixed","month":12,"day":25},
+        {"name":"Boxing Day","kind":"fixed","month":12,"day":26},
+        {"name":"New Year's Eve","kind":"fixed","month":12,"day":31}
+      ]
+    },
+    {
+      "code": "NO", "name": "Norway",
+      "rules": [
+        {"name":"New Year's Day","kind":"fixed","month":1,"day":1},
+        {"name":"Maundy Thursday","kind":"easter","offset":-3},
+        {"name":"Good Friday","kind":"easter","offset":-2},
+        {"name":"Easter Sunday","kind":"easter","offset":0},
+        {"name":"Easter Monday","kind":"easter","offset":1},
+        {"name":"Labour Day","kind":"fixed","month":5,"day":1},
+        {"name":"Constitution Day","kind":"fixed","month":5,"day":17},
+        {"name":"Ascension Day","kind":"easter","offset":39},
+        {"name":"Whit Sunday","kind":"easter","offset":49},
+        {"name":"Whit Monday","kind":"easter","offset":50},
+        {"name":"Christmas Day","kind":"fixed","month":12,"day":25},
+        {"name":"Boxing Day","kind":"fixed","month":12,"day":26}
+      ]
+    },
+    {
+      "code": "DK", "name": "Denmark",
+      "rules": [
+        {"name":"New Year's Day","kind":"fixed","month":1,"day":1},
+        {"name":"Maundy Thursday","kind":"easter","offset":-3},
+        {"name":"Good Friday","kind":"easter","offset":-2},
+        {"name":"Easter Sunday","kind":"easter","offset":0},
+        {"name":"Easter Monday","kind":"easter","offset":1},
+        {"name":"Great Prayer Day","kind":"easter","offset":26,"to_year":2023},
+        {"name":"Ascension Day","kind":"easter","offset":39},
+        {"name":"Whit Sunday","kind":"easter","offset":49},
+        {"name":"Whit Monday","kind":"easter","offset":50},
+        {"name":"Christmas Day","kind":"fixed","month":12,"day":25},
+        {"name":"Boxing Day","kind":"fixed","month":12,"day":26}
+      ]
+    },
+    {
+      "code": "PL", "name": "Poland",
+      "rules": [
+        {"name":"New Year's Day","kind":"fixed","month":1,"day":1},
+        {"name":"Epiphany","kind":"fixed","month":1,"day":6},
+        {"name":"Easter Sunday","kind":"easter","offset":0},
+        {"name":"Easter Monday","kind":"easter","offset":1},
+        {"name":"Labour Day","kind":"fixed","month":5,"day":1},
+        {"name":"Constitution Day","kind":"fixed","month":5,"day":3},
+        {"name":"Whit Sunday","kind":"easter","offset":49},
+        {"name":"Corpus Christi","kind":"easter","offset":60},
+        {"name":"Assumption of Mary","kind":"fixed","month":8,"day":15},
+        {"name":"All Saints' Day","kind":"fixed","month":11,"day":1},
+        {"name":"Independence Day","kind":"fixed","month":11,"day":11},
+        {"name":"Christmas Day","kind":"fixed","month":12,"day":25},
+        {"name":"Boxing Day","kind":"fixed","month":12,"day":26}
+      ]
+    },
+    {
+      "code": "IE", "name": "Ireland",
+      "rules": [
+        {"name":"New Year's Day","kind":"fixed","month":1,"day":1,"observed":"next_weekday"},
+        {"name":"St. Brigid's Day","kind":"nth_weekday","month":2,"weekday":1,"nth":1,"from_year":2023},
+        {"name":"St. Patrick's Day","kind":"fixed","month":3,"day":17,"observed":"next_weekday"},
+        {"name":"Easter Monday","kind":"easter","offset":1},
+        {"name":"May Day","kind":"nth_weekday","month":5,"weekday":1,"nth":1},
+        {"name":"June Bank Holiday","kind":"nth_weekday","month":6,"weekday":1,"nth":1},
+        {"name":"August Bank Holiday","kind":"nth_weekday","month":8,"weekday":1,"nth":1},
+        {"name":"October Bank Holiday","kind":"nth_weekday","month":10,"weekday":1,"nth":-1},
+        {"name":"Christmas Day","kind":"fixed","month":12,"day":25,"observed":"next_weekday"},
+        {"name":"St. Stephen's Day","kind":"fixed","month":12,"day":26,"observed":"next_weekday"}
+      ]
+    },
+    {
+      "code": "GB", "name": "United Kingdom",
+      "rules": [
+        {"name":"New Year's Day","kind":"fixed","month":1,"day":1,"observed":"next_weekday"},
+        {"name":"Good Friday","kind":"easter","offset":-2},
+        {"name":"Easter Monday","kind":"easter","offset":1},
+        {"name":"Early May Bank Holiday","kind":"nth_weekday","month":5,"weekday":1,"nth":1},
+        {"name":"Spring Bank Holiday","kind":"nth_weekday","month":5,"weekday":1,"nth":-1},
+        {"name":"Christmas Day","kind":"fixed","month":12,"day":25,"observed":"next_weekday"},
+        {"name":"Boxing Day","kind":"fixed","month":12,"day":26,"observed":"next_weekday"}
+      ],
+      "regions": [
+        {"code": "ENG", "name": "England", "rules": [
+          {"name":"Summer Bank Holiday","kind":"nth_weekday","month":8,"weekday":1,"nth":-1}
+        ]},
+        {"code": "WLS", "name": "Wales", "rules": [
+          {"name":"Summer Bank Holiday","kind":"nth_weekday","month":8,"weekday":1,"nth":-1}
+        ]},
+        {"code": "NIR", "name": "Northern Ireland", "rules": [
+          {"name":"Summer Bank Holiday","kind":"nth_weekday","month":8,"weekday":1,"nth":-1},
+          {"name":"St. Patrick's Day","kind":"fixed","month":3,"day":17,"observed":"next_weekday"},
+          {"name":"Battle of the Boyne","kind":"fixed","month":7,"day":12,"observed":"next_weekday"}
+        ]},
+        {"code": "SCT", "name": "Scotland", "rules": [
+          {"name":"Summer Bank Holiday","kind":"nth_weekday","month":8,"weekday":1,"nth":1},
+          {"name":"New Year Holiday","kind":"fixed","month":1,"day":2,"observed":"next_weekday"},
+          {"name":"St. Andrew's Day","kind":"fixed","month":11,"day":30,"observed":"next_weekday"}
+        ]}
+      ]
+    },
+    {
+      "code": "US", "name": "United States",
+      "rules": [
+        {"name":"New Year's Day","kind":"fixed","month":1,"day":1,"observed":"us_federal"},
+        {"name":"Martin Luther King Jr. Day","kind":"nth_weekday","month":1,"weekday":1,"nth":3},
+        {"name":"Washington's Birthday","kind":"nth_weekday","month":2,"weekday":1,"nth":3},
+        {"name":"Memorial Day","kind":"nth_weekday","month":5,"weekday":1,"nth":-1},
+        {"name":"Juneteenth","kind":"fixed","month":6,"day":19,"observed":"us_federal","from_year":2021},
+        {"name":"Independence Day","kind":"fixed","month":7,"day":4,"observed":"us_federal"},
+        {"name":"Labor Day","kind":"nth_weekday","month":9,"weekday":1,"nth":1},
+        {"name":"Columbus Day","kind":"nth_weekday","month":10,"weekday":1,"nth":2},
+        {"name":"Veterans Day","kind":"fixed","month":11,"day":11,"observed":"us_federal"},
+        {"name":"Thanksgiving Day","kind":"nth_weekday","month":11,"weekday":4,"nth":4},
+        {"name":"Christmas Day","kind":"fixed","month":12,"day":25,"observed":"us_federal"}
+      ]
+    },
+    {
+      "code": "CA", "name": "Canada",
+      "rules": [
+        {"name":"New Year's Day","kind":"fixed","month":1,"day":1,"observed":"next_weekday"},
+        {"name":"Good Friday","kind":"easter","offset":-2},
+        {"name":"Canada Day","kind":"fixed","month":7,"day":1,"observed":"next_weekday"},
+        {"name":"Labour Day","kind":"nth_weekday","month":9,"weekday":1,"nth":1},
+        {"name":"National Day for Truth and Reconciliation","kind":"fixed","month":9,"day":30,"observed":"next_weekday","from_year":2021},
+        {"name":"Thanksgiving Day","kind":"nth_weekday","month":10,"weekday":1,"nth":2},
+        {"name":"Remembrance Day","kind":"fixed","month":11,"day":11},
+        {"name":"Christmas Day","kind":"fixed","month":12,"day":25,"observed":"next_weekday"},
+        {"name":"Boxing Day","kind":"fixed","month":12,"day":26,"observed":"next_weekday"}
+      ]
+    },
+    {
+      "code": "AU", "name": "Australia",
+      "rules": [
+        {"name":"New Year's Day","kind":"fixed","month":1,"day":1,"observed":"next_weekday"},
+        {"name":"Australia Day","kind":"fixed","month":1,"day":26,"observed":"next_weekday"},
+        {"name":"Good Friday","kind":"easter","offset":-2},
+        {"name":"Easter Saturday","kind":"easter","offset":-1},
+        {"name":"Easter Sunday","kind":"easter","offset":0},
+        {"name":"Easter Monday","kind":"easter","offset":1},
+        {"name":"Anzac Day","kind":"fixed","month":4,"day":25},
+        {"name":"Christmas Day","kind":"fixed","month":12,"day":25,"observed":"next_weekday"},
+        {"name":"Boxing Day","kind":"fixed","month":12,"day":26,"observed":"next_weekday"}
+      ]
+    }
+  ]
+}
