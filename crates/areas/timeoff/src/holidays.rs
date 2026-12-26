@@ -52,8 +52,16 @@ struct RuleDef {
     weekday: u32,
     #[serde(default)]
     nth: i32,
+    #[serde(default, alias = "from")]
     from_year: Option<i32>,
+    #[serde(default, alias = "to")]
     to_year: Option<i32>,
+    /// The regions that do not have this day (for example Easter Monday in Scotland).
+    #[serde(default)]
+    except_regions: Vec<String>,
+    /// The years in which this rule does not give a day (a one-time move takes its place).
+    #[serde(default)]
+    except_years: Vec<i32>,
     observed: Option<String>,
 }
 
@@ -184,14 +192,37 @@ fn rule_date(rule: &RuleDef, year: i32) -> Result<Option<Date>> {
     if rule.from_year.is_some_and(|from| year < from) || rule.to_year.is_some_and(|to| year > to) {
         return Ok(None);
     }
+    if rule.except_years.contains(&year) {
+        return Ok(None);
+    }
     match rule.kind.as_str() {
         "fixed" => Ok(Date::new(year, rule.month, rule.day).ok()),
+        // A fixed day that moves to the day before when it falls on a Sunday (NL King's Day).
+        "fixed_sunday_before" => {
+            let Some(date) = Date::new(year, rule.month, rule.day).ok() else {
+                return Ok(None);
+            };
+            if date.weekday_from_monday() == 6 {
+                Ok(Some(date.add_days(-1)))
+            } else {
+                Ok(Some(date))
+            }
+        }
         "easter" => {
             let (month, day) = easter_sunday(year);
             let easter = Date::new(year, month, day)?;
             Ok(Some(easter.add_days(rule.offset)))
         }
         "nth_weekday" => nth_weekday(year, rule.month, rule.weekday, rule.nth),
+        // The first weekday of the month, but the 1st when that is a Friday (IE St Brigid's Day).
+        "nth_weekday_friday_first" => {
+            let first = Date::new(year, rule.month, 1)?;
+            if first.weekday_from_monday() == 4 {
+                Ok(Some(first))
+            } else {
+                nth_weekday(year, rule.month, rule.weekday, rule.nth)
+            }
+        }
         "weekday_on_or_after" => weekday_on_or_after(year, rule.month, rule.day, rule.weekday),
         "weekday_before" => weekday_before(year, rule.month, rule.day, rule.weekday),
         other => Err(Error::internal(format!("holiday rule kind {other}"))),
@@ -249,8 +280,17 @@ pub fn occurrences(
         rules.extend(region.rules.iter().map(|r| (r, Some(region.code.clone()))));
     }
     // One year before and after catches an observed day that moves over New Year.
+    let asked_region = region.map(|r| r.code.as_str());
     for year in (start.year() - 1)..=(end.year() + 1) {
         for (rule, scope) in &rules {
+            if let Some(code) = asked_region
+                && rule
+                    .except_regions
+                    .iter()
+                    .any(|except| except.eq_ignore_ascii_case(code))
+            {
+                continue;
+            }
             if let Some(date) = rule_date(rule, year)? {
                 pending.push(Pending {
                     date,
@@ -386,5 +426,99 @@ mod tests {
         assert!(occurrences("XX", None, date("2026-01-01"), date("2026-12-31")).is_err());
         assert!(occurrences("BE", Some("ZZ"), date("2026-01-01"), date("2026-12-31")).is_err());
         assert!(occurrences("BE", None, date("2026-12-31"), date("2026-01-01")).is_err());
+    }
+
+    fn year(country: &str, region: Option<&str>, from: &str, to: &str) -> Vec<(String, String)> {
+        occurrences(country, region, date(from), date(to))
+            .unwrap()
+            .into_iter()
+            .map(|h| (h.date.to_string(), h.name))
+            .collect()
+    }
+
+    #[test]
+    fn the_repaired_holiday_days_of_the_open_list() {
+        // NL King's Day on a Sunday moves to 26 April.
+        for y in ["2025", "2031"] {
+            let nl = year("NL", None, &format!("{y}-04-01"), &format!("{y}-04-30"));
+            assert!(
+                nl.contains(&(format!("{y}-04-26"), "King's Day".into())),
+                "{y}: {nl:?}"
+            );
+            assert!(
+                !nl.iter().any(|(d, _)| d == &format!("{y}-04-27")),
+                "{y}: {nl:?}"
+            );
+        }
+        // IE St Brigid's Day is 1 February when that is a Friday (2030); else the first Monday.
+        let ie = year("IE", None, "2030-02-01", "2030-02-10");
+        assert!(
+            ie.contains(&("2030-02-01".into(), "St. Brigid's Day".into())),
+            "{ie:?}"
+        );
+        let ie = year("IE", None, "2026-02-01", "2026-02-10");
+        assert!(
+            ie.contains(&("2026-02-02".into(), "St. Brigid's Day".into())),
+            "{ie:?}"
+        );
+        // IT 4 October from 2026.
+        assert!(
+            !year("IT", None, "2025-10-01", "2025-10-31")
+                .iter()
+                .any(|(_, n)| n.contains("Francis"))
+        );
+        assert!(
+            year("IT", None, "2026-10-01", "2026-10-31")
+                .iter()
+                .any(|(d, _)| d == "2026-10-04")
+        );
+        // PL 24 December from 2025.
+        assert!(
+            !year("PL", None, "2024-12-01", "2024-12-31")
+                .iter()
+                .any(|(d, _)| d == "2024-12-24")
+        );
+        assert!(
+            year("PL", None, "2025-12-01", "2025-12-31")
+                .iter()
+                .any(|(d, _)| d == "2025-12-24")
+        );
+        // Scotland has no Easter Monday; England has it.
+        let sct = year("GB", Some("SCT"), "2026-01-01", "2026-12-31");
+        assert!(!sct.iter().any(|(_, n)| n == "Easter Monday"), "{sct:?}");
+        let eng = year("GB", Some("ENG"), "2026-01-01", "2026-12-31");
+        assert!(
+            eng.contains(&("2026-04-06".into(), "Easter Monday".into())),
+            "{eng:?}"
+        );
+        // DE-MV 8 March only from 2023.
+        assert!(
+            !year("DE", Some("MV"), "2022-03-01", "2022-03-10")
+                .iter()
+                .any(|(_, n)| n.contains("Women"))
+        );
+        assert!(
+            year("DE", Some("MV"), "2023-03-01", "2023-03-10")
+                .iter()
+                .any(|(d, _)| d == "2023-03-08")
+        );
+        // GB one-time days.
+        let gb = |y: &str| {
+            year(
+                "GB",
+                Some("ENG"),
+                &format!("{y}-01-01"),
+                &format!("{y}-12-31"),
+            )
+        };
+        let g2020 = gb("2020");
+        assert!(g2020.iter().any(|(d, _)| d == "2020-05-08"), "{g2020:?}");
+        assert!(!g2020.iter().any(|(d, _)| d == "2020-05-04"), "{g2020:?}");
+        let g2022 = gb("2022");
+        for day in ["2022-06-02", "2022-06-03", "2022-09-19"] {
+            assert!(g2022.iter().any(|(d, _)| d == day), "{day}: {g2022:?}");
+        }
+        assert!(!g2022.iter().any(|(d, _)| d == "2022-05-30"), "{g2022:?}");
+        assert!(gb("2023").iter().any(|(d, _)| d == "2023-05-08"));
     }
 }

@@ -8,6 +8,17 @@ export function applyTheme(theme: Theme) {
   document.documentElement.dataset.theme = dark ? "dark" : "light";
 }
 
+/** Puts the variables of `/api/v1/settings/look` on the page and removes the ones of before. */
+export function applyLook(
+  root: HTMLElement,
+  vars: { name: string; value: string }[],
+  previous: string[],
+): string[] {
+  for (const name of previous) root.style.removeProperty(name);
+  for (const v of vars) root.style.setProperty(v.name, v.value);
+  return vars.map((v) => v.name);
+}
+
 export const stored = (key: string) => {
   try {
     return localStorage.getItem(key);

@@ -2,4 +2,4 @@
 import type { CostRateRow } from "./CostRateRow";
 import type { UserRow } from "./UserRow";
 
-export type UserDetail = { user: UserRow, assigned_client_ids: Array<number>, cost_rates: Array<CostRateRow>, has_password: boolean, slack_user_id: string | null, };
+export type UserDetail = { user: UserRow, assigned_client_ids: Array<number>, cost_rates: Array<CostRateRow>, has_password: boolean, slack_user_id: string | null, notification_remind_to_log: boolean, reminder_to_log_time: string | null, };

@@ -120,9 +120,9 @@ async fn an_expense_is_created_listed_changed_and_deleted() {
     )
     .await;
     let id = expense["id"].as_i64().unwrap();
-    // A member without see_prices gets the amounts as null.
-    assert_eq!(expense["amount"], Value::Null);
-    assert_eq!(expense["total_amount"], Value::Null);
+    // A member without see_prices sees the money of the expense they just entered.
+    assert_eq!(expense["amount"], json!(42.5));
+    assert_eq!(expense["total_amount"], json!(51));
     assert_eq!(expense["status"], "pending");
     assert_eq!(expense["user_id"], ann.user_id);
 
@@ -598,9 +598,10 @@ async fn an_approver_approves_rejects_and_reimburses() {
 }
 
 #[tokio::test]
-async fn hidden_prices_are_blank_for_a_person_without_see_prices() {
+async fn a_person_sees_their_own_money_and_categories_and_budgets_stay_hidden() {
     let app = app().await;
     let ann = app.member().await;
+    let bob = app.member().await;
     let id = new_expense(&ann, base_expense()).await["id"]
         .as_i64()
         .unwrap();
@@ -612,16 +613,18 @@ async fn hidden_prices_are_blank_for_a_person_without_see_prices() {
         )
         .await;
 
-    // A member without see_prices: amounts are null in the API, the total is null.
+    // A member without see_prices sees the money of their own rows: list, one row, total and CSV.
     let list = ann.get(BASE).await;
-    assert_eq!(list.json["items"][0]["amount"], Value::Null);
-    assert_eq!(list.json["items"][0]["tax_amount"], Value::Null);
-    assert_eq!(list.json["items"][0]["total_amount"], Value::Null);
-    assert_eq!(list.json["total_amount"], Value::Null);
+    assert_eq!(list.json["items"][0]["amount"], json!(42.5));
+    assert_eq!(list.json["items"][0]["tax_amount"], json!(8.5));
+    assert_eq!(list.json["items"][0]["total_amount"], json!(51));
+    assert_eq!(list.json["total_amount"], json!(51));
     let one = ann.get(&format!("{BASE}/{id}")).await;
-    assert_eq!(one.json["expense"]["amount"], Value::Null);
-    assert_eq!(one.json["expense"]["total_amount"], Value::Null);
+    assert_eq!(one.status, 200);
+    assert_eq!(one.json["expense"]["amount"], json!(42.5));
+    assert_eq!(one.json["expense"]["total_amount"], json!(51));
     assert!(ann.get(&format!("{BASE}?sort=amount")).await.status == 400);
+    // Expense categories hold budgets: those stay hidden.
     let cats = ann.get(CATS).await;
     assert_eq!(
         cats.json["expense_categories"][0]["monthly_budget"],
@@ -633,20 +636,28 @@ async fn hidden_prices_are_blank_for_a_person_without_see_prices() {
         Value::Null
     );
 
-    // The CSV of a member without see_prices has no price columns.
+    // The CSV of a member without see_prices has the money of their own rows.
     let csv = ann.get(&format!("{BASE}/export")).await;
     assert_eq!(csv.status, 200);
     let text = csv.text();
     let header = text.lines().next().unwrap();
     assert!(header.starts_with('\u{feff}'), "{header:?}");
     assert!(
-        !header.contains("Amount") && !header.contains("Tax") && !header.contains("Total"),
+        header.contains("Amount") && header.contains("Tax") && header.contains("Total"),
         "{header}"
     );
     assert!(header.contains("Title") && header.contains("Notes"));
-    assert!(!text.contains("42.5"), "{text}");
+    assert!(text.contains("42.5,8.5,51"), "{text}");
 
-    // A person with see_prices sees them.
+    // Another member without see_prices cannot see the row or the money.
+    assert_eq!(bob.get(&format!("{BASE}/{id}")).await.status, 404);
+    let bobs = bob.get(BASE).await;
+    assert_eq!(bobs.json["total"], 0);
+    assert_eq!(bobs.json["total_amount"], json!(0));
+    let bob_csv = bob.get(&format!("{BASE}/export")).await.text();
+    assert!(!bob_csv.contains("42.5"), "{bob_csv}");
+
+    // A person with see_prices sees all: the amount and the category budget.
     let seer = app.with_permissions(&["see_prices"]).await;
     let seer_id = seer.user_id;
     app.write(move |tx| {
@@ -673,6 +684,150 @@ async fn hidden_prices_are_blank_for_a_person_without_see_prices() {
     let sorted = admin.get(&format!("{BASE}?sort=-amount")).await;
     assert_eq!(sorted.status, 200);
     assert_eq!(sorted.json["items"][0]["amount"], json!(42.5));
+}
+
+#[tokio::test]
+async fn an_approver_sees_what_they_approve_and_the_owner_sees_it_again() {
+    let app = app().await;
+    let ann = app.member().await;
+    let approver = app
+        .with_permissions(&["view_own_projects", "view_all_time_entries"])
+        .await;
+    let other = app.member().await;
+    let id = new_expense(&ann, base_expense()).await["id"]
+        .as_i64()
+        .unwrap();
+    // The approver sees the pending row and its money on the approvals door and on the row.
+    let pending = approver.get(&format!("{BASE}/approvals")).await;
+    assert_eq!(pending.status, 200, "{}", pending.json);
+    assert_eq!(pending.json["total"], 1);
+    assert_eq!(pending.json["items"][0]["amount"], json!(42.5));
+    assert_eq!(pending.json["items"][0]["total_amount"], json!(51));
+    let one = approver.get(&format!("{BASE}/{id}")).await;
+    assert_eq!(one.status, 200, "{}", one.json);
+    assert_eq!(one.json["expense"]["amount"], json!(42.5));
+    // A different member with no rights to approve sees neither the row nor its money.
+    assert_eq!(other.get(&format!("{BASE}/{id}")).await.status, 404);
+    // After approving, the approver still sees the row they approved; another approver does not.
+    approver
+        .post(&format!("{BASE}/{id}/approve"), json!({}))
+        .await;
+    let approved = approver.get(&format!("{BASE}/{id}")).await;
+    assert_eq!(approved.status, 200);
+    assert_eq!(approved.json["expense"]["total_amount"], json!(51));
+    let another = app
+        .with_permissions(&["view_own_projects", "approve_expenses"])
+        .await;
+    assert_eq!(another.get(&format!("{BASE}/{id}")).await.status, 404);
+    // The owner sees the approved row in their own list and total.
+    let mine = ann.get(BASE).await;
+    assert_eq!(mine.json["total"], 1);
+    assert_eq!(mine.json["total_amount"], json!(51));
+}
+
+#[tokio::test]
+async fn a_unit_priced_category_works_out_the_amount_and_keeps_its_price() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let ann = app.member().await;
+    // A category with a unit price cannot go without its unit.
+    let bad = admin
+        .post(CATS, json!({"name": "Mileage", "unit_price": "0.50"}))
+        .await;
+    assert_eq!(bad.status, 400, "{}", bad.json);
+    assert!(bad.json["fields"]["unit"].is_string());
+    let made = admin
+        .post(
+            CATS,
+            json!({"name": "Mileage", "code": "mileage", "unit": "mile", "unit_price": "0.50"}),
+        )
+        .await;
+    assert_eq!(made.status, 201, "{}", made.json);
+    let cat_id = made.json["expense_category"]["id"].as_i64().unwrap();
+    assert_eq!(made.json["expense_category"]["unit"], "mile");
+    assert_eq!(made.json["expense_category"]["unit_price"], json!(0.5));
+
+    // The person types a quantity; the program works out the amount and keeps the price of now.
+    let reply = ann
+        .post(
+            BASE,
+            json!({
+                "title": "Client visit",
+                "category": "mileage",
+                "quantity": "12.4000",
+                "expense_date": "2026-03-02",
+            }),
+        )
+        .await;
+    assert_eq!(reply.status, 201, "{}", reply.json);
+    let first = reply.json["expense"].clone();
+    assert_eq!(first["quantity"], json!(12.4));
+    assert_eq!(first["unit"], "mile");
+    assert_eq!(first["unit_price"], json!(0.5));
+    assert_eq!(first["amount"], json!(6.2));
+    let first_id = first["id"].as_i64().unwrap();
+    // Without a quantity the door says which field is missing.
+    let missing = ann
+        .post(
+            BASE,
+            json!({"title": "No amount", "category": "mileage", "expense_date": "2026-03-02"}),
+        )
+        .await;
+    assert_eq!(missing.status, 400, "{}", missing.json);
+
+    // A later change of the category price changes nothing old.
+    let changed = admin
+        .put(
+            &format!("{CATS}/{cat_id}"),
+            json!({"unit": "mile", "unit_price": "0.75"}),
+        )
+        .await;
+    assert_eq!(changed.status, 200, "{}", changed.json);
+    let old = ann.get(&format!("{BASE}/{first_id}")).await;
+    assert_eq!(old.json["expense"]["unit_price"], json!(0.5));
+    assert_eq!(old.json["expense"]["amount"], json!(6.2));
+    // Editing an old row (its notes or its quantity) keeps its own price.
+    let edited = ann
+        .put(
+            &format!("{BASE}/{first_id}"),
+            json!({"notes": "new note", "quantity": "10", "category": "mileage"}),
+        )
+        .await;
+    assert_eq!(edited.status, 200, "{}", edited.json);
+    assert_eq!(edited.json["expense"]["unit_price"], json!(0.5));
+    assert_eq!(edited.json["expense"]["amount"], json!(5));
+    // A new expense takes the new price; the amount is rounded once to the currency.
+    let second = ann
+        .post(
+            BASE,
+            json!({
+                "title": "Second trip",
+                "category": "mileage",
+                "quantity": "1.005",
+                "expense_date": "2026-03-03",
+            }),
+        )
+        .await;
+    assert_eq!(second.status, 201, "{}", second.json);
+    assert_eq!(second.json["expense"]["unit_price"], json!(0.75));
+    assert_eq!(second.json["expense"]["amount"], json!(0.75));
+    // A quantity that times the price lands between two cents is rounded half up.
+    let odd = admin
+        .put(
+            &format!("{CATS}/{cat_id}"),
+            json!({"unit": "night", "unit_price": "2.5"}),
+        )
+        .await;
+    assert_eq!(odd.status, 200, "{}", odd.json);
+    let round = ann
+        .post(
+            BASE,
+            json!({"title": "Odd", "category": "mileage", "quantity": "1.005", "expense_date": "2026-03-04"}),
+        )
+        .await;
+    assert_eq!(round.status, 201, "{}", round.json);
+    assert_eq!(round.json["expense"]["unit"], "night");
+    assert_eq!(round.json["expense"]["amount"], json!(2.51));
 }
 
 #[tokio::test]
@@ -1043,9 +1198,9 @@ async fn the_expense_report_and_dashboard_count_the_rows() {
         .await;
     assert_eq!(feb.json["total_expenses"], 5);
     assert_eq!(feb.json["total_amount"], json!(151));
-    // A member sees only the own expenses.
+    // A member sees only the own expenses, with their own money.
     let own = ann.get(&format!("{BASE}/dashboard")).await;
-    assert_eq!(own.json["total_amount"], Value::Null, "no see_prices");
+    assert_eq!(own.json["total_amount"], json!(52), "own rows");
     let manager_dash = manager.get(&format!("{BASE}/dashboard")).await;
     assert_eq!(manager_dash.json["total_expenses"], 0);
     assert_eq!(

@@ -210,19 +210,34 @@ fn me_value(r: &Reader, user: &User) -> Result<Value> {
     {
         settings.insert(s.key.to_owned(), Value::String(r.setting(s.key)?));
     }
-    let (change, date_format, time_format, has_password, auth_provider): (
+    let (change, date_format, time_format, has_password, auth_provider, two_factor_enabled): (
         bool,
         Option<String>,
         Option<String>,
         bool,
         String,
+        bool,
     ) = r.query_row(
         "SELECT password_change_required, date_format, time_format,
-                password_hash IS NOT NULL AND password_hash <> '', auth_provider
+                password_hash IS NOT NULL AND password_hash <> '', auth_provider, two_factor_enabled
          FROM users WHERE id = ?1",
         [user.id],
-        |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?, x.get(3)?, x.get(4)?)),
+        |x| {
+            Ok((
+                x.get(0)?,
+                x.get(1)?,
+                x.get(2)?,
+                x.get(3)?,
+                x.get(4)?,
+                x.get(5)?,
+            ))
+        },
     )?;
+    let needs_two_factor = {
+        let required = r.registry().settings.contains_key("require_2fa_for_admins")
+            && r.setting::<bool>("require_2fa_for_admins").unwrap_or(false);
+        required && user.is_admin && !two_factor_enabled
+    };
     let zone = r.zone_of(user)?.name();
     let own = |key: &str, value: Option<String>| -> Result<String> {
         match value.filter(|v| !v.is_empty()) {
@@ -266,6 +281,7 @@ fn me_value(r: &Reader, user: &User) -> Result<Value> {
             "roles": user.roles,
             "is_admin": user.is_admin,
             "password_change_required": change,
+            "two_factor_setup_required": needs_two_factor,
             "has_password": has_password,
             "auth_provider": auth_provider,
         },
@@ -718,7 +734,7 @@ async fn login(c: Ctx, headers: HeaderMap, Json(input): Json<Login>) -> Result<R
                     .filter(|s| !s.is_empty())
                     .collect();
                 let name = format!("App login - {}", user.username);
-                let expires = Some(tx.now().add_seconds(90 * 86_400));
+                let expires = auth::app_token_expiry(tx);
                 let (_, plain) = auth::create_api_token(tx, id, &name, &list, expires)?;
                 Some(plain)
             } else {
@@ -835,7 +851,7 @@ async fn self_register(
                 let scopes = app_login_scopes(&user);
                 let list: Vec<&str> = scopes.split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
                 let name = format!("App login - {}", user.username);
-                let expires = Some(tx.now().add_seconds(90 * 86_400));
+                let expires = auth::app_token_expiry(tx);
                 let (_, plain) = auth::create_api_token(tx, id, &name, &list, expires)?;
                 Some(plain)
             } else {

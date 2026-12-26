@@ -5256,6 +5256,7 @@ dependencies = [
 name = "twb-backup"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "rusqlite",
  "serde",
  "serde_json",
@@ -5299,8 +5300,16 @@ dependencies = [
  "serde_json",
  "tokio",
  "ts-rs",
+ "twb-approvals",
+ "twb-clients",
  "twb-core",
+ "twb-entities",
+ "twb-expenses",
+ "twb-pdf",
+ "twb-prices",
+ "twb-settings",
  "twb-taxes",
+ "twb-users",
 ]
 
 [[package]]
@@ -5343,9 +5352,13 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tokio",
  "ts-rs",
+ "twb-calendar",
  "twb-core",
+ "twb-settings",
+ "twb-time",
  "url",
 ]
 
@@ -5676,6 +5689,7 @@ dependencies = [
  "tokio",
  "ts-rs",
  "twb-core",
+ "twb-expenses",
  "twb-pdf",
 ]
 
@@ -6044,6 +6058,8 @@ dependencies = [
  "tokio",
  "ts-rs",
  "twb-core",
+ "twb-pdf",
+ "twb-prices",
 ]
 
 [[package]]

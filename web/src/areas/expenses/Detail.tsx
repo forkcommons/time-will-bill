@@ -84,6 +84,8 @@ export default function ExpenseDetail() {
     [t("Category"), <Data>{e.category}</Data>],
     [t("Title"), <Data>{e.title}</Data>],
     [t("Amount"), <Money value={e.amount} currency={e.currency_code} />],
+    ...(e.quantity !== null ? [[t("Quantity"), <span><Data>{e.quantity}</Data> {e.unit ? <Data>{e.unit}</Data> : null}</span>] as [string, ReactNode]] : []),
+    ...(e.unit_price !== null ? [[t("Price for one unit"), <Money value={e.unit_price} currency={e.currency_code} />] as [string, ReactNode]] : []),
     [t("Tax Amount"), <Money value={e.tax_amount} currency={e.currency_code} />],
     [t("Total (with tax)"), <Money value={e.total_amount} currency={e.currency_code} />],
   ];

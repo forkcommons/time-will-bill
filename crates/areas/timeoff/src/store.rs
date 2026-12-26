@@ -683,6 +683,65 @@ pub fn review_request(
     Ok(after)
 }
 
+/// Cancels a request: the owner while it waits (draft or submitted), or an approver an approved
+/// one. An approved request stops holding days and its attendance days are removed.
+pub fn cancel_request(tx: &Tx, actor: &User, request_id: i64) -> Result<TimeOffRequest> {
+    let approver = can_approve(tx, actor)?;
+    let Some(old) = find_request(tx, request_id)? else {
+        return Err(Error::not_found("Time-off request not found"));
+    };
+    let own = old.user_id == actor.id;
+    if !own && !approver {
+        return Err(Error::not_found("Time-off request not found"));
+    }
+    let waiting = matches!(
+        old.status,
+        TimeOffRequestStatus::Draft | TimeOffRequestStatus::Submitted
+    );
+    let allowed = if old.status == TimeOffRequestStatus::Approved {
+        approver
+    } else {
+        waiting && (own || approver)
+    };
+    if !allowed {
+        return Err(if old.status == TimeOffRequestStatus::Approved {
+            Error::forbidden()
+        } else {
+            Error::invalid("This request cannot be cancelled")
+        });
+    }
+    let was_approved = old.status == TimeOffRequestStatus::Approved;
+    let now = tx.now();
+    tx.execute(
+        "UPDATE time_off_requests SET status = 'cancelled', updated_at = ?1 WHERE id = ?2",
+        params![now, request_id],
+    )?;
+    if was_approved {
+        crate::attendance::remove_time_off_attendance(tx, request_id)?;
+    }
+    let after = get_request(tx, request_id)?;
+    let label = format!(
+        "{} {} - {}",
+        after
+            .leave_type
+            .clone()
+            .unwrap_or_else(|| after.leave_type_id.to_string()),
+        after.start_date,
+        after.end_date
+    );
+    tx.log(
+        Change::updated("time_off_request", request_id, &label)
+            .describe("Cancelled the request")
+            .before(&old)
+            .after(&after),
+    )?;
+    tx.event(
+        "time_off.request.cancelled",
+        json!({"id": request_id, "user_id": after.user_id, "actor_id": actor.id}),
+    )?;
+    Ok(after)
+}
+
 /// Old `delete_leave_request`: only draft, submitted or cancelled; owner or approver.
 pub fn delete_request(tx: &Tx, actor: &User, request_id: i64) -> Result<()> {
     let approver = can_approve(tx, actor)?;

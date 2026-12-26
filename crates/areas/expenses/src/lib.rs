@@ -12,6 +12,9 @@ pub mod store;
 use twb_core::{Area, Need, Permission, Setting};
 
 const APPROVER: Need = Need::any(&["view_all_time_entries", "approve_expenses"]);
+/// The money keys of an expense that stay visible on doors that give the person's own rows or the
+/// rows they may approve.
+const OWN_MONEY: &[&str] = &["amount", "tax_amount", "total_amount", "unit_price"];
 
 pub fn area() -> Area {
     Area::new("expenses")
@@ -86,12 +89,12 @@ pub fn area() -> Area {
             // Expenses.
             .get(
                 "/api/v1/expenses",
-                Need::signed_in().token("read:expenses"),
+                Need::signed_in().shows(OWN_MONEY).token("read:expenses"),
                 api::list,
             )
             .post(
                 "/api/v1/expenses",
-                Need::signed_in().token("write:expenses"),
+                Need::signed_in().shows(OWN_MONEY).token("write:expenses"),
                 api::create,
             )
             .get(
@@ -101,7 +104,7 @@ pub fn area() -> Area {
             )
             .get(
                 "/api/v1/expenses/approvals",
-                APPROVER.token("read:expenses"),
+                APPROVER.shows(OWN_MONEY).token("read:expenses"),
                 api::approvals,
             )
             .get(
@@ -111,12 +114,12 @@ pub fn area() -> Area {
             )
             .get(
                 "/api/v1/expenses/dashboard",
-                Need::signed_in().token("read:expenses"),
+                Need::signed_in().shows(OWN_MONEY).token("read:expenses"),
                 api::dashboard,
             )
             .get(
                 "/api/v1/expenses/export",
-                Need::signed_in().token("read:expenses"),
+                Need::signed_in().shows(OWN_MONEY).token("read:expenses"),
                 api::export,
             )
             .get(
@@ -146,7 +149,7 @@ pub fn area() -> Area {
             )
             .get(
                 "/api/v1/expenses/{id}",
-                Need::signed_in().token("read:expenses"),
+                Need::signed_in().shows(OWN_MONEY).token("read:expenses"),
                 api::get,
             )
             .get(
@@ -156,12 +159,12 @@ pub fn area() -> Area {
             )
             .put(
                 "/api/v1/expenses/{id}",
-                Need::signed_in().token("write:expenses"),
+                Need::signed_in().shows(OWN_MONEY).token("write:expenses"),
                 api::update,
             )
             .patch(
                 "/api/v1/expenses/{id}",
-                Need::signed_in().token("write:expenses"),
+                Need::signed_in().shows(OWN_MONEY).token("write:expenses"),
                 api::update,
             )
             .delete(
@@ -176,17 +179,17 @@ pub fn area() -> Area {
             )
             .post(
                 "/api/v1/expenses/{id}/approve",
-                APPROVER.token("write:expenses"),
+                APPROVER.shows(OWN_MONEY).token("write:expenses"),
                 api::approve,
             )
             .post(
                 "/api/v1/expenses/{id}/reject",
-                APPROVER.token("write:expenses"),
+                APPROVER.shows(OWN_MONEY).token("write:expenses"),
                 api::reject,
             )
             .post(
                 "/api/v1/expenses/{id}/reimburse",
-                Need::admin().token("write:expenses"),
+                Need::admin().shows(OWN_MONEY).token("write:expenses"),
                 api::reimburse,
             )
             // The expense report.

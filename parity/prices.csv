@@ -173,12 +173,12 @@ F05455,column:user_cost_rates.id,
 F05456,column:user_cost_rates.start_date,
 F05457,column:user_cost_rates.updated_at,
 F05458,column:user_cost_rates.user_id,
-F05459,test:twb-prices::money_counts_billed_hours_rounded_per_hour_and_not_the_prepaid_part,money::billable_money with a client or project filter plus fees; the client screen shows it
+F05459,test:twb-clients::client_projects_and_unbilled_preview,Client.estimated_total_cost: the client screen shows the billable value of its billable projects and fees
 F05460,test:twb-prices::goods_move_on_and_off_a_draft_and_a_cancelled_bill_hands_them_back,
 F05461,test:twb-prices::goods_move_on_and_off_a_draft_and_a_cancelled_bill_hands_them_back,
 F05462,test:twb-prices::goods_move_on_and_off_a_draft_and_a_cancelled_bill_hands_them_back,
 F05463,test:twb-prices::goods_move_on_and_off_a_draft_and_a_cancelled_bill_hands_them_back,
-F05464,test:twb-prices::money_counts_billed_hours_rounded_per_hour_and_not_the_prepaid_part,money::billable_money with a client or project filter plus fees; the client screen shows it
+F05464,test:twb-projects::a_project_is_made_with_its_type_and_its_totals,Project.estimated_cost: billable value from each entry rate (none while not billable)
 F05465,test:twb-prices::a_project_cost_is_logged_listed_changed_and_deleted,
 F05466,test:twb-prices::a_project_cost_is_logged_listed_changed_and_deleted,
 F05467,test:twb-prices::a_project_cost_is_logged_listed_changed_and_deleted,
@@ -306,7 +306,7 @@ F05588,test:twb-prices::a_cost_row_saves_its_cost_on_the_hours_of_its_days_also_
 F05589,test:twb-prices::money_counts_billed_hours_rounded_per_hour_and_not_the_prepaid_part,
 F05590,test:twb-prices::a_cost_row_saves_its_cost_on_the_hours_of_its_days_also_billed_ones_and_deleting_it_goes_back,
 F05591,test:twb-prices::a_saved_price_stays_when_the_settings_change_and_is_saved_again_when_the_hour_moves,the time area must call snapshot::pin_new and pin_changed when it writes an entry
-F05592,test:twb-prices::a_cost_logged_on_a_draft_takes_its_money_and_stays_inside_its_period,projectcosts::of_user gives the rows to the export area
+F05592,test:twb-prices::a_persons_project_costs_are_exported_newest_first,projectcosts::of_user gives the rows to the export area
 F05593,merged:F04810,reading a receipt belongs to expenses
 F05594,route:POST /api/v1/prices/reprice;test:twb-prices::a_new_price_from_a_day_reaches_only_unbilled_hours_from_that_day,
 F05595,kit:formatMoney,symbols and amounts are written by the screens

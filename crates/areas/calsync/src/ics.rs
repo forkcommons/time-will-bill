@@ -8,8 +8,10 @@ use crate::net::{self, FetchedEvent};
 
 /// Fetches the text of an ICS feed.
 pub async fn fetch_feed(app: &App, url: &str) -> Result<String> {
-    let request = http::Request::get(url).header("accept", "text/calendar, */*");
-    let reply = app.send(request).await?;
+    let reply = crate::net::send_with_retry(app, || {
+        http::Request::get(url).header("accept", "text/calendar, */*")
+    })
+    .await?;
     if !reply.ok() {
         return Err(Error::new(
             StatusCode::BAD_GATEWAY,
@@ -28,10 +30,12 @@ pub async fn fetch_feed(app: &App, url: &str) -> Result<String> {
     Ok(text)
 }
 
-/// Reads uploaded or fetched ICS text into the common event shape.
-pub fn read_events(text: &str) -> Vec<FetchedEvent> {
+/// Reads uploaded or fetched ICS text into the common event shape. Cancelled meetings and meetings
+/// this person declined are left out.
+pub fn read_events(text: &str, identity: Option<&str>) -> Vec<FetchedEvent> {
     ical::parse_ical(text)
         .iter()
+        .filter(|event| !event.is_cancelled() && !event.is_declined_for(identity))
         .filter_map(to_fetched)
         .collect()
 }

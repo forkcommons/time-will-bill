@@ -654,6 +654,15 @@ fn collect_per_diem(
     Ok(out)
 }
 
+/// True when a PDF on this door shows money: a person who sees prices, or a door that gives own
+/// rows and names the money keys.
+fn show_money(c: &Ctx, user: &User) -> bool {
+    user.see_prices()
+        || c.shows_key("amount")
+        || c.shows_key("calculated_amount")
+        || c.shows_key("total_amount")
+}
+
 fn name_of(r: &Reader, table: &'static str, id: Option<i64>) -> String {
     let Some(id) = id else { return String::new() };
     r.query_row(
@@ -722,7 +731,7 @@ pub async fn export_mileage_csv(
         fq.start_date.as_deref(),
         fq.end_date.as_deref(),
     );
-    table.download(&user, ExportFormat::Csv, &name, delimiter)
+    table.download_shows(&user, c.shows, ExportFormat::Csv, &name, delimiter)
 }
 
 pub async fn export_mileage_pdf(
@@ -764,7 +773,7 @@ pub async fn export_mileage_pdf(
         })
         .await?;
     let period = pdf::period_text(fq.start_date.as_deref(), fq.end_date.as_deref());
-    let doc = pdf::mileage_report(&rows, &period, &generated, &filters, user.see_prices());
+    let doc = pdf::mileage_report(&rows, &period, &generated, &filters, show_money(&c, &user));
     let bytes = pdf::render(&doc)?;
     let name = format!(
         "{}.pdf",
@@ -1145,6 +1154,17 @@ pub async fn reject_per_diem(
     ))
 }
 
+/// `POST /api/v1/per-diems/{id}/reimburse`: an administrator marks an approved claim as reimbursed.
+pub async fn reimburse_per_diem(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
+    let _user = c.user()?;
+    let claim = c
+        .write(move |tx| store::mark_per_diem_reimbursed(tx, id))
+        .await?;
+    Ok(Json(
+        json!({"message": "Per diem claim marked as reimbursed", "per_diem": claim}),
+    ))
+}
+
 pub async fn bulk_delete_per_diem(c: Ctx, Json(body): Json<Value>) -> Result<Json<BulkResult>> {
     let user = c.user()?;
     let map = as_map(&body)?.clone();
@@ -1253,7 +1273,7 @@ pub async fn export_per_diem_csv(
         fq.start_date.as_deref(),
         fq.end_date.as_deref(),
     );
-    table.download(&user, ExportFormat::Csv, &name, delimiter)
+    table.download_shows(&user, c.shows, ExportFormat::Csv, &name, delimiter)
 }
 
 pub async fn export_per_diem_pdf(
@@ -1295,7 +1315,7 @@ pub async fn export_per_diem_pdf(
         })
         .await?;
     let period = pdf::period_text(fq.start_date.as_deref(), fq.end_date.as_deref());
-    let doc = pdf::per_diem_report(&rows, &period, &generated, &filters, user.see_prices());
+    let doc = pdf::per_diem_report(&rows, &period, &generated, &filters, show_money(&c, &user));
     let bytes = pdf::render(&doc)?;
     let name = format!(
         "{}.pdf",

@@ -16,7 +16,7 @@ import {
   type Values,
 } from "../../kit";
 import { expenseFields } from "./fields.ts";
-import { expensesApi, useChoices, useExpense } from "./parts.tsx";
+import { expensesApi, useCategoryDirectory, useChoices, useExpense } from "./parts.tsx";
 
 export default function ExpenseEdit() {
   const { id } = useParams();
@@ -25,9 +25,10 @@ export default function ExpenseEdit() {
   const toast = useToast();
   const me = useMe();
   const choices = useChoices();
+  const directory = useCategoryDirectory();
   const expense = useExpense(id);
-  if (!choices.data || !expense.data) {
-    const error = choices.error ?? expense.error;
+  if (!choices.data || !expense.data || !directory.data) {
+    const error = choices.error ?? expense.error ?? directory.error;
     return error ? <ErrorBox error={error} retry={() => void expense.refetch()} /> : <Loading />;
   }
   const e = expense.data.expense;
@@ -60,7 +61,7 @@ export default function ExpenseEdit() {
       {editable && (
         <Card>
           <Form
-            fields={expenseFields(choices.data, e)}
+            fields={expenseFields(choices.data, e, directory.data.expense_categories)}
             values={{ ...e }}
             submitLabel={t("Update Expense")}
             onCancel={() => void navigate(`/expenses/${e.id}`)}

@@ -1,6 +1,9 @@
 //! Tests of the API key area through the real doors.
 
+use std::sync::atomic::{AtomicI64, Ordering};
+
 use sha2::{Digest, Sha256};
+use twb_core::axum::http::Method;
 use twb_core::serde_json::{Value, json};
 use twb_core::testing::{Client, TestApp};
 use twb_core::{Area, Ctx, Json, Need, Result};
@@ -8,6 +11,8 @@ use twb_core::{Area, Ctx, Json, Need, Result};
 use twb_apikeys::cors;
 use twb_apikeys::idempotency;
 use twb_apikeys::rate_limit::{Limits, RateLimiter};
+
+static IDEM_CALLS: AtomicI64 = AtomicI64::new(0);
 
 async fn read_key(c: Ctx) -> Result<Json<Value>> {
     let user = c.user()?;
@@ -17,6 +22,14 @@ async fn read_key(c: Ctx) -> Result<Json<Value>> {
 async fn write_key(c: Ctx) -> Result<Json<Value>> {
     let user = c.user()?;
     Ok(Json(json!({"ok": true, "user_id": user.id})))
+}
+
+async fn idempotent_write(c: Ctx) -> Result<Json<Value>> {
+    let user = c.user()?;
+    let n = IDEM_CALLS.fetch_add(1, Ordering::SeqCst) + 1;
+    Ok(Json(
+        json!({"ok": true, "n": n, "user_id": user.id, "key_id": c.key_id}),
+    ))
 }
 
 fn test_area() -> Area {
@@ -30,6 +43,13 @@ fn test_area() -> Area {
             "/api/v1/test-key/write",
             Need::signed_in().token("write:projects"),
             write_key,
+        )
+        .post(
+            "/api/v1/test-key/idempotent",
+            Need::signed_in()
+                .token("write:projects")
+                .idempotent("post:time_entries"),
+            idempotent_write,
         )
     })
 }
@@ -1055,4 +1075,172 @@ async fn the_docs_page_and_openapi_are_readable_without_internet() {
     // The new doors are public only after the first setup; a person without an account still reads them.
     let sign_in = unknown.get("/api/v1/api-tokens").await;
     assert_eq!(sign_in.status, 401);
+}
+
+#[tokio::test]
+async fn cors_answers_for_api_v1_and_refuses_other_sites_by_default() {
+    let app = app().await;
+    let admin = app.admin().await;
+    // Preflight from another site is answered 204 without the CORS headers.
+    let evil = app.anonymous().with_header("origin", "http://evil.test");
+    let reply = evil
+        .send(Method::OPTIONS, "/api/v1/test-key/read", "", Vec::new())
+        .await;
+    assert_eq!(reply.status, 204);
+    assert!(!reply.headers.contains_key("access-control-allow-origin"));
+    // The same host is allowed, also for the real reply.
+    let same = app.anonymous().with_header("origin", "http://localhost");
+    let reply = same
+        .send(Method::OPTIONS, "/api/v1/test-key/read", "", Vec::new())
+        .await;
+    assert_eq!(reply.status, 204);
+    assert_eq!(
+        reply.headers.get("access-control-allow-origin").unwrap(),
+        "http://localhost"
+    );
+    assert!(reply.headers.contains_key("access-control-allow-methods"));
+    let reply = admin
+        .clone()
+        .with_header("origin", "http://localhost")
+        .get("/api/v1/test-key/read")
+        .await;
+    assert_eq!(reply.status, 200, "{}", reply.json);
+    assert_eq!(
+        reply.headers.get("access-control-allow-origin").unwrap(),
+        "http://localhost"
+    );
+    let reply = admin
+        .clone()
+        .with_header("origin", "http://evil.test")
+        .get("/api/v1/test-key/read")
+        .await;
+    assert!(!reply.headers.contains_key("access-control-allow-origin"));
+    // A listed origin and the office web address are allowed.
+    app.write(|tx| tx.set_setting("cors_allowed_origins", "https://other.example.test"))
+        .await;
+    let listed = app
+        .anonymous()
+        .with_header("origin", "https://other.example.test");
+    let reply = listed
+        .send(Method::OPTIONS, "/api/v1/test-key/read", "", Vec::new())
+        .await;
+    assert_eq!(
+        reply.headers.get("access-control-allow-origin").unwrap(),
+        "https://other.example.test"
+    );
+    app.write(|tx| tx.set_setting("app_base_url", "https://office.example.test"))
+        .await;
+    let office = app
+        .anonymous()
+        .with_header("origin", "https://office.example.test");
+    let reply = office
+        .send(Method::OPTIONS, "/api/v1/test-key/read", "", Vec::new())
+        .await;
+    assert!(reply.headers.contains_key("access-control-allow-origin"));
+}
+
+#[tokio::test]
+async fn the_rate_limits_come_from_the_settings() {
+    let app = app().await;
+    let admin = app.admin().await;
+    app.write(|tx| {
+        tx.set_setting("api_token_rate_limit_per_minute", "2")?;
+        tx.set_setting("api_token_rate_limit_per_hour", "1000")
+    })
+    .await;
+    let (token, _, _) = make_token(
+        &admin,
+        json!({"name": "Minute", "user_id": admin.user_id, "scopes": ["read:projects"]}),
+    )
+    .await;
+    let key = key_client(&app, &token);
+    for _ in 0..2 {
+        assert_eq!(key.get("/api/v1/test-key/read").await.status, 200);
+    }
+    let over = key.get("/api/v1/test-key/read").await;
+    assert_eq!(over.status, 429, "{}", over.json);
+
+    // The hour limit is a setting too.
+    app.write(|tx| {
+        tx.set_setting("api_token_rate_limit_per_minute", "100")?;
+        tx.set_setting("api_token_rate_limit_per_hour", "2")
+    })
+    .await;
+    let (token, _, _) = make_token(
+        &admin,
+        json!({"name": "Hour", "user_id": admin.user_id, "scopes": ["read:projects"]}),
+    )
+    .await;
+    let key = key_client(&app, &token);
+    for _ in 0..2 {
+        assert_eq!(key.get("/api/v1/test-key/read").await.status, 200);
+    }
+    assert_eq!(key.get("/api/v1/test-key/read").await.status, 429);
+}
+
+#[tokio::test]
+async fn a_key_made_without_days_takes_the_default_from_the_setting() {
+    let app = app().await;
+    let admin = app.admin().await;
+    app.write(|tx| tx.set_setting("api_token_default_expiry_days", "5"))
+        .await;
+    let (_, _, made) = make_token(
+        &admin,
+        json!({"name": "Default days", "user_id": admin.user_id, "scopes": ["read:projects"]}),
+    )
+    .await;
+    assert_eq!(made["api_token"]["expires_at"], "2026-03-09T10:00:00Z");
+    app.write(|tx| tx.set_setting("api_token_default_expiry_days", "0"))
+        .await;
+    let (_, _, never) = make_token(
+        &admin,
+        json!({"name": "No default end", "user_id": admin.user_id, "scopes": ["read:projects"]}),
+    )
+    .await;
+    assert!(never["api_token"]["expires_at"].is_null());
+}
+
+#[tokio::test]
+async fn a_door_that_asks_replays_the_reply_for_the_same_idempotency_key() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let (token, key_id, _) = make_token(
+        &admin,
+        json!({"name": "Idem", "user_id": admin.user_id, "scopes": ["write:projects"]}),
+    )
+    .await;
+    let first_key = key_client(&app, &token).with_header("idempotency-key", "abc-1");
+    let first = first_key
+        .post("/api/v1/test-key/idempotent", json!({"x": 1}))
+        .await;
+    assert_eq!(first.status, 200, "{}", first.json);
+    assert_eq!(first.json["key_id"], json!(key_id));
+    let n = first.json["n"].clone();
+    // The same key and header get the same reply; the door does not run a second time.
+    let again = first_key
+        .post("/api/v1/test-key/idempotent", json!({"x": 1}))
+        .await;
+    assert_eq!(again.status, 200);
+    assert_eq!(again.json, first.json);
+    // Another header runs the door again.
+    let second = key_client(&app, &token)
+        .with_header("idempotency-key", "abc-2")
+        .post("/api/v1/test-key/idempotent", json!({"x": 1}))
+        .await;
+    assert_eq!(second.status, 200);
+    assert_ne!(second.json["n"], n);
+    // A cookie call has no key id and no idempotency.
+    let cookie_first = admin
+        .clone()
+        .with_header("idempotency-key", "abc-1")
+        .post("/api/v1/test-key/idempotent", json!({"x": 1}))
+        .await;
+    assert_eq!(cookie_first.status, 200);
+    assert!(cookie_first.json["key_id"].is_null());
+    let cookie_again = admin
+        .clone()
+        .with_header("idempotency-key", "abc-1")
+        .post("/api/v1/test-key/idempotent", json!({"x": 1}))
+        .await;
+    assert_ne!(cookie_again.json["n"], cookie_first.json["n"]);
 }

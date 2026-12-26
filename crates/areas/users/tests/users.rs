@@ -1457,3 +1457,130 @@ async fn user_events_go_only_to_people_who_may_see_users_and_to_the_person() {
         assert_eq!(audience["or_permission"], "view_users");
     }
 }
+
+#[tokio::test]
+async fn require_2fa_for_admins_lets_an_admin_only_set_it_up() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let member = app.member().await;
+    assert_eq!(
+        admin.get("/api/v1/me").await.json["user"]["two_factor_setup_required"],
+        false
+    );
+    app.write(|tx| tx.set_setting("require_2fa_for_admins", "true"))
+        .await;
+    let me = admin.get("/api/v1/me").await;
+    assert_eq!(me.status, 200);
+    assert_eq!(me.json["user"]["two_factor_setup_required"], true);
+    let blocked = admin.get(USERS).await;
+    assert_eq!(blocked.status, 403, "{}", blocked.json);
+    assert_eq!(blocked.json["code"], "two_factor_setup_required");
+    let status = admin.get("/api/v1/profile/2fa").await;
+    assert_eq!(status.status, 200, "{}", status.json);
+    let secret = status.json["secret"].as_str().unwrap().to_owned();
+    // A person who is not an admin is not held up by the admin rule.
+    let member_me = member.get("/api/v1/me").await;
+    assert_eq!(member_me.status, 200);
+    assert_eq!(member_me.json["user"]["two_factor_setup_required"], false);
+    // After the second step is set up, the admin can work again.
+    let code = code_at(&secret, now_unix());
+    let enabled = admin
+        .post(
+            "/api/v1/profile/2fa",
+            json!({"action": "enable", "code": code}),
+        )
+        .await;
+    assert_eq!(enabled.status, 200, "{}", enabled.json);
+    assert_eq!(
+        admin.get("/api/v1/me").await.json["user"]["two_factor_setup_required"],
+        false
+    );
+    assert_eq!(admin.get(USERS).await.status, 200);
+}
+
+#[tokio::test]
+async fn forgot_password_has_its_own_limit_and_always_the_same_answer() {
+    let app = app().await;
+    let _admin = app.admin().await;
+    let nobody = app.anonymous();
+    let known = nobody
+        .post(
+            "/api/v1/auth/forgot",
+            json!({"identifier": "nobody@example.test"}),
+        )
+        .await;
+    assert_eq!(known.status, 200, "{}", known.json);
+    let message = known.json["message"].clone();
+    let unknown = nobody
+        .post(
+            "/api/v1/auth/forgot",
+            json!({"identifier": "no-such-person"}),
+        )
+        .await;
+    assert_eq!(unknown.status, 200);
+    assert_eq!(unknown.json["message"], message);
+    assert_eq!(unknown.json["ok"], true);
+    for _ in 0..3 {
+        assert_eq!(
+            nobody
+                .post("/api/v1/auth/forgot", json!({"identifier": "x"}))
+                .await
+                .status,
+            200
+        );
+    }
+    let over = nobody
+        .post("/api/v1/auth/forgot", json!({"identifier": "x"}))
+        .await;
+    assert_eq!(over.status, 429, "{}", over.json);
+    assert!(over.headers.contains_key("retry-after"));
+    app.set_now("2026-03-04T10:01:01Z");
+    assert_eq!(
+        nobody
+            .post("/api/v1/auth/forgot", json!({"identifier": "x"}))
+            .await
+            .status,
+        200
+    );
+}
+
+#[tokio::test]
+async fn the_person_page_has_the_reminder_time() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let id = create_user(
+        &admin,
+        json!({"username": "remind", "password": "a-test-password", "role": "user"}),
+    )
+    .await;
+    let detail = admin.get(&format!("{USERS}/{id}")).await;
+    assert_eq!(detail.status, 200, "{}", detail.json);
+    assert_eq!(detail.json["notification_remind_to_log"], false);
+    assert!(detail.json["reminder_to_log_time"].is_null());
+    let saved = admin
+        .put(
+            &format!("{USERS}/{id}"),
+            json!({"notification_remind_to_log": true, "reminder_to_log_time": "17:30"}),
+        )
+        .await;
+    assert_eq!(saved.status, 200, "{}", saved.json);
+    let detail = admin.get(&format!("{USERS}/{id}")).await;
+    assert_eq!(detail.json["notification_remind_to_log"], true);
+    assert_eq!(detail.json["reminder_to_log_time"], "17:30");
+    let bad = admin
+        .put(
+            &format!("{USERS}/{id}"),
+            json!({"reminder_to_log_time": "25:99"}),
+        )
+        .await;
+    assert_eq!(bad.status, 400, "{}", bad.json);
+    assert!(bad.json["fields"]["reminder_to_log_time"].is_string());
+    let cleared = admin
+        .put(
+            &format!("{USERS}/{id}"),
+            json!({"reminder_to_log_time": null}),
+        )
+        .await;
+    assert_eq!(cleared.status, 200, "{}", cleared.json);
+    assert!(admin.get(&format!("{USERS}/{id}")).await.json["reminder_to_log_time"].is_null());
+}

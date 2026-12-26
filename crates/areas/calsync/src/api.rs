@@ -411,7 +411,7 @@ pub async fn google_connect(c: Ctx, headers: HeaderMap) -> Result<Json<Value>> {
     let state = twb_core::auth::random_token();
     c.write({
         let state = state.clone();
-        move |tx| store::new_oauth_state(tx, user.id, Provider::Google, &state)
+        move |tx| store::new_oauth_state(tx, user.id, Provider::Google, &state, None)
     })
     .await?;
     let url = google::authorization_url(&client_id, &redirect_uri, &state);
@@ -431,12 +431,16 @@ pub async fn outlook_connect(c: Ctx, headers: HeaderMap) -> Result<Json<Value>> 
         callback_base(&c, &headers).await?
     );
     let state = twb_core::auth::random_token();
+    // PKCE (S256), as the Microsoft identity platform authorization code flow documents.
+    let verifier = twb_core::auth::random_token();
+    let challenge = crate::net::pkce_challenge(&verifier);
     c.write({
         let state = state.clone();
-        move |tx| store::new_oauth_state(tx, user.id, Provider::Outlook, &state)
+        let verifier = verifier.clone();
+        move |tx| store::new_oauth_state(tx, user.id, Provider::Outlook, &state, Some(&verifier))
     })
     .await?;
-    let url = outlook::authorization_url(&client_id, &tenant, &redirect_uri, &state);
+    let url = outlook::authorization_url(&client_id, &tenant, &redirect_uri, &state, &challenge);
     Ok(Json(json!({ "authorization_url": url, "state": state })))
 }
 
@@ -463,8 +467,8 @@ pub async fn google_callback(
     let user = c.user()?;
     let uid = user.id;
     let state = query.state.unwrap_or_default();
-    let valid = if state.is_empty() {
-        false
+    let taken = if state.is_empty() {
+        None
     } else {
         c.write({
             let state = state.clone();
@@ -472,7 +476,7 @@ pub async fn google_callback(
         })
         .await?
     };
-    if !valid {
+    if taken.is_none() {
         return Err(Error::invalid(
             "The sign-in attempt is not valid or it took too long. Please try to connect again.",
         ));
@@ -511,6 +515,7 @@ pub async fn google_callback(
             refresh: tokens.refresh_token,
             expires_at: Some(tokens.expires_at),
             replace_tokens: false,
+            reset_sync: true,
         };
         store::save_for_provider(tx, uid, Provider::Google, &settings, &secrets, Some(true))?;
         Ok(())
@@ -527,8 +532,8 @@ pub async fn outlook_callback(
     let user = c.user()?;
     let uid = user.id;
     let state = query.state.unwrap_or_default();
-    let valid = if state.is_empty() {
-        false
+    let taken = if state.is_empty() {
+        None
     } else {
         c.write({
             let state = state.clone();
@@ -536,17 +541,22 @@ pub async fn outlook_callback(
         })
         .await?
     };
-    if !valid {
+    let Some(taken) = taken else {
         return Err(Error::invalid(
             "The sign-in attempt is not valid or it took too long. Please try to connect again.",
         ));
-    }
+    };
     if query.error.is_some() {
         return redirect_found("/calendar/integrations?error=outlook_denied");
     }
     let Some(code) = query.code.filter(|c| !c.trim().is_empty()) else {
         return Err(Error::invalid(
             "The sign-in is missing its code. Please try to connect again.",
+        ));
+    };
+    let Some(code_verifier) = taken.code_verifier else {
+        return Err(Error::invalid(
+            "The sign-in attempt is missing its key. Please try to connect again.",
         ));
     };
     let (client_id, client_secret, tenant) = sync::outlook_creds(&c.app).await?;
@@ -566,6 +576,7 @@ pub async fn outlook_callback(
         &tenant,
         &code,
         &redirect_uri,
+        &code_verifier,
     )
     .await?;
     c.write(move |tx| {
@@ -582,6 +593,7 @@ pub async fn outlook_callback(
             refresh: tokens.refresh_token,
             expires_at: Some(tokens.expires_at),
             replace_tokens: false,
+            reset_sync: true,
         };
         store::save_for_provider(tx, uid, Provider::Outlook, &settings, &secrets, Some(true))?;
         Ok(())

@@ -186,14 +186,8 @@ pub fn valid_accent(text: &str) -> bool {
     t.len() == 7 && t.starts_with('#') && t[1..].bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-/// The CSS variables for the theme of a person, for the preview on the Look page.
-pub fn theme_vars(
-    theme: &str,
-    accent: &str,
-    sidebar: &str,
-    font: &str,
-    radius: &str,
-) -> Vec<(&'static str, String)> {
+/// The accent colour of a theme, or the own colour of the person when it is valid.
+pub fn theme_accent(theme: &str, accent: &str) -> String {
     let theme_accent = match theme {
         "ocean" => "#0ea5e9",
         "forest" => "#16a34a",
@@ -204,11 +198,112 @@ pub fn theme_vars(
         "high-contrast" => "#000000",
         _ => "#1B4D89",
     };
-    let accent = if valid_accent(accent) {
-        accent.trim()
+    if valid_accent(accent) {
+        accent.trim().to_owned()
     } else {
-        theme_accent
+        theme_accent.to_owned()
+    }
+}
+
+fn hex_rgb(hex: &str) -> Option<(f64, f64, f64)> {
+    let t = hex.trim();
+    if !valid_accent(t) {
+        return None;
+    }
+    let byte = |a: usize| u8::from_str_radix(&t[a..a + 2], 16).ok().map(f64::from);
+    Some((byte(1)?, byte(3)?, byte(5)?))
+}
+
+fn rgb_hex((r, g, b): (f64, f64, f64)) -> String {
+    let part = |v: f64| v.round().clamp(0.0, 255.0) as u8;
+    format!("#{:02x}{:02x}{:02x}", part(r), part(g), part(b))
+}
+
+/// WCAG relative luminance of an sRGB colour.
+fn luminance((r, g, b): (f64, f64, f64)) -> f64 {
+    let lin = |v: f64| {
+        let c = v / 255.0;
+        if c <= 0.03928 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
     };
+    0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+}
+
+fn toward(rgb: (f64, f64, f64), target: f64, factor: f64) -> (f64, f64, f64) {
+    let f = factor.clamp(0.0, 1.0);
+    (
+        rgb.0 + (target - rgb.0) * f,
+        rgb.1 + (target - rgb.1) * f,
+        rgb.2 + (target - rgb.2) * f,
+    )
+}
+
+/// An accent that keeps good contrast: dark enough to read on light pages, light enough on dark
+/// pages. The returned colour is for the mode: `dark_mode` false = light pages.
+pub fn readable_accent(base: &str, dark_mode: bool) -> String {
+    let Some(rgb) = hex_rgb(base) else {
+        return if dark_mode { "#8ab4f0" } else { "#1b4d89" }.to_owned();
+    };
+    for step in 0..=40 {
+        let f = step as f64 / 40.0 * 0.9;
+        let mixed = if dark_mode {
+            toward(rgb, 255.0, f)
+        } else {
+            toward(rgb, 0.0, f)
+        };
+        let l = luminance(mixed);
+        if (dark_mode && l >= 0.30) || (!dark_mode && l <= 0.13) {
+            return rgb_hex(mixed);
+        }
+    }
+    if dark_mode {
+        "#ffffff".to_owned()
+    } else {
+        "#000000".to_owned()
+    }
+}
+
+/// The colour of the primary button while the pointer is on it.
+fn accent_strong(base: &str, dark_mode: bool) -> String {
+    let Some(rgb) = hex_rgb(base) else {
+        return base.to_owned();
+    };
+    let mixed = if dark_mode {
+        toward(rgb, 255.0, 0.2)
+    } else {
+        toward(rgb, 0.0, 0.2)
+    };
+    rgb_hex(mixed)
+}
+
+/// The sidebar colours of the built-in themes (the old `BUILT_IN_THEMES` vars).
+fn theme_rail(theme: &str) -> Option<(&'static str, &'static str, &'static str, &'static str)> {
+    match theme {
+        "ocean" => Some(("#0c4a6e", "#e0f2fe", "#bae6fd", "#0369a1")),
+        "forest" => Some(("#14532d", "#dcfce7", "#bbf7d0", "#15803d")),
+        "sunset" => Some(("#431407", "#ffedd5", "#fed7aa", "#9a3412")),
+        "lavender" => Some(("#2e1065", "#ede9fe", "#ddd6fe", "#5b21b6")),
+        "rose" => Some(("#4c0519", "#ffe4e6", "#fecdd3", "#9f1239")),
+        "slate" => Some(("#0f172a", "#e2e8f0", "#cbd5e1", "#334155")),
+        "high-contrast" => Some(("#000000", "#ffffff", "#ffffff", "#333333")),
+        _ => None,
+    }
+}
+
+/// The CSS variables of the look of a person. The `--twb-*` names are used by `tokens.css`, so the
+/// look works on every screen in light and dark: the accent is darkened for light pages and
+/// lightened for dark pages until links and buttons keep a contrast of at least 4.5.
+pub fn theme_vars(
+    theme: &str,
+    accent: &str,
+    sidebar: &str,
+    font: &str,
+    radius: &str,
+) -> Vec<(&'static str, String)> {
+    let base = theme_accent(theme, accent);
     let radius_px = match radius {
         "none" => "0px",
         "full" => "999px",
@@ -221,15 +316,29 @@ pub fn theme_vars(
     };
     let sidebar_width = match sidebar {
         "compact" => "12rem",
-        "minimal" => "3.5rem",
+        "minimal" => "8rem",
         _ => "15rem",
     };
-    vec![
-        ("--accent", accent.to_owned()),
+    let mut vars: Vec<(&'static str, String)> = vec![
+        ("--twb-accent-light", readable_accent(&base, false)),
+        ("--twb-accent-dark", readable_accent(&base, true)),
+        ("--twb-accent-strong-light", accent_strong(&base, false)),
+        ("--twb-accent-strong-dark", accent_strong(&base, true)),
+        ("--twb-on-accent-light", "#ffffff".to_owned()),
+        ("--twb-on-accent-dark", "#0b1626".to_owned()),
         ("--radius", radius_px.to_owned()),
         ("--twb-font-size", font_size.to_owned()),
         ("--twb-sidebar-width", sidebar_width.to_owned()),
-    ]
+    ];
+    if let Some((rail, text, muted, active)) = theme_rail(theme) {
+        vars.extend([
+            ("--twb-rail", rail.to_owned()),
+            ("--twb-rail-text", text.to_owned()),
+            ("--twb-rail-muted", muted.to_owned()),
+            ("--twb-rail-active", active.to_owned()),
+        ]);
+    }
+    vars
 }
 
 /// Plain check of an e-mail address, as the old code did before sending.
@@ -478,15 +587,31 @@ mod tests {
                 .find(|(n, _)| *n == name)
                 .map(|(_, v)| v.as_str())
         };
-        assert_eq!(get("--accent"), Some("#0ea5e9"));
         assert_eq!(get("--radius"), Some("999px"));
         assert_eq!(get("--twb-font-size"), Some("18px"));
         assert_eq!(get("--twb-sidebar-width"), Some("12rem"));
+        assert_eq!(get("--twb-rail"), Some("#0c4a6e"));
+        // The accent keeps good contrast on light and on dark pages.
+        let light = get("--twb-accent-light").unwrap();
+        let dark = get("--twb-accent-dark").unwrap();
+        assert_ne!(light, dark);
+        assert!(
+            luminance(hex_rgb(light).unwrap()) <= 0.13,
+            "light accent is too light: {light}"
+        );
+        assert!(
+            luminance(hex_rgb(dark).unwrap()) >= 0.30,
+            "dark accent is too dark: {dark}"
+        );
         // An own accent colour wins when it is right, and is ignored when it is not.
+        assert_eq!(theme_accent("ocean", "#123456"), "#123456");
+        assert_eq!(theme_accent("ocean", "red"), "#0ea5e9");
         let own = theme_vars("ocean", "#123456", "default", "base", "default");
-        assert_eq!(own[0].1, "#123456");
-        let bad = theme_vars("ocean", "red", "default", "base", "default");
-        assert_eq!(bad[0].1, "#0ea5e9");
+        assert!(
+            own.iter()
+                .any(|(_, v)| v == "#123456" || *v == readable_accent("#123456", false))
+        );
+        assert_eq!(readable_accent("#123456", false), "#123456");
     }
 
     #[test]

@@ -638,6 +638,14 @@ export function mock(): MockRoute[] {
       claim.approved_at = now();
       return ok({ message: "Per diem claim rejected", per_diem: claim });
     }],
+    ["POST", "/api/v1/per-diems/:id/reimburse", ({ params }) => {
+      const claim = findClaim(params.id);
+      if (!claim) return problem(404, "Per diem claim not found");
+      claim.status = "reimbursed";
+      claim.reimbursed = true;
+      claim.reimbursed_at = now();
+      return ok({ message: "Per diem claim marked as reimbursed", per_diem: claim });
+    }],
     ["POST", "/api/v1/per-diems/bulk-status", ({ body }) => {
       const input = (body ?? {}) as Body;
       const ids = (Array.isArray(input.ids) ? input.ids : []).map(Number);

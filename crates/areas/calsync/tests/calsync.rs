@@ -1,395 +1,11 @@
+mod common;
+
 use std::sync::{Arc, Mutex};
 
-use twb_core::axum::Router;
-use twb_core::axum::body::Body;
-use twb_core::axum::extract::{Request, State};
-use twb_core::axum::http::{Method, StatusCode};
-use twb_core::axum::response::Response;
+use common::*;
+use twb_core::axum::http::Method;
 use twb_core::rusqlite::params;
 use twb_core::serde_json::{Value, json};
-use twb_core::testing::{Client, TestApp};
-
-const INTEGRATIONS: &str = "/api/v1/calendar-integrations";
-const PROPOSALS: &str = "/api/v1/calendar-proposals";
-
-async fn app() -> TestApp {
-    TestApp::new(vec![twb_calsync::area()]).await
-}
-
-async fn set_setting(app: &TestApp, key: &str, value: &str) {
-    let key = key.to_owned();
-    let value = value.to_owned();
-    app.write(move |tx| tx.set_setting(&key, &value)).await;
-}
-
-fn merge(mut base: Value, extra: Value) -> Value {
-    for (key, value) in extra.as_object().cloned().unwrap_or_default() {
-        base[key] = value;
-    }
-    base
-}
-
-// ---------------------------------------------------------------- stand-in server
-
-#[derive(Debug, Clone)]
-struct Call {
-    method: String,
-    path: String,
-    query: String,
-    auth: Option<String>,
-    prefer: Option<String>,
-    body: String,
-}
-
-#[derive(Default)]
-struct Mock {
-    calls: Vec<Call>,
-    ics: String,
-    google_events: Vec<Value>,
-    outlook_events: Vec<Value>,
-    messages: Vec<Value>,
-    google_refreshes: i64,
-    google_creates: i64,
-    outlook_refreshes: i64,
-    outlook_creates: i64,
-    redirect_put_once: bool,
-    caldav_error: bool,
-}
-
-impl Mock {
-    fn count(&self, method: &str, path_has: &str) -> usize {
-        self.calls
-            .iter()
-            .filter(|c| c.method == method && c.path.contains(path_has))
-            .count()
-    }
-
-    fn find(&self, method: &str, path_has: &str) -> Option<&Call> {
-        self.calls
-            .iter()
-            .find(|c| c.method == method && c.path.contains(path_has))
-    }
-
-    fn all(&self, method: &str, path_has: &str) -> Vec<&Call> {
-        self.calls
-            .iter()
-            .filter(|c| c.method == method && c.path.contains(path_has))
-            .collect()
-    }
-}
-
-fn reply(status: u16, content_type: &str, body: impl Into<String>) -> Response {
-    Response::builder()
-        .status(StatusCode::from_u16(status).expect("status"))
-        .header("content-type", content_type)
-        .body(Body::from(body.into()))
-        .expect("response")
-}
-
-fn json_reply(status: u16, value: Value) -> Response {
-    reply(status, "application/json", value.to_string())
-}
-
-fn xml_escape(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-}
-
-async fn stand_in(app: &TestApp, mock: Arc<Mutex<Mock>>) {
-    let router = Router::new().fallback(stand_in_handler).with_state(mock);
-    let _ = app.stand_in(router).await;
-}
-
-async fn stand_in_handler(State(state): State<Arc<Mutex<Mock>>>, request: Request) -> Response {
-    let method = request.method().as_str().to_owned();
-    let path = request.uri().path().to_owned();
-    let query = request.uri().query().unwrap_or("").to_owned();
-    let auth = request
-        .headers()
-        .get("authorization")
-        .and_then(|v| v.to_str().ok())
-        .map(str::to_owned);
-    let prefer = request
-        .headers()
-        .get("prefer")
-        .and_then(|v| v.to_str().ok())
-        .map(str::to_owned);
-    let (_parts, body) = request.into_parts();
-    let bytes = twb_core::axum::body::to_bytes(body, usize::MAX)
-        .await
-        .unwrap_or_default();
-    let body_text = String::from_utf8_lossy(&bytes).into_owned();
-    let mut m = state.lock().expect("mock");
-    m.calls.push(Call {
-        method: method.clone(),
-        path: path.clone(),
-        query: query.clone(),
-        auth,
-        prefer,
-        body: body_text.clone(),
-    });
-
-    // ---- token endpoints (Google and Microsoft)
-    if method == "POST" && (path == "/token" || path.ends_with("/oauth2/v2.0/token")) {
-        let refresh = body_text.contains("grant_type=refresh_token");
-        if path == "/token" {
-            if refresh {
-                m.google_refreshes += 1;
-                let access = format!("ga-refreshed-{}", m.google_refreshes);
-                return json_reply(200, json!({"access_token": access, "expires_in": 3600}));
-            }
-            return json_reply(
-                200,
-                json!({"access_token": "ga1", "refresh_token": "gr1", "expires_in": 3600}),
-            );
-        }
-        if refresh {
-            m.outlook_refreshes += 1;
-            let access = format!("oa-refreshed-{}", m.outlook_refreshes);
-            return json_reply(
-                200,
-                json!({"access_token": access, "refresh_token": "or-refreshed", "expires_in": 3600}),
-            );
-        }
-        return json_reply(
-            200,
-            json!({"access_token": "oa1", "refresh_token": "or1", "expires_in": 3600}),
-        );
-    }
-
-    // ---- Google
-    if method == "GET" && path == "/v1/userinfo" {
-        return json_reply(200, json!({"email": "synced@example.test"}));
-    }
-    if method == "GET" && path == "/calendar/v3/users/me/calendarList" {
-        return json_reply(
-            200,
-            json!({"items": [{"id": "primary", "summary": "Primary", "primary": true}]}),
-        );
-    }
-    if path.starts_with("/calendar/v3/calendars/") && path.ends_with("/events") {
-        if method == "GET" {
-            return json_reply(200, json!({"items": m.google_events}));
-        }
-        if method == "POST" {
-            m.google_creates += 1;
-            return json_reply(201, json!({"id": format!("ge-{}", m.google_creates)}));
-        }
-    }
-    if path.starts_with("/calendar/v3/calendars/") && path.contains("/events/") {
-        if method == "PUT" {
-            return json_reply(200, json!({"id": "updated"}));
-        }
-        if method == "DELETE" {
-            return reply(204, "text/plain", "");
-        }
-    }
-    if method == "POST" && path == "/revoke" {
-        return json_reply(200, json!({}));
-    }
-
-    // ---- Microsoft Graph
-    if method == "GET" && path == "/v1.0/me" {
-        return json_reply(
-            200,
-            json!({"mail": "outlook@example.test", "userPrincipalName": "outlook@example.test"}),
-        );
-    }
-    if method == "GET" && path == "/v1.0/me/calendars" {
-        return json_reply(
-            200,
-            json!({"value": [{"id": "cal1", "name": "Primary", "isDefaultCalendar": true}]}),
-        );
-    }
-    if method == "GET" && path == "/v1.0/me/calendarView" {
-        return json_reply(200, json!({"value": m.outlook_events}));
-    }
-    if method == "GET" && path == "/v1.0/me/messages" {
-        return json_reply(200, json!({"value": m.messages}));
-    }
-    if method == "POST" && path == "/v1.0/me/calendars/calendar/events" {
-        m.outlook_creates += 1;
-        return json_reply(201, json!({"id": format!("oe-{}", m.outlook_creates)}));
-    }
-    if path.starts_with("/v1.0/me/calendars/calendar/events/") {
-        if method == "PATCH" {
-            return json_reply(200, json!({}));
-        }
-        if method == "DELETE" {
-            return reply(204, "text/plain", "");
-        }
-    }
-
-    // ---- CalDAV
-    if method == "PROPFIND" {
-        let body = match path.as_str() {
-            "/dav/" | "/dav" => "<d:multistatus xmlns:d=\"DAV:\"><d:response><d:propstat><d:prop><d:current-user-principal><d:href>/dav/principals/ann/</d:href></d:current-user-principal></d:prop></d:propstat></d:response></d:multistatus>".to_owned(),
-            "/dav/principals/ann/" => "<d:multistatus xmlns:d=\"DAV:\" xmlns:cs=\"urn:ietf:params:xml:ns:caldav\"><d:response><d:propstat><d:prop><cs:calendar-home-set><d:href>/dav/calendars/ann/</d:href></cs:calendar-home-set></d:prop></d:propstat></d:response></d:multistatus>".to_owned(),
-            "/dav/calendars/ann/" => "<d:multistatus xmlns:d=\"DAV:\" xmlns:cs=\"urn:ietf:params:xml:ns:caldav\"><d:response><d:href>/dav/calendars/ann/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop></d:propstat></d:response><d:response><d:href>/dav/calendars/ann/work/</d:href><d:propstat><d:prop><d:displayname>Work Calendar</d:displayname><d:resourcetype><d:collection/><cs:calendar/></d:resourcetype></d:prop></d:propstat></d:response></d:multistatus>".to_owned(),
-            _ => return json_reply(404, json!({"error": "no such path"})),
-        };
-        return reply(207, "application/xml; charset=utf-8", body);
-    }
-    if method == "REPORT" && path.starts_with("/dav/calendars/ann/work") {
-        if m.caldav_error {
-            return json_reply(500, json!({"error": "server broke"}));
-        }
-        let data = xml_escape(&m.ics);
-        return reply(
-            207,
-            "application/xml; charset=utf-8",
-            format!(
-                "<d:multistatus xmlns:d=\"DAV:\" xmlns:cs=\"urn:ietf:params:xml:ns:caldav\"><d:response><d:href>/dav/calendars/ann/work/events.ics</d:href><d:propstat><d:prop><cs:calendar-data>{data}</cs:calendar-data></d:prop></d:propstat></d:response></d:multistatus>"
-            ),
-        );
-    }
-    if method == "PUT" && path.starts_with("/dav/calendars/ann/work/") {
-        if m.redirect_put_once {
-            m.redirect_put_once = false;
-            return Response::builder()
-                .status(StatusCode::TEMPORARY_REDIRECT)
-                .header("location", "/dav/calendars/ann/work/moved.ics")
-                .body(Body::empty())
-                .expect("redirect");
-        }
-        return reply(201, "text/plain", "");
-    }
-    if method == "DELETE" && path.starts_with("/dav/") {
-        return reply(204, "text/plain", "");
-    }
-
-    // ---- ICS feed
-    if method == "GET" && path == "/feed.ics" {
-        return reply(200, "text/calendar", m.ics.clone());
-    }
-
-    json_reply(
-        404,
-        json!({"error": format!("no route for {method} {path}")}),
-    )
-}
-
-// ---------------------------------------------------------------- test data
-
-async fn seed_project(app: &TestApp, owner: &Client) -> (i64, i64) {
-    let uid = owner.user_id;
-    app.write(move |tx| {
-        let now = "2026-03-01T08:00:00Z";
-        tx.execute(
-            "INSERT INTO clients (name, created_at, updated_at) VALUES ('Harbour Client', ?1, ?1)",
-            [now],
-        )?;
-        let client_id = tx.last_insert_rowid();
-        tx.execute(
-            "INSERT INTO projects (name, client_id, created_at, updated_at) VALUES ('Harbour', ?1, ?2, ?2)",
-            params![client_id, now],
-        )?;
-        let project_id = tx.last_insert_rowid();
-        tx.execute(
-            "INSERT INTO tasks (project_id, name, created_by, created_at, updated_at) VALUES (?1, 'Review', ?2, ?3, ?3)",
-            params![project_id, uid, now],
-        )?;
-        let task_id = tx.last_insert_rowid();
-        Ok((project_id, task_id))
-    })
-    .await
-}
-
-#[allow(clippy::too_many_arguments)]
-async fn seed_entry(
-    app: &TestApp,
-    user_id: i64,
-    project_id: Option<i64>,
-    task_id: Option<i64>,
-    start: &str,
-    end: &str,
-    seconds: i64,
-    notes: &str,
-) -> i64 {
-    let start = start.to_owned();
-    let end = end.to_owned();
-    let notes = notes.to_owned();
-    app.write(move |tx| {
-        let work_date = &start[..10];
-        tx.execute(
-            "INSERT INTO time_entries (user_id, project_id, task_id, work_date, start_time, end_time,
-                 duration_seconds, notes, source, billable, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'manual', 1, ?9, ?9)",
-            params![
-                user_id,
-                project_id,
-                task_id,
-                work_date,
-                start,
-                end,
-                seconds,
-                notes,
-                "2026-03-01T08:00:00Z"
-            ],
-        )?;
-        Ok(tx.last_insert_rowid())
-    })
-    .await
-}
-
-async fn seed_leave(app: &TestApp, user_id: i64, start: &str, end: &str) -> i64 {
-    let start = start.to_owned();
-    let end = end.to_owned();
-    app.write(move |tx| {
-        let now = "2026-03-01T08:00:00Z";
-        tx.execute(
-            "INSERT OR IGNORE INTO leave_types (name, code, is_paid, enabled, created_at, updated_at)
-             VALUES ('Vacation', 'vacation', 1, 1, ?1, ?1)",
-            [now],
-        )?;
-        let type_id: i64 =
-            tx.query_row("SELECT id FROM leave_types WHERE code = 'vacation'", [], |x| {
-                x.get(0)
-            })?;
-        tx.execute(
-            "INSERT INTO time_off_requests (user_id, leave_type_id, start_date, end_date, status, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, 'approved', ?5, ?5)",
-            params![user_id, type_id, start, end, now],
-        )?;
-        Ok(tx.last_insert_rowid())
-    })
-    .await
-}
-
-fn caldav_ics(meetings: &[(&str, &str, &str, &str)]) -> String {
-    let mut text = String::from("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//EN\r\n");
-    for (uid, summary, start, end) in meetings {
-        text.push_str("BEGIN:VEVENT\r\n");
-        text.push_str(&format!("UID:{uid}\r\n"));
-        text.push_str(&format!("SUMMARY:{summary}\r\n"));
-        text.push_str(&format!("DTSTART:{start}\r\n"));
-        text.push_str(&format!("DTEND:{end}\r\n"));
-        text.push_str("END:VEVENT\r\n");
-    }
-    text.push_str("END:VCALENDAR\r\n");
-    text
-}
-
-const CALDAV_EVENTS: &str = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:m1\r\nSUMMARY:Client meeting\r\nDESCRIPTION:Kick-off\r\nLOCATION:Room 2\r\nDTSTART:20260303T090000Z\r\nDTEND:20260303T100000Z\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:all-day\r\nSUMMARY:Company day\r\nDTSTART;VALUE=DATE:20260305\r\nDTEND;VALUE=DATE:20260306\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:own\r\nSUMMARY:[TT] Logged work\r\nDESCRIPTION:Time Will Bill: Created from time entry\r\nDTSTART:20260303T130000Z\r\nDTEND:20260303T140000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
-
-async fn setup_caldav(client: &Client, extra: Value) -> i64 {
-    let base = json!({
-        "server_url": "https://dav.example.test/dav/",
-        "calendar_url": "https://dav.example.test/dav/calendars/ann/work/",
-        "calendar_name": "Work",
-        "username": "ann",
-        "password": "caldav-password",
-        "auto_sync": false
-    });
-    let reply = client
-        .post(&format!("{INTEGRATIONS}/caldav"), merge(base, extra))
-        .await;
-    assert_eq!(reply.status, 200, "{}", reply.json);
-    reply.json["integration"]["id"].as_i64().expect("id")
-}
-
-// ---------------------------------------------------------------- tests
 
 #[tokio::test]
 async fn caldav_setup_validates_input_and_saves_secrets_sealed() {
@@ -472,7 +88,6 @@ async fn caldav_setup_validates_input_and_saves_secrets_sealed() {
     assert_eq!(integration["provider"], "caldav");
     assert_eq!(integration["has_credentials"], true);
     assert_eq!(integration["calendar_name"], "Work");
-    assert_eq!(integration["sync_settings"]["lookback_days"], 30);
     assert_eq!(integration["sync_settings"]["lookback_days"], 30);
     assert_eq!(
         integration["sync_settings"]["sync_direction"],
@@ -620,6 +235,7 @@ async fn caldav_sync_proposes_meetings_and_accept_creates_one_time_entry_never_t
             .as_deref()
             .is_some_and(|a| a.starts_with("Basic "))
     );
+    assert!(report.body.contains("expand"), "{}", report.body);
 
     // A second sync never proposes the same meetings again.
     let second = ann
@@ -639,9 +255,24 @@ async fn caldav_sync_proposes_meetings_and_accept_creates_one_time_entry_never_t
     assert_eq!(first_item["end_time"], "2026-03-03T10:00:00Z");
     assert_eq!(first_item["calendar_name"], "Work");
     assert_eq!(first_item["location"], "Room 2");
-
-    // Accepting one makes exactly one time entry.
     let pid = first_item["id"].as_i64().unwrap();
+
+    // Accepting without a project is refused in plain words: area time needs one.
+    let no_project = ann
+        .post(&format!("{PROPOSALS}/{pid}/accept"), json!({}))
+        .await;
+    assert_eq!(no_project.status, 400, "{}", no_project.json);
+    assert!(!no_project.json["fields"]["project_id"].is_null());
+
+    // A default project on the connection makes it work, through time's save_entry.
+    let (project_id, _) = seed_project(&app, &ann).await;
+    let changed = ann
+        .put(
+            &format!("{INTEGRATIONS}/{id}"),
+            json!({"default_project_id": project_id}),
+        )
+        .await;
+    assert_eq!(changed.status, 200, "{}", changed.json);
     let accepted = ann
         .post(&format!("{PROPOSALS}/{pid}/accept"), json!({}))
         .await;
@@ -676,7 +307,7 @@ async fn caldav_sync_proposes_meetings_and_accept_creates_one_time_entry_never_t
         })
         .await;
     assert_eq!(entry.0, ann.user_id);
-    assert_eq!(entry.1, None);
+    assert_eq!(entry.1, Some(project_id));
     assert_eq!(entry.2, "2026-03-03");
     assert_eq!(entry.3, "2026-03-03T09:00:00Z");
     assert_eq!(entry.4, "2026-03-03T10:00:00Z");
@@ -785,8 +416,7 @@ async fn caldav_sync_proposes_meetings_and_accept_creates_one_time_entry_never_t
     );
     assert_ne!(second_entry, entry_id);
 
-    // A project passed on accept is used, but only one of this person's projects.
-    let (project_id, _) = seed_project(&app, &ann).await;
+    // A project passed on accept is used, even against the default.
     let other_project: i64 = app
         .write(move |tx| {
             let now = "2026-03-01T08:00:00Z";
@@ -819,7 +449,7 @@ async fn caldav_sync_proposes_meetings_and_accept_creates_one_time_entry_never_t
     let good = ann
         .post(
             &format!("{PROPOSALS}/{p7}/accept"),
-            json!({"project_id": project_id}),
+            json!({"project_id": other_project}),
         )
         .await;
     assert_eq!(good.status, 200, "{}", good.json);
@@ -832,7 +462,7 @@ async fn caldav_sync_proposes_meetings_and_accept_creates_one_time_entry_never_t
             )?)
         })
         .await;
-    assert_eq!(stored_project, Some(project_id));
+    assert_eq!(stored_project, Some(other_project));
     assert_ne!(project_id, other_project);
 
     // The integration status is saved and shown.
@@ -841,6 +471,7 @@ async fn caldav_sync_proposes_meetings_and_accept_creates_one_time_entry_never_t
     assert_eq!(detail.json["integration"]["last_sync_status"], "success");
     assert!(detail.json["integration"]["last_sync_at"].is_string());
     assert!(detail.json["sync_events"].as_array().unwrap().len() >= 3);
+    assert_clean(&mock);
 }
 
 #[tokio::test]
@@ -853,7 +484,7 @@ async fn caldav_test_connection_and_export_with_redirect_and_leave_removal() {
     }));
     stand_in(&app, mock.clone()).await;
 
-    // Discovery-only setup (server URL, no calendar URL).
+    // Discovery-only setup (server URL, no calendar URL): three PROPFINDs.
     let reply = ann
         .post(
             &format!("{INTEGRATIONS}/caldav"),
@@ -891,7 +522,7 @@ async fn caldav_test_connection_and_export_with_redirect_and_leave_removal() {
         "2026-03-03T08:00:00Z",
         "2026-03-03T09:00:00Z",
         3600,
-        "Worked on the annex",
+        "Worked on the annex with a long note that must fold at 75 octets, even with an accent: café",
     )
     .await;
     let leave_id = seed_leave(&app, ann.user_id, "2026-03-09", "2026-03-11").await;
@@ -934,6 +565,7 @@ async fn caldav_test_connection_and_export_with_redirect_and_leave_removal() {
             "Time Will Bill: Created from calendar event [CalendarEvent: {event_id}]"
         )));
         assert!(event_put.body.contains("Agenda"));
+        assert!(!event_put.body.contains("METHOD:"));
         let entry_put = puts
             .iter()
             .find(|c| c.body.contains("UID:timetracker-1@timetracker.local"))
@@ -1047,6 +679,7 @@ async fn caldav_test_connection_and_export_with_redirect_and_leave_removal() {
             .as_str()
             .is_some()
     );
+    assert_clean(&mock);
 }
 
 #[tokio::test]
@@ -1077,6 +710,11 @@ async fn google_oauth_connect_callback_sync_refresh_and_disconnect() {
         "{url}"
     );
     assert!(url.contains("prompt=consent"), "{url}");
+    // The smallest scopes that do the job (no calendar.readonly).
+    assert!(url.contains("scope=https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fcalendar.events%20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fcalendar.calendarlist.readonly%20openid%20email"), "{url}");
+    assert!(!url.contains("calendar.readonly"), "{url}");
+    // The Google web server flow docs do not list PKCE.
+    assert!(!url.contains("code_challenge"), "{url}");
     let state = connect.json["state"].as_str().unwrap().to_owned();
 
     // A wrong state is refused.
@@ -1098,6 +736,13 @@ async fn google_oauth_connect_callback_sync_refresh_and_disconnect() {
         done.headers.get("location").and_then(|v| v.to_str().ok()),
         Some("/calendar/integrations?connected=google")
     );
+    // The state works once only.
+    let reused = ann
+        .get(&format!(
+            "{INTEGRATIONS}/google/callback?state={state}&code=the-code"
+        ))
+        .await;
+    assert_eq!(reused.status, 400, "{}", reused.json);
     let list = ann.get(INTEGRATIONS).await;
     let integration = &list.json["items"][0];
     assert_eq!(integration["provider"], "google");
@@ -1117,6 +762,7 @@ async fn google_oauth_connect_callback_sync_refresh_and_disconnect() {
         assert!(token.body.contains("code=the-code"));
         assert!(token.body.contains("client_id=gcid"));
         assert!(token.body.contains("grant_type=authorization_code"));
+        assert!(token.body.contains("redirect_uri=https%3A%2F%2Foffice.example.test%2Fapi%2Fv1%2Fcalendar-integrations%2Fgoogle%2Fcallback"));
         let info = m.find("GET", "/v1/userinfo").expect("userinfo call");
         assert_eq!(info.auth.as_deref(), Some("Bearer ga1"));
     }
@@ -1237,8 +883,12 @@ async fn google_oauth_connect_callback_sync_refresh_and_disconnect() {
     assert_eq!(proposal["provider"], "google");
     assert_eq!(proposal["description"], "Quarterly review");
     let pid = proposal["id"].as_i64().unwrap();
+    // Accept needs a project; pass one straight away.
     let accepted = ann
-        .post(&format!("{PROPOSALS}/{pid}/accept"), json!({}))
+        .post(
+            &format!("{PROPOSALS}/{pid}/accept"),
+            json!({"project_id": project_id}),
+        )
         .await;
     assert_eq!(accepted.status, 200, "{}", accepted.json);
     let notes: String = app
@@ -1252,7 +902,7 @@ async fn google_oauth_connect_callback_sync_refresh_and_disconnect() {
         .await;
     assert_eq!(notes, "Board meeting [gcal:g1]");
 
-    // A second sync updates the exported events instead of making new ones.
+    // A second sync uses the stored sync token and updates the exported events.
     let second = ann
         .post(&format!("{INTEGRATIONS}/{id}/sync"), json!({}))
         .await;
@@ -1260,6 +910,11 @@ async fn google_oauth_connect_callback_sync_refresh_and_disconnect() {
     assert_eq!(second.json["proposed"], 0, "{}", second.json);
     {
         let m = mock.lock().unwrap();
+        let fetches = m.all("GET", "/calendar/v3/calendars/primary/events");
+        let last = fetches.last().expect("incremental fetch");
+        assert!(last.query.contains("syncToken=gsync-1"), "{}", last.query);
+        assert!(!last.query.contains("timeMin="), "{}", last.query);
+        assert!(!last.query.contains("orderBy="), "{}", last.query);
         assert_eq!(m.count("POST", "/calendar/v3/calendars/primary/events"), 2);
         assert_eq!(m.count("PUT", "/v3/calendars/primary/events/"), 2);
     }
@@ -1334,6 +989,7 @@ async fn google_oauth_connect_callback_sync_refresh_and_disconnect() {
         assert!(revoke.query.contains("token="), "{}", revoke.query);
     }
     assert_eq!(ann.get(INTEGRATIONS).await.json["total"], 0);
+    assert_clean(&mock);
 }
 
 #[tokio::test]
@@ -1361,6 +1017,14 @@ async fn outlook_oauth_graph_sync_leave_export_and_refresh() {
         "{url}"
     );
     assert!(url.contains("prompt=consent"));
+    assert!(url.contains("code_challenge_method=S256"), "{url}");
+    assert!(url.contains("code_challenge="), "{url}");
+    let challenge = url
+        .split("code_challenge=")
+        .nth(1)
+        .and_then(|r| r.split('&').next())
+        .unwrap()
+        .to_owned();
     let state = connect.json["state"].as_str().unwrap().to_owned();
 
     let done = ann
@@ -1382,6 +1046,23 @@ async fn outlook_oauth_graph_sync_leave_export_and_refresh() {
     );
     assert_eq!(integration["sync_settings"]["calendar_id"], "calendar");
     let id = integration["id"].as_i64().unwrap();
+    {
+        let m = mock.lock().unwrap();
+        let token = m
+            .find("POST", "/mytenant/oauth2/v2.0/token")
+            .expect("token call");
+        let form = token.form();
+        assert_eq!(
+            form.get("grant_type").map(String::as_str),
+            Some("authorization_code")
+        );
+        assert_eq!(
+            form.get("redirect_uri").map(String::as_str),
+            Some("https://office.example.test/api/v1/calendar-integrations/outlook/callback")
+        );
+        let verifier = form.get("code_verifier").expect("code_verifier");
+        assert_eq!(twb_calsync::net::pkce_challenge(verifier), challenge);
+    }
 
     mock.lock().unwrap().outlook_events = vec![
         json!({
@@ -1426,10 +1107,14 @@ async fn outlook_oauth_graph_sync_leave_export_and_refresh() {
     assert_eq!(first.json["exported"], 2, "{}", first.json);
     {
         let m = mock.lock().unwrap();
-        let view = m.find("GET", "/v1.0/me/calendarView").unwrap();
+        let view = m
+            .find("GET", "/v1.0/me/calendar/calendarView/delta")
+            .unwrap();
         assert_eq!(view.auth.as_deref(), Some("Bearer oa1"));
-        assert_eq!(view.prefer.as_deref(), Some("outlook.timezone=\"UTC\""));
-        let posts = m.all("POST", "/v1.0/me/calendars/calendar/events");
+        assert_eq!(view.prefer.as_deref(), Some("odata.maxpagesize=100"));
+        assert!(view.query.contains("startDateTime="), "{}", view.query);
+        assert!(view.query.contains("endDateTime="), "{}", view.query);
+        let posts = m.all("POST", "/v1.0/me/calendar/events");
         assert_eq!(posts.len(), 2);
         let entry_body: Value = posts
             .iter()
@@ -1448,6 +1133,19 @@ async fn outlook_oauth_graph_sync_leave_export_and_refresh() {
         assert_eq!(leave_body["start"]["dateTime"], "2026-03-09T00:00:00");
         assert_eq!(leave_body["end"]["dateTime"], "2026-03-10T00:00:00");
     }
+    let stored_token: String = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT sync_token FROM calendar_integrations WHERE id = ?1",
+                [id],
+                |x| x.get(0),
+            )?)
+        })
+        .await;
+    assert!(
+        stored_token.ends_with("$deltatoken=delta-1"),
+        "{stored_token}"
+    );
 
     let proposals = ann.get(PROPOSALS).await;
     assert_eq!(proposals.json["total"], 1);
@@ -1456,7 +1154,10 @@ async fn outlook_oauth_graph_sync_leave_export_and_refresh() {
     assert_eq!(proposal["provider"], "outlook");
     assert_eq!(proposal["location"], "Teams");
     let accepted = ann
-        .post(&format!("{PROPOSALS}/{}/accept", proposal["id"]), json!({}))
+        .post(
+            &format!("{PROPOSALS}/{}/accept", proposal["id"]),
+            json!({"project_id": project_id}),
+        )
         .await;
     assert_eq!(accepted.status, 200, "{}", accepted.json);
     let notes: String = app
@@ -1470,7 +1171,7 @@ async fn outlook_oauth_graph_sync_leave_export_and_refresh() {
         .await;
     assert_eq!(notes, "Project sync [outlook:o1]");
 
-    // Second sync updates through PATCH and makes no new events.
+    // Second sync uses the saved delta link; updates go by PATCH, no new events.
     let second = ann
         .post(&format!("{INTEGRATIONS}/{id}/sync"), json!({}))
         .await;
@@ -1478,8 +1179,12 @@ async fn outlook_oauth_graph_sync_leave_export_and_refresh() {
     assert_eq!(second.json["proposed"], 0, "{}", second.json);
     {
         let m = mock.lock().unwrap();
-        assert_eq!(m.count("POST", "/v1.0/me/calendars/calendar/events"), 2);
-        assert_eq!(m.count("PATCH", "/v1.0/me/calendars/calendar/events/"), 2);
+        let views = m.all("GET", "/v1.0/me/calendar/calendarView/delta");
+        let last = views.last().unwrap();
+        assert!(last.query.contains("$deltatoken=delta-1"), "{}", last.query);
+        assert!(!last.query.contains("startDateTime="), "{}", last.query);
+        assert_eq!(m.count("POST", "/v1.0/me/calendar/events"), 2);
+        assert_eq!(m.count("PATCH", "/v1.0/me/calendar/events/"), 2);
     }
 
     // Test connection lists the calendars.
@@ -1493,7 +1198,8 @@ async fn outlook_oauth_graph_sync_leave_export_and_refresh() {
     );
     assert_eq!(test.json["calendars"][0]["id"], "cal1");
 
-    // Expired token: refresh with the stored refresh token, then keep working.
+    // Expired token: refresh with the stored refresh token, keep the replaced one.
+    mock.lock().unwrap().outlook_refresh_rotates = true;
     app.write(move |tx| {
         tx.execute(
             "UPDATE calendar_integrations SET token_expires_at = '2026-03-01T00:00:00Z' WHERE id = ?1",
@@ -1517,7 +1223,7 @@ async fn outlook_oauth_graph_sync_leave_export_and_refresh() {
             .find(|c| c.body.contains("grant_type=refresh_token"))
             .expect("refresh call");
         assert!(refresh_call.body.contains("refresh_token=or1"));
-        let views = m.all("GET", "/v1.0/me/calendarView");
+        let views = m.all("GET", "/v1.0/me/calendar/calendarView/delta");
         let view = views.last().expect("calendar view");
         assert_eq!(view.auth.as_deref(), Some("Bearer oa-refreshed-1"));
     }
@@ -1532,11 +1238,17 @@ async fn outlook_oauth_graph_sync_leave_export_and_refresh() {
         .await;
     assert!(refreshed.starts_with("sealed:v1:"));
     assert!(token_sealed(&refresh_token));
+    let sealed_refresh = refresh_token.clone();
+    let opened: String = app
+        .read(move |r| twb_calsync::store::open_secret(r, &sealed_refresh))
+        .await;
+    assert_eq!(opened, "or-refreshed-1");
 
     // Disconnect removes the row.
     let gone = ann.delete(&format!("{INTEGRATIONS}/{id}")).await;
     assert_eq!(gone.status, 200);
     assert_eq!(ann.get(INTEGRATIONS).await.json["total"], 0);
+    assert_clean(&mock);
 }
 
 fn token_sealed(value: &str) -> bool {
@@ -1665,6 +1377,7 @@ async fn ics_file_and_feed_propose_events_once() {
         .await;
     assert_eq!(refused.status, 400, "{}", refused.text());
     assert!(!refused.json["fields"]["file"].is_null());
+    assert_clean(&mock);
 }
 
 #[tokio::test]
@@ -1715,6 +1428,7 @@ async fn the_clock_job_syncs_due_connections_only() {
     app.set_now("2026-03-04T11:00:00Z");
     app.run_job("sync_calendar_integrations").await;
     assert_eq!(mock.lock().unwrap().count("GET", "/feed.ics"), 2);
+    assert_clean(&mock);
 }
 
 #[tokio::test]
@@ -1829,14 +1543,19 @@ async fn outlook_email_connector_makes_the_authorisation_url_and_groups_threads(
     let (client_id, client_secret) = app.read(twb_calsync::outlook_email::creds).await;
     assert_eq!(client_id, "ecid");
     assert_eq!(client_secret, "esecret");
+    let verifier = twb_core::auth::random_token();
+    let challenge = twb_calsync::net::pkce_challenge(&verifier);
     let url = twb_calsync::outlook_email::authorization_url(
         &client_id,
         "https://office.example.test/callback",
         "st",
+        &challenge,
     );
     assert!(url.starts_with("https://login.microsoftonline.com/common/oauth2/v2.0/authorize?"));
     assert!(url.contains("Mail.Read"));
     assert!(url.contains("state=st"));
+    assert!(url.contains("code_challenge_method=S256"));
+    assert!(url.contains(&format!("code_challenge={challenge}")));
 
     let tokens = twb_calsync::outlook_email::exchange_code(
         &app.app,
@@ -1844,6 +1563,7 @@ async fn outlook_email_connector_makes_the_authorisation_url_and_groups_threads(
         &client_secret,
         "code",
         "https://office.example.test/callback",
+        &verifier,
     )
     .await
     .expect("tokens");
@@ -1874,4 +1594,5 @@ async fn outlook_email_connector_makes_the_authorisation_url_and_groups_threads(
         .cloned()
         .unwrap();
     assert_eq!(call.auth.as_deref(), Some("Bearer oa1"));
+    assert_clean(&mock);
 }

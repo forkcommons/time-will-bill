@@ -26,7 +26,13 @@ pub fn creds(r: &Reader) -> Result<(String, String)> {
     Ok((client_id.trim().to_owned(), client_secret))
 }
 
-pub fn authorization_url(client_id: &str, redirect_uri: &str, state: &str) -> String {
+/// The Microsoft identity platform authorization URL with PKCE (`S256`).
+pub fn authorization_url(
+    client_id: &str,
+    redirect_uri: &str,
+    state: &str,
+    code_challenge: &str,
+) -> String {
     let query = net::form(&[
         ("client_id", client_id),
         ("response_type", "code"),
@@ -34,6 +40,8 @@ pub fn authorization_url(client_id: &str, redirect_uri: &str, state: &str) -> St
         ("response_mode", "query"),
         ("scope", &OUTLOOK_EMAIL_SCOPES.join(" ")),
         ("state", state),
+        ("code_challenge", code_challenge),
+        ("code_challenge_method", "S256"),
     ]);
     format!("{AUTH_URL}?{query}")
 }
@@ -50,6 +58,7 @@ pub async fn exchange_code(
     client_secret: &str,
     code: &str,
     redirect_uri: &str,
+    code_verifier: &str,
 ) -> Result<Tokens> {
     let body = net::form(&[
         ("client_id", client_id),
@@ -57,6 +66,7 @@ pub async fn exchange_code(
         ("code", code),
         ("redirect_uri", redirect_uri),
         ("grant_type", "authorization_code"),
+        ("code_verifier", code_verifier),
     ]);
     let request =
         http::Request::post(TOKEN_URL).body("application/x-www-form-urlencoded", body.into_bytes());

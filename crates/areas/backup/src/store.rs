@@ -93,14 +93,6 @@ pub struct RestoreReply {
     pub statistics: RestoreStatistics,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
-pub struct WizardStartReply {
-    pub success: bool,
-    pub wizard_id: String,
-    pub next_step: String,
-    pub message: String,
-}
-
 fn random_suffix() -> String {
     twb_core::auth::random_token()
         .replace(['-', '_'], "x")
@@ -803,7 +795,21 @@ pub async fn restore_existing(app: &App, filename: &str) -> Result<RestoreReply>
         .map_err(Error::internal)?
 }
 
-/// Restores from an uploaded archive. The field is `backup_file` or `file`.
+/// Restores from an uploaded archive already written to `path`. The field name is checked here.
+pub async fn restore_from_file(app: &App, filename: &str, path: &Path) -> Result<RestoreReply> {
+    if !filename.trim().is_empty() && !filename.to_ascii_lowercase().trim().ends_with(".zip") {
+        return Err(Error::invalid(
+            "Invalid file type. Please upload a .zip backup archive.",
+        ));
+    }
+    let app_clone = app.clone();
+    let path = path.to_path_buf();
+    twb_core::tokio::task::spawn_blocking(move || restore_blocking(&app_clone, &path))
+        .await
+        .map_err(Error::internal)?
+}
+
+/// Restores from an uploaded archive in memory (small files and tests).
 pub async fn restore_upload(app: &App, filename: &str, bytes: &[u8]) -> Result<RestoreReply> {
     if !filename.trim().is_empty() && !filename.to_ascii_lowercase().trim().ends_with(".zip") {
         return Err(Error::invalid(
@@ -813,14 +819,50 @@ pub async fn restore_upload(app: &App, filename: &str, bytes: &[u8]) -> Result<R
     let dir = backup_dir(app).await?;
     let temp = dir.join(format!("restore_{}.zip", random_suffix()));
     fs::write(&temp, bytes)?;
-    let app_clone = app.clone();
-    let temp_clone = temp.clone();
-    let result =
-        twb_core::tokio::task::spawn_blocking(move || restore_blocking(&app_clone, &temp_clone))
-            .await
-            .map_err(Error::internal);
+    let result = restore_from_file(app, filename, &temp).await;
     let _ = fs::remove_file(&temp);
-    result?
+    result
+}
+
+/// Free bytes on the disk that holds `path`, when the system can tell.
+#[cfg(windows)]
+pub fn free_bytes(path: &Path) -> Option<u64> {
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        #[link_name = "GetDiskFreeSpaceExW"]
+        fn get_disk_free_space_ex_w(
+            dir: *const u16,
+            available: *mut u64,
+            total: *mut u64,
+            total_free: *mut u64,
+        ) -> i32;
+    }
+    let wide: Vec<u16> = path
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let mut available: u64 = 0;
+    let ok = unsafe {
+        get_disk_free_space_ex_w(
+            wide.as_ptr(),
+            &mut available,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    (ok != 0).then_some(available)
+}
+
+#[cfg(unix)]
+pub fn free_bytes(path: &Path) -> Option<u64> {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    let c = CString::new(path.as_os_str().as_bytes()).ok()?;
+    let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+    let rc = unsafe { libc::statvfs(c.as_ptr(), &mut st) };
+    (rc == 0).then(|| (st.f_bavail as u64).saturating_mul(st.f_frsize as u64))
 }
 
 /// Deletes `timewillbill_backup_*.zip` archives older than `retention_days` (or the setting).

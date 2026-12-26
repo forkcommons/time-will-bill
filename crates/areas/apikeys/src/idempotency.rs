@@ -110,3 +110,25 @@ pub fn cleanup(tx: &Tx) -> Result<usize> {
         [cutoff],
     )?)
 }
+
+/// [`lookup`] as the core route guard uses it: status and saved body.
+pub fn lookup_raw(
+    r: &Reader,
+    api_token_id: i64,
+    scope: &str,
+    key: &str,
+) -> Result<Option<(u16, String)>> {
+    Ok(lookup(r, api_token_id, scope, key)?.map(|reply| (reply.status_code, reply.body)))
+}
+
+/// [`store`] as the core route guard uses it.
+pub fn store_json(
+    tx: &Tx,
+    api_token_id: i64,
+    scope: &str,
+    key: &str,
+    status_code: u16,
+    body: &serde_json::Value,
+) -> Result<()> {
+    store(tx, api_token_id, scope, key, status_code, body)
+}
