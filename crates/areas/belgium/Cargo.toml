@@ -7,11 +7,18 @@ publish.workspace = true
 
 [dependencies]
 twb-core.workspace = true
+twb-approvals = { path = "../approvals" }
+twb-workday = { path = "../workday" }
+chrono.workspace = true
+hmac.workspace = true
 rusqlite.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 ts-rs.workspace = true
+url.workspace = true
 
 [dev-dependencies]
 twb-core = { workspace = true, features = ["testing"] }
+twb-settings = { path = "../settings" }
 tokio.workspace = true
