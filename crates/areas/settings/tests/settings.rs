@@ -809,9 +809,20 @@ async fn a_person_sets_the_own_look_and_profile() {
         vars.as_array()
             .unwrap()
             .iter()
-            .any(|v| v["name"] == "--accent" && v["value"] == "#3b82f6"),
+            .any(|v| v["name"] == "--radius" && v["value"] == "999px"),
         "{vars}"
     );
+    // The light and the dark accents are both there, each for good contrast on its pages.
+    for name in ["--twb-accent-light", "--twb-accent-dark"] {
+        assert!(
+            vars.as_array()
+                .unwrap()
+                .iter()
+                .any(|v| v["name"] == name
+                    && v["value"].as_str().is_some_and(|c| c.starts_with('#'))),
+            "{name}: {vars}"
+        );
+    }
     // The quick theme door of the old program.
     let quick = ann.post("/api/theme", json!({"theme": "light"})).await;
     assert_eq!(quick.status, 200, "{}", quick.json);

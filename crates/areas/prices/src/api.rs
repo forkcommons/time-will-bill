@@ -110,10 +110,17 @@ fn categories(r: &Reader) -> Result<Vec<CategoryChoice>> {
 pub async fn list_costs(
     c: Ctx,
     Path(project_id): Path<i64>,
-    Query(which): Query<projectcosts::Which>,
+    Query(mut which): Query<projectcosts::Which>,
     Query(page): Query<Page>,
 ) -> Result<Json<CostList>> {
     let user = c.user()?;
+    // A person without `see_prices` gets only the costs they logged, and totals over those rows.
+    if !user.see_prices() {
+        if which.user_id.is_some_and(|id| id != user.id) {
+            return Err(Error::forbidden());
+        }
+        which.user_id = Some(user.id);
+    }
     let reply = c
         .read(move |r| {
             project_access(r, &user, project_id)?;
@@ -186,7 +193,16 @@ fn visible(r: &Reader, user: &User, id: i64) -> Result<ProjectCost> {
 
 pub async fn get_cost(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
     let user = c.user()?;
-    let cost = c.read(move |r| visible(r, &user, id)).await?;
+    let cost = c
+        .read(move |r| {
+            let cost = visible(r, &user, id)?;
+            // A door with `shows` gives only own rows to a person without `see_prices`.
+            if !user.see_prices() && cost.user_id != user.id {
+                return Err(Error::not_found("Project cost not found"));
+            }
+            Ok(cost)
+        })
+        .await?;
     Ok(Json(json!({ "cost": cost })))
 }
 
@@ -198,7 +214,10 @@ pub async fn update_cost(
     let user = c.user()?;
     let cost = c
         .write(move |tx| {
-            visible(tx, &user, id)?;
+            let cost = visible(tx, &user, id)?;
+            if !user.see_prices() && cost.user_id != user.id {
+                return Err(Error::forbidden());
+            }
             projectcosts::update(tx, &user, id, &input)
         })
         .await?;

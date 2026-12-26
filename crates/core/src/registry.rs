@@ -44,6 +44,13 @@ pub struct Need {
     pub token: Option<&'static str>,
     pub module: Option<&'static str>,
     pub(crate) before_setup: bool,
+    /// Reply keys that stay visible to a person without `see_prices` on this door. Only for doors
+    /// that give the person's own rows or the rows they may approve.
+    pub shows: &'static [&'static str],
+    /// When set, the door handles `Idempotency-Key` for API keys with this scope.
+    pub idempotency: Option<&'static str>,
+    /// No 20 MB body limit. The handler reads the body itself and limits it.
+    pub(crate) streamed_body: bool,
 }
 
 impl Need {
@@ -53,6 +60,9 @@ impl Need {
             token: None,
             module: None,
             before_setup: false,
+            shows: &[],
+            idempotency: None,
+            streamed_body: false,
         }
     }
 
@@ -97,6 +107,59 @@ impl Need {
         self.before_setup = true;
         self
     }
+
+    /// Reply keys that stay visible to a person without `see_prices` on this door. Name only keys
+    /// that are price keys of an area. Use it only on a door that gives the person's own rows or the
+    /// rows they may approve.
+    pub const fn shows(mut self, keys: &'static [&'static str]) -> Self {
+        self.shows = keys;
+        self
+    }
+
+    /// The door handles `Idempotency-Key` for API keys. The value is the old scope name, for example
+    /// `post:time_entries`.
+    pub const fn idempotent(mut self, scope: &'static str) -> Self {
+        self.idempotency = Some(scope);
+        self
+    }
+
+    /// The handler reads the body itself (streaming to disk), so the router does not stop it at 20 MB.
+    pub const fn streamed_body(mut self) -> Self {
+        self.streamed_body = true;
+        self
+    }
+}
+
+pub type CorsOrigins = fn(&str, &str) -> Vec<String>;
+pub type CorsPreflight = fn(
+    Option<&str>,
+    &[String],
+    &str,
+    &str,
+    Option<&str>,
+    Option<&str>,
+) -> Option<Vec<(String, String)>>;
+pub type CorsOriginAllowed =
+    fn(Option<&str>, &[String], &str, &str, Option<&str>, Option<&str>) -> bool;
+pub type IdempotencyLookup =
+    fn(&crate::db::Reader, i64, &str, &str) -> Result<Option<(u16, String)>>;
+pub type IdempotencyStore =
+    fn(&crate::db::Tx, i64, &str, &str, u16, &serde_json::Value) -> Result<()>;
+
+/// The rules of the REST API that the area `apikeys` brings: CORS and idempotency keys.
+#[derive(Clone, Copy)]
+pub struct ApiHooks {
+    /// The allowed origins from `cors_allowed_origins` and the office web address.
+    pub cors_allowed_origins: CorsOrigins,
+    /// `None` when the origin is not allowed.
+    pub cors_preflight: CorsPreflight,
+    pub cors_origin_allowed: CorsOriginAllowed,
+    /// The trimmed key of an `Idempotency-Key` header, when it can be used.
+    pub idempotency_key: fn(Option<&str>) -> Option<String>,
+    /// The saved reply of an API key for this scope and key, younger than 24 hours.
+    pub idempotency_lookup: IdempotencyLookup,
+    /// Keeps the reply for 24 hours.
+    pub idempotency_store: IdempotencyStore,
 }
 
 pub(crate) struct Route {
@@ -272,6 +335,7 @@ pub struct Area {
     listeners: Vec<Listener>,
     pages: Vec<(&'static str, &'static [&'static str])>,
     second_step: Option<SecondStep>,
+    api_hooks: Option<ApiHooks>,
 }
 
 impl Area {
@@ -289,7 +353,14 @@ impl Area {
             listeners: Vec::new(),
             pages: Vec::new(),
             second_step: None,
+            api_hooks: None,
         }
+    }
+
+    /// The CORS and idempotency rules of the REST API. One area only (`apikeys`).
+    pub fn api_hooks(mut self, hooks: ApiHooks) -> Area {
+        self.api_hooks = Some(hooks);
+        self
     }
 
     /// `GET` and `PUT /api/v1/settings/{id}` give and save these settings, by key. All keys are office
@@ -417,6 +488,7 @@ pub struct Registry {
     pub(crate) all_cost_keys: HashSet<&'static str>,
     pub(crate) settings_columns: HashSet<String>,
     pub(crate) user_columns: HashSet<String>,
+    pub(crate) api_hooks: Option<ApiHooks>,
 }
 
 impl Registry {
@@ -462,6 +534,7 @@ impl Registry {
             all_cost_keys: ALWAYS_COST.into(),
             settings_columns: HashSet::new(),
             user_columns: HashSet::new(),
+            api_hooks: None,
         };
         for (name, description, category) in crate::seed_data::PERMISSIONS.iter().copied() {
             r.permissions.insert(
@@ -548,6 +621,11 @@ impl Registry {
                     "{name}: the second step of sign-in is declared twice"
                 ));
             }
+            if let Some(hooks) = area.api_hooks
+                && r.api_hooks.replace(hooks).is_some()
+            {
+                errors.push(format!("{name}: the API hooks are declared twice"));
+            }
             for job in area.jobs {
                 if let Some(first) = job_owner.get(job.name) {
                     errors.push(format!(
@@ -620,6 +698,24 @@ impl Registry {
                 errors.push(format!(
                     "settings page {}: the keys must be declared settings, all of the office or all of a person",
                     page.id
+                ));
+            }
+        }
+        // A route that names keys that stay visible may only name price keys, and only on a door
+        // that is not open to the public.
+        for (route, area) in &r.routes {
+            for key in route.need.shows {
+                if !r.all_price_keys.contains(*key) {
+                    errors.push(format!(
+                        "{area}: {} {} shows {key}, which is not a price key",
+                        route.method, route.path
+                    ));
+                }
+            }
+            if !route.need.shows.is_empty() && matches!(route.need.rule, Rule::Public(_)) {
+                errors.push(format!(
+                    "{area}: {} {} is public and cannot show prices",
+                    route.method, route.path
                 ));
             }
         }
@@ -721,6 +817,33 @@ mod tests {
                 door
             ))])
             .is_ok()
+        );
+        // A shown key must be a price key of an area, and an open door cannot show prices.
+        assert!(
+            fails(Area::new("a").routes(|r| r.get(
+                "/x",
+                Need::signed_in().shows(&["amount"]),
+                door
+            )))
+            .contains("amount")
+        );
+        assert!(
+            Registry::build(vec![
+                Area::new("a").price_keys(&["amount"]).routes(|r| r.get(
+                    "/x",
+                    Need::signed_in().shows(&["amount"]),
+                    door
+                ))
+            ])
+            .is_ok()
+        );
+        assert!(
+            fails(Area::new("a").price_keys(&["amount"]).routes(|r| r.get(
+                "/x",
+                Need::public("open").shows(&["amount"]),
+                door
+            )))
+            .contains("public")
         );
     }
 }

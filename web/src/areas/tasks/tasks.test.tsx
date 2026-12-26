@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider, type RouteObject } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { mockFetch } from "../../../mock/handle.ts";
@@ -52,4 +52,21 @@ it("refuses a milestone without a name", async () => {
   fireEvent.change(screen.getByLabelText("Name", { exact: false }), { target: { value: "Opening" } });
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   expect(await screen.findByRole("heading", { name: "Saved" })).toBeTruthy();
+});
+
+it("filters the task list by more than one project", async () => {
+  show([{ path: "/tasks", element: <List /> }], "/tasks");
+  expect(await screen.findByText("Review annexes")).toBeTruthy();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Pier works" }));
+  await waitFor(() => expect(screen.queryByText("Review annexes")).toBeNull());
+  expect(await screen.findByText("Order materials")).toBeTruthy();
+});
+
+it("starts and stops the timer from the task page", async () => {
+  show([{ path: "/tasks/:id", element: <Detail /> }], "/tasks/1");
+  expect(await screen.findByText("Review annexes")).toBeTruthy();
+  fireEvent.click(await screen.findByRole("button", { name: "Start Timer" }));
+  expect(await screen.findByRole("button", { name: "Stop Timer" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Stop Timer" }));
+  expect(await screen.findByRole("button", { name: "Start Timer" })).toBeTruthy();
 });

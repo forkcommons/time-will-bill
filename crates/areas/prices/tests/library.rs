@@ -28,6 +28,16 @@ fn fee(amount: &str, day: &str) -> FeeInput {
     }
 }
 
+fn cost_of(description: &str, day: &str, amount: &str) -> CostInput {
+    CostInput {
+        description: Some(description.into()),
+        category: Some("travel".into()),
+        amount: Some(serde_json::json!(amount)),
+        cost_date: Some(day.into()),
+        ..CostInput::default()
+    }
+}
+
 async fn draft(app: &twb_core::testing::TestApp, user: i64) {
     hour(app, 99, user, "2026-03-02", 3600).await;
     bill(app, user, 99).await;
@@ -530,4 +540,41 @@ async fn a_cost_logged_on_a_draft_takes_its_money_and_stays_inside_its_period() 
         app.read(move |r| projectcosts::of_user(r, ann)).await.len(),
         1
     );
+}
+
+#[tokio::test]
+async fn a_persons_project_costs_are_exported_newest_first() {
+    let (app, ann) = world().await;
+    let other = app.member().await.user_id;
+    let old = run(&app, move |tx| {
+        projectcosts::create(tx, 1, ann, &cost_of("Old", "2026-03-01", "10"))
+    })
+    .await;
+    let new = run(&app, move |tx| {
+        projectcosts::create(tx, 1, ann, &cost_of("New", "2026-03-05", "20"))
+    })
+    .await;
+    let _ = run(&app, move |tx| {
+        projectcosts::create(tx, 1, other, &cost_of("Not mine", "2026-03-06", "30"))
+    })
+    .await;
+    let rows = app.read(move |r| projectcosts::of_user(r, ann)).await;
+    let seen: Vec<_> = rows
+        .iter()
+        .map(|c| (c.id, c.description.as_str(), c.amount, c.user_id))
+        .collect();
+    assert_eq!(
+        seen,
+        vec![(new.id, "New", m("20"), ann), (old.id, "Old", m("10"), ann)]
+    );
+    // The export gets the whole row of the cost of that person.
+    assert_eq!(
+        (
+            rows[0].project_id,
+            rows[0].currency_code.as_str(),
+            rows[0].cost_date
+        ),
+        (1, "EUR", d("2026-03-05"))
+    );
+    assert!(rows[0].project.is_some());
 }

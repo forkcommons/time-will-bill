@@ -1,5 +1,6 @@
 //! Google Calendar: OAuth, events and the REST calls of the old `google_calendar_connector` and
-//! `google_calendar`.
+//! `google_calendar`. Shapes and limits follow the Google Calendar API v3 discovery document and
+//! the Google OAuth 2.0 web server flow (see `tools/services/google-calendar/SOURCE.md`).
 
 use twb_core::axum::http::StatusCode;
 use twb_core::serde_json::{Value, json};
@@ -17,6 +18,29 @@ pub const TT_MARKER: &str = "[TT]";
 
 fn bad_reply(message: &str, code: &'static str) -> Error {
     Error::new(StatusCode::BAD_GATEWAY, code, message)
+}
+
+fn api_error(status: u16) -> Error {
+    match status {
+        401 => bad_reply(
+            "Google refused the access token (HTTP 401). It will be renewed on the next sync.",
+            "google_unauthorized",
+        ),
+        403 => bad_reply(
+            "Google refused the permission (HTTP 403). Connect Google Calendar again and allow the calendar access.",
+            "google_forbidden",
+        ),
+        404 => bad_reply(
+            "Google could not find this calendar (HTTP 404). Check the calendar ID in the connection settings.",
+            "google_not_found",
+        ),
+        409 => bad_reply("Google reported a conflict (HTTP 409).", "google_conflict"),
+        429 => bad_reply(
+            "Google asked to slow down (HTTP 429). Try again later.",
+            "google_too_many",
+        ),
+        _ => bad_reply(&format!("Google returned HTTP {status}."), "google_failed"),
+    }
 }
 
 pub struct Tokens {
@@ -41,9 +65,11 @@ pub fn authorization_url(client_id: &str, redirect_uri: &str, state: &str) -> St
 }
 
 async fn fetch_userinfo(app: &App, access_token: &str) -> Option<String> {
-    let request =
-        http::Request::get(USERINFO_URL).header("authorization", format!("Bearer {access_token}"));
-    let reply = app.send(request).await.ok()?;
+    let reply = net::send_with_retry(app, || {
+        http::Request::get(USERINFO_URL).header("authorization", format!("Bearer {access_token}"))
+    })
+    .await
+    .ok()?;
     if !reply.ok() {
         return None;
     }
@@ -76,9 +102,13 @@ pub async fn exchange_code(
         ("grant_type", "authorization_code"),
         ("redirect_uri", redirect_uri),
     ]);
-    let request =
-        http::Request::post(TOKEN_URL).body("application/x-www-form-urlencoded", body.into_bytes());
-    let reply = app.send(request).await?;
+    let reply = net::send_with_retry(app, || {
+        http::Request::post(TOKEN_URL).body(
+            "application/x-www-form-urlencoded",
+            body.clone().into_bytes(),
+        )
+    })
+    .await?;
     if reply.status != 200 {
         return Err(bad_reply(
             "Google did not accept the sign-in. Try to connect again.",
@@ -101,22 +131,34 @@ pub async fn exchange_code(
     })
 }
 
+/// Renews the access token. Returns the new access token, the new refresh token when Google replaced
+/// it (the client must then discard the old one), and the new expiry.
 pub async fn refresh(
     app: &App,
     client_id: &str,
     client_secret: &str,
     refresh_token: &str,
-) -> Result<(String, Instant)> {
+) -> Result<(String, Option<String>, Instant)> {
     let body = net::form(&[
         ("client_id", client_id),
         ("client_secret", client_secret),
         ("grant_type", "refresh_token"),
         ("refresh_token", refresh_token),
     ]);
-    let request =
-        http::Request::post(TOKEN_URL).body("application/x-www-form-urlencoded", body.into_bytes());
-    let reply = app.send(request).await?;
+    let reply = net::send_with_retry(app, || {
+        http::Request::post(TOKEN_URL).body(
+            "application/x-www-form-urlencoded",
+            body.clone().into_bytes(),
+        )
+    })
+    .await?;
     if reply.status != 200 {
+        if net::is_revoked_body(&reply.text()) {
+            return Err(bad_reply(
+                "Google access was taken away or the connection expired. Connect Google Calendar again.",
+                "revoked",
+            ));
+        }
         return Err(bad_reply(
             "Google did not renew the connection. Connect Google Calendar again.",
             "google_refresh_failed",
@@ -129,7 +171,11 @@ pub async fn refresh(
             "google_refresh_failed",
         )
     })?;
-    Ok((access, expires_from(app, &data)))
+    Ok((
+        access,
+        net::json_text(&data, "refresh_token"),
+        expires_from(app, &data),
+    ))
 }
 
 /// Best effort: tells Google that the connection is over.
@@ -138,7 +184,9 @@ pub async fn revoke(app: &App, token: &str) {
         return;
     }
     let url = format!("{REVOKE_URL}?token={}", net::encode(token));
-    let _ = app.send(http::Request::post(url)).await;
+    let request =
+        http::Request::post(url).header("content-type", "application/x-www-form-urlencoded");
+    let _ = app.send(request).await;
 }
 
 pub struct CalendarChoice {
@@ -151,74 +199,129 @@ pub async fn test_connection(
     app: &App,
     access_token: &str,
 ) -> Result<(String, Vec<CalendarChoice>)> {
-    let url = format!("{CALENDAR_API}/users/me/calendarList");
-    let reply = app
-        .send(http::Request::get(url).header("authorization", format!("Bearer {access_token}")))
-        .await?;
-    if reply.status != 200 {
-        return Err(bad_reply(
-            &format!("Google returned HTTP {}.", reply.status),
-            "google_failed",
-        ));
-    }
-    let data: Value = reply.json()?;
-    let items = data
-        .get("items")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    let calendars: Vec<CalendarChoice> = items
-        .iter()
-        .map(|cal| CalendarChoice {
-            id: net::json_text(cal, "id").unwrap_or_else(|| "primary".to_owned()),
-            name: net::json_text(cal, "summary").unwrap_or_else(|| "Primary Calendar".to_owned()),
-            primary: cal.get("primary").and_then(Value::as_bool).unwrap_or(false),
+    let base_url = format!("{CALENDAR_API}/users/me/calendarList");
+    let mut calendars = Vec::new();
+    let mut page_token: Option<String> = None;
+    let mut pages = 0;
+    loop {
+        let mut params: Vec<(&str, String)> = vec![("maxResults", "100".to_owned())];
+        if let Some(token) = &page_token {
+            params.push(("pageToken", token.clone()));
+        }
+        let query = net::form(
+            &params
+                .iter()
+                .map(|(k, v)| (*k, v.as_str()))
+                .collect::<Vec<_>>(),
+        );
+        let url = format!("{base_url}?{query}");
+        let reply = net::send_with_retry(app, || {
+            http::Request::get(url.clone())
+                .header("authorization", format!("Bearer {access_token}"))
         })
-        .collect();
+        .await?;
+        if reply.status != 200 {
+            return Err(api_error(reply.status));
+        }
+        let data: Value = reply.json()?;
+        let items = data
+            .get("items")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        for cal in items {
+            calendars.push(CalendarChoice {
+                id: net::json_text(&cal, "id").unwrap_or_else(|| "primary".to_owned()),
+                name: net::json_text(&cal, "summary")
+                    .unwrap_or_else(|| "Primary Calendar".to_owned()),
+                primary: cal.get("primary").and_then(Value::as_bool).unwrap_or(false),
+            });
+        }
+        page_token = net::json_text(&data, "nextPageToken");
+        pages += 1;
+        if page_token.is_none() || pages >= 1000 {
+            break;
+        }
+    }
     Ok((
         format!("Connected ({} calendars)", calendars.len()),
         calendars,
     ))
 }
 
-pub async fn fetch_events(
+/// One page loop over `events.list`. The params without `pageToken` stay the same for every page,
+/// as the sync guide asks. Returns the HTTP status, the items and `nextSyncToken` of the last page.
+async fn event_pages(
     app: &App,
     access_token: &str,
-    calendar_id: &str,
-    time_min: Instant,
-    time_max: Instant,
-) -> Result<Vec<FetchedEvent>> {
-    let query = net::form(&[
-        ("timeMin", &rules::iso_utc(time_min)),
-        ("timeMax", &rules::iso_utc(time_max)),
-        ("singleEvents", "true"),
-        ("orderBy", "startTime"),
-        ("maxResults", "100"),
-    ]);
-    let url = format!(
-        "{CALENDAR_API}/calendars/{}/events?{query}",
-        net::path_part(calendar_id)
-    );
-    let reply = app
-        .send(http::Request::get(url).header("authorization", format!("Bearer {access_token}")))
+    events_url: &str,
+    base_params: &[(&str, String)],
+) -> Result<(u16, Vec<Value>, Option<String>)> {
+    let mut items = Vec::new();
+    let mut page_token: Option<String> = None;
+    let mut pages = 0;
+    loop {
+        let mut query = net::form(
+            &base_params
+                .iter()
+                .map(|(k, v)| (*k, v.as_str()))
+                .collect::<Vec<_>>(),
+        );
+        if let Some(token) = &page_token {
+            if !query.is_empty() {
+                query.push('&');
+            }
+            query.push_str(&net::form(&[("pageToken", token.as_str())]));
+        }
+        let url = format!("{events_url}?{query}");
+        let reply = net::send_with_retry(app, || {
+            http::Request::get(url.clone())
+                .header("authorization", format!("Bearer {access_token}"))
+        })
         .await?;
-    if reply.status != 200 {
-        return Err(bad_reply(
-            &format!("Google returned HTTP {}.", reply.status),
-            "google_failed",
-        ));
+        if reply.status != 200 {
+            return Ok((reply.status, Vec::new(), None));
+        }
+        let data: Value = reply.json()?;
+        items.extend(
+            data.get("items")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default(),
+        );
+        page_token = net::json_text(&data, "nextPageToken");
+        let next_sync = net::json_text(&data, "nextSyncToken");
+        pages += 1;
+        if page_token.is_none() || pages >= 1000 {
+            return Ok((200, items, next_sync));
+        }
     }
-    let data: Value = reply.json()?;
-    let items = data
-        .get("items")
+}
+
+fn declined_by_self(item: &Value) -> bool {
+    item.get("attendees")
         .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    let mut out = Vec::new();
+        .is_some_and(|attendees| {
+            attendees.iter().any(|a| {
+                a.get("self").and_then(Value::as_bool).unwrap_or(false)
+                    && a.get("responseStatus").and_then(Value::as_str) == Some("declined")
+            })
+        })
+}
+
+fn read_items(items: Vec<Value>, out: &mut net::FetchResult) {
     for item in items {
         let Some(id) = net::json_text(&item, "id") else {
             continue;
         };
+        if item.get("status").and_then(Value::as_str) == Some("cancelled") {
+            out.deleted_ids.push(id);
+            continue;
+        }
+        if declined_by_self(&item) {
+            out.deleted_ids.push(id);
+            continue;
+        }
         let title = net::json_text(&item, "summary")
             .unwrap_or_else(|| "Imported Calendar Event".to_owned());
         let description = net::json_text(&item, "description");
@@ -229,9 +332,10 @@ pub async fn fetch_events(
             start_obj.get("dateTime").and_then(Value::as_str),
             end_obj.get("dateTime").and_then(Value::as_str),
         ) {
-            let (Some(start), Some(end)) =
-                (rules::parse_instant(s, None), rules::parse_instant(e, None))
-            else {
+            let (Some(start), Some(end)) = (
+                rules::parse_instant(s, start_obj.get("timeZone").and_then(Value::as_str)),
+                rules::parse_instant(e, end_obj.get("timeZone").and_then(Value::as_str)),
+            ) else {
                 continue;
             };
             (start, end, false)
@@ -248,10 +352,12 @@ pub async fn fetch_events(
             };
             (start, end, true)
         } else {
-            // The old connector skipped events without a dateTime.
             continue;
         };
-        out.push(FetchedEvent {
+        if end <= start {
+            continue;
+        }
+        out.events.push(FetchedEvent {
             external_id: id,
             title,
             description,
@@ -261,6 +367,62 @@ pub async fn fetch_events(
             all_day,
         });
     }
+}
+
+/// Reads events between two moments. With a sync token only the changes since the last sync are
+/// asked for (the query may not combine `syncToken` with `timeMin`, `timeMax` or `orderBy`). A 410
+/// means the token expired: the whole window is fetched again and `full` is true.
+pub async fn fetch_events(
+    app: &App,
+    access_token: &str,
+    calendar_id: &str,
+    time_min: Instant,
+    time_max: Instant,
+    sync_token: Option<&str>,
+) -> Result<net::FetchResult> {
+    let url = format!(
+        "{CALENDAR_API}/calendars/{}/events",
+        net::path_part(calendar_id)
+    );
+    if let Some(token) = sync_token {
+        let params = vec![
+            ("singleEvents", "true".to_owned()),
+            ("maxResults", "100".to_owned()),
+            ("syncToken", token.to_owned()),
+        ];
+        let (status, items, next_sync) = event_pages(app, access_token, &url, &params).await?;
+        if status == 200 {
+            let mut out = net::FetchResult {
+                events: Vec::new(),
+                deleted_ids: Vec::new(),
+                next_token: next_sync,
+                full: false,
+            };
+            read_items(items, &mut out);
+            return Ok(out);
+        }
+        if status != 410 {
+            return Err(api_error(status));
+        }
+    }
+    let params = vec![
+        ("timeMin", rules::iso_utc(time_min)),
+        ("timeMax", rules::iso_utc(time_max)),
+        ("singleEvents", "true".to_owned()),
+        ("orderBy", "startTime".to_owned()),
+        ("maxResults", "100".to_owned()),
+    ];
+    let (status, items, next_sync) = event_pages(app, access_token, &url, &params).await?;
+    if status != 200 {
+        return Err(api_error(status));
+    }
+    let mut out = net::FetchResult {
+        events: Vec::new(),
+        deleted_ids: Vec::new(),
+        next_token: next_sync,
+        full: true,
+    };
+    read_items(items, &mut out);
     Ok(out)
 }
 
@@ -299,15 +461,16 @@ pub async fn create_event(
     event: &OutboundEvent,
 ) -> Result<String> {
     let payload = body_of(event);
-    let request = http::Request::post(events_url(calendar_id))
-        .header("authorization", format!("Bearer {access_token}"))
-        .json(&payload)?;
-    let reply = app.send(request).await?;
+    let bytes = serde_json::to_vec(&payload)?;
+    let url = events_url(calendar_id);
+    let reply = net::send_with_retry(app, || {
+        http::Request::post(url.clone())
+            .header("authorization", format!("Bearer {access_token}"))
+            .body("application/json", bytes.clone())
+    })
+    .await?;
     if reply.status != 200 && reply.status != 201 {
-        return Err(bad_reply(
-            &format!("Google returned HTTP {}.", reply.status),
-            "google_failed",
-        ));
+        return Err(api_error(reply.status));
     }
     let data: Value = reply.json()?;
     net::json_text(&data, "id")
@@ -322,16 +485,16 @@ pub async fn update_event(
     event: &OutboundEvent,
 ) -> Result<()> {
     let payload = body_of(event);
+    let bytes = serde_json::to_vec(&payload)?;
     let url = format!("{}/{}", events_url(calendar_id), net::path_part(event_id));
-    let request = http::Request::new(http::Method::PUT, url)
-        .header("authorization", format!("Bearer {access_token}"))
-        .json(&payload)?;
-    let reply = app.send(request).await?;
-    if reply.status != 200 && reply.status != 201 {
-        return Err(bad_reply(
-            &format!("Google returned HTTP {}.", reply.status),
-            "google_failed",
-        ));
+    let reply = net::send_with_retry(app, || {
+        http::Request::new(http::Method::PUT, url.clone())
+            .header("authorization", format!("Bearer {access_token}"))
+            .body("application/json", bytes.clone())
+    })
+    .await?;
+    if !reply.ok() {
+        return Err(api_error(reply.status));
     }
     Ok(())
 }
@@ -343,14 +506,13 @@ pub async fn delete_event(
     event_id: &str,
 ) -> Result<()> {
     let url = format!("{}/{}", events_url(calendar_id), net::path_part(event_id));
-    let request = http::Request::new(http::Method::DELETE, url)
-        .header("authorization", format!("Bearer {access_token}"));
-    let reply = app.send(request).await?;
+    let reply = net::send_with_retry(app, || {
+        http::Request::new(http::Method::DELETE, url.clone())
+            .header("authorization", format!("Bearer {access_token}"))
+    })
+    .await?;
     if !reply.ok() && reply.status != 404 {
-        return Err(bad_reply(
-            &format!("Google returned HTTP {}.", reply.status),
-            "google_failed",
-        ));
+        return Err(api_error(reply.status));
     }
     Ok(())
 }

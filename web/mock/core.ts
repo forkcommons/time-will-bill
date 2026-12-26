@@ -5,7 +5,7 @@ export function core(): MockRoute[] {
   let signedIn = true;
   let setupNeeded = false;
   let kit: Record<string, unknown> = { office_name: "Example Office", rounding_minutes: 6, idle: true };
-  const settings: Record<string, unknown> = { office_name: "Example Office", currency: "EUR", timezone: "Europe/Amsterdam", week_start_day: 1, time_format: "24h" };
+  const settings: Record<string, unknown> = { office_name: "Example Office", currency: "EUR", timezone: "Europe/Amsterdam", week_start_day: 1, time_format: "24h", ui_show_expenses: true, ui_show_weekly_goals: true };
   return [
     ["GET", "/api/v1/me", () => (signedIn ? ok({ user: { id: 1, username: "sam", name: "Sam Example", is_admin: true }, permissions: [], modules: ["activity_feed","analytics","auth","billing_entities","budget_alerts","calendar","client_entities","client_portal","clients","contacts","custom_reports","deals","expenses","gamification","gantt","import_export","integrations","inventory","invoice_approvals","invoices","issues","kanban","kiosk","leads","main","mileage","payment_gateways","payments","per_diem","project_templates","projects","quotes","recurring_invoices","recurring_tasks","reports","saved_filters","scheduled_reports","tasks","team_chat","time_approvals","time_entry_templates","timer","timesheet","weekly_goals","workday","workflows"], settings }) : problem(401, "Please sign in."))],
     ["PATCH", "/api/v1/me/settings", () => ok({ ok: true })],

@@ -1,14 +1,17 @@
 //! The doors of the time area: timer, time entries, timesheet, favourites, approvals and focus.
 
+use std::collections::BTreeMap;
+
 use chrono::NaiveTime;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use ts_rs::TS;
-use twb_core::axum::body::Bytes;
+use twb_core::axum::body::{Bytes, to_bytes};
+use twb_core::axum::extract::{FromRequest, Request};
 use twb_core::axum::http::{HeaderMap, StatusCode};
 use twb_core::rusqlite::{OptionalExtension, params};
-use twb_core::{Ctx, Date, Error, Instant, Json, Path, Query, Reader, Result, User};
+use twb_core::{Ctx, Date, Error, Instant, Json, Path, Query, Reader, Result, Upload, User};
 
 use crate::extras;
 use crate::rules;
@@ -402,20 +405,6 @@ pub async fn timer_notes_suggestions(c: Ctx, Query(q): Query<NotesQuery>) -> Res
     Ok(Json(json!({"ok": true, "suggestions": list})))
 }
 
-#[derive(Debug, Deserialize)]
-pub struct TagsQuery {
-    limit: Option<usize>,
-}
-
-pub async fn recent_tags(c: Ctx, Query(q): Query<TagsQuery>) -> Result<Json<Value>> {
-    let user = c.user()?;
-    let limit = q.limit.unwrap_or(30).clamp(1, 100);
-    let tags = c
-        .read(move |r| extras::recent_tags(r, user.id, limit))
-        .await?;
-    Ok(Json(json!({"tags": tags})))
-}
-
 #[derive(Debug, Serialize, TS)]
 pub struct FocusPanel {
     pub active: Option<extras::FocusSession>,
@@ -534,7 +523,7 @@ pub async fn timer_page(c: Ctx) -> Result<Json<TimerPage>> {
                 },
                 focus,
                 notes_suggestions: extras::notes_suggestions(r, user.id, None)?,
-                tags: extras::recent_tags(r, user.id, 30)?,
+                tags: twb_notes::tags::recent(r, user.id, Some(30))?,
                 settings,
             })
         })
@@ -561,6 +550,8 @@ pub struct EntryListQuery {
     sort: Option<String>,
     page: Option<u32>,
     per_page: Option<u32>,
+    #[serde(flatten)]
+    extra: BTreeMap<String, String>,
 }
 
 struct Filters {
@@ -575,9 +566,11 @@ struct Filters {
     include_active: bool,
     search: Option<String>,
     tag: Option<String>,
+    /// Clients whose custom fields match the `custom_field_<key>` filters; None when no filter.
+    client_custom_ids: Option<Vec<i64>>,
 }
 
-fn build_filters(user: &User, q: &EntryListQuery) -> Result<Filters> {
+fn build_filters(r: &Reader, user: &User, q: &EntryListQuery) -> Result<Filters> {
     let can_view_all = user.is_admin || user.can("view_all_time_entries");
     if let Some(uid) = q.user_id
         && uid != user.id
@@ -621,6 +614,26 @@ fn build_filters(user: &User, q: &EntryListQuery) -> Result<Filters> {
         .or_else(|| q.q.clone())
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty());
+    let mut custom_filter = BTreeMap::new();
+    for (name, value) in &q.extra {
+        if let Some(field_key) = name.strip_prefix("custom_field_") {
+            let value = value.trim();
+            if !field_key.is_empty() && !value.is_empty() {
+                custom_filter.insert(
+                    field_key.to_owned(),
+                    serde_json::Value::String(value.to_owned()),
+                );
+            }
+        }
+    }
+    let client_custom_ids = if custom_filter.is_empty() {
+        None
+    } else {
+        Some(twb_notes::custom_fields::matching_clients(
+            r,
+            &custom_filter,
+        )?)
+    };
     Ok(Filters {
         user_id: owner,
         project_id: q.project_id,
@@ -641,6 +654,7 @@ fn build_filters(user: &User, q: &EntryListQuery) -> Result<Filters> {
             .clone()
             .map(|s| s.trim().to_owned())
             .filter(|s| !s.is_empty()),
+        client_custom_ids,
     })
 }
 
@@ -699,6 +713,14 @@ fn where_clause(f: &Filters, values: &mut Vec<twb_core::rusqlite::types::Value>)
         );
         for _ in 0..4 {
             values.push(like.clone().into());
+        }
+    }
+    if let Some(ids) = &f.client_custom_ids {
+        if ids.is_empty() {
+            parts.push("0=1".to_owned());
+        } else {
+            let list = ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
+            parts.push(format!("coalesce(t.client_id, p.client_id) IN ({list})"));
         }
     }
     if let Some(tag) = &f.tag {
@@ -772,7 +794,7 @@ pub async fn entries_list(c: Ctx, Query(q): Query<EntryListQuery>) -> Result<Jso
     let user = c.user()?;
     let reply = c
         .read(move |r| {
-            let filters = build_filters(&user, &q)?;
+            let filters = build_filters(r, &user, &q)?;
             let total = count_entries(r, &filters)?;
             let page = q.page.unwrap_or(1).max(1);
             let per_page = q.per_page.unwrap_or(50).clamp(1, 100);
@@ -1273,7 +1295,7 @@ pub async fn entries_export_csv(
     let reader_user = user.clone();
     let (table, start, end) = c
         .read(move |r| {
-            let filters = build_filters(&reader_user, &q)?;
+            let filters = build_filters(r, &reader_user, &q)?;
             let entries = query_entries(r, &filters, None, None, 0)?;
             let mut table = twb_core::table::Table::new(
                 "Time entries",
@@ -1344,7 +1366,7 @@ pub async fn entries_export_pdf(
     let reader_user = user.clone();
     let (doc, start, end) = c
         .read(move |r| {
-            let filters = build_filters(&reader_user, &q)?;
+            let filters = build_filters(r, &reader_user, &q)?;
             let entries = query_entries(r, &filters, None, None, 0)?;
             let rows: Vec<Vec<String>> = entries
                 .iter()
@@ -1469,17 +1491,37 @@ pub struct ImportInput {
     data: Option<String>,
 }
 
-pub async fn entry_import_csv(c: Ctx, headers: HeaderMap, bytes: Bytes) -> Result<Json<Value>> {
+pub async fn entry_import_csv(c: Ctx, req: Request) -> Result<Json<Value>> {
     let user = c.user()?;
-    let content_type = headers
+    let content_type = req
+        .headers()
         .get("content-type")
         .and_then(|v| v.to_str().ok())
-        .unwrap_or("");
-    let text = if content_type.contains("json") {
-        let input: ImportInput = body_or_default(&bytes)?;
-        input.csv.or(input.data).unwrap_or_default()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let text = if content_type.starts_with("multipart/form-data") {
+        let upload = <Upload as FromRequest<()>>::from_request(req, &()).await?;
+        if let Some(file) = upload.files.iter().find(|f| f.field == "file") {
+            String::from_utf8_lossy(&file.bytes).into_owned()
+        } else {
+            upload
+                .fields
+                .get("file")
+                .or_else(|| upload.fields.get("csv"))
+                .or_else(|| upload.fields.get("data"))
+                .cloned()
+                .unwrap_or_default()
+        }
     } else {
-        String::from_utf8_lossy(&bytes).into_owned()
+        let bytes = to_bytes(req.into_body(), 20 * 1024 * 1024)
+            .await
+            .map_err(|_| Error::invalid("The body could not be read."))?;
+        if content_type.contains("json") {
+            let input: ImportInput = body_or_default(&bytes)?;
+            input.csv.or(input.data).unwrap_or_default()
+        } else {
+            String::from_utf8_lossy(&bytes).into_owned()
+        }
     };
     if text.trim().is_empty() {
         return Err(store::bad("empty_csv", "Empty CSV"));
@@ -1767,6 +1809,14 @@ pub struct FormOptions {
     pub templates: Vec<extras::TemplateChoice>,
     pub can_book_others: bool,
     pub rule: timesheet::DescriptionRule,
+    pub client_custom_fields: Vec<CustomFieldChoice>,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+pub struct CustomFieldChoice {
+    pub field_key: String,
+    pub label: String,
+    pub description: Option<String>,
 }
 
 pub async fn entry_form_options(c: Ctx) -> Result<Json<FormOptions>> {
@@ -1784,6 +1834,14 @@ pub async fn entry_form_options(c: Ctx) -> Result<Json<FormOptions>> {
                 templates: extras::templates_for_user(r, user.id, 50)?,
                 can_book_others: user.is_admin,
                 rule: timesheet::description_rule(r)?,
+                client_custom_fields: twb_notes::custom_fields::active(r, Some("client"))?
+                    .into_iter()
+                    .map(|d| CustomFieldChoice {
+                        field_key: d.field_key,
+                        label: d.label,
+                        description: d.description,
+                    })
+                    .collect(),
             })
         })
         .await?;
@@ -2265,136 +2323,22 @@ pub async fn favorites_remove(c: Ctx, Path(project_id): Path<i64>) -> Result<Jso
 }
 
 // ---------------------------------------------------------------- approvals
+// The approval rules live in `twb_approvals`; these are the old doors of the time area.
 
 pub async fn approvals_list(c: Ctx) -> Result<Json<Value>> {
     let user = c.user()?;
-    let list = c.read(move |r| extras::pending_approvals(r, &user)).await?;
+    let list = c
+        .read(move |r| twb_approvals::store::pending_for_approver(r, &user))
+        .await?;
     Ok(Json(json!({"approvals": list})))
 }
 
 pub async fn approvals_mine(c: Ctx) -> Result<Json<Value>> {
     let user = c.user()?;
     let list = c
-        .read(move |r| extras::my_pending_approvals(r, user.id))
+        .read(move |r| twb_approvals::store::pending_mine(r, &user))
         .await?;
     Ok(Json(json!({"approvals": list})))
-}
-
-pub async fn approvals_get(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
-    let user = c.user()?;
-    let approval = c
-        .read(move |r| {
-            let approval = extras::get_approval(r, id)?;
-            let allowed = user.is_admin
-                || approval.requested_by == user.id
-                || approval.approved_by == Some(user.id);
-            if !allowed {
-                if let Ok(entry) = store::get(r, approval.time_entry_id)
-                    && extras::approvers_for_entry(r, &entry)?.contains(&user.id)
-                {
-                    return Ok(approval);
-                }
-                return Err(Error::not_found("Approval not found"));
-            }
-            Ok(approval)
-        })
-        .await?;
-    Ok(Json(json!({"approval": approval})))
-}
-
-#[derive(Debug, Default, Deserialize)]
-pub struct CommentInput {
-    #[serde(default)]
-    comment: Option<String>,
-}
-
-pub async fn approvals_approve(c: Ctx, Path(id): Path<i64>, bytes: Bytes) -> Result<Json<Value>> {
-    let user = c.user()?;
-    let input: CommentInput = body_or_default(&bytes)?;
-    let (message, approval) = c
-        .write(move |tx| extras::approve(tx, &user, id, input.comment))
-        .await?;
-    Ok(Json(
-        json!({"success": true, "message": message, "approval": approval}),
-    ))
-}
-
-#[derive(Debug, Default, Deserialize)]
-pub struct RejectInput {
-    #[serde(default)]
-    reason: Option<String>,
-    #[serde(default)]
-    rejection_reason: Option<String>,
-}
-
-pub async fn approvals_reject(c: Ctx, Path(id): Path<i64>, bytes: Bytes) -> Result<Json<Value>> {
-    let user = c.user()?;
-    let input: RejectInput = body_or_default(&bytes)?;
-    let reason = input.reason.or(input.rejection_reason).unwrap_or_default();
-    let (message, approval) = c
-        .write(move |tx| extras::reject(tx, &user, id, &reason))
-        .await?;
-    Ok(Json(
-        json!({"success": true, "message": message, "approval": approval}),
-    ))
-}
-
-pub async fn approvals_cancel(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
-    let user = c.user()?;
-    let (message, approval) = c
-        .write(move |tx| extras::cancel_approval(tx, &user, id))
-        .await?;
-    Ok(Json(
-        json!({"success": true, "message": message, "approval": approval}),
-    ))
-}
-
-#[derive(Debug, Deserialize)]
-pub struct BulkApproveInput {
-    approval_ids: Vec<i64>,
-    #[serde(default)]
-    comment: Option<String>,
-}
-
-pub async fn approvals_bulk_approve(
-    c: Ctx,
-    Json(input): Json<BulkApproveInput>,
-) -> Result<Json<Value>> {
-    let user = c.user()?;
-    if input.approval_ids.is_empty() {
-        return Err(Error::field("approval_ids", "approval_ids required"));
-    }
-    let reply = c
-        .write(move |tx| {
-            let mut results = Vec::new();
-            let mut approved = 0;
-            for id in &input.approval_ids {
-                match extras::approve(tx, &user, *id, input.comment.clone()) {
-                    Ok((message, approval)) => {
-                        approved += 1;
-                        results.push(json!({
-                            "approval_id": id,
-                            "success": true,
-                            "message": message,
-                            "approval": approval,
-                        }));
-                    }
-                    Err(e) => results.push(json!({
-                        "approval_id": id,
-                        "success": false,
-                        "message": e.message,
-                        "error": e.code,
-                    })),
-                }
-            }
-            Ok(json!({
-                "success": true,
-                "message": format!("Approved {approved} of {} entries", input.approval_ids.len()),
-                "results": results,
-            }))
-        })
-        .await?;
-    Ok(Json(reply))
 }
 
 #[derive(Debug, Deserialize)]
@@ -2412,7 +2356,9 @@ pub async fn entry_request_approval(
 ) -> Result<Json<Value>> {
     let user = c.user()?;
     let approval = c
-        .write(move |tx| extras::request_approval(tx, &user, id, input.comment, input.approver_ids))
+        .write(move |tx| {
+            twb_approvals::store::request_approval(tx, &user, id, input.comment, input.approver_ids)
+        })
         .await?;
     Ok(Json(json!({
         "success": true,

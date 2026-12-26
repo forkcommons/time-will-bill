@@ -49,6 +49,14 @@ pub fn sync_time_off_request(tx: &Tx, request_id: i64) -> Result<usize> {
     Ok(count)
 }
 
+/// Removes the `absent` days that an approved request made, when the request is cancelled.
+pub fn remove_time_off_attendance(tx: &Tx, request_id: i64) -> Result<usize> {
+    Ok(tx.execute(
+        "DELETE FROM daily_attendance_records WHERE time_off_request_id = ?1 AND status = 'absent'",
+        [request_id],
+    )?)
+}
+
 /// Every approved request, for one person or for all (old `sync_all_approved_time_off`).
 pub fn sync_all_approved_time_off(tx: &Tx, user_id: Option<i64>) -> Result<usize> {
     let ids: Vec<i64> = if let Some(uid) = user_id {

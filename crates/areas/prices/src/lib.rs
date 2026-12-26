@@ -22,6 +22,9 @@ pub use rules::{
     bill_rate, currency_for, default_currency_for_client, entry_rate, office_currency,
 };
 
+/// The money keys of a project cost that stay visible on doors that give the person's own rows.
+const OWN_COST_MONEY: &[&str] = &["amount", "total_costs", "billable_costs", "total_amount"];
+
 pub fn area() -> Area {
     const READ: Need = Need::signed_in().token("read:projects");
     const WRITE: Need = Need::signed_in().token("write:projects");
@@ -29,199 +32,219 @@ pub fn area() -> Area {
     const OFFICE: Need = Need::admin().token("admin:all");
     Area::new("prices")
         .routes(|r| {
-            r.get("/api/v1/projects/{id}/costs", READ, api::list_costs)
-                .post("/api/v1/projects/{id}/costs", WRITE, api::create_cost)
-                .get("/api/v1/project-costs/{id}", READ, api::get_cost)
-                .put("/api/v1/project-costs/{id}", WRITE, api::update_cost)
-                .patch("/api/v1/project-costs/{id}", WRITE, api::update_cost)
-                .delete("/api/v1/project-costs/{id}", WRITE, api::delete_cost)
-                .get(
-                    "/api/v1/projects/{id}/recurring-costs",
-                    READ,
-                    api::list_recurring,
-                )
-                .post(
-                    "/api/v1/projects/{id}/recurring-costs",
-                    WRITE,
-                    api::create_recurring,
-                )
-                .post(
-                    "/api/v1/projects/{id}/recurring-costs/{rid}/generate-now",
-                    WRITE,
-                    api::generate_recurring_now,
-                )
-                .get("/api/v1/recurring-costs/{id}", READ, api::get_recurring)
-                .put("/api/v1/recurring-costs/{id}", WRITE, api::update_recurring)
-                .patch("/api/v1/recurring-costs/{id}", WRITE, api::update_recurring)
-                .delete("/api/v1/recurring-costs/{id}", WRITE, api::delete_recurring)
-                .get("/api/v1/projects/{id}/goods", READ, api::list_goods)
-                .post("/api/v1/projects/{id}/goods", WRITE, api::create_good)
-                .put(
-                    "/api/v1/projects/{id}/goods/{good_id}",
-                    WRITE,
-                    api::update_good,
-                )
-                .patch(
-                    "/api/v1/projects/{id}/goods/{good_id}",
-                    WRITE,
-                    api::update_good,
-                )
-                .delete(
-                    "/api/v1/projects/{id}/goods/{good_id}",
-                    WRITE,
-                    api::delete_good,
-                )
-                .post("/api/v1/projects/{id}/fees", WRITE, api::create_fee)
-                .post(
-                    "/api/v1/projects/{id}/fees/monthly",
-                    WRITE,
-                    api::create_monthly_fees,
-                )
-                .put(
-                    "/api/v1/projects/{id}/fees/{fee_id}",
-                    WRITE,
-                    api::update_fee,
-                )
-                .patch(
-                    "/api/v1/projects/{id}/fees/{fee_id}",
-                    WRITE,
-                    api::update_fee,
-                )
-                .delete(
-                    "/api/v1/projects/{id}/fees/{fee_id}",
-                    WRITE,
-                    api::delete_fee,
-                )
-                .get(
-                    "/api/v1/projects/{id}/rate-overrides",
-                    READ,
-                    api::list_rate_overrides,
-                )
-                .post(
-                    "/api/v1/projects/{id}/rate-overrides",
-                    WRITE,
-                    api::create_rate_override,
-                )
-                .get("/api/v1/rate-overrides/{id}", READ, api::get_rate_override)
-                .put(
-                    "/api/v1/rate-overrides/{id}",
-                    WRITE,
-                    api::update_rate_override,
-                )
-                .patch(
-                    "/api/v1/rate-overrides/{id}",
-                    WRITE,
-                    api::update_rate_override,
-                )
-                .delete(
-                    "/api/v1/rate-overrides/{id}",
-                    WRITE,
-                    api::delete_rate_override,
-                )
-                .get(
-                    "/api/v1/projects/{id}/reprice-unbilled",
-                    WRITE,
-                    api::reprice_project_preview,
-                )
-                .post(
-                    "/api/v1/projects/{id}/reprice-unbilled",
-                    WRITE,
-                    api::reprice_project_apply,
-                )
-                .get(
-                    "/api/v1/price-lists/people",
-                    Need::admin(),
-                    api::list_people,
-                )
-                .get(
-                    "/api/v1/users/{id}/cost-rates",
-                    Need::admin(),
-                    api::cost_rows,
-                )
-                .post(
-                    "/api/v1/users/{id}/cost-rates/preview",
-                    Need::admin(),
-                    api::preview_cost,
-                )
-                .post(
-                    "/api/v1/users/{id}/cost-rates/apply",
-                    Need::admin(),
-                    api::apply_cost,
-                )
-                .get(
-                    "/api/v1/price-lists/person",
-                    Need::admin(),
-                    api::person_list,
-                )
-                .post(
-                    "/api/v1/price-lists/person",
-                    Need::admin(),
-                    api::add_person_line,
-                )
-                .put(
-                    "/api/v1/price-lists/person/{id}",
-                    Need::admin(),
-                    api::change_person_line,
-                )
-                .delete(
-                    "/api/v1/price-lists/person/{id}",
-                    Need::admin(),
-                    api::remove_person_line,
-                )
-                .get(
-                    "/api/v1/price-lists/clients/{id}",
-                    Need::perm("view_clients"),
-                    api::client_list,
-                )
-                .post(
-                    "/api/v1/price-lists/clients/{id}",
-                    Need::perm("edit_clients"),
-                    api::add_client_line,
-                )
-                .put(
-                    "/api/v1/price-lists/client-lines/{id}",
-                    Need::perm("edit_clients"),
-                    api::change_client_line,
-                )
-                .delete(
-                    "/api/v1/price-lists/client-lines/{id}",
-                    Need::perm("edit_clients"),
-                    api::remove_client_line,
-                )
-                .post("/api/v1/prices/reprice", Need::admin(), api::reprice)
-                .get(
-                    "/api/v1/price-lists/clients",
-                    Need::perm("view_clients"),
-                    api::list_clients,
-                )
-                .get(
-                    "/api/v1/clients/{id}/prepaid",
-                    Need::perm("view_clients"),
-                    api::prepaid_state,
-                )
-                .put(
-                    "/api/v1/clients/{id}/price-currency",
-                    Need::perm("edit_clients"),
-                    api::set_client_currency,
-                )
-                .put(
-                    "/api/v1/projects/{id}/price-currency",
-                    Need::perm("edit_projects"),
-                    api::set_project_currency,
-                )
-                .get("/api/v1/currencies", MONEY, api::list_currencies)
-                .post("/api/v1/currencies", OFFICE, api::create_currency)
-                .put("/api/v1/currencies/{code}", OFFICE, api::update_currency)
-                .patch("/api/v1/currencies/{code}", OFFICE, api::update_currency)
-                .get("/api/v1/exchange-rates", MONEY, api::list_rates)
-                .post("/api/v1/exchange-rates", OFFICE, api::create_rate)
-                .put("/api/v1/exchange-rates/{id}", OFFICE, api::update_rate)
-                .patch("/api/v1/exchange-rates/{id}", OFFICE, api::update_rate)
-                .post(
-                    "/api/v1/exchange-rates/fetch",
-                    Need::admin(),
-                    api::fetch_rates,
-                )
+            r.get(
+                "/api/v1/projects/{id}/costs",
+                READ.shows(OWN_COST_MONEY),
+                api::list_costs,
+            )
+            .post(
+                "/api/v1/projects/{id}/costs",
+                WRITE.shows(OWN_COST_MONEY),
+                api::create_cost,
+            )
+            .get(
+                "/api/v1/project-costs/{id}",
+                READ.shows(OWN_COST_MONEY),
+                api::get_cost,
+            )
+            .put(
+                "/api/v1/project-costs/{id}",
+                WRITE.shows(OWN_COST_MONEY),
+                api::update_cost,
+            )
+            .patch(
+                "/api/v1/project-costs/{id}",
+                WRITE.shows(OWN_COST_MONEY),
+                api::update_cost,
+            )
+            .delete("/api/v1/project-costs/{id}", WRITE, api::delete_cost)
+            .get(
+                "/api/v1/projects/{id}/recurring-costs",
+                READ,
+                api::list_recurring,
+            )
+            .post(
+                "/api/v1/projects/{id}/recurring-costs",
+                WRITE,
+                api::create_recurring,
+            )
+            .post(
+                "/api/v1/projects/{id}/recurring-costs/{rid}/generate-now",
+                WRITE,
+                api::generate_recurring_now,
+            )
+            .get("/api/v1/recurring-costs/{id}", READ, api::get_recurring)
+            .put("/api/v1/recurring-costs/{id}", WRITE, api::update_recurring)
+            .patch("/api/v1/recurring-costs/{id}", WRITE, api::update_recurring)
+            .delete("/api/v1/recurring-costs/{id}", WRITE, api::delete_recurring)
+            .get("/api/v1/projects/{id}/goods", READ, api::list_goods)
+            .post("/api/v1/projects/{id}/goods", WRITE, api::create_good)
+            .put(
+                "/api/v1/projects/{id}/goods/{good_id}",
+                WRITE,
+                api::update_good,
+            )
+            .patch(
+                "/api/v1/projects/{id}/goods/{good_id}",
+                WRITE,
+                api::update_good,
+            )
+            .delete(
+                "/api/v1/projects/{id}/goods/{good_id}",
+                WRITE,
+                api::delete_good,
+            )
+            .post("/api/v1/projects/{id}/fees", WRITE, api::create_fee)
+            .post(
+                "/api/v1/projects/{id}/fees/monthly",
+                WRITE,
+                api::create_monthly_fees,
+            )
+            .put(
+                "/api/v1/projects/{id}/fees/{fee_id}",
+                WRITE,
+                api::update_fee,
+            )
+            .patch(
+                "/api/v1/projects/{id}/fees/{fee_id}",
+                WRITE,
+                api::update_fee,
+            )
+            .delete(
+                "/api/v1/projects/{id}/fees/{fee_id}",
+                WRITE,
+                api::delete_fee,
+            )
+            .get(
+                "/api/v1/projects/{id}/rate-overrides",
+                READ,
+                api::list_rate_overrides,
+            )
+            .post(
+                "/api/v1/projects/{id}/rate-overrides",
+                WRITE,
+                api::create_rate_override,
+            )
+            .get("/api/v1/rate-overrides/{id}", READ, api::get_rate_override)
+            .put(
+                "/api/v1/rate-overrides/{id}",
+                WRITE,
+                api::update_rate_override,
+            )
+            .patch(
+                "/api/v1/rate-overrides/{id}",
+                WRITE,
+                api::update_rate_override,
+            )
+            .delete(
+                "/api/v1/rate-overrides/{id}",
+                WRITE,
+                api::delete_rate_override,
+            )
+            .get(
+                "/api/v1/projects/{id}/reprice-unbilled",
+                WRITE,
+                api::reprice_project_preview,
+            )
+            .post(
+                "/api/v1/projects/{id}/reprice-unbilled",
+                WRITE,
+                api::reprice_project_apply,
+            )
+            .get(
+                "/api/v1/price-lists/people",
+                Need::admin(),
+                api::list_people,
+            )
+            .get(
+                "/api/v1/users/{id}/cost-rates",
+                Need::admin(),
+                api::cost_rows,
+            )
+            .post(
+                "/api/v1/users/{id}/cost-rates/preview",
+                Need::admin(),
+                api::preview_cost,
+            )
+            .post(
+                "/api/v1/users/{id}/cost-rates/apply",
+                Need::admin(),
+                api::apply_cost,
+            )
+            .get(
+                "/api/v1/price-lists/person",
+                Need::admin(),
+                api::person_list,
+            )
+            .post(
+                "/api/v1/price-lists/person",
+                Need::admin(),
+                api::add_person_line,
+            )
+            .put(
+                "/api/v1/price-lists/person/{id}",
+                Need::admin(),
+                api::change_person_line,
+            )
+            .delete(
+                "/api/v1/price-lists/person/{id}",
+                Need::admin(),
+                api::remove_person_line,
+            )
+            .get(
+                "/api/v1/price-lists/clients/{id}",
+                Need::perm("view_clients"),
+                api::client_list,
+            )
+            .post(
+                "/api/v1/price-lists/clients/{id}",
+                Need::perm("edit_clients"),
+                api::add_client_line,
+            )
+            .put(
+                "/api/v1/price-lists/client-lines/{id}",
+                Need::perm("edit_clients"),
+                api::change_client_line,
+            )
+            .delete(
+                "/api/v1/price-lists/client-lines/{id}",
+                Need::perm("edit_clients"),
+                api::remove_client_line,
+            )
+            .post("/api/v1/prices/reprice", Need::admin(), api::reprice)
+            .get(
+                "/api/v1/price-lists/clients",
+                Need::perm("view_clients"),
+                api::list_clients,
+            )
+            .get(
+                "/api/v1/clients/{id}/prepaid",
+                Need::perm("view_clients"),
+                api::prepaid_state,
+            )
+            .put(
+                "/api/v1/clients/{id}/price-currency",
+                Need::perm("edit_clients"),
+                api::set_client_currency,
+            )
+            .put(
+                "/api/v1/projects/{id}/price-currency",
+                Need::perm("edit_projects"),
+                api::set_project_currency,
+            )
+            .get("/api/v1/currencies", MONEY, api::list_currencies)
+            .post("/api/v1/currencies", OFFICE, api::create_currency)
+            .put("/api/v1/currencies/{code}", OFFICE, api::update_currency)
+            .patch("/api/v1/currencies/{code}", OFFICE, api::update_currency)
+            .get("/api/v1/exchange-rates", MONEY, api::list_rates)
+            .post("/api/v1/exchange-rates", OFFICE, api::create_rate)
+            .put("/api/v1/exchange-rates/{id}", OFFICE, api::update_rate)
+            .patch("/api/v1/exchange-rates/{id}", OFFICE, api::update_rate)
+            .post(
+                "/api/v1/exchange-rates/fetch",
+                Need::admin(),
+                api::fetch_rates,
+            )
         })
         .price_keys(&[
             "amount",

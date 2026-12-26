@@ -19,7 +19,7 @@ import {
   t,
   useToast,
 } from "../../kit";
-import { addDays, dayName, hm, mondayOf, timesheetApi, todayIn, weekdayName, useTimeZone } from "./parts.tsx";
+import { addDays, dayName, hm, mondayOf, timesheetApi, todayIn, weekdayName, useTimeZone, NewTaskDialog } from "./parts.tsx";
 import type { Entry, TaskOption, TimesheetWeek as WeekView, WeekRow } from "./types/index.ts";
 
 interface PanelTarget {
@@ -208,6 +208,7 @@ export default function TimesheetWeekPage() {
   const data = view.data;
   const [panel, setPanel] = useState<PanelTarget | null>(null);
   const [adding, setAdding] = useState(false);
+  const [newTaskOpen, setNewTaskOpen] = useState(false);
   const [addProject, setAddProject] = useState("");
   const [addTask, setAddTask] = useState("");
   const [removeRow, setRemoveRow] = useState<WeekRow | null>(null);
@@ -346,6 +347,7 @@ export default function TimesheetWeekPage() {
                   {(tasks.data?.tasks ?? []).map((task) => <option key={task.id} value={task.id}>{task.name}</option>)}
                 </select>
               </label>
+              <Button small disabled={!addProject} onClick={() => setNewTaskOpen(true)}>{t("+ New task")}</Button>
               <Button variant="primary" disabled={!addProject} onClick={addRow}>{t("Add row")}</Button>
               <Button onClick={() => setAdding(false)}>{t("Cancel")}</Button>
             </Row>
@@ -485,6 +487,15 @@ export default function TimesheetWeekPage() {
           } catch (e) {
             toast((e as Error).message, { tone: "bad" });
           }
+        }}
+      />
+      <NewTaskDialog
+        open={newTaskOpen}
+        projectId={addProject ? Number(addProject) : null}
+        onClose={() => setNewTaskOpen(false)}
+        onCreated={(task) => {
+          setAddTask(String(task.id));
+          void client.invalidateQueries({ queryKey: ["timesheet", "tasks", addProject] });
         }}
       />
     </Stack>

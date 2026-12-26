@@ -149,19 +149,25 @@ impl Table {
         self
     }
 
-    /// The columns this person may see.
-    fn visible(&self, user: &User) -> Vec<usize> {
+    /// The columns this person may see. `shows` are the price keys that this door keeps visible for
+    /// a person without `see_prices` (own rows or rows to approve).
+    fn visible(&self, user: &User, shows: &[&'static str]) -> Vec<usize> {
         (0..self.columns.len())
             .filter(|i| match self.columns[*i].mark {
                 None => true,
-                Some(Mark::Price) => user.see_prices(),
+                Some(Mark::Price) => user.see_prices() || shows.contains(&self.columns[*i].key),
                 Some(Mark::Cost) => user.see_costs(),
             })
             .collect()
     }
 
     pub fn csv(&self, user: &User, delimiter: char) -> String {
-        let show = self.visible(user);
+        self.csv_shows(user, &[], delimiter)
+    }
+
+    /// CSV with the price keys of `shows` kept for a person without `see_prices`.
+    pub fn csv_shows(&self, user: &User, shows: &[&'static str], delimiter: char) -> String {
+        let show = self.visible(user, shows);
         let sep = delimiter.to_string();
         let mut out = show
             .iter()
@@ -187,7 +193,12 @@ impl Table {
     }
 
     pub fn xlsx(&self, user: &User) -> Result<Vec<u8>> {
-        let show = self.visible(user);
+        self.xlsx_shows(user, &[])
+    }
+
+    /// Excel with the price keys of `shows` kept for a person without `see_prices`.
+    pub fn xlsx_shows(&self, user: &User, shows: &[&'static str]) -> Result<Vec<u8>> {
+        let show = self.visible(user, shows);
         let bold = Format::new().set_bold();
         let mut book = Workbook::new();
         let sheet = book.add_worksheet();
@@ -239,7 +250,12 @@ impl Table {
 
     /// An array of objects with the column keys.
     pub fn json(&self, user: &User) -> Result<Value> {
-        let show = self.visible(user);
+        self.json_shows(user, &[])
+    }
+
+    /// JSON with the price keys of `shows` kept for a person without `see_prices`.
+    pub fn json_shows(&self, user: &User, shows: &[&'static str]) -> Result<Value> {
+        let show = self.visible(user, shows);
         let mut out = Vec::with_capacity(self.rows.len());
         for row in &self.rows {
             let mut object = Map::new();
@@ -266,15 +282,29 @@ impl Table {
         name: &str,
         delimiter: char,
     ) -> Result<Response> {
+        self.download_shows(user, &[], format, name, delimiter)
+    }
+
+    /// [`Table::download`] with the price keys of `shows` kept for a person without `see_prices`.
+    pub fn download_shows(
+        &self,
+        user: &User,
+        shows: &[&'static str],
+        format: ExportFormat,
+        name: &str,
+        delimiter: char,
+    ) -> Result<Response> {
         match format {
             // The mark at the start tells Excel that the file is UTF-8.
             ExportFormat::Csv => crate::files::download(
-                format!("\u{feff}{}", self.csv(user, delimiter)).into_bytes(),
+                format!("\u{feff}{}", self.csv_shows(user, shows, delimiter)).into_bytes(),
                 &format!("{name}.csv"),
             ),
-            ExportFormat::Xlsx => crate::files::download(self.xlsx(user)?, &format!("{name}.xlsx")),
+            ExportFormat::Xlsx => {
+                crate::files::download(self.xlsx_shows(user, shows)?, &format!("{name}.xlsx"))
+            }
             ExportFormat::Json => crate::files::download(
-                serde_json::to_vec(&self.json(user)?)?,
+                serde_json::to_vec(&self.json_shows(user, shows)?)?,
                 &format!("{name}.json"),
             ),
         }
@@ -368,5 +398,25 @@ mod tests {
         );
         let json = table().json(&none).unwrap().to_string();
         assert!(!json.contains("rate") && !json.contains("cost") && !json.contains("12.5"));
+    }
+
+    #[test]
+    fn a_door_may_keep_the_price_column_it_names_in_csv_excel_and_json() {
+        let none = person(&[]);
+        let csv = table().csv_shows(&none, &["rate"], ',');
+        assert!(csv.starts_with("Name,Rate\r\n"), "{csv}");
+        assert!(!csv.contains("Cost"), "{csv}");
+        assert!(csv.contains("-12.5"), "{csv}");
+        let json = table().json_shows(&none, &["rate"]).unwrap().to_string();
+        assert!(json.contains("\"rate\":-12.5"), "{json}");
+        assert!(!json.contains("cost"), "{json}");
+        assert!(
+            table()
+                .xlsx_shows(&none, &["rate"])
+                .unwrap()
+                .starts_with(b"PK")
+        );
+        // The cost column stays hidden even when a price column is shown.
+        assert!(!table().csv_shows(&none, &["rate"], ',').contains("Cost"));
     }
 }

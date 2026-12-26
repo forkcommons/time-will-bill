@@ -13,6 +13,8 @@ const HELP: &str = "Time Will Bill
 
   twb [options]
   twb setup-link [--data <folder>]   print the link for the first setup
+  twb backup [--data <folder>] [--to <file>]   make a full backup archive now
+  twb restore [--data <folder>] <backup.zip>  restore a backup archive
 
   --data <folder>        where the database, files and logs are (or TWB_DATA)
   --listen <address>     default 127.0.0.1, only this computer (or TWB_LISTEN); 0.0.0.0 for the network
@@ -20,6 +22,7 @@ const HELP: &str = "Time Will Bill
   --trusted-proxy <a>    address or network of a proxy in front; may be given more than once
   --no-browser           do not open the browser
   --describe             print routes, settings, jobs, events, permissions and tables as JSON
+  --to <file>            for backup: also write the archive to this file
   --version
   --help";
 
@@ -31,6 +34,10 @@ struct Args {
     browser: bool,
     describe: bool,
     setup_link: bool,
+    backup: bool,
+    restore: bool,
+    to: Option<PathBuf>,
+    archive: Option<PathBuf>,
     print: Option<&'static str>,
 }
 
@@ -43,6 +50,7 @@ fn parse(
     let mut port = env("TWB_PORT");
     let (mut proxies, mut browser, mut describe, mut print) = (Vec::new(), true, false, None);
     let mut setup_link = false;
+    let (mut backup, mut restore, mut to, mut archive) = (false, false, None, None);
     while let Some(arg) = args.next() {
         let mut value = || args.next().ok_or_else(|| format!("{arg} needs a value"));
         match arg.as_str() {
@@ -50,13 +58,37 @@ fn parse(
             "--listen" => address = Some(value()?),
             "--port" => port = Some(value()?),
             "--trusted-proxy" => proxies.push(value()?),
+            "--to" | "-o" => to = Some(PathBuf::from(value()?)),
             "--no-browser" => browser = false,
             "--describe" => describe = true,
             "setup-link" => setup_link = true,
+            "backup" => backup = true,
+            "restore" => restore = true,
             "--help" | "-h" => print = Some(HELP),
             "--version" | "-V" => print = Some(concat!("twb ", env!("CARGO_PKG_VERSION"))),
+            other if !other.starts_with('-') && archive.is_none() => {
+                archive = Some(PathBuf::from(other))
+            }
             other => return Err(format!("unknown option {other}\n\n{HELP}")),
         }
+    }
+    if backup && restore {
+        return Err("Choose backup or restore, not both.".to_owned());
+    }
+    if backup && archive.is_some() {
+        return Err("backup does not take an archive name.\n\n".to_owned() + HELP);
+    }
+    if restore && archive.is_none() {
+        return Err("restore needs a backup file.\n\n".to_owned() + HELP);
+    }
+    if let Some(extra) = &archive
+        && !backup
+        && !restore
+    {
+        return Err(format!("unknown option {}\n\n{HELP}", extra.display()));
+    }
+    if (backup || restore) && to.is_some() && !backup {
+        return Err("--to is only for backup.".to_owned());
     }
     let ip: IpAddr = match address {
         Some(a) => a.parse().map_err(|_| format!("not an address: {a}"))?,
@@ -73,6 +105,10 @@ fn parse(
         browser,
         describe,
         setup_link,
+        backup,
+        restore,
+        to,
+        archive,
         print,
     })
 }
@@ -154,6 +190,65 @@ fn print_setup_link(data: Option<PathBuf>) -> Result<(), String> {
         _ => format!("cannot read {}: {e}", file.display()),
     })?;
     println!("{}", link.trim());
+    Ok(())
+}
+
+/// `twb backup`: makes a full backup archive of the data folder now. Prints its path.
+async fn run_backup(data: Option<PathBuf>, to: Option<PathBuf>) -> Result<(), String> {
+    let data_dir = data_folder(data)?;
+    std::fs::create_dir_all(&data_dir)
+        .map_err(|e| format!("cannot make {}: {e}", data_dir.display()))?;
+    let options = Options {
+        data_dir: data_dir.clone(),
+        trusted_proxies: Vec::new(),
+    };
+    let app = App::open(options, twb_server::areas())
+        .await
+        .map_err(|e| e.message)?;
+    let created = twb_backup::store::create_archive(&app)
+        .await
+        .map_err(|e| e.message)?;
+    let mut path = PathBuf::from(&created.backup_path);
+    if let Some(to) = to {
+        if let Some(parent) = to.parent().filter(|p| !p.as_os_str().is_empty()) {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("cannot make {}: {e}", parent.display()))?;
+        }
+        std::fs::copy(&path, &to).map_err(|e| format!("cannot write {}: {e}", to.display()))?;
+        path = to;
+    }
+    app.stop();
+    println!("{}", path.display());
+    Ok(())
+}
+
+/// `twb restore`: puts a backup archive back into the data folder.
+async fn run_restore(data: Option<PathBuf>, archive: PathBuf) -> Result<(), String> {
+    let data_dir = data_folder(data)?;
+    std::fs::create_dir_all(&data_dir)
+        .map_err(|e| format!("cannot make {}: {e}", data_dir.display()))?;
+    if !archive.is_file() {
+        return Err(format!("there is no file {}", archive.display()));
+    }
+    let name = archive
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "backup.zip".to_owned());
+    let options = Options {
+        data_dir: data_dir.clone(),
+        trusted_proxies: Vec::new(),
+    };
+    let app = App::open(options, twb_server::areas())
+        .await
+        .map_err(|e| e.message)?;
+    let reply = twb_backup::store::restore_from_file(&app, &name, &archive)
+        .await
+        .map_err(|e| e.message)?;
+    app.stop();
+    // A backup that has people means the first setup is done: the old code is not needed.
+    let _ = std::fs::remove_file(data_dir.join("setup.code"));
+    let _ = std::fs::remove_file(data_dir.join(twb_core::SETUP_LINK_FILE));
+    println!("{}", reply.message);
     Ok(())
 }
 
@@ -272,6 +367,25 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    if args.backup {
+        return match runtime.block_on(run_backup(args.data, args.to)) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("{e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    if args.restore {
+        let archive = args.archive.unwrap_or_default();
+        return match runtime.block_on(run_restore(args.data, archive)) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("{e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     match runtime.block_on(run(args)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

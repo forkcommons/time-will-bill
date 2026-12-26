@@ -1348,6 +1348,103 @@ async fn the_module_api_scopes_and_sign_in_are_enforced() {
 }
 
 #[tokio::test]
+async fn admins_see_every_request_and_override_approvers_and_inactive_admins_are_no_approver() {
+    let app = app().await;
+    let ann = app.member().await;
+    let other = app.member().await;
+    let manager = app.manager().await;
+    let admin = app.admin().await;
+    let (_client, project) = add_client_project(&app).await;
+    add_approval_policy(&app, Some(project), None, false, false, &[manager.user_id]).await;
+    let entry = add_entry(
+        &app,
+        ann.user_id,
+        "2026-03-03",
+        Some(3600),
+        Some(project),
+        None,
+        true,
+        false,
+    )
+    .await;
+
+    // Only the owner or someone who may see all entries asks for approval.
+    let refused = request_approval(&app, other.user_id, entry, None, None).await;
+    assert_eq!(refused.err().unwrap().status, 404);
+
+    let id = request(&app, ann.user_id, entry).await;
+
+    // An admin sees every pending request and may approve or reject it, as the time area did.
+    let pending = app
+        .read(move |r| {
+            let viewer = User::load(r, admin.user_id)?
+                .ok_or_else(|| twb_core::Error::internal("no such test user"))?;
+            twb_approvals::store::pending_for_approver(r, &viewer)
+        })
+        .await;
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].id, id);
+    assert!(pending[0].can_approve);
+    let admin_approve = admin
+        .post(
+            &format!("/api/v1/time-entry-approvals/{id}/approve"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(admin_approve.status, 200, "{}", admin_approve.json);
+    assert_eq!(admin_approve.json["approval"]["status"], "approved");
+
+    let second = add_entry(
+        &app,
+        ann.user_id,
+        "2026-03-04",
+        Some(3600),
+        Some(project),
+        None,
+        true,
+        false,
+    )
+    .await;
+    let second_id = request(&app, ann.user_id, second).await;
+    let admin_reject = admin
+        .post(
+            &format!("/api/v1/time-entry-approvals/{second_id}/reject"),
+            json!({"reason": "  Not billable  "}),
+        )
+        .await;
+    assert_eq!(admin_reject.status, 200, "{}", admin_reject.json);
+    assert_eq!(admin_reject.json["approval"]["status"], "rejected");
+    assert_eq!(
+        admin_reject.json["approval"]["rejection_reason"],
+        "Not billable"
+    );
+
+    // Inactive admins are not the fallback approvers.
+    app.write(|tx| {
+        let now = tx.now();
+        tx.execute(
+            "INSERT INTO users (username, role, is_active, created_at) VALUES ('oldadmin', 'admin', 0, ?1)",
+            [now],
+        )?;
+        Ok(())
+    })
+    .await;
+    let third = add_entry(
+        &app,
+        ann.user_id,
+        "2026-03-05",
+        Some(3600),
+        None,
+        None,
+        true,
+        false,
+    )
+    .await;
+    let approvers = approvers_of(&app, third).await;
+    assert_eq!(approvers, vec![admin.user_id]);
+}
+
+#[tokio::test]
 async fn the_period_queries_and_approver_policies_follow_the_old_rules() {
     let app = app().await;
     let ann = app.member().await;

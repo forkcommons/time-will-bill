@@ -42,15 +42,17 @@ pub struct StoredIntegration {
     pub sealed_access: String,
     pub sealed_refresh: String,
     pub token_expires_at: Option<Instant>,
+    /// Google `nextSyncToken` or Microsoft Graph `@odata.deltaLink` of the last good sync.
+    pub sync_token: Option<String>,
 }
 
 const COLS: &str = "id, user_id, provider, calendar_id, calendar_name, sync_settings, is_active,
     last_sync_at, last_sync_status, last_sync_error, created_at, updated_at,
-    access_token, refresh_token, token_expires_at";
+    access_token, refresh_token, token_expires_at, sync_token";
 
-fn read_row(
-    row: &Row,
-) -> twb_core::rusqlite::Result<(Integration, String, String, Option<Instant>)> {
+type IntegrationRow = (Integration, String, String, Option<Instant>, Option<String>);
+
+fn read_row(row: &Row) -> twb_core::rusqlite::Result<IntegrationRow> {
     let provider_text: String = row.get(2)?;
     let provider = Provider::parse(&provider_text).unwrap_or(Provider::Google);
     let settings_text: String = row.get(5)?;
@@ -76,6 +78,7 @@ fn read_row(
         access.unwrap_or_default(),
         refresh.unwrap_or_default(),
         row.get(14)?,
+        row.get(15)?,
     ))
 }
 
@@ -87,11 +90,14 @@ pub fn find(r: &Reader, id: i64) -> Result<Option<StoredIntegration>> {
     )
     .optional()?
     .map(
-        |(integration, sealed_access, sealed_refresh, token_expires_at)| StoredIntegration {
-            integration,
-            sealed_access,
-            sealed_refresh,
-            token_expires_at,
+        |(integration, sealed_access, sealed_refresh, token_expires_at, sync_token)| {
+            StoredIntegration {
+                integration,
+                sealed_access,
+                sealed_refresh,
+                token_expires_at,
+                sync_token,
+            }
         },
     ))
 }
@@ -149,7 +155,7 @@ pub fn page(
         filter.bind("provider = ?", provider.as_str().to_owned());
     }
     list(r, user, &SPEC, query, filter, |row| {
-        read_row(row).map(|(integration, _, _, _)| integration)
+        read_row(row).map(|(integration, _, _, _, _)| integration)
     })
 }
 
@@ -157,7 +163,7 @@ pub fn list_for_user(r: &Reader, user_id: i64) -> Result<Vec<Integration>> {
     let mut q = r.prepare(&format!(
         "SELECT {COLS} FROM calendar_integrations WHERE user_id = ?1 ORDER BY provider, id"
     ))?;
-    let rows = q.query_map([user_id], |row| read_row(row).map(|(i, _, _, _)| i))?;
+    let rows = q.query_map([user_id], |row| read_row(row).map(|(i, _, _, _, _)| i))?;
     Ok(rows.collect::<twb_core::rusqlite::Result<_>>()?)
 }
 
@@ -190,6 +196,8 @@ pub struct Secrets {
     pub expires_at: Option<Instant>,
     /// Replace the tokens (new OAuth connection): clears an old refresh token when `refresh` is `None`.
     pub replace_tokens: bool,
+    /// Drop the sync cursor: the next sync reads the whole window again.
+    pub reset_sync: bool,
 }
 
 fn write_integration(
@@ -220,10 +228,16 @@ fn write_integration(
             old.token_expires_at
         });
         let active = activate.unwrap_or(old.integration.is_active);
+        let sync_token =
+            if secrets.reset_sync || old.integration.calendar_id != settings.calendar_id {
+                None
+            } else {
+                old.sync_token.clone()
+            };
         tx.execute(
             "UPDATE calendar_integrations SET provider = ?1, access_token = ?2, refresh_token = ?3,
                  token_expires_at = ?4, calendar_id = ?5, calendar_name = ?6, sync_settings = ?7,
-                 is_active = ?8, updated_at = ?9 WHERE id = ?10",
+                 is_active = ?8, updated_at = ?9, sync_token = ?10 WHERE id = ?11",
             params![
                 provider.as_str(),
                 access,
@@ -234,6 +248,7 @@ fn write_integration(
                 settings_text,
                 active,
                 now,
+                sync_token,
                 id
             ],
         )?;
@@ -332,6 +347,26 @@ pub fn update_by_id(
         secrets,
         activate,
     )
+}
+
+/// Saves the sync cursor of a connection (`None` clears it).
+pub fn set_sync_token(tx: &Tx, id: i64, token: Option<&str>) -> Result<()> {
+    tx.execute(
+        "UPDATE calendar_integrations SET sync_token = ?1, updated_at = ?2 WHERE id = ?3",
+        params![token, tx.now(), id],
+    )?;
+    Ok(())
+}
+
+/// The user took the permission away (or the refresh token expired): forget the tokens and switch
+/// the connection off, so the screen asks to connect again.
+pub fn revoke_tokens(tx: &Tx, id: i64) -> Result<()> {
+    tx.execute(
+        "UPDATE calendar_integrations SET access_token = '', refresh_token = '', token_expires_at = NULL,
+             sync_token = NULL, is_active = 0, updated_at = ?1 WHERE id = ?2",
+        params![tx.now(), id],
+    )?;
+    Ok(())
 }
 
 /// Deletes the connection and its sync history. Proposals and links go with it.
@@ -659,24 +694,71 @@ pub struct NewMeeting {
 pub struct SavedProposals {
     pub created: i64,
     pub skipped: i64,
+    /// Pending proposals taken away because the meeting was deleted or cancelled.
+    pub removed: i64,
 }
 
 fn marker_of(provider: Provider, external_id: &str) -> String {
     format!("[{}:{}]", provider.marker(), external_id)
 }
 
+fn remove_pending_proposal(tx: &Tx, integration_id: i64, external_id: &str) -> Result<i64> {
+    let count = tx.execute(
+        "DELETE FROM calendar_proposals WHERE integration_id = ?1 AND external_id = ?2 AND status = 'proposed'",
+        params![integration_id, external_id],
+    )?;
+    Ok(count as i64)
+}
+
 /// Writes the meetings of one sync as proposals. A meeting never becomes a second proposal, and a meeting
-/// that already became a time entry is never proposed again.
+/// that already became a time entry is never proposed again. `deleted_ids` are meetings the calendar
+/// reported removed or cancelled; their pending proposal goes away (an accepted entry stays).
+/// `full_window` is set when the answer covered the whole time window: a pending proposal in that
+/// window whose meeting is not in `keep_ids` is gone.
+#[allow(clippy::too_many_arguments)]
 pub fn upsert_proposals(
     tx: &Tx,
     integration_id: i64,
     user_id: i64,
     provider: Provider,
     meetings: &[NewMeeting],
+    deleted_ids: &[String],
+    keep_ids: &std::collections::HashSet<String>,
+    full_window: Option<(Instant, Instant)>,
 ) -> Result<SavedProposals> {
     let now = tx.now();
     let mut created = 0i64;
     let mut skipped = 0i64;
+    let mut removed = 0i64;
+    let mut handled: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    for external_id in deleted_ids {
+        if !handled.insert(external_id.as_str()) {
+            continue;
+        }
+        removed += remove_pending_proposal(tx, integration_id, external_id)?;
+    }
+    if let Some((time_min, time_max)) = full_window {
+        let mut q = tx.prepare(
+            "SELECT id, external_id FROM calendar_proposals
+             WHERE integration_id = ?1 AND status = 'proposed'
+               AND start_time >= ?2 AND start_time <= ?3",
+        )?;
+        let rows = q.query_map(params![integration_id, time_min, time_max], |x| {
+            Ok((x.get::<_, i64>(0)?, x.get::<_, String>(1)?))
+        })?;
+        let gone: Vec<i64> = rows
+            .collect::<twb_core::rusqlite::Result<Vec<_>>>()?
+            .into_iter()
+            .filter(|(_, external_id)| {
+                !keep_ids.contains(external_id) && !handled.contains(external_id.as_str())
+            })
+            .map(|(id, _)| id)
+            .collect();
+        for id in gone {
+            tx.execute("DELETE FROM calendar_proposals WHERE id = ?1", [id])?;
+            removed += 1;
+        }
+    }
     for m in meetings {
         if m.all_day || m.end <= m.start || m.external_id.trim().is_empty() {
             skipped += 1;
@@ -739,7 +821,11 @@ pub fn upsert_proposals(
             skipped += 1;
         }
     }
-    Ok(SavedProposals { created, skipped })
+    Ok(SavedProposals {
+        created,
+        skipped,
+        removed,
+    })
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -811,33 +897,35 @@ fn accept_one(
             false,
         )?,
     };
+    let Some(project_id) = project_id else {
+        return Err(Error::field(
+            "project_id",
+            "Choose a project for this meeting, or set a default project on the calendar connection.",
+        ));
+    };
     let now = tx.now();
     let duration = proposal.end_time.seconds_since(proposal.start_time);
     if duration <= 0 {
         return Err(Error::conflict("This meeting has no length."));
     }
-    let work_date = proposal.start_time.date_in(tx.zone_of(user)?);
     let notes = format!(
         "{} {}",
         proposal.title,
         marker_of(proposal.provider, &proposal.external_id)
     );
-    tx.execute(
-        "INSERT INTO time_entries (user_id, project_id, work_date, start_time, end_time,
-             duration_seconds, notes, source, billable, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'auto', 0, ?8, ?8)",
-        params![
-            user.id,
-            project_id,
-            work_date,
-            proposal.start_time,
-            proposal.end_time,
-            duration,
-            &notes,
-            now
-        ],
-    )?;
-    let entry_id = tx.last_insert_rowid();
+    // The one public way into `time_entries`: it applies the rounding, the lock and the price snapshot of
+    // the time area (and logs the entry itself).
+    let mut entry = twb_time::store::NewEntry::new(proposal.start_time);
+    entry.project_id = Some(project_id);
+    entry.end_time = Some(proposal.end_time);
+    entry.duration_seconds = Some(duration);
+    entry.notes = Some(notes);
+    entry.source = "auto".to_owned();
+    entry.billable = Some(false);
+    entry.skip_requirements = true;
+    entry.skip_overlap = true;
+    let saved = twb_time::store::save_entry(tx, user, entry)?;
+    let entry_id = saved.id;
     let changed = tx.execute(
         "UPDATE calendar_proposals SET status = 'accepted', time_entry_id = ?1, updated_at = ?2
          WHERE id = ?3 AND status = 'proposed'",
@@ -860,19 +948,6 @@ fn accept_one(
             now
         ],
     )?;
-    let entry_json = json!({
-        "id": entry_id,
-        "user_id": user.id,
-        "project_id": project_id,
-        "work_date": work_date,
-        "start_time": proposal.start_time,
-        "end_time": proposal.end_time,
-        "duration_seconds": duration,
-        "notes": notes,
-        "source": "auto",
-        "billable": false,
-    });
-    tx.log(Change::created("time_entry", entry_id, &proposal.title).after(&entry_json))?;
     let updated =
         find_proposal(tx, proposal.id)?.ok_or_else(|| Error::internal("proposal vanished"))?;
     tx.log(
@@ -1067,7 +1142,13 @@ pub fn remove_link(tx: &Tx, id: i64) -> Result<()> {
 
 const OAUTH_STATE_SECONDS: i64 = 600;
 
-pub fn new_oauth_state(tx: &Tx, user_id: i64, provider: Provider, state: &str) -> Result<()> {
+pub fn new_oauth_state(
+    tx: &Tx,
+    user_id: i64,
+    provider: Provider,
+    state: &str,
+    code_verifier: Option<&str>,
+) -> Result<()> {
     let now = tx.now();
     let expires = now.add_seconds(OAUTH_STATE_SECONDS);
     tx.execute(
@@ -1075,31 +1156,45 @@ pub fn new_oauth_state(tx: &Tx, user_id: i64, provider: Provider, state: &str) -
         params![now],
     )?;
     tx.execute(
-        "INSERT INTO calendar_oauth_states (state, user_id, provider, expires_at, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![state, user_id, provider.as_str(), expires, now],
+        "INSERT INTO calendar_oauth_states (state, user_id, provider, expires_at, created_at, code_verifier)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![state, user_id, provider.as_str(), expires, now, code_verifier],
     )?;
     Ok(())
 }
 
+/// The state of an OAuth callback that was valid: it gave the PKCE verifier, when one was saved.
+pub struct OAuthState {
+    pub code_verifier: Option<String>,
+}
+
 /// Checks the state of an OAuth callback and takes it (one try only).
-pub fn take_oauth_state(tx: &Tx, user_id: i64, provider: Provider, state: &str) -> Result<bool> {
+pub fn take_oauth_state(
+    tx: &Tx,
+    user_id: i64,
+    provider: Provider,
+    state: &str,
+) -> Result<Option<OAuthState>> {
     let now = tx.now();
-    let row: Option<(i64, String, Instant)> = tx
+    let row: Option<(i64, String, Instant, Option<String>)> = tx
         .query_row(
-            "SELECT user_id, provider, expires_at FROM calendar_oauth_states WHERE state = ?1",
+            "SELECT user_id, provider, expires_at, code_verifier FROM calendar_oauth_states WHERE state = ?1",
             [state],
-            |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?)),
+            |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?, x.get(3)?)),
         )
         .optional()?;
-    let Some((owner, stored_provider, expires)) = row else {
-        return Ok(false);
+    let Some((owner, stored_provider, expires, code_verifier)) = row else {
+        return Ok(None);
     };
     tx.execute(
         "DELETE FROM calendar_oauth_states WHERE state = ?1",
         [state],
     )?;
-    Ok(owner == user_id && stored_provider == provider.as_str() && expires > now)
+    if owner == user_id && stored_provider == provider.as_str() && expires > now {
+        Ok(Some(OAuthState { code_verifier }))
+    } else {
+        Ok(None)
+    }
 }
 
 pub fn sync_due(r: &Reader, now: Instant) -> Result<Vec<i64>> {

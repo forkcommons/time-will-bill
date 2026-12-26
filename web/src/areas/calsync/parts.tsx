@@ -98,7 +98,7 @@ export function syncFields(
         name: "server_url",
         label: t("CalDAV server URL"),
         type: "text",
-        help: t("Base address of the CalDAV server, for example https://mail.example.com/dav. Optional if the calendar URL is given."),
+        help: t("Base address of the CalDAV server. Nextcloud: https://cloud.example.com/remote.php/dav/. iCloud: https://caldav.icloud.com/. Optional if the calendar URL is given."),
       },
       {
         name: "calendar_url",
@@ -116,7 +116,7 @@ export function syncFields(
         name: "password",
         label: t("Password"),
         type: "password",
-        help: t("Leave empty to keep the current password."),
+        help: t("For Nextcloud or iCloud, use an app password made for this program, not your normal account password. Leave empty to keep the current password."),
       },
       {
         name: "verify_ssl",

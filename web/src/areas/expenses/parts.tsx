@@ -47,6 +47,14 @@ export function useChoices() {
   });
 }
 
+/** The category directory, to know which categories have a unit price. */
+export function useCategoryDirectory() {
+  return useQuery({
+    queryKey: ["expense_categories", "directory"],
+    queryFn: () => api.get<{ expense_categories: ExpenseCategory[] }>(categoriesApi),
+  });
+}
+
 /** One expense. */
 export function useExpense(id: string | undefined) {
   return useQuery({

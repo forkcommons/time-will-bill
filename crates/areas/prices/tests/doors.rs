@@ -153,10 +153,13 @@ async fn a_cost_on_an_issued_bill_keeps_its_money_and_cannot_be_deleted() {
 }
 
 #[tokio::test]
-async fn members_log_costs_but_see_no_amounts_and_change_only_their_own() {
+async fn members_see_the_money_of_their_own_project_costs_only() {
     let (app, _) = world().await;
     category(&app).await;
     let (boss, ann) = (app.admin().await, app.member().await);
+    let bob = app
+        .with_permissions(&["view_projects", "view_clients"])
+        .await;
     sql(
         &app,
         format!("UPDATE projects SET created_by = {}", ann.user_id),
@@ -169,20 +172,119 @@ async fn members_log_costs_but_see_no_amounts_and_change_only_their_own() {
         .unwrap();
     let mine = ann.post(COSTS, body).await;
     assert_eq!(mine.status, 201, "{}", mine.json);
-    assert_eq!(mine.json["cost"]["amount"], Value::Null);
+    // A person without see_prices sees the money they entered themselves.
+    assert_eq!(mine.json["cost"]["amount"], json!(10));
+    let own_id = mine.json["cost"]["id"].as_i64().unwrap();
+    // The list gives only their own rows and the totals over those rows.
     let list = ann.get(COSTS).await.json;
+    assert_eq!(list["count"], 1);
+    assert_eq!(list["costs"].as_array().unwrap().len(), 1);
+    assert_eq!(list["costs"][0]["id"], own_id);
+    assert_eq!(list["costs"][0]["amount"], json!(10));
+    assert_eq!(list["total_costs"], json!(10));
+    assert_eq!(list["billable_costs"], json!(10));
+    // Another person's cost is not open to them, and they cannot ask for another person's rows.
     assert_eq!(
-        (&list["total_costs"], &list["costs"][0]["amount"]),
-        (&Value::Null, &Value::Null)
+        ann.get(&format!("/api/v1/project-costs/{theirs}"))
+            .await
+            .status,
+        404
     );
-    // The amount that is hidden stays when the person changes something else of their own cost.
-    let own = format!("/api/v1/project-costs/{}", mine.json["cost"]["id"]);
-    assert_eq!(ann.put(&own, json!({"notes": "receipt"})).await.status, 200);
+    assert_eq!(
+        ann.get(&format!("{COSTS}?user_id={}", boss.user_id))
+            .await
+            .status,
+        403
+    );
+    // The admin sees both rows and the sums.
+    let all = boss.get(COSTS).await.json;
+    assert_eq!(all["count"], 2);
+    assert_eq!(all["total_costs"], json!(20));
+    // Changing another field of their own cost keeps its money.
+    let own = format!("/api/v1/project-costs/{own_id}");
+    let changed = ann.put(&own, json!({"notes": "receipt"})).await;
+    assert_eq!(changed.status, 200, "{}", changed.json);
+    assert_eq!(changed.json["cost"]["amount"], json!(10));
     assert_eq!(boss.get(&own).await.json["cost"]["amount"], json!(10));
     let other = format!("/api/v1/project-costs/{theirs}");
     assert_eq!(ann.put(&other, json!({"notes": "x"})).await.status, 403);
     assert_eq!(ann.delete(&other).await.status, 403);
+    // Another member with no rows of their own sees no rows and no money.
+    let bobs = bob.get(COSTS).await.json;
+    assert_eq!(bobs["count"], 0);
+    assert_eq!(bobs["total_costs"], json!(0));
     assert_eq!(app.anonymous().get(COSTS).await.status, 401);
+}
+
+#[tokio::test]
+async fn prices_of_work_budgets_and_cost_rates_stay_hidden() {
+    let (app, ann) = world().await;
+    category(&app).await;
+    let boss = app.admin().await;
+    let member = app
+        .with_permissions(&["view_projects", "view_clients"])
+        .await;
+    sql(
+        &app,
+        format!(
+            "INSERT INTO recurring_project_costs (id, project_id, user_id, description, category, amount, currency_code, frequency, interval, next_run_date, billable, is_active, ask_amount, created_at, updated_at)
+             VALUES (1, 1, {ann}, 'Hosting', 'other', 120000, 'EUR', 'monthly', 1, '2026-04-01', 1, 1, 0, '{NOW}', '{NOW}');
+             INSERT INTO extra_goods (id, project_id, name, category, quantity, unit_price, total_amount, currency_code, billable, created_by, created_at, updated_at)
+             VALUES (1, 1, 'Paper', 'other', 20000, 50000, 100000, 'EUR', 1, {ann}, '{NOW}', '{NOW}');
+             INSERT INTO rate_overrides (id, project_id, user_id, hourly_rate, created_at, updated_at)
+             VALUES (1, 1, NULL, 900000, '{NOW}', '{NOW}');"
+        ),
+    )
+    .await;
+    boss.post(
+        COSTS,
+        json!({"description": "Taxi", "category": "travel", "amount": 10, "cost_date": "2026-03-02"}),
+    )
+    .await;
+    // A member with see_prices off sees the price lists of work and goods hidden.
+    let recurring = member.get("/api/v1/projects/1/recurring-costs").await;
+    assert_eq!(recurring.status, 200, "{}", recurring.json);
+    assert_eq!(recurring.json["recurring_costs"][0]["amount"], Value::Null);
+    let goods = member.get("/api/v1/projects/1/goods").await;
+    assert_eq!(goods.status, 200, "{}", goods.json);
+    assert_eq!(goods.json["goods"][0]["unit_price"], Value::Null);
+    assert_eq!(goods.json["goods"][0]["total_amount"], Value::Null);
+    let overrides = member.get("/api/v1/projects/1/rate-overrides").await;
+    assert_eq!(overrides.status, 200, "{}", overrides.json);
+    assert_eq!(
+        overrides.json["rate_overrides"][0]["hourly_rate"],
+        Value::Null
+    );
+    // The member still sees their own cost row with its amount (they entered none here, so none).
+    let costs = member.get(COSTS).await.json;
+    assert_eq!(costs["count"], 0);
+    // Cost rates and price lists of people stay for admins only.
+    assert_eq!(
+        member
+            .get(&format!("/api/v1/users/{ann}/cost-rates"))
+            .await
+            .status,
+        403
+    );
+    assert_eq!(member.get("/api/v1/price-lists/person").await.status, 403);
+    // A person with see_prices sees all of it.
+    let seer = app.admin().await;
+    let goods = seer.get("/api/v1/projects/1/goods").await;
+    assert_eq!(goods.json["goods"][0]["unit_price"], json!(5));
+    assert_eq!(goods.json["goods"][0]["total_amount"], json!(10));
+    let recurring = seer.get("/api/v1/projects/1/recurring-costs").await;
+    assert_eq!(recurring.json["recurring_costs"][0]["amount"], json!(12));
+    let overrides = seer.get("/api/v1/projects/1/rate-overrides").await;
+    assert_eq!(
+        overrides.json["rate_overrides"][0]["hourly_rate"],
+        json!(90)
+    );
+    assert_eq!(
+        seer.get(&format!("/api/v1/users/{ann}/cost-rates"))
+            .await
+            .status,
+        200
+    );
 }
 
 #[tokio::test]

@@ -49,6 +49,11 @@ pub struct Expense {
     pub tax_amount: Dec4,
     pub tax_rate: Dec4,
     pub total_amount: Dec4,
+    /// The quantity of a unit-priced category, and the unit and price of this expense at the moment
+    /// it was entered.
+    pub quantity: Option<Dec4>,
+    pub unit: Option<String>,
+    pub unit_price: Option<Dec4>,
     pub payment_method: Option<String>,
     pub payment_date: Option<Date>,
     pub status: Status,
@@ -85,6 +90,9 @@ pub struct ExpenseValues {
     pub currency_code: String,
     pub tax_amount: Dec4,
     pub tax_rate: Dec4,
+    pub quantity: Option<Dec4>,
+    pub unit: Option<String>,
+    pub unit_price: Option<Dec4>,
     pub payment_method: Option<String>,
     pub payment_date: Option<Date>,
     pub billable: bool,
@@ -109,6 +117,9 @@ impl ExpenseValues {
             currency_code: e.currency_code.clone(),
             tax_amount: e.tax_amount,
             tax_rate: e.tax_rate,
+            quantity: e.quantity,
+            unit: e.unit.clone(),
+            unit_price: e.unit_price,
             payment_method: e.payment_method.clone(),
             payment_date: e.payment_date,
             billable: e.billable,
@@ -131,7 +142,8 @@ pub(crate) const SELECT: &str =
     e.payment_method, e.payment_date, e.status, e.approved_by, e.approved_at, e.rejection_reason,
     e.billable, e.reimbursable, e.invoiced, e.invoice_id, e.reimbursed, e.reimbursed_at,
     e.expense_date, e.receipt_path, e.receipt_number, e.vendor, e.notes, e.tags,
-    e.created_at, e.updated_at, u.username, p.name, c.name, a.username";
+    e.created_at, e.updated_at, u.username, p.name, c.name, a.username,
+    e.quantity, e.unit, e.unit_price";
 
 pub(crate) const FROM: &str = "expenses e
     LEFT JOIN users u ON u.id = e.user_id
@@ -158,6 +170,9 @@ pub(crate) fn read_expense(row: &Row) -> twb_core::rusqlite::Result<Expense> {
         tax_amount,
         tax_rate: row.get(10)?,
         total_amount,
+        quantity: row.get(35)?,
+        unit: row.get(36)?,
+        unit_price: row.get(37)?,
         payment_method: row.get(11)?,
         payment_date: row.get(12)?,
         status: row.get(13)?,
@@ -203,9 +218,10 @@ pub fn get(r: &Reader, id: i64) -> Result<Expense> {
 }
 
 /// Whether a person can see and open this expense: its own, one they approved, any for an
-/// administrator, and a pending one for an approver.
+/// administrator who sees prices, and a pending one for an approver. A person without `see_prices`
+/// sees only their own rows and the rows they may approve.
 pub fn visible_to(user: &User, expense: &Expense) -> bool {
-    user.is_admin
+    (user.is_admin && user.see_prices())
         || expense.user_id == user.id
         || expense.approved_by == Some(user.id)
         || (expense.status == Status::Pending
@@ -440,11 +456,11 @@ pub fn create(
     let now = tx.now();
     tx.execute(
         "INSERT INTO expenses (user_id, project_id, client_id, title, description, category, amount,
-             currency_code, tax_amount, tax_rate, payment_method, payment_date, status, billable,
-             reimbursable, expense_date, receipt_path, receipt_number, vendor, notes, tags, created_at,
-             updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 'pending', ?13, ?14, ?15, ?16,
-             ?17, ?18, ?19, ?20, ?21, ?21)",
+             currency_code, tax_amount, tax_rate, quantity, unit, unit_price, payment_method, payment_date,
+             status, billable, reimbursable, expense_date, receipt_path, receipt_number, vendor, notes, tags,
+             created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, 'pending', ?16, ?17,
+             ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?24)",
         params![
             user_id,
             values.project_id,
@@ -456,6 +472,9 @@ pub fn create(
             values.currency_code,
             values.tax_amount,
             values.tax_rate,
+            values.quantity,
+            values.unit,
+            values.unit_price,
             values.payment_method,
             values.payment_date,
             values.billable,
@@ -489,8 +508,8 @@ pub fn update(tx: &Tx, old: &Expense, values: &ExpenseValues) -> Result<Expense>
              currency_code = ?5, tax_amount = ?6, tax_rate = ?7, payment_method = ?8,
              payment_date = ?9, billable = ?10, reimbursable = ?11, project_id = ?12, client_id = ?13,
              expense_date = ?14, receipt_path = ?15, receipt_number = ?16, vendor = ?17, notes = ?18,
-             tags = ?19, updated_at = ?20
-         WHERE id = ?21",
+             tags = ?19, quantity = ?20, unit = ?21, unit_price = ?22, updated_at = ?23
+         WHERE id = ?24",
         params![
             values.title.trim(),
             values.description,
@@ -511,6 +530,9 @@ pub fn update(tx: &Tx, old: &Expense, values: &ExpenseValues) -> Result<Expense>
             values.vendor,
             values.notes,
             rules::join_tags(&values.tags),
+            values.quantity,
+            values.unit,
+            values.unit_price,
             tx.now(),
             old.id
         ],
@@ -700,15 +722,12 @@ pub struct Dashboard {
     pub end_date: Date,
 }
 
-/// The dashboard of the own expenses, or of all for an administrator (`/expenses/dashboard`).
+/// The dashboard of the own expenses, or of all for an administrator who sees prices.
 pub fn dashboard(r: &Reader, user: &User, start: Date, end: Date) -> Result<Dashboard> {
-    let own = if user.is_admin {
-        ""
-    } else {
-        " AND user_id = ?"
-    };
+    let all = user.is_admin && user.see_prices();
+    let own = if all { "" } else { " AND user_id = ?" };
     let with_own = |mut values: Vec<Sql>| -> Vec<Sql> {
-        if !user.is_admin {
+        if !all {
             values.push(Sql::Integer(user.id));
         }
         values
@@ -775,7 +794,7 @@ pub fn dashboard(r: &Reader, user: &User, start: Date, end: Date) -> Result<Dash
     ]);
     let mut recent_q = r.prepare(&format!(
         "SELECT {SELECT} FROM {FROM} WHERE e.expense_date >= ? AND e.expense_date <= ?{} ORDER BY e.expense_date DESC, e.id DESC LIMIT 10",
-        if user.is_admin { "" } else { " AND e.user_id = ?" }
+        if all { "" } else { " AND e.user_id = ?" }
     ))?;
     let recent_expenses = recent_q
         .query_map(params_from_iter(recent_values), read_expense)?

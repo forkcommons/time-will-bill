@@ -1,0 +1,23 @@
+/* The chosen look of a person (`/api/v1/settings/look`): theme colours, accent, menu style, letters
+   and corner shape. The `--twb-*` variables are put on the page by the frame; `tokens.css` keeps the
+   plain colours that stand in when nothing was chosen. Light and dark each have their own readable
+   accent. */
+:root, [data-theme="light"] {
+  --accent: var(--twb-accent-light, #1b4d89);
+  --accent-strong: var(--twb-accent-strong-light, #133a6a);
+  --on-accent: var(--twb-on-accent-light, #ffffff);
+  --rail: var(--twb-rail, #102a4c);
+  --rail-text: var(--twb-rail-text, #d3def0);
+  --rail-muted: var(--twb-rail-muted, #a9bad6);
+  --rail-active: var(--twb-rail-active, #24467a);
+}
+[data-theme="dark"] {
+  --accent: var(--twb-accent-dark, #8ab4f0);
+  --accent-strong: var(--twb-accent-strong-dark, #abcaf5);
+  --on-accent: var(--twb-on-accent-dark, #0b1626);
+  --rail: var(--twb-rail, #090d16);
+  --rail-text: var(--twb-rail-text, #d3def0);
+  --rail-muted: var(--twb-rail-muted, #9aaac6);
+  --rail-active: var(--twb-rail-active, #1d2c49);
+}
+html { font-size: var(--twb-font-size, 16px); }

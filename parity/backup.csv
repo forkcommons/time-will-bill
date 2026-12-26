@@ -1,10 +1,10 @@
 id,where,note
 F00156,route:POST /api/v1/backups/restore;test:twb-backup::restore_brings_back_the_database_and_the_files,field backup_file or file; admin/manage_backups
-F00157,route:POST /api/v1/migration/wizard/{wizard_id}/execute;test:twb-backup::the_migration_wizard_stub_takes_a_source_and_needs_the_module,old stub endpoint kept
-F00158,route:POST /api/v1/migration/wizard/{wizard_id}/preview;test:twb-backup::the_migration_wizard_stub_takes_a_source_and_needs_the_module,old stub endpoint kept
-F00159,route:POST /api/v1/migration/wizard/start;test:twb-backup::the_migration_wizard_stub_takes_a_source_and_needs_the_module,old stub endpoint kept
+F00157,merged:F08889,the empty old wizard shell is gone; the real move-in from Harvest is area harvest (F08889)
+F00158,merged:F08889,the empty old wizard shell is gone; the real move-in from Harvest is area harvest (F08889)
+F00159,merged:F08889,the empty old wizard shell is gone; the real move-in from Harvest is area harvest (F08889)
 F00160,merged:F00164,restore is synchronous now; no token or progress poll
-F00161,route:POST /api/v1/migration/wizard/start;test:twb-backup::the_migration_wizard_stub_takes_a_source_and_needs_the_module,
+F00161,merged:F08889,the empty old wizard shell is gone; the real move-in from Harvest is area harvest (F08889)
 F00162,route:POST /api/v1/backups;screen:/backups;test:twb-backup::a_backup_holds_the_database_settings_and_files_and_can_be_downloaded,the screen creates the archive then downloads it
 F00163,route:DELETE /api/v1/backups/{filename};screen:/backups;test:twb-backup::a_backup_holds_the_database_settings_and_files_and_can_be_downloaded,
 F00164,route:POST /api/v1/backups/{filename}/restore;route:POST /api/v1/backups/restore;screen:/backups;test:twb-backup::restore_brings_back_the_database_and_the_files,
@@ -27,7 +27,7 @@ F00180,test:twb-backup::restore_brings_back_the_database_and_the_files,SQLite on
 F00181,none: old Flask startup flag SKIP_CREATE_ALL. the new program migrates the schema on open,
 F00182,none: old Flask startup flag DISABLE_LEGACY_MIGRATIONS. the new program migrates the schema on open,
 F00183,none: old Flask startup flag ENABLE_LEGACY_MIGRATIONS. the new program migrates the schema on open,
-F00184,route:POST /api/v1/migration/wizard/start;test:twb-backup::the_migration_wizard_stub_takes_a_source_and_needs_the_module,"toggl, harvest, csv"
+F00184,merged:F08889,the empty old wizard shell is gone; the real move-in from Harvest is area harvest (F08889)
 F00185,route:POST /api/v1/backups;test:twb-backup::a_backup_holds_the_database_settings_and_files_and_can_be_downloaded,old Flask CLI command; the archive is made by the screen and API
 F00186,route:POST /api/v1/backups;test:twb-backup::a_backup_holds_the_database_settings_and_files_and_can_be_downloaded,old CLI database copy; the archive holds the database snapshot
 F00187,route:POST /api/v1/backups/{filename}/restore;route:POST /api/v1/backups/restore;test:twb-backup::restore_brings_back_the_database_and_the_files,old CLI command; restore is made by the screen and API
