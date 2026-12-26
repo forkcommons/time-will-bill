@@ -1,0 +1,11 @@
+[package]
+name = "twb"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[[bin]]
+name = "twb"
+path = "src/main.rs"
