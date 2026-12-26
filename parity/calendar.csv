@@ -1,0 +1,151 @@
+id,where,note
+F02145,route:DELETE /api/v1/calendar/events/{id};test:twb-calendar::event_v1_api_creates_lists_changes_and_deletes,
+F02146,route:DELETE /api/calendar/events/{id};route:POST /api/calendar/events/{id};test:twb-calendar::session_events_create_move_resize_update_and_delete,
+F02147,route:GET /api/calendar/data;test:twb-calendar::the_calendar_data_shows_events_tasks_entries_holidays_and_time_off,
+F02148,route:GET /api/calendar/events;test:twb-calendar::the_calendar_data_shows_events_tasks_entries_holidays_and_time_off,old /api/calendar/events path kept
+F02149,route:GET /api/calendar/events/{id};test:twb-calendar::session_events_create_move_resize_update_and_delete,
+F02150,route:GET /api/summary/today;test:twb-calendar::today_summary_counts_the_local_day_of_the_person,
+F02151,route:GET /api/v1/calendar/events;test:twb-calendar::event_v1_api_creates_lists_changes_and_deletes,
+F02152,route:GET /api/v1/calendar/events/{id};test:twb-calendar::event_v1_api_creates_lists_changes_and_deletes,
+F02153,route:PUT /api/v1/calendar/events/{id};route:PATCH /api/v1/calendar/events/{id};test:twb-calendar::event_v1_api_creates_lists_changes_and_deletes,
+F02154,route:POST /api/calendar/events;test:twb-calendar::session_events_create_move_resize_update_and_delete,
+F02155,route:POST /api/calendar/events/{id}/move;test:twb-calendar::session_events_create_move_resize_update_and_delete,
+F02156,route:POST /api/calendar/events/{id}/resize;test:twb-calendar::session_events_create_move_resize_update_and_delete,
+F02157,route:POST /api/v1/notifications/dismiss;test:twb-frame::a_dismissed_notice_stays_away_for_that_day_and_person,the frame area owns notifications
+F02158,route:POST /api/v1/calendar/events;test:twb-calendar::event_v1_api_creates_lists_changes_and_deletes,
+F02159,route:PUT /api/calendar/events/{id};test:twb-calendar::session_events_create_move_resize_update_and_delete,
+F02160,route:GET /api/calendar/events;test:twb-calendar::the_calendar_data_shows_events_tasks_entries_holidays_and_time_off,"start, end, project_id, task_id, tags, include_*"
+F02161,route:POST /api/v1/calendar/events;test:twb-calendar::event_v1_api_creates_lists_changes_and_deletes,
+F02162,route:POST /api/calendar/events;screen:/calendar/new;test:twb-calendar::session_events_create_move_resize_update_and_delete,
+F02163,route:GET /api/calendar/data;test:twb-calendar::the_calendar_data_shows_events_tasks_entries_holidays_and_time_off,
+F02164,route:GET /api/v1/calendar/events;test:twb-calendar::event_v1_api_creates_lists_changes_and_deletes,
+F02165,screen:/calendar/new,date and time query parameters fill the new event form
+F02166,screen:/calendar,view and date query parameters
+F02167,route:POST /api/v1/calendar-integrations/{id}/disconnect;screen:/calendar/integrations,calendar integrations are in the calsync area
+F02168,screen:/calendar,
+F02169,screen:/calendar,
+F02170,screen:/calendar;route:GET /api/calendar/export,old /api/calendar/export path kept
+F02171,screen:/calendar/new,
+F02172,screen:/calendar,
+F02173,screen:/calendar,
+F02174,screen:/calendar,
+F02175,screen:/calendar,
+F02176,screen:/calendar,
+F02177,screen:/calendar,time entry dialog on a time slot
+F02178,screen:/calendar,time entry dialog on a time slot
+F02179,screen:/calendar,
+F02180,screen:/calendar,
+F02181,screen:/calendar/:id,
+F02182,screen:/calendar,
+F02183,screen:/calendar,
+F02184,screen:/calendar,
+F02185,screen:/calendar/:id,
+F02186,screen:/calendar,
+F02187,screen:/calendar,
+F02188,screen:/calendar,
+F02189,screen:/calendar,
+F02190,screen:/calendar,
+F02191,kit:Dialog,the keyboard help is the frame dialog
+F02192,screen:/calendar,
+F02193,screen:/calendar,
+F02194,screen:/calendar,
+F02195,screen:/calendar,
+F02196,screen:/recurring-blocks/new,recurring blocks are in the timerules area
+F02197,screen:/calendar;route:GET /api/v1/recurring-blocks,"opens the recurring blocks dialog, data from the timerules area"
+F02198,screen:/calendar;route:PUT /api/v1/settings/{page};setting:calendar_color_events,
+F02199,screen:/calendar,
+F02200,screen:/calendar,
+F02201,screen:/calendar/new;screen:/calendar/:id/edit,
+F02202,screen:/calendar,
+F02203,screen:/calendar,
+F02204,screen:/calendar;route:GET /api/calendar/export,
+F02205,kit:Dialog,close button of a dialog
+F02206,route:GET /api/v1/calendar/events/{id};test:twb-calendar::event_v1_api_creates_lists_changes_and_deletes,camelCase event reply
+F02207,test:twb-calendar::the_calendar_data_shows_events_tasks_entries_holidays_and_time_off,one item for each day of a holiday or time off
+F02208,route:GET /api/v1/calendar/options;test:twb-calendar::snap_minutes_follows_the_rounding_of_the_person,
+F02209,route:GET /api/calendar/data;test:twb-calendar::the_calendar_data_shows_events_tasks_entries_holidays_and_time_off,
+F02210,route:GET /api/calendar/data;test:twb-calendar::the_calendar_data_shows_events_tasks_entries_holidays_and_time_off,
+F02211,setting:calendar_default_view;test:twb-calendar::each_person_keeps_the_own_calendar_settings,
+F02212,merged:F10380,calendar integration service; built in the calsync area
+F02213,screen:/calendar;setting:calendar_default_view,
+F02214,screen:/calendar/new;route:GET /api/v1/calendar/options,eventTypes choice list
+F02215,screen:/calendar/new;route:GET /api/v1/calendar/options,reminderChoices choice list
+F02216,screen:/calendar,command goto-calendar in index.ts
+F02217,column:calendar_events.all_day,
+F02218,column:calendar_events.client_id,
+F02219,column:calendar_events.color,
+F02220,column:calendar_events.created_at,
+F02221,column:calendar_events.description,
+F02222,column:calendar_events.end_time,
+F02223,column:calendar_events.event_type,
+F02224,column:calendar_events.id,
+F02225,column:calendar_events.is_private,
+F02226,column:calendar_events.is_recurring,
+F02227,column:calendar_events.location,
+F02228,column:calendar_events.parent_event_id,
+F02229,column:calendar_events.project_id,
+F02230,column:calendar_events.recurrence_end_date,
+F02231,column:calendar_events.recurrence_rule,
+F02232,column:calendar_events.reminder_minutes,
+F02233,column:calendar_events.start_time,
+F02234,column:calendar_events.task_id,
+F02235,column:calendar_events.title,
+F02236,column:calendar_events.updated_at,
+F02237,column:calendar_events.user_id,
+F02238,test:twb-calendar::the_duration_and_the_project_colours_follow_the_old_rules,
+F02239,route:GET /api/calendar/data;test:twb-calendar::the_calendar_data_shows_events_tasks_entries_holidays_and_time_off,
+F02240,screen:/calendar,
+F02241,route:GET /api/v1/calendar/options;test:twb-calendar::snap_minutes_follows_the_rounding_of_the_person,
+F02242,merged:F10380,calendar integration service; built in the calsync area
+F02243,route:GET /api/calendar/data;test:twb-calendar::the_calendar_data_shows_events_tasks_entries_holidays_and_time_off,
+F02244,screen:/calendar/new,
+F02245,screen:/calendar/new,
+F02246,screen:/calendar/new,
+F02247,screen:/calendar/new,
+F02248,screen:/calendar/new,
+F02249,screen:/calendar/new,
+F02250,screen:/calendar/new,
+F02251,screen:/calendar/new,
+F02252,screen:/calendar/new,
+F02253,screen:/calendar/new,
+F02254,screen:/calendar/new,
+F02255,screen:/calendar/new,
+F02256,screen:/calendar/new,
+F02257,screen:/calendar/new,
+F02258,screen:/calendar/new,
+F02259,screen:/calendar/new,
+F02260,screen:/calendar/new,
+F02261,screen:/calendar/new,
+F02262,screen:/calendar,
+F02263,route:POST /api/calendar/events;route:PUT /api/calendar/events/{id};screen:/calendar/new,
+F02264,route:POST /api/calendar/events/{id};screen:/calendar/:id,
+F02265,route:GET /api/v1/calendar/events/{id};test:twb-calendar::event_v1_api_creates_lists_changes_and_deletes,
+F02266,merged:F10380,google calendar integration; built in the calsync area
+F02267,merged:F10380,outlook calendar integration; built in the calsync area
+F02268,merged:F10380,google calendar integration; built in the calsync area
+F02269,test:twb-calendar::the_calendar_data_shows_events_tasks_entries_holidays_and_time_off,
+F02270,merged:F10380,google calendar integration; built in the calsync area
+F02271,test:twb-calendar::session_events_create_move_resize_update_and_delete,instants are sent as UTC text in core::Instant
+F02272,test:twb-calendar::a_time_without_a_zone_is_the_office_wall_clock,
+F02273,merged:F10380,caldav integration; built in the calsync area
+F02274,merged:F10380,caldav integration; built in the calsync area
+F02275,merged:F10380,google calendar integration; built in the calsync area
+F02276,merged:F10380,outlook calendar integration; built in the calsync area
+F02277,merged:F10380,google calendar integration; built in the calsync area
+F02278,screen:/calendar,module calendar is declared in the calendar crate
+F02279,screen:/calendar,
+F02280,screen:/calendar/:id,
+F02281,screen:/calendar/:id/edit,
+F02282,screen:/calendar/new,
+F02283,screen:/calendar/integrations,calendar integrations are in the calsync area
+F02284,route:GET /api/v1/calendar-integrations/google/connect;screen:/calendar/integrations,calendar integrations are in the calsync area
+F02285,kit:Dialog,dialogs close with Escape
+F02286,setting:calendar_color_events;test:twb-calendar::each_person_keeps_the_own_calendar_settings,
+F02287,setting:calendar_color_tasks;test:twb-calendar::each_person_keeps_the_own_calendar_settings,
+F02288,setting:calendar_color_time_entries;test:twb-calendar::each_person_keeps_the_own_calendar_settings,
+F02289,setting:calendar_default_view;test:twb-calendar::each_person_keeps_the_own_calendar_settings,
+F02290,setting:ui_show_calendar;test:twb-calendar::each_person_keeps_the_own_calendar_settings,
+F02291,screen:/calendar,"day, week and month views with drag and drop in View.tsx"
+F02292,screen:/calendar;kit:Dialog,
+F02293,screen:/calendar,
+F02294,column:calendar_events.id,table calendar_events in crates/schema/migrations/calendar/0001_start.sql

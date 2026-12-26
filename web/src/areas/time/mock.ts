@@ -1,7 +1,6 @@
 // The pretend program for this area: used by `npm run dev`, the walk and tests.
 import { ok, paged, problem, type MockRoute } from "../../../mock/handle.ts";
 import type {
-  Approval,
   ClientChoice,
   Copied,
   DescriptionRule,
@@ -116,12 +115,11 @@ export function mock(): MockRoute[] {
     entry(3, addDays(base, -1), "09:00", "10:00"),
   ];
   let favourites = [{ id: 1, user_id: 1, project_id: 1, created_at: iso(Date.now()), project_name: "Example project" }];
-  const approvals: Approval[] = [
+  const approvals: { id: number; time_entry_id: number; status: string; requested_by: number; approved_by: number | null; requested_at: string; approved_at: string | null; rejected_at: string | null; request_comment: string | null; approval_comment: string | null; rejection_reason: string | null; parent_approval_id: number | null; approval_level: number }[] = [
     {
       id: 1, time_entry_id: 1, status: "pending", requested_by: 1, approved_by: null, requested_at: iso(Date.now() - 3600_000),
       approved_at: null, rejected_at: null, request_comment: "Please check", approval_comment: null, rejection_reason: null,
-      parent_approval_id: null, approval_level: 1, entry_user_id: 1, entry_user: "sam", project_name: "Example project",
-      client_name: "Example Client", task_name: "Design", work_date: base, start_time: `${base}T09:00:00Z`, duration_seconds: 5400, notes: "First pass through the annexes",
+      parent_approval_id: null, approval_level: 1,
     },
   ];
   let focus: FocusSession | null = {
@@ -302,6 +300,7 @@ export function mock(): MockRoute[] {
     templates,
     can_book_others: true,
     rule,
+    client_custom_fields: [{ field_key: "region", label: "Region", description: "Where the client is" }],
   });
 
   const addEntry = (body: Record<string, unknown>): Entry => {
@@ -365,6 +364,11 @@ export function mock(): MockRoute[] {
           if (q && !`${e.notes ?? ""} ${e.tags ?? ""} ${e.project ?? ""} ${e.task ?? ""}`.toLowerCase().includes(q)) return false;
           if (status && String(e.billable) !== status) return false;
           if (paid && String(e.paid) !== paid) return false;
+          const region = query.get("custom_field_region");
+          if (region) {
+            const clientId = e.client_id ?? projects.find((p) => p.id === e.project_id)?.client_id;
+            if ((clientId === 1 ? "north" : "south") !== region) return false;
+          }
           return true;
         });
         const pagedList = paged(list, query);
@@ -421,12 +425,10 @@ export function mock(): MockRoute[] {
       return ok({ message: "Time entry deleted successfully", success: true });
     }],
     ["POST", "/api/v1/time-entries/:id/request-approval", ({ params }) => {
-      const item: Approval = {
+      const item = {
         id: nextId++, time_entry_id: Number(params.id), status: "pending", requested_by: 1, approved_by: null,
         requested_at: iso(Date.now()), approved_at: null, rejected_at: null, request_comment: null, approval_comment: null,
-        rejection_reason: null, parent_approval_id: null, approval_level: 1, entry_user_id: 1, entry_user: "sam",
-        project_name: "Example project", client_name: "Example Client", task_name: "Design", work_date: base,
-        start_time: `${base}T09:00:00Z`, duration_seconds: 5400, notes: null,
+        rejection_reason: null, parent_approval_id: null, approval_level: 1,
       };
       approvals.push(item);
       return ok({ success: true, message: "Approval requested", approval: item });
@@ -450,6 +452,15 @@ export function mock(): MockRoute[] {
     // timesheet
     ["GET", "/api/v1/timesheet/day", ({ query }) => ok(dayView(query.get("date") || todayStr()))],
     ["GET", "/api/v1/timesheet/week", ({ query }) => ok(weekView(query.get("date") || todayStr()))],
+    ["POST", "/api/tasks/create", ({ body }) => {
+      const input = (body ?? {}) as { name?: string; project_id?: number };
+      const name = String(input.name ?? "").trim();
+      const projectId = Number(input.project_id);
+      if (!name || !projectId) return problem(400, "name and project_id are required");
+      const task = { id: Math.max(100, ...taskRows.map((row) => row.id)) + 1, project_id: projectId, name, status: "todo", closed: false, billable: true };
+      taskRows.push(task);
+      return ok({ success: true, id: task.id, name: task.name, task }, 201);
+    }],
     ["GET", "/api/v1/timesheet/projects/:project_id/tasks", ({ params }) => ok({ tasks: tasksFor(params.project_id) })],
     ["POST", "/api/v1/timesheet/entries", ({ body }) => {
       const input = body as Record<string, unknown>;
@@ -486,38 +497,9 @@ export function mock(): MockRoute[] {
       const copied: Copied = { created: 1, skipped: 0, entries: [entries[0]!], message: "Copied 1 entries from yesterday." };
       return ok(copied);
     }],
-    // approvals
+    // approvals (the rules live in the approvals area)
     ["GET", "/api/v1/time-entry-approvals", () => ok({ approvals: approvals.filter((a) => a.status === "pending") })],
     ["GET", "/api/v1/time-entry-approvals/mine", () => ok({ approvals: approvals.filter((a) => a.status === "pending" && a.requested_by === 1) })],
-    ["GET", "/api/v1/time-entry-approvals/:id", ({ params }) => {
-      const found = approvals.find((a) => a.id === Number(params.id));
-      return found ? ok({ approval: found }) : problem(404, "Approval not found");
-    }],
-    ["POST", "/api/v1/time-entry-approvals/:id/approve", ({ params, body }) => {
-      const found = approvals.find((a) => a.id === Number(params.id));
-      if (!found) return problem(404, "Approval not found");
-      found.status = "approved";
-      found.approval_comment = (body as { comment?: string }).comment ?? null;
-      return ok({ success: true, message: "Time entry approved", approval: found });
-    }],
-    ["POST", "/api/v1/time-entry-approvals/:id/reject", ({ params, body }) => {
-      const found = approvals.find((a) => a.id === Number(params.id));
-      if (!found) return problem(404, "Approval not found");
-      found.status = "rejected";
-      found.rejection_reason = (body as { reason?: string }).reason ?? null;
-      return ok({ success: true, message: "Time entry rejected", approval: found });
-    }],
-    ["POST", "/api/v1/time-entry-approvals/:id/cancel", ({ params }) => {
-      const found = approvals.find((a) => a.id === Number(params.id));
-      if (!found) return problem(404, "Approval not found");
-      found.status = "cancelled";
-      return ok({ success: true, message: "Approval cancelled", approval: found });
-    }],
-    ["POST", "/api/v1/time-entry-approvals/bulk-approve", ({ body }) => {
-      const ids = (body as { approval_ids?: number[] }).approval_ids ?? [];
-      for (const a of approvals.filter((x) => ids.includes(x.id))) a.status = "approved";
-      return ok({ success: true, message: `Approved ${ids.length} of ${ids.length} entries`, results: [] });
-    }],
     // focus
     ["GET", "/api/v1/focus-sessions/active", () => ok({ session: focus })],
     ["POST", "/api/v1/focus-sessions/start", ({ body }) => {

@@ -164,10 +164,11 @@ export function mock(): MockRoute[] {
   const dependencies: MockDependency[] = [
     { id: 1, task_id: 2, depends_on_id: 1, dependency_type: "finish_to_start", created_at: NOW },
   ];
-  const entries: TaskTimeEntry[] = [
+  let entries: TaskTimeEntry[] = [
     { id: 1, user_id: 1, user_name: "Sam Example", work_date: day(-1), start_time: `${day(-1)}T09:00:00Z`, end_time: `${day(-1)}T11:30:00Z`, duration_seconds: 9000, notes: "First pass through the annexes", billable: true },
     { id: 2, user_id: 2, user_name: "Alex Example", work_date: day(0), start_time: `${day(0)}T13:00:00Z`, end_time: `${day(0)}T14:00:00Z`, duration_seconds: 3600, notes: "Questions list", billable: false },
   ];
+  let runningTimer: { id: number; task_id: number | null; project_id: number | null } | null = null;
 
   const statusDisplay = (status: string) => kanban_columns.find((c) => c.key === status)?.label ?? status;
   const find = (id: string | undefined) => tasks.find((task) => task.id === Number(id));
@@ -330,8 +331,13 @@ export function mock(): MockRoute[] {
       const exactStatuses = statusParts.filter((s) => !["active", "open"].includes(s.toLowerCase()));
       const mine = ["1", "true", "on", "yes"].includes((query.get("mine") ?? "").toLowerCase());
       const priority = query.get("priority") ?? "";
-      const projectId = query.get("project_id") ? Number(query.get("project_id")) : null;
-      const assignedTo = query.get("assigned_to") ? Number(query.get("assigned_to")) : null;
+      const idList = (single: string, plural: string) => {
+        const multi = (query.get(plural) ?? "").split(",").map((value) => value.trim()).filter(Boolean).map(Number);
+        if (multi.length) return multi;
+        return query.get(single) ? [Number(query.get(single))] : [];
+      };
+      const projectIds = idList("project_id", "project_ids");
+      const assignedToIds = idList("assigned_to", "assigned_to_ids");
       const tag = (query.get("tags") ?? "").split(",").map((t) => t.trim()).filter(Boolean);
       const milestone = query.get("milestone_id") ? Number(query.get("milestone_id")) : null;
       const type = query.get("task_type") ?? "";
@@ -342,8 +348,8 @@ export function mock(): MockRoute[] {
         if (exactStatuses.length && !exactStatuses.includes(task.status)) return false;
         if (mine && !(task.created_by === 1 || task.assignee_ids.includes(1))) return false;
         if (priority && task.priority !== priority) return false;
-        if (projectId !== null && task.project_id !== projectId) return false;
-        if (assignedTo !== null && !task.assignee_ids.includes(assignedTo)) return false;
+        if (projectIds.length && !projectIds.includes(task.project_id)) return false;
+        if (assignedToIds.length && !assignedToIds.some((id) => task.assignee_ids.includes(id))) return false;
         if (tag.length && !tag.some((t) => (task.tags ?? "").toLowerCase().includes(t.toLowerCase()))) return false;
         if (milestone !== null && task.milestone_id !== milestone) return false;
         if (type === "assigned" && !task.assignee_ids.includes(1)) return false;
@@ -410,14 +416,16 @@ export function mock(): MockRoute[] {
       if (!task) return missing();
       const next = saveBody(task, body as Record<string, unknown>);
       tasks = tasks.map((t) => (t.id === task.id ? next : t));
-      return ok({ message: "Task updated successfully", task: next });
+      const moved = next.project_id !== task.project_id ? (entries.filter((entry) => entry.user_id === 1).length) : 0;
+      return ok({ message: "Task updated successfully", task: next, entries_moved: moved, entries_stayed: 0 });
     }],
     ["PATCH", "/api/v1/tasks/:id", ({ params, body }) => {
       const task = find(params.id);
       if (!task) return missing();
       const next = saveBody(task, body as Record<string, unknown>);
       tasks = tasks.map((t) => (t.id === task.id ? next : t));
-      return ok({ message: "Task updated successfully", task: next });
+      const moved = next.project_id !== task.project_id ? (entries.filter((entry) => entry.user_id === 1).length) : 0;
+      return ok({ message: "Task updated successfully", task: next, entries_moved: moved, entries_stayed: 0 });
     }],
     ["DELETE", "/api/v1/tasks/:id", ({ params }) => {
       const task = find(params.id);
@@ -488,7 +496,7 @@ export function mock(): MockRoute[] {
       const input = body as { task_ids?: unknown[]; project_id?: number };
       const ids = (input.task_ids ?? []).map(Number);
       tasks = tasks.map((t) => (ids.includes(t.id) ? refresh({ ...t, project_id: Number(input.project_id) }) : t));
-      const result: BulkResult = { success: true, updated: ids.length, skipped: 0, errors: [], message: `Successfully moved ${ids.length} task(s)`, entries_left: 0 };
+      const result: BulkResult = { success: true, updated: ids.length, skipped: 0, errors: [], message: `Successfully moved ${ids.length} task(s)`, entries_left: 0, entries_moved: entries.length, entries_stayed: 0 };
       return ok(result);
     }],
     ["POST", "/api/v1/tasks/:id/checklist", ({ params, body }) => {
@@ -625,6 +633,25 @@ export function mock(): MockRoute[] {
       milestones = milestones.filter((m) => m.id !== id);
       tasks = tasks.map((t) => (t.milestone_id === id ? refresh({ ...t, milestone_id: null, milestone_name: null }) : t));
       return ok({ success: true });
+    }],
+    ["GET", "/api/v1/timer/status", () => ok(runningTimer ? { active: true, timer: runningTimer } : { active: false, timer: null })],
+    ["POST", "/api/v1/timer/start", ({ body }) => {
+      const input = (body ?? {}) as { project_id?: number; task_id?: number };
+      runningTimer = { id: nextTask++, task_id: input.task_id ?? null, project_id: input.project_id ?? null };
+      return ok({ success: true, message: "Timer started successfully", timer: runningTimer }, 201);
+    }],
+    ["POST", "/api/v1/timer/stop", () => {
+      runningTimer = null;
+      return ok({ success: true, message: "Timer stopped successfully" });
+    }],
+    ["POST", "/api/v1/timer/resume/:id", ({ params }) => {
+      const found = entries.find((entry) => entry.id === Number(params.id));
+      runningTimer = { id: nextTask++, task_id: found ? 1 : null, project_id: 1 };
+      return ok({ success: true, message: "Timer resumed", timer: runningTimer }, 201);
+    }],
+    ["DELETE", "/api/v1/time-entries/:id", ({ params }) => {
+      entries = entries.filter((entry) => entry.id !== Number(params.id));
+      return ok({ success: true, message: "Time entry deleted successfully" });
     }],
     ["GET", "/api/v1/settings/tasks", () => ok(settings)],
     ["PUT", "/api/v1/settings/tasks", ({ body }) => {

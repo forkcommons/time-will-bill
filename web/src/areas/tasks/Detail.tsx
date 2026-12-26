@@ -84,8 +84,14 @@ export default function TaskDetailPage() {
     enabled: Boolean(id),
   });
   const options = useQuery({ queryKey: ["tasks", "options"], queryFn: () => api.get<TaskOptions>(optionsApi) });
+  const timer = useQuery({
+    queryKey: ["timer", "status"],
+    queryFn: () => api.get<{ active: boolean; timer?: { id?: number; task_id?: number | null } | null }>("/api/v1/timer/status"),
+    retry: false,
+  });
   useLive("task.", () => void query.refetch());
   const [askingDelete, setAskingDelete] = useState(false);
+  const [deletingEntry, setDeletingEntry] = useState<number | null>(null);
   const [confirm, setConfirm] = useState<{ status: string; title: string; text: string; label: string } | null>(null);
 
   if (!query.data) return query.error ? <ErrorBox error={query.error} retry={() => void query.refetch()} /> : <Loading />;
@@ -99,6 +105,18 @@ export default function TaskDetailPage() {
     await api.post(`${tasksApi}/${task.id}/status`, { status });
     await refresh();
     toast(t("Task status updated to {status}", { status: statusLabel(status) }));
+  };
+  const timerAction = async (path: string, body?: unknown) => {
+    try {
+      await api.post(path, body);
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ["timer", "status"] }),
+        client.invalidateQueries({ queryKey: ["tasks"] }),
+        client.invalidateQueries({ queryKey: ["time-entries"] }),
+      ]);
+    } catch (e) {
+      toast((e as Error).message, { tone: "bad" });
+    }
   };
   const removeTask = async () => {
     await api.del(`${tasksApi}/${task.id}`);
@@ -166,8 +184,16 @@ export default function TaskDetailPage() {
     ? Object.entries(task.custom_fields as Record<string, unknown>)
     : [];
   const assigneeNames = task.assignees.map((a) => a.display_name).join(", ");
+  const running = timer.data?.active ? timer.data.timer : null;
   const actions = (
     <>
+      {running && running.task_id === task.id ? (
+        <Button variant="danger" onClick={() => void timerAction("/api/v1/timer/stop")}>{t("Stop Timer")}</Button>
+      ) : !running ? (
+        <Button variant="primary" onClick={() => void timerAction("/api/v1/timer/start", { project_id: task.project_id, task_id: task.id })}>
+          {t("Start Timer")}
+        </Button>
+      ) : null}
       {permissions.edit && <LinkButton to={`/tasks/${task.id}/edit`} variant="primary">{t("Edit Task")}</LinkButton>}
       {statusButtons}
       {permissions.delete && <Button variant="danger" onClick={() => setAskingDelete(true)}>{t("Delete Task")}</Button>}
@@ -267,6 +293,7 @@ export default function TaskDetailPage() {
                     <th scope="col">{t("Duration")}</th>
                     <th scope="col">{t("User")}</th>
                     <th scope="col">{t("Notes")}</th>
+                    <th scope="col">{t("Actions")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -281,6 +308,13 @@ export default function TaskDetailPage() {
                         ) : (
                           <span className="muted">—</span>
                         )}
+                      </td>
+                      <td data-label={t("Actions")}>
+                        <Row>
+                          <Button small onClick={() => void timerAction(`/api/v1/timer/resume/${entry.id}`)}>{t("Resume")}</Button>
+                          <LinkButton to={`/time-entries/${entry.id}/edit`} small>{t("Edit")}</LinkButton>
+                          <Button small variant="danger" onClick={() => setDeletingEntry(entry.id)}>{t("Delete")}</Button>
+                        </Row>
                       </td>
                     </tr>
                   ))}
@@ -370,6 +404,20 @@ export default function TaskDetailPage() {
         lost={t("Are you sure you want to delete this task? This action cannot be undone. Time entries and comments must be removed first.")}
         onClose={() => setAskingDelete(false)}
         onDelete={removeTask}
+      />
+      <ConfirmDelete
+        open={deletingEntry !== null}
+        title={t("Delete time entry")}
+        lost={t("This time entry will be removed.")}
+        onClose={() => setDeletingEntry(null)}
+        onDelete={async () => {
+          if (deletingEntry === null) return;
+          await api.del(`/api/v1/time-entries/${deletingEntry}`);
+          setDeletingEntry(null);
+          toast(t("Entry deleted."));
+          await refresh();
+          await client.invalidateQueries({ queryKey: ["time-entries"] });
+        }}
       />
     </Stack>
   );

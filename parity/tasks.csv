@@ -34,7 +34,7 @@ F03573,column:issues.task_id;column:tasks.id,issues area links its issue to a ta
 F03574,route:GET /api/v1/tasks;test:twb-tasks::the_list_filters_sorts_and_counts,
 F03575,route:GET /api/v1/tasks;screen:/tasks;test:twb-tasks::the_list_filters_sorts_and_counts,
 F03576,route:GET /api/tasks;route:GET /api/projects/{project_id}/tasks,
-F03577,route:GET /api/v1/tasks;screen:/tasks;test:twb-tasks::the_list_filters_sorts_and_counts,?mine=1 tab My Tasks; task_type=assigned|created
+F03577,route:GET /api/v1/tasks;screen:/tasks;test:twb-tasks::the_list_filters_sorts_and_counts,?mine=1 tab My Tasks; task_type=assigned|created; multi filters on screen
 F03578,route:POST /api/v1/tasks/{id}/checklist/reorder,
 F03579,column:tasks.completed_at;column:tasks.status,reports area counts finished tasks by these columns
 F03580,column:time_entries.task_id;column:tasks.name,reports area sums hours per task
@@ -83,7 +83,7 @@ F03622,screen:/tasks,bulk delete
 F03623,screen:/tasks,bulk delete
 F03624,screen:/tasks/:id,delete task
 F03625,screen:/tasks/:id,delete task
-F03626,screen:/tasks/:id,entries are listed; editing and deleting a time entry belongs to the time area (not built)
+F03626,screen:/tasks/:id;route:DELETE /api/v1/time-entries/{id},time entries are listed with Edit, Resume and Delete
 F03627,screen:/milestones/:id/edit;screen:/projects/:projectId/milestones,edit milestone
 F03628,screen:/tasks/:id,edit task
 F03629,route:GET /api/v1/tasks/export;screen:/tasks,export CSV
@@ -99,8 +99,8 @@ F03638,screen:/tasks/:id,remove dependency
 F03639,screen:/tasks/:id,reopen
 F03640,screen:/projects/:projectId/milestones/new;screen:/milestones/:id/edit,save milestone
 F03641,screen:/tasks/:id,start
-F03642,screen:/tasks/:id,time entries are listed; the timer is the time area (not built)
-F03643,screen:/tasks/:id,the timer is the time area (not built)
+F03642,screen:/tasks;screen:/tasks/:id,Start Timer on My tasks and the task page
+F03643,screen:/tasks;screen:/tasks/:id,Stop Timer on My tasks and the task page
 F03644,screen:/tasks,link to tasks of the project and milestone
 F03645,screen:/tasks,filters
 F03646,screen:/tasks,filters
@@ -331,8 +331,8 @@ F03870,screen:/tasks;route:POST /api/v1/tasks/bulk-status,
 F03871,screen:/tasks/:id;route:DELETE /api/v1/tasks/{id},
 F03872,screen:/tasks/:id;route:DELETE /api/v1/tasks/{id}/dependencies/{dep_id},
 F03873,screen:/tasks/:id;route:POST /api/v1/tasks/{id}/status,
-F03874,screen:/tasks/:id,entries are listed; deleting a time entry is the time area (not built)
-F03875,screen:/tasks,stopping the timer is the time area (not built)
+F03874,screen:/tasks/:id;route:DELETE /api/v1/time-entries/{id},delete a time entry from the task page
+F03875,screen:/tasks;route:POST /api/v1/timer/stop,stop the timer from My tasks
 F03876,event:task.assigned;column:task_assignees.user_id,workflows area assigns through the assignee rows
 F03877,route:POST /api/v1/tasks;test:twb-tasks::saving_through_the_public_api_creates_and_updates_a_task,
 F03878,job:check_task_deadlines,the registry declares the jobs

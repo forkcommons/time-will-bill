@@ -1,6 +1,6 @@
 // Time entries overview: filters, bulk actions, inline edit of duration and notes, exports, approval requests.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import {
   api,
   Badge,
@@ -17,7 +17,7 @@ import {
   type Page,
 } from "../../kit";
 import { entriesApi, hm, InlineEdit, parseDurationText, StatusBadge } from "./parts.tsx";
-import type { Approval, Entry, FormOptions } from "./types/index.ts";
+import type { Entry, FormOptions } from "./types/index.ts";
 
 export default function EntriesPage() {
   const client = useQueryClient();
@@ -26,10 +26,32 @@ export default function EntriesPage() {
   const can = useCan();
   const canSeeAll = can("view_all_time_entries");
   const approvalsOn = me.modules.includes("time_approvals");
+  const [address, setAddress] = useSearchParams();
   const options = useQuery({ queryKey: ["time-entries", "options"], queryFn: () => api.get<FormOptions>(`${entriesApi}/options`) });
+  const customFields = options.data?.client_custom_fields ?? [];
+  const customParams: Record<string, string> = {};
+  for (const def of customFields) {
+    const key = `custom_field_${def.field_key}`;
+    const value = address.get(key) ?? "";
+    if (value.trim()) customParams[key] = value.trim();
+  }
+  const customKey = JSON.stringify(customParams);
+  const customQuery = new URLSearchParams(customParams).toString();
+  const setCustom = (name: string, value: string) => {
+    setAddress(
+      (old) => {
+        const next = new URLSearchParams(old);
+        if (value.trim()) next.set(name, value);
+        else next.delete(name);
+        next.delete("page");
+        return next;
+      },
+      { replace: true },
+    );
+  };
   const mine = useQuery({
     queryKey: ["approvals", "mine"],
-    queryFn: () => api.get<{ approvals: Approval[] }>("/api/v1/time-entry-approvals/mine"),
+    queryFn: () => api.get<{ approvals: { time_entry_id: number }[] }>("/api/v1/time-entry-approvals/mine"),
     enabled: approvalsOn,
     retry: false,
   });
@@ -62,9 +84,30 @@ export default function EntriesPage() {
           </>
         }
       />
+      {customFields.length > 0 && (
+        <div className="row table-tools">
+          {customFields.map((def) => {
+            const name = `custom_field_${def.field_key}`;
+            return (
+              <label key={def.field_key} className="filter">
+                <span>
+                  <span data-raw="">{def.label}</span> ({t("Client")})
+                </span>
+                <input
+                  type="text"
+                  value={address.get(name) ?? ""}
+                  placeholder={def.description ?? ""}
+                  onChange={(e) => setCustom(name, e.target.value)}
+                />
+              </label>
+            );
+          })}
+        </div>
+      )}
       <DataTable<Entry>
+        key={customKey}
         id="time-entries"
-        load={(params) => api.get<Page<Entry>>(entriesApi, params)}
+        load={(params) => api.get<Page<Entry>>(entriesApi, customQuery ? { ...params, ...customParams } : params)}
         filters={[
           ...(canSeeAll
             ? [{ name: "user_id", label: t("User"), options: (options.data?.users ?? []).map((u) => ({ value: String(u.id), label: u.display_name })) }]
@@ -77,8 +120,8 @@ export default function EntriesPage() {
           { name: "end_date", label: t("To"), type: "date" },
         ]}
         exports={[
-          { label: t("Export CSV"), path: `${entriesApi}/export/csv` },
-          { label: t("Export PDF"), path: `${entriesApi}/export/pdf` },
+          { label: t("Export CSV"), path: `${entriesApi}/export/csv${customQuery ? `?${customQuery}` : ""}` },
+          { label: t("Export PDF"), path: `${entriesApi}/export/pdf${customQuery ? `?${customQuery}` : ""}` },
         ]}
         actions={[
           {
