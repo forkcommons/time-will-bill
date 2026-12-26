@@ -443,7 +443,7 @@ async fn copying_a_project_copies_its_prices() {
     )
     .await;
     let line = LineInput {
-        user_id: Some(ann),
+        user_id: Some(Some(ann)),
         hourly_rate: Some("120".into()),
         ..LineInput::default()
     };
@@ -464,7 +464,7 @@ async fn copying_a_project_copies_its_prices() {
         "USD"
     );
     let again = LineInput {
-        user_id: Some(ann),
+        user_id: Some(Some(ann)),
         hourly_rate: Some("1".into()),
         effective_from: Some("2026-01-01".into()),
         ..LineInput::default()

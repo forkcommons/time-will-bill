@@ -2,10 +2,11 @@
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
-use twb_core::rusqlite::{OptionalExtension, Row, params};
+use twb_core::axum::http::StatusCode;
+use twb_core::rusqlite::{Connection, OptionalExtension, Row, params};
 use twb_core::{Change, Dec4, Error, Instant, Reader, Result, Tx};
 
-pub const CATEGORIES: [&str; 4] = ["product", "service", "material", "license"];
+pub const CATEGORIES: [&str; 5] = ["product", "service", "material", "license", "other"];
 
 #[derive(Debug, Clone, Serialize, TS)]
 pub struct Good {
@@ -52,6 +53,12 @@ pub struct GoodInput {
     #[serde(default)]
     #[ts(optional)]
     pub billable: Option<bool>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub currency_code: Option<String>,
+    #[serde(default)]
+    #[ts(optional, type = "number | null")]
+    pub stock_item_id: Option<Option<i64>>,
 }
 
 /// Where a new good lives.
@@ -115,6 +122,19 @@ pub fn total(goods: &[Good]) -> Result<Dec4> {
     Dec4::sum(goods.iter().map(|g| g.total_amount))
 }
 
+/// Total of all goods and of the billable ones.
+pub fn totals(goods: &[Good]) -> Result<(Dec4, Dec4)> {
+    let mut all = Dec4::ZERO;
+    let mut billable = Dec4::ZERO;
+    for good in goods {
+        all = all.add(good.total_amount)?;
+        if good.billable {
+            billable = billable.add(good.total_amount)?;
+        }
+    }
+    Ok((all, billable))
+}
+
 /// Total and number per category.
 pub fn by_category(goods: &[Good]) -> Result<Vec<(String, Dec4, i64)>> {
     let mut out: Vec<(String, Dec4, i64)> = Vec::new();
@@ -140,14 +160,28 @@ struct Values {
     total: Dec4,
     sku: Option<String>,
     billable: bool,
+    currency_code: Option<String>,
+    stock_item_id: Option<i64>,
 }
 
 fn text(value: &str, max: usize) -> Option<String> {
     Some(value.trim().chars().take(max).collect::<String>()).filter(|t| !t.is_empty())
 }
 
+fn check_stock(c: &Connection, id: i64) -> Result<()> {
+    let found: Option<i64> = c
+        .query_row("SELECT id FROM stock_items WHERE id = ?1", [id], |x| {
+            x.get(0)
+        })
+        .optional()?;
+    if found.is_none() {
+        return Err(Error::field("stock_item_id", "Stock item not found"));
+    }
+    Ok(())
+}
+
 /// The good's fields, checked; a field not sent keeps the old value.
-fn values(input: &GoodInput, old: Option<&Good>) -> Result<Values> {
+fn values(c: &Connection, input: &GoodInput, old: Option<&Good>) -> Result<Values> {
     let name = match (&input.name, old) {
         (Some(n), _) => text(n, 200),
         (None, Some(o)) => Some(o.name.clone()),
@@ -160,7 +194,7 @@ fn values(input: &GoodInput, old: Option<&Good>) -> Result<Values> {
             if !CATEGORIES.contains(&c.as_str()) {
                 return Err(Error::field(
                     "category",
-                    "Please choose one of the categories.",
+                    "Choose product, service, material, license or other.",
                 ));
             }
             c
@@ -181,7 +215,21 @@ fn values(input: &GoodInput, old: Option<&Good>) -> Result<Values> {
         Some(old.map_or(Dec4::from_int(1)?, |o| o.quantity)),
         "quantity",
     )?;
+    if quantity <= Dec4::ZERO {
+        return Err(Error::field("quantity", "Quantity must be positive"));
+    }
     let unit_price = number(input.unit_price, old.map(|o| o.unit_price), "unit_price")?;
+    let stock_item_id = match input.stock_item_id {
+        Some(value) => value,
+        None => old.and_then(|o| o.stock_item_id),
+    };
+    if let Some(id) = stock_item_id {
+        check_stock(c, id)?;
+    }
+    let currency_code = match input.currency_code.as_deref() {
+        Some(text) if !text.trim().is_empty() => Some(text.trim().to_owned()),
+        _ => old.map(|o| o.currency_code.clone()),
+    };
     Ok(Values {
         name,
         description: match &input.description {
@@ -199,10 +247,20 @@ fn values(input: &GoodInput, old: Option<&Good>) -> Result<Values> {
         billable: input
             .billable
             .unwrap_or_else(|| old.is_none_or(|o| o.billable)),
+        currency_code,
+        stock_item_id,
     })
 }
 
 fn insert(tx: &Tx, v: &Values, place: &Place) -> Result<Good> {
+    let currency = v
+        .currency_code
+        .clone()
+        .unwrap_or_else(|| place.currency_code.clone());
+    let stock = match v.stock_item_id {
+        Some(id) => Some(id),
+        None => place.stock_item_id,
+    };
     tx.execute(
         "INSERT INTO extra_goods (project_id, invoice_id, name, description, category, quantity, unit_price,
             total_amount, currency_code, billable, sku, stock_item_id, created_by, created_at, updated_at)
@@ -216,10 +274,10 @@ fn insert(tx: &Tx, v: &Values, place: &Place) -> Result<Good> {
             v.quantity,
             v.unit_price,
             v.total,
-            place.currency_code,
+            currency,
             v.billable,
             v.sku,
-            place.stock_item_id,
+            stock,
             place.created_by,
             tx.now()
         ],
@@ -230,16 +288,53 @@ fn insert(tx: &Tx, v: &Values, place: &Place) -> Result<Good> {
 }
 
 pub fn create(tx: &Tx, input: &GoodInput, place: &Place) -> Result<Good> {
-    insert(tx, &values(input, None)?, place)
+    insert(tx, &values(tx, input, None)?, place)
+}
+
+/// A good on a bill that is not a draft cannot change.
+fn not_locked(tx: &Tx, invoice_id: Option<i64>) -> Result<()> {
+    let Some(invoice_id) = invoice_id else {
+        return Ok(());
+    };
+    let status: Option<String> = tx
+        .query_row(
+            "SELECT status FROM invoices WHERE id = ?1",
+            [invoice_id],
+            |x| x.get(0),
+        )
+        .optional()?;
+    if status.as_deref().is_some_and(|s| s != "draft") {
+        return Err(Error::new(
+            StatusCode::BAD_REQUEST,
+            "good_invoiced",
+            "This good is on an issued invoice",
+        ));
+    }
+    Ok(())
 }
 
 pub fn update(tx: &Tx, id: i64, input: &GoodInput) -> Result<Good> {
     let old = get(tx, id)?;
-    let v = values(input, Some(&old))?;
+    not_locked(tx, old.invoice_id)?;
+    let v = values(tx, input, Some(&old))?;
     tx.execute(
         "UPDATE extra_goods SET name = ?1, description = ?2, category = ?3, quantity = ?4, unit_price = ?5,
-            total_amount = ?6, sku = ?7, billable = ?8, updated_at = ?9 WHERE id = ?10",
-        params![v.name, v.description, v.category, v.quantity, v.unit_price, v.total, v.sku, v.billable, tx.now(), id],
+            total_amount = ?6, sku = ?7, billable = ?8, currency_code = ?9, stock_item_id = ?10,
+            updated_at = ?11 WHERE id = ?12",
+        params![
+            v.name,
+            v.description,
+            v.category,
+            v.quantity,
+            v.unit_price,
+            v.total,
+            v.sku,
+            v.billable,
+            v.currency_code.unwrap_or_else(|| old.currency_code.clone()),
+            v.stock_item_id,
+            tx.now(),
+            id
+        ],
     )?;
     let good = get(tx, id)?;
     tx.log(
@@ -252,8 +347,35 @@ pub fn update(tx: &Tx, id: i64, input: &GoodInput) -> Result<Good> {
 
 pub fn delete(tx: &Tx, id: i64) -> Result<()> {
     let old = get(tx, id)?;
+    if old.project_id.is_some() && old.invoice_id.is_some() {
+        return Err(Error::new(
+            StatusCode::BAD_REQUEST,
+            "good_invoiced",
+            "Cannot delete extra good that has been added to an invoice",
+        ));
+    }
     tx.execute("DELETE FROM extra_goods WHERE id = ?1", [id])?;
     tx.log(Change::deleted("extra_good", id, &old.name).before(&old))
+}
+
+/// "Copy a project": its goods go to the copy, free, with the copier as their creator.
+pub fn copy_project(tx: &Tx, from: i64, to: i64, user_id: i64) -> Result<usize> {
+    let now = tx.now();
+    Ok(tx.execute(
+        "INSERT INTO extra_goods (project_id, invoice_id, name, description, category, quantity, unit_price,
+            total_amount, currency_code, billable, sku, stock_item_id, created_by, created_at, updated_at)
+         SELECT ?1, NULL, name, description, category, quantity, unit_price, total_amount, currency_code,
+            billable, sku, stock_item_id, ?2, ?3, ?3 FROM extra_goods WHERE project_id = ?4",
+        params![to, user_id, now, from],
+    )?)
+}
+
+/// Removes the goods of a project that is deleted.
+pub fn delete_for_project(tx: &Tx, project_id: i64) -> Result<usize> {
+    Ok(tx.execute(
+        "DELETE FROM extra_goods WHERE project_id = ?1",
+        [project_id],
+    )?)
 }
 
 fn move_to(tx: &Tx, id: i64, invoice: Option<i64>) -> Result<()> {

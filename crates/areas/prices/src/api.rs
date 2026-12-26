@@ -7,24 +7,29 @@ use twb_core::rusqlite::{OptionalExtension, params};
 use twb_core::serde_json::{Value, json};
 use twb_core::{Ctx, Dec4, Error, Json, Path, Query, Reader, Result, User};
 
+use crate::access::{self, ProjectInfo};
 use crate::costs::{self, CostEffect};
-use crate::lines::{self, Line, LineInput, List};
+use crate::fees::{self, FeeInput};
+use crate::goods::{self, GoodInput, Place};
+use crate::lines::{self, Line, LineInput, List, RateOverride};
 use crate::projectcosts::{self, CostInput, ProjectCost};
+use crate::recurring;
 use crate::snapshot::{self, Reach, Repriced};
 use crate::{fx, prepaid};
 
 // ---- access ----
 
 fn project_access(r: &Reader, user: &User, project_id: i64) -> Result<()> {
-    let found: Option<i64> = r
-        .query_row("SELECT id FROM projects WHERE id = ?1", [project_id], |x| {
-            x.get(0)
-        })
-        .optional()?;
-    if found.is_none() || !user.scope(r)?.allows_project(project_id) {
-        return Err(Error::not_found("Project not found"));
+    access::project_visible(r, user, project_id).map(|_| ())
+}
+
+/// The project, when this person may see it and change its prices.
+fn project_editable(r: &Reader, user: &User, project_id: i64) -> Result<ProjectInfo> {
+    let project = access::project_visible(r, user, project_id)?;
+    if !access::can_edit(user, project.created_by) {
+        return Err(Error::forbidden());
     }
-    Ok(())
+    Ok(project)
 }
 
 fn client_access(r: &Reader, user: &User, client_id: i64) -> Result<()> {
@@ -212,6 +217,534 @@ pub async fn delete_cost(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
     Ok(Json(
         json!({ "message": "Project cost deleted successfully" }),
     ))
+}
+
+// ---- recurring costs ----
+
+#[derive(Debug, Default, Deserialize)]
+pub struct RecurringQuery {
+    page: Option<u32>,
+    per_page: Option<u32>,
+    is_active: Option<String>,
+}
+
+pub async fn list_recurring(
+    c: Ctx,
+    Path(project_id): Path<i64>,
+    Query(which): Query<RecurringQuery>,
+) -> Result<Json<Value>> {
+    let user = c.user()?;
+    let reply = c
+        .read(move |r| {
+            project_access(r, &user, project_id)?;
+            let mut all = recurring::list(r, project_id)?;
+            if let Some(active) = which.is_active.as_deref() {
+                let wanted = active.trim().eq_ignore_ascii_case("true");
+                all.retain(|item| item.is_active == wanted);
+            }
+            let total = all.len() as u32;
+            let per_page = which.per_page.unwrap_or(50).clamp(1, 100);
+            let number = which.page.unwrap_or(1).max(1);
+            let pages = total.div_ceil(per_page);
+            let start = ((number - 1) as usize).saturating_mul(per_page as usize);
+            let items: Vec<_> = all
+                .into_iter()
+                .skip(start)
+                .take(per_page as usize)
+                .collect();
+            let pagination = Pagination {
+                page: number,
+                per_page,
+                total,
+                pages,
+                has_next: number < pages,
+                has_prev: number > 1,
+                next_page: (number < pages).then(|| number + 1),
+                prev_page: (number > 1).then(|| number - 1),
+            };
+            Ok(json!({ "recurring_costs": items, "pagination": pagination }))
+        })
+        .await?;
+    Ok(Json(reply))
+}
+
+pub async fn create_recurring(
+    c: Ctx,
+    Path(project_id): Path<i64>,
+    Json(body): Json<Value>,
+) -> Result<(StatusCode, Json<Value>)> {
+    let user = c.user()?;
+    let item = c
+        .write(move |tx| recurring::create(tx, &user, project_id, &body))
+        .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({
+            "message": "Recurring project cost created successfully",
+            "recurring_cost": item,
+        })),
+    ))
+}
+
+pub async fn get_recurring(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
+    let user = c.user()?;
+    let item = c
+        .read(move |r| {
+            let Some(item) = recurring::find(r, id)? else {
+                return Err(Error::not_found("Recurring cost not found"));
+            };
+            project_access(r, &user, item.project_id)?;
+            Ok(item)
+        })
+        .await?;
+    Ok(Json(json!({ "recurring_cost": item })))
+}
+
+pub async fn update_recurring(
+    c: Ctx,
+    Path(id): Path<i64>,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>> {
+    let user = c.user()?;
+    let item = c
+        .write(move |tx| recurring::update(tx, &user, id, &body))
+        .await?;
+    Ok(Json(json!({
+        "message": "Recurring project cost updated successfully",
+        "recurring_cost": item,
+    })))
+}
+
+pub async fn delete_recurring(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
+    let user = c.user()?;
+    c.write(move |tx| recurring::delete(tx, &user, id)).await?;
+    Ok(Json(
+        json!({"message": "Recurring cost deleted successfully"}),
+    ))
+}
+
+pub async fn generate_recurring_now(
+    c: Ctx,
+    Path((project_id, id)): Path<(i64, i64)>,
+) -> Result<Json<Value>> {
+    let user = c.user()?;
+    let cost_id = c
+        .write(move |tx| {
+            let Some(item) = recurring::find(tx, id)? else {
+                return Err(Error::not_found("Recurring cost not found"));
+            };
+            if item.project_id != project_id {
+                return Err(Error::not_found("Recurring cost not found"));
+            }
+            recurring::generate_now(tx, &user, id)
+        })
+        .await?;
+    Ok(Json(json!({"success": true, "cost_id": cost_id})))
+}
+
+pub async fn recurring_costs_job(app: twb_core::App) -> Result<()> {
+    app.write(|tx| {
+        recurring::generate_due(tx)?;
+        Ok(())
+    })
+    .await
+}
+
+// ---- extra goods ----
+
+pub async fn list_goods(c: Ctx, Path(project_id): Path<i64>) -> Result<Json<Value>> {
+    let user = c.user()?;
+    let reply = c
+        .read(move |r| {
+            project_access(r, &user, project_id)?;
+            let goods = goods::list(r, Some(project_id), None, false)?;
+            let (total_amount, billable_amount) = goods::totals(&goods)?;
+            let count = goods.len();
+            Ok(json!({
+                "goods": goods,
+                "total_amount": total_amount,
+                "billable_amount": billable_amount,
+                "count": count,
+            }))
+        })
+        .await?;
+    Ok(Json(reply))
+}
+
+pub async fn create_good(
+    c: Ctx,
+    Path(project_id): Path<i64>,
+    Json(input): Json<GoodInput>,
+) -> Result<(StatusCode, Json<Value>)> {
+    let user = c.user()?;
+    let good = c
+        .write(move |tx| {
+            project_access(tx, &user, project_id)?;
+            let currency = crate::currency_for(tx, Some(project_id), None)?;
+            let place = Place {
+                project_id: Some(project_id),
+                invoice_id: None,
+                currency_code: currency,
+                created_by: user.id,
+                stock_item_id: None,
+            };
+            goods::create(tx, &input, &place)
+        })
+        .await?;
+    Ok((StatusCode::CREATED, Json(json!({ "good": good }))))
+}
+
+fn good_in_project(r: &Reader, user: &User, project_id: i64, good_id: i64) -> Result<goods::Good> {
+    let good = goods::get(r, good_id).map_err(|_| Error::not_found("Extra good not found"))?;
+    if good.project_id != Some(project_id) {
+        return Err(Error::not_found("Extra good not found"));
+    }
+    project_access(r, user, project_id)?;
+    if !(user.is_admin || good.created_by == user.id) {
+        return Err(Error::forbidden());
+    }
+    Ok(good)
+}
+
+pub async fn update_good(
+    c: Ctx,
+    Path((project_id, good_id)): Path<(i64, i64)>,
+    Json(input): Json<GoodInput>,
+) -> Result<Json<Value>> {
+    let user = c.user()?;
+    let good = c
+        .write(move |tx| {
+            good_in_project(tx, &user, project_id, good_id)?;
+            goods::update(tx, good_id, &input)
+        })
+        .await?;
+    Ok(Json(json!({ "good": good })))
+}
+
+pub async fn delete_good(
+    c: Ctx,
+    Path((project_id, good_id)): Path<(i64, i64)>,
+) -> Result<Json<Value>> {
+    let user = c.user()?;
+    c.write(move |tx| {
+        good_in_project(tx, &user, project_id, good_id)?;
+        goods::delete(tx, good_id)
+    })
+    .await?;
+    Ok(Json(json!({"message": "Extra good deleted successfully"})))
+}
+
+// ---- fixed fees ----
+
+fn fee_project(r: &Reader, user: &User, project_id: i64) -> Result<ProjectInfo> {
+    let project = access::project_visible(r, user, project_id)?;
+    if !access::can_edit(user, project.created_by) {
+        return Err(Error::forbidden());
+    }
+    if !project.is_fixed_fee {
+        return Err(Error::not_found("Fixed fee project not found"));
+    }
+    Ok(project)
+}
+
+fn text_of<'a>(body: &'a Value, key: &str) -> &'a str {
+    body.get(key).and_then(|v| v.as_str()).unwrap_or("")
+}
+
+fn fee_input(body: &Value, date_key: &str) -> FeeInput {
+    FeeInput {
+        name: text_of(body, "name").to_owned(),
+        fee_date: text_of(body, date_key).to_owned(),
+        amount: body.get("amount").cloned().unwrap_or(Value::Null),
+    }
+}
+
+pub async fn create_fee(
+    c: Ctx,
+    Path(project_id): Path<i64>,
+    Json(body): Json<Value>,
+) -> Result<(StatusCode, Json<Value>)> {
+    let user = c.user()?;
+    let fee = c
+        .write(move |tx| {
+            fee_project(tx, &user, project_id)?;
+            fees::create(tx, project_id, &fee_input(&body, "fee_date"), Some(user.id))
+        })
+        .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({"message": "Fee added", "fee": fee})),
+    ))
+}
+
+pub async fn create_monthly_fees(
+    c: Ctx,
+    Path(project_id): Path<i64>,
+    Json(body): Json<Value>,
+) -> Result<(StatusCode, Json<Value>)> {
+    let user = c.user()?;
+    let fees = c
+        .write(move |tx| {
+            fee_project(tx, &user, project_id)?;
+            if text_of(&body, "first_date").trim().is_empty() {
+                return Err(Error::field("first_date", "Choose the first date"));
+            }
+            let months = body.get("months").and_then(|v| v.as_i64()).ok_or_else(|| {
+                Error::field("months", "Enter the number of months, from 1 to 60")
+            })?;
+            fees::create_monthly(
+                tx,
+                project_id,
+                &fee_input(&body, "first_date"),
+                months,
+                Some(user.id),
+            )
+        })
+        .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({"message": "Monthly fees added", "fees": fees})),
+    ))
+}
+
+pub async fn update_fee(
+    c: Ctx,
+    Path((project_id, fee_id)): Path<(i64, i64)>,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>> {
+    let user = c.user()?;
+    let fee = c
+        .write(move |tx| {
+            let old = fees::get(tx, fee_id).map_err(|_| Error::not_found("Fee not found"))?;
+            if old.project_id != project_id {
+                return Err(Error::not_found("Fee not found"));
+            }
+            fee_project(tx, &user, project_id)?;
+            fees::update(tx, fee_id, &fee_input(&body, "fee_date"))
+        })
+        .await?;
+    Ok(Json(json!({"message": "Fee saved", "fee": fee})))
+}
+
+pub async fn delete_fee(
+    c: Ctx,
+    Path((project_id, fee_id)): Path<(i64, i64)>,
+) -> Result<Json<Value>> {
+    let user = c.user()?;
+    c.write(move |tx| {
+        let old = fees::get(tx, fee_id).map_err(|_| Error::not_found("Fee not found"))?;
+        if old.project_id != project_id {
+            return Err(Error::not_found("Fee not found"));
+        }
+        fee_project(tx, &user, project_id)?;
+        fees::delete(tx, fee_id)
+    })
+    .await?;
+    Ok(Json(json!({"message": "Fee deleted"})))
+}
+
+// ---- project price lines (`rate_overrides`) ----
+
+fn sent<'de, D, T>(d: D) -> std::result::Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::Deserialize<'de>,
+{
+    Option::<T>::deserialize(d).map(Some)
+}
+
+fn opt_id<'de, D>(d: D) -> std::result::Result<Option<i64>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    match Option::<Value>::deserialize(d)? {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Number(n)) => n
+            .as_i64()
+            .map(Some)
+            .ok_or_else(|| serde::de::Error::custom("user_id must be an integer or null")),
+        Some(Value::String(text)) if text.trim().is_empty() => Ok(None),
+        Some(Value::String(text)) => text
+            .trim()
+            .parse::<i64>()
+            .map(Some)
+            .map_err(|_| serde::de::Error::custom("user_id must be an integer or null")),
+        Some(_) => Err(serde::de::Error::custom(
+            "user_id must be an integer or null",
+        )),
+    }
+}
+
+fn sent_opt_id<'de, D>(d: D) -> std::result::Result<Option<Option<i64>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    opt_id(d).map(Some)
+}
+
+#[derive(Debug, Deserialize, TS)]
+pub struct RateOverrideInput {
+    #[serde(default, deserialize_with = "opt_id")]
+    #[ts(type = "number | null")]
+    pub user_id: Option<i64>,
+    #[serde(default)]
+    pub hourly_rate: Option<Dec4>,
+    #[serde(default)]
+    pub effective_from: Option<String>,
+    #[serde(default)]
+    pub effective_to: Option<String>,
+}
+
+#[derive(Debug, Deserialize, TS)]
+pub struct RateOverrideChange {
+    #[serde(default, deserialize_with = "sent_opt_id")]
+    #[ts(optional, type = "number | null")]
+    pub user_id: Option<Option<i64>>,
+    #[serde(default)]
+    pub hourly_rate: Option<Dec4>,
+    #[serde(default, deserialize_with = "sent")]
+    #[ts(optional)]
+    pub effective_from: Option<Option<String>>,
+    #[serde(default, deserialize_with = "sent")]
+    #[ts(optional)]
+    pub effective_to: Option<Option<String>>,
+}
+
+fn price_of(rate: Dec4) -> Value {
+    Value::String(rate.to_string())
+}
+
+pub async fn list_rate_overrides(c: Ctx, Path(project_id): Path<i64>) -> Result<Json<Value>> {
+    let user = c.user()?;
+    let list = c
+        .read(move |r| {
+            project_access(r, &user, project_id)?;
+            let lines = lines::lines(r, List::Project, Some(project_id))?;
+            Ok(lines.into_iter().map(RateOverride::of).collect::<Vec<_>>())
+        })
+        .await?;
+    Ok(Json(json!({ "rate_overrides": list })))
+}
+
+pub async fn create_rate_override(
+    c: Ctx,
+    Path(project_id): Path<i64>,
+    Json(input): Json<RateOverrideInput>,
+) -> Result<(StatusCode, Json<Value>)> {
+    let user = c.user()?;
+    let rate = c
+        .write(move |tx| {
+            project_editable(tx, &user, project_id)?;
+            let line = LineInput {
+                user_id: Some(input.user_id),
+                hourly_rate: input.hourly_rate.map(price_of),
+                effective_from: input.effective_from,
+                effective_to: input.effective_to,
+            };
+            let line = lines::add(tx, List::Project, Some(project_id), &line)?;
+            Ok(RateOverride::of(line))
+        })
+        .await?;
+    Ok((StatusCode::CREATED, Json(json!({ "rate_override": rate }))))
+}
+
+fn project_line(r: &Reader, id: i64) -> Result<Line> {
+    lines::line(r, List::Project, id).map_err(|e| {
+        if e.status == StatusCode::NOT_FOUND {
+            Error::not_found("RateOverride not found")
+        } else {
+            e
+        }
+    })
+}
+
+pub async fn get_rate_override(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
+    let user = c.user()?;
+    let rate = c
+        .read(move |r| {
+            let line = project_line(r, id)?;
+            project_access(r, &user, line.project_id.unwrap_or_default())?;
+            Ok(RateOverride::of(line))
+        })
+        .await?;
+    Ok(Json(json!({ "rate_override": rate })))
+}
+
+pub async fn update_rate_override(
+    c: Ctx,
+    Path(id): Path<i64>,
+    Json(input): Json<RateOverrideChange>,
+) -> Result<Json<Value>> {
+    let user = c.user()?;
+    let rate = c
+        .write(move |tx| {
+            let old = project_line(tx, id)?;
+            project_editable(tx, &user, old.project_id.unwrap_or_default())?;
+            let date = |sent: Option<Option<String>>| match sent {
+                None => None,
+                Some(None) => Some(String::new()),
+                Some(Some(text)) => Some(text),
+            };
+            let line = LineInput {
+                user_id: input.user_id,
+                hourly_rate: input.hourly_rate.map(price_of),
+                effective_from: date(input.effective_from),
+                effective_to: date(input.effective_to),
+            };
+            let line = lines::update(tx, List::Project, id, &line)?;
+            Ok(RateOverride::of(line))
+        })
+        .await?;
+    Ok(Json(json!({ "rate_override": rate })))
+}
+
+pub async fn delete_rate_override(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
+    let user = c.user()?;
+    c.write(move |tx| {
+        let old = project_line(tx, id)?;
+        project_editable(tx, &user, old.project_id.unwrap_or_default())?;
+        lines::remove(tx, List::Project, id)?;
+        Ok(())
+    })
+    .await?;
+    Ok(Json(
+        json!({"message": "Rate override deleted successfully"}),
+    ))
+}
+
+// ---- project reprice ----
+
+pub async fn reprice_project_preview(
+    c: Ctx,
+    Path(project_id): Path<i64>,
+) -> Result<Json<Repriced>> {
+    let user = c.user()?;
+    let result = c
+        .write(move |tx| {
+            project_editable(tx, &user, project_id)?;
+            let reach = Reach {
+                project_id: Some(project_id),
+                ..Reach::default()
+            };
+            snapshot::reprice_unbilled(tx, &reach, true)
+        })
+        .await?;
+    Ok(Json(result))
+}
+
+pub async fn reprice_project_apply(c: Ctx, Path(project_id): Path<i64>) -> Result<Json<Repriced>> {
+    let user = c.user()?;
+    let result = c
+        .write(move |tx| {
+            project_editable(tx, &user, project_id)?;
+            let reach = Reach {
+                project_id: Some(project_id),
+                ..Reach::default()
+            };
+            snapshot::reprice_unbilled(tx, &reach, false)
+        })
+        .await?;
+    Ok(Json(result))
 }
 
 // ---- cost per person ----

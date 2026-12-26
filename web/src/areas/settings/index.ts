@@ -1,6 +1,6 @@
 import { msg } from "../../kit/t.ts";
 import type { Area } from "../../kit/area.ts";
-import { lookFields, notificationFields, officeFields, profileFields } from "./pages.ts";
+import { lookFields, notificationFields, officeFields } from "./pages.ts";
 
 export const routes: Area["routes"] = [
   { path: "/admin", permission: "manage_settings", load: () => import("./Admin.tsx") },
@@ -15,7 +15,6 @@ export const routes: Area["routes"] = [
   { path: "/settings/clear-cache", permission: "manage_settings", load: () => import("./ClearCache.tsx") },
   { path: "/settings/look", load: () => import("./Look.tsx") },
   { path: "/settings/notifications", load: () => import("./Notifications.tsx") },
-  { path: "/settings/profile", load: () => import("./Profile.tsx") },
   { path: "/about", load: () => import("./About.tsx") },
   { path: "/help", load: () => import("./Help.tsx") },
 ];
@@ -40,7 +39,6 @@ export const commands: Area["commands"] = [
 ];
 
 export const settingsPages: Area["settingsPages"] = [
-  { id: "profile", title: msg("Profile"), intro: msg("Your name and e-mail address."), scope: "you", path: "/api/v1/settings/profile", fields: profileFields },
   { id: "notifications", title: msg("Notifications"), intro: msg("Choose which mails the program sends you."), scope: "you", path: "/api/v1/settings/notifications", fields: notificationFields },
   { id: "look", title: msg("Look"), intro: msg("Choose the theme, the accent colour and the size of the letters."), scope: "you", path: "/api/v1/settings/look", fields: lookFields },
 ];

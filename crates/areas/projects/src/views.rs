@@ -7,8 +7,11 @@ use ts_rs::TS;
 use twb_core::rusqlite::params;
 use twb_core::{Date, Dec4, Instant, Reader, Result, User};
 
-use crate::extras::{self, Attachment, Cost, Fee, Milestone, RateOverride};
+use crate::extras::{self, Attachment, Milestone};
 use crate::store::{self, Project};
+use twb_prices::fees::Fee;
+use twb_prices::lines::RateOverride;
+use twb_prices::projectcosts::{self as price_costs, ProjectCost, Which};
 
 #[derive(Debug, Clone, Serialize, TS)]
 pub struct Pagination {
@@ -105,11 +108,14 @@ pub struct ProjectDetail {
     pub time_entries_pagination: Pagination,
     pub tasks: Vec<TaskRow>,
     pub comments: Vec<CommentRow>,
-    pub recent_costs: Vec<Cost>,
+    pub recent_costs: Vec<ProjectCost>,
     pub total_costs_count: i64,
     pub user_totals: Vec<UserTotal>,
     pub fees: Vec<Fee>,
     pub fees_total: Dec4,
+    pub goods_total: Dec4,
+    pub goods_billable_total: Dec4,
+    pub goods_count: i64,
     pub attachments: Vec<Attachment>,
     pub milestones: Vec<Milestone>,
     pub rate_overrides: Vec<RateOverride>,
@@ -263,29 +269,26 @@ pub fn detail(
     let (entries, time_entries_pagination) = entries_of_project(r, project_id, page, per_page)?;
     let tasks = tasks_of_project(r, project_id)?;
     let comments = comments_of_project(r, project_id)?;
-    let costs = extras::list_costs(
-        r,
-        project_id,
-        &extras::CostFilter {
-            start_date: None,
-            end_date: None,
-            category_id: None,
-            category: None,
-        },
-    )?;
+    let costs = price_costs::of_project(r, project_id, &Which::default())?;
     let total_costs_count = costs.len() as i64;
-    let recent_costs: Vec<Cost> = costs.into_iter().take(5).collect();
+    let recent_costs: Vec<ProjectCost> = costs.into_iter().take(5).collect();
     let user_totals = user_totals_of_project(r, project_id)?;
-    let (fees, fees_total) = if fixed {
-        let list = extras::list_fees(r, project_id)?;
-        let total = extras::fees_total(&list)?;
-        (list, total)
+    let fees = if fixed {
+        twb_prices::fees::of_project(r, project_id)?
     } else {
-        (Vec::new(), Dec4::ZERO)
+        Vec::new()
     };
+    let fees_total = twb_prices::fees::total(&fees)?;
+    let goods = twb_prices::goods::list(r, Some(project_id), None, false)?;
+    let (goods_total, goods_billable_total) = twb_prices::goods::totals(&goods)?;
+    let goods_count = goods.len() as i64;
     let attachments = extras::list_attachments(r, project_id)?;
     let milestones = extras::list_milestones(r, project_id, r.today()?)?;
-    let rate_overrides = extras::list_rates(r, project_id)?;
+    let rate_overrides =
+        twb_prices::lines::lines(r, twb_prices::lines::List::Project, Some(project_id))?
+            .into_iter()
+            .map(RateOverride::of)
+            .collect();
     Ok(ProjectDetail {
         project,
         entries,
@@ -297,6 +300,9 @@ pub fn detail(
         user_totals,
         fees,
         fees_total,
+        goods_total,
+        goods_billable_total,
+        goods_count,
         attachments,
         milestones,
         rate_overrides,

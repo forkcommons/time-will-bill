@@ -28,7 +28,7 @@ it("shows the project list with its types and statuses", async () => {
   expect((await screen.findAllByText("Archived")).length).toBeGreaterThan(0);
 });
 
-it("shows the project page with entries, fees and attachments", async () => {
+it("shows the project page with price totals and links", async () => {
   vi.stubGlobal("fetch", mockFetch(mock()));
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -38,5 +38,7 @@ it("shows the project page with entries, fees and attachments", async () => {
   expect((await screen.findAllByText("Fixed Fees")).length).toBeGreaterThan(0);
   expect((await screen.findAllByText("Milestones (2)")).length).toBeGreaterThan(0);
   expect((await screen.findAllByText("spec.pdf")).length).toBeGreaterThan(0);
-  expect((await screen.findAllByText("Design stage")).length).toBeGreaterThan(0);
+  expect((await screen.findAllByText("Extra Goods")).length).toBeGreaterThan(0);
+  expect(screen.getAllByRole("link", { name: "Fixed Fees" })[0]!.getAttribute("href")).toBe("/projects/1/fees");
+  expect(screen.getAllByRole("link", { name: "Extra Goods" })[0]!.getAttribute("href")).toBe("/projects/1/goods");
 });

@@ -390,6 +390,7 @@ pub struct Registry {
 
 impl Registry {
     /// Puts the areas together. A mistake in a declaration is an error here, at the start and in every test.
+    /// Every double declaration is collected, so one message names all of them.
     pub(crate) fn build(areas: Vec<Area>) -> Result<Registry, String> {
         let mut r = Registry {
             routes: Vec::new(),
@@ -417,7 +418,19 @@ impl Registry {
                 },
             );
         }
-        let mut seen = HashSet::new();
+        let mut errors: Vec<String> = Vec::new();
+        let mut route_owner: std::collections::HashMap<(&'static str, &'static str), &'static str> =
+            std::collections::HashMap::new();
+        let mut permission_owner: std::collections::HashMap<&'static str, &'static str> =
+            std::collections::HashMap::new();
+        let mut setting_owner: std::collections::HashMap<&'static str, &'static str> =
+            std::collections::HashMap::new();
+        let mut page_owner: std::collections::HashMap<&'static str, &'static str> =
+            std::collections::HashMap::new();
+        let mut job_owner: std::collections::HashMap<&'static str, &'static str> =
+            std::collections::HashMap::new();
+        let mut event_owner: std::collections::HashMap<&'static str, &'static str> =
+            std::collections::HashMap::new();
         let mut used = Vec::new();
         let of_areas: HashSet<(&str, &str)> = areas
             .iter()
@@ -428,37 +441,66 @@ impl Registry {
         for area in areas {
             let name = area.name;
             for p in area.permissions {
+                if let Some(first) = permission_owner.get(p.name) {
+                    errors.push(format!(
+                        "{name}: permission {} is declared twice (also in {first})",
+                        p.name
+                    ));
+                    continue;
+                }
                 if r.permissions.insert(p.name, p).is_some() {
-                    return Err(format!("{name}: permission {} is declared twice", p.name));
+                    errors.push(format!("{name}: permission {} is declared twice", p.name));
+                } else {
+                    permission_owner.insert(p.name, name);
                 }
             }
             for s in area.settings {
-                if r.settings.insert(s.key, s).is_some() {
-                    return Err(format!("{name}: setting {} is declared twice", s.key));
+                if let Some(first) = setting_owner.get(s.key) {
+                    errors.push(format!(
+                        "{name}: setting {} is declared twice (also in {first})",
+                        s.key
+                    ));
+                    continue;
+                }
+                if r.settings.contains_key(s.key) {
+                    errors.push(format!("{name}: setting {} is declared twice", s.key));
+                } else {
+                    r.settings.insert(s.key, s);
+                    setting_owner.insert(s.key, name);
                 }
                 used.push((name, Rule::Permission(s.changed_by)));
             }
             for (id, keys) in area.pages {
+                if let Some(first) = page_owner.get(id) {
+                    errors.push(format!(
+                        "{name}: settings page {id} is declared twice (also in {first})"
+                    ));
+                    continue;
+                }
                 let page = SettingsPage {
                     id,
                     keys,
                     module: area.module,
                 };
-                if r.settings_pages.insert(id, page).is_some() {
-                    return Err(format!("{name}: settings page {id} is declared twice"));
-                }
+                r.settings_pages.insert(id, page);
+                page_owner.insert(id, name);
             }
             if let Some(check) = area.second_step
                 && r.second_step.replace(check).is_some()
             {
-                return Err(format!(
+                errors.push(format!(
                     "{name}: the second step of sign-in is declared twice"
                 ));
             }
             for job in area.jobs {
-                if r.jobs.iter().any(|j| j.name == job.name) {
-                    return Err(format!("{name}: job {} is declared twice", job.name));
+                if let Some(first) = job_owner.get(job.name) {
+                    errors.push(format!(
+                        "{name}: job {} is declared twice (also in {first})",
+                        job.name
+                    ));
+                    continue;
                 }
+                job_owner.insert(job.name, name);
                 r.jobs.push(job);
             }
             // Who may use the area: who may read one of its doors.
@@ -473,10 +515,15 @@ impl Registry {
                     .collect(),
             };
             for e in area.events {
-                r.event_areas.insert(e, readers.clone());
-                if !r.events.insert(e) {
-                    return Err(format!("{name}: event {e} is declared twice"));
+                if let Some(first) = event_owner.get(e) {
+                    errors.push(format!(
+                        "{name}: event {e} is declared twice (also in {first})"
+                    ));
+                    continue;
                 }
+                r.event_areas.insert(e, readers.clone());
+                event_owner.insert(e, name);
+                r.events.insert(e);
             }
             r.listeners.extend(area.listeners);
             r.all_price_keys.extend(&area.price_keys);
@@ -486,20 +533,24 @@ impl Registry {
                     continue;
                 }
                 route.need.module = route.need.module.or(area.module);
-                if !seen.insert((route.method, route.path)) {
-                    return Err(format!(
-                        "{name}: {} {} is declared twice",
+                if let Some(first) = route_owner.get(&(route.method, route.path)) {
+                    errors.push(format!(
+                        "{name}: {} {} is declared twice (also in {first})",
                         route.method, route.path
                     ));
+                    continue;
                 }
                 if !route.path.starts_with('/') {
-                    return Err(format!("{name}: {} must start with /", route.path));
+                    errors.push(format!("{name}: {} must start with /", route.path));
+                    continue;
                 }
                 if let Some(id) = route.need.module
                     && module(id).is_none()
                 {
-                    return Err(format!("{name}: there is no module {id}"));
+                    errors.push(format!("{name}: there is no module {id}"));
+                    continue;
                 }
+                route_owner.insert((route.method, route.path), name);
                 used.push((name, route.need.rule));
                 r.routes.push((route, name));
             }
@@ -510,7 +561,7 @@ impl Registry {
                 || found.is_empty()
                 || found.iter().any(|s| s.person != found[0].person)
             {
-                return Err(format!(
+                errors.push(format!(
                     "settings page {}: the keys must be declared settings, all of the office or all of a person",
                     page.id
                 ));
@@ -523,9 +574,12 @@ impl Registry {
                 Rule::AdminOrPermission(p) => std::slice::from_ref(p),
                 _ => &[],
             };
-            if let Some(p) = wanted.iter().find(|p| !r.permissions.contains_key(**p)) {
-                return Err(format!("{area}: there is no permission {p}"));
+            for p in wanted.iter().filter(|p| !r.permissions.contains_key(**p)) {
+                errors.push(format!("{area}: there is no permission {p}"));
             }
+        }
+        if !errors.is_empty() {
+            return Err(errors.join("\n"));
         }
         Ok(r)
     }
@@ -537,8 +591,47 @@ mod tests {
 
     async fn door() {}
 
+    async fn job(_: App) -> Result<()> {
+        Ok(())
+    }
+
     fn fails(area: Area) -> String {
         Registry::build(vec![area]).map(|_| ()).unwrap_err()
+    }
+
+    #[test]
+    fn every_double_is_named_in_one_message() {
+        let permission = Permission {
+            name: "same_perm",
+            description: "same",
+            category: "test",
+            roles: &[],
+        };
+        let area = |name| {
+            Area::new(name)
+                .routes(|r| r.get("/same", Need::signed_in(), door))
+                .permission(permission)
+                .settings(&[Setting::bool("same_setting", true, "same")])
+                .settings_page("same_page", &["same_setting"])
+                .job(Job::every("same_job", 60, job))
+                .events(&["same.event"])
+        };
+        let err = match Registry::build(vec![area("alpha"), area("beta")]) {
+            Ok(_) => panic!("the doubles must stop the build"),
+            Err(err) => err,
+        };
+        for needle in [
+            "GET /same",
+            "permission same_perm",
+            "setting same_setting",
+            "settings page same_page",
+            "job same_job",
+            "event same.event",
+            "alpha",
+            "beta",
+        ] {
+            assert!(err.contains(needle), "missing {needle:?} in:\n{err}");
+        }
     }
 
     #[test]

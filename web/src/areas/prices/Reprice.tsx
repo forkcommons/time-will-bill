@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router";
 import { api, Button, Card, ErrorBox, Facts, LinkButton, Loading, Money, PageHead, Stack, t, tn, useToast } from "../../kit";
 import { useProject } from "./parts.tsx";
-import type { RepriceResult } from "./types/index.ts";
+import type { Repriced } from "./types/index.ts";
 
 export default function ProjectReprice() {
   const { id = "" } = useParams();
@@ -12,7 +12,7 @@ export default function ProjectReprice() {
   const detail = useProject();
   const preview = useQuery({
     queryKey: ["projects", "reprice", id],
-    queryFn: () => api.get<RepriceResult>(`/api/v1/projects/${id}/reprice-unbilled`),
+    queryFn: () => api.get<Repriced>(`/api/v1/projects/${id}/reprice-unbilled`),
   });
   if (!detail.data) return detail.error ? <ErrorBox error={detail.error} retry={() => void detail.refetch()} /> : <Loading />;
   const project = detail.data.project;
