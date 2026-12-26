@@ -211,9 +211,16 @@ export function Frame() {
   const ownTimer = timers.find((w) => w.id === "frame.timer");
   const shownTimers = otherTimers.length ? otherTimers : ownTimer ? [ownTimer] : [];
 
+  const toast = useToast();
   // The server sends "reload" when this screen missed live messages: load what it shows again.
   useLive("reload", () => {
     void client.invalidateQueries();
+  });
+  // A newly earned badge is announced on every screen (old: "Badge earned: <name>").
+  useLive("badge.awarded", (event) => {
+    const badge = event.data as { name?: string | null } | null;
+    const name = badge?.name?.trim();
+    toast(name ? t("Badge earned: {name}", { name }) : t("Badge earned"), { tone: "good" });
   });
 
   useEffect(() => {
@@ -272,7 +279,8 @@ export function Frame() {
         <header className="topbar">
           <button type="button" className="icon-btn" aria-label={t("Show or hide the menu")} onClick={fold}>☰</button>
           <button type="button" className="searchbox" title={t("Search")} onClick={() => setPalette(true)}>
-            <span>{t("Search")}</span>
+            <span className="search-label">{t("Search")}</span>
+            <span className="search-icon" aria-hidden="true">🔍</span>
             <kbd>Ctrl+K</kbd>
           </button>
           <span className="grow" />
