@@ -1,0 +1,285 @@
+id,where,note
+F14801,route:DELETE /api/chat/channels/{channel_id}/members/{user_id};test:twb-chat::threads_reactions_and_message_pages,remove a member; only admin can remove the only admin
+F14802,route:DELETE /api/chat/messages/{message_id};test:twb-chat::channels_messages_and_access_follow_the_old_rules,soft delete hides the message text
+F14803,route:DELETE /api/v1/team-chat/messages/{message_id};test:twb-chat::api_v1_uses_key_scopes_and_marks_read,
+F14804,route:GET /api/chat/channels;test:twb-chat::channels_messages_and_access_follow_the_old_rules,sidebar with unread and last message
+F14805,route:GET /api/chat/channels/{channel_id};test:twb-chat::channels_messages_and_access_follow_the_old_rules,"channel, members and pinned"
+F14806,route:GET /api/chat/channels/{channel_id}/members;test:twb-chat::channels_messages_and_access_follow_the_old_rules,
+F14807,route:GET /api/chat/channels/{channel_id}/messages;test:twb-chat::channels_messages_and_access_follow_the_old_rules,"before_id, after_id, around_id, thread_root_id, limit"
+F14808,route:GET /api/chat/channels/browse;test:twb-chat::channels_messages_and_access_follow_the_old_rules,public channels with is_member
+F14809,route:GET /api/chat/messages/{message_id}/thread;test:twb-chat::threads_reactions_and_message_pages,
+F14810,route:GET /api/chat/search;test:twb-search::team_chat_search_returns_only_messages_of_my_channels,the search area reads the chat tables; same old path
+F14811,route:GET /api/chat/unread;test:twb-chat::channels_messages_and_access_follow_the_old_rules,
+F14812,route:GET /api/chat/users;test:twb-chat::direct_messages_are_found_once_and_hidden_from_admins,channel_id and q
+F14813,route:GET /api/v1/team-chat/channels;test:twb-chat::api_v1_uses_key_scopes_and_marks_read,
+F14814,route:GET /api/v1/team-chat/channels/{channel_id}/members;test:twb-chat::api_v1_uses_key_scopes_and_marks_read,
+F14815,route:GET /api/v1/team-chat/channels/{channel_id}/messages;test:twb-chat::api_v1_uses_key_scopes_and_marks_read,marks read and keeps read receipts
+F14816,route:GET /api/v1/team-chat/search;test:twb-search::team_chat_search_returns_only_messages_of_my_channels,the search area reads the chat tables
+F14817,route:PATCH /api/chat/channels/{channel_id};test:twb-chat::channels_messages_and_access_follow_the_old_rules,"name, description, topic"
+F14818,route:PATCH /api/v1/team-chat/messages/{message_id};test:twb-chat::api_v1_uses_key_scopes_and_marks_read,
+F14819,route:PUT /api/chat/messages/{message_id};route:PATCH /api/chat/messages/{message_id};test:twb-chat::channels_messages_and_access_follow_the_old_rules,same handler for PUT and PATCH
+F14820,route:POST /api/ai/chat;test:twb-chat::ai_chat_uses_settings_and_the_provider_reply,AI helper chat; old ok:true reply kept
+F14821,route:POST /api/chat/channels;test:twb-chat::channels_messages_and_access_follow_the_old_rules,
+F14822,route:POST /api/chat/channels/{channel_id}/archive;test:twb-chat::admin_can_change_member_admin_and_archived_channel_refuses_posts,
+F14823,route:POST /api/chat/channels/{channel_id}/attachments;test:twb-chat::attachments_upload_download_and_legacy_route,files or file fields; 15 extensions; 10 MB
+F14824,route:POST /api/chat/channels/{channel_id}/join;test:twb-chat::channels_messages_and_access_follow_the_old_rules,public channels only
+F14825,route:POST /api/chat/channels/{channel_id}/leave;test:twb-chat::channels_messages_and_access_follow_the_old_rules,only admin and direct messages refuse
+F14826,route:POST /api/chat/channels/{channel_id}/members;test:twb-chat::channels_messages_and_access_follow_the_old_rules,
+F14827,route:POST /api/chat/channels/{channel_id}/messages;test:twb-chat::channels_messages_and_access_follow_the_old_rules,slash commands may return an ephemeral note
+F14828,route:POST /api/chat/channels/{channel_id}/notifications;test:twb-chat::channels_messages_and_access_follow_the_old_rules,"all, mentions, none"
+F14829,route:POST /api/chat/channels/{channel_id}/read;test:twb-chat::channels_messages_and_access_follow_the_old_rules,
+F14830,route:POST /api/chat/channels/{channel_id}/star;test:twb-chat::channels_messages_and_access_follow_the_old_rules,
+F14831,route:POST /api/chat/direct-message/{user_id};test:twb-chat::direct_messages_are_found_once_and_hidden_from_admins,one direct channel per pair
+F14832,route:POST /api/chat/group-dm;test:twb-chat::direct_messages_are_found_once_and_hidden_from_admins,at least 3 active people
+F14833,route:POST /api/chat/messages/{message_id}/pin;test:twb-chat::channels_messages_and_access_follow_the_old_rules,channel admin only
+F14834,route:POST /api/chat/messages/{message_id}/react;test:twb-chat::threads_reactions_and_message_pages,toggle with reaction rows and legacy JSON
+F14835,route:POST /api/v1/ai/chat;test:twb-chat::ai_chat_uses_settings_and_the_provider_reply,write:ai scope; old success:true reply kept
+F14836,route:POST /api/v1/team-chat/channels;test:twb-chat::api_v1_uses_key_scopes_and_marks_read,write:projects scope
+F14837,route:POST /api/v1/team-chat/channels/{channel_id}/messages;test:twb-chat::api_v1_uses_key_scopes_and_marks_read,
+F14838,route:POST /api/v1/team-chat/channels/{channel_id}/read;test:twb-chat::api_v1_uses_key_scopes_and_marks_read,
+F14839,route:POST /api/v1/team-chat/messages/{message_id}/react;test:twb-chat::api_v1_uses_key_scopes_and_marks_read,
+F14840,route:POST /api/ai/chat;test:twb-chat::ai_chat_uses_settings_and_the_provider_reply,"prompt, history"
+F14841,route:POST /api/v1/ai/chat;test:twb-chat::ai_chat_uses_settings_and_the_provider_reply,"prompt, history"
+F14842,route:POST /api/chat/channels/{channel_id}/members;test:twb-chat::channels_messages_and_access_follow_the_old_rules,user_ids or member_ids
+F14843,route:POST /api/chat/channels/{channel_id}/archive;test:twb-chat::admin_can_change_member_admin_and_archived_channel_refuses_posts,"archived, default true"
+F14844,route:POST /api/chat/channels/{channel_id}/notifications;test:twb-chat::channels_messages_and_access_follow_the_old_rules,level
+F14845,route:GET /api/chat/users;test:twb-chat::direct_messages_are_found_once_and_hidden_from_admins,"channel_id, q"
+F14846,route:POST /api/chat/channels;test:twb-chat::channels_messages_and_access_follow_the_old_rules,"name, description, channel_type, is_private, project_id, member_ids, topic"
+F14847,route:POST /api/chat/group-dm;test:twb-chat::direct_messages_are_found_once_and_hidden_from_admins,"user_ids or member_ids, name"
+F14848,route:POST /api/chat/channels/{channel_id}/read;test:twb-chat::channels_messages_and_access_follow_the_old_rules,message_id
+F14849,route:POST /api/chat/messages/{message_id}/react;test:twb-chat::threads_reactions_and_message_pages,emoji
+F14850,route:POST /api/chat/channels/{channel_id}/star;test:twb-chat::channels_messages_and_access_follow_the_old_rules,"starred, default true"
+F14851,route:PATCH /api/chat/channels/{channel_id};test:twb-chat::channels_messages_and_access_follow_the_old_rules,"name, description, topic"
+F14852,route:POST /api/v1/team-chat/channels;test:twb-chat::api_v1_uses_key_scopes_and_marks_read,"name, description, channel_type, project_id, member_ids, topic"
+F14853,"none:Socket.IO room join had no data of its own, the new live stream follows the signed-in person and their channels",
+F14854,"none:Socket.IO room leave had no data of its own, live events are told per channel member",
+F14855,route:POST /api/chat/channels/{channel_id}/typing;test:twb-chat::typing_and_heartbeat_announce_to_channel_members,"channel_id in the path, thread_root_id in the body"
+F14856,route:POST /api/v1/team-chat/channels/{channel_id}/read;test:twb-chat::api_v1_uses_key_scopes_and_marks_read,message_id
+F14857,route:GET /api/users/search;test:twb-search::the_mention_list_has_active_people_only,the search area keeps the old mention list
+F14858,route:POST /chat/channels/{channel_id}/upload-attachment;test:twb-chat::attachments_upload_download_and_legacy_route,back-compat single file reply; files stay in the data folder
+F14859,screen:/chat;test:twb-chat::attachments_upload_download_and_legacy_route,Attach files in the workspace composer
+F14860,screen:/chat;kit:Dialog,Back to list in the topbar chat widget (ChatWidget.tsx)
+F14861,screen:/chat,Browse channels dialog
+F14862,screen:/chat,Cancel in the create channel dialog
+F14863,screen:/chat,Channel info panel
+F14864,screen:/chat;event:chat.unread,topbar chat widget button with the unread count (ChatWidget.tsx)
+F14865,screen:/chat,Close in the dialogs and the side panels
+F14866,screen:/chat,Create in the create channel dialog
+F14867,screen:/chat,Create channel button on the sidebar
+F14868,screen:/chat,Emoji picker in the composer
+F14869,screen:/chat,Load older messages button
+F14870,screen:/chat;kit:Dialog,Minimize (close) in the topbar chat widget
+F14871,screen:/chat;kit:Dialog,New message dialog with direct and group messages
+F14872,screen:/chat;kit:Dialog,New message in the topbar chat widget opens the Team Chat
+F14873,screen:/chat,Search panel in the workspace
+F14874,screen:/chat,Send in the workspace composer
+F14875,screen:/chat;kit:Dialog,Send in the topbar chat widget
+F14876,screen:/chat;event:chat.unread,Toggle chat button of the topbar widget
+F14877,test:twb-notes::mentions_are_noticed_by_mail_once,the comment mention mail in notes links to the task in its text; no HTML button in the new mail
+F14878,screen:/chat,the old /chat page
+F14879,route:POST /api/chat/channels/{channel_id}/messages;test:twb-chat::slash_commands_change_topic_mute_invite_and_timer,/invite @user
+F14880,route:POST /api/chat/channels/{channel_id}/messages;test:twb-chat::slash_commands_change_topic_mute_invite_and_timer,/mute [hours]
+F14881,route:POST /api/chat/channels/{channel_id}/messages;test:twb-chat::slash_commands_change_topic_mute_invite_and_timer,/topic text
+F14882,route:POST /api/chat/channels/{channel_id}/messages;test:twb-chat::slash_commands_change_topic_mute_invite_and_timer,/tt start|stop|status|today; /task new in a project channel
+F14883,test:twb-chat::ai_chat_uses_settings_and_the_provider_reply,presets of the old llm_service; litellm SDK is not in the new program and returns ai_not_configured
+F14884,test:twb-chat::ai_chat_uses_settings_and_the_provider_reply,"model, messages, temperature, max_tokens"
+F14885,test:twb-chat::direct_messages_are_found_once_and_hidden_from_admins,peer of a direct channel
+F14886,event:chat.member.changed;test:twb-chat::channels_messages_and_access_follow_the_old_rules,"joined, left, added, removed, admin_changed"
+F14887,test:twb-chat::slash_commands_change_topic_mute_invite_and_timer,"/tt, /topic, /mute, /invite, /task"
+F14888,test:twb-chat::slash_commands_change_topic_mute_invite_and_timer,one transaction in store::handle_slash_command
+F14889,test:twb-chat::threads_reactions_and_message_pages,chat_message_reactions grouped by emoji
+F14890,test:twb-chat::threads_reactions_and_message_pages,legacy reactions JSON fallback
+F14891,test:twb-chat::mentions_count_and_respect_notification_levels,muted_until and notification_level
+F14892,test:twb-chat::channels_messages_and_access_follow_the_old_rules,member or admin on public/private; never a direct message
+F14893,test:twb-chat::ai_chat_uses_settings_and_the_provider_reply,"reply, actions, context_preview, provider"
+F14894,test:twb-chat::channels_messages_and_access_follow_the_old_rules,members of a channel with status and settings
+F14895,test:twb-chat::mentions_count_and_respect_notification_levels,members named in mentions get chat.mention by their level
+F14896,test:twb-chat::mentions_find_people_and_special_handles,usernames are lowered
+F14897,test:twb-chat::channels_messages_and_access_follow_the_old_rules,"all, mentions, none"
+F14898,test:twb-chat::threads_reactions_and_message_pages,reaction rows toggle and sync legacy JSON
+F14899,test:twb-chat::attachments_upload_download_and_legacy_route,png jpg jpeg gif webp pdf doc docx txt xls xlsx zip rar csv json; 10 MB
+F14900,test:twb-chat::direct_messages_are_found_once_and_hidden_from_admins,direct and group_dm cannot be managed or left
+F14901,test:twb-chat::attachments_upload_download_and_legacy_route,images and PDF only are shown inline; the rest downloads
+F14902,column:chat_attachments.created_at,
+F14903,column:chat_attachments.filename,
+F14904,column:chat_attachments.height,
+F14905,column:chat_attachments.id,
+F14906,column:chat_attachments.message_id,
+F14907,column:chat_attachments.mime_type,
+F14908,column:chat_attachments.size,
+F14909,column:chat_attachments.storage_path,
+F14910,column:chat_attachments.width,
+F14911,column:chat_channel_members.channel_id,
+F14912,column:chat_channel_members.id,
+F14913,column:chat_channel_members.is_admin,
+F14914,column:chat_channel_members.is_starred,
+F14915,column:chat_channel_members.joined_at,
+F14916,column:chat_channel_members.last_read_at,
+F14917,column:chat_channel_members.last_read_message_id,
+F14918,column:chat_channel_members.muted_until,
+F14919,column:chat_channel_members.notification_level,
+F14920,column:chat_channel_members.notifications_enabled,
+F14921,column:chat_channel_members.user_id,
+F14922,column:chat_channels.auto_created_for,
+F14923,column:chat_channels.channel_type,
+F14924,column:chat_channels.created_at,
+F14925,column:chat_channels.created_by,
+F14926,column:chat_channels.description,
+F14927,column:chat_channels.direct_key,
+F14928,column:chat_channels.id,
+F14929,column:chat_channels.is_archived,
+F14930,column:chat_channels.is_default,
+F14931,column:chat_channels.last_message_at,
+F14932,column:chat_channels.name,
+F14933,column:chat_channels.project_id,
+F14934,column:chat_channels.topic,
+F14935,column:chat_channels.updated_at,
+F14936,column:chat_message_reactions.created_at,
+F14937,column:chat_message_reactions.emoji,
+F14938,column:chat_message_reactions.id,
+F14939,column:chat_message_reactions.message_id,
+F14940,column:chat_message_reactions.user_id,
+F14941,column:chat_messages.attachment_filename,
+F14942,column:chat_messages.attachment_size,
+F14943,column:chat_messages.attachment_url,
+F14944,column:chat_messages.channel_id,
+F14945,column:chat_messages.created_at,
+F14946,column:chat_messages.deleted_at,
+F14947,column:chat_messages.edited_at,
+F14948,column:chat_messages.id,
+F14949,column:chat_messages.is_deleted,
+F14950,column:chat_messages.is_edited,
+F14951,column:chat_messages.is_pinned,
+F14952,column:chat_messages.last_reply_at,
+F14953,column:chat_messages.mentions,
+F14954,column:chat_messages.message,
+F14955,column:chat_messages.message_type,
+F14956,column:chat_messages.meta,
+F14957,column:chat_messages.pinned_at,
+F14958,column:chat_messages.pinned_by,
+F14959,column:chat_messages.reactions,
+F14960,column:chat_messages.reply_count,
+F14961,column:chat_messages.reply_to_id,
+F14962,column:chat_messages.thread_root_id,
+F14963,column:chat_messages.updated_at,
+F14964,column:chat_messages.user_id,
+F14965,column:chat_read_receipts.id,
+F14966,column:chat_read_receipts.message_id,
+F14967,column:chat_read_receipts.read_at,
+F14968,column:chat_read_receipts.user_id,
+F14969,test:twb-chat::mentions_find_people_and_special_handles,@name and @channel/@here; mentions stored as user ids
+F14970,test:twb-chat::threads_reactions_and_message_pages,"count, user_ids and me per emoji; legacy JSON fallback"
+F14971,test:twb-notes::mentions_are_noticed_by_mail_once,the new mention mail is plain text and goes out once
+F14972,test:twb-notes::mentions_are_noticed_by_mail_once,the old HTML mail template is replaced by the plain text mail of notes
+F14973,route:POST /api/chat/channels/{channel_id}/members;test:twb-chat::channels_messages_and_access_follow_the_old_rules,adds missing members and emits member.changed
+F14974,route:POST /api/chat/channels/{channel_id}/archive;test:twb-chat::admin_can_change_member_admin_and_archived_channel_refuses_posts,
+F14975,route:POST /api/chat/channels/{channel_id}/archive;test:twb-chat::admin_can_change_member_admin_and_archived_channel_refuses_posts,same as archive
+F14976,route:GET /api/chat/channels/browse;test:twb-chat::channels_messages_and_access_follow_the_old_rules,"public, not archived, 100 rows by name"
+F14977,test:twb-chat::channels_messages_and_access_follow_the_old_rules,"channel admin, office admin, never a direct message"
+F14978,test:twb-chat::admin_can_change_member_admin_and_archived_channel_refuses_posts,members of an open channel only
+F14979,test:twb-chat::channels_messages_and_access_follow_the_old_rules,"member, or admin on public/private"
+F14980,test:twb-chat::ai_chat_uses_settings_and_the_provider_reply,"LLMService.chat with context, history and actions"
+F14981,test:twb-chat::the_chat_address_does_not_double_v1,base URL and /v1 not doubled
+F14982,route:POST /api/chat/channels;test:twb-chat::channels_messages_and_access_follow_the_old_rules,creator becomes admin
+F14983,route:POST /api/chat/group-dm;test:twb-chat::direct_messages_are_found_once_and_hidden_from_admins,
+F14984,test:twb-notes::mentions_skip_email_addresses_and_trim_punctuation,the mention rule of notes is called by chat
+F14985,route:GET /api/chat/channels/{channel_id};test:twb-chat::channels_messages_and_access_follow_the_old_rules,
+F14986,route:GET /api/chat/channels/{channel_id};test:twb-chat::channels_messages_and_access_follow_the_old_rules,membership in the channel detail
+F14987,route:POST /api/chat/direct-message/{user_id};test:twb-chat::direct_messages_are_found_once_and_hidden_from_admins,
+F14988,route:POST /api/chat/channels/{channel_id}/join;test:twb-chat::channels_messages_and_access_follow_the_old_rules,
+F14989,route:POST /api/chat/channels/{channel_id}/leave;test:twb-chat::channels_messages_and_access_follow_the_old_rules,
+F14990,route:GET /api/chat/channels;test:twb-chat::channels_messages_and_access_follow_the_old_rules,sidebar of the channels of a person
+F14991,route:GET /api/chat/channels/{channel_id}/members;test:twb-chat::channels_messages_and_access_follow_the_old_rules,
+F14992,route:GET /api/chat/channels/{channel_id};test:twb-chat::channels_messages_and_access_follow_the_old_rules,pinned list in the channel detail
+F14993,route:GET /api/chat/channels;test:twb-chat::channels_messages_and_access_follow_the_old_rules,"starred first, then last activity"
+F14994,route:POST /api/chat/channels/{channel_id}/read;test:twb-chat::channels_messages_and_access_follow_the_old_rules,
+F14995,"none:old migration of files from the Flask app/static folder, the new program stores chat attachments in its data folder from the first upload",
+F14996,test:twb-notes::mentions_are_noticed_by_mail_once,the rules of notes notify comment mentions by mail
+F14997,test:twb-chat::mentions_count_and_respect_notification_levels,chat.mention per mentioned member by level and mute
+F14998,route:DELETE /api/chat/channels/{channel_id}/members/{user_id};test:twb-chat::threads_reactions_and_message_pages,
+F14999,test:twb-chat::admin_can_change_member_admin_and_archived_channel_refuses_posts,archived channel refuses posts with Cannot post in this channel
+F15000,test:twb-chat::channels_messages_and_access_follow_the_old_rules,403 Access denied
+F15001,test:twb-notes::mentions_are_noticed_by_mail_once,"active usernames by lower name, without the author"
+F15002,test:twb-chat::channels_messages_and_access_follow_the_old_rules,channel keys of the old to_dict
+F15003,route:POST /api/chat/channels/{channel_id}/notifications;test:twb-chat::channels_messages_and_access_follow_the_old_rules,
+F15004,route:POST /api/chat/channels/{channel_id}/star;test:twb-chat::channels_messages_and_access_follow_the_old_rules,
+F15005,route:POST /api/chat/messages/{message_id}/react;test:twb-chat::threads_reactions_and_message_pages,
+F15006,route:GET /api/chat/unread;test:twb-chat::channels_messages_and_access_follow_the_old_rules,
+F15007,route:PATCH /api/chat/channels/{channel_id};test:twb-chat::channels_messages_and_access_follow_the_old_rules,"name, description, topic with updated_at"
+F15008,test:twb-notes::mentions_are_noticed_by_mail_once,the mention rules live in notes and are called by chat
+F15009,test:twb-chat::mentions_and_task_numbers_become_chips_and_html_is_safe,"markdown with mention chips, task links and no raw HTML"
+F15010,test:twb-chat::channels_messages_and_access_follow_the_old_rules,"one store.rs for channels, messages, members and events"
+F15011,screen:/chat;route:POST /api/chat/channels,Description field in the create channel dialog
+F15012,screen:/chat;route:POST /api/chat/channels,Private channel switch in the create channel dialog
+F15013,screen:/chat;route:POST /api/chat/channels,Channel Name field in the create channel dialog
+F15014,screen:/chat;kit:Form,Search messages form in the workspace panel
+F15015,screen:/chat;kit:Dialog,Message form of the topbar chat widget (ChatWidget.tsx)
+F15016,test:twb-chat::mentions_and_task_numbers_become_chips_and_html_is_safe,attribute escaping of chips
+F15017,route:POST /api/chat/heartbeat;test:twb-chat::typing_and_heartbeat_announce_to_channel_members,presence.update to the peers of a channel
+F15018,test:twb-chat::ai_chat_uses_settings_and_the_provider_reply,"provider presets, url, headers and error codes"
+F15019,"none:the new program has no web push sender, mention notices go by live event and comment mail",
+F15020,test:twb-chat::a_direct_key_does_not_depend_on_the_order,sorted pair key
+F15021,test:twb-chat::direct_messages_are_found_once_and_hidden_from_admins,peer of a direct channel
+F15022,event:chat.channel.updated;test:twb-chat::channels_messages_and_access_follow_the_old_rules,to every member
+F15023,event:chat.member.changed;test:twb-chat::channels_messages_and_access_follow_the_old_rules,"joined, left, added, removed, admin_changed"
+F15024,event:chat.mention;test:twb-chat::mentions_count_and_respect_notification_levels,Socket.IO emit replaced by tx.event_for
+F15025,event:chat.message.created;test:twb-chat::channels_messages_and_access_follow_the_old_rules,to every member
+F15026,event:chat.unread;test:twb-chat::typing_and_heartbeat_announce_to_channel_members,to one person
+F15027,event:chat.unread;test:twb-chat::channels_messages_and_access_follow_the_old_rules,total unread of one person
+F15028,test:twb-chat::messages_validate_input_and_show_deleted_text_hidden,"errors have error, code and fields"
+F15029,route:GET /api/chat/channels/{channel_id};test:twb-chat::channels_messages_and_access_follow_the_old_rules,membership in the channel detail
+F15030,test:twb-chat::slash_commands_change_topic_mute_invite_and_timer,"/tt, /topic, /mute, /invite, /task"
+F15031,none:old probe for columns that always exist in the new database,
+F15032,test:twb-chat::direct_messages_are_found_once_and_hidden_from_admins,direct and group_dm
+F15033,test:twb-chat::api_v1_uses_key_scopes_and_marks_read,last_read_message_id
+F15034,test:twb-chat::channels_messages_and_access_follow_the_old_rules,notification_level of a member
+F15035,test:twb-chat::channels_messages_and_access_follow_the_old_rules,is_starred of a member
+F15036,test:twb-notes::a_mention_note_has_the_old_shape,the comment mention note of notes
+F15037,event:chat.unread;test:twb-chat::mentions_count_and_respect_notification_levels,unread event for every member but the sender
+F15038,test:twb-chat::threads_reactions_and_message_pages,summary from reaction rows
+F15039,test:twb-chat::threads_reactions_and_message_pages,fallback to the legacy reactions JSON
+F15040,test:twb-chat::channels_messages_and_access_follow_the_old_rules,403 Insufficient permissions
+F15041,test:twb-chat::admin_can_change_member_admin_and_archived_channel_refuses_posts,403 Cannot post in this channel
+F15042,test:twb-chat::channels_messages_and_access_follow_the_old_rules,403 Access denied
+F15043,test:twb-chat::mentions_count_and_respect_notification_levels,@channel/@here and @name of active members
+F15044,test:twb-chat::attachments_upload_download_and_legacy_route,"safe mime from the file ending; images and PDF inline, the rest download"
+F15045,test:twb-chat::mentions_count_and_respect_notification_levels,mute and notification level
+F15046,test:twb-chat::mentions_and_task_numbers_become_chips_and_html_is_safe,text escaping of chips
+F15047,route:POST /api/chat/heartbeat;test:twb-chat::typing_and_heartbeat_announce_to_channel_members,users.last_seen_at
+F15048,none:old call to NotificationService.send_notification which the old service did not have (an empty shell),
+F15049,route:GET /api/chat/channels;test:twb-chat::channels_messages_and_access_follow_the_old_rules,unread_count and mention_count of a sidebar row
+F15050,"none:Socket.IO registration, the new program has no Socket.IO and uses the one live stream",
+F15051,route:POST /api/chat/heartbeat;test:twb-chat::typing_and_heartbeat_announce_to_channel_members,presence heartbeat instead of the socket event
+F15052,"none:Socket.IO room join, the live stream sends to every member of the channel",
+F15053,"none:Socket.IO room leave, the live stream follows the signed-in person",
+F15054,route:POST /api/chat/channels/{channel_id}/typing;test:twb-chat::typing_and_heartbeat_announce_to_channel_members,"channel_id, thread_root_id"
+F15055,event:chat.typing;test:twb-chat::typing_and_heartbeat_announce_to_channel_members,to the other channel members; GET typing lists them for 5 s
+F15056,event:presence.update;test:twb-chat::typing_and_heartbeat_announce_to_channel_members,to peers who share a channel
+F15057,event:comment.created;test:twb-notes::mentions_are_noticed_by_mail_once,comment mentions are announced by the comment event and mail
+F15058,route:GET /api/v1/team-chat/channels;test:twb-chat::api_v1_uses_key_scopes_and_marks_read,module team_chat guards the chat doors
+F15059,screen:/chat,
+F15060,screen:/chat/channels/:id,
+F15061,route:GET /chat/channels/{channel_id}/attachments/{attachment_id};test:twb-chat::attachments_upload_download_and_legacy_route,
+F15062,route:GET /chat/channels/{channel_id}/attachments/{attachment_id}/preview;test:twb-chat::attachments_upload_download_and_legacy_route,
+F15063,route:GET /chat/channels/{channel_id}/messages/{message_id}/attachments/download;test:twb-chat::attachments_upload_download_and_legacy_route,
+F15064,screen:/chat,"Enter sends, @ opens mentions, ArrowUp edits the last own message"
+F15065,screen:/chat;kit:Dialog,the dialogs close with Escape
+F15066,setting:ui_show_team_chat,
+F15067,screen:/chat,requests through the kit api (api.ts)
+F15068,screen:/chat,Workspace.tsx
+F15069,screen:/chat;event:chat.unread,ChatWidget.tsx in the topbar
+F15070,screen:/chat,@ mention autocomplete in the chat composer (in Workspace.tsx)
+F15071,screen:/chat,React Query in place of the old store
+F15072,screen:/chat,parts.tsx helpers
+F15073,screen:/chat,"selectChannel, loadMessages, sendMessage, toggleReaction, openThread, openInfo, runSearch and the dialogs in Workspace.tsx"
+F15074,screen:/chat;kit:Dialog,"ChatWidget.tsx: openConversation, showList, refreshChannels, sendMessage"
+F15075,screen:/chat;kit:Dialog,NewMessageDialog in Workspace.tsx
+F15076,screen:/chat,mention autocomplete with ArrowUp/Down/Enter/Tab/Escape in Workspace.tsx
+F15077,screen:/chat,React Query in place of the old chat store
+F15078,screen:/chat,"channelLabel, channelIcon, drafts and unread badge in parts.tsx and Workspace.tsx"
+F15079,column:chat_attachments.message_id;test:twb-chat::attachments_upload_download_and_legacy_route,stored data chat_attachments
+F15080,column:chat_channel_members.channel_id;test:twb-chat::channels_messages_and_access_follow_the_old_rules,stored data chat_channel_members
+F15081,column:chat_channels.name;test:twb-chat::channels_messages_and_access_follow_the_old_rules,stored data chat_channels
+F15082,column:chat_message_reactions.message_id;test:twb-chat::threads_reactions_and_message_pages,stored data chat_message_reactions
+F15083,column:chat_messages.id;test:twb-chat::channels_messages_and_access_follow_the_old_rules,stored data chat_messages
+F15084,column:chat_read_receipts.message_id;test:twb-chat::api_v1_uses_key_scopes_and_marks_read,stored data chat_read_receipts
