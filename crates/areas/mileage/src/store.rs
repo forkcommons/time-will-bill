@@ -469,7 +469,8 @@ fn insert_expense(tx: &Tx, new: NewExpense<'_>) -> Result<i64> {
         unit_price: None,
         payment_method: None,
         payment_date: None,
-        billable: false,
+        // A mileage or per diem expense is meant to go on a bill (old decision, compare item 4).
+        billable: true,
         reimbursable: true,
         project_id: new.project_id,
         client_id: new.client_id,
@@ -527,6 +528,9 @@ pub fn create_mileage(tx: &Tx, new: NewMileage) -> Result<MileageEntry> {
         Some(c) => c.to_ascii_uppercase(),
         None => office_currency(tx)?,
     };
+    // The old column kept distance to two decimals (Numeric(10, 2)); the amount and the miles are
+    // worked out from the distance as given.
+    let distance_km = new.distance_km.round_to(2)?;
     let calculated = rules::amount(new.distance_km, new.rate_per_km, &currency)?;
     let miles = rules::distance_miles(new.distance_km)?;
     let now = tx.now();
@@ -549,7 +553,7 @@ pub fn create_mileage(tx: &Tx, new: NewMileage) -> Result<MileageEntry> {
             end_location,
             new.start_odometer,
             new.end_odometer,
-            new.distance_km,
+            distance_km,
             miles,
             new.rate_per_km,
             currency,
@@ -671,12 +675,14 @@ pub fn update_mileage(tx: &Tx, user: &User, id: i64, edit: MileageEdit) -> Resul
         Some(c) => c.to_ascii_uppercase(),
         None => old.currency_code.clone(),
     };
-    let distance = edit.distance_km.unwrap_or(old.distance_km);
+    let distance_given = edit.distance_km.unwrap_or(old.distance_km);
+    // As on create: stored to two decimals, the amount worked out from the distance as given.
+    let distance = distance_given.round_to(2)?;
     let rate = edit.rate_per_km.unwrap_or(old.rate_per_km);
     let round_trip = edit.is_round_trip.unwrap_or(old.is_round_trip);
-    let calculated = rules::amount(distance, rate, &currency)?;
+    let calculated = rules::amount(distance_given, rate, &currency)?;
     let miles = if edit.distance_km.is_some() {
-        Some(rules::distance_miles(distance)?)
+        Some(rules::distance_miles(distance_given)?)
     } else {
         old.distance_miles
     };

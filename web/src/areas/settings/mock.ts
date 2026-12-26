@@ -15,6 +15,8 @@ const defaults: Record<string, Record<string, unknown>> = {
   profile: { email: "sam@example.test" },
   notifications: { email_notifications: true, notification_remind_to_log: false },
   look: { theme_preference: "system", theme_name: "default", theme_accent_color: "", theme_sidebar_style: "default", theme_font_size: "base", theme_border_radius: "default" },
+  network: { allow_private_addresses: false },
+  diagnostics: { slow_query_log_ms: 0, slow_request_log_ms: 0, perf_query_profile: false },
 };
 
 export function mock(): MockRoute[] {
@@ -201,6 +203,6 @@ export function mock(): MockRoute[] {
       const theme = (body as { theme?: string }).theme ?? "system";
       return ok({ success: true, theme: theme === "system" || !theme ? "system" : theme });
     }],
-    ["GET", "/api/v1/info", () => ok({ app_version: "0.1.0", api_version: "v1", setup_required: false, enabled_modules: [], documentation_url: "/api/v1/openapi.json", authentication: "API Token", endpoints: {}, timezone: "Europe/Amsterdam" })],
+    ["GET", "/api/v1/info", () => ok({ app_version: "0.1.0", api_version: "v1", setup_required: false, enabled_modules: [], documentation_url: "/api/v1/openapi.json", authentication: "API Token", endpoints: {}, timezone: "Europe/Amsterdam", default_locale: "en" })],
   ];
 }

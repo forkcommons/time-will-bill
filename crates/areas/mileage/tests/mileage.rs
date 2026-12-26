@@ -102,7 +102,8 @@ async fn mileage_calculates_amount_miles_and_round_trip() {
     let entry = &reply.json["mileage"];
     assert_eq!(entry["calculated_amount"], json!(4.38));
     assert_eq!(entry["total_amount"], json!(8.76));
-    assert_eq!(entry["total_distance_km"], json!(24.69));
+    // The old column kept distance to two decimals: 12.35 km each way.
+    assert_eq!(entry["total_distance_km"], json!(24.7));
     assert_eq!(entry["distance_miles"], json!(7.67));
     assert_eq!(entry["status"], "pending");
     assert_eq!(entry["notes"], "first trip");
@@ -175,12 +176,21 @@ async fn mileage_can_make_an_expense_on_creation() {
     assert_eq!(entry["expense_amount"], json!(6.3));
     assert_eq!(entry["expense_total"], json!(6.3));
     let expense_id = entry["expense_id"].as_i64().unwrap();
-    let stored: (i64, String, String, Dec4, String) = app
+    let stored: (i64, String, String, Dec4, String, bool) = app
         .read(move |r| {
             Ok(r.query_row(
-                "SELECT user_id, title, category, amount, status FROM expenses WHERE id = ?1",
+                "SELECT user_id, title, category, amount, status, billable FROM expenses WHERE id = ?1",
                 [expense_id],
-                |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?, x.get(3)?, x.get(4)?)),
+                |x| {
+                    Ok((
+                        x.get(0)?,
+                        x.get(1)?,
+                        x.get(2)?,
+                        x.get(3)?,
+                        x.get(4)?,
+                        x.get(5)?,
+                    ))
+                },
             )?)
         })
         .await;
@@ -189,6 +199,8 @@ async fn mileage_can_make_an_expense_on_creation() {
     assert_eq!(stored.2, "travel");
     assert_eq!(stored.3, Dec4::parse("6.30").unwrap());
     assert_eq!(stored.4, "pending");
+    // A mileage expense is meant to go on a bill (compare item 4).
+    assert!(stored.5, "the mileage expense must be billable");
     // The expense was made through the expenses area: its own event and log entry are there.
     let events = app.events().await;
     assert!(
@@ -706,6 +718,16 @@ async fn per_diem_claim_amounts_days_and_expense() {
     assert_eq!(claim["expense_amount"], json!(109.5));
     assert_eq!(claim["status"], "pending");
     let expense_id = claim["expense_id"].as_i64().unwrap();
+    let billable: bool = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT billable FROM expenses WHERE id = ?1",
+                [expense_id],
+                |x| x.get(0),
+            )?)
+        })
+        .await;
+    assert!(billable, "the per diem expense must be billable");
     let events = app.events().await;
     assert!(
         events

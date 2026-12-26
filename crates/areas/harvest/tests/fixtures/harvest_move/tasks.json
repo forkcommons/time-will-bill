@@ -1,0 +1,6 @@
+[
+  {"id": 701, "name": "Design", "billable_by_default": true, "default_hourly_rate": 150.00, "is_default": false, "is_active": true},
+  {"id": 702, "name": "Review", "billable_by_default": true, "default_hourly_rate": 180.00, "is_default": false, "is_active": true},
+  {"id": 704, "name": "Internal Admin", "billable_by_default": false, "default_hourly_rate": null, "is_default": false, "is_active": true},
+  {"id": 705, "name": "General Work", "billable_by_default": true, "default_hourly_rate": null, "is_default": true, "is_active": true}
+]

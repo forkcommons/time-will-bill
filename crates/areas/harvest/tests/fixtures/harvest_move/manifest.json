@@ -1,0 +1,28 @@
+{
+  "format": 1,
+  "account_id": "acct-demo-001",
+  "company": "Example Studio",
+  "fetched_at": "2026-01-15T12:00:00Z",
+  "complete": true,
+  "resources": {
+    "company": {"file": "company.json", "count": 1, "available": true, "error": null},
+    "users": {"file": "users.json", "count": 3, "available": true, "error": null},
+    "billable_rates": {"file": "billable_rates.json", "count": 4, "available": true, "error": null},
+    "cost_rates": {"file": "cost_rates.json", "count": 3, "available": true, "error": null},
+    "clients": {"file": "clients.json", "count": 2, "available": true, "error": null},
+    "contacts": {"file": "contacts.json", "count": 2, "available": true, "error": null},
+    "projects": {"file": "projects.json", "count": 4, "available": true, "error": null},
+    "user_assignments": {"file": "user_assignments.json", "count": 2, "available": true, "error": null},
+    "task_assignments": {"file": "task_assignments.json", "count": 2, "available": true, "error": null},
+    "tasks": {"file": "tasks.json", "count": 4, "available": true, "error": null},
+    "roles": {"file": "roles.json", "count": 2, "available": true, "error": null},
+    "time_entries": {"file": "time_entries.json", "count": 10, "available": true, "error": null},
+    "expense_categories": {"file": "expense_categories.json", "count": 1, "available": true, "error": null},
+    "expenses": {"file": "expenses.json", "count": 1, "available": true, "error": null},
+    "invoices": {"file": "invoices.json", "count": 3, "available": true, "error": null},
+    "invoice_payments": {"file": "invoice_payments.json", "count": 1, "available": true, "error": null},
+    "estimates": {"file": "estimates.json", "count": 0, "available": true, "error": null},
+    "pto_types": {"file": "pto_types.json", "count": 1, "available": true, "error": null},
+    "pto_balances": {"file": "pto_balances.json", "count": 2, "available": true, "error": null}
+  }
+}

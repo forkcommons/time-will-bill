@@ -1,0 +1,4 @@
+[
+  {"id": 801, "name": "Employee", "user_ids": [101, 102]},
+  {"id": 802, "name": "Contractor", "user_ids": [103]}
+]
