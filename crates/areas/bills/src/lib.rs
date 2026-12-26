@@ -15,6 +15,7 @@ pub mod send;
 pub mod sent;
 pub mod status;
 pub mod store;
+pub mod view;
 
 pub use calc::recalculate;
 pub use create::{NewBill, NewLine, create_bill};
