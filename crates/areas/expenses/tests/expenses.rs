@@ -1550,3 +1550,211 @@ async fn expense_events_go_only_to_the_owner_and_those_who_see_all() {
     assert_eq!(audience["user_id"], json!(ann.user_id), "{audience}");
     assert_eq!(audience["or_permission"], "view_all_time_entries");
 }
+
+async fn limited_admin(app: &TestApp) -> Client {
+    let (id, token) = app
+        .write(|tx| {
+            let now = tx.now();
+            tx.execute(
+                "INSERT INTO users (username, email, role, created_at)
+                 VALUES ('editedadmin', 'edited@example.test', 'admin', ?1)",
+                [now],
+            )?;
+            let id = tx.last_insert_rowid();
+            tx.execute(
+                "INSERT OR IGNORE INTO roles (name, created_at, updated_at) VALUES ('limitedadmin', ?1, ?1)",
+                [now],
+            )?;
+            tx.execute(
+                "INSERT OR IGNORE INTO role_permissions (role_id, permission_id, created_at)
+                 SELECT r.id, p.id, ?1 FROM roles r, permissions p
+                 WHERE r.name = 'limitedadmin' AND p.name = 'view_own_projects'",
+                [now],
+            )?;
+            tx.execute(
+                "INSERT INTO user_roles (user_id, role_id, assigned_at)
+                 SELECT ?1, id, ?2 FROM roles WHERE name = 'limitedadmin'",
+                (id, now),
+            )?;
+            let token = twb_core::auth::create_session(tx, id, true)?;
+            Ok((id, token))
+        })
+        .await;
+    let mut client = app
+        .anonymous()
+        .with_header("cookie", format!("{}={token}", twb_core::auth::SESSION_COOKIE))
+        .with_header("x-twb", "1");
+    client.user_id = id;
+    client.username = "editedadmin".to_owned();
+    client
+}
+
+#[tokio::test]
+async fn a_unit_price_is_shown_to_people_who_enter_expenses_and_the_amount_rounds_once() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let ann = app.member().await;
+    let made = admin
+        .post(
+            CATS,
+            json!({"name": "Night", "code": "night", "unit": "night", "unit_price": "0.6633"}),
+        )
+        .await;
+    assert_eq!(made.status, 201, "{}", made.json);
+    let cat_id = made.json["expense_category"]["id"].as_i64().unwrap();
+
+    // A person who may enter expenses sees the unit price of the category.
+    let cats = ann.get(CATS).await;
+    assert_eq!(cats.status, 200, "{}", cats.json);
+    let row = cats
+        .json["expense_categories"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "Night")
+        .unwrap()
+        .clone();
+    assert_eq!(row["unit_price"], json!(0.6633));
+    assert!(row["monthly_budget"].is_null());
+    let one = ann.get(&format!("{CATS}/{cat_id}")).await;
+    assert_eq!(one.json["unit_price"], json!(0.6633));
+
+    // 1.5 x 0.6633 = 0.99495: rounded once to cents it is 0.99 (not 1.00).
+    let first = ann
+        .post(
+            BASE,
+            json!({
+                "title": "Night at the hotel",
+                "category": "night",
+                "quantity": "1.5",
+                "amount": "999",
+                "expense_date": "2026-03-02",
+            }),
+        )
+        .await;
+    assert_eq!(first.status, 201, "{}", first.json);
+    assert_eq!(first.json["expense"]["amount"], json!(0.99));
+    assert_eq!(first.json["expense"]["unit_price"], json!(0.6633));
+    assert_eq!(first.json["expense"]["unit"], "night");
+
+    // An old expense entered as an amount stays editable after its category gets a unit price.
+    let old = ann
+        .post(
+            BASE,
+            json!({
+                "title": "Old trip",
+                "category": "travel",
+                "amount": "10",
+                "expense_date": "2026-03-02",
+            }),
+        )
+        .await;
+    assert_eq!(old.status, 201, "{}", old.json);
+    let old_id = old.json["expense"]["id"].as_i64().unwrap();
+    let changed = admin
+        .post(
+            CATS,
+            json!({"name": "travel", "unit": "day", "unit_price": "2.5"}),
+        )
+        .await;
+    assert_eq!(changed.status, 201, "{}", changed.json);
+    let kept = ann
+        .put(&format!("{BASE}/{old_id}"), json!({"notes": "kept"}))
+        .await;
+    assert_eq!(kept.status, 200, "{}", kept.json);
+    assert_eq!(kept.json["expense"]["amount"], json!(10));
+    assert!(kept.json["expense"]["quantity"].is_null());
+    let new_amount = ann
+        .put(&format!("{BASE}/{old_id}"), json!({"amount": "12.5"}))
+        .await;
+    assert_eq!(new_amount.status, 200, "{}", new_amount.json);
+    assert_eq!(new_amount.json["expense"]["amount"], json!(12.5));
+    let empty = ann
+        .put(
+            &format!("{BASE}/{old_id}"),
+            json!({"notes": "still", "quantity": ""}),
+        )
+        .await;
+    assert_eq!(empty.status, 200, "{}", empty.json);
+    assert_eq!(empty.json["expense"]["amount"], json!(12.5));
+    // A quantity that the person now types changes the amount.
+    let with_qty = ann
+        .put(&format!("{BASE}/{old_id}"), json!({"quantity": "3"}))
+        .await;
+    assert_eq!(with_qty.status, 200, "{}", with_qty.json);
+    assert_eq!(with_qty.json["expense"]["amount"], json!(7.5));
+    assert_eq!(with_qty.json["expense"]["quantity"], json!(3));
+    // A new expense of that category needs its quantity.
+    let missing = ann
+        .post(
+            BASE,
+            json!({
+                "title": "New trip",
+                "category": "travel",
+                "amount": "10",
+                "expense_date": "2026-03-02",
+            }),
+        )
+        .await;
+    assert_eq!(missing.status, 400, "{}", missing.json);
+    assert!(missing.json["fields"]["quantity"].is_string());
+}
+
+#[tokio::test]
+async fn an_edited_admin_without_see_prices_cannot_read_or_change_another_persons_money() {
+    let app = app().await;
+    let ann = app.member().await;
+    let manager = app.manager().await;
+    let edited = limited_admin(&app).await;
+    let id = new_expense(
+        &ann,
+        json!({"title": "Hotel", "category": "accommodation", "amount": "100", "expense_date": "2026-03-02"}),
+    )
+    .await["id"]
+        .as_i64()
+        .unwrap();
+    let path = format!("{BASE}/{id}");
+    manager
+        .post(&format!("{path}/approve"), json!({}))
+        .await;
+
+    // The edited admin has no see_prices, so the row and its money are not visible.
+    assert_eq!(edited.get(&path).await.status, 404);
+    assert_eq!(edited.put(&path, json!({})).await.status, 404);
+    assert_eq!(edited.patch(&path, json!({"notes": "mine"})).await.status, 404);
+    assert_eq!(edited.post(&format!("{path}/reimburse"), json!({})).await.status, 404);
+    let after = app.read(move |r| twb_expenses::store::get(r, id)).await;
+    assert_eq!(after.status, twb_expenses::rules::Status::Approved);
+    assert_eq!(after.notes, None);
+    assert!(!after.reimbursed);
+
+    // A pending row of another person is not visible to this edited admin either.
+    let pending = new_expense(
+        &ann,
+        json!({"title": "Taxi", "category": "travel", "amount": "10", "expense_date": "2026-03-02"}),
+    )
+    .await["id"]
+        .as_i64()
+        .unwrap();
+    assert_eq!(
+        edited
+            .put(&format!("{BASE}/{pending}"), json!({"notes": "mine"}))
+            .await
+            .status,
+        404
+    );
+
+    // The person's own row stays visible and editable.
+    let mine = new_expense(
+        &edited,
+        json!({"title": "My own", "category": "travel", "amount": "5", "expense_date": "2026-03-02"}),
+    )
+    .await["id"]
+        .as_i64()
+        .unwrap();
+    let own = edited
+        .put(&format!("{BASE}/{mine}"), json!({"notes": "mine"}))
+        .await;
+    assert_eq!(own.status, 200, "{}", own.json);
+    assert_eq!(own.json["expense"]["amount"], json!(5));
+}

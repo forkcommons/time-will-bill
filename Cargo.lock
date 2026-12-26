@@ -6062,6 +6062,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "ts-rs",
+ "twb-apikeys",
  "twb-approvals",
  "twb-core",
  "twb-notes",
