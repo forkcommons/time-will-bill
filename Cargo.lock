@@ -5183,6 +5183,7 @@ dependencies = [
  "tokio",
  "ts-rs",
  "twb-core",
+ "twb-goals",
 ]
 
 [[package]]
@@ -5231,6 +5232,8 @@ dependencies = [
  "tokio",
  "ts-rs",
  "twb-core",
+ "twb-schema",
+ "zip",
 ]
 
 [[package]]

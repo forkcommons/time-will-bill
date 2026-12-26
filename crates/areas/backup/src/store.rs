@@ -1,0 +1,943 @@
+//! Full backups (ZIP archive) and data backups (JSON), restore, pruning and the daily job.
+//! The backup archive holds manifest.json, db.sqlite, settings.json and files/ (uploads), as the old
+//! program's app/utils/backup.py.
+
+use std::collections::HashSet;
+use std::fs::{self, File};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use serde::Serialize;
+use serde_json::{Value, json};
+use ts_rs::TS;
+use twb_core::rusqlite::backup::Backup;
+use twb_core::rusqlite::types::ValueRef;
+use twb_core::rusqlite::{Connection, OptionalExtension};
+use twb_core::{App, Dec4, Error, Instant, Reader, Result, User};
+use zip::write::SimpleFileOptions;
+use zip::{CompressionMethod, ZipArchive, ZipWriter};
+
+use crate::rules::format_hhmm;
+
+const ARCHIVE_PREFIX: &str = "timewillbill_backup_";
+
+/// One backup file on disk.
+#[derive(Debug, Clone, Serialize, TS)]
+pub struct BackupFile {
+    /// The file name (old `BackupService.list_backups`).
+    pub name: String,
+    /// The same file name (old admin backups page).
+    pub filename: String,
+    pub path: String,
+    pub size: i64,
+    /// Size in MB with two decimals, as text (old page showed `{{ size_mb }} MB`).
+    pub size_mb: String,
+    pub created: Instant,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+pub struct BackupListReply {
+    /// All backups that fit the search and sort, newest first (old admin page list).
+    pub backups: Vec<BackupFile>,
+    pub items: Vec<BackupFile>,
+    pub total: i64,
+    pub page: u32,
+    pub per_page: u32,
+    pub backups_dir: String,
+    pub retention_days: i64,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+pub struct BackupCreated {
+    pub success: bool,
+    pub message: String,
+    pub backup_path: String,
+    pub backup_size: i64,
+    pub backup_name: String,
+    pub filepath: String,
+    pub file_size: i64,
+    pub filename: String,
+    pub download_url: String,
+    pub backup: BackupFile,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+pub struct DataBackupCreated {
+    pub success: bool,
+    pub message: String,
+    pub export_id: Option<i64>,
+    pub filename: String,
+    pub filepath: String,
+    pub file_size: i64,
+    pub record_count: i64,
+    pub download_url: String,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+pub struct DeleteReply {
+    pub success: bool,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+pub struct RestoreStatistics {
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+pub struct RestoreReply {
+    pub success: bool,
+    pub message: String,
+    pub import_id: Option<i64>,
+    pub statistics: RestoreStatistics,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+pub struct WizardStartReply {
+    pub success: bool,
+    pub wizard_id: String,
+    pub next_step: String,
+    pub message: String,
+}
+
+fn random_suffix() -> String {
+    twb_core::auth::random_token()
+        .replace(['-', '_'], "x")
+        .chars()
+        .take(16)
+        .collect()
+}
+
+fn stamp(app: &App) -> String {
+    app.now().chrono().format("%Y%m%d_%H%M%S").to_string()
+}
+
+/// The folder where backups are kept: the `backup_folder` setting when given, else `<data>/backups`.
+pub async fn backup_dir(app: &App) -> Result<PathBuf> {
+    let configured: String = app.read(|r| r.setting("backup_folder")).await?;
+    let dir = resolve_dir(app, configured.trim());
+    writable_dir(dir)
+}
+
+fn resolve_dir(app: &App, configured: &str) -> PathBuf {
+    if configured.is_empty() {
+        app.data_dir().join("backups")
+    } else {
+        let path = PathBuf::from(configured);
+        if path.is_absolute() {
+            path
+        } else {
+            app.data_dir().join(path)
+        }
+    }
+}
+
+fn writable_dir(dir: PathBuf) -> Result<PathBuf> {
+    let bad = |e: std::io::Error| {
+        Error::invalid(format!(
+            "The backups folder is not writable. Choose another folder in Backup Settings or fix its permissions: {e}"
+        ))
+    };
+    fs::create_dir_all(&dir).map_err(bad)?;
+    let probe = dir.join(format!(".write-test-{}", random_suffix()));
+    File::create(&probe).map_err(bad)?;
+    let _ = fs::remove_file(&probe);
+    Ok(dir)
+}
+
+fn size_mb(size: i64) -> String {
+    let hundredths = ((size.max(0) as i128) * 100 + 524_288) / 1_048_576;
+    format!("{}.{:02}", hundredths / 100, hundredths % 100)
+}
+
+fn unix_now() -> Instant {
+    Instant::from_unix(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0),
+    )
+}
+
+fn backup_file(path: &Path, name: &str) -> Option<BackupFile> {
+    let meta = fs::metadata(path).ok()?;
+    if !meta.is_file() {
+        return None;
+    }
+    let size = meta.len() as i64;
+    let created = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| Instant::from_unix(d.as_secs() as i64))
+        .unwrap_or_else(unix_now);
+    Some(BackupFile {
+        name: name.to_owned(),
+        filename: name.to_owned(),
+        path: path.to_string_lossy().into_owned(),
+        size,
+        size_mb: size_mb(size),
+        created,
+    })
+}
+
+fn unique_name(dir: &Path, prefix: &str, stamp: &str, ext: &str) -> String {
+    let base = format!("{prefix}{stamp}");
+    let mut name = format!("{base}.{ext}");
+    let mut n = 2;
+    while dir.join(&name).exists() {
+        name = format!("{base}_{n}.{ext}");
+        n += 1;
+    }
+    name
+}
+
+async fn retention_setting(app: &App) -> Result<i64> {
+    let raw: i64 = app.read(|r| r.setting("backup_retention_days")).await?;
+    Ok(if raw <= 0 { 30 } else { raw })
+}
+
+/// `GET /api/v1/backups`: the archive files, newest first.
+pub async fn list(
+    app: &App,
+    page: u32,
+    per_page: u32,
+    q: Option<&str>,
+    sort: Option<&str>,
+) -> Result<BackupListReply> {
+    let dir = backup_dir(app).await?;
+    let retention_days = retention_setting(app).await?;
+    let mut all = Vec::new();
+    if let Ok(entries) = fs::read_dir(&dir) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let low = name.to_ascii_lowercase();
+            if !low.ends_with(".zip") || low.starts_with("restore_") {
+                continue;
+            }
+            if let Some(file) = backup_file(&entry.path(), &name) {
+                all.push(file);
+            }
+        }
+    }
+    if let Some(text) = q.map(str::trim).filter(|t| !t.is_empty()) {
+        let needle = text.to_lowercase();
+        all.retain(|b| b.name.to_lowercase().contains(&needle));
+    }
+    match sort.unwrap_or("-created") {
+        "name" => all.sort_by(|a, b| a.name.cmp(&b.name)),
+        "-name" => all.sort_by(|a, b| b.name.cmp(&a.name)),
+        "created" => all.sort_by(|a, b| a.created.cmp(&b.created).then(a.name.cmp(&b.name))),
+        "size" => all.sort_by(|a, b| a.size.cmp(&b.size).then(a.name.cmp(&b.name))),
+        "-size" => all.sort_by(|a, b| b.size.cmp(&a.size).then(a.name.cmp(&b.name))),
+        _ => all.sort_by(|a, b| b.created.cmp(&a.created).then(b.name.cmp(&a.name))),
+    }
+    let total = all.len() as i64;
+    let per_page = per_page.clamp(1, 100);
+    let page = page.max(1);
+    let offset = usize::try_from((page - 1) as u64 * u64::from(per_page)).unwrap_or(usize::MAX);
+    let items: Vec<BackupFile> = all
+        .iter()
+        .skip(offset)
+        .take(per_page as usize)
+        .cloned()
+        .collect();
+    Ok(BackupListReply {
+        backups: all,
+        items,
+        total,
+        page,
+        per_page,
+        backups_dir: dir.to_string_lossy().into_owned(),
+        retention_days,
+    })
+}
+
+fn snapshot_db(r: &Reader, dest: &Path) -> Result<()> {
+    let mut dst = Connection::open(dest)?;
+    {
+        let backup = Backup::new(r, &mut dst)?;
+        backup.run_to_completion(1000, Duration::from_millis(0), None)?;
+    }
+    Ok(())
+}
+
+fn settings_json(r: &Reader) -> Result<String> {
+    let mut map = serde_json::Map::new();
+    {
+        let mut q = r.prepare("SELECT * FROM settings ORDER BY id LIMIT 1")?;
+        let names: Vec<String> = q.column_names().iter().map(|s| (*s).to_owned()).collect();
+        let mut rows = q.query([])?;
+        if let Some(row) = rows.next()? {
+            for (i, name) in names.iter().enumerate() {
+                map.insert(name.clone(), sql_value(row.get_ref(i)?));
+            }
+        }
+    }
+    let mut q = r.prepare("SELECT key, value FROM core_settings ORDER BY key")?;
+    let rows = q.query_map([], |x| Ok((x.get::<_, String>(0)?, x.get::<_, String>(1)?)))?;
+    for row in rows {
+        let (key, value) = row?;
+        map.entry(key).or_insert(Value::String(value));
+    }
+    Ok(serde_json::to_string_pretty(&Value::Object(map))?)
+}
+
+fn sql_value(value: ValueRef<'_>) -> Value {
+    match value {
+        ValueRef::Null => Value::Null,
+        ValueRef::Integer(i) => json!(i),
+        ValueRef::Real(f) => serde_json::Number::from_f64(f)
+            .map(Value::Number)
+            .unwrap_or(Value::Null),
+        ValueRef::Text(b) => Value::String(String::from_utf8_lossy(b).into_owned()),
+        ValueRef::Blob(b) => {
+            let mut hex = String::from("hex:");
+            for byte in b {
+                hex.push_str(&format!("{byte:02x}"));
+            }
+            Value::String(hex)
+        }
+    }
+}
+
+fn same_path(a: &Path, b: &Path) -> bool {
+    match (fs::canonicalize(a), fs::canonicalize(b)) {
+        (Ok(x), Ok(y)) => x == y,
+        _ => false,
+    }
+}
+
+fn add_directory(
+    zf: &mut ZipWriter<File>,
+    current: &Path,
+    arc_prefix: &str,
+    skip: &Path,
+    opts: SimpleFileOptions,
+    visited: &mut HashSet<PathBuf>,
+) -> Result<()> {
+    if !current.is_dir() {
+        return Ok(());
+    }
+    let real = fs::canonicalize(current).unwrap_or_else(|_| current.to_path_buf());
+    if !visited.insert(real) {
+        return Ok(());
+    }
+    let mut entries: Vec<_> = fs::read_dir(current)?.flatten().collect();
+    entries.sort_by_key(|e| e.file_name());
+    for entry in entries {
+        let path = entry.path();
+        if same_path(&path, skip) {
+            continue;
+        }
+        let meta = match fs::metadata(&path) {
+            Ok(m) => m,
+            Err(_) => continue,
+        };
+        let name = entry.file_name().to_string_lossy().replace('\\', "/");
+        let arc = format!("{arc_prefix}/{name}");
+        if meta.is_dir() {
+            add_directory(zf, &path, &arc, skip, opts, visited)?;
+        } else if meta.is_file() {
+            let mut file = File::open(&path)?;
+            zf.start_file(&arc, opts).map_err(Error::internal)?;
+            std::io::copy(&mut file, zf)?;
+        }
+    }
+    Ok(())
+}
+
+fn write_archive(
+    dir: &Path,
+    app: &App,
+    archive_path: &Path,
+    snap_path: &Path,
+    manifest: &Value,
+    settings: &str,
+) -> Result<()> {
+    let file = File::create(archive_path)?;
+    let mut zf = ZipWriter::new(file);
+    let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+    zf.start_file("manifest.json", opts)
+        .map_err(Error::internal)?;
+    zf.write_all(serde_json::to_string_pretty(manifest)?.as_bytes())?;
+    zf.start_file("db.sqlite", opts).map_err(Error::internal)?;
+    let mut db = File::open(snap_path)?;
+    std::io::copy(&mut db, &mut zf)?;
+    zf.start_file("settings.json", opts)
+        .map_err(Error::internal)?;
+    zf.write_all(settings.as_bytes())?;
+    let files = app.data_dir().join("files");
+    let mut visited = HashSet::new();
+    add_directory(&mut zf, &files, "files", dir, opts, &mut visited)?;
+    zf.finish().map_err(Error::internal)?;
+    Ok(())
+}
+
+/// Creates the full archive `<timewillbill_backup_YYYYMMDD_HHMMSS.zip>` in the backup folder.
+pub async fn create_archive(app: &App) -> Result<BackupCreated> {
+    let dir = backup_dir(app).await?;
+    let snap_path = dir.join(format!(".snapshot-{}.sqlite", random_suffix()));
+    let snap_for_read = snap_path.clone();
+    let snapshot = app.read(move |r| snapshot_db(r, &snap_for_read)).await;
+    if let Err(e) = snapshot {
+        let _ = fs::remove_file(&snap_path);
+        return Err(e);
+    }
+    let loaded = app
+        .read(|r| {
+            let tz = r.office_zone()?;
+            let now = r.now();
+            let stamp = now.local(tz).format("%Y%m%d_%H%M%S").to_string();
+            let created_at = now.local(tz).format("%Y-%m-%dT%H:%M:%S").to_string();
+            let settings = settings_json(r)?;
+            Ok((stamp, created_at, settings))
+        })
+        .await;
+    let (stamp, created_at, settings) = match loaded {
+        Ok(v) => v,
+        Err(e) => {
+            let _ = fs::remove_file(&snap_path);
+            return Err(e);
+        }
+    };
+    let name = unique_name(&dir, ARCHIVE_PREFIX, &stamp, "zip");
+    let archive_path = dir.join(&name);
+    let manifest = json!({
+        "created_at": created_at,
+        "db_type": "sqlite",
+        "alembic_revision": Value::Null,
+        "app_version": env!("CARGO_PKG_VERSION"),
+    });
+    let written = write_archive(&dir, app, &archive_path, &snap_path, &manifest, &settings);
+    let _ = fs::remove_file(&snap_path);
+    if let Err(e) = written {
+        let _ = fs::remove_file(&archive_path);
+        return Err(e);
+    }
+    let backup =
+        backup_file(&archive_path, &name).ok_or_else(|| Error::internal("archive missing"))?;
+    Ok(BackupCreated {
+        success: true,
+        message: "Backup created successfully".to_owned(),
+        backup_path: archive_path.to_string_lossy().into_owned(),
+        backup_size: backup.size,
+        backup_name: name.clone(),
+        filepath: archive_path.to_string_lossy().into_owned(),
+        file_size: backup.size,
+        filename: name.clone(),
+        download_url: format!("/api/v1/backups/{name}/download"),
+        backup,
+    })
+}
+
+/// Tables of the JSON data backup, with their Dec4 columns (from the schema comments).
+const DATA_TABLES: &[(&str, &str, &[&str])] = &[
+    (
+        "users",
+        "users",
+        &[
+            "standard_hours_per_day",
+            "standard_hours_per_week",
+            "daily_hour_limit_override",
+            "weekly_hour_limit_override",
+            "compliance_standard_daily_hours",
+            "compliance_standard_weekly_hours",
+        ],
+    ),
+    (
+        "clients",
+        "clients",
+        &["default_hourly_rate", "prepaid_hours_monthly"],
+    ),
+    (
+        "projects",
+        "projects",
+        &["hourly_rate", "estimated_hours", "budget_amount"],
+    ),
+    ("tasks", "tasks", &["estimated_hours", "hourly_rate"]),
+    (
+        "time_entries",
+        "time_entries",
+        &["billable_rate", "cost_rate"],
+    ),
+    ("user_cost_rates", "user_cost_rates", &["cost_rate"]),
+    ("expenses", "expenses", &["amount", "tax_amount"]),
+    (
+        "expense_categories",
+        "expense_categories",
+        &["monthly_budget", "quarterly_budget", "yearly_budget"],
+    ),
+    (
+        "mileage",
+        "mileage",
+        &[
+            "start_odometer",
+            "end_odometer",
+            "distance_km",
+            "distance_miles",
+            "rate_per_km",
+            "rate_per_mile",
+            "calculated_amount",
+        ],
+    ),
+    (
+        "per_diems",
+        "per_diems",
+        &[
+            "full_day_rate",
+            "half_day_rate",
+            "breakfast_deduction",
+            "lunch_deduction",
+            "dinner_deduction",
+            "calculated_amount",
+        ],
+    ),
+    (
+        "invoices",
+        "invoices",
+        &[
+            "subtotal",
+            "tax_amount",
+            "tax2_amount",
+            "total_amount",
+            "amount_paid",
+            "discount_percent",
+            "discount_amount",
+            "late_fee_amount",
+        ],
+    ),
+    ("comments", "comments", &[]),
+    ("focus_sessions", "focus_sessions", &[]),
+    ("recurring_blocks", "recurring_blocks", &[]),
+    ("saved_filters", "saved_filters", &[]),
+    ("project_costs", "project_costs", &["amount"]),
+    ("weekly_goals", "weekly_time_goals", &["target_hours"]),
+    ("calendar_events", "calendar_events", &[]),
+];
+
+fn secret_column(name: &str) -> bool {
+    let low = name.to_ascii_lowercase();
+    ["password", "secret", "token", "hash", "api_key"]
+        .iter()
+        .any(|word| low.contains(word))
+}
+
+fn dump_table(r: &Reader, table: &str, decimals: &[&str]) -> Result<Vec<Value>> {
+    let mut q = r.prepare(&format!("SELECT * FROM {table} ORDER BY id"))?;
+    let names: Vec<String> = q.column_names().iter().map(|s| (*s).to_owned()).collect();
+    let rows = q.query_map([], |row| {
+        let mut item = serde_json::Map::new();
+        for (i, name) in names.iter().enumerate() {
+            if secret_column(name) {
+                continue;
+            }
+            let value = match row.get_ref(i)? {
+                ValueRef::Integer(v) if decimals.contains(&name.as_str()) => {
+                    serde_json::to_value(Dec4::from_raw(v)).unwrap_or(Value::Null)
+                }
+                other => sql_value(other),
+            };
+            item.insert(name.clone(), value);
+        }
+        Ok(Value::Object(item))
+    })?;
+    Ok(rows.collect::<twb_core::rusqlite::Result<Vec<_>>>()?)
+}
+
+/// Creates the JSON data backup (`backup_YYYYMMDD_HHMMSS.json`), as old data_export.create_backup.
+pub async fn create_data_backup(app: &App, user: &User) -> Result<DataBackupCreated> {
+    let dir = backup_dir(app).await?;
+    let username = user.username.clone();
+    let (stamp, data) = app
+        .read(move |r| {
+            let tz = r.office_zone()?;
+            let now = r.now();
+            let stamp = now.local(tz).format("%Y%m%d_%H%M%S").to_string();
+            let created_at = now.local(tz).format("%Y-%m-%dT%H:%M:%S").to_string();
+            let mut root = serde_json::Map::new();
+            root.insert(
+                "backup_info".to_owned(),
+                json!({"created_by": username, "created_at": created_at, "version": "1.0"}),
+            );
+            for (key, table, decimals) in DATA_TABLES {
+                let rows = dump_table(r, table, decimals)?;
+                root.insert((*key).to_owned(), Value::Array(rows));
+            }
+            Ok((stamp, Value::Object(root)))
+        })
+        .await?;
+    let name = unique_name(&dir, "backup_", &stamp, "json");
+    let path = dir.join(&name);
+    let text = serde_json::to_string_pretty(&data)?;
+    fs::write(&path, text.as_bytes())?;
+    let file_size = fs::metadata(&path)?.len() as i64;
+    let record_count = data
+        .as_object()
+        .map(|m| {
+            m.values()
+                .map(|v| match v {
+                    Value::Array(a) => a.len() as i64,
+                    _ => 1,
+                })
+                .sum()
+        })
+        .unwrap_or(0);
+    Ok(DataBackupCreated {
+        success: true,
+        message: "Backup created successfully".to_owned(),
+        export_id: None,
+        filename: name.clone(),
+        filepath: path.to_string_lossy().into_owned(),
+        file_size,
+        record_count,
+        download_url: format!("/api/v1/backups/{name}/download"),
+    })
+}
+
+/// A file name of the backup folder: one part, no path, ending in `.zip` or `.json`.
+pub fn safe_name(filename: &str) -> Result<String> {
+    let trimmed = filename.trim();
+    let valid = !trimmed.is_empty()
+        && trimmed.len() <= 200
+        && trimmed != "."
+        && trimmed != ".."
+        && !trimmed.contains(['/', '\\', ':', '\0'])
+        && !trimmed.contains("..");
+    let low = trimmed.to_ascii_lowercase();
+    if !valid || !(low.ends_with(".zip") || low.ends_with(".json")) {
+        return Err(Error::invalid("Invalid file name."));
+    }
+    Ok(trimmed.to_owned())
+}
+
+fn archive_name(filename: &str) -> Result<String> {
+    let name = safe_name(filename)?;
+    if !name.to_ascii_lowercase().ends_with(".zip") {
+        return Err(Error::invalid(
+            "Invalid file type. Please choose a .zip backup archive.",
+        ));
+    }
+    Ok(name)
+}
+
+/// Reads a backup file for download.
+pub async fn read_backup(app: &App, filename: &str) -> Result<Vec<u8>> {
+    let name = safe_name(filename)?;
+    let dir = backup_dir(app).await?;
+    let path = dir.join(&name);
+    if !path.is_file() {
+        return Err(Error::not_found("Backup file not found"));
+    }
+    Ok(fs::read(path)?)
+}
+
+pub async fn delete(app: &App, filename: &str) -> Result<DeleteReply> {
+    let name = safe_name(filename)?;
+    let dir = backup_dir(app).await?;
+    let path = dir.join(&name);
+    if !path.is_file() {
+        return Err(Error::not_found("Backup file not found"));
+    }
+    fs::remove_file(&path)?;
+    Ok(DeleteReply {
+        success: true,
+        message: format!("Backup \"{name}\" deleted successfully"),
+    })
+}
+
+fn copy_database(from: &Path, to: &Path) -> Result<()> {
+    let src = Connection::open(from)?;
+    let mut dst = Connection::open(to)?;
+    dst.busy_timeout(Duration::from_secs(10))?;
+    {
+        let backup = Backup::new(&src, &mut dst)?;
+        backup.run_to_completion(1000, Duration::from_millis(0), None)?;
+    }
+    let _ = dst.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
+    Ok(())
+}
+
+fn safe_relative(rel: &str) -> bool {
+    !rel.is_empty()
+        && rel.split('/').all(|part| {
+            !part.is_empty() && part != "." && part != ".." && !part.contains(['\\', ':', '\0'])
+        })
+}
+
+fn merge_files(data_dir: &Path, archive_path: &Path) -> Result<()> {
+    let file = File::open(archive_path)?;
+    let mut archive = ZipArchive::new(file).map_err(Error::internal)?;
+    let root = data_dir.join("files");
+    fs::create_dir_all(&root)?;
+    let real_root = fs::canonicalize(&root).unwrap_or_else(|_| root.clone());
+    for i in 0..archive.len() {
+        let mut entry = archive.by_index(i).map_err(Error::internal)?;
+        if !entry.is_file() {
+            continue;
+        }
+        let raw = entry.name().replace('\\', "/");
+        let name = raw.trim_start_matches("./");
+        let mut rel: Option<&str> = None;
+        for prefix in ["files/", "uploads/", "data_uploads/", "app_uploads/"] {
+            if let Some(rest) = name.strip_prefix(prefix) {
+                rel = Some(rest);
+                break;
+            }
+        }
+        let Some(rel) = rel else { continue };
+        if !safe_relative(rel) {
+            continue;
+        }
+        let target = root.join(rel);
+        let Some(parent) = target.parent() else {
+            continue;
+        };
+        fs::create_dir_all(parent)?;
+        let real_parent = fs::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf());
+        if !real_parent.starts_with(&real_root) {
+            continue;
+        }
+        let mut out = File::create(&target)?;
+        std::io::copy(&mut entry, &mut out)?;
+    }
+    Ok(())
+}
+
+fn restore_blocking(app: &App, archive_path: &Path) -> Result<RestoreReply> {
+    if !archive_path.is_file() {
+        return Err(Error::not_found("Backup file not found"));
+    }
+    let temp_db = app
+        .data_dir()
+        .join(format!(".restore-{}.sqlite", random_suffix()));
+    let result = restore_inner(app, archive_path, &temp_db);
+    let _ = fs::remove_file(&temp_db);
+    result
+}
+
+fn restore_inner(app: &App, archive_path: &Path, temp_db: &Path) -> Result<RestoreReply> {
+    // 1. Take db.sqlite out of the archive.
+    {
+        let file = File::open(archive_path)?;
+        let mut archive = ZipArchive::new(file)
+            .map_err(|_| Error::invalid("The backup file is not a valid ZIP archive."))?;
+        let mut found = false;
+        for i in 0..archive.len() {
+            let mut entry = archive.by_index(i).map_err(Error::internal)?;
+            let name = entry.name().trim_start_matches("./").replace('\\', "/");
+            if entry.is_file() && name == "db.sqlite" {
+                let mut out = File::create(temp_db)?;
+                std::io::copy(&mut entry, &mut out)?;
+                found = true;
+                break;
+            }
+        }
+        if !found {
+            return Err(Error::invalid(
+                "Backup does not contain db.sqlite for SQLite restore",
+            ));
+        }
+    }
+    // 2. The database must be from this program, and is upgraded to this version before it replaces anything.
+    {
+        let mut conn = Connection::open(temp_db)?;
+        let migrations: i64 = conn.query_row(
+            "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'",
+            [],
+            |x| x.get(0),
+        )?;
+        if migrations == 0 {
+            return Err(Error::invalid(
+                "This backup does not have a database of this program. It cannot be restored here.",
+            ));
+        }
+        twb_schema::migrate(&mut conn, None).map_err(|e| {
+            Error::invalid(format!(
+                "Restore failed: the backup database cannot be upgraded to this version ({e})."
+            ))
+        })?;
+        let bad: Option<String> = conn
+            .query_row("PRAGMA integrity_check", [], |x| x.get(0))
+            .optional()?;
+        if bad.as_deref().is_some_and(|t| t != "ok") {
+            return Err(Error::invalid(
+                "The backup database is damaged and cannot be restored.",
+            ));
+        }
+    }
+    // 3. Keep a safety copy of the current database next to it, as the old restore did.
+    let live = app.database_path().to_path_buf();
+    if live.is_file() {
+        let safety = PathBuf::from(format!("{}.bak_{}", live.to_string_lossy(), stamp(app)));
+        copy_database(&live, &safety)
+            .map_err(|_| Error::internal("Failed to write SQLite database file"))?;
+    }
+    // 4. Replace the live database through SQLite's online backup API.
+    copy_database(temp_db, &live)
+        .map_err(|_| Error::internal("Failed to write SQLite database file"))?;
+    // 5. Copy the uploads back, keeping files that the archive does not have.
+    merge_files(app.data_dir(), archive_path)?;
+    Ok(RestoreReply {
+        success: true,
+        message: "Backup restored successfully".to_owned(),
+        import_id: None,
+        statistics: RestoreStatistics {
+            message: "Backup restored successfully".to_owned(),
+        },
+    })
+}
+
+/// Restores from a backup file in the backup folder.
+pub async fn restore_existing(app: &App, filename: &str) -> Result<RestoreReply> {
+    let name = archive_name(filename)?;
+    let dir = backup_dir(app).await?;
+    let path = dir.join(&name);
+    if !path.is_file() {
+        return Err(Error::not_found("Backup file not found."));
+    }
+    let app_clone = app.clone();
+    twb_core::tokio::task::spawn_blocking(move || restore_blocking(&app_clone, &path))
+        .await
+        .map_err(Error::internal)?
+}
+
+/// Restores from an uploaded archive. The field is `backup_file` or `file`.
+pub async fn restore_upload(app: &App, filename: &str, bytes: &[u8]) -> Result<RestoreReply> {
+    if !filename.trim().is_empty() && !filename.to_ascii_lowercase().trim().ends_with(".zip") {
+        return Err(Error::invalid(
+            "Invalid file type. Please upload a .zip backup archive.",
+        ));
+    }
+    let dir = backup_dir(app).await?;
+    let temp = dir.join(format!("restore_{}.zip", random_suffix()));
+    fs::write(&temp, bytes)?;
+    let app_clone = app.clone();
+    let temp_clone = temp.clone();
+    let result =
+        twb_core::tokio::task::spawn_blocking(move || restore_blocking(&app_clone, &temp_clone))
+            .await
+            .map_err(Error::internal);
+    let _ = fs::remove_file(&temp);
+    result?
+}
+
+/// Deletes `timewillbill_backup_*.zip` archives older than `retention_days` (or the setting).
+pub async fn prune_old_backups(app: &App, retention_days: Option<i64>) -> Result<usize> {
+    let dir = backup_dir(app).await?;
+    let days = match retention_days {
+        Some(d) => d.max(1),
+        None => retention_setting(app).await?.max(1),
+    };
+    let cutoff = app.now().unix() - days.saturating_mul(86_400);
+    let mut removed = 0usize;
+    let entries = match fs::read_dir(&dir) {
+        Ok(e) => e,
+        Err(_) => return Ok(0),
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let low = name.to_ascii_lowercase();
+        if !name.starts_with(ARCHIVE_PREFIX)
+            || !low.ends_with(".zip")
+            || low.starts_with("restore_")
+        {
+            continue;
+        }
+        let path = entry.path();
+        let meta = match fs::metadata(&path) {
+            Ok(m) if m.is_file() => m,
+            _ => continue,
+        };
+        let mtime = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(i64::MAX);
+        if mtime < cutoff && fs::remove_file(&path).is_ok() {
+            removed += 1;
+        }
+    }
+    Ok(removed)
+}
+
+/// The daily job `scheduled_backup`: make one archive at the setting `backup_time`, then prune.
+pub async fn run_scheduled_backup(app: App) -> Result<()> {
+    let day = app
+        .read(|r| {
+            let tz = r.office_zone()?;
+            let now = r.now();
+            let local = now.local(tz);
+            let now_hm = local.format("%H:%M").to_string();
+            let text: String = r.setting("backup_time")?;
+            if now_hm < format_hhmm(&text) {
+                return Ok(None);
+            }
+            let day = now.date_in(tz).to_string();
+            let last: Option<String> = r
+                .query_row(
+                    "SELECT last_run_date FROM backup_job_state WHERE id = 1",
+                    [],
+                    |x| x.get(0),
+                )
+                .optional()?
+                .flatten();
+            if last.as_deref() == Some(day.as_str()) {
+                return Ok(None);
+            }
+            Ok(Some(day))
+        })
+        .await?;
+    let Some(day) = day else {
+        return Ok(());
+    };
+    create_archive(&app).await?;
+    let retention = retention_setting(&app).await?;
+    prune_old_backups(&app, Some(retention)).await?;
+    app.write(move |tx| {
+        tx.execute(
+            "INSERT INTO backup_job_state (id, last_run_date) VALUES (1, ?1)
+             ON CONFLICT (id) DO UPDATE SET last_run_date = excluded.last_run_date",
+            [&day],
+        )?;
+        Ok(())
+    })
+    .await?;
+    Ok(())
+}
+
+/// Kept for the tests: the backup table names and their decimal columns.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sizes_are_shown_with_two_decimals() {
+        assert_eq!(size_mb(0), "0.00");
+        assert_eq!(size_mb(1_048_576), "1.00");
+        assert_eq!(size_mb(1_572_864), "1.50");
+        assert_eq!(size_mb(10_000), "0.01");
+    }
+
+    #[test]
+    fn names_stay_in_the_folder() {
+        assert!(safe_name("timewillbill_backup_1.zip").is_ok());
+        assert!(safe_name("backup_1.json").is_ok());
+        for bad in [
+            "", "../x.zip", "a/b.zip", "a\\b.zip", "C:x.zip", "x.exe", "..",
+        ] {
+            assert!(safe_name(bad).is_err(), "{bad}");
+        }
+        assert!(archive_name("backup_1.json").is_err());
+    }
+
+    #[test]
+    fn the_time_text_is_hhmm() {
+        assert_eq!(format_hhmm("02:00"), "02:00");
+        assert_eq!(format_hhmm(" 7:5 "), "07:05");
+        assert_eq!(format_hhmm("25:00"), "02:00");
+        assert_eq!(format_hhmm("x"), "02:00");
+    }
+}
