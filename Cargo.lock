@@ -6053,12 +6053,23 @@ dependencies = [
 name = "twb-sso"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
+ "p256",
+ "rsa",
  "rusqlite",
+ "rustls",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tokio",
+ "tokio-rustls",
+ "tracing",
  "ts-rs",
  "twb-core",
+ "twb-saml",
+ "twb-users",
+ "url",
+ "webpki-roots",
 ]
 
 [[package]]

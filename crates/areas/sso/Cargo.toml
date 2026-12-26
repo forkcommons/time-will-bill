@@ -7,10 +7,22 @@ publish.workspace = true
 
 [dependencies]
 twb-core.workspace = true
+twb-saml = { path = "../../saml" }
+twb-users = { path = "../users" }
+base64.workspace = true
+p256 = "0.14"
+rsa = { version = "0.10", features = ["pkcs1v15"] }
 rusqlite.workspace = true
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+tracing.workspace = true
 ts-rs.workspace = true
+url.workspace = true
+webpki-roots = "1"
 
 [dev-dependencies]
 twb-core = { workspace = true, features = ["testing"] }
