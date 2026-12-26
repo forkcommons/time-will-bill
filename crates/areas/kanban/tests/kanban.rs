@@ -51,20 +51,26 @@ async fn add_task(
     status: &str,
     priority: &str,
     created_by: i64,
-    due: Option<&str>,
 ) {
-    let (name, status, priority, due) = (
-        name.to_owned(),
-        status.to_owned(),
-        priority.to_owned(),
-        due.map(str::to_owned),
-    );
+    let (name, status, priority) = (name.to_owned(), status.to_owned(), priority.to_owned());
     app.write(move |tx| {
         tx.execute(
-            "INSERT INTO tasks (id, project_id, name, description, status, priority, estimated_hours, due_date,
+            "INSERT INTO tasks (id, project_id, name, description, status, priority, estimated_hours,
                  created_by, created_at, updated_at)
-             VALUES (?1, ?2, ?3, 'Notes', ?4, ?5, 40000, ?6, ?7, '2026-02-01T09:00:00Z', '2026-02-01T09:00:00Z')",
-            params![id, project_id, name, status, priority, due, created_by],
+             VALUES (?1, ?2, ?3, 'Notes', ?4, ?5, 40000, ?6, '2026-02-01T09:00:00Z', '2026-02-01T09:00:00Z')",
+            params![id, project_id, name, status, priority, created_by],
+        )?;
+        Ok(())
+    })
+    .await;
+}
+
+async fn set_due(app: &TestApp, id: i64, due: &str) {
+    let due = due.to_owned();
+    app.write(move |tx| {
+        tx.execute(
+            "UPDATE tasks SET due_date = ?1 WHERE id = ?2",
+            params![due, id],
         )?;
         Ok(())
     })
@@ -303,7 +309,7 @@ async fn system_columns_and_columns_with_tasks_cannot_be_deleted() {
     assert_eq!(refused.json["error"], "Cannot delete system column");
 
     // A column with a task in its status cannot go.
-    add_task(&app, 1, 1, "Draw", "review", "medium", admin.user_id, None).await;
+    add_task(&app, 1, 1, "Draw", "review", "medium", admin.user_id).await;
     let blocked = admin.delete(&format!("{COLUMNS}/{review}")).await;
     assert_eq!(blocked.status, 409, "{}", blocked.json);
     assert!(
@@ -314,7 +320,7 @@ async fn system_columns_and_columns_with_tasks_cannot_be_deleted() {
     );
     // A project column only counts the tasks of its project; a global one counts all.
     let global_todo = create_column(&admin, json!({"key": "todo", "label": "To Do"})).await;
-    add_task(&app, 2, 1, "Build", "todo", "medium", admin.user_id, None).await;
+    add_task(&app, 2, 1, "Build", "todo", "medium", admin.user_id).await;
     assert_eq!(
         admin
             .delete(&format!("{COLUMNS}/{}", global_todo["id"]))
@@ -625,8 +631,8 @@ async fn a_column_with_a_wip_limit_stops_the_move_of_a_task_through_the_tasks_ar
         json!({"key": "done", "label": "Done", "project_id": 1}),
     )
     .await;
-    add_task(&app, 1, 1, "One", "todo", "medium", admin.user_id, None).await;
-    add_task(&app, 2, 1, "Two", "todo", "medium", admin.user_id, None).await;
+    add_task(&app, 1, 1, "One", "todo", "medium", admin.user_id).await;
+    add_task(&app, 2, 1, "Two", "todo", "medium", admin.user_id).await;
 
     let moved = admin
         .post("/api/v1/tasks/1/status", json!({"status": "in_progress"}))
@@ -695,17 +701,7 @@ async fn the_board_shows_the_columns_and_tasks_of_the_filters_and_the_person() {
     let ann = app.member().await;
     let bob = app.member().await;
     // ann created 1 and 2; bob created 3 and 4; 4 is assigned to ann and 2 to bob.
-    add_task(
-        &app,
-        1,
-        1,
-        "Low and late",
-        "todo",
-        "low",
-        ann.user_id,
-        Some("2026-03-01"),
-    )
-    .await;
+    add_task(&app, 1, 1, "Low and late", "todo", "low", ann.user_id).await;
     add_task(
         &app,
         2,
@@ -714,11 +710,12 @@ async fn the_board_shows_the_columns_and_tasks_of_the_filters_and_the_person() {
         "in_progress",
         "urgent",
         ann.user_id,
-        Some("2026-03-10"),
     )
     .await;
-    add_task(&app, 3, 2, "Bob only", "todo", "high", bob.user_id, None).await;
-    add_task(&app, 4, 1, "Shared", "review", "medium", bob.user_id, None).await;
+    add_task(&app, 3, 2, "Bob only", "todo", "high", bob.user_id).await;
+    add_task(&app, 4, 1, "Shared", "review", "medium", bob.user_id).await;
+    set_due(&app, 1, "2026-03-01").await;
+    set_due(&app, 2, "2026-03-10").await;
     assign(&app, 2, bob.user_id).await;
     assign(&app, 4, ann.user_id).await;
     assign(&app, 4, bob.user_id).await;
