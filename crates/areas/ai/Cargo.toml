@@ -22,3 +22,4 @@ twb-core = { workspace = true, features = ["testing"] }
 tokio.workspace = true
 twb-settings = { path = "../settings" }
 twb-approvals = { path = "../approvals" }
+twb-chat = { path = "../chat" }

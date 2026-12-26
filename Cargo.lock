@@ -5229,6 +5229,7 @@ dependencies = [
  "tracing",
  "ts-rs",
  "twb-approvals",
+ "twb-chat",
  "twb-core",
  "twb-settings",
  "twb-time",

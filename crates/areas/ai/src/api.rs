@@ -12,7 +12,7 @@ use twb_core::rusqlite::OptionalExtension;
 use twb_core::{Ctx, Error, Json, Query, Result, Upload, User};
 
 use crate::context::{self, ContextPreview};
-use crate::llm::{self, ChatReply, ConfirmResult, ProviderPublic, SummarizeReply, TestReply};
+use crate::llm::{self, ConfirmResult, ProviderPublic, SummarizeReply, TestReply};
 use crate::receipt::{self, ReadReceiptReply};
 use crate::suggest::{self, SuggestionItem};
 
@@ -70,38 +70,6 @@ pub async fn test(c: Ctx) -> Result<Json<TestReply>> {
     let cfg = c.read(llm::config).await?;
     let reply = llm::test_connection(&c, &cfg).await?;
     Ok(Json(reply))
-}
-
-#[derive(Debug, Deserialize)]
-pub struct ChatInput {
-    #[serde(default)]
-    prompt: Option<String>,
-    #[serde(default)]
-    history: Option<Value>,
-}
-
-/// `POST /api/ai/chat`.
-pub async fn chat(c: Ctx, Json(input): Json<ChatInput>) -> Result<Json<Value>> {
-    let user = c.user()?;
-    let history = input.history.unwrap_or_else(|| json!([]));
-    let reply = llm::chat(&c, &user, input.prompt.as_deref().unwrap_or(""), &history).await?;
-    Ok(Json(chat_value(reply, "ok")?))
-}
-
-/// `POST /api/v1/ai/chat` (API key scope `write:ai`).
-pub async fn v1_chat(c: Ctx, Json(input): Json<ChatInput>) -> Result<Json<Value>> {
-    let user = c.user()?;
-    let history = input.history.unwrap_or_else(|| json!([]));
-    let reply = llm::chat(&c, &user, input.prompt.as_deref().unwrap_or(""), &history).await?;
-    Ok(Json(chat_value(reply, "success")?))
-}
-
-fn chat_value(reply: ChatReply, flag: &str) -> Result<Value> {
-    let mut value = serde_json::to_value(reply)?;
-    if let Some(map) = value.as_object_mut() {
-        map.insert(flag.to_owned(), Value::Bool(true));
-    }
-    Ok(value)
 }
 
 #[derive(Debug, Deserialize)]

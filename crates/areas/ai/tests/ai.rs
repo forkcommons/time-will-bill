@@ -17,6 +17,7 @@ async fn app() -> TestApp {
         twb_approvals::area(),
         twb_time::area(),
         twb_ai::area(),
+        twb_chat::area(),
     ])
     .await
 }
@@ -528,11 +529,11 @@ async fn an_empty_prompt_and_a_missing_key_are_refused() {
 #[tokio::test]
 async fn a_local_model_needs_the_private_addresses_setting() {
     let app = app().await;
-    let member = app.member().await;
+    let admin = app.admin().await;
     configure(&app, "ollama", "", "", "").await;
-    let reply = member
-        .post("/api/ai/chat", json!({"prompt": "Hello"}))
-        .await;
+    // The AI area's own call surfaces the private-address refusal; the chat area's door
+    // reports the same refusal as an unreachable provider.
+    let reply = admin.post("/api/ai/test", json!({})).await;
     assert_eq!(reply.status, 400, "{}", reply.json);
     assert_eq!(reply.json["code"], "private_address");
 }
