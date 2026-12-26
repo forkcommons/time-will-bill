@@ -5,7 +5,7 @@ import {
   api, Card, DateText, Form, Hours, Loading, Money, PageHead, Stack, t, useToast,
   type Field, type Option, type Page, type Values,
 } from "../../kit";
-import { invoicesApi } from "./parts.tsx";
+import { invoicesApi, layouts } from "./parts.tsx";
 import type { FormContext } from "./context.ts";
 import type { WorkOptions } from "./types/index.ts";
 
@@ -61,6 +61,9 @@ export default function NewInvoice() {
     { name: "client_id", label: t("Client"), type: "search", required: !clientId, load: async (q) => (await api.get<Page<{ id: number; name: string }>>("/api/v1/clients", { q, per_page: 20 })).items.map((c) => ({ value: c.id, label: c.name })) },
     { name: "bill_work", label: t("Bill unbilled work"), type: "switch" },
     { name: "project_ids", label: t("Projects"), type: "multi", options: context.data.projects.map((p) => ({ value: p.id, label: p.name })), help: t("None chosen: every project of the client."), showIf: (v) => Boolean(v.bill_work) },
+    { name: "no_project", label: t("Only hours logged on the client, without a project"), type: "switch", showIf: (v) => Boolean(v.bill_work) },
+    { name: "hours_layout", label: t("Group hours"), type: "choice", options: layouts(), showIf: (v) => Boolean(v.bill_work) },
+    { name: "line_template", label: t("Text of the lines"), type: "text", help: t("Placeholders: date, project, task, person, note, each in braces."), showIf: (v) => Boolean(v.bill_work) },
     { name: "from", label: t("Work from"), type: "date", showIf: (v) => Boolean(v.bill_work) },
     { name: "to", label: t("Work to"), type: "date", showIf: (v) => Boolean(v.bill_work) },
     { name: "issue_date", label: t("Issue date"), type: "date" },
@@ -74,7 +77,11 @@ export default function NewInvoice() {
     ...(bill_to.client_entities_enabled && buyers.length
       ? ([{ name: "client_entity_id", label: t("Bill to"), type: "choice", options: buyers.map((e) => ({ value: e.id, label: e.legal_name })) }] as Field[])
       : []),
+    { name: "invoice_number", label: t("Invoice number"), type: "text", help: t("Empty: the next one.") },
+    { name: "currency_code", label: t("Currency"), type: "text", maxLength: 3, help: t("Empty: the currency of the project or client.") },
     { name: "tax_rate", label: t("Tax rate (%)"), type: "number" },
+    { name: "tax2_rate", label: t("Second tax rate (%)"), type: "number" },
+    { name: "tax2_compound", label: t("The second tax is computed on the first"), type: "switch" },
     { name: "buyer_reference", label: t("Buyer reference"), type: "text" },
     { name: "notes", label: t("Notes"), type: "textarea" },
     { name: "terms", label: t("Terms"), type: "textarea" },
@@ -84,11 +91,13 @@ export default function NewInvoice() {
     const { bill_work, from, to, project_ids, client_id: _client, ...rest } = sent;
     const header = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== "" && v !== null && v !== undefined));
     for (const name of ["billing_entity_id", "payment_account_id", "client_entity_id"]) if (header[name]) header[name] = Number(header[name]);
+    if (!header.tax2_compound) delete header.tax2_compound;
+    if (!header.no_project) delete header.no_project;
     let path = invoicesApi;
     let body: Record<string, unknown> = { ...header, client_id: clientId };
     if (bill_work) {
       path = `${invoicesApi}/from-work`;
-      body = { ...body, project_ids: ((project_ids as (string | number)[]) ?? []).map(Number), from: from || null, to: to || null };
+      body = { ...body, tax2_compound: Boolean(header.tax2_compound), no_project: Boolean(header.no_project), project_ids: ((project_ids as (string | number)[]) ?? []).map(Number), from: from || null, to: to || null };
       for (const kind of kinds) body[kind] = (groups?.[kind] ?? []).filter((c) => !left.has(c.key)).map((c) => c.id);
     }
     const reply = await api.post<{ invoice: { id: number }; warnings?: string[] }>(path, body);

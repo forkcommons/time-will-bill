@@ -5,7 +5,7 @@ import {
   api, Button, Card, ConfirmDelete, DateText, Dialog, ErrorBox, Facts, Form, Grid, Loading, Menu, Money, PageHead,
   Row, Stack, StatTile, t, useLive, type Field, type Values,
 } from "../../kit";
-import { invoicesApi, StatusBadge } from "./parts.tsx";
+import { invoicesApi, StatusBadge, vatCategories } from "./parts.tsx";
 import { useAct } from "./act.ts";
 import { Lines } from "./Lines.tsx";
 import type { FormContext } from "./context.ts";
@@ -96,6 +96,14 @@ export default function InvoiceDetail() {
     { name: "client_address", label: t("Client address"), type: "textarea" },
     { name: "buyer_reference", label: t("Buyer reference"), type: "text" },
     { name: "tax_rate", label: t("Tax rate (%)"), type: "number" },
+    { name: "tax2_rate", label: t("Second tax rate (%)"), type: "number" },
+    { name: "tax2_compound", label: t("The second tax is computed on the first"), type: "switch" },
+    { name: "currency_code", label: t("Currency"), type: "text", maxLength: 3 },
+    { name: "vat_category", label: t("VAT category"), type: "choice", options: vatCategories() },
+    { name: "vat_exemption_reason", label: t("Reason for no VAT"), type: "text" },
+    { name: "vat_exemption_code", label: t("Exemption code"), type: "text" },
+    { name: "cig", label: t("CIG code (Italy)"), type: "text" },
+    { name: "cup", label: t("CUP code (Italy)"), type: "text" },
     { name: "discount_percent", label: t("Discount (%)"), type: "number" },
     { name: "discount_amount", label: t("Discount amount"), type: "number" },
     { name: "printed_number", label: t("Number the client sees"), type: "text" },
@@ -212,7 +220,10 @@ export default function InvoiceDetail() {
               const old = bill as unknown as Record<string, unknown>;
               const changed = Object.entries(values).filter(([name, v]) => name === "confirm_change" || String(v ?? "") !== String(old[name] ?? ""));
               const sent = changed.map(([name, v]) => [name, name.endsWith("_id") ? (v ? Number(v) : null) : (v ?? (name.startsWith("discount") ? "0" : ""))]);
-              await api.patch(base, Object.fromEntries(sent));
+              const body = Object.fromEntries(sent) as Record<string, unknown>;
+              // An emptied second tax is taken off; a switch is always a yes or no.
+              if (body.tax2_rate === "") Object.assign(body, { tax2_rate: null, tax2_none: true });
+              await api.patch(base, body);
               await then(async () => undefined, t("Invoice saved"));
             }}
           />

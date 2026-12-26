@@ -4,23 +4,17 @@ import {
   api, Button, Card, DateText, Dialog, ErrorBox, Form, Hours, Money, Num, Row, Stack, t,
   type Field, type Values,
 } from "../../kit";
-import { invoicesApi } from "./parts.tsx";
+import { invoicesApi, layouts, vatCategories } from "./parts.tsx";
 import { useAct } from "./act.ts";
 import type { Addable, Detail, LineView } from "./types/index.ts";
-
-const layouts = () => [
-  { value: "project", label: t("One line per project") },
-  { value: "task", label: t("One line per task") },
-  { value: "person", label: t("One line per person") },
-  { value: "task_person", label: t("One line per task and person") },
-  { value: "detailed", label: t("One line per time entry") },
-];
 
 const lineFields = (): Field[] => [
   { name: "description", label: t("Description"), type: "textarea", required: true },
   { name: "quantity", label: t("Quantity"), type: "number" },
   { name: "unit_price", label: t("Unit price"), type: "number" },
   { name: "tax_rate", label: t("Tax rate (%)"), type: "number", help: t("Empty: the rate of the invoice.") },
+  { name: "tax2_applies", label: t("The second tax applies"), type: "switch" },
+  { name: "vat_category", label: t("VAT category"), type: "choice", options: vatCategories() },
   { name: "discount_percent", label: t("Discount (%)"), type: "number" },
   { name: "discount_amount", label: t("Discount amount"), type: "number" },
 ];
@@ -120,7 +114,7 @@ export function Lines({ bill }: { bill: Detail }) {
         )}
       </Stack>
       <Dialog title={edit === "new" ? t("Add line") : t("Edit line")} open={edit !== null} onClose={() => setEdit(null)}>
-        {edit !== null && <Form fields={lineFields()} values={edit === "new" ? { quantity: 1 } : { ...edit }} onSubmit={save} onCancel={() => setEdit(null)} noGuard />}
+        {edit !== null && <Form fields={lineFields()} values={edit === "new" ? { quantity: 1, tax2_applies: true } : { ...edit }} onSubmit={save} onCancel={() => setEdit(null)} noGuard />}
       </Dialog>
       <Dialog title={t("Add goods")} open={good} onClose={() => setGood(false)}>
         {good && (
@@ -154,6 +148,7 @@ function AddWork({ base, currency, close, run }: { base: string; currency: strin
   const found = useQuery({ queryKey: ["invoices", "addable", base], queryFn: () => api.get<Addable>(`${base}/addable`) });
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [layout, setLayout] = useState("project");
+  const [template, setTemplate] = useState("");
   if (!found.data) return found.error ? <ErrorBox error={found.error} /> : <p>{t("Loading…")}</p>;
   const work = found.data;
   const rows: { key: string; kind: string; id: number; label: string; value: React.ReactNode }[] = [
@@ -164,7 +159,7 @@ function AddWork({ base, currency, close, run }: { base: string; currency: strin
     ...work.goods.map((g) => ({ key: `g${g.id}`, kind: "good_ids", id: g.id, label: g.name, value: <Money value={g.total_amount} currency={g.currency_code} /> })),
   ];
   const add = async () => {
-    const body: Record<string, unknown> = { hours_layout: layout };
+    const body: Record<string, unknown> = { hours_layout: layout, line_template: template || null };
     for (const row of rows) {
       if (picked.has(row.key)) ((body[row.kind] ??= []) as number[]).push(row.id);
     }
@@ -195,6 +190,10 @@ function AddWork({ base, currency, close, run }: { base: string; currency: strin
         <select value={layout} onChange={(e) => setLayout(e.target.value)}>
           {layouts().map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
         </select>
+      </label>
+      <label>
+        {t("Text of the lines")}{" "}
+        <input value={template} placeholder={"{project}: {task}"} data-raw="" onChange={(e) => setTemplate(e.target.value)} />
       </label>
       <Row>
         <Button variant="primary" disabled={!picked.size} onClick={add}>{t("Add to invoice")}</Button>
