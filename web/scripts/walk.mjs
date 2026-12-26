@@ -1,6 +1,7 @@
 // npm run walk: opens every page of every area, light, dark and 375 px wide.
 // TWB_URL=http://127.0.0.1:port walks a running program (with TWB_USER and TWB_PASSWORD to sign in);
-// a program that is new gets its first start through the screens, with that name and password.
+// a program that is new gets its first start through the screens, with that name and password and the
+// setup link in TWB_SETUP_LINK (what `twb setup-link` prints).
 // Then every src/areas/<area>/walk.ts makes the rows that the sample addresses need.
 // without it, the screens are built and served with the pretend program on a free port.
 // TWB_SHOTS=<directory> keeps a picture of every page.
@@ -125,10 +126,16 @@ async function firstStart() {
   const password = page.locator('input[autocomplete="new-password"]');
   await page.goto("/");
   await page.waitForURL("**/setup");
+  if (!process.env.TWB_SETUP_LINK) throw new Error("A new program: give TWB_SETUP_LINK, the line that `twb setup-link` prints.");
   // From here on: before this, the 401 that leads to the setup is meant to be.
   page.on("pageerror", (e) => failures.push(`first start: page error: ${e.message}`));
   page.on("console", (m) => m.type() === "error" && failures.push(`first start: console: ${m.text()}`));
+  // Leave the page first: a change of the part after "#" alone loads nothing.
+  await page.goto("about:blank");
+  await page.goto(process.env.TWB_SETUP_LINK);
   await page.locator('input[autocomplete="organization"]').fill("Walk Office");
+  // The code of the link is taken by itself and is gone from the address bar.
+  if (new URL(page.url()).hash || (await page.getByRole("textbox").count()) !== 1) failures.push("first start: the code of the link was not taken");
   await press("Next");
   await page.locator('input[autocomplete="username"]').fill(process.env.TWB_USER);
   await password.nth(0).fill(process.env.TWB_PASSWORD);

@@ -1,5 +1,5 @@
 // First start: office name, first administrator, currency and time zone.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Navigate, useNavigate } from "react-router";
 import { api, ApiError } from "../../kit/api.ts";
@@ -23,6 +23,12 @@ export default function Setup() {
     return code;
   });
   const [refused, setRefused] = useState(false);
+  // The link pasted into a tab that shows this page already changes only the part after "#".
+  useEffect(() => {
+    const again = () => location.hash.startsWith("#code=") && location.reload();
+    addEventListener("hashchange", again);
+    return () => removeEventListener("hashchange", again);
+  }, []);
   const state = useQuery({ queryKey: ["setup"], queryFn: () => api.get<{ needed: boolean; code_required?: boolean }>("/api/v1/setup/state") });
   if (state.isPending) return <Loading />;
   if (state.data && !state.data.needed && !done) return <Navigate to="/sign-in" replace />;

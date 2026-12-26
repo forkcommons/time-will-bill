@@ -38,15 +38,20 @@ An area may READ tables of any area with SQL. It may WRITE only its own tables. 
   `r.get("/api/v1/projects", Need::perm("view_projects"), list_projects)`; `Need::signed_in()`, `Need::admin()`, `Need::public("reason")`.
 - Permission says who may use a door. **Scope** says which rows: use `user.scope()` helpers for "own", "my clients", "my projects", "all". Test it with a second person who must NOT see the row. Not visible = 404.
 - Errors: `core::Error` → `{"error": "...", "code": "...", "fields": {...}}`. Text for people, no inner details. Never `unwrap`/`expect`/`panic` outside tests.
-- **Hidden prices and costs (line 92):** every JSON reply passes the price filter in core. An area lists its price and cost keys in its registry entry. Files (CSV, Excel, PDF) are built from `core::table` columns that carry the same mark. Search, sort and totals must not give a hidden number away.
+- **Hidden prices and costs (line 92):** every JSON reply passes the price filter in core. An area lists its price and cost keys in its registry entry; a listed key is hidden in the replies of **all** areas, so never use such a name for something else. Files (CSV, Excel, PDF) are built from `core::table` columns that carry the same mark. Search, sort and totals must not give a hidden number away.
 - Lists: `page`, `per_page` (max 100), `sort`, `q`, reply `{items, total, page, per_page}` plus the old key where the old door had one.
-- Sign-in by cookie needs the `X-TWB` header on every change (against forged requests). API keys use `Authorization: Bearer`.
+- Sign-in by cookie needs the `X-TWB` header on every change (against forged requests), on public routes too when there is a session. API keys use `Authorization: Bearer`; on a public route a key counts only when the route names a token scope the key has.
+- A person with `password_change_required` gets only `/api/v1/me`, `/api/v1/auth/change-password` and sign-out; on public routes they are nobody.
+- A screen that may not see a price gets `null`; a change that sends it back as `null` must leave the stored value.
+- List search and `twb_lower(..)` in SQL ignore case in every language; `lower` and `LIKE` of SQLite know only a to z.
 
 ## Activity log, events, jobs, settings
 - Each create, change, delete calls `tx.log(...)` with before and after. No secrets in it.
 - Things that others react to (webhooks, workflows, mails, live updates) are written with `tx.event("invoice.paid", json)` in the same transaction. Listeners read them after commit.
-- Clock jobs are declared in the registry: name, schedule, function. A job must be safe to run twice.
-- Settings are declared in the registry: key, type, default, who may change it, label. No loose environment variables; only data folder, address and port come from the command line or environment.
+- Live screens get the name and `id` of an event, only when they may use the area (one of its GET routes; none: admins). Rows of one person, project or client: `tx.event_for(name, json, &Audience::new().user(id).or_can("view_all_..."))`. After taking rights or archiving a person call `app.recheck_live()`.
+- A listener that fails is tried again for about two days, and later events wait behind it, so it must be safe to run twice.
+- Clock jobs are declared in the registry: name, schedule, function. A job must be safe to run twice; with many items it stops between two when `app.stopping()`.
+- Settings are declared in the registry: key, type (`Setting::timezone`, `::currency`, `::int(..).range(a, b)` check the value), default, who may change it, label. A price setting is listed in the price keys under its own name. No loose environment variables; only data folder, address and port come from the command line or environment.
 - Secrets in the database are sealed with the key file in the data folder (`core::seal`).
 - Calls to other programs go through `core::http`, which blocks private addresses unless the setting allows it, has timeouts, and can be pointed to a stand-in server in tests.
 
