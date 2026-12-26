@@ -41,7 +41,28 @@ const SETTINGS: &[Setting] = &[
         "allow_private_addresses",
         false,
         "Allow calls to addresses in your own network",
-    ),
+    )
+    .admin_only(),
+    Setting::int(
+        crate::perf::SLOW_QUERY_KEY,
+        "0",
+        "Log slower SQL statements than milliseconds (0 = off)",
+    )
+    .range(0, 600_000)
+    .admin_only(),
+    Setting::int(
+        crate::perf::SLOW_REQUEST_KEY,
+        "0",
+        "Log slower requests than milliseconds (0 = off)",
+    )
+    .range(0, 600_000)
+    .admin_only(),
+    Setting::bool(
+        crate::perf::QUERY_PROFILE_KEY,
+        false,
+        "Count SQL statements for the slow request log",
+    )
+    .admin_only(),
     Setting::bool("mail_enabled", false, "Send mail"),
     Setting::text("mail_server", "", "Mail server"),
     Setting::int("mail_port", "587", "Mail server port").range(1, 65_535),
@@ -55,6 +76,15 @@ const SETTINGS: &[Setting] = &[
 pub(crate) fn core_area() -> Area {
     Area::new("core")
         .settings(SETTINGS)
+        .settings_page("network", &["allow_private_addresses"])
+        .settings_page(
+            "diagnostics",
+            &[
+                crate::perf::SLOW_QUERY_KEY,
+                crate::perf::SLOW_REQUEST_KEY,
+                crate::perf::QUERY_PROFILE_KEY,
+            ],
+        )
         .routes(|r| {
             r.get(
                 "/api/v1/health",
@@ -254,6 +284,28 @@ fn me_value(r: &Reader, user: &User) -> Result<Value> {
             None => r.setting(key),
         }
     };
+    // A person without a language of their own sees the default language of the office.
+    let language = match user
+        .language
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+    {
+        Some(code) => code.to_owned(),
+        None => {
+            let office: String = if r.registry().settings.contains_key("default_locale") {
+                r.setting("default_locale")?
+            } else {
+                String::new()
+            };
+            let office = office.trim();
+            if office.is_empty() {
+                "en".to_owned()
+            } else {
+                office.to_owned()
+            }
+        }
+    };
     for (key, value) in [
         ("office_name", json!(r.setting::<String>("company_name")?)),
         ("timezone", json!(zone)),
@@ -262,7 +314,7 @@ fn me_value(r: &Reader, user: &User) -> Result<Value> {
         ("week_start_day", json!(user.week_start_day)),
         // The old program has no other way to write hours.
         ("hours_format", json!("decimal")),
-        ("language", json!(user.language.as_deref().unwrap_or("en"))),
+        ("language", json!(language)),
         ("theme", json!(user.theme.as_deref().unwrap_or("system"))),
     ] {
         settings.insert(key.to_owned(), value);
@@ -359,7 +411,28 @@ fn page_of(r: &Reader, user: &User, id: &str) -> Result<Vec<Setting>> {
     for s in settings.iter().filter(|s| !s.person) {
         user.require(s.changed_by)?;
     }
+    if !settings.is_empty() && settings.iter().all(|s| s.admin_only) && !user.is_admin {
+        return Err(admin_only_error());
+    }
     Ok(settings)
+}
+
+fn admin_only_error() -> Error {
+    Error::new(
+        StatusCode::FORBIDDEN,
+        "forbidden",
+        "Only an administrator can change this setting.",
+    )
+}
+
+/// The current value of a setting as the text a form sends back.
+fn current_text(r: &Reader, user: &User, s: &Setting) -> Result<String> {
+    let values = page_values(r, user, std::slice::from_ref(s))?;
+    Ok(match values.get(s.key).cloned().unwrap_or(Value::Null) {
+        Value::String(text) => text,
+        Value::Null => String::new(),
+        other => other.to_string(),
+    })
 }
 
 /// Values by name: switches as true/false, numbers as numbers. A secret is never sent back.
@@ -427,7 +500,19 @@ async fn save_page(
                 Value::Bool(_) | Value::Number(_) => value.to_string(),
                 _ => return Err(Error::field(s.key, "This is not a value.")),
             };
-            if s.kind == Kind::Secret && text.is_empty() {
+            if s.admin_only && !user.is_admin {
+                let unchanged = if s.kind == Kind::Secret {
+                    matches!(value, Value::String(t) if t.is_empty())
+                } else {
+                    text == current_text(tx, &user, s)?
+                };
+                if unchanged {
+                    continue;
+                }
+                return Err(admin_only_error());
+            }
+            // An empty secret keeps the saved one; a null clears it (the Clear button).
+            if s.kind == Kind::Secret && matches!(value, Value::String(t) if t.is_empty()) {
                 continue;
             }
             if s.person {

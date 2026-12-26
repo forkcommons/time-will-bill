@@ -184,6 +184,36 @@ export const notificationFields = (): Field[] => [
   { name: "notification_remind_to_log", label: t("Remind me to log time"), type: "switch", help: t("A mail in the hour of the reminder when no hours are logged that day.") },
 ];
 
+export const networkFields = (): Field[] => [
+  {
+    name: "allow_private_addresses",
+    label: t("Allow calls to addresses in your own network"),
+    type: "switch",
+    help: t("This lets the program call servers on your own computer or office network, such as an AI server, a calendar server, a webhook receiver, an error report server or a metrics collector. Without it, the program refuses such addresses. Turn it on only when you trust those servers. Administrators only. Off by default."),
+  },
+];
+
+export const diagnosticsFields = (): Field[] => [
+  {
+    name: "slow_query_log_ms",
+    label: t("Log SQL statements slower than milliseconds (0 = off)"),
+    type: "number",
+    help: t("Only the SQL text goes into the log, never the values. 0 turns the log off."),
+  },
+  {
+    name: "slow_request_log_ms",
+    label: t("Log requests slower than milliseconds (0 = off)"),
+    type: "number",
+    help: t("The log names the method, the route pattern, the status and the time. Never the full address, the query or the body. 0 turns the log off."),
+  },
+  {
+    name: "perf_query_profile",
+    label: t("Count SQL statements for the slow request log"),
+    type: "switch",
+    help: t("When it is on, the slow request line also shows how many SQL statements the request ran."),
+  },
+];
+
 export const lookFields = (): Field[] => [
   { name: "theme_preference", label: t("Light or dark"), type: "choice", required: true, options: choices([["light", "Light"], ["dark", "Dark"], ["system", "Like the system"]]) },
   {

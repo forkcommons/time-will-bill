@@ -127,6 +127,13 @@ impl IntoResponse for Error {
             r.headers_mut()
                 .insert(header::RETRY_AFTER, HeaderValue::from(s));
         }
+        if self.status.is_server_error() {
+            r.extensions_mut().insert(crate::hooks::ServerError {
+                status: self.status.as_u16(),
+                code: self.code.to_owned(),
+                message: self.message.clone(),
+            });
+        }
         r
     }
 }
