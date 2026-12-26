@@ -274,6 +274,48 @@ pub async fn client_invoice_unbilled(c: Ctx, Path(id): Path<i64>) -> Result<Json
     })))
 }
 
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct PaperQuery {
+    pub size: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct NumberQuery {
+    pub billing_entity_id: Option<i64>,
+    pub client_id: Option<i64>,
+    pub client_entity_id: Option<i64>,
+    pub issue_date: Option<Date>,
+    pub period: Option<Date>,
+    pub number: String,
+    pub printed: String,
+}
+
+/// The Number row of the new bill, for a From that numbers by series.
+pub async fn number_preview(c: Ctx, Query(q): Query<NumberQuery>) -> Result<Json<Value>> {
+    let user = c.user()?;
+    let preview = c
+        .read(move |r| {
+            if let Some(client) = q.client_id {
+                twb_clients::store::visible_client(r, &user, client)?;
+            }
+            twb_entities::numbering::number_preview_payload(
+                r,
+                q.billing_entity_id,
+                q.client_id,
+                q.client_entity_id,
+                q.issue_date,
+                q.period,
+                None,
+                &q.number,
+                &q.printed,
+            )
+        })
+        .await?;
+    Ok(Json(preview))
+}
+
 #[derive(Debug, Default, Deserialize, TS)]
 #[serde(default)]
 pub struct OptionsQuery {
@@ -644,9 +686,10 @@ async fn mine(c: &Ctx, id: i64) -> Result<()> {
         .await
 }
 
-pub async fn pdf(c: Ctx, Path(id): Path<i64>) -> Result<Response> {
+pub async fn pdf(c: Ctx, Path(id): Path<i64>, Query(query): Query<PaperQuery>) -> Result<Response> {
     mine(&c, id).await?;
-    let out = crate::pdf::render(&c.app, id, false).await?;
+    let size = query.size.unwrap_or_default();
+    let out = crate::pdf::render_on(&c.app, id, false, &size).await?;
     files::download(out.bytes, &format!("{}.pdf", out.number))
 }
 

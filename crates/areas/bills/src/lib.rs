@@ -57,6 +57,11 @@ pub fn area() -> Area {
             r.get("/api/v1/invoices", read(), api::list)
                 .post("/api/v1/invoices", write(), api::create)
                 .get("/api/v1/invoices/export", read(), api::export)
+                .get(
+                    "/api/v1/invoices/number-preview",
+                    Need::signed_in().token("read:invoices"),
+                    api::number_preview,
+                )
                 .get("/api/v1/invoices/work-options", read(), api::work_options)
                 .post(
                     "/api/v1/clients/{id}/invoice-unbilled",

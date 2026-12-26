@@ -265,6 +265,12 @@ pub struct Rendered {
 
 /// The PDF of a bill, with its receipts and supplier bills behind it when it is set so.
 pub async fn render(app: &App, id: i64, as_sent: bool) -> Result<Rendered> {
+    render_on(app, id, as_sent, "a4").await
+}
+
+/// `size`: the paper (`a4`, `a5`, `a3`, `letter`, `legal`, `tabloid`; anything else is A4).
+pub async fn render_on(app: &App, id: i64, as_sent: bool, size: &str) -> Result<Rendered> {
+    let size = twb_pdf::PageSize::from_name(size);
     let mut found = app.read(move |r| collect(r, id, as_sent)).await?;
     if let Some(name) = found.logo.take() {
         let mut bytes = app.files().read(&name).await;
@@ -295,7 +301,9 @@ pub async fn render(app: &App, id: i64, as_sent: bool) -> Result<Rendered> {
     let footer = found.page_footer;
     let doc = found.doc;
     let number = doc.number.clone();
-    let mut bytes = twb_pdf::render_bill(&doc, &look(footer))
+    let mut paper = look(footer);
+    paper.page_size = size;
+    let mut bytes = twb_pdf::render_bill(&doc, &paper)
         .map_err(|e| twb_core::Error::internal(format!("PDF: {e}")))?;
     for (label, receipt) in receipts {
         // One at a time: a broken file is named and the others still go in.
