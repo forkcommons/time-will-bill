@@ -70,3 +70,13 @@ An area may READ tables of any area with SQL. It may WRITE only its own tables. 
 `parity/<area>.csv`: `id,where,note`. `id` is from `parity/functions.csv`. `where` is one or more of:
 `route:GET /api/v1/...`, `column:table.column`, `screen:/path`, `test:crate::test_name`, `setting:key`, `job:name`, `event:name`, `perm:name`, `kit:Part`, `merged:<other id>`, `none:reason`.
 `tools/check_parity.py` checks each pointer against the program itself (`twb --describe`), the schema and the test list. `none:` needs a reason that is true: the function did only exist because of Flask, Docker or Postgres. Anything else is a lost function.
+
+## Which area may call which
+An area may call only areas on a lower line (add the crate in its own Cargo.toml). This keeps circles out. For anything upward: read with SQL, or write an event that the upper area listens to.
+1. settings, users, taxes, prices, approvals (`is_locked`), entities, filters, notes, languages
+2. clients, projects (`may_track`), tasks, webhooks, apikeys, timeoff
+3. time (`save_entry`, `release_billed`), expenses, mileage, budgets, stock, workday, hourtemplates, projecttemplates, repeattasks, kanban, gantt, issues, planning
+4. timerules, calendar, bills (`math`, `create_bill`), design
+5. quotes, credits, payments, repeatbills, einvoice, bank, crm, goals, belgium
+6. onlinepay, reminders, reports, portal, exchange, harvest, calsync, links, chat, kiosk, sso
+7. dashboard, ownreports, timedreports, salesreports, leaderboard, ai, workflows, mcp, search, activity, backup, monitoring

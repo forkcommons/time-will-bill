@@ -49,7 +49,7 @@ CREATE TABLE user_cost_rates (
 ) STRICT;
 CREATE INDEX ix_user_cost_rate_user_start ON user_cost_rates (user_id, start_date);
 CREATE INDEX ix_user_cost_rates_user_id ON user_cost_rates (user_id);
-CREATE UNIQUE INDEX ux_user_cost_rate_user_undated ON user_cost_rates (user_id);
+CREATE UNIQUE INDEX ux_user_cost_rate_user_undated ON user_cost_rates (user_id) WHERE start_date IS NULL;
 
 CREATE TABLE client_prepaid_consumptions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -126,8 +126,8 @@ CREATE TABLE project_fees (
     invoice_id INTEGER REFERENCES invoices(id) ON DELETE SET NULL,
     invoice_item_id INTEGER REFERENCES invoice_items(id) ON DELETE SET NULL,
     created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
-    created_at TEXT NOT NULL -- instant
-    -- old check: amount >= 0
+    created_at TEXT NOT NULL, -- instant
+    CHECK (amount >= 0)
 ) STRICT;
 CREATE INDEX ix_project_fees_fee_date ON project_fees (fee_date);
 CREATE INDEX ix_project_fees_invoice_id ON project_fees (invoice_id);

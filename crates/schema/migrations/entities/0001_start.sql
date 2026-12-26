@@ -36,15 +36,15 @@ CREATE TABLE billing_entity_number_series (
     reset_yearly INTEGER NOT NULL DEFAULT 0 CHECK (reset_yearly IN (0,1)), -- bool
     status TEXT NOT NULL DEFAULT 'active',
     created_at TEXT NOT NULL, -- instant
-    updated_at TEXT NOT NULL -- instant
-    -- old check: client_entity_id IS NULL OR client_id IS NOT NULL
+    updated_at TEXT NOT NULL, -- instant
+    CHECK (client_entity_id IS NULL OR client_id IS NOT NULL)
 ) STRICT;
 CREATE INDEX ix_billing_entity_number_series_billing_entity_id ON billing_entity_number_series (billing_entity_id);
 CREATE INDEX ix_billing_entity_number_series_client_id ON billing_entity_number_series (client_id);
 CREATE INDEX ix_billing_entity_number_series_status ON billing_entity_number_series (status);
-CREATE UNIQUE INDEX uq_number_series_client ON billing_entity_number_series (billing_entity_id, client_id);
-CREATE UNIQUE INDEX uq_number_series_client_entity ON billing_entity_number_series (billing_entity_id, client_id, client_entity_id);
-CREATE UNIQUE INDEX uq_number_series_default ON billing_entity_number_series (billing_entity_id);
+CREATE UNIQUE INDEX uq_number_series_client ON billing_entity_number_series (billing_entity_id, client_id) WHERE client_entity_id IS NULL AND client_id IS NOT NULL AND status = 'active';
+CREATE UNIQUE INDEX uq_number_series_client_entity ON billing_entity_number_series (billing_entity_id, client_id, client_entity_id) WHERE client_entity_id IS NOT NULL AND status = 'active';
+CREATE UNIQUE INDEX uq_number_series_default ON billing_entity_number_series (billing_entity_id) WHERE client_id IS NULL AND status = 'active';
 
 CREATE TABLE client_entities (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

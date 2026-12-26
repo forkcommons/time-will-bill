@@ -41,8 +41,8 @@ CREATE TABLE integrations (
     last_sync_status TEXT,
     last_error TEXT,
     created_at TEXT NOT NULL, -- instant
-    updated_at TEXT NOT NULL -- instant
-    -- old check: (is_global = 0) OR (is_global = 1 AND user_id IS NULL)
+    updated_at TEXT NOT NULL, -- instant
+    CHECK ((is_global = 0) OR (is_global = 1 AND user_id IS NULL))
 ) STRICT;
 CREATE INDEX ix_integrations_is_global ON integrations (is_global);
 CREATE INDEX ix_integrations_provider ON integrations (provider);

@@ -203,5 +203,5 @@ CREATE INDEX ix_invoice_time_links_invoice_id ON invoice_time_links (invoice_id)
 CREATE INDEX ix_invoice_time_links_invoice_item_id ON invoice_time_links (invoice_item_id);
 CREATE INDEX ix_invoice_time_links_released_at ON invoice_time_links (released_at);
 CREATE INDEX ix_invoice_time_links_time_entry_id ON invoice_time_links (time_entry_id);
-CREATE UNIQUE INDEX uq_invoice_time_links_active_line ON invoice_time_links (time_entry_id);
-CREATE UNIQUE INDEX uq_invoice_time_links_active_prepaid ON invoice_time_links (time_entry_id);
+CREATE UNIQUE INDEX uq_invoice_time_links_active_line ON invoice_time_links (time_entry_id) WHERE released_at IS NULL AND invoice_item_id IS NOT NULL;
+CREATE UNIQUE INDEX uq_invoice_time_links_active_prepaid ON invoice_time_links (time_entry_id) WHERE released_at IS NULL AND invoice_item_id IS NULL;
