@@ -1,15 +1,17 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router";
 import {
   api,
   ApiError,
+  Button,
   Card,
   Data,
   ErrorBox,
   Form,
   Loading,
   PageHead,
+  Row,
   Stack,
   t,
   useToast,
@@ -118,6 +120,17 @@ export default function SeriesPage() {
   const [override, setOverride] = useState<Values>({});
   const [live, setLive] = useState<Values>({});
   const [formError, setFormError] = useState<ApiError | null>(null);
+  const [lastField, setLastField] = useState<"number_format" | "printed_format">("number_format");
+  useEffect(() => {
+    const onFocus = (event: FocusEvent) => {
+      const target = event.target as HTMLElement | null;
+      const fieldId = target?.id ?? "";
+      if (fieldId.includes("-number_format")) setLastField("number_format");
+      else if (fieldId.includes("-printed_format")) setLastField("printed_format");
+    };
+    document.addEventListener("focusin", onFocus);
+    return () => document.removeEventListener("focusin", onFocus);
+  }, []);
   const query = useQuery({
     queryKey: ["series-form", id, seriesId ?? "new"],
     queryFn: () =>
@@ -130,6 +143,10 @@ export default function SeriesPage() {
   const base = useMemo(() => (data ? formValues(data) : {}), [data]);
   const current = useMemo(() => ({ ...base, ...override }), [base, override]);
   if (!data) return query.error ? <ErrorBox error={query.error} retry={() => void query.refetch()} /> : <Loading />;
+  const insertToken = (token: string) => {
+    setOverride({ ...base, ...live, [lastField]: String(current[lastField] ?? "") + token });
+    setVersion((v) => v + 1);
+  };
 
   const entityUrl = `/legal-entities/${id}`;
 
@@ -204,6 +221,13 @@ export default function SeriesPage() {
           onSubmit={save}
         >
           <Stack gap="small">
+            <Row>
+              {["{SEQ}", "{YYYY}", "{YY}", "{MM}", "{DD}", "{NUMBER}"].map((token) => (
+                <Button key={token} small onClick={() => insertToken(token)}>
+                  {t(token)}
+                </Button>
+              ))}
+            </Row>
             <p className="muted">
               {t(
                 "Tokens: {SEQ}, {YYYY}, {YY}, {MM}, {DD}, {NUMBER}. {YYYY} {MM}: the month the invoice bills. {DD}: the issue date. {NUMBER}: Printed as only.",
