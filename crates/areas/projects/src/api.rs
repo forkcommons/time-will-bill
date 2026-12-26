@@ -661,33 +661,6 @@ pub async fn entries_overview(
 }
 
 // ---------------------------------------------------------------------------
-// Milestones
-// ---------------------------------------------------------------------------
-
-pub async fn list_milestones(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
-    let user = c.user()?;
-    let list = c
-        .read(move |r| {
-            store::visible(r, &user, id)?;
-            extras::list_milestones(r, id, r.today()?)
-        })
-        .await?;
-    Ok(Json(json!({ "milestones": list })))
-}
-
-pub async fn create_milestone(
-    c: Ctx,
-    Path(id): Path<i64>,
-    Json(body): Json<Value>,
-) -> Result<(StatusCode, Json<Value>)> {
-    let user = c.user()?;
-    let milestone = c
-        .write(move |tx| extras::create_milestone(tx, &user, id, &body))
-        .await?;
-    Ok((StatusCode::CREATED, Json(json!({ "milestone": milestone }))))
-}
-
-// ---------------------------------------------------------------------------
 // Attachments
 // ---------------------------------------------------------------------------
 

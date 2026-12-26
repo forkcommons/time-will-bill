@@ -56,7 +56,6 @@ pub fn area() -> Area {
                     READ,
                     api::timer_notes_suggestions,
                 )
-                .get("/api/v1/tags", READ, api::recent_tags)
                 // time entries
                 .get("/api/v1/time-entries", READ, api::entries_list)
                 .post("/api/v1/time-entries", WRITE, api::entry_create)
@@ -174,31 +173,6 @@ pub fn area() -> Area {
                     "/api/v1/time-entry-approvals/mine",
                     READ_APPROVALS,
                     api::approvals_mine,
-                )
-                .post(
-                    "/api/v1/time-entry-approvals/bulk-approve",
-                    WRITE_APPROVALS,
-                    api::approvals_bulk_approve,
-                )
-                .get(
-                    "/api/v1/time-entry-approvals/{id}",
-                    READ_APPROVALS,
-                    api::approvals_get,
-                )
-                .post(
-                    "/api/v1/time-entry-approvals/{id}/approve",
-                    WRITE_APPROVALS,
-                    api::approvals_approve,
-                )
-                .post(
-                    "/api/v1/time-entry-approvals/{id}/reject",
-                    WRITE_APPROVALS,
-                    api::approvals_reject,
-                )
-                .post(
-                    "/api/v1/time-entry-approvals/{id}/cancel",
-                    WRITE_APPROVALS,
-                    api::approvals_cancel,
                 )
                 // focus (Pomodoro)
                 .get("/api/v1/focus-sessions/active", READ, api::focus_active)

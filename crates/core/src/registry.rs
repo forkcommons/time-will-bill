@@ -363,6 +363,14 @@ const ALWAYS_PRICE: [&str; 6] = [
 ];
 const ALWAYS_COST: [&str; 4] = ["cost_rate", "cost_amount", "labor_cost", "cost_per_hour"];
 
+/// A path without the names of its parameters: `/a/{id}/b` and `/a/{x}/b` are the same door.
+fn shape(path: &str) -> String {
+    path.split('/')
+        .map(|part| if part.starts_with('{') { "{}" } else { part })
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
 /// Who is told about the events of one area on the live screens.
 #[derive(Clone)]
 pub(crate) struct EventArea {
@@ -419,7 +427,7 @@ impl Registry {
             );
         }
         let mut errors: Vec<String> = Vec::new();
-        let mut route_owner: std::collections::HashMap<(&'static str, &'static str), &'static str> =
+        let mut route_owner: std::collections::HashMap<(&'static str, String), &'static str> =
             std::collections::HashMap::new();
         let mut permission_owner: std::collections::HashMap<&'static str, &'static str> =
             std::collections::HashMap::new();
@@ -533,7 +541,7 @@ impl Registry {
                     continue;
                 }
                 route.need.module = route.need.module.or(area.module);
-                if let Some(first) = route_owner.get(&(route.method, route.path)) {
+                if let Some(first) = route_owner.get(&(route.method, shape(route.path))) {
                     errors.push(format!(
                         "{name}: {} {} is declared twice (also in {first})",
                         route.method, route.path
@@ -550,7 +558,7 @@ impl Registry {
                     errors.push(format!("{name}: there is no module {id}"));
                     continue;
                 }
-                route_owner.insert((route.method, route.path), name);
+                route_owner.insert((route.method, shape(route.path)), name);
                 used.push((name, route.need.rule));
                 r.routes.push((route, name));
             }

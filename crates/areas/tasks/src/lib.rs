@@ -147,12 +147,12 @@ pub fn area() -> Area {
             )
             // Milestones.
             .get(
-                "/api/v1/projects/{project_id}/milestones",
+                "/api/v1/projects/{id}/milestones",
                 Need::signed_in(),
                 api::milestones,
             )
             .post(
-                "/api/v1/projects/{project_id}/milestones",
+                "/api/v1/projects/{id}/milestones",
                 Need::signed_in(),
                 api::milestone_create,
             )

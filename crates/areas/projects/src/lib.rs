@@ -56,16 +56,6 @@ pub fn area() -> Area {
                     api::entries_overview,
                 )
                 .get(
-                    "/api/v1/projects/{id}/milestones",
-                    read(),
-                    api::list_milestones,
-                )
-                .post(
-                    "/api/v1/projects/{id}/milestones",
-                    write(),
-                    api::create_milestone,
-                )
-                .get(
                     "/api/v1/projects/{id}/attachments",
                     read(),
                     api::list_attachments,

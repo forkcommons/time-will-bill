@@ -235,12 +235,6 @@ pub fn conflict(code: &'static str, message: impl Into<String>) -> Error {
     Error::new(StatusCode::CONFLICT, code, message)
 }
 
-/// While another area is still an empty crate, its fixed function answers with an internal error.
-/// Then the old program's rule in this file is used instead.
-fn not_built(e: &Error) -> bool {
-    e.code == "internal" && e.status == StatusCode::INTERNAL_SERVER_ERROR
-}
-
 /// A date and time written by a person ("2026-03-04T09:30" local, or RFC 3339). No offset = local.
 pub fn parse_instant(raw: &str, tz: twb_core::Tz) -> Result<Instant> {
     let text = raw.trim();
@@ -258,7 +252,7 @@ pub fn parse_instant(raw: &str, tz: twb_core::Tz) -> Result<Instant> {
     }
     let normalized = text.replace(' ', "T");
     let (date_part, time_part) = normalized.split_once('T').ok_or_else(wrong)?;
-    let day = Date::parse(&date_part[..date_part.len().min(10)])?;
+    let day = Date::parse(date_part.get(..10).unwrap_or(date_part))?;
     let mut parts = time_part.split(':');
     let hour: u32 = parts
         .next()
@@ -288,52 +282,22 @@ fn local_date(r: &Reader, owner_id: i64, instant: Instant) -> Result<Date> {
     Ok(instant.date_in(zone_of(r, owner_id)?))
 }
 
-/// Is this day closed for this person? Asks `twb_approvals::is_locked`; while that area is not built
-/// yet, reads the old `timesheet_periods` rule (a closed period covers the day).
+/// Is this day closed for this person? The rule is in `twb_approvals`.
 pub fn lock_of(
     c: &twb_core::rusqlite::Connection,
     user_id: i64,
     day: Date,
 ) -> Result<Option<twb_approvals::Lock>> {
-    match twb_approvals::is_locked(c, user_id, day) {
-        Ok(lock) => Ok(lock),
-        Err(e) if not_built(&e) => {
-            let closed: Option<Option<String>> = c
-                .query_row(
-                    "SELECT close_reason FROM timesheet_periods
-                     WHERE user_id = ?1 AND status = 'closed' AND period_start <= ?2 AND period_end >= ?2
-                     ORDER BY id LIMIT 1",
-                    params![user_id, day],
-                    |x| x.get(0),
-                )
-                .optional()?;
-            Ok(closed.map(|reason| twb_approvals::Lock {
-                reason: reason.filter(|r| !r.trim().is_empty()).unwrap_or_else(|| {
-                    "Timesheet period is closed for the selected date range".to_owned()
-                }),
-                period_id: None,
-            }))
-        }
-        Err(e) => Err(e),
-    }
+    twb_approvals::is_locked(c, user_id, day)
 }
 
-/// May this person log time on this project? Asks `twb_projects::may_track`; while that area is not
-/// built yet, uses the old rule (office workers with `create_time_entries` on all projects;
-/// restricted workers and clients on the projects they may see).
+/// May this person log time on this project? The rule is in `twb_projects`.
 pub fn may_track(
     c: &twb_core::rusqlite::Connection,
     owner: &User,
     project_id: i64,
 ) -> Result<bool> {
-    match twb_projects::may_track(c, owner.id, project_id) {
-        Ok(allowed) => Ok(allowed),
-        Err(e) if not_built(&e) => {
-            let ids = owner.time_project_ids(c)?;
-            Ok(ids.is_none_or(|list| list.contains(&project_id)))
-        }
-        Err(e) => Err(e),
-    }
+    twb_projects::may_track(c, owner.id, project_id)
 }
 
 /// The price lock message of an entry on an invoice.
