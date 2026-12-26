@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { mockFetch } from "../../../mock/handle.ts";
@@ -56,4 +56,17 @@ it("puts the running time in the browser tab title", async () => {
   show(<TimerWidget />, "/timer", "/timer", [...frameMock(), ...mock()]);
   expect(await screen.findByText(/^\d\d:\d\d:\d\d$/)).toBeTruthy();
   expect(document.title).toMatch(/^\d\d:\d\d:\d\d · Example project — Time Will Bill$/);
+});
+
+it("creates a new task from the day entry dialog", async () => {
+  show(<TimesheetDay />, "/timesheet", "/timesheet");
+  await screen.findByText("First pass through the annexes");
+  fireEvent.click(screen.getAllByRole("button", { name: "Track time" })[0]!);
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.change(within(dialog).getByLabelText("Project"), { target: { value: "1" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "+ New task" }));
+  const taskDialog = await screen.findByRole("dialog", { name: "Create Task" });
+  fireEvent.change(within(taskDialog).getByLabelText(/Task Name/), { target: { value: "Fresh task" } });
+  fireEvent.click(within(taskDialog).getByRole("button", { name: "Create Task" }));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Create Task" })).toBeNull());
 });

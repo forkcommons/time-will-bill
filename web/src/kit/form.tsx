@@ -25,6 +25,8 @@ export interface Field {
   placeholder?: string;
   /** choice and multi. */
   options?: Option[];
+  /** tags: recent tags offered as suggestions. */
+  suggestions?: string[];
   /** money: defaults to the currency of the office. */
   currency?: string;
   /** hours: what onSubmit gets, whole "seconds" or a "decimal" text of hours (the default). */
@@ -275,7 +277,7 @@ export function Form({ fields, values, onSubmit, submitLabel, cancelLabel, onCan
       case "search":
         return <SearchChoice {...aria} value={value as Option | null} load={field.load!} create={field.create} onChange={(v) => set(field.name, v)} />;
       case "tags":
-        return <TagsInput {...aria} value={value as string[]} onChange={(v) => set(field.name, v)} />;
+        return <TagsInput {...aria} value={value as string[]} suggestions={field.suggestions} onChange={(v) => set(field.name, v)} />;
       case "file":
         return <FileInput {...aria} value={value as File[]} accept={field.accept} multiple={field.multiple} current={field.current} onChange={(v) => set(field.name, v)} />;
       default:

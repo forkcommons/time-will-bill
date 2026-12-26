@@ -6004,6 +6004,7 @@ dependencies = [
  "tokio",
  "ts-rs",
  "twb-core",
+ "twb-time",
 ]
 
 [[package]]
@@ -6030,6 +6031,7 @@ dependencies = [
  "ts-rs",
  "twb-approvals",
  "twb-core",
+ "twb-notes",
  "twb-pdf",
  "twb-prices",
  "twb-projects",

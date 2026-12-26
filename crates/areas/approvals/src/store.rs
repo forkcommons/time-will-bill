@@ -960,13 +960,14 @@ fn approvers_for(c: &Connection, entry: &EntryRow) -> Result<Vec<i64>> {
             return Ok(rules::parse_id_list(policy.approver_user_ids.as_deref()));
         }
     }
-    // Fallback: the admins, as the old `User.query.filter_by(is_admin=True)`.
+    // Fallback: the active admins (the time area's rule; inactive accounts cannot approve).
     let mut q = c.prepare(
-        "SELECT id FROM users WHERE role = 'admin'
-         UNION
-         SELECT u.id FROM users u JOIN user_roles ur ON ur.user_id = u.id JOIN roles r ON r.id = ur.role_id
-         WHERE r.name IN ('admin', 'super_admin')
-         ORDER BY 1",
+        "SELECT u.id FROM users u WHERE u.is_active = 1 AND (
+            u.role = 'admin' OR EXISTS (
+                SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+                WHERE ur.user_id = u.id AND r.name IN ('admin', 'super_admin')
+            )
+        ) ORDER BY u.id",
     )?;
     let rows = q.query_map([], |row| row.get::<_, i64>(0))?;
     Ok(rows.collect::<twb_core::rusqlite::Result<Vec<_>>>()?)
@@ -1135,6 +1136,7 @@ pub fn get_approval(c: &Connection, viewer: &User, approval_id: i64) -> Result<A
 }
 
 /// Old `get_pending_approvals(approver_id)`: pending requests this person may approve.
+/// An admin sees every pending request.
 pub fn pending_for_approver(c: &Connection, viewer: &User) -> Result<Vec<ApprovalView>> {
     let mut q = c.prepare(&format!(
         "SELECT {APPROVAL_COLUMNS} FROM time_entry_approvals WHERE status = 'pending' ORDER BY requested_at DESC, id DESC"
@@ -1148,7 +1150,7 @@ pub fn pending_for_approver(c: &Connection, viewer: &User) -> Result<Vec<Approva
         let entry = load_entry(c, row.time_entry_id)?
             .ok_or_else(|| bad("not_found", "Time entry not found"))?;
         let approvers = approvers_for(c, &entry)?;
-        if approvers.contains(&viewer.id) {
+        if viewer.is_admin || approvers.contains(&viewer.id) {
             out.push(view_of(c, &row, viewer, &entry, &approvers)?);
         }
     }
@@ -1185,6 +1187,10 @@ pub fn request_approval(
 ) -> Result<ApprovalView> {
     let entry =
         load_entry(tx, time_entry_id)?.ok_or_else(|| bad("not_found", "Time entry not found"))?;
+    // Only the owner, an admin or a person who may see all time entries may ask for this entry.
+    if !viewer.is_admin && viewer.id != entry.user_id && !viewer.can("view_all_time_entries") {
+        return Err(Error::not_found("Time entry not found"));
+    }
     let existing: Option<i64> = tx
         .query_row(
             "SELECT id FROM time_entry_approvals WHERE time_entry_id = ?1 AND status = 'pending' LIMIT 1",
@@ -1281,7 +1287,7 @@ pub fn approve(
     let entry = load_entry(tx, row.time_entry_id)?
         .ok_or_else(|| bad("not_found", "Time entry not found"))?;
     let approvers = approvers_for(tx, &entry)?;
-    if !approvers.contains(&viewer.id) {
+    if !viewer.is_admin && !approvers.contains(&viewer.id) {
         return Err(bad("unauthorized", "Not authorized to approve"));
     }
     let now = tx.now();
@@ -1337,10 +1343,14 @@ pub fn reject(tx: &Tx, viewer: &User, approval_id: i64, reason: &str) -> Result<
     if row.status != ApprovalStatus::Pending {
         return Err(bad("invalid_status", "Approval is not pending"));
     }
+    let reason = reason.trim();
+    if reason.is_empty() {
+        return Err(bad("invalid_value", "Rejection reason required"));
+    }
     let entry = load_entry(tx, row.time_entry_id)?
         .ok_or_else(|| bad("not_found", "Time entry not found"))?;
     let approvers = approvers_for(tx, &entry)?;
-    if !approvers.contains(&viewer.id) {
+    if !viewer.is_admin && !approvers.contains(&viewer.id) {
         return Err(bad("unauthorized", "Not authorized to reject"));
     }
     let now = tx.now();
@@ -1421,6 +1431,16 @@ pub fn cancel_approval(tx: &Tx, viewer: &User, approval_id: i64) -> Result<Appro
         message: "Approval cancelled".to_owned(),
         approval: view,
     })
+}
+
+/// Delete the approval requests of a time entry that is being deleted.
+/// Safe to run twice: a missing entry deletes nothing.
+pub fn delete_for_entry(tx: &Tx, time_entry_id: i64) -> Result<()> {
+    tx.execute(
+        "DELETE FROM time_entry_approvals WHERE time_entry_id = ?1",
+        [time_entry_id],
+    )?;
+    Ok(())
 }
 
 /// One line of a bulk approval reply.

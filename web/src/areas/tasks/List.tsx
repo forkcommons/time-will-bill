@@ -31,6 +31,27 @@ import type { BulkResult, Task, TaskListReply, TaskOptions } from "./types/index
 
 type BulkKind = "status" | "assign" | "project";
 
+function MultiFilter({ label, options, chosen, onToggle }: {
+  label: string;
+  options: { value: string; label: string }[];
+  chosen: string[];
+  onToggle: (value: string) => void;
+}) {
+  return (
+    <div className="field">
+      <span>{label}</span>
+      <div className="checks" role="group" aria-label={label}>
+        {options.map((option) => (
+          <label key={option.value} className="check">
+            <input type="checkbox" checked={chosen.includes(option.value)} onChange={() => onToggle(option.value)} />
+            <span data-raw="">{option.label}</span>
+          </label>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function BulkDialog({ bulk, options, onClose }: {
   bulk: { kind: BulkKind; ids: number[] };
   options: TaskOptions | undefined;
@@ -64,7 +85,11 @@ function BulkDialog({ bulk, options, onClose }: {
         client.invalidateQueries({ queryKey: ["tasks"] }),
         client.invalidateQueries({ queryKey: ["my-tasks"] }),
       ]);
-      if (result.updated > 0) toast(result.message || t("Done"));
+      if (result.entries_moved !== undefined || result.entries_stayed !== undefined) {
+        toast(t("Moved {moved} time entries to the new project. {stayed} stayed.", { moved: result.entries_moved ?? 0, stayed: result.entries_stayed ?? 0 }));
+      } else if (result.updated > 0) {
+        toast(result.message || t("Done"));
+      }
       if (result.skipped > 0) toast(result.message || t("Some tasks were skipped"), { tone: "bad" });
       onClose(true);
     } catch (e) {
@@ -136,6 +161,45 @@ export default function TaskList() {
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [bulk, setBulk] = useState<{ kind: BulkKind; ids: number[] } | null>(null);
   const settle = useRef<((ok: boolean) => void) | null>(null);
+  const timer = useQuery({
+    queryKey: ["timer", "status"],
+    queryFn: () => api.get<{ active: boolean; timer?: { id?: number; task_id?: number | null } | null }>("/api/v1/timer/status"),
+    retry: false,
+  });
+  const multi = (name: string) => (address.get(name) ?? "").split(",").map((value) => value.trim()).filter(Boolean);
+  const toggleMulti = (name: string, value: string) => {
+    const nextValues = multi(name).includes(value) ? multi(name).filter((item) => item !== value) : [...multi(name), value];
+    setAddress(
+      (old) => {
+        const next = new URLSearchParams(old);
+        if (nextValues.length) next.set(name, nextValues.join(","));
+        else next.delete(name);
+        next.delete("page");
+        return next;
+      },
+      { replace: true },
+    );
+  };
+  const multiParams: Record<string, string> = {};
+  for (const name of ["status", "project_ids", "assigned_to_ids", "tags"]) {
+    const values = multi(name);
+    if (values.length) multiParams[name] = values.join(",");
+  }
+  const multiKey = JSON.stringify(multiParams);
+  const multiQuery = new URLSearchParams(multiParams).toString();
+  const timerAction = async (path: string, body?: unknown) => {
+    try {
+      await api.post(path, body);
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ["timer", "status"] }),
+        client.invalidateQueries({ queryKey: ["tasks"] }),
+        client.invalidateQueries({ queryKey: ["my-tasks"] }),
+        client.invalidateQueries({ queryKey: ["time-entries"] }),
+      ]);
+    } catch (e) {
+      toast((e as Error).message, { tone: "bad" });
+    }
+  };
 
   useLive("task.", () => {
     void client.invalidateQueries({ queryKey: ["tasks"] });
@@ -143,7 +207,7 @@ export default function TaskList() {
   });
 
   const load = async (params: Params) => {
-    const reply = await api.get<TaskListReply>(tasksApi, { ...params, mine: mine ? "1" : "" });
+    const reply = await api.get<TaskListReply>(tasksApi, { ...params, ...multiParams, mine: mine ? "1" : "" });
     setCounts(reply.counts);
     return reply;
   };
@@ -179,11 +243,7 @@ export default function TaskList() {
   ];
 
   const filters: Filter[] = [
-    { name: "status", label: t("Status"), options: statusesFor(options.data, null) },
     { name: "priority", label: t("Priority"), options: priorities() },
-    { name: "project_id", label: t("Project"), options: (options.data?.projects ?? []).map((p) => ({ value: String(p.id), label: p.name })) },
-    { name: "assigned_to", label: t("Assigned To"), options: (options.data?.users ?? []).map((u) => ({ value: String(u.id), label: u.display_name })) },
-    { name: "tags", label: t("Tags"), options: (options.data?.tags ?? []).map((tag) => ({ value: tag, label: tag })) },
     { name: "milestone_id", label: t("Milestone"), options: (options.data?.milestones ?? []).map((m) => ({ value: String(m.id), label: m.name })) },
     { name: "overdue", label: t("Overdue"), options: [{ value: "1", label: t("Overdue only") }] },
   ];
@@ -236,13 +296,20 @@ export default function TaskList() {
             value={mine ? "mine" : "all"}
             onChange={pickTab}
           />
+          <div className="row table-tools" role="group" aria-label={t("Filters")}>
+            <MultiFilter label={t("Status")} options={statusesFor(options.data, null)} chosen={multi("status")} onToggle={(value) => toggleMulti("status", value)} />
+            <MultiFilter label={t("Project")} options={(options.data?.projects ?? []).map((p) => ({ value: String(p.id), label: p.name }))} chosen={multi("project_ids")} onToggle={(value) => toggleMulti("project_ids", value)} />
+            <MultiFilter label={t("Assigned To")} options={(options.data?.users ?? []).map((u) => ({ value: String(u.id), label: u.display_name }))} chosen={multi("assigned_to_ids")} onToggle={(value) => toggleMulti("assigned_to_ids", value)} />
+            <MultiFilter label={t("Tags")} options={(options.data?.tags ?? []).map((tag) => ({ value: tag, label: tag }))} chosen={multi("tags")} onToggle={(value) => toggleMulti("tags", value)} />
+          </div>
           <DataTable<Task>
+            key={multiKey}
             id={mine ? "my-tasks" : "tasks"}
             load={load}
             filters={filters}
             rowLink={(task) => `/tasks/${task.id}`}
             actions={actions}
-            exports={[{ label: t("Export"), path: `${tasksApi}/export` }]}
+            exports={[{ label: t("Export"), path: `${tasksApi}/export${multiQuery ? `?${multiQuery}` : ""}` }]}
             columns={[
               { id: "name", label: t("Name"), sort: true, render: (task) => <span data-raw="">{task.name}</span> },
               { id: "project", label: t("Project"), sort: true, render: (task) => <span data-raw="">{task.project_name}</span> },
@@ -260,6 +327,26 @@ export default function TaskList() {
               },
               { id: "priority", label: t("Priority"), sort: true, render: (task) => <PriorityBadge priority={task.priority} /> },
               { id: "status", label: t("Status"), sort: true, render: (task) => <StatusBadge status={task.status} label={task.status_display} /> },
+              ...(mine
+                ? [{
+                    id: "timer",
+                    label: t("Timer"),
+                    render: (task: Task) => {
+                      const running = timer.data?.active ? timer.data.timer : null;
+                      if (running && running.task_id === task.id) {
+                        return <Button small variant="danger" onClick={() => void timerAction("/api/v1/timer/stop")}>{t("Stop Timer")}</Button>;
+                      }
+                      if (!running) {
+                        return (
+                          <Button small variant="primary" onClick={() => void timerAction("/api/v1/timer/start", { project_id: task.project_id, task_id: task.id })}>
+                            {t("Start Timer")}
+                          </Button>
+                        );
+                      }
+                      return <span className="muted">—</span>;
+                    },
+                  }]
+                : []),
               {
                 id: "due_date",
                 label: t("Due Date"),
