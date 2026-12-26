@@ -27,8 +27,8 @@ function Reprice() {
         noGuard
         submitLabel={t("Show what would change")}
         fields={[
-          { name: "from", label: t("From this day"), type: "date", help: t("Leave empty for all days") },
           { name: "only_missing", label: t("Only hours that have no price yet"), type: "switch" },
+          { name: "from", label: t("From this day"), type: "date", help: t("Leave empty for all days"), showIf: (values) => !values.only_missing },
         ]}
         values={{ only_missing: true }}
         onSubmit={async (values) => {

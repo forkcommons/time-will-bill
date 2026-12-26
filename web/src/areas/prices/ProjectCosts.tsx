@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useParams } from "react-router";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useParams, useSearchParams } from "react-router";
 import { api, Badge, Button, Card, ConfirmDelete, DataTable, DateText, Dialog, Form, Grid, Money, Num, PageHead, Stack, StatTile, t, useCan, useToast, type Field, type Values } from "../../kit";
 import { codes, id as toId } from "./parts.tsx";
 import type { CostList, ProjectCost } from "./types/index.ts";
@@ -14,8 +14,10 @@ export default function ProjectCosts() {
   const [deleting, setDeleting] = useState<ProjectCost | null>(null);
   const [money, setMoney] = useState(false);
   const url = `/api/v1/projects/${projectId}/costs`;
-  // The sums and choices come with every page of the list.
-  const summary = useQuery({ queryKey: ["prices-costs-sum", projectId], queryFn: () => api.get<CostList>(url) }).data;
+  // The sums and choices come with every page of the list; they count what the filters of the table let through.
+  const [address] = useSearchParams();
+  const filtered = Object.fromEntries(["start_date", "end_date", "category_id"].map((name) => [name, address.get(name) ?? ""]).filter(([, value]) => value));
+  const summary = useQuery({ queryKey: ["prices-costs-sum", projectId, filtered], queryFn: () => api.get<CostList>(url, filtered), placeholderData: keepPreviousData }).data;
   const table = `project-costs-${projectId}`;
   const refresh = async () => {
     await client.invalidateQueries({ queryKey: [table] });
@@ -29,14 +31,15 @@ export default function ProjectCosts() {
       // An old category stays choosable on the record that has it.
       options: (summary?.categories ?? []).filter((c) => c.is_active || c.id === cost?.category_id).map((c) => ({ value: c.id, label: c.name })),
     },
-    { name: "amount", label: t("Amount"), type: "money", required: true, currency: cost?.currency_code ?? summary?.currency_code },
+    // Someone who may not see amounts leaves this empty to keep it.
+    { name: "amount", label: t("Amount"), type: "money", required: cost === null || cost.amount !== null, currency: cost?.currency_code ?? summary?.currency_code },
     { name: "cost_date", label: t("Date"), type: "date", required: true },
     { name: "currency_code", label: t("Currency"), type: "choice", required: true, options: codes(summary?.currencies ?? []) },
     { name: "billable", label: t("Billable"), type: "switch" },
     { name: "notes", label: t("Notes"), type: "textarea" },
   ];
   const save = async (values: Values) => {
-    const body = { ...values, category_id: toId(values.category_id) ?? undefined, notes: values.notes ?? "" };
+    const body = { ...values, category_id: toId(values.category_id) ?? undefined, amount: values.amount ?? undefined, notes: values.notes ?? "" };
     if (editing === "new") await api.post(url, body);
     else await api.put(`/api/v1/project-costs/${editing!.id}`, body);
     setEditing(null);

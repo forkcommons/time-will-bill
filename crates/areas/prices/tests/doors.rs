@@ -168,29 +168,20 @@ async fn members_log_costs_but_see_no_amounts_and_change_only_their_own() {
         .as_i64()
         .unwrap();
     let mine = ann.post(COSTS, body).await;
-    if mine.status == 201 {
-        assert_eq!(mine.json["cost"]["amount"], Value::Null);
-        let list = ann.get(COSTS).await.json;
-        assert_eq!(
-            (&list["total_costs"], &list["costs"][0]["amount"]),
-            (&Value::Null, &Value::Null)
-        );
-        assert_eq!(
-            ann.delete(&format!("/api/v1/project-costs/{theirs}"))
-                .await
-                .status,
-            403
-        );
-    } else {
-        // Not one of the person's projects: it must not be visible at all.
-        assert_eq!(mine.status, 404, "{}", mine.json);
-        assert_eq!(
-            ann.get(&format!("/api/v1/project-costs/{theirs}"))
-                .await
-                .status,
-            404
-        );
-    }
+    assert_eq!(mine.status, 201, "{}", mine.json);
+    assert_eq!(mine.json["cost"]["amount"], Value::Null);
+    let list = ann.get(COSTS).await.json;
+    assert_eq!(
+        (&list["total_costs"], &list["costs"][0]["amount"]),
+        (&Value::Null, &Value::Null)
+    );
+    // The amount that is hidden stays when the person changes something else of their own cost.
+    let own = format!("/api/v1/project-costs/{}", mine.json["cost"]["id"]);
+    assert_eq!(ann.put(&own, json!({"notes": "receipt"})).await.status, 200);
+    assert_eq!(boss.get(&own).await.json["cost"]["amount"], json!(10));
+    let other = format!("/api/v1/project-costs/{theirs}");
+    assert_eq!(ann.put(&other, json!({"notes": "x"})).await.status, 403);
+    assert_eq!(ann.delete(&other).await.status, 403);
     assert_eq!(app.anonymous().get(COSTS).await.status, 401);
 }
 

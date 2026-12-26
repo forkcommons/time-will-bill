@@ -248,18 +248,25 @@ pub fn log_cost(
         [invoice],
         |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?)),
     )?;
+    // A date that is not one is left to `create`, which says so at its field.
+    if let Some(day) = input
+        .cost_date
+        .as_deref()
+        .and_then(|d| Date::parse(d.trim()).ok())
+    {
+        if start.is_some_and(|d| day < d) {
+            return Err(outside("This date is before the invoice's period."));
+        }
+        if end.is_some_and(|d| day > d) {
+            return Err(outside("This date is after the invoice's period."));
+        }
+    }
     let input = CostInput {
         currency_code: Some(currency),
         billable: Some(true),
         ..input.clone()
     };
     let cost = projectcosts::create(tx, project_id, user_id, &input)?;
-    if start.is_some_and(|d| cost.cost_date < d) {
-        return Err(outside("This date is before the invoice's period."));
-    }
-    if end.is_some_and(|d| cost.cost_date > d) {
-        return Err(outside("This date is after the invoice's period."));
-    }
     tx.execute(
         "UPDATE project_costs SET recurring_cost_id = ?1
          WHERE id = ?2 AND EXISTS (SELECT 1 FROM recurring_project_costs WHERE id = ?1 AND project_id = ?3)",

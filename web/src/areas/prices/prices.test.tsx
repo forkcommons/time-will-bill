@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { mockFetch } from "../../../mock/handle.ts";
@@ -64,6 +64,10 @@ it("lists the costs of a project and does not offer to delete a billed one", asy
   expect(await screen.findByText("Costs by category")).toBeTruthy();
   const deletes = screen.getAllByRole("button", { name: "Delete" }) as HTMLButtonElement[];
   expect(deletes.map((b) => b.disabled)).toEqual([false, true, false]);
+  fireEvent.change(screen.getByRole("combobox", { name: /Category/ }), { target: { value: "1" } });
+  // The sum of the one travel cost, in its tile, its row and its category.
+  await waitFor(() => expect(screen.getAllByText("€84.50").length).toBeGreaterThan(2));
+  expect(screen.queryByText("€312.50")).toBeNull();
 });
 
 it("shows currencies and rates", async () => {

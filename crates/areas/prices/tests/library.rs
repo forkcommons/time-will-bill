@@ -513,17 +513,11 @@ async fn a_cost_logged_on_a_draft_takes_its_money_and_stays_inside_its_period() 
             .await,
         "project_not_on_invoice"
     );
-    let refused = app
-        .write(move |tx| {
-            let refused = costlines::log_cost(tx, 1, &[1], 1, ann, &late, None)
-                .err()
-                .map(|e| e.code);
-            // The refusal must take its row back, as a real request does.
-            tx.execute("DELETE FROM project_costs", [])?;
-            Ok(refused)
-        })
-        .await;
-    assert_eq!(refused, Some("date_outside_period"));
+    assert_eq!(
+        app.db_write_err(move |tx| costlines::log_cost(tx, 1, &[1], 1, ann, &late, None))
+            .await,
+        "date_outside_period"
+    );
     let cost = run(&app, move |tx| {
         costlines::log_cost(tx, 1, &[1], 1, ann, &good, None)
     })
