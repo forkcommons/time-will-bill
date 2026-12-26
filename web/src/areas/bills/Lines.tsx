@@ -33,6 +33,7 @@ export function Lines({ bill }: { bill: Detail }) {
   const { run, error } = useAct();
   const [edit, setEdit] = useState<LineView | "new" | null>(null);
   const [adding, setAdding] = useState(false);
+  const [good, setGood] = useState(false);
   const money = (value: number) => <Money value={value} currency={bill.currency_code} />;
 
   const save = async (values: Values) => {
@@ -49,6 +50,7 @@ export function Lines({ bill }: { bill: Detail }) {
         <Row>
           <Button small onClick={() => setEdit("new")}>{t("Add line")}</Button>
           <Button small onClick={() => setAdding(true)}>{t("Add unbilled work")}</Button>
+          <Button small onClick={() => setGood(true)}>{t("Add goods")}</Button>
           <Button small onClick={() => run(() => api.post(`${base}/regroup`, { keep_edited: true }), t("Hours grouped again"))}>{t("Regroup hours")}</Button>
         </Row>
       )}
@@ -119,6 +121,27 @@ export function Lines({ bill }: { bill: Detail }) {
       </Stack>
       <Dialog title={edit === "new" ? t("Add line") : t("Edit line")} open={edit !== null} onClose={() => setEdit(null)}>
         {edit !== null && <Form fields={lineFields()} values={edit === "new" ? { quantity: 1 } : { ...edit }} onSubmit={save} onCancel={() => setEdit(null)} noGuard />}
+      </Dialog>
+      <Dialog title={t("Add goods")} open={good} onClose={() => setGood(false)}>
+        {good && (
+          <Form
+            fields={[
+              { name: "name", label: t("Name"), type: "text", required: true },
+              { name: "description", label: t("Description"), type: "textarea" },
+              { name: "quantity", label: t("Quantity"), type: "number" },
+              { name: "unit_price", label: t("Unit price"), type: "number", required: true },
+              { name: "sku", label: t("SKU"), type: "text" },
+            ]}
+            values={{ quantity: 1 }}
+            onCancel={() => setGood(false)}
+            noGuard
+            onSubmit={async (values) => {
+              await api.post(`${base}/goods`, filled(values));
+              setGood(false);
+              await run(async () => undefined, t("Added to the invoice"));
+            }}
+          />
+        )}
       </Dialog>
       <Dialog title={t("Add unbilled work")} open={adding} onClose={() => setAdding(false)} wide>
         {adding && <AddWork base={base} currency={bill.currency_code} close={() => setAdding(false)} run={run} />}

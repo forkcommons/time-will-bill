@@ -123,7 +123,8 @@ export default function InvoiceDetail() {
         sub={<><span data-raw="">{bill.client_name}</span>{bill.project_name && <> · <span data-raw="">{bill.project_name}</span></>}</>}
         actions={
           <Row>
-            {draft && <Button onClick={() => void status("sent")}>{t("Mark sent")}</Button>}
+            {draft && <Button onClick={() => void status("issued")}>{t("Mark as issued")}</Button>}
+            {(draft || bill.status === "issued") && <Button onClick={() => void status("sent")}>{t("Mark sent")}</Button>}
             {bill.status !== "cancelled" && <Button variant="primary" onClick={() => setAsked("send")}>{t("Send by email")}</Button>}
             <a className="btn" href={`${base}/pdf`} download>{t("PDF")}</a>
             <a className="btn" href={`${base}/export/csv`} download>{t("CSV")}</a>
