@@ -49,7 +49,7 @@ export function mock(): MockRoute[] {
       const start = input.week_start_date ?? day(monday());
       const existing = goals.find((g) => g.week_start_date === start && g.status !== "cancelled");
       if (existing) return problem(409, "A goal already exists for this week. Please edit the existing goal instead.", { code: "goal_exists", goal_id: existing.id });
-      const goal = { ...make(Math.max(0, ...goals.map((g) => g.id)) + 1, 0, Number(input.target_hours), 0, "active", input.exclude_weekends), week_start_date: start, notes: input.notes };
+      const goal = { ...make(Math.max(0, ...goals.map((g) => g.id)) + 1, 0, Number(input.target_hours), 0, "active", input.exclude_weekends), week_start_date: start, week_end_date: new Date(Date.parse(start) + (input.exclude_weekends ? 4 : 6) * 86400000).toISOString().slice(0, 10), notes: input.notes };
       goals = [goal, ...goals];
       return ok({ weekly_goal: goal }, 201);
     }],

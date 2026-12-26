@@ -11,6 +11,7 @@ export function Dialog({ title, open, onClose, children, actions, wide }: { titl
     if (!dialog || !open) return;
     const before = document.activeElement as HTMLElement | null;
     dialog.showModal();
+    dialog.querySelector<HTMLElement>("[data-autofocus]")?.focus();
     return () => {
       dialog.close();
       before?.focus();

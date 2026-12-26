@@ -201,8 +201,10 @@ export function Frame() {
             <kbd>Ctrl+K</kbd>
           </button>
           <span className="grow" />
-          {timers.map((w) => <w.component key={w.id} />)}
-          {notices.map((w) => <w.component key={w.id} />)}
+          <Suspense fallback={null}>
+            {timers.map((w) => <w.component key={w.id} />)}
+            {notices.map((w) => <w.component key={w.id} />)}
+          </Suspense>
           <button type="button" className="icon-btn help-btn" aria-label={t("Keys")} onClick={() => setHelp(true)}>?</button>
           <PersonMenu />
         </header>

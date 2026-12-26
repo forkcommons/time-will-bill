@@ -1,4 +1,5 @@
 // npm run texts: the texts that a language file does not have yet.
+//   --quiet            only count them
 //   --write            add them to the files with an empty value (empty shows the English text)
 //   --po <directory>   take translations of the old program (<directory>/<code>/LC_MESSAGES/messages.po)
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -74,7 +75,7 @@ for (const name of readdirSync("src/lang").filter((f) => f.endsWith(".json"))) {
   }
   const missing = [...texts.keys()].filter((key) => !have[key]);
   console.log(`${code}: ${missing.length} of ${texts.size} texts missing`);
-  if (args.includes("--list")) missing.forEach((m) => console.log(`  ${JSON.stringify(m)}`));
+  if (!args.includes("--quiet")) missing.forEach((m) => console.log(`  ${JSON.stringify(m)}`));
   if (write) {
     for (const key of missing) have[key] ??= "";
     const sorted = Object.fromEntries(Object.entries(have).sort(([a], [b]) => a.localeCompare(b)));

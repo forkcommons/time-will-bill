@@ -1,6 +1,5 @@
 import { msg } from "../../kit/t.ts";
 import type { Area } from "../../kit/area.ts";
-import { WeeklyGoalWidget } from "./Widget.tsx";
 
 const module = "weekly_goals";
 
@@ -15,5 +14,5 @@ export const menu: Area["menu"] = [{ id: "weekly_goals", group: "time", label: m
 
 export const commands: Area["commands"] = [{ id: "goals.new", label: msg("New Goal"), keys: "c g", to: "/goals/new", module }];
 
-export const widgets: Area["widgets"] = [{ id: "weekly_goal", slot: "dashboard", label: msg("Weekly Goal"), module, component: WeeklyGoalWidget }];
+export const widgets: Area["widgets"] = [{ id: "weekly_goal", slot: "dashboard", label: msg("Weekly Goal"), module, load: () => import("./Widget.tsx") }];
 

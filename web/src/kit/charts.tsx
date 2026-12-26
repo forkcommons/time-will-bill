@@ -1,5 +1,5 @@
 // Own SVG charts. Each has its numbers as a table for screen readers (and behind "Show as table").
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { formatNumber } from "./format.ts";
 import { t } from "./t.ts";
 
@@ -63,13 +63,26 @@ export function niceMax(max: number): number {
   return ([1, 2, 2.5, 5, 10].find((m) => m * power >= max) ?? 10) * power;
 }
 
-const W = 600;
 const H = 240;
+
+/** The width in pixels, so that the letters of the chart keep their size. */
+function useWidth(): [RefObject<SVGSVGElement | null>, number] {
+  const ref = useRef<SVGSVGElement>(null);
+  const [width, setWidth] = useState(600);
+  useEffect(() => {
+    const box = ref.current?.parentElement;
+    if (!box || typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(([entry]) => entry && entry.contentRect.width > 0 && setWidth(Math.round(entry.contentRect.width)));
+    watch.observe(box);
+    return () => watch.disconnect();
+  }, []);
+  return [ref, width];
+}
 const LEFT = 46;
 const BOTTOM = 22;
 
-function Axes({ max, min, categories, format, x }: { max: number; min: number; categories: string[]; format: (v: number) => string; x: (i: number) => number }) {
-  const every = Math.ceil(categories.length / 10);
+function Axes({ W, max, min, categories, format, x }: { W: number; max: number; min: number; categories: string[]; format: (v: number) => string; x: (i: number) => number }) {
+  const every = Math.ceil(categories.length / Math.max(1, Math.floor((W - LEFT) / 55)));
   return (
     <g>
       {[0, 0.5, 1].map((f) => {
@@ -87,6 +100,7 @@ function Axes({ max, min, categories, format, x }: { max: number; min: number; c
 }
 
 export function BarChart(props: ChartProps) {
+  const [ref, W] = useWidth();
   const { categories, series, format = plain, label } = props;
   const values = series.flatMap((s) => s.values);
   const max = niceMax(Math.max(0, ...values));
@@ -96,8 +110,8 @@ export function BarChart(props: ChartProps) {
   const y = (v: number) => 8 + (1 - (v - min) / (max - min)) * (H - BOTTOM - 8);
   return (
     <Frame {...props} legend={series.map((s) => s.name)}>
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label}>
-        <Axes max={max} min={min} categories={categories} format={format} x={(i) => LEFT + slot * (i + 0.5)} />
+      <svg ref={ref} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label}>
+        <Axes W={W} max={max} min={min} categories={categories} format={format} x={(i) => LEFT + slot * (i + 0.5)} />
         {series.map((s, j) =>
           s.values.map((v, i) => (
             <rect key={`${j}-${i}`} className="mark" x={LEFT + slot * i + (slot - bar * series.length) / 2 + bar * j} y={Math.min(y(v), y(0))} width={Math.max(bar - 2, 1)} height={Math.abs(y(v) - y(0))} rx={Math.min(3, bar / 4)} fill={color(j)}>
@@ -111,6 +125,7 @@ export function BarChart(props: ChartProps) {
 }
 
 export function LineChart(props: ChartProps) {
+  const [ref, W] = useWidth();
   const { categories, series, format = plain, label } = props;
   const values = series.flatMap((s) => s.values);
   const max = niceMax(Math.max(0, ...values));
@@ -120,8 +135,8 @@ export function LineChart(props: ChartProps) {
   const y = (v: number) => 8 + (1 - (v - min) / (max - min)) * (H - BOTTOM - 8);
   return (
     <Frame {...props} legend={series.map((s) => s.name)}>
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label}>
-        <Axes max={max} min={min} categories={categories} format={format} x={x} />
+      <svg ref={ref} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label}>
+        <Axes W={W} max={max} min={min} categories={categories} format={format} x={x} />
         {series.map((s, j) => (
           <g key={s.name}>
             <polyline fill="none" stroke={color(j)} strokeWidth="2" points={s.values.map((v, i) => `${x(i)},${y(v)}`).join(" ")} />
@@ -169,16 +184,17 @@ export function PieChart(props: ChartProps) {
 
 /** One square per category (column) and series (row); darker means more. */
 export function HeatMap(props: ChartProps) {
+  const [ref, W] = useWidth();
   const { categories, series, format = plain, label } = props;
   const max = Math.max(0, ...series.flatMap((s) => s.values)) || 1;
   const left = 90;
   const cell = (W - left) / Math.max(categories.length, 1);
   const size = Math.min(cell, 34);
   const height = series.length * size + BOTTOM;
-  const every = Math.ceil(categories.length / 12);
+  const every = Math.ceil(categories.length / Math.max(1, Math.floor((W - left) / 40)));
   return (
     <Frame {...props} legend={[]}>
-      <svg viewBox={`0 0 ${W} ${height}`} role="img" aria-label={label}>
+      <svg ref={ref} viewBox={`0 0 ${W} ${height}`} role="img" aria-label={label}>
         {series.map((s, j) => (
           <g key={s.name}>
             <text x={left - 8} y={j * size + size / 2 + 4} textAnchor="end">{s.name}</text>

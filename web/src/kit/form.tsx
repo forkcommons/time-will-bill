@@ -63,7 +63,11 @@ function toInput(field: Field, value: unknown, style: "decimal" | "hm"): unknown
       return value ?? { from: "", to: "" };
     case "hours":
       if (value === null || value === undefined || value === "") return "";
-      return formatHours(field.unit === "seconds" ? Number(value) : Math.round(Number(value) * 3600), style).replace(/[\s  ]/g, "");
+      {
+      // Plain digits, not the writing of the language: the box must be able to read them again.
+      const seconds = field.unit === "seconds" ? Number(value) : Math.round(Number(value) * 3600);
+      return style === "hm" ? formatHours(seconds, "hm") : secondsToDecimal(seconds);
+    }
     default:
       return value === null || value === undefined ? "" : String(value);
   }

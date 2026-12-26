@@ -85,6 +85,8 @@ export function DataTable<T>({ id, load, columns, rowKey, rowLink, filters = [],
     );
 
   const [text, setText] = useState(String(query.q));
+  // The address also changes by the back button.
+  useEffect(() => setText(String(query.q)), [query.q]);
   useEffect(() => {
     if (text === query.q) return;
     const timer = setTimeout(() => change({ q: text }), 300);

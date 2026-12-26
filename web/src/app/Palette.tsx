@@ -52,7 +52,7 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
   return (
     <Dialog open={open} title={t("Search and go to")} onClose={onClose}>
       <div className="palette">
-        <input autoFocus role="combobox" aria-expanded="true" aria-controls="palette-list" aria-activedescendant={hits[active] ? `palette-${active}` : undefined} aria-label={t("Search")} placeholder={t("Type a page or a name")} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={keys} />
+        <input data-autofocus role="combobox" aria-expanded="true" aria-controls="palette-list" aria-activedescendant={hits[active] ? `palette-${active}` : undefined} aria-label={t("Search")} placeholder={t("Type a page or a name")} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={keys} />
         <ul id="palette-list" role="listbox" aria-label={t("Results")}>
           {hits.map((hit, i) => (
             <li key={hit.to + hit.label} id={`palette-${i}`} role="option" aria-selected={i === active} data-raw={hit.data ? "" : undefined} onClick={() => go(hit.to)}>

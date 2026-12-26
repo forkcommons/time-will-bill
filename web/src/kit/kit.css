@@ -13,6 +13,7 @@ a { color: var(--accent); text-underline-offset: 0.2em; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .muted { color: var(--muted); }
 .num, .num-input, td.end, .stat-value { font-variant-numeric: tabular-nums; }
+.num { direction: ltr; unicode-bidi: isolate; white-space: nowrap; }
 .sr-only { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
 .row.between { justify-content: space-between; }
@@ -91,6 +92,7 @@ textarea { inline-size: 100%; resize: vertical; }
 .badge.bad { background: var(--bad-bg); color: var(--bad); }
 .badge.info { background: var(--info-bg); color: var(--info); }
 .page-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 0.75rem; margin-block-end: 1.5rem; }
+.stack > .page-head { margin-block-end: 0; }
 .back { display: inline-block; margin-block-end: 0.35rem; font-size: 0.85rem; font-weight: 600; }
 .empty { padding: 2.5rem 1rem; text-align: center; }
 .empty p { color: var(--muted); margin-block: 0.3rem 1rem; }
@@ -139,6 +141,7 @@ table { inline-size: 100%; border-collapse: collapse; }
 th, td { padding: 0.65rem 0.75rem; border-block-end: 1px solid var(--line); text-align: start; vertical-align: top; }
 th { color: var(--muted); font-size: 0.8rem; font-weight: 700; }
 td { overflow-wrap: anywhere; }
+tbody th { color: var(--text); font-size: inherit; font-weight: 600; }
 .end { text-align: end; }
 .pick { inline-size: 2.5rem; }
 .sort { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; text-decoration: underline; text-decoration-color: var(--line); }
@@ -193,7 +196,7 @@ li.dragging { opacity: 0.5; border-style: dashed; border-color: var(--accent); }
   table.cards, table.cards tbody, table.cards tr, table.cards td { display: block; inline-size: auto; }
   table.cards tr { margin-block-end: 0.6rem; padding: 0.4rem 0.75rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
   table.cards td { display: flex; justify-content: space-between; gap: 1rem; padding: 0.3rem 0; border: 0; text-align: end; }
-  table.cards td::before { content: attr(data-label); color: var(--muted); font-size: 0.8rem; font-weight: 700; text-align: start; }
+  table.cards td::before { content: attr(data-label); flex: none; color: var(--muted); font-size: 0.8rem; font-weight: 700; text-align: start; }
   .table-tools .search, .table-tools .filter, .table-tools .filter select { inline-size: 100%; }
   .table-tools .grow { display: none; }
   .columns .menu-list { inset-inline: 0 auto; }

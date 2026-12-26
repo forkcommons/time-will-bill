@@ -25,9 +25,10 @@ export default function GoalEdit() {
   };
   const remove = async () => {
     await api.del(`${goalsApi}/${goal.id}`);
-    client.removeQueries({ queryKey: ["goals"] });
     toast(t("Weekly time goal deleted successfully"));
     await navigate("/goals");
+    // Every list and sum is old now; the deleted goal itself must not be asked for again.
+    await client.invalidateQueries({ queryKey: ["goals"], predicate: (q) => !(q.queryKey[1] === "one" && q.queryKey[2] === String(goal.id)) });
   };
   return (
     <>

@@ -37,6 +37,11 @@ export interface Widget extends Access {
   slot: "dashboard" | "topbar-timer" | "topbar-notices";
   label: string;
   order?: number;
+  /** Loaded when it is first shown, like a screen. */
+  load: Load;
+}
+
+export interface ShownWidget extends Widget {
   component: ComponentType;
 }
 
@@ -55,9 +60,9 @@ export interface Area {
   search?: (query: string) => Promise<SearchHit[]>;
 }
 
-export const WidgetsContext = createContext<Widget[]>([]);
+export const WidgetsContext = createContext<ShownWidget[]>([]);
 /** The widgets of a slot that this person may see; the dashboard area shows slot "dashboard". */
-export function useWidgets(slot: Widget["slot"]): Widget[] {
+export function useWidgets(slot: Widget["slot"]): ShownWidget[] {
   return useContext(WidgetsContext)
     .filter((w) => w.slot === slot)
     .sort((a, b) => (a.order ?? 100) - (b.order ?? 100));

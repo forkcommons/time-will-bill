@@ -2,15 +2,16 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "../../kit/api.ts";
 import { useLive } from "../../kit/live.ts";
 import { t } from "../../kit/t.ts";
-import { Card, ErrorBox, Facts, Hours, LinkButton, Loading, Num, Progress, Row } from "../../kit/ui.tsx";
+import { Card, ErrorBox, Facts, Hours, LinkButton, Loading, Num, Progress, Row, Stack } from "../../kit/ui.tsx";
 import type { Goal } from "./types/index.ts";
 
-export function WeeklyGoalWidget() {
+export default function WeeklyGoalWidget() {
   const current = useQuery({ queryKey: ["goals", "current"], queryFn: () => api.get<{ weekly_goal: Goal | null }>("/api/v1/weekly-goals/current") });
   useLive("weekly_goal.", () => void current.refetch());
   const goal = current.data?.weekly_goal;
   return (
     <Card title={t("Weekly Goal")}>
+      <Stack gap="small">
       <ErrorBox error={current.error} retry={() => void current.refetch()} />
       {current.isPending && <Loading />}
       {goal && (
@@ -33,6 +34,7 @@ export function WeeklyGoalWidget() {
           <LinkButton to="/goals/new" variant="primary" small>{t("Create Goal")}</LinkButton>
         </>
       )}
+      </Stack>
     </Card>
   );
 }
