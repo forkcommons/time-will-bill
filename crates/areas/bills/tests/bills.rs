@@ -904,3 +904,68 @@ async fn typed_in_bills_come_to_the_old_totals() {
     assert!(wrong.is_empty(), "{wrong:#?}");
     assert_eq!(checked, 17);
 }
+
+#[tokio::test]
+async fn a_draft_sent_by_mail_under_a_series_goes_out_with_its_final_number() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let entity = admin
+        .post(
+            "/api/v1/legal-entities",
+            json!({ "short_name": "Acme Ltd", "legal_name": "Acme Ltd" }),
+        )
+        .await;
+    assert_eq!(entity.status, 201, "{}", entity.json);
+    let entity = entity.json["billing_entity"]["id"]
+        .as_i64()
+        .or_else(|| entity.json["id"].as_i64())
+        .expect("entity");
+    let set = admin
+        .put(
+            &format!("/api/v1/legal-entities/{entity}"),
+            json!({ "short_name": "Acme Ltd", "legal_name": "Acme Ltd", "numbering": {
+                "posted": true, "number_format": "ACME-{SEQ}", "printed_format": "{SEQ}",
+                "reset_yearly": false, "next_seqs": { "0": "7" } } }),
+        )
+        .await;
+    assert_eq!(set.status, 200, "{}", set.json);
+    let draft = id(&make(
+        &admin,
+        json!({ "client_id": 1, "billing_entity_id": entity,
+            "lines": [{ "description": "x", "unit_price": "10" }] }),
+    )
+    .await);
+    let sent = admin
+        .post(
+            &format!("{BASE}/{draft}/send-email"),
+            json!({ "recipient_email": "pay@acme.test" }),
+        )
+        .await;
+    assert_eq!(sent.status, 200, "{}", sent.json);
+    let bill = admin.get(&format!("{BASE}/{draft}")).await;
+    assert_eq!(
+        bill.json["invoice"]["invoice_number"], "ACME-7",
+        "{}",
+        bill.json
+    );
+    for copy in bill.json["invoice"]["sent_copies"]
+        .as_array()
+        .expect("copies")
+    {
+        assert!(
+            !copy["number"]
+                .as_str()
+                .unwrap_or_default()
+                .starts_with("DRAFT"),
+            "{copy}"
+        );
+    }
+    let subject = bill.json["invoice"]["emails"][0]["subject"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    assert!(!subject.contains("DRAFT"), "{subject}");
+    let mails = app.mails().await;
+    let text = format!("{mails:?}");
+    assert!(!text.contains("DRAFT-"), "a draft number went out");
+}
