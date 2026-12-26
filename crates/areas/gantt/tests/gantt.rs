@@ -12,19 +12,19 @@ async fn world(app: &TestApp, admin_id: i64, ann_id: i64) {
              VALUES (1, 'Acme', 1000000, 'active', 1, 1, 1, 1, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
             [],
         )?;
-        let projects: [(i64, &str, Option<&str>, &str, Option<i64>, &str); 6] = [
-            (1, "Alpha", Some("#4F46E5"), "active", Some(admin_id), "2026-01-01T12:00:00Z"),
-            (2, "Beta", Some("#12ab34"), "active", Some(admin_id), "2026-02-01T12:00:00Z"),
-            (3, "Gamma", Some("blue"), "active", Some(admin_id), "2026-01-15T00:00:00Z"),
-            (4, "Closed", Some("#000000"), "completed", Some(admin_id), "2026-01-01T00:00:00Z"),
-            (5, "Ann's", None, "active", Some(ann_id), "2026-02-20T00:00:00Z"),
-            (6, "Time", Some("#111111"), "active", Some(admin_id), "2026-01-20T00:00:00Z"),
+        let projects = [
+            (1, "Alpha", "#4F46E5", "active", admin_id, "2026-01-01T12:00:00Z"),
+            (2, "Beta", "#12ab34", "active", admin_id, "2026-02-01T12:00:00Z"),
+            (3, "Gamma", "blue", "active", admin_id, "2026-01-15T00:00:00Z"),
+            (4, "Closed", "#000000", "completed", admin_id, "2026-01-01T00:00:00Z"),
+            (5, "Ann's", "", "active", ann_id, "2026-02-20T00:00:00Z"),
+            (6, "Time", "#111111", "active", admin_id, "2026-01-20T00:00:00Z"),
         ];
         for (id, name, color, status, created_by, created_at) in projects {
             tx.execute(
                 "INSERT INTO projects (id, name, client_id, billable, is_fixed_fee, status, color, created_by,
                      created_at, updated_at)
-                 VALUES (?1, ?2, 1, 1, 0, ?3, ?4, ?5, ?6, ?6)",
+                 VALUES (?1, ?2, 1, 1, 0, ?3, NULLIF(?4, ''), ?5, ?6, ?6)",
                 params![id, name, status, color, created_by, created_at],
             )?;
         }
