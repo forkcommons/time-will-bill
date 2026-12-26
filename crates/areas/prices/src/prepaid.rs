@@ -95,12 +95,12 @@ pub fn remaining_hours(r: &Reader, client_id: i64, month: Date) -> Result<Dec4> 
         return Ok(Dec4::ZERO);
     }
     let used = used_seconds(r, client_id, month, None, &[])?;
-    Ok(Dec4::hours_from_seconds((plan.seconds() - used).max(0))?.round_to(2)?)
+    Dec4::hours_from_seconds((plan.seconds() - used).max(0))?.round_to(2)
 }
 
 /// Hours used in the period that starts on `month`.
 pub fn consumed_hours(r: &Reader, client_id: i64, month: Date) -> Result<Dec4> {
-    Ok(Dec4::hours_from_seconds(used_seconds(r, client_id, month, None, &[])?)?.round_to(2)?)
+    Dec4::hours_from_seconds(used_seconds(r, client_id, month, None, &[])?)?.round_to(2)
 }
 
 /// How an hour was treated.
