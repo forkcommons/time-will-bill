@@ -116,7 +116,10 @@ try {
       paths = await page.evaluate(() => window.twbRoutes);
       paths = [...paths, "/sign-in"];
     }
-    for (const path of paths) await visit(page, path, way, data);
+    for (const path of paths) {
+      if (path.includes(":")) failures.push(`${path}: the route needs a "sample" address`);
+      else await visit(page, path, way, data);
+    }
     if (server) {
       await context.request.post("/api/v1/mock", { headers: { "X-TWB": "1" }, data: { setup_needed: true } });
       await visit(page, "/setup", way, data);

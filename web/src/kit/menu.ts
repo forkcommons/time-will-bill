@@ -12,4 +12,7 @@ export const MENU_GROUPS = [
   { id: "office", label: msg("Office settings"), order: ["admin", "users", "roles", "settings", "billing_entities", "client_entities", "modules", "invoice_templates", "quote_pdf", "email", "sso", "api_tokens", "webhooks", "audit_logs", "expense_categories", "client_surveys", "custom_fields", "system_info", "backups"] },
 ] as const;
 
+/** The bar at the bottom of a phone, as in the old program; the fifth place is "Menu". */
+export const PHONE_BAR: readonly string[] = ["dashboard", "manual_entry", "time_entries", "projects"];
+
 export type GroupId = (typeof MENU_GROUPS)[number]["id"];

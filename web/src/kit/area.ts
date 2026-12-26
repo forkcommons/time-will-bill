@@ -20,8 +20,6 @@ export interface MenuEntry extends Access {
   /** English text, written with msg(). */
   label: string;
   to: string;
-  /** Also shown in the bar at the bottom of a phone (the first four win). */
-  phone?: boolean;
 }
 
 export interface Command extends Access {
@@ -29,7 +27,9 @@ export interface Command extends Access {
   label: string;
   /** Keys pressed one after the other, e.g. "g p". */
   keys?: string;
-  to: string;
+  /** Where it goes, or what it does (start the timer, for example). One of the two. */
+  to?: string;
+  run?: () => void | Promise<unknown>;
 }
 
 export interface Widget extends Access {

@@ -1,8 +1,10 @@
 // npm run check -- <area>: types, lint and the tests of the kit, the frame and that area.
+// Without an area: of all areas.
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 
-const areas = process.argv.slice(2);
+const named = process.argv.slice(2);
+const areas = named.length ? named : readdirSync("src/areas");
 for (const area of areas) {
   if (!existsSync(`src/areas/${area}`)) {
     console.error(`No screens in src/areas/${area}. There are: ${readdirSync("src/areas").join(", ")}`);

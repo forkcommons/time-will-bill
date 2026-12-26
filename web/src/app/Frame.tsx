@@ -6,7 +6,7 @@ import { api } from "../kit/api.ts";
 import { useWidgets } from "../kit/area.ts";
 import { closeLive } from "../kit/live.ts";
 import { allowed, useMe } from "../kit/me.ts";
-import { MENU_GROUPS } from "../kit/menu.ts";
+import { MENU_GROUPS, PHONE_BAR } from "../kit/menu.ts";
 import { Menu, useToast, type MenuItem } from "../kit/overlay.tsx";
 import { LANGUAGES, t } from "../kit/t.ts";
 import { Avatar, cx, Loading } from "../kit/ui.tsx";
@@ -16,7 +16,7 @@ import { store, stored, usePrefs, type Theme } from "./prefs.ts";
 
 const officeEntries = settingsPages
   .filter((p) => p.scope === "office")
-  .map((p) => ({ id: p.id, group: "office" as const, label: p.title, to: `/settings/${p.id}`, permission: p.permission, module: p.module, phone: false }));
+  .map((p) => ({ id: p.id, group: "office" as const, label: p.title, to: `/settings/${p.id}`, permission: p.permission, module: p.module }));
 
 function useEntries() {
   const me = useMe();
@@ -111,7 +111,8 @@ function PersonMenu() {
 }
 
 /** Keys pressed one after the other ("g p") and Ctrl keys. */
-function useKeys(actions: { palette: () => void; help: () => void; fold: () => void }) {
+function useKeys(actions: { palette: () => void; help: () => void; fold: () => void; dark: () => void }) {
+  const toast = useToast();
   const me = useMe();
   const navigate = useNavigate();
   const latest = useRef(actions);
@@ -134,6 +135,10 @@ function useKeys(actions: { palette: () => void; help: () => void; fold: () => v
         e.preventDefault();
         return latest.current.fold();
       }
+      if (mod && key === "d") {
+        e.preventDefault();
+        return latest.current.dark();
+      }
       if (mod || e.altKey) return;
       if (e.key === "?") return latest.current.help();
       if (e.key.length !== 1) return;
@@ -143,12 +148,13 @@ function useKeys(actions: { palette: () => void; help: () => void; fold: () => v
       const command = commands.find((c) => c.keys === buffer && allowed(me, c));
       if (command) {
         buffer = "";
-        void navigate(command.to);
+        if (command.to) void navigate(command.to);
+        else void Promise.resolve(command.run?.()).catch((e: Error) => toast(e.message, { tone: "bad" }));
       }
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
-  }, [me, navigate]);
+  }, [me, navigate, toast]);
 }
 
 export function Frame() {
@@ -169,7 +175,9 @@ export function Frame() {
       return !f;
     });
   };
-  useKeys({ palette: () => setPalette(true), help: () => setHelp(true), fold });
+  const { setTheme } = usePrefs();
+  const dark = () => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+  useKeys({ palette: () => setPalette(true), help: () => setHelp(true), fold, dark });
 
   // A new page gets the focus, so that the keyboard and screen readers start there.
   const last = useRef(location.pathname);
@@ -181,7 +189,7 @@ export function Frame() {
     window.scrollTo(0, 0);
   }, [location.pathname]);
 
-  const phone = entries.filter((e) => e.phone).slice(0, 4);
+  const phone = PHONE_BAR.flatMap((id) => entries.filter((e) => e.id === id));
   return (
     <div className={cx("frame", folded && "folded", drawer && "drawer")}>
       <a className="skip" href="#main" onClick={(e) => { e.preventDefault(); main.current?.focus(); }}>{t("Skip to content")}</a>

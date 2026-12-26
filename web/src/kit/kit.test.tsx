@@ -12,6 +12,7 @@ import { RichText } from "./richtext.tsx";
 import { DataTable } from "./table.tsx";
 import { setPseudo, t, tn } from "./t.ts";
 import { niceMax } from "./charts.tsx";
+import { closeLive, useLive } from "./live.ts";
 
 afterEach(() => {
   cleanup();
@@ -138,12 +139,46 @@ describe("tables", () => {
 
 describe("rich text and charts", () => {
   it("never makes HTML from the text", () => {
-    const { container } = render(<RichText value={"<img src=x> **b** [x](javascript:alert(1))"} />);
+    const { container } = render(<RichText value={"**b** <img src=x> [x](javascript:alert(1))"} />);
     expect(container.querySelector("img")).toBeNull();
     expect(container.querySelector("a")).toBeNull();
     expect(container.querySelector("strong")?.textContent).toBe("b");
   });
+  it("shows the Markdown and the HTML that the old program stored", () => {
+    const { container } = render(<RichText value={"# Head\n\n1. one\n   - inner\n2. two\\.\n\n> said\n\n| a | b |\n|---|---|\n| 1 | ~~2~~ |\n\n- [x] done"} />);
+    expect(["h3", "ol ul li", "blockquote", "td del", "input:checked"].filter((q) => !container.querySelector(q))).toEqual([]);
+    expect(container.textContent).toContain("two.");
+    cleanup();
+    const old = render(<RichText value={'<p onclick="x()">Hi <b>you</b></p><script>bad()</script><a href="javascript:x()">l</a>'} />).container;
+    expect(old.querySelector("b")?.textContent).toBe("you");
+    expect([old.querySelector("script"), old.querySelector("a"), old.querySelector("[onclick]")]).toEqual([null, null, null]);
+    expect(old.textContent).not.toContain("bad");
+  });
   it("uses a round scale", () => expect([niceMax(0), niceMax(7), niceMax(23)]).toEqual([1, 10, 25]));
+});
+
+describe("live updates", () => {
+  it("gives each listener the events of its name and closes when nobody listens", () => {
+    const sources: { onmessage?: (m: { data: string }) => void; close: () => void }[] = [];
+    vi.stubGlobal("EventSource", class {
+      onmessage?: (m: { data: string }) => void;
+      close = vi.fn();
+      constructor() {
+        sources.push(this);
+      }
+    });
+    closeLive();
+    const seen = vi.fn();
+    function Listen() {
+      useLive("invoice.", seen);
+      return null;
+    }
+    const view = render(<Listen />);
+    for (const data of ['{"event":"invoice.paid","data":1}', '{"event":"quote.sent"}', "not json"]) sources[0]!.onmessage!({ data });
+    expect(seen.mock.calls).toEqual([[{ event: "invoice.paid", data: 1 }]]);
+    view.unmount();
+    expect(sources[0]!.close).toHaveBeenCalled();
+  });
 });
 
 describe("colours", () => {

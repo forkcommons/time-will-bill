@@ -10,7 +10,7 @@ export const routes: Area["routes"] = [
   { path: "/goals/:id/edit", module, sample: "/goals/1/edit", load: () => import("./Edit.tsx") },
 ];
 
-export const menu: Area["menu"] = [{ id: "weekly_goals", group: "time", label: msg("Weekly Goals"), to: "/goals", module, phone: true }];
+export const menu: Area["menu"] = [{ id: "weekly_goals", group: "time", label: msg("Weekly Goals"), to: "/goals", module }];
 
 export const commands: Area["commands"] = [{ id: "goals.new", label: msg("New Goal"), keys: "c g", to: "/goals/new", module }];
 

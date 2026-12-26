@@ -13,6 +13,9 @@ Make `src/areas/<area>/`. Nothing else changes: the folder is found by itself. C
 | `types/` | the types of the API, written by ts-rs from the crate of the area |
 | `mock.ts` | the doors of the area for `dev`, the walk and tests: `export function mock(): MockRoute[]` |
 
+`mock.ts` also runs in plain Node: imports need `.ts` endings; no JSX, no `import.meta`.
+Every page needs a main heading (`PageHead`), and every route with `:id` a `sample` address: the walk checks both.
+
 `index.ts` is in the first page: keep it small. Import only `kit/t` and `kit/area` in it; screens and widgets with `import()`.
 
 ```ts
@@ -20,10 +23,11 @@ export const routes: Area["routes"] = [
   { path: "/goals", module, load: () => import("./List.tsx") },
   { path: "/goals/:id", module, sample: "/goals/1", load: () => import("./Detail.tsx") }, // sample: for the walk
 ];
-export const menu: Area["menu"] = [{ id: "weekly_goals", group: "time", label: msg("Weekly Goals"), to: "/goals", module, phone: true }];
+export const menu: Area["menu"] = [{ id: "weekly_goals", group: "time", label: msg("Weekly Goals"), to: "/goals", module }];
 export const commands: Area["commands"] = [{ id: "goals.new", label: msg("New Goal"), keys: "c g", to: "/goals/new", module }];
 ```
-`permission` is a name, a list (one is enough) or `"admin"`; `module` hides it when the module is off. Menu ids: `kit/menu.ts`.
+`permission` is a name, a list (one is enough) or `"admin"`; `module` hides it when the module is off. Menu ids, their order and the phone bar: `kit/menu.ts`.
+A command goes somewhere (`to`) or does something (`run: () => …`).
 
 ## A list
 ```tsx

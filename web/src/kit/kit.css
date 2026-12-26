@@ -60,6 +60,10 @@ textarea { inline-size: 100%; resize: vertical; }
 .form-actions { border-block-start: 1px solid var(--line); padding-block-start: 1rem; }
 .rich-input .toolbar { gap: 0.1rem; margin-block-end: 0.25rem; }
 .richtext { overflow-wrap: anywhere; }
+.richtext > * + * { margin-block-start: 0.6rem; }
+.richtext img { max-inline-size: 100%; }
+.richtext pre { overflow-x: auto; padding: 0.6rem 0.8rem; border-radius: var(--radius); background: var(--sunken); }
+.richtext blockquote { margin-inline: 0; padding-inline-start: 0.8rem; border-inline-start: 3px solid var(--line); color: var(--muted); }
 .combo { position: relative; }
 .combo input { inline-size: 100%; }
 .combo ul { position: absolute; z-index: 20; inset-inline: 0; max-block-size: 15rem; overflow: auto; margin: 0.2rem 0 0; padding: 0.25rem; list-style: none; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
@@ -162,6 +166,7 @@ table.month { table-layout: fixed; }
 .month td { block-size: 5.5rem; padding: 0.25rem; border: 1px solid var(--line); overflow: hidden; font-size: 0.8rem; }
 .month th { padding: 0.35rem; text-align: center; }
 .month td.outside { background: var(--sunken); }
+.month .badge { display: block; max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; }
 .day-number { display: inline-flex; min-inline-size: 1.6rem; justify-content: center; padding: 0.1rem 0.25rem; border: 0; border-radius: 99px; background: none; color: inherit; font: 700 0.8rem var(--body); }
 button.day-number { cursor: pointer; }
 .today .day-number, .timegrid-head.today { background: var(--accent); color: var(--on-accent); }
@@ -195,8 +200,8 @@ li.dragging { opacity: 0.5; border-style: dashed; border-color: var(--accent); }
   table.cards th:not(:has(.sort, input)) { display: none; }
   table.cards, table.cards tbody, table.cards tr, table.cards td { display: block; inline-size: auto; }
   table.cards tr { margin-block-end: 0.6rem; padding: 0.4rem 0.75rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
-  table.cards td { display: flex; justify-content: space-between; gap: 1rem; padding: 0.3rem 0; border: 0; text-align: end; }
-  table.cards td::before { content: attr(data-label); flex: none; color: var(--muted); font-size: 0.8rem; font-weight: 700; text-align: start; }
+  table.cards td { display: flow-root; padding: 0.3rem 0; border: 0; text-align: end; }
+  table.cards td::before { content: attr(data-label); float: inline-start; margin-inline-end: 1rem; color: var(--muted); font-size: 0.8rem; font-weight: 700; text-align: start; }
   .table-tools .search, .table-tools .filter, .table-tools .filter select { inline-size: 100%; }
   .table-tools .grow { display: none; }
   .columns .menu-list { inset-inline: 0 auto; }
