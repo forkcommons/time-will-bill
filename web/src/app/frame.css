@@ -66,6 +66,8 @@ main { flex: 1; inline-size: 100%; max-inline-size: 80rem; padding: clamp(1rem, 
 @media (max-width: 40rem) {
   .searchbox { inline-size: auto; min-block-size: 2.5rem; padding-inline: 0.6rem; }
   .topbar { gap: 0.2rem; }
+  /* The chat has its own menu entry; the top bar has no room for its button on a phone. */
+  .chat-widget-button { display: none; }
   .timer-elapsed { font-size: 0.78rem; }
   .timer-btn { min-inline-size: 1.9rem; min-block-size: 1.9rem; }
 }
