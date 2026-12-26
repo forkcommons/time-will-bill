@@ -5931,12 +5931,17 @@ dependencies = [
 name = "twb-quotes"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "rusqlite",
  "serde",
  "serde_json",
  "tokio",
  "ts-rs",
  "twb-core",
+ "twb-pdf",
+ "twb-projects",
+ "twb-settings",
+ "twb-stock",
 ]
 
 [[package]]
