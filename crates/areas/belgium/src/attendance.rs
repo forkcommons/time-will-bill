@@ -73,9 +73,7 @@ pub async fn break_start(c: Ctx, Json(body): Json<Value>) -> Result<Json<Value>>
 pub async fn break_end(c: Ctx) -> Result<Json<Value>> {
     let user = c.user()?;
     let id = user.id;
-    let brk = c
-        .write(move |tx| workday::end_break(tx, id, None))
-        .await?;
+    let brk = c.write(move |tx| workday::end_break(tx, id, None)).await?;
     Ok(Json(json!({
         "success": true,
         "message": "Break ended",
@@ -144,10 +142,12 @@ pub fn snapshot_entity(
     entity_id: i64,
 ) -> Result<Option<Value>> {
     match entity_type {
-        "AttendanceWorkPeriod" => Ok(workday::find_period(r, entity_id)?
-            .and_then(|p| serde_json::to_value(p).ok())),
-        "AttendanceBreak" => Ok(workday::find_break(r, entity_id)?
-            .and_then(|b| serde_json::to_value(b).ok())),
+        "AttendanceWorkPeriod" => {
+            Ok(workday::find_period(r, entity_id)?.and_then(|p| serde_json::to_value(p).ok()))
+        }
+        "AttendanceBreak" => {
+            Ok(workday::find_break(r, entity_id)?.and_then(|b| serde_json::to_value(b).ok()))
+        }
         "DailyAttendanceRecord" => {
             let Some(day) = workday::find_day(r, entity_id)? else {
                 return Ok(None);
@@ -183,7 +183,6 @@ fn value_present(values: &Value, key: &str) -> bool {
     }
 }
 
-
 /// Applies an approved correction (old `_apply_correction`). The choices are
 /// `AttendanceWorkPeriod`, `AttendanceBreak`, `DailyAttendanceRecord` and `AddWorkPeriod`.
 pub fn apply_correction(tx: &Tx, correction: &Correction) -> Result<bool> {
@@ -212,8 +211,7 @@ pub fn apply_correction(tx: &Tx, correction: &Correction) -> Result<bool> {
             let mut end = period.end_time;
             if let Some(value) = values.get("end_time") {
                 if value_present(&values, "end_time") {
-                    let Some(parsed) = value.as_str().and_then(|s| parse_datetime(s, tz))
-                    else {
+                    let Some(parsed) = value.as_str().and_then(|s| parse_datetime(s, tz)) else {
                         return Ok(false);
                     };
                     end = Some(parsed);
@@ -260,8 +258,7 @@ pub fn apply_correction(tx: &Tx, correction: &Correction) -> Result<bool> {
             let mut end = brk.end_time;
             if let Some(value) = values.get("end_time") {
                 if value_present(&values, "end_time") {
-                    let Some(parsed) = value.as_str().and_then(|s| parse_datetime(s, tz))
-                    else {
+                    let Some(parsed) = value.as_str().and_then(|s| parse_datetime(s, tz)) else {
                         return Ok(false);
                     };
                     end = Some(parsed);
@@ -282,9 +279,7 @@ pub fn apply_correction(tx: &Tx, correction: &Correction) -> Result<bool> {
                 return Ok(false);
             };
             let status = match values.get("status").and_then(Value::as_str) {
-                Some(s)
-                    if matches!(s, "present" | "absent" | "partial" | "holiday") =>
-                {
+                Some(s) if matches!(s, "present" | "absent" | "partial" | "holiday") => {
                     s.to_owned()
                 }
                 _ => day.status.clone(),
@@ -425,4 +420,3 @@ fn find_correction(r: &twb_core::Reader, id: i64) -> Result<Option<Correction>> 
         None => Ok(None),
     }
 }
-

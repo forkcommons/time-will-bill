@@ -43,7 +43,10 @@ pub struct OverworkNote {
 }
 
 fn texts(level: &str) -> Option<&'static [&'static str; 3]> {
-    NOTES.iter().find(|(name, _)| *name == level).map(|(_, t)| t)
+    NOTES
+        .iter()
+        .find(|(name, _)| *name == level)
+        .map(|(_, t)| t)
 }
 
 fn turns() -> &'static Mutex<HashMap<(i64, String), usize>> {
@@ -86,10 +89,7 @@ pub fn fmt_day(day: Date, today: Date) -> String {
     if day == today {
         "today".to_owned()
     } else {
-        format!(
-            "on {}",
-            day.format("%a, %d %b").replace(" 0", " ")
-        )
+        format!("on {}", day.format("%a, %d %b").replace(" 0", " "))
     }
 }
 
@@ -121,9 +121,7 @@ pub fn note_for_day(r: &Reader, user_id: i64, day: Date) -> Result<Option<Overwo
     };
     let index = {
         let mut guard = turns().lock().unwrap_or_else(|e| e.into_inner());
-        let entry = guard
-            .entry((user_id, level.to_owned()))
-            .or_insert(0);
+        let entry = guard.entry((user_id, level.to_owned())).or_insert(0);
         let chosen = *entry % list.len();
         *entry = entry.wrapping_add(1);
         chosen
@@ -177,7 +175,10 @@ pub struct NoteQuery {
     day: Option<String>,
 }
 
-pub async fn api_note(c: Ctx, Query(q): Query<NoteQuery>) -> Result<Json<twb_core::serde_json::Value>> {
+pub async fn api_note(
+    c: Ctx,
+    Query(q): Query<NoteQuery>,
+) -> Result<Json<twb_core::serde_json::Value>> {
     let user = c.user()?;
     let id = user.id;
     let note = c

@@ -77,9 +77,12 @@ async fn a_geofence_is_created_listed_changed_and_deleted() {
     // A member cannot manage geofences.
     assert_eq!(ann.get("/api/v1/geofences/all").await.status, 403);
     assert_eq!(
-        ann.post("/api/v1/geofences", json!({"name": "X", "lat": 1, "lng": 1}))
-            .await
-            .status,
+        ann.post(
+            "/api/v1/geofences",
+            json!({"name": "X", "lat": 1, "lng": 1})
+        )
+        .await
+        .status,
         403
     );
     assert_eq!(
@@ -201,7 +204,9 @@ async fn deleting_a_geofence_unlinks_the_workday_sessions_that_used_it() {
     })
     .await;
     assert_eq!(
-        boss.delete(&format!("/api/v1/geofences/{fence}")).await.status,
+        boss.delete(&format!("/api/v1/geofences/{fence}"))
+            .await
+            .status,
         204
     );
     let left: Option<i64> = app
@@ -241,21 +246,24 @@ async fn the_attendance_doors_report_status_breaks_history_and_corrections() {
 
     // A break by the old API v1 door.
     let brk = ann
-        .post("/api/v1/attendance/break/start", json!({"break_type": "meal"}))
+        .post(
+            "/api/v1/attendance/break/start",
+            json!({"break_type": "meal"}),
+        )
         .await;
     assert_eq!(brk.status, 200, "{}", brk.json);
     assert_eq!(brk.json["success"], true);
     assert_eq!(brk.json["message"], "Break started");
     assert_eq!(brk.json["data"]["break"]["break_type"], "meal");
-    let twice = ann
-        .post("/api/v1/attendance/break/start", json!({}))
-        .await;
+    let twice = ann.post("/api/v1/attendance/break/start", json!({})).await;
     assert_eq!(twice.status, 400, "{}", twice.json);
     let ended = ann.post("/api/v1/attendance/break/end", json!({})).await;
     assert_eq!(ended.status, 200, "{}", ended.json);
     assert_eq!(ended.json["message"], "Break ended");
     assert_eq!(
-        ann.post("/api/v1/attendance/break/end", json!({})).await.status,
+        ann.post("/api/v1/attendance/break/end", json!({}))
+            .await
+            .status,
         400
     );
 
@@ -277,7 +285,13 @@ async fn the_attendance_doors_report_status_breaks_history_and_corrections() {
     let period_id = records[0]["work_periods"][0]["id"].as_i64().unwrap();
 
     // Bob may not see Ann's history; history is only the own days.
-    assert_eq!(bob.get("/api/v1/attendance/history").await.json["data"]["records"].as_array().unwrap().len(), 0);
+    assert_eq!(
+        bob.get("/api/v1/attendance/history").await.json["data"]["records"]
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    );
 
     // A correction request through the old API v1 door.
     let corr = ann
@@ -345,7 +359,13 @@ async fn the_attendance_doors_report_status_breaks_history_and_corrections() {
 async fn the_attendance_doors_need_sign_in_the_scope_and_the_workday_module() {
     let app = app().await;
     let ann = app.member().await;
-    assert_eq!(app.anonymous().get("/api/v1/attendance/status").await.status, 401);
+    assert_eq!(
+        app.anonymous()
+            .get("/api/v1/attendance/status")
+            .await
+            .status,
+        401
+    );
     let reader = app.api_key(&ann, &["read:time_entries"]).await;
     assert_eq!(reader.get("/api/v1/attendance/status").await.status, 200);
     assert_eq!(
@@ -381,11 +401,15 @@ async fn a_correction_applies_to_a_period_a_break_a_day_and_a_missing_period() {
         200
     );
     assert_eq!(
-        ann.post("/api/v1/workday/break/start", json!({})).await.status,
+        ann.post("/api/v1/workday/break/start", json!({}))
+            .await
+            .status,
         200
     );
     assert_eq!(
-        ann.post("/api/v1/workday/break/end", json!({})).await.status,
+        ann.post("/api/v1/workday/break/end", json!({}))
+            .await
+            .status,
         200
     );
     assert_eq!(ann.post("/api/v1/workday/end", json!({})).await.status, 200);
@@ -441,11 +465,8 @@ async fn a_correction_applies_to_a_period_a_break_a_day_and_a_missing_period() {
     let corr_id = corr.json["data"]["correction"]["id"].as_i64().unwrap();
     let (snapshot, outcome) = app
         .write(move |tx| {
-            let snapshot = twb_belgium::attendance::snapshot_entity(
-                tx,
-                "AttendanceWorkPeriod",
-                period_id,
-            )?;
+            let snapshot =
+                twb_belgium::attendance::snapshot_entity(tx, "AttendanceWorkPeriod", period_id)?;
             let outcome = twb_belgium::attendance::review_correction(
                 tx,
                 corr_id,
@@ -494,7 +515,9 @@ async fn a_correction_applies_to_a_period_a_break_a_day_and_a_missing_period() {
         .await;
     let corr_id = corr.json["data"]["correction"]["id"].as_i64().unwrap();
     let outcome = app
-        .write(move |tx| twb_belgium::attendance::review_correction(tx, corr_id, user_id, true, None))
+        .write(move |tx| {
+            twb_belgium::attendance::review_correction(tx, corr_id, user_id, true, None)
+        })
         .await;
     assert!(outcome.applied);
     let break_seconds: i64 = app
@@ -522,8 +545,10 @@ async fn a_correction_applies_to_a_period_a_break_a_day_and_a_missing_period() {
         )
         .await;
     let corr_id = corr.json["data"]["correction"]["id"].as_i64().unwrap();
-    app.write(move |tx| twb_belgium::attendance::review_correction(tx, corr_id, user_id, true, None))
-        .await;
+    app.write(move |tx| {
+        twb_belgium::attendance::review_correction(tx, corr_id, user_id, true, None)
+    })
+    .await;
     let (status, notes): (String, String) = app
         .read(move |r| {
             Ok(r.query_row(
@@ -567,7 +592,9 @@ async fn a_correction_applies_to_a_period_a_break_a_day_and_a_missing_period() {
     assert_eq!(corr.status, 200, "{}", corr.json);
     let corr_id = corr.json["data"]["correction"]["id"].as_i64().unwrap();
     let outcome = app
-        .write(move |tx| twb_belgium::attendance::review_correction(tx, corr_id, user_id, true, None))
+        .write(move |tx| {
+            twb_belgium::attendance::review_correction(tx, corr_id, user_id, true, None)
+        })
         .await;
     assert!(outcome.applied);
     let (status, periods, seconds): (String, i64, i64) = app
@@ -601,7 +628,13 @@ async fn a_correction_applies_to_a_period_a_break_a_day_and_a_missing_period() {
     let corr_id = corr.json["data"]["correction"]["id"].as_i64().unwrap();
     let outcome = app
         .write(move |tx| {
-            twb_belgium::attendance::review_correction(tx, corr_id, user_id, false, Some("no".to_owned()))
+            twb_belgium::attendance::review_correction(
+                tx,
+                corr_id,
+                user_id,
+                false,
+                Some("no".to_owned()),
+            )
         })
         .await;
     assert!(!outcome.applied);
@@ -622,7 +655,10 @@ async fn the_belgium_preset_writes_the_rules_and_the_overview_shows_them() {
     assert_eq!(before.status, 200, "{}", before.json);
     assert_eq!(before.json["enabled"], false);
     assert_eq!(before.json["jurisdiction_preset"], "custom");
-    assert_eq!(before.json["belgium_preset"]["compliance_standard_weekly_hours"], 38);
+    assert_eq!(
+        before.json["belgium_preset"]["compliance_standard_weekly_hours"],
+        38
+    );
     assert_eq!(before.json["royal_decree"]["version"], "pending-2026");
 
     // A member may look but not apply the preset.
@@ -632,7 +668,9 @@ async fn the_belgium_preset_writes_the_rules_and_the_overview_shows_them() {
             .status,
         403
     );
-    let applied = boss.post("/api/v1/belgium/apply-belgium-preset", json!({})).await;
+    let applied = boss
+        .post("/api/v1/belgium/apply-belgium-preset", json!({}))
+        .await;
     assert_eq!(applied.status, 200, "{}", applied.json);
     assert_eq!(applied.json["ok"], true);
 
@@ -726,13 +764,17 @@ async fn the_belgium_attendance_report_has_the_inspector_columns() {
 
     // Missing or wrong dates are refused.
     assert_eq!(
-        ann.get("/api/v1/reports/compliance/belgium-attendance").await.status,
+        ann.get("/api/v1/reports/compliance/belgium-attendance")
+            .await
+            .status,
         400
     );
     assert_eq!(
-        ann.get("/api/v1/reports/compliance/belgium-attendance?start_date=nope&end_date=2026-03-04")
-            .await
-            .status,
+        ann.get(
+            "/api/v1/reports/compliance/belgium-attendance?start_date=nope&end_date=2026-03-04"
+        )
+        .await
+        .status,
         400
     );
 
@@ -742,7 +784,10 @@ async fn the_belgium_attendance_report_has_the_inspector_columns() {
         .await;
     assert_eq!(csv.status, 200, "{}", csv.text());
     let text = csv.text();
-    assert!(text.contains("user_id,username,display_name,work_date"), "{text}");
+    assert!(
+        text.contains("user_id,username,display_name,work_date"),
+        "{text}"
+    );
     assert!(text.contains("sector_code"), "{text}");
     assert!(text.contains("royal_decree_config_version"), "{text}");
     // A member who is not an approver may not download the whole report.
@@ -839,7 +884,11 @@ async fn the_labor_compliance_presets_group_entries_by_iso_week() {
     let empty_csv = ann
         .get("/api/v1/reports/labor-compliance/eu-wtd?start_date=2026-03-01&end_date=2026-03-08&weekly_threshold=60&overages_only=true&format=csv")
         .await;
-    assert!(empty_csv.text().contains("No records in range"), "{}", empty_csv.text());
+    assert!(
+        empty_csv.text().contains("No records in range"),
+        "{}",
+        empty_csv.text()
+    );
 
     // The attendance preset returns inspectable rows and an unknown preset is 404.
     let att = boss
@@ -896,8 +945,18 @@ async fn the_compliance_audit_and_locked_period_reports_need_an_approver() {
     .await
     .expect("write");
 
-    assert_eq!(ann.get("/api/v1/reports/compliance/audit-events").await.status, 403);
-    assert_eq!(ann.get("/api/v1/reports/compliance/locked-periods").await.status, 403);
+    assert_eq!(
+        ann.get("/api/v1/reports/compliance/audit-events")
+            .await
+            .status,
+        403
+    );
+    assert_eq!(
+        ann.get("/api/v1/reports/compliance/locked-periods")
+            .await
+            .status,
+        403
+    );
 
     let audit = approver
         .get("/api/v1/reports/compliance/audit-events?start_date=2026-03-04&end_date=2026-03-04")
@@ -919,18 +978,32 @@ async fn the_compliance_audit_and_locked_period_reports_need_an_approver() {
     // The CSV download (old /workforce/reports/audit-events.csv) is for approvers too.
     // A non-admin approver sees the own rows, the admin sees all rows.
     let csv = boss
-        .get("/api/v1/reports/compliance/audit-events.csv?start_date=2026-03-04&end_date=2026-03-04")
+        .get(
+            "/api/v1/reports/compliance/audit-events.csv?start_date=2026-03-04&end_date=2026-03-04",
+        )
         .await;
     assert_eq!(csv.status, 200);
     assert!(csv.text().contains("entity_type"), "{}", csv.text());
-    assert!(csv.text().contains("attendance_correction"), "{}", csv.text());
+    assert!(
+        csv.text().contains("attendance_correction"),
+        "{}",
+        csv.text()
+    );
     let own_csv = approver
-        .get("/api/v1/reports/compliance/audit-events.csv?start_date=2026-03-04&end_date=2026-03-04")
+        .get(
+            "/api/v1/reports/compliance/audit-events.csv?start_date=2026-03-04&end_date=2026-03-04",
+        )
         .await;
     assert_eq!(own_csv.status, 200);
-    assert!(!own_csv.text().contains("attendance_correction"), "{}", own_csv.text());
+    assert!(
+        !own_csv.text().contains("attendance_correction"),
+        "{}",
+        own_csv.text()
+    );
     assert_eq!(
-        ann.get("/api/v1/reports/compliance/audit-events.csv").await.status,
+        ann.get("/api/v1/reports/compliance/audit-events.csv")
+            .await
+            .status,
         403
     );
 }
@@ -946,7 +1019,10 @@ async fn overwork_notes_follow_the_norm_and_twelve_hours_and_texts_take_turns() 
     let user_id = ann.user_id;
 
     // level_for of the old module.
-    assert_eq!(twb_belgium::overwork::level_for(Dec4::from_raw(80_000), Some(Dec4::from_raw(80_000))), None);
+    assert_eq!(
+        twb_belgium::overwork::level_for(Dec4::from_raw(80_000), Some(Dec4::from_raw(80_000))),
+        None
+    );
     assert_eq!(
         twb_belgium::overwork::level_for(Dec4::from_raw(85_000), Some(Dec4::from_raw(80_000))),
         Some("overtime")
@@ -963,14 +1039,26 @@ async fn overwork_notes_follow_the_norm_and_twelve_hours_and_texts_take_turns() 
         twb_belgium::overwork::level_for(Dec4::from_raw(70_000), Some(Dec4::from_raw(60_000))),
         Some("overtime")
     );
-    assert_eq!(twb_belgium::overwork::level_for(Dec4::from_raw(90_000), None), Some("overtime"));
-    assert_eq!(twb_belgium::overwork::fmt_hours(Dec4::from_raw(90_000)), "9h 00m");
     assert_eq!(
-        twb_belgium::overwork::fmt_day(Date::parse("2026-11-16").unwrap(), Date::parse("2026-11-17").unwrap()),
+        twb_belgium::overwork::level_for(Dec4::from_raw(90_000), None),
+        Some("overtime")
+    );
+    assert_eq!(
+        twb_belgium::overwork::fmt_hours(Dec4::from_raw(90_000)),
+        "9h 00m"
+    );
+    assert_eq!(
+        twb_belgium::overwork::fmt_day(
+            Date::parse("2026-11-16").unwrap(),
+            Date::parse("2026-11-17").unwrap()
+        ),
         "on Mon, 16 Nov"
     );
     assert_eq!(
-        twb_belgium::overwork::fmt_day(Date::parse("2026-11-16").unwrap(), Date::parse("2026-11-16").unwrap()),
+        twb_belgium::overwork::fmt_day(
+            Date::parse("2026-11-16").unwrap(),
+            Date::parse("2026-11-16").unwrap()
+        ),
         "today"
     );
 
@@ -999,7 +1087,9 @@ async fn overwork_notes_follow_the_norm_and_twelve_hours_and_texts_take_turns() 
     let mut texts = vec![note.text];
     for _ in 0..3 {
         let next = app
-            .read(move |r| twb_belgium::overwork::note_for_day(r, user_id, Date::parse(day).unwrap()))
+            .read(move |r| {
+                twb_belgium::overwork::note_for_day(r, user_id, Date::parse(day).unwrap())
+            })
             .await
             .expect("a note");
         texts.push(next.text);
@@ -1028,14 +1118,13 @@ async fn overwork_notes_follow_the_norm_and_twelve_hours_and_texts_take_turns() 
     assert!(long.text.contains("13h 00m"), "{}", long.text);
 
     // The route gives the note; the setting turns it off; within the norm there is none.
-    let reply = ann
-        .get("/api/v1/overwork-note?day=2026-03-05")
-        .await;
+    let reply = ann.get("/api/v1/overwork-note?day=2026-03-05").await;
     assert_eq!(reply.status, 200, "{}", reply.json);
     assert_eq!(reply.json["note"]["level"], "long_day");
     let quiet = ann.get("/api/v1/overwork-note?day=2026-03-01").await;
     assert_eq!(quiet.json["note"], Value::Null);
-    app.write(|tx| tx.set_setting("overwork_notes", "false")).await;
+    app.write(|tx| tx.set_setting("overwork_notes", "false"))
+        .await;
     let off = ann.get("/api/v1/overwork-note?day=2026-03-05").await;
     assert_eq!(off.json["note"], Value::Null);
     let _ = day_hours(&app, user_id, day).await;
@@ -1050,7 +1139,8 @@ async fn overwork_notes_follow_the_norm_and_twelve_hours_and_texts_take_turns() 
 
 async fn day_hours(app: &TestApp, user_id: i64, day: &str) -> Dec4 {
     let day = Date::parse(day).unwrap();
-    app.read(move |r| twb_belgium::overwork::day_hours(r, user_id, day)).await
+    app.read(move |r| twb_belgium::overwork::day_hours(r, user_id, day))
+        .await
 }
 
 // ===========================================================================
@@ -1136,7 +1226,11 @@ fn slack_stand_in(state: SlackStandIn) -> Router {
         AxumQuery(params): AxumQuery<std::collections::HashMap<String, String>>,
         headers: HeaderMap,
     ) -> AxumJson<Value> {
-        state.calls.lock().unwrap().push(format!("users.info {:?}", params));
+        state
+            .calls
+            .lock()
+            .unwrap()
+            .push(format!("users.info {:?}", params));
         let auth = headers
             .get("authorization")
             .and_then(|v| v.to_str().ok())
@@ -1168,7 +1262,11 @@ fn slack_stand_in(state: SlackStandIn) -> Router {
         headers: HeaderMap,
         AxumJson(body): AxumJson<Value>,
     ) -> (StatusCode, AxumJson<Value>) {
-        state.calls.lock().unwrap().push(format!("chat.postMessage {}", body));
+        state
+            .calls
+            .lock()
+            .unwrap()
+            .push(format!("chat.postMessage {}", body));
         let auth = headers
             .get("authorization")
             .and_then(|v| v.to_str().ok())
@@ -1211,7 +1309,10 @@ fn slack_stand_in(state: SlackStandIn) -> Router {
         )
     }
     async fn refuse() -> (StatusCode, AxumJson<Value>) {
-        (StatusCode::NOT_FOUND, AxumJson(json!({"ok": false, "error": "unknown_method"})))
+        (
+            StatusCode::NOT_FOUND,
+            AxumJson(json!({"ok": false, "error": "unknown_method"})),
+        )
     }
     Router::new()
         .route("/api/users.info", get(users_info))
@@ -1242,7 +1343,12 @@ async fn configure_slack(app: &TestApp, boss: &Client) -> SlackStandIn {
     state
 }
 
-async fn slack_post(app: &TestApp, signature: &str, timestamp: &str, form: &str) -> twb_core::testing::Reply {
+async fn slack_post(
+    app: &TestApp,
+    signature: &str,
+    timestamp: &str,
+    form: &str,
+) -> twb_core::testing::Reply {
     app.anonymous()
         .with_header("x-slack-signature", signature.to_owned())
         .with_header("x-slack-request-timestamp", timestamp.to_owned())
@@ -1282,7 +1388,10 @@ async fn the_slack_attendance_webhook_clocks_in_breaks_and_clocks_out() {
         })
         .await;
     assert!(!config_text.contains("xoxb-test-token"), "{config_text}");
-    assert!(!config_text.contains("test-signing-secret"), "{config_text}");
+    assert!(
+        !config_text.contains("test-signing-secret"),
+        "{config_text}"
+    );
     assert!(config_text.contains("sealed:v1:"), "{config_text}");
     let status = boss.get("/api/integrations/slack-attendance/status").await;
     assert_eq!(status.status, 200, "{}", status.json);
@@ -1296,11 +1405,19 @@ async fn the_slack_attendance_webhook_clocks_in_breaks_and_clocks_out() {
             .ends_with("/api/integrations/slack/attendance")
     );
     // A member cannot see or change the Slack settings.
-    assert_eq!(ann.get("/api/integrations/slack-attendance/status").await.status, 403);
     assert_eq!(
-        ann.post("/api/integrations/slack-attendance/config", json!({"bot_token": "x"}))
+        ann.get("/api/integrations/slack-attendance/status")
             .await
             .status,
+        403
+    );
+    assert_eq!(
+        ann.post(
+            "/api/integrations/slack-attendance/config",
+            json!({"bot_token": "x"})
+        )
+        .await
+        .status,
         403
     );
 
@@ -1310,7 +1427,11 @@ async fn the_slack_attendance_webhook_clocks_in_breaks_and_clocks_out() {
     let reply = slack_post(&app, &sig, &ts, form).await;
     assert_eq!(reply.status, 200, "{}", reply.json);
     assert_eq!(reply.json["response_type"], "in_channel");
-    assert!(reply.json["text"].as_str().unwrap().contains("clocked in"), "{}", reply.json);
+    assert!(
+        reply.json["text"].as_str().unwrap().contains("clocked in"),
+        "{}",
+        reply.json
+    );
     let active = ann.get("/api/v1/attendance/status").await;
     assert_eq!(active.json["data"]["work_active"], true);
 
@@ -1323,7 +1444,11 @@ async fn the_slack_attendance_webhook_clocks_in_breaks_and_clocks_out() {
     )
     .await;
     assert_eq!(reply.json["response_type"], "in_channel");
-    assert!(reply.json["text"].as_str().unwrap().contains("break"), "{}", reply.json);
+    assert!(
+        reply.json["text"].as_str().unwrap().contains("break"),
+        "{}",
+        reply.json
+    );
     let back_form = "command=%2Fback&user_id=U_SLACK_1&channel_id=C_ATTEND";
     let reply = slack_post(
         &app,
@@ -1332,7 +1457,11 @@ async fn the_slack_attendance_webhook_clocks_in_breaks_and_clocks_out() {
         back_form,
     )
     .await;
-    assert!(reply.json["text"].as_str().unwrap().contains("is back"), "{}", reply.json);
+    assert!(
+        reply.json["text"].as_str().unwrap().contains("is back"),
+        "{}",
+        reply.json
+    );
     let out_form = "command=%2Fout&user_id=U_SLACK_1&channel_id=C_ATTEND";
     let reply = slack_post(
         &app,
@@ -1341,7 +1470,11 @@ async fn the_slack_attendance_webhook_clocks_in_breaks_and_clocks_out() {
         out_form,
     )
     .await;
-    assert!(reply.json["text"].as_str().unwrap().contains("clocked out"), "{}", reply.json);
+    assert!(
+        reply.json["text"].as_str().unwrap().contains("clocked out"),
+        "{}",
+        reply.json
+    );
     let inactive = ann.get("/api/v1/attendance/status").await;
     assert_eq!(inactive.json["data"]["work_active"], false);
 
@@ -1396,7 +1529,10 @@ async fn the_slack_webhook_refuses_a_wrong_signature_a_wrong_channel_and_an_unkn
     assert_eq!(reply.status, 200);
     assert_eq!(reply.json["response_type"], "ephemeral");
     assert!(
-        reply.json["text"].as_str().unwrap().contains("attendance channel"),
+        reply.json["text"]
+            .as_str()
+            .unwrap()
+            .contains("attendance channel"),
         "{}",
         reply.json
     );
@@ -1406,7 +1542,12 @@ async fn the_slack_webhook_refuses_a_wrong_signature_a_wrong_channel_and_an_unkn
     let sig = signed("test-signing-secret", &ts, unknown.as_bytes());
     let reply = slack_post(&app, &sig, &ts, unknown).await;
     assert_eq!(reply.json["response_type"], "ephemeral");
-    assert!(reply.json["text"].as_str().unwrap().contains("Unknown command"));
+    assert!(
+        reply.json["text"]
+            .as_str()
+            .unwrap()
+            .contains("Unknown command")
+    );
 
     // Break without clock-in.
     let brb = "command=%2Fbrb&user_id=U_SLACK_1&channel_id=C_ATTEND";
@@ -1459,7 +1600,10 @@ async fn the_slack_connector_finds_a_person_by_email_and_sends_a_test_message() 
     // Clock out so the day is closed.
     let out_form = "command=%2Fout&user_id=U_NEW_SLACK&channel_id=C_ATTEND";
     let sig = signed("test-signing-secret", &ts, out_form.as_bytes());
-    assert_eq!(slack_post(&app, &sig, &ts, out_form).await.json["response_type"], "in_channel");
+    assert_eq!(
+        slack_post(&app, &sig, &ts, out_form).await.json["response_type"],
+        "in_channel"
+    );
 
     // An unknown Slack user gets the not-linked message.
     *state.email.lock().unwrap() = None;
@@ -1471,12 +1615,16 @@ async fn the_slack_connector_finds_a_person_by_email_and_sends_a_test_message() 
 
     // The test message posts to chat.postMessage; a rate-limited reply gives ok false.
     state.calls.lock().unwrap().clear();
-    let sent = boss.post("/api/integrations/slack-attendance/test", json!({})).await;
+    let sent = boss
+        .post("/api/integrations/slack-attendance/test", json!({}))
+        .await;
     assert_eq!(sent.status, 200, "{}", sent.json);
     assert_eq!(sent.json["ok"], true, "{}", sent.json);
     assert!(state.calls.lock().unwrap()[0].starts_with("chat.postMessage"));
     *state.post_ok.lock().unwrap() = false;
-    let limited = boss.post("/api/integrations/slack-attendance/test", json!({})).await;
+    let limited = boss
+        .post("/api/integrations/slack-attendance/test", json!({}))
+        .await;
     assert_eq!(limited.json["ok"], false);
 }
 
@@ -1497,8 +1645,11 @@ async fn the_belgium_settings_need_manage_settings() {
         json!({"overwork_notes": true, "compliance_royal_decree_config": ""})
     );
     // A bad JSON value is still text; the merged config ignores it and keeps the defaults.
-    boss.put("/api/v1/settings/belgium", json!({"compliance_royal_decree_config": "not json"}))
-        .await;
+    boss.put(
+        "/api/v1/settings/belgium",
+        json!({"compliance_royal_decree_config": "not json"}),
+    )
+    .await;
     let overview = boss.get("/api/v1/belgium/compliance").await;
     assert_eq!(overview.json["royal_decree"]["version"], "pending-2026");
 }
@@ -1507,19 +1658,36 @@ async fn the_belgium_settings_need_manage_settings() {
 async fn the_compliance_module_doors_carry_their_old_permissions_and_scopes() {
     let app = app().await;
     let ann = app.member().await;
-    assert_eq!(app.anonymous().get("/api/v1/reports/labor-compliance").await.status, 401);
+    assert_eq!(
+        app.anonymous()
+            .get("/api/v1/reports/labor-compliance")
+            .await
+            .status,
+        401
+    );
     let reports_key = app.api_key(&ann, &["read:reports"]).await;
-    assert_eq!(reports_key.get("/api/v1/reports/labor-compliance").await.status, 200);
     assert_eq!(
         reports_key
-            .get("/api/v1/reports/labor-compliance/eu-wtd?start_date=2026-03-01&end_date=2026-03-08")
+            .get("/api/v1/reports/labor-compliance")
+            .await
+            .status,
+        200
+    );
+    assert_eq!(
+        reports_key
+            .get(
+                "/api/v1/reports/labor-compliance/eu-wtd?start_date=2026-03-01&end_date=2026-03-08"
+            )
             .await
             .status,
         200
     );
     let reports_key2 = app.api_key(&ann, &["read:time_entries"]).await;
     assert_eq!(
-        reports_key2.get("/api/v1/reports/labor-compliance").await.status,
+        reports_key2
+            .get("/api/v1/reports/labor-compliance")
+            .await
+            .status,
         403
     );
     // The old /api/v1/geofences door needs read:time_entries.

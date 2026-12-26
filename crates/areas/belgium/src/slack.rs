@@ -178,10 +178,7 @@ pub fn save_config(tx: &Tx, payload: &Value) -> Result<bool> {
         if channel.is_empty() {
             map.insert("attendance_channel_id".to_owned(), Value::Null);
         } else {
-            map.insert(
-                "attendance_channel_id".to_owned(),
-                Value::String(channel),
-            );
+            map.insert("attendance_channel_id".to_owned(), Value::String(channel));
         }
     }
     let has_token = map
@@ -288,10 +285,8 @@ fn parse_form(bytes: &[u8]) -> HashMap<String, String> {
 fn parse_payload(headers: &HeaderMap, bytes: &[u8]) -> Value {
     let is_json = header_text(headers, "content-type")
         .is_some_and(|t| t.to_ascii_lowercase().contains("json"));
-    if is_json {
-        if let Ok(value) = serde_json::from_slice::<Value>(bytes) {
-            return value;
-        }
+    if is_json && let Ok(value) = serde_json::from_slice::<Value>(bytes) {
+        return value;
     }
     let form = parse_form(bytes);
     let mut map = Map::new();
@@ -322,11 +317,7 @@ fn slack_url(base: &str) -> String {
     }
 }
 
-async fn fetch_slack_email(
-    app: &App,
-    bot_token: &str,
-    slack_user_id: &str,
-) -> Option<String> {
+async fn fetch_slack_email(app: &App, bot_token: &str, slack_user_id: &str) -> Option<String> {
     if bot_token.is_empty() {
         return None;
     }
@@ -354,11 +345,7 @@ async fn fetch_slack_email(
 }
 
 /// Old `resolve_user`: by the saved Slack user id, else by the e-mail of the Slack profile.
-pub async fn resolve_user(
-    app: &App,
-    bot_token: &str,
-    slack_user_id: &str,
-) -> Option<ResolvedUser> {
+pub async fn resolve_user(app: &App, bot_token: &str, slack_user_id: &str) -> Option<ResolvedUser> {
     let slack = slack_user_id.to_owned();
     if let Some(user) = app
         .read(move |r| {
@@ -426,41 +413,47 @@ async fn dispatch(app: &App, action: &str, user: ResolvedUser) -> Value {
     let uid = user.id;
     let display = user.display_name();
     let result: Result<String> = match action {
-        "clock_in" => app
-            .write(move |tx| {
+        "clock_in" => {
+            app.write(move |tx| {
                 let (session, _period) = workday::start_workday(tx, uid, None, "slack", None)?;
                 let tz = workday::user_zone(tx, uid)?;
                 Ok(format_time(session.start_time, tz))
             })
-            .await,
-        "clock_out" => app
-            .write(move |tx| {
+            .await
+        }
+        "clock_out" => {
+            app.write(move |tx| {
                 let session = workday::end_workday(tx, uid, None, None)?;
                 let at = session.end_time.unwrap_or_else(|| tx.now());
                 let tz = workday::user_zone(tx, uid)?;
                 Ok(format_time(at, tz))
             })
-            .await,
-        "start_break" => app
-            .write(move |tx| {
+            .await
+        }
+        "start_break" => {
+            app.write(move |tx| {
                 let brk = workday::start_break(tx, uid, "rest", None)?;
                 let tz = workday::user_zone(tx, uid)?;
                 Ok(format_time(brk.start_time, tz))
             })
-            .await,
-        "end_break" => app
-            .write(move |tx| {
+            .await
+        }
+        "end_break" => {
+            app.write(move |tx| {
                 let brk = workday::end_break(tx, uid, None)?;
                 let at = brk.end_time.unwrap_or_else(|| tx.now());
                 let tz = workday::user_zone(tx, uid)?;
                 Ok(format_time(at, tz))
             })
-            .await,
+            .await
+        }
         _ => return ephemeral("Unknown action."),
     };
     match result {
         Ok(time) => match action {
-            "clock_in" => in_channel(format!(":white_check_mark: *{display}* clocked in at {time}")),
+            "clock_in" => in_channel(format!(
+                ":white_check_mark: *{display}* clocked in at {time}"
+            )),
             "clock_out" => in_channel(format!(":door: *{display}* clocked out at {time}")),
             "start_break" => in_channel(format!(":coffee: *{display}* started a break at {time}")),
             "end_break" => in_channel(format!(":arrow_forward: *{display}* is back at {time}")),
@@ -471,11 +464,7 @@ async fn dispatch(app: &App, action: &str, user: ResolvedUser) -> Value {
 }
 
 /// Old `handle_slash_command`.
-async fn handle_command(
-    app: &App,
-    cfg: &SlackConfig,
-    form: &HashMap<String, String>,
-) -> Value {
+async fn handle_command(app: &App, cfg: &SlackConfig, form: &HashMap<String, String>) -> Value {
     if !cfg.is_active || cfg.bot_token.is_empty() {
         return ephemeral("Slack attendance integration is not configured.");
     }
@@ -510,15 +499,11 @@ async fn handle_command(
 }
 
 /// `POST /api/integrations/slack/attendance` (old `integrations_webhooks.slack_attendance`).
-pub async fn webhook(
-    c: Ctx,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Result<Response> {
+pub async fn webhook(c: Ctx, headers: HeaderMap, body: Bytes) -> Result<Response> {
     let signature = header_text(&headers, "x-slack-signature");
     let timestamp = header_text(&headers, "x-slack-request-timestamp");
     let now = c.read(|r| Ok(r.now().unix())).await?;
-    let cfg = c.read(|r| load_config(r)).await?;
+    let cfg = c.read(load_config).await?;
     let valid = match &cfg {
         Some(cfg) => verify_signature(
             &cfg.signing_secret,
@@ -582,7 +567,7 @@ async fn post_message(app: &App, bot_token: &str, channel: &str, text: &str) -> 
 /// `POST /api/integrations/slack-attendance/test` (old `slack_attendance_test`).
 pub async fn test_message(c: Ctx) -> Result<Response> {
     let _ = c.user()?;
-    let cfg = c.read(|r| load_config(r)).await?;
+    let cfg = c.read(load_config).await?;
     let Some(cfg) = cfg else {
         return Ok((
             StatusCode::NOT_FOUND,
@@ -591,13 +576,15 @@ pub async fn test_message(c: Ctx) -> Result<Response> {
             .into_response());
     };
     if !cfg.is_active || cfg.bot_token.is_empty() {
-        return Ok(Json(json!({"ok": false, "error": "Integration not configured"})).into_response());
+        return Ok(
+            Json(json!({"ok": false, "error": "Integration not configured"})).into_response(),
+        );
     }
     let Some(channel) = cfg.attendance_channel_id.as_deref() else {
-        return Ok(
-            Json(json!({"ok": false, "error": "Attendance channel ID is required for test messages"}))
-                .into_response(),
-        );
+        return Ok(Json(
+            json!({"ok": false, "error": "Attendance channel ID is required for test messages"}),
+        )
+        .into_response());
     };
     let ok = post_message(
         &c.app,
@@ -622,8 +609,7 @@ pub async fn status(c: Ctx) -> Result<Response> {
     let Some(cfg) = cfg else {
         return Ok(Json(json!({"ok": true, "connected": false})).into_response());
     };
-    let connected =
-        cfg.is_active && !cfg.bot_token.is_empty() && !cfg.signing_secret.is_empty();
+    let connected = cfg.is_active && !cfg.bot_token.is_empty() && !cfg.signing_secret.is_empty();
     Ok(Json(SlackStatus {
         ok: true,
         connected,

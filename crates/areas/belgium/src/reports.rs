@@ -23,8 +23,7 @@ use twb_workday::store as workday;
 
 const ROYAL_DECREE_VERSION: &str = "pending-2026";
 const ROYAL_DECREE_EFFECTIVE: &str = "2027-01-01";
-const ROYAL_DECREE_NOTES: &str =
-    "Placeholder until Belgian implementing legislation is published. Core requirements follow CJEU C-55/18 and Loredas (2024).";
+const ROYAL_DECREE_NOTES: &str = "Placeholder until Belgian implementing legislation is published. Core requirements follow CJEU C-55/18 and Loredas (2024).";
 
 /// Old `ROYAL_DECREE_DEFAULTS`.
 pub fn royal_decree_defaults() -> Value {
@@ -77,7 +76,10 @@ fn extra_export_columns(decree: &Value) -> Vec<String> {
 /// Old `BELGIUM_PRESET`.
 pub fn belgium_preset() -> BTreeMap<String, Value> {
     let mut map = BTreeMap::new();
-    map.insert("compliance_jurisdiction_preset".to_owned(), json!("belgium"));
+    map.insert(
+        "compliance_jurisdiction_preset".to_owned(),
+        json!("belgium"),
+    );
     map.insert("compliance_standard_daily_hours".to_owned(), json!(8));
     map.insert("compliance_standard_weekly_hours".to_owned(), json!(38));
     map.insert("compliance_break_after_hours".to_owned(), json!(6));
@@ -165,13 +167,13 @@ pub fn office_compliance_settings(r: &Reader) -> Result<ComplianceOverview> {
 
 pub async fn compliance_overview(c: Ctx) -> Result<Json<ComplianceOverview>> {
     let _ = c.user()?;
-    let overview = c.read(|r| office_compliance_settings(r)).await?;
+    let overview = c.read(office_compliance_settings).await?;
     Ok(Json(overview))
 }
 
 pub async fn apply_preset(c: Ctx) -> Result<Json<Value>> {
     let _ = c.user()?;
-    c.write(|tx| apply_belgium_preset(tx)).await?;
+    c.write(apply_belgium_preset).await?;
     Ok(Json(json!({"ok": true})))
 }
 
@@ -196,7 +198,9 @@ pub fn list_presets() -> Vec<Preset> {
         Preset {
             id: "belgium-attendance".to_owned(),
             name: "Belgium attendance (inspector)".to_owned(),
-            description: "Daily attendance periods, breaks, rest, and overtime for Belgian labor inspection.".to_owned(),
+            description:
+                "Daily attendance periods, breaks, rest, and overtime for Belgian labor inspection."
+                    .to_owned(),
             kind: "attendance".to_owned(),
             default_weekly_threshold: None,
             settings_key: None,
@@ -204,7 +208,9 @@ pub fn list_presets() -> Vec<Preset> {
         Preset {
             id: "eu-wtd".to_owned(),
             name: "EU Working Time Directive".to_owned(),
-            description: "Weekly hours vs EU WTD threshold (default 48h); flags weeks over the limit.".to_owned(),
+            description:
+                "Weekly hours vs EU WTD threshold (default 48h); flags weeks over the limit."
+                    .to_owned(),
             kind: "weekly_hours".to_owned(),
             default_weekly_threshold: Some(Dec4::from_raw(480_000)),
             settings_key: Some("weekly_hour_limit".to_owned()),
@@ -241,14 +247,15 @@ pub fn resolve_weekly_threshold(
     if let Some(value) = weekly_threshold {
         return Ok(Some(value));
     }
-    if let Some(key) = &preset.settings_key {
-        if let Ok(value) = r.setting::<Dec4>(key)
-            && value > Dec4::ZERO
-        {
-            return Ok(Some(value));
-        }
+    if let Some(key) = &preset.settings_key
+        && let Ok(value) = r.setting::<Dec4>(key)
+        && value > Dec4::ZERO
+    {
+        return Ok(Some(value));
     }
-    Ok(preset.default_weekly_threshold.or_else(|| Some(Dec4::from_raw(400_000))))
+    Ok(preset
+        .default_weekly_threshold
+        .or_else(|| Some(Dec4::from_raw(400_000))))
 }
 
 /// One row of the weekly-hours export (old `_weekly_hours_rows`).
@@ -300,9 +307,7 @@ pub fn weekly_hours_rows(
         let monday_offset = -(work_date.weekday_from_monday() as i64);
         let week_start = work_date.add_days(monday_offset);
         let week_end = week_start.add_days(6);
-        let slot = buckets
-            .entry(key)
-            .or_insert((week_start, week_end, 0));
+        let slot = buckets.entry(key).or_insert((week_start, week_end, 0));
         slot.2 += seconds;
     }
     let mut rows = Vec::new();
@@ -866,7 +871,11 @@ fn query_flag(raw: Option<&str>) -> bool {
         .unwrap_or(false)
 }
 
-fn query_instant(raw: Option<&str>, office: twb_core::Tz, end_of_day: bool) -> Option<twb_core::Instant> {
+fn query_instant(
+    raw: Option<&str>,
+    office: twb_core::Tz,
+    end_of_day: bool,
+) -> Option<twb_core::Instant> {
     let text = raw?.trim();
     if text.is_empty() {
         return None;
@@ -899,7 +908,12 @@ pub struct ReportQuery {
 }
 
 fn report_range(q: &ReportQuery) -> Result<(Date, Date)> {
-    let missing = || Error::field("start_date", "start_date and end_date are required (YYYY-MM-DD)");
+    let missing = || {
+        Error::field(
+            "start_date",
+            "start_date and end_date are required (YYYY-MM-DD)",
+        )
+    };
     let start = query_date(q.start_date.as_deref(), "start_date")?.ok_or_else(missing)?;
     let end = query_date(q.end_date.as_deref(), "end_date")?.ok_or_else(missing)?;
     Ok((start, end))
@@ -910,7 +924,11 @@ pub async fn belgium_attendance(c: Ctx, Query(q): Query<ReportQuery>) -> Result<
     let user = c.user()?;
     let (start, end) = report_range(&q)?;
     let requested = query_i64(q.user_id.as_deref(), "user_id")?;
-    let user_id = if user.is_admin { requested } else { Some(user.id) };
+    let user_id = if user.is_admin {
+        requested
+    } else {
+        Some(user.id)
+    };
     let rows = c
         .read(move |r| belgium_inspector_rows(r, start, end, user_id))
         .await?;
@@ -927,7 +945,11 @@ pub async fn belgium_attendance_csv(c: Ctx, Query(q): Query<ReportQuery>) -> Res
     require_approver_read(&c, &user).await?;
     let (start, end) = report_range(&q)?;
     let requested = query_i64(q.user_id.as_deref(), "user_id")?;
-    let user_id = if user.is_admin { requested } else { Some(user.id) };
+    let user_id = if user.is_admin {
+        requested
+    } else {
+        Some(user.id)
+    };
     let (rows, decree) = c
         .read(move |r| {
             let rows = belgium_inspector_rows(r, start, end, user_id)?;
@@ -977,7 +999,11 @@ pub async fn audit_events_csv(c: Ctx, Query(q): Query<ReportQuery>) -> Result<Re
     let start = query_date(q.start_date.as_deref(), "start_date")?;
     let end = query_date(q.end_date.as_deref(), "end_date")?;
     let requested = query_i64(q.user_id.as_deref(), "user_id")?;
-    let user_id = if user.is_admin { requested } else { Some(user.id) };
+    let user_id = if user.is_admin {
+        requested
+    } else {
+        Some(user.id)
+    };
     let rows = c
         .read(move |r| compliance_audit_events(r, start, end, user_id))
         .await?;
@@ -1010,7 +1036,11 @@ pub async fn labor_report(
     {
         return Err(Error::forbidden());
     }
-    let user_id = if user.is_admin { requested } else { Some(user.id) };
+    let user_id = if user.is_admin {
+        requested
+    } else {
+        Some(user.id)
+    };
     let threshold = q
         .weekly_threshold
         .as_deref()
@@ -1027,17 +1057,7 @@ pub async fn labor_report(
         .to_ascii_lowercase();
     let pid = preset_id.clone();
     let (rows, meta) = c
-        .read(move |r| {
-            export_rows(
-                r,
-                &pid,
-                start,
-                end,
-                user_id,
-                threshold,
-                overages_only,
-            )
-        })
+        .read(move |r| export_rows(r, &pid, start, end, user_id, threshold, overages_only))
         .await?;
     if format == "csv" {
         let table = rows_table(&rows);
@@ -1062,7 +1082,12 @@ fn rows_table(rows: &[Value]) -> Table {
     };
     let keys: Vec<(&'static str, String)> = first
         .keys()
-        .map(|k| (Box::leak(k.clone().into_boxed_str()) as &'static str, k.clone()))
+        .map(|k| {
+            (
+                Box::leak(k.clone().into_boxed_str()) as &'static str,
+                k.clone(),
+            )
+        })
         .collect();
     let columns: Vec<Column> = keys
         .iter()

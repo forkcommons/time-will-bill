@@ -210,12 +210,10 @@ fn read(row: &Row) -> twb_core::rusqlite::Result<Geofence> {
 }
 
 pub fn find(r: &Reader, id: i64) -> Result<Option<Geofence>> {
-    Ok(r.query_row(
-        &format!("{SELECT} WHERE g.id = ?1"),
-        [id],
-        read,
+    Ok(
+        r.query_row(&format!("{SELECT} WHERE g.id = ?1"), [id], read)
+            .optional()?,
     )
-    .optional()?)
 }
 
 pub fn get(r: &Reader, id: i64) -> Result<Geofence> {
@@ -239,9 +237,7 @@ pub fn all(r: &Reader) -> Result<Vec<Geofence>> {
 }
 
 fn clean_text(value: Option<String>) -> Option<String> {
-    value
-        .map(|s| s.trim().to_owned())
-        .filter(|s| !s.is_empty())
+    value.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty())
 }
 
 fn check_project(r: &Reader, project_id: Option<i64>) -> Result<()> {
@@ -260,10 +256,7 @@ fn check_project(r: &Reader, project_id: Option<i64>) -> Result<()> {
 
 fn check_coordinates(lat: f64, lng: f64, radius_m: f64) -> Result<()> {
     if !(-90.0..=90.0).contains(&lat) {
-        return Err(Error::field(
-            "lat",
-            "Enter a latitude between -90 and 90.",
-        ));
+        return Err(Error::field("lat", "Enter a latitude between -90 and 90."));
     }
     if !(-180.0..=180.0).contains(&lng) {
         return Err(Error::field(
@@ -272,10 +265,7 @@ fn check_coordinates(lat: f64, lng: f64, radius_m: f64) -> Result<()> {
         ));
     }
     if !radius_m.is_finite() || radius_m <= 0.0 {
-        return Err(Error::field(
-            "radius_m",
-            "Enter a radius greater than 0.",
-        ));
+        return Err(Error::field("radius_m", "Enter a radius greater than 0."));
     }
     Ok(())
 }
@@ -315,15 +305,22 @@ pub fn create(tx: &Tx, input: GeofenceInput) -> Result<Geofence> {
         "INSERT INTO geofences (name, lat, lng, radius_m, address, project_id, is_active, policy,
              created_at, updated_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)",
-        params![name, lat, lng, radius_m, address, input.project_id, active, policy, now],
+        params![
+            name,
+            lat,
+            lng,
+            radius_m,
+            address,
+            input.project_id,
+            active,
+            policy,
+            now
+        ],
     )?;
     let id = tx.last_insert_rowid();
     let saved = get(tx, id)?;
     tx.log(Change::created("geofence", id, &saved.name).after(&saved))?;
-    tx.event(
-        "geofence.created",
-        json!({"id": id, "name": saved.name}),
-    )?;
+    tx.event("geofence.created", json!({"id": id, "name": saved.name}))?;
     Ok(saved)
 }
 
@@ -368,7 +365,18 @@ pub fn update(tx: &Tx, id: i64, change: GeofenceChange) -> Result<Geofence> {
     tx.execute(
         "UPDATE geofences SET name = ?1, lat = ?2, lng = ?3, radius_m = ?4, address = ?5,
              project_id = ?6, is_active = ?7, policy = ?8, updated_at = ?9 WHERE id = ?10",
-        params![name, lat, lng, radius_m, address, project_id, active, policy, tx.now(), id],
+        params![
+            name,
+            lat,
+            lng,
+            radius_m,
+            address,
+            project_id,
+            active,
+            policy,
+            tx.now(),
+            id
+        ],
     )?;
     let saved = get(tx, id)?;
     tx.log(
@@ -376,10 +384,7 @@ pub fn update(tx: &Tx, id: i64, change: GeofenceChange) -> Result<Geofence> {
             .before(&old)
             .after(&saved),
     )?;
-    tx.event(
-        "geofence.updated",
-        json!({"id": id, "name": saved.name}),
-    )?;
+    tx.event("geofence.updated", json!({"id": id, "name": saved.name}))?;
     Ok(saved)
 }
 
@@ -393,10 +398,7 @@ pub fn delete(tx: &Tx, id: i64) -> Result<()> {
     )?;
     tx.execute("DELETE FROM geofences WHERE id = ?1", [id])?;
     tx.log(Change::deleted("geofence", id, &old.name).before(&old))?;
-    tx.event(
-        "geofence.deleted",
-        json!({"id": id, "name": old.name}),
-    )
+    tx.event("geofence.deleted", json!({"id": id, "name": old.name}))
 }
 
 // ---------------------------------------------------------------------------
@@ -404,16 +406,21 @@ pub fn delete(tx: &Tx, id: i64) -> Result<()> {
 // ---------------------------------------------------------------------------
 
 pub async fn api_list_active(c: Ctx) -> Result<Json<Value>> {
-    let geofences = c.read(|r| active(r)).await?;
-    Ok(Json(json!({"success": true, "data": {"geofences": geofences}})))
+    let geofences = c.read(active).await?;
+    Ok(Json(
+        json!({"success": true, "data": {"geofences": geofences}}),
+    ))
 }
 
 pub async fn api_list_all(c: Ctx) -> Result<Json<Value>> {
-    let geofences = c.read(|r| all(r)).await?;
+    let geofences = c.read(all).await?;
     Ok(Json(json!({"geofences": geofences})))
 }
 
-pub async fn api_create(c: Ctx, Json(input): Json<GeofenceInput>) -> Result<(StatusCode, Json<Value>)> {
+pub async fn api_create(
+    c: Ctx,
+    Json(input): Json<GeofenceInput>,
+) -> Result<(StatusCode, Json<Value>)> {
     let geofence = c.write(move |tx| create(tx, input)).await?;
     Ok((StatusCode::CREATED, Json(json!({"geofence": geofence}))))
 }
