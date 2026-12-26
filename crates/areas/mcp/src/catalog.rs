@@ -35,7 +35,9 @@ fn req(kind: &str) -> Value {
         "bool" => json!({"type": "boolean"}),
         "obj" => json!({"type": "object", "additionalProperties": true}),
         "ints" => json!({"type": "array", "items": {"type": "integer"}}),
-        "objs" => json!({"type": "array", "items": {"type": "object", "additionalProperties": true}}),
+        "objs" => {
+            json!({"type": "array", "items": {"type": "object", "additionalProperties": true}})
+        }
         _ => json!({}),
     }
 }
@@ -113,16 +115,15 @@ fn write_tool(
 /// Every tool, user tools first, then admin tools, in the order of the old files.
 pub fn all() -> Vec<ToolDef> {
     use Group::{Admin, User};
-    let mut list = Vec::new();
 
     // ---- tools_user.py ----
-    list.push(read_tool(
+    let mut list = vec![read_tool(
         "whoami",
         "Current user, timezone, standard hours per day, roles, and enabled modules.",
         User,
         &[],
         vec![],
-    ));
+    )];
     list.push(read_tool(
         "list_my_projects",
         "Projects the current user may log time to (favorites first when available), with tasks.",

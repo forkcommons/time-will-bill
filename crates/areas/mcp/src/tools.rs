@@ -113,9 +113,7 @@ fn not_your_entry(entry_id: i64) -> Value {
 
 fn log_time_body(args: &Value, include_user: bool) -> Value {
     let mut map = Map::new();
-    if include_user
-        && let Some(user_id) = i(args, "user_id")
-    {
+    if include_user && let Some(user_id) = i(args, "user_id") {
         map.insert("user_id".to_owned(), json!(user_id));
     }
     if let Some(id) = i(args, "project_id") {
@@ -130,12 +128,13 @@ fn log_time_body(args: &Value, include_user: bool) -> Value {
     if let Some(notes) = s(args, "notes") {
         map.insert("notes".to_owned(), json!(notes));
     }
-    if !include_user
-        && let Some(tags) = s(args, "tags")
-    {
+    if !include_user && let Some(tags) = s(args, "tags") {
         map.insert("tags".to_owned(), json!(tags));
     }
-    map.insert("billable".to_owned(), json!(flag_or(args, "billable", true)));
+    map.insert(
+        "billable".to_owned(),
+        json!(flag_or(args, "billable", true)),
+    );
     map.insert("source".to_owned(), json!("agent"));
     if let (Some(date), Some(duration)) = (s(args, "date"), i(args, "duration_seconds")) {
         map.insert("date".to_owned(), json!(date));
@@ -512,7 +511,9 @@ async fn dispatch(b: &Backend, tool: &str, args: &Value) -> Result<Value, String
         }
         "stop_timer" => {
             if !flag_or(args, "confirm", false) {
-                return Ok(json!({"preview": true, "hint": "Pass confirm=true to stop the timer."}));
+                return Ok(
+                    json!({"preview": true, "hint": "Pass confirm=true to stop the timer."}),
+                );
             }
             let path = "/api/v1/timer/stop";
             shown(b.post_empty(path, tool).await, "POST", path)
@@ -651,17 +652,15 @@ async fn dispatch(b: &Backend, tool: &str, args: &Value) -> Result<Value, String
             ]);
             match b.get(path, &params, tool).await {
                 Ok(v) => Ok(v),
-                Err(f) if f.route_missing() => {
-                    reports::summary(
-                        b,
-                        s(args, "start_date"),
-                        s(args, "end_date"),
-                        i(args, "project_id"),
-                        i(args, "user_id"),
-                    )
-                    .await
-                    .map_err(|f| f.show("GET", path))
-                }
+                Err(f) if f.route_missing() => reports::summary(
+                    b,
+                    s(args, "start_date"),
+                    s(args, "end_date"),
+                    i(args, "project_id"),
+                    i(args, "user_id"),
+                )
+                .await
+                .map_err(|f| f.show("GET", path)),
                 Err(f) => Err(f.show("GET", path)),
             }
         }
@@ -675,17 +674,15 @@ async fn dispatch(b: &Backend, tool: &str, args: &Value) -> Result<Value, String
             ]);
             match b.get(path, &params, tool).await {
                 Ok(v) => Ok(v),
-                Err(f) if f.route_missing() => {
-                    reports::unbilled(
-                        b,
-                        i(args, "client_id"),
-                        i(args, "project_id"),
-                        s(args, "start_date"),
-                        s(args, "end_date"),
-                    )
-                    .await
-                    .map_err(|f| f.show("GET", path))
-                }
+                Err(f) if f.route_missing() => reports::unbilled(
+                    b,
+                    i(args, "client_id"),
+                    i(args, "project_id"),
+                    s(args, "start_date"),
+                    s(args, "end_date"),
+                )
+                .await
+                .map_err(|f| f.show("GET", path)),
                 Err(f) => Err(f.show("GET", path)),
             }
         }
@@ -715,11 +712,7 @@ async fn dispatch(b: &Backend, tool: &str, args: &Value) -> Result<Value, String
                 Ok(v) => v,
                 Err(f) if f.route_missing() => {
                     let budgets_path = "/api/v1/budgets/estimates-vs-actuals";
-                    shown(
-                        b.get(budgets_path, &[], tool).await,
-                        "GET",
-                        budgets_path,
-                    )?
+                    shown(b.get(budgets_path, &[], tool).await, "GET", budgets_path)?
                 }
                 Err(f) => return Err(f.show("GET", est_path)),
             };
@@ -1035,7 +1028,9 @@ async fn dispatch(b: &Backend, tool: &str, args: &Value) -> Result<Value, String
                 fields.insert("task_id".to_owned(), json!(v));
             }
             if fields.is_empty() {
-                return Ok(json!({"error": "Provide at least one of billable, project_id, task_id."}));
+                return Ok(
+                    json!({"error": "Provide at least one of billable, project_id, task_id."}),
+                );
             }
             if !flag_or(args, "confirm", false) {
                 return Ok(json!({
@@ -1254,23 +1249,15 @@ async fn dispatch(b: &Backend, tool: &str, args: &Value) -> Result<Value, String
             if !flag_or(args, "confirm", false) {
                 let path = "/api/v1/reports/unbilled";
                 let unbilled = match b
-                    .get(
-                        path,
-                        &[("client_id", client_id.to_string())],
-                        tool,
-                    )
+                    .get(path, &[("client_id", client_id.to_string())], tool)
                     .await
                 {
                     Ok(v) => v,
-                    Err(f) if f.route_missing() => reports::unbilled(
-                        b,
-                        Some(client_id),
-                        None,
-                        None,
-                        None,
-                    )
-                    .await
-                    .map_err(|f| f.show("GET", path))?,
+                    Err(f) if f.route_missing() => {
+                        reports::unbilled(b, Some(client_id), None, None, None)
+                            .await
+                            .map_err(|f| f.show("GET", path))?
+                    }
                     Err(f) => return Err(f.show("GET", path)),
                 };
                 return Ok(json!({
@@ -1338,7 +1325,9 @@ async fn my_week(b: &Backend, tool: &str, args: &Value) -> Result<Value, String>
     let start = match s(args, "week_start") {
         Some(text) => {
             let day = text.get(..10).unwrap_or(&text);
-            Date::parse(day).map_err(|_| "Invalid arguments: week_start must be a date like 2026-03-04.".to_owned())?
+            Date::parse(day).map_err(|_| {
+                "Invalid arguments: week_start must be a date like 2026-03-04.".to_owned()
+            })?
         }
         None => {
             let user_id = b.caller.user_id;

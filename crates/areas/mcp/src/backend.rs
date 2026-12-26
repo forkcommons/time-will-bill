@@ -29,12 +29,17 @@ impl ApiFailure {
     /// The text the old MCP client put into the error, for example
     /// `API PATCH /api/v1/time-entries/1 failed (403): ...`.
     pub fn show(&self, method: &str, path: &str) -> String {
-        format!("API {method} {path} failed ({}): {}", self.status, self.message)
+        format!(
+            "API {method} {path} failed ({}): {}",
+            self.status, self.message
+        )
     }
 
     /// The catch-all door of the API answered: the route is not built yet.
     pub fn route_missing(&self) -> bool {
-        self.status == 404 && self.code == "not_found" && self.message == "There is nothing at this address."
+        self.status == 404
+            && self.code == "not_found"
+            && self.message == "There is nothing at this address."
     }
 }
 
@@ -108,6 +113,7 @@ fn query_string(params: &[(&str, String)]) -> String {
 }
 
 impl Backend {
+    #[allow(clippy::too_many_arguments)]
     async fn send(
         &self,
         method: Method,
@@ -143,11 +149,13 @@ impl Backend {
             }
             None => Vec::new(),
         };
-        let request = builder.body(Body::from(body_bytes)).map_err(|e| ApiFailure {
-            status: 0,
-            code: "transport".into(),
-            message: e.to_string(),
-        })?;
+        let request = builder
+            .body(Body::from(body_bytes))
+            .map_err(|e| ApiFailure {
+                status: 0,
+                code: "transport".into(),
+                message: e.to_string(),
+            })?;
         let response = self
             .app
             .router()
@@ -212,9 +220,20 @@ impl Backend {
             .await
     }
 
-    pub async fn post_empty(&self, path: &str, tool: &str) -> std::result::Result<Value, ApiFailure> {
-        self.json_call(Method::POST, path, &[], Some(&serde_json::json!({})), None, tool)
-            .await
+    pub async fn post_empty(
+        &self,
+        path: &str,
+        tool: &str,
+    ) -> std::result::Result<Value, ApiFailure> {
+        self.json_call(
+            Method::POST,
+            path,
+            &[],
+            Some(&serde_json::json!({})),
+            None,
+            tool,
+        )
+        .await
     }
 
     pub async fn patch(
@@ -255,7 +274,15 @@ impl Backend {
         tool: &str,
     ) -> std::result::Result<ApiReply, ApiFailure> {
         let (status, headers, bytes) = self
-            .send(Method::GET, path, params, None, None, tool, "application/pdf,*/*")
+            .send(
+                Method::GET,
+                path,
+                params,
+                None,
+                None,
+                tool,
+                "application/pdf,*/*",
+            )
             .await?;
         if status >= 400 {
             let parsed: Option<Value> = serde_json::from_slice(&bytes).ok();
@@ -346,10 +373,7 @@ pub fn caller_from_user(user: &User, scopes: Vec<String>) -> Caller {
 
 /// The caller of `twb mcp`, from the reply of `/api/v1/users/me`.
 pub fn caller_from_whoami(me: &Value, scopes: Vec<String>) -> Caller {
-    let mut is_admin = me
-        .get("is_admin")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
+    let mut is_admin = me.get("is_admin").and_then(Value::as_bool).unwrap_or(false);
     let user = me.get("user");
     if let Some(role) = user.and_then(|u| u.get("role")).and_then(Value::as_str) {
         let role = role.to_ascii_lowercase();

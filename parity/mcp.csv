@@ -1,0 +1,64 @@
+id,where,note
+F10146,route:POST /mcp;test:twb-mcp::the_catalog_has_the_61_tools_of_the_old_mcp_server,tool approve_expense: POST /api/v1/expenses/{id}/approve
+F10147,route:POST /mcp;test:twb-mcp::the_catalog_has_the_61_tools_of_the_old_mcp_server,tool bulk_update_time_entries: POST /api/v1/time-entries/bulk
+F10148,route:POST /mcp;test:twb-mcp::admin_creates_and_updates_a_client_after_confirm,tool create_client: POST /api/v1/clients
+F10149,route:POST /mcp;test:twb-mcp::the_catalog_has_the_61_tools_of_the_old_mcp_server,tool create_expense: POST /api/v1/expenses
+F10150,route:POST /mcp;test:twb-mcp::the_catalog_has_the_61_tools_of_the_old_mcp_server,tool create_invoice: POST /api/v1/invoices
+F10151,route:POST /mcp;test:twb-mcp::the_catalog_has_the_61_tools_of_the_old_mcp_server,tool create_project: POST /api/v1/projects
+F10152,route:POST /mcp;test:twb-mcp::the_catalog_has_the_61_tools_of_the_old_mcp_server,tool create_project_cost: POST /api/v1/projects/{id}/costs
+F10153,route:POST /mcp;test:twb-mcp::the_catalog_has_the_61_tools_of_the_old_mcp_server,tool create_quote: POST /api/v1/quotes
+F10154,route:POST /mcp;test:twb-mcp::the_catalog_has_the_61_tools_of_the_old_mcp_server,tool create_task: POST /api/v1/tasks
+F10155,route:POST /mcp;test:twb-mcp::delete_invoice_refuses_a_sent_invoice_and_cancels_a_draft,tool delete_invoice: draft only; DELETE /api/v1/invoices/{id}
+F10156,route:POST /mcp;test:twb-mcp::my_tools_refuse_to_change_another_persons_entry,tool delete_my_time_entry: DELETE /api/v1/time-entries/{id}
+F10157,route:POST /mcp;test:twb-mcp::the_catalog_has_the_61_tools_of_the_old_mcp_server,tool delete_task: DELETE /api/v1/tasks/{id}
+F10158,route:POST /mcp;test:twb-mcp::the_catalog_has_the_61_tools_of_the_old_mcp_server,tool delete_time_entry_admin: refused for paid entries; DELETE /api/v1/time-entries/{id}
+F10159,route:POST /mcp;test:twb-mcp::find_project_and_list_my_projects_bring_tasks_and_favorites_first,tool find_project: GET /api/v1/projects/trackable and GET /api/v1/tasks
+F10160,route:POST /mcp;test:twb-mcp::the_catalog_has_the_61_tools_of_the_old_mcp_server,tool get_client: GET /api/v1/clients/{id}
+F10161,route:POST /mcp;test:twb-mcp::the_catalog_has_the_61_tools_of_the_old_mcp_server,tool get_expense: GET /api/v1/expenses/{id}
+F10162,route:POST /mcp;test:twb-mcp::the_catalog_has_the_61_tools_of_the_old_mcp_server,tool get_invoice: GET /api/v1/invoices/{id}
+F10163,route:POST /mcp;test:twb-mcp::the_catalog_has_the_61_tools_of_the_old_mcp_server,tool get_invoice_pdf: GET /api/v1/invoices/{id}/pdf as base64
+F10164,route:POST /mcp;test:twb-mcp::list_invoice_time_entries_reads_the_line_time_entry_ids,tool get_invoice_pdf_url: the API path of the PDF
+F10165,route:POST /mcp;test:twb-mcp::the_catalog_has_the_61_tools_of_the_old_mcp_server,tool get_project: GET /api/v1/projects/{id}
+F10166,route:POST /mcp;test:twb-mcp::the_catalog_has_the_61_tools_of_the_old_mcp_server,tool get_quote: GET /api/v1/quotes/{id}
+F10167,route:POST /mcp;test:twb-mcp::the_catalog_has_the_61_tools_of_the_old_mcp_server,tool get_time_entry_admin: GET /api/v1/time-entries/{id}
+F10168,route:POST /mcp;test:twb-mcp::the_catalog_has_the_61_tools_of_the_old_mcp_server,tool invoice_from_unbilled: POST /api/v1/clients/{id}/invoice-unbilled
+F10169,route:POST /mcp;test:twb-mcp::the_catalog_has_the_61_tools_of_the_old_mcp_server,tool invoice_generate_from_time: POST /api/v1/invoices/{id}/generate-from-time
+F10170,route:POST /mcp;test:twb-mcp::admin_creates_and_updates_a_client_after_confirm,tool list_clients: GET /api/v1/clients
+F10171,route:POST /mcp;test:twb-mcp::the_catalog_has_the_61_tools_of_the_old_mcp_server,tool list_expense_categories: GET /api/v1/expense-categories
+F10172,route:POST /mcp;test:twb-mcp::the_catalog_has_the_61_tools_of_the_old_mcp_server,tool list_expenses: GET /api/v1/expenses
+F10173,route:POST /mcp;test:twb-mcp::list_invoice_time_entries_reads_the_line_time_entry_ids,tool list_invoice_time_entries: the time entries of the line time_entry_ids
+F10174,route:POST /mcp;test:twb-mcp::delete_invoice_refuses_a_sent_invoice_and_cancels_a_draft,tool list_invoices: GET /api/v1/invoices
+F10175,route:POST /mcp;test:twb-mcp::find_project_and_list_my_projects_bring_tasks_and_favorites_first,tool list_my_projects: GET /api/v1/projects/trackable, favorites first, with tasks
+F10176,route:POST /mcp;test:twb-mcp::my_week_gives_hours_per_day_against_standard_hours,tool list_my_time_entries: GET /api/v1/time-entries?user_id=
+F10177,route:POST /mcp;test:twb-mcp::the_catalog_has_the_61_tools_of_the_old_mcp_server,tool list_project_costs: GET /api/v1/projects/{id}/costs
+F10178,route:POST /mcp;test:twb-mcp::the_catalog_has_the_61_tools_of_the_old_mcp_server,tool list_projects_admin: GET /api/v1/projects
+F10179,route:POST /mcp;test:twb-mcp::the_catalog_has_the_61_tools_of_the_old_mcp_server,tool list_quotes: GET /api/v1/quotes
+F10180,route:POST /mcp;test:twb-mcp::find_project_and_list_my_projects_bring_tasks_and_favorites_first,tool list_tasks: GET /api/v1/tasks
+F10181,route:POST /mcp;test:twb-mcp::the_catalog_has_the_61_tools_of_the_old_mcp_server,tool list_time_entries_admin: GET /api/v1/time-entries
+F10182,route:POST /mcp;test:twb-mcp::admin_tools_keep_the_api_token_scopes,tool list_users: GET /api/v1/users
+F10183,route:POST /mcp;test:twb-mcp::log_time_previews_then_writes_with_confirm_and_asks_for_approval,tool log_time: preview, then POST /api/v1/time-entries with source agent
+F10184,route:POST /mcp;test:twb-mcp::log_time_batch_previews_and_writes_each_entry,tool log_time_batch: preview or one log_time per entry
+F10185,route:POST /mcp;test:twb-mcp::the_catalog_has_the_61_tools_of_the_old_mcp_server,tool log_time_for_user: POST /api/v1/time-entries with user_id and source agent
+F10186,route:POST /mcp;test:twb-mcp::my_week_gives_hours_per_day_against_standard_hours,tool my_week: hours per day against standard hours
+F10187,route:POST /mcp;test:twb-mcp::the_catalog_has_the_61_tools_of_the_old_mcp_server,tool reject_expense: POST /api/v1/expenses/{id}/reject
+F10188,route:POST /mcp;test:twb-mcp::report_budget_gathers_estimates_alerts_and_health,tool report_budget: estimates-vs-actuals, budget alerts, project health
+F10189,route:POST /mcp;test:twb-mcp::report_expenses_requires_admin,tool report_expenses: GET /api/v1/reports/expenses
+F10190,route:POST /mcp;test:twb-mcp::report_missing_hours_lists_people_with_missing_time,tool report_missing_hours: GET /api/v1/reports/missing-hours (local fallback until the reports door is built)
+F10191,route:POST /mcp;test:twb-mcp::report_summary_sums_the_hours_of_a_period,tool report_summary: GET /api/v1/reports/summary (local fallback until the reports door is built)
+F10192,route:POST /mcp;test:twb-mcp::report_unbilled_uses_the_project_rate,tool report_unbilled: GET /api/v1/reports/unbilled (local fallback until the reports door is built)
+F10193,route:POST /mcp;test:twb-mcp::timer_tools_preview_start_status_and_stop,tool restart_timer: POST /api/v1/timer/resume or /api/v1/timer/resume/{id}
+F10194,route:POST /mcp;test:twb-mcp::timer_tools_preview_start_status_and_stop,tool start_timer: POST /api/v1/timer/start
+F10195,route:POST /mcp;test:twb-mcp::timer_tools_preview_start_status_and_stop,tool stop_timer: POST /api/v1/timer/stop
+F10196,route:POST /mcp;test:twb-mcp::timer_tools_preview_start_status_and_stop,tool timer_status: GET /api/v1/timer/status
+F10197,route:POST /mcp;test:twb-mcp::admin_creates_and_updates_a_client_after_confirm,tool update_client: PATCH /api/v1/clients/{id}
+F10198,route:POST /mcp;test:twb-mcp::the_catalog_has_the_61_tools_of_the_old_mcp_server,tool update_expense: PATCH /api/v1/expenses/{id}
+F10199,route:POST /mcp;test:twb-mcp::the_catalog_has_the_61_tools_of_the_old_mcp_server,tool update_invoice: PATCH /api/v1/invoices/{id}
+F10200,route:POST /mcp;test:twb-mcp::the_catalog_has_the_61_tools_of_the_old_mcp_server,tool update_invoice_items: PUT /api/v1/invoices/{id}/items
+F10201,route:POST /mcp;test:twb-mcp::my_tools_refuse_to_change_another_persons_entry,tool update_my_time_entry: PATCH /api/v1/time-entries/{id}
+F10202,route:POST /mcp;test:twb-mcp::the_catalog_has_the_61_tools_of_the_old_mcp_server,tool update_project: PATCH /api/v1/projects/{id}
+F10203,route:POST /mcp;test:twb-mcp::the_catalog_has_the_61_tools_of_the_old_mcp_server,tool update_quote: PATCH /api/v1/quotes/{id}
+F10204,route:POST /mcp;test:twb-mcp::the_catalog_has_the_61_tools_of_the_old_mcp_server,tool update_task: PATCH /api/v1/tasks/{id}
+F10205,route:POST /mcp;test:twb-mcp::the_catalog_has_the_61_tools_of_the_old_mcp_server,tool update_time_entry_admin: PATCH /api/v1/time-entries/{id}
+F10206,route:POST /mcp;test:twb-mcp::whoami_returns_the_person_of_the_key,tool whoami: GET /api/v1/users/me
+F10207,route:POST /oauth/register;route:GET /.well-known/oauth-authorization-server;test:twb-sso::dcr_redirect_allow_list_matches_the_old_one,the allow-list of dynamic client registration redirect addresses is in the sso area
+F10208,route:GET /.well-known/oauth-protected-resource;setting:app_base_url;test:twb-sso::oauth_dynamic_registration_is_limited_and_metadata_is_published,the resource address is {app_base_url or request origin}/mcp, in the sso area

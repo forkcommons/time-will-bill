@@ -41,7 +41,9 @@ fn date_arg(text: &str, name: &str) -> Result<Date, ApiFailure> {
 }
 
 fn hours_of(seconds: i64) -> Result<Dec4, Error> {
-    Dec4::hours_from_seconds(seconds.max(0)).map(|h| h.round_to(2)).and_then(|h| h)
+    Dec4::hours_from_seconds(seconds.max(0))
+        .map(|h| h.round_to(2))
+        .and_then(|h| h)
 }
 
 /// The old `GET /api/v1/reports/summary`.
@@ -170,9 +172,7 @@ pub async fn missing_hours(
     let start = date_arg(&start_text, "start_date")?;
     let end = date_arg(&end_text, "end_date")?;
     if end < start {
-        return Err(field(
-            "The end date must be on or after the start date.",
-        ));
+        return Err(field("The end date must be on or after the start date."));
     }
     backend
         .app
@@ -248,7 +248,11 @@ pub async fn unbilled(
     if !backend.caller.is_admin {
         return Err(forbidden("Admin access required for unbilled report"));
     }
-    let start = match start_date.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    let start = match start_date
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         Some(text) => Some(date_arg(text, "start_date")?),
         None => None,
     };
@@ -276,16 +280,12 @@ pub async fn unbilled(
                 vec![pid]
             } else if let Some(cid) = client_id {
                 let mut q = r.prepare("SELECT id FROM projects WHERE client_id = ?1 ORDER BY id")?;
-                let rows = q
-                    .query_map([cid], |x| x.get(0))?
-                    .collect::<rusqlite::Result<Vec<i64>>>()?;
-                rows
+                q.query_map([cid], |x| x.get(0))?
+                    .collect::<rusqlite::Result<Vec<i64>>>()?
             } else {
                 let mut q = r.prepare("SELECT id FROM projects ORDER BY id")?;
-                let rows = q
-                    .query_map([], |x| x.get(0))?
-                    .collect::<rusqlite::Result<Vec<i64>>>()?;
-                rows
+                q.query_map([], |x| x.get(0))?
+                    .collect::<rusqlite::Result<Vec<i64>>>()?
             };
             let client_entries: Vec<i64> = if project_id.is_some() {
                 Vec::new()
@@ -296,10 +296,8 @@ pub async fn unbilled(
                     "SELECT DISTINCT client_id FROM time_entries
                      WHERE project_id IS NULL AND client_id IS NOT NULL ORDER BY client_id",
                 )?;
-                let rows = q
-                    .query_map([], |x| x.get(0))?
-                    .collect::<rusqlite::Result<Vec<i64>>>()?;
-                rows
+                q.query_map([], |x| x.get(0))?
+                    .collect::<rusqlite::Result<Vec<i64>>>()?
             };
             let mut entries: Vec<hours::BillEntry> = Vec::new();
             if !project_ids.is_empty() {
@@ -336,7 +334,8 @@ pub async fn unbilled(
                     project_clients.insert(id, client);
                 }
             }
-            let mut groups: Vec<((Option<i64>, Option<i64>), Vec<hours::BillEntry>)> = Vec::new();
+            type UnbilledGroup = ((Option<i64>, Option<i64>), Vec<hours::BillEntry>);
+            let mut groups: Vec<UnbilledGroup> = Vec::new();
             for entry in entries {
                 let key = (
                     entry.project_id,

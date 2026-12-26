@@ -183,7 +183,10 @@ async fn the_mcp_endpoint_needs_a_bearer_key_with_the_resource_metadata() {
     let _admin = app.admin().await;
     let reply = app
         .anonymous()
-        .post("/mcp", json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}))
+        .post(
+            "/mcp",
+            json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
+        )
         .await;
     assert_eq!(reply.status, 401);
     assert_eq!(reply.json["error"], "unauthorized");
@@ -208,7 +211,10 @@ async fn a_bad_token_is_refused() {
         .anonymous()
         .with_header("authorization", "Bearer tt_not_a_real_key");
     let reply = client
-        .post("/mcp", json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}))
+        .post(
+            "/mcp",
+            json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
+        )
         .await;
     assert_eq!(reply.status, 401);
     assert_eq!(reply.json["message"], "Invalid or expired token");
@@ -381,10 +387,7 @@ async fn an_admin_key_with_admin_all_sees_all_61_tools() {
     assert!(log_time["inputSchema"]["properties"]["duration_seconds"].is_object());
     assert_eq!(log_time["annotations"]["destructiveHint"], false);
     assert_eq!(log_time["annotations"]["idempotentHint"], true);
-    let create_client = tools
-        .iter()
-        .find(|t| t["name"] == "create_client")
-        .unwrap();
+    let create_client = tools.iter().find(|t| t["name"] == "create_client").unwrap();
     assert_eq!(create_client["inputSchema"]["required"], json!(["fields"]));
     assert_eq!(create_client["annotations"]["destructiveHint"], false);
     let whoami = tools.iter().find(|t| t["name"] == "whoami").unwrap();
@@ -448,7 +451,12 @@ async fn log_time_previews_then_writes_with_confirm_and_asks_for_approval() {
     assert!(!is_error, "{text}");
     let preview = parse(&text);
     assert_eq!(preview["preview"], true);
-    assert!(preview["hint"].as_str().unwrap_or("").contains("confirm=true"));
+    assert!(
+        preview["hint"]
+            .as_str()
+            .unwrap_or("")
+            .contains("confirm=true")
+    );
     let count: i64 = app
         .read(|r| Ok(r.query_row("SELECT count(*) FROM time_entries", [], |x| x.get(0))?))
         .await;
@@ -510,12 +518,7 @@ async fn log_time_batch_previews_and_writes_each_entry() {
         {"project_id": 1, "date": "2026-03-04", "duration_seconds": 1800, "notes": "One"},
         {"project_id": 1, "date": "2026-03-04", "duration_seconds": 900, "notes": "Two"},
     ]);
-    let (is_error, text) = call_tool(
-        &key,
-        "log_time_batch",
-        json!({"entries": entries}),
-    )
-    .await;
+    let (is_error, text) = call_tool(&key, "log_time_batch", json!({"entries": entries})).await;
     assert!(!is_error, "{text}");
     let preview = parse(&text);
     assert_eq!(preview["preview"], true);
@@ -629,12 +632,7 @@ async fn my_week_gives_hours_per_day_against_standard_hours() {
     seed_entry(&app, member.user_id, 1, "2026-03-02", 7200).await; // Monday, 2 h
     seed_entry(&app, member.user_id, 1, "2026-03-04", 3600).await; // Wednesday, 1 h
     let key = app.api_key(&member, USER_SCOPES).await;
-    let (is_error, text) = call_tool(
-        &key,
-        "my_week",
-        json!({"week_start": "2026-03-02"}),
-    )
-    .await;
+    let (is_error, text) = call_tool(&key, "my_week", json!({"week_start": "2026-03-02"})).await;
     assert!(!is_error, "{text}");
     let week = parse(&text);
     assert_eq!(week["week_start"], "2026-03-02");
@@ -700,12 +698,8 @@ async fn admin_creates_and_updates_a_client_after_confirm() {
     let admin = app.admin().await;
     let key = app.api_key(&admin, ADMIN_ALL).await;
 
-    let (is_error, text) = call_tool(
-        &key,
-        "create_client",
-        json!({"fields": {"name": "Bolt"}}),
-    )
-    .await;
+    let (is_error, text) =
+        call_tool(&key, "create_client", json!({"fields": {"name": "Bolt"}})).await;
     assert!(!is_error, "{text}");
     assert_eq!(parse(&text)["preview"], true);
     let count: i64 = app
@@ -796,9 +790,7 @@ async fn delete_invoice_refuses_a_sent_invoice_and_cancels_a_draft() {
     .await;
     assert!(!is_error, "{text}");
     let status: String = app
-        .read(|r| {
-            Ok(r.query_row("SELECT status FROM invoices WHERE id = 2", [], |x| x.get(0))?)
-        })
+        .read(|r| Ok(r.query_row("SELECT status FROM invoices WHERE id = 2", [], |x| x.get(0))?))
         .await;
     assert_eq!(status, "cancelled");
 }
@@ -828,12 +820,8 @@ async fn list_invoice_time_entries_reads_the_line_time_entry_ids() {
     })
     .await;
     let key = app.api_key(&admin, ADMIN_ALL).await;
-    let (is_error, text) = call_tool(
-        &key,
-        "list_invoice_time_entries",
-        json!({"invoice_id": 1}),
-    )
-    .await;
+    let (is_error, text) =
+        call_tool(&key, "list_invoice_time_entries", json!({"invoice_id": 1})).await;
     assert!(!is_error, "{text}");
     let listed = parse(&text);
     assert_eq!(listed["time_entry_ids"], json!([entry_a, entry_b]));
@@ -841,12 +829,7 @@ async fn list_invoice_time_entries_reads_the_line_time_entry_ids() {
     assert_eq!(listed["errors"], json!([]));
 
     // The PDF path answer does not send anything.
-    let (is_error, text) = call_tool(
-        &key,
-        "get_invoice_pdf_url",
-        json!({"invoice_id": 1}),
-    )
-    .await;
+    let (is_error, text) = call_tool(&key, "get_invoice_pdf_url", json!({"invoice_id": 1})).await;
     assert!(!is_error, "{text}");
     assert_eq!(parse(&text)["path"], "/api/v1/invoices/1/pdf");
 }
@@ -989,7 +972,13 @@ async fn the_stdio_lines_answer_the_same_handshake_and_tools() {
                 tx,
                 user_id,
                 "stdio key",
-                &["read:users", "read:projects", "read:tasks", "read:time_entries", "write:time_entries"],
+                &[
+                    "read:users",
+                    "read:projects",
+                    "read:tasks",
+                    "read:time_entries",
+                    "write:time_entries",
+                ],
                 None,
             )
         })

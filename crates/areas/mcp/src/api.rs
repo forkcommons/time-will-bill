@@ -155,17 +155,22 @@ fn origin_allowed(origin: &str, host: &str, base: &str, cors: &str) -> bool {
     {
         return true;
     }
-    cors.split(|c| c == ',' || c == ' ' || c == '\n')
+    cors.split([',', ' ', '\n'])
         .map(str::trim)
         .filter(|item| !item.is_empty())
         .any(|item| {
             host_of(item).as_deref() == Some(origin_host.as_str())
-                || item.trim_end_matches('/').eq_ignore_ascii_case(origin.trim_end_matches('/'))
+                || item
+                    .trim_end_matches('/')
+                    .eq_ignore_ascii_case(origin.trim_end_matches('/'))
         })
 }
 
 async fn public_base(c: &Ctx, headers: &HeaderMap) -> String {
-    let configured: String = c.read(|r| r.setting("app_base_url")).await.unwrap_or_default();
+    let configured: String = c
+        .read(|r| r.setting("app_base_url"))
+        .await
+        .unwrap_or_default();
     let configured = configured.trim().trim_end_matches('/');
     if !configured.is_empty() {
         return configured.to_owned();
@@ -212,7 +217,9 @@ async fn unauthorized(c: &Ctx, headers: &HeaderMap, had_token: bool) -> Response
         .body(Body::from(bytes))
         .unwrap_or_else(|_| StatusCode::UNAUTHORIZED.into_response());
     if let Ok(value) = header::HeaderValue::from_str(&challenge) {
-        response.headers_mut().insert(header::WWW_AUTHENTICATE, value);
+        response
+            .headers_mut()
+            .insert(header::WWW_AUTHENTICATE, value);
     }
     response
 }
@@ -227,7 +234,10 @@ pub async fn mcp_post(c: Ctx, headers: HeaderMap, body: Bytes) -> Result<Respons
         Err(_) => return Ok(unauthorized(&c, &headers, true).await),
     };
     if let Some(origin) = header_text(&headers, "origin") {
-        let base: String = c.read(|r| r.setting("app_base_url")).await.unwrap_or_default();
+        let base: String = c
+            .read(|r| r.setting("app_base_url"))
+            .await
+            .unwrap_or_default();
         let cors: String = c
             .read(|r| {
                 Ok(r.setting::<String>("cors_allowed_origins")

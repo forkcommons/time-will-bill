@@ -66,7 +66,11 @@ async fn serve_stdin(backend: &Backend) -> Result<(), String> {
 }
 
 /// `twb mcp [--data <folder>] [--api-key <key>]`.
-pub async fn run(data_dir: PathBuf, api_key: Option<String>, areas: Vec<Area>) -> Result<(), String> {
+pub async fn run(
+    data_dir: PathBuf,
+    api_key: Option<String>,
+    areas: Vec<Area>,
+) -> Result<(), String> {
     let key = api_key
         .or_else(|| std::env::var("TWB_API_TOKEN").ok())
         .or_else(|| std::env::var("TIMETRACKER_API_TOKEN").ok())

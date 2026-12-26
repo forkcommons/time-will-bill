@@ -19,7 +19,8 @@ pub fn area() -> Area {
     Area::new("mcp").routes(|r| {
         r.post(
             "/mcp",
-            Need::public("AI helper tools over MCP; every call sends an API key").token("read:users"),
+            Need::public("AI helper tools over MCP; every call sends an API key")
+                .token("read:users"),
             api::mcp_post,
         )
         .get(

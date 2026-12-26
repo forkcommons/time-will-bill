@@ -42,10 +42,7 @@ pub fn has_write_scope(scopes: &[String]) -> bool {
         return true;
     }
     scopes.iter().any(|scope| {
-        scope == "admin:all"
-            || scope == "*"
-            || scope == "write:*"
-            || scope.starts_with("write:")
+        scope == "admin:all" || scope == "*" || scope == "write:*" || scope.starts_with("write:")
     })
 }
 
@@ -132,10 +129,7 @@ async fn handle_request(backend: &Backend, id: Value, method: &str, params: &Val
         }
         "ping" => result(id, json!({})),
         "tools/list" => {
-            let tools: Vec<Value> = allowed_tools(backend)
-                .iter()
-                .map(catalog::to_mcp)
-                .collect();
+            let tools: Vec<Value> = allowed_tools(backend).iter().map(catalog::to_mcp).collect();
             result(id, json!({"tools": tools}))
         }
         "tools/call" => {
@@ -191,10 +185,7 @@ pub async fn handle_one(backend: &Backend, message: &Value) -> Option<Value> {
     };
     match object.get("method").and_then(Value::as_str) {
         Some(method) => {
-            let params = object
-                .get("params")
-                .cloned()
-                .unwrap_or_else(|| json!({}));
+            let params = object.get("params").cloned().unwrap_or_else(|| json!({}));
             match object.get("id").cloned() {
                 Some(id) => Some(handle_request(backend, id, method, &params).await),
                 // A notification: notifications/initialized, notifications/cancelled, ...
@@ -297,7 +288,12 @@ mod tests {
 
     #[test]
     fn a_token_without_write_scopes_gets_no_write_tools() {
-        let read = scopes(&["read:users", "read:projects", "read:tasks", "read:time_entries"]);
+        let read = scopes(&[
+            "read:users",
+            "read:projects",
+            "read:tasks",
+            "read:time_entries",
+        ]);
         assert_eq!(resolve_toolset(false, &read, true, None), (false, false));
         let tools: Vec<ToolDef> = catalog::all();
         let shown: Vec<&str> = tools
