@@ -89,8 +89,10 @@ export default function Costs() {
         onClose={() => setAsked(null)}
         actions={<><Button onClick={() => setAsked(null)}>{t("Cancel")}</Button><Button variant="primary" onClick={() => void apply()}>{t("Confirm")}</Button></>}
       >
-        <p>{t("The cost of these hours is saved again, also of hours on a bill. No price and no bill changes.")}</p>
-        {asked && <Facts items={[[t("Time entries"), <Num value={asked.effect.changed_entries} />], [t("Hours"), <Hours hours={asked.effect.changed_hours} />]]} />}
+        <Stack>
+          <p>{t("The cost of these hours is saved again, also of hours on a bill. No price and no bill changes.")}</p>
+          {asked && <Facts items={[[t("Time entries"), <Num value={asked.effect.changed_entries} />], [t("Hours"), <Hours hours={asked.effect.changed_hours} />]]} />}
+        </Stack>
       </Dialog>
     </Stack>
   );
