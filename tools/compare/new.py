@@ -182,7 +182,7 @@ class TwbClient:
         return self.request("info")
 
     def login(self, username, password):
-        payload = self.request("login", body={"username": username, "password": password})
+        payload = self.request("login", body={"username": username, "password": password, "token": True})
         self.token = payload["token"]
         return self.token
 

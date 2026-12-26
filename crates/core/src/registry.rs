@@ -32,6 +32,8 @@ pub enum Rule {
     Admin,
     Permission(&'static str),
     AnyPermission(&'static [&'static str]),
+    /// An admin, or a person with this permission.
+    AdminOrPermission(&'static str),
 }
 
 /// Who may use a route. Every route has one.
@@ -65,6 +67,11 @@ impl Need {
 
     pub const fn admin() -> Self {
         Self::new(Rule::Admin)
+    }
+
+    /// An admin, or anybody with this permission (the old `admin_or_permission_required`).
+    pub const fn admin_or(permission: &'static str) -> Self {
+        Self::new(Rule::AdminOrPermission(permission))
     }
 
     pub const fn perm(permission: &'static str) -> Self {
@@ -490,6 +497,7 @@ impl Registry {
             let wanted: &[&str] = match &rule {
                 Rule::Permission(p) => std::slice::from_ref(p),
                 Rule::AnyPermission(list) => list,
+                Rule::AdminOrPermission(p) => std::slice::from_ref(p),
                 _ => &[],
             };
             if let Some(p) = wanted.iter().find(|p| !r.permissions.contains_key(**p)) {

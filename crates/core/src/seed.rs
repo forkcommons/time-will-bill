@@ -55,7 +55,7 @@ pub(crate) fn seed(tx: &Tx) -> Result<()> {
     let settings: i64 = tx.query_row("SELECT count(*) FROM settings", [], |r| r.get(0))?;
     if settings == 0 {
         tx.execute(
-            "INSERT INTO settings (created_at, updated_at) VALUES (?1, ?1)",
+            "INSERT INTO settings (created_at, updated_at, allow_self_register) VALUES (?1, ?1, 0)",
             [now],
         )?;
     }
