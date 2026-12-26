@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MeContext, ToastProvider, type Me } from "../../kit";
@@ -8,6 +8,7 @@ import Items from "./Items.tsx";
 import ItemDetail from "./ItemDetail.tsx";
 import PurchaseOrderDetail from "./PurchaseOrderDetail.tsx";
 import MovementNew from "./MovementNew.tsx";
+import Reservations from "./Reservations.tsx";
 import { mock } from "./mock.ts";
 
 afterEach(() => {
@@ -78,4 +79,18 @@ it("shows the devaluation fields for a return movement", async () => {
   expect(await screen.findByLabelText("Apply devaluation", { exact: false })).toBeTruthy();
   fireEvent.click(screen.getByLabelText("Apply devaluation", { exact: false }));
   expect(await screen.findByLabelText("Method", { exact: false })).toBeTruthy();
+});
+
+it("asks before it cancels a reservation", async () => {
+  show(<Reservations />, "/inventory/reservations", "/inventory/reservations");
+  fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+  let dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByRole("heading", { name: "Cancel Reservation" })).toBeTruthy();
+  expect(screen.queryByText("Reservation cancelled")).toBeNull();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  dialog = await screen.findByRole("dialog");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Cancel Reservation" }));
+  expect(await screen.findByText("Reservation cancelled")).toBeTruthy();
 });

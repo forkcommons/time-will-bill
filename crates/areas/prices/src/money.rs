@@ -114,6 +114,18 @@ pub fn billable_money(
         .collect()
 }
 
+/// Billable money of one project, the one rule for the project page, the budget page and the client
+/// page. `budget`: every hour counts at its price, also on fixed fee projects.
+pub fn project_billable_money(r: &Reader, project_id: i64, budget: bool) -> Result<Dec4> {
+    let rows = billable_money(
+        r,
+        "t.project_id = ? AND t.end_time IS NOT NULL",
+        &[Value::Integer(project_id)],
+        budget,
+    )?;
+    Dec4::sum(rows.iter().map(|e| e.amount))
+}
+
 /// Cost of all finished hours that match `filter`, billable or not: the saved cost, else the cost of
 /// today's rows. `rate` `None` = cost unknown.
 pub fn labor_cost(r: &Reader, filter: &str, values: &[Value]) -> Result<Vec<EntryMoney>> {

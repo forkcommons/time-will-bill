@@ -70,3 +70,20 @@ it("starts and stops the timer from the task page", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Stop Timer" }));
   expect(await screen.findByRole("button", { name: "Start Timer" })).toBeTruthy();
 });
+
+it("keeps every filter, the search and the sort in the export link", async () => {
+  show(
+    [{ path: "/tasks", element: <List /> }],
+    "/tasks?priority=high&q=Review&sort=name&overdue=1&status=todo&project_ids=1&assigned_to_ids=2&tags=urgent",
+  );
+  const link = await screen.findByRole("link", { name: "Export" });
+  const href = decodeURIComponent(link.getAttribute("href") ?? "");
+  expect(href).toContain("priority=high");
+  expect(href).toContain("q=Review");
+  expect(href).toContain("sort=name");
+  expect(href).toContain("overdue=1");
+  expect(href).toContain("status=todo");
+  expect(href).toContain("project_ids=1");
+  expect(href).toContain("assigned_to_ids=2");
+  expect(href).toContain("tags=urgent");
+});

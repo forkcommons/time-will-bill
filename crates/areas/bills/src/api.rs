@@ -7,6 +7,7 @@ use twb_core::axum::http::StatusCode;
 use twb_core::axum::http::header;
 use twb_core::axum::response::IntoResponse;
 use twb_core::axum::response::Response;
+use twb_core::rusqlite::OptionalExtension;
 use twb_core::serde_json::{Value, json};
 use twb_core::table::ExportFormat;
 use twb_core::{Ctx, Date, Dec4, Error, Json, ListQuery, Path, Query, Result, Tx, User, files};
@@ -1173,7 +1174,7 @@ pub async fn log_expense(c: Ctx, Path(id): Path<i64>, req: Request) -> Result<Js
                     [paid_by],
                     |x| x.get(0),
                 )
-                .ok();
+                .optional()?;
             if found.is_none() {
                 return Err(Error::field("user_id", "Choose who paid from the list."));
             }

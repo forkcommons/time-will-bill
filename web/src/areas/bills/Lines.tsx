@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
-  api, Button, Card, DateText, Dialog, ErrorBox, Form, Hours, Money, Num, Row, Stack, t, tn, toFormData,
+  api, Button, Card, ConfirmDelete, DateText, Dialog, ErrorBox, Form, Hours, Money, Num, Row, Stack, t, tn, toFormData,
   type Field, type Values,
 } from "../../kit";
 import { hoursText, invoicesApi, layouts, vatCategories } from "./parts.tsx";
@@ -49,6 +49,7 @@ export function Lines({ bill }: { bill: Detail }) {
   const [missing, setMissing] = useState<NotLoggedRow | null>(null);
   const [recurring, setRecurring] = useState<NotLoggedRow | null>(null);
   const [showNew, setShowNew] = useState(false);
+  const [deleting, setDeleting] = useState<{ title: string; lost: string; action: () => Promise<unknown>; done: string } | null>(null);
   const money = (value: number, currency = bill.currency_code) => <Money value={value} currency={currency} />;
 
   const addable = useQuery({
@@ -232,7 +233,25 @@ export function Lines({ bill }: { bill: Detail }) {
                       <td data-label={t("Actions")}>
                         <Row>
                           <Button small onClick={() => setEdit(line)}>{t("Edit")}</Button>
-                          <Button small variant="danger" onClick={() => run(() => api.del(`${base}/lines/${line.id}`), t("Line deleted"))}>{t("Delete")}</Button>
+                          <Button
+                            small
+                            variant="danger"
+                            onClick={() =>
+                              setDeleting({
+                                title: t("Delete line"),
+                                lost:
+                                  line.kind === "cost"
+                                    ? t("Remove this line? Its costs go back to Unbilled.")
+                                    : line.entries.length
+                                      ? t("Remove this line? Its time entries go back to Unbilled.")
+                                      : t("Remove this line?"),
+                                action: () => api.del(`${base}/lines/${line.id}`),
+                                done: t("Line deleted"),
+                              })
+                            }
+                          >
+                            {t("Delete")}
+                          </Button>
                         </Row>
                       </td>
                     )}
@@ -250,7 +269,22 @@ export function Lines({ bill }: { bill: Detail }) {
                         <td data-label={t("Actions")}>
                           <Row>
                             {item && <Button small onClick={() => setEditGood(item)}>{t("Edit")}</Button>}
-                            <Button small onClick={() => run(() => api.del(`${base}/${line.kind === "expense" ? "expenses" : "goods"}/${line.id}`), t("Taken off the invoice"))}>{t("Take off")}</Button>
+                            <Button
+                              small
+                              onClick={() =>
+                                setDeleting({
+                                  title: t("Take off the invoice"),
+                                  lost:
+                                    line.kind === "expense"
+                                      ? t("The expense is taken off this invoice and can be billed again.")
+                                      : t("The good is taken off this invoice."),
+                                  action: () => api.del(`${base}/${line.kind === "expense" ? "expenses" : "goods"}/${line.id}`),
+                                  done: t("Taken off the invoice"),
+                                })
+                              }
+                            >
+                              {t("Take off")}
+                            </Button>
                           </Row>
                         </td>
                       )}
@@ -618,6 +652,19 @@ export function Lines({ bill }: { bill: Detail }) {
       <Dialog title={t("Add unbilled work")} open={adding} onClose={() => setAdding(false)} wide>
         {adding && <AddWork base={base} currency={bill.currency_code} close={() => setAdding(false)} run={run} />}
       </Dialog>
+      <ConfirmDelete
+        open={deleting !== null}
+        title={deleting?.title ?? ""}
+        lost={deleting?.lost ?? ""}
+        onClose={() => setDeleting(null)}
+        onDelete={async () => {
+          if (!deleting) return;
+          await deleting.action();
+          const done = deleting.done;
+          setDeleting(null);
+          await run(async () => undefined, done);
+        }}
+      />
     </>
   );
 }

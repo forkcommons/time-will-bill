@@ -20,7 +20,7 @@ export default function Approvals() {
       {Boolean(error) && <ErrorBox error={error} />}
       {!query.data.approvals.length && <EmptyState title={t("Nothing waits for you")} text={t("Invoices you are asked to approve show up here.")} />}
       {query.data.approvals.map((approval) => {
-        const mine = approval.stages.find((s) => s.stage_number === approval.current_stage)?.approver_id === me.user.id;
+        const mine = approval.stages.find((s) => s.stage_number === approval.current_stage + 1)?.approver_id === me.user.id;
         return (
           <Card key={approval.id} actions={<Link to={`/invoices/${approval.invoice_id}`}>{t("Open invoice")}</Link>}>
             <Row between>
@@ -28,7 +28,7 @@ export default function Approvals() {
                 <strong data-raw="">{approval.invoice_number}</strong> · <span data-raw="">{approval.client_name}</span>
                 <br />
                 <span className="muted">
-                  {t("Stage {stage} of {total}", { stage: approval.current_stage, total: approval.total_stages })} · <DateText value={approval.requested_at} />
+                  {t("Stage {stage} of {total}", { stage: approval.current_stage + 1, total: approval.total_stages })} · <DateText value={approval.requested_at} />
                 </span>
               </span>
               {mine && (

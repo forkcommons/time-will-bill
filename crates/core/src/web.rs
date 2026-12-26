@@ -54,6 +54,8 @@ pub struct Ctx {
     pub via_key: bool,
     /// The reply keys that this door keeps visible to a person without `see_prices`.
     pub shows: &'static [&'static str],
+    /// The price and cost keys that this door still takes from a person without `see_prices` or `see_costs`.
+    pub takes: &'static [&'static str],
 }
 
 impl Ctx {
@@ -178,6 +180,7 @@ pub struct Upload {
 impl<S: Send + Sync> FromRequest<S> for Upload {
     type Rejection = Error;
     async fn from_request(req: axum::extract::Request, state: &S) -> Result<Self> {
+        let ctx = req.extensions().get::<Ctx>().cloned();
         let bad = |_| Error::invalid("The upload could not be read, or it is too large.");
         let mut form = Multipart::from_request(req, state)
             .await
@@ -199,7 +202,102 @@ impl<S: Send + Sync> FromRequest<S> for Upload {
                 }
             }
         }
+        if let Some(ctx) = ctx
+            && let Some(user) = ctx.user.as_ref()
+            && (!user.see_prices() || !user.see_costs())
+        {
+            let registry = ctx.app.registry();
+            let keep: Vec<&str> = ctx.shows.iter().chain(ctx.takes.iter()).copied().collect();
+            let hidden = |key: &str| {
+                let leaf = leaf_key(key);
+                !keep.contains(&leaf) && hidden_key(registry, user, leaf)
+            };
+            upload.fields.retain(|key, _| !hidden(key));
+            upload.files.retain(|file| !hidden(&file.field));
+        }
         Ok(upload)
+    }
+}
+
+/// The last name of a form field: `nested[amount]` gives `amount`.
+fn leaf_key(key: &str) -> &str {
+    match key.rfind('[') {
+        Some(start) if key.ends_with(']') && start + 1 < key.len() - 1 => {
+            &key[start + 1..key.len() - 1]
+        }
+        _ => key,
+    }
+}
+
+/// True when this price or cost key must not be taken from this person.
+fn hidden_key(registry: &crate::registry::Registry, user: &User, key: &str) -> bool {
+    (!user.see_prices() && registry.all_price_keys.contains(key))
+        || (!user.see_costs() && registry.all_cost_keys.contains(key))
+}
+
+/// Takes hidden price and cost keys out of a request body, at every depth. Gives `None` when no key
+/// changed. Keys in `keep` (the `shows` and `takes` of the door) stay.
+fn strip_body(
+    bytes: &[u8],
+    content_type: &str,
+    hidden: &impl Fn(&str) -> bool,
+    keep: &[&str],
+) -> Option<Vec<u8>> {
+    let is_kept = |key: &str| keep.contains(&key);
+    let json = content_type == "application/json" || content_type.ends_with("+json");
+    if json {
+        let mut value: Value = serde_json::from_slice(bytes).ok()?;
+        if !strip_keys(&mut value, hidden, &is_kept) {
+            return None;
+        }
+        return serde_json::to_vec(&value).ok();
+    }
+    if content_type == "application/x-www-form-urlencoded" {
+        let pairs: Vec<(String, String)> = url::form_urlencoded::parse(bytes)
+            .map(|(k, v)| (k.into_owned(), v.into_owned()))
+            .collect();
+        let drop = |key: &str| {
+            let leaf = leaf_key(key);
+            !is_kept(leaf) && hidden(leaf)
+        };
+        if !pairs.iter().any(|(k, _)| drop(k)) {
+            return None;
+        }
+        let mut out = url::form_urlencoded::Serializer::new(String::new());
+        for (key, value) in pairs {
+            if !drop(&key) {
+                out.append_pair(&key, &value);
+            }
+        }
+        return Some(out.finish().into_bytes());
+    }
+    None
+}
+
+/// Removes every key that is hidden and not kept, inside objects and arrays. True when one changed.
+fn strip_keys(
+    value: &mut Value,
+    hidden: &impl Fn(&str) -> bool,
+    is_kept: &impl Fn(&str) -> bool,
+) -> bool {
+    match value {
+        Value::Object(map) => {
+            let before = map.len();
+            map.retain(|key, _| is_kept(key) || !hidden(key));
+            let mut changed = map.len() != before;
+            for child in map.values_mut() {
+                changed |= strip_keys(child, hidden, is_kept);
+            }
+            changed
+        }
+        Value::Array(list) => {
+            let mut changed = false;
+            for child in list {
+                changed |= strip_keys(child, hidden, is_kept);
+            }
+            changed
+        }
+        _ => false,
     }
 }
 
@@ -641,6 +739,46 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
         }
     }
 
+    // A person who may not see a price or cost must not set it: take such keys out of the body
+    // before the handler reads it. Only keys that the door `shows` or `takes` stay.
+    if let Some(person) = &user
+        && !matches!(
+            *request.method(),
+            Method::GET | Method::HEAD | Method::OPTIONS
+        )
+        && !need.streamed_body
+        && (!person.see_prices() || !person.see_costs())
+    {
+        let content_type = header_text(request.headers(), "content-type")
+            .unwrap_or("")
+            .split(';')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .to_ascii_lowercase();
+        let registry = app.registry();
+        let keep: Vec<&str> = need
+            .shows
+            .iter()
+            .chain(need.takes.iter())
+            .copied()
+            .collect();
+        let hidden = |key: &str| hidden_key(registry, person, key);
+        let (parts, body) = request.into_parts();
+        let bytes = to_bytes(body, MAX_BODY)
+            .await
+            .map_err(Error::internal)?
+            .to_vec();
+        request = match strip_body(&bytes, &content_type, &hidden, &keep) {
+            Some(changed) => {
+                let mut parts = parts;
+                parts.headers.remove(header::CONTENT_LENGTH);
+                axum::extract::Request::from_parts(parts, Body::from(changed))
+            }
+            None => axum::extract::Request::from_parts(parts, Body::from(bytes)),
+        };
+    }
+
     // A door that asks for it replays the saved reply of an API key when the same `Idempotency-Key`
     // comes back with the same method, path and body.
     let hooks = app.registry().api_hooks;
@@ -726,6 +864,7 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
         key_id,
         via_key,
         shows: need.shows,
+        takes: need.takes,
     };
     request.extensions_mut().insert(ctx);
     let mut response = next.run(request).await;

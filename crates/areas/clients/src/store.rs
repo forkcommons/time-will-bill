@@ -213,56 +213,25 @@ pub fn build_client(r: &Reader, s: &StoredClient, user: &User) -> Result<Client>
     let total_hours = Dec4::hours_from_seconds(seconds)?.round_to(2)?;
     let total_billable_hours = Dec4::hours_from_seconds(billable_seconds)?.round_to(2)?;
 
-    // Billable value as the old estimated_total_cost: finished billable entries on billable projects
-    // at their saved rate (whole cents), else the rate of the price rules; hours of a fixed fee
-    // project count only on a bill that is not cancelled; each entry's hours are rounded to two
-    // decimals first; plus fixed fees.
-    let mut cost = Dec4::ZERO;
-    {
-        let mut q = r.prepare(
-            "SELECT t.user_id, t.project_id, t.client_id, t.task_id, t.work_date, t.duration_seconds,
-                    t.billable_rate
-             FROM time_entries t JOIN projects p ON p.id = t.project_id
-             WHERE p.client_id = ?1 AND p.billable = 1 AND t.billable = 1
-               AND t.end_time IS NOT NULL AND t.duration_seconds IS NOT NULL
-               AND (p.is_fixed_fee = 0
-                    OR EXISTS (SELECT 1 FROM invoice_time_links l JOIN invoices i ON i.id = l.invoice_id
-                               WHERE l.time_entry_id = t.id AND l.released_at IS NULL
-                                 AND i.status <> 'cancelled'))",
+    // Billable value as the old estimated_total_cost: the billable money of the finished entries on
+    // this client's billable projects (the one rule of `twb_prices::money`), plus fixed fees.
+    let cost = {
+        let rows = twb_prices::money::billable_money(
+            r,
+            "t.end_time IS NOT NULL
+             AND t.project_id IN (SELECT p.id FROM projects p WHERE p.client_id = ? AND p.billable = 1)",
+            &[twb_core::rusqlite::types::Value::Integer(s.id)],
+            false,
         )?;
-        let rows = q.query_map([s.id], |x| {
-            Ok((
-                x.get::<_, i64>(0)?,
-                x.get::<_, Option<i64>>(1)?,
-                x.get::<_, Option<i64>>(2)?,
-                x.get::<_, Option<i64>>(3)?,
-                x.get::<_, twb_core::Date>(4)?,
-                x.get::<_, i64>(5)?,
-                x.get::<_, Option<Dec4>>(6)?,
-            ))
-        })?;
-        for row in rows {
-            let (user_id, project_id, client_id, task_id, work_date, duration, saved) = row?;
-            let query = twb_prices::PriceQuery {
-                user_id,
-                project_id,
-                client_id: client_id.or(Some(s.id)),
-                task_id,
-                work_date,
-            };
-            if let Some(rate) = twb_prices::entry_rate(r, saved, &query)? {
-                let hours = Dec4::hours_from_seconds(duration)?.round_to(2)?;
-                cost = cost.add(hours.mul(rate)?)?;
-            }
-        }
+        let cost = Dec4::sum(rows.iter().map(|e| e.amount))?;
         let fees: i64 = r.query_row(
             "SELECT coalesce(sum(f.amount), 0) FROM project_fees f JOIN projects p ON p.id = f.project_id
              WHERE p.client_id = ?1 AND p.billable = 1",
             [s.id],
             |x| x.get(0),
         )?;
-        cost = cost.add(Dec4::from_raw(fees))?.round_to(2)?;
-    }
+        cost.add(Dec4::from_raw(fees))?.round_to(2)?
+    };
 
     Ok(Client {
         id: s.id,

@@ -268,7 +268,11 @@ pub fn detail(
     let project = store::project_view(r, raw, user)?;
     let (entries, time_entries_pagination) = entries_of_project(r, project_id, page, per_page)?;
     let tasks = tasks_of_project(r, project_id)?;
-    let comments = comments_of_project(r, project_id)?;
+    let mut comments = comments_of_project(r, project_id)?;
+    // A client portal user never sees internal staff comments.
+    if user.client_portal_enabled && user.client_id.is_some() {
+        comments.retain(|c| !c.is_internal || c.is_client_comment);
+    }
     let costs = price_costs::of_project(r, project_id, &Which::default())?;
     let total_costs_count = costs.len() as i64;
     let recent_costs: Vec<ProjectCost> = costs.into_iter().take(5).collect();

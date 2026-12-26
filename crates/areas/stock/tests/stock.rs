@@ -1833,3 +1833,349 @@ async fn an_unknown_error_is_never_swallowed() {
     assert_eq!(reply.status, 400, "{}", reply.json);
     assert_eq!(reply.json["error"], "Warehouse not found");
 }
+
+#[tokio::test]
+async fn a_refused_stock_reduction_leaves_stock_movements_and_lots_untouched() {
+    let app = app().await;
+    let admin = app.admin().await;
+    seed_client_project(&app).await;
+    let item = new_item(
+        &admin,
+        json!({"sku": "PEN-1", "name": "Pen", "default_cost": "4.00", "is_trackable": true}),
+    )
+    .await;
+    let item_id = item["id"].as_i64().unwrap();
+    // A second item with no stock at all, for an extra good.
+    let gift = new_item(
+        &admin,
+        json!({"sku": "GIFT-1", "name": "Gift", "default_cost": "1.00", "is_trackable": true}),
+    )
+    .await;
+    let gift_id = gift["id"].as_i64().unwrap();
+    let wh = new_warehouse(&admin, "MAIN", "Main").await;
+    let admin_id = admin.user_id;
+    app.write(move |tx| {
+        tx.execute(
+            "INSERT INTO warehouse_stock (warehouse_id, stock_item_id, quantity_on_hand, quantity_reserved, created_at, updated_at)
+             VALUES (?1, ?2, 20000, 0, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+            params![wh, item_id],
+        )?;
+        tx.execute(
+            "INSERT INTO stock_lots (stock_item_id, warehouse_id, lot_type, unit_cost, quantity_on_hand, created_at, created_by)
+             VALUES (?1, ?2, 'normal', 40000, 20000, '2026-01-01T00:00:00Z', ?3)",
+            params![item_id, wh, admin_id],
+        )?;
+        tx.execute(
+            "INSERT INTO warehouse_stock (warehouse_id, stock_item_id, quantity_on_hand, quantity_reserved, created_at, updated_at)
+             VALUES (?1, ?2, 10000, 0, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+            params![wh, gift_id],
+        )?;
+        tx.execute(
+            "INSERT INTO stock_lots (stock_item_id, warehouse_id, lot_type, unit_cost, quantity_on_hand, created_at, created_by)
+             VALUES (?1, ?2, 'normal', 10000, 10000, '2026-01-01T00:00:00Z', ?3)",
+            params![gift_id, wh, admin_id],
+        )?;
+        tx.execute(
+            "INSERT INTO invoices (id, invoice_number, client_name, client_id, issue_date, due_date, status,
+               subtotal, tax_rate, tax_amount, total_amount, currency_code, amount_paid, created_by, created_at, updated_at)
+             VALUES (1, 'INV-1', 'Acme', 1, '2026-03-01', '2026-03-31', 'draft', 5000000, 0, 0, 5000000, 'EUR', 0, ?1,
+               '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+            params![admin_id],
+        )?;
+        // Five pens on the line, more than the two in stock.
+        tx.execute(
+            "INSERT INTO invoice_items (invoice_id, description, quantity, unit_price, total_amount, kind,
+               stock_item_id, warehouse_id, is_stock_item, created_at)
+             VALUES (1, 'Pen', 50000, 1000000, 5000000, 'manual', ?1, ?2, 1, '2026-01-01T00:00:00Z')",
+            params![item_id, wh],
+        )?;
+        // One extra good that is also short: two asked, one in stock.
+        tx.execute(
+            "INSERT INTO extra_goods (id, invoice_id, name, category, quantity, unit_price, total_amount, currency_code,
+               billable, stock_item_id, created_by, created_at, updated_at)
+             VALUES (1, 1, 'Gift', 'product', 20000, 0, 0, 'EUR', 1, ?1, ?2, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+            params![gift_id, admin_id],
+        )?;
+        Ok(())
+    })
+    .await;
+    let warnings = app
+        .write(move |tx| twb_stock::reservations::reduce_for_invoice(tx, 1, Some(admin_id)))
+        .await;
+    assert_eq!(warnings.len(), 2, "{warnings:?}");
+    assert!(warnings[0].contains("Pen"), "{warnings:?}");
+    assert!(warnings[1].contains("Gift"), "{warnings:?}");
+    let (on_hand, movements, lots, allocations): (i64, i64, i64, i64) = app
+        .read(move |r| {
+            Ok((
+                r.query_row(
+                    "SELECT quantity_on_hand FROM warehouse_stock WHERE warehouse_id = ?1 AND stock_item_id = ?2",
+                    params![wh, item_id],
+                    |x| x.get(0),
+                )?,
+                r.query_row("SELECT count(*) FROM stock_movements", [], |x| x.get(0))?,
+                r.query_row(
+                    "SELECT coalesce(sum(quantity_on_hand), 0) FROM stock_lots WHERE stock_item_id = ?1",
+                    [item_id],
+                    |x| x.get(0),
+                )?,
+                r.query_row("SELECT count(*) FROM stock_lot_allocations", [], |x| x.get(0))?,
+            ))
+        })
+        .await;
+    assert_eq!(
+        (on_hand, movements, lots, allocations),
+        (20000, 0, 20000, 0),
+        "a refused reduction leaves stock, lots and movements untouched"
+    );
+}
+
+#[tokio::test]
+async fn a_refused_reservation_change_keeps_the_old_reservation() {
+    let app = app().await;
+    let admin = app.admin().await;
+    seed_client_project(&app).await;
+    let wh = new_warehouse(&admin, "WH1", "Main").await;
+    let item = new_item(
+        &admin,
+        json!({"sku": "PEN", "name": "Pen", "default_cost": "2.00"}),
+    )
+    .await;
+    let item_id = item["id"].as_i64().unwrap();
+    let admin_id = admin.user_id;
+    let reply = admin
+        .put(
+            "/api/v1/settings/inventory_settings",
+            json!({"inventory_auto_reserve_on_invoice": true}),
+        )
+        .await;
+    assert_eq!(reply.status, 200, "{}", reply.json);
+    app.write(move |tx| {
+        twb_stock::warehouses::ensure_row(tx, wh, item_id)?;
+        tx.execute(
+            "UPDATE warehouse_stock SET quantity_on_hand = 20000 WHERE warehouse_id = ?1 AND stock_item_id = ?2",
+            params![wh, item_id],
+        )?;
+        tx.execute(
+            "INSERT INTO invoices (id, invoice_number, client_name, client_id, issue_date, due_date, status, created_by, created_at, updated_at)
+             VALUES (1, 'INV-1', 'Acme', 1, '2026-03-04', '2026-04-03', 'draft', ?1, '2026-03-04T00:00:00Z', '2026-03-04T00:00:00Z')",
+            params![admin_id],
+        )?;
+        tx.execute(
+            "INSERT INTO invoice_items (id, invoice_id, description, quantity, unit_price, total_amount, stock_item_id, warehouse_id, is_stock_item, created_at)
+             VALUES (1, 1, 'Pen', 20000, 50000, 100000, ?1, ?2, 1, '2026-03-04T00:00:00Z')",
+            params![item_id, wh],
+        )?;
+        Ok(())
+    })
+    .await;
+    let warnings = app
+        .write(move |tx| {
+            twb_stock::reservations::ensure_invoice_reservations(tx, 1, Some(admin_id))
+        })
+        .await;
+    assert!(warnings.is_empty(), "{warnings:?}");
+
+    // The line asks for five pens; there are only two. Nothing moves: the old hold stays.
+    let warnings = app
+        .write(move |tx| {
+            twb_stock::reservations::sync_invoice_line_reservation(
+                tx,
+                1,
+                1,
+                "Pen",
+                Some(item_id),
+                Some(wh),
+                dec("5"),
+                Some(item_id),
+                Some(wh),
+                Some(admin_id),
+            )
+        })
+        .await;
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    let (reserved, status): (i64, String) = app
+        .read(move |r| {
+            Ok((
+                r.query_row(
+                    "SELECT quantity_reserved FROM warehouse_stock WHERE warehouse_id = ?1 AND stock_item_id = ?2",
+                    params![wh, item_id],
+                    |x| x.get(0),
+                )?,
+                r.query_row(
+                    "SELECT status FROM stock_reservations WHERE stock_item_id = ?1 AND warehouse_id = ?2",
+                    params![item_id, wh],
+                    |x| x.get(0),
+                )?,
+            ))
+        })
+        .await;
+    assert_eq!(
+        (reserved, status.as_str()),
+        (20000, "reserved"),
+        "a refused change keeps the old reservation and its hold"
+    );
+
+    // A reservation for stock that does not exist leaves no empty stock row behind.
+    let other = new_item(&admin, json!({"sku": "ZERO", "name": "Zero"})).await;
+    let zero_id = other["id"].as_i64().unwrap();
+    let failed: bool = app
+        .write(move |tx| {
+            let result = twb_stock::reservations::create(
+                tx,
+                zero_id,
+                wh,
+                dec("1"),
+                "quote",
+                1,
+                admin_id,
+                Some(30),
+                None,
+            );
+            Ok(result.is_err())
+        })
+        .await;
+    assert!(failed);
+    let rows: i64 = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT count(*) FROM warehouse_stock WHERE warehouse_id = ?1 AND stock_item_id = ?2",
+                params![wh, zero_id],
+                |x| x.get(0),
+            )?)
+        })
+        .await;
+    assert_eq!(rows, 0, "a refused reservation leaves no stock row");
+}
+
+#[tokio::test]
+async fn editing_a_purchase_order_without_see_costs_keeps_the_unit_costs() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let buyer = app
+        .with_permissions(&[
+            "view_inventory",
+            "manage_purchase_orders",
+            "view_stock_history",
+        ])
+        .await;
+    let supplier = new_supplier(&admin, "SUP1", "Supplier One").await;
+    let made = admin
+        .post(
+            ORDERS,
+            json!({
+                "supplier_id": supplier,
+                "order_date": "2026-03-04",
+                "currency_code": "EUR",
+                "items": [
+                    {"description": "Paper", "quantity_ordered": "10", "unit_cost": "7.50"},
+                    {"description": "Ink", "quantity_ordered": "2", "unit_cost": "3.25"}
+                ]
+            }),
+        )
+        .await;
+    let order = ok_json(made, 201).await["purchase_order"].clone();
+    let order_id = order["id"].as_i64().unwrap();
+    let paper_id = order["items"][0]["id"].as_i64().unwrap();
+    let ink_id = order["items"][1]["id"].as_i64().unwrap();
+    let seen =
+        ok_json(buyer.get(&format!("{ORDERS}/{order_id}")).await, 200).await["purchase_order"]
+            .clone();
+    assert_eq!(seen["items"][0]["unit_cost"], Value::Null);
+    // Reordered, one line removed and one added; costs come back as "0" or null.
+    let body = json!({
+        "order_date": "2026-03-04",
+        "expected_delivery_date": null,
+        "project_id": null,
+        "currency_code": "EUR",
+        "notes": null,
+        "internal_notes": null,
+        "items": [
+            {"id": ink_id, "description": "Ink", "quantity_ordered": "2", "unit_cost": "0"},
+            {"id": paper_id, "description": "Paper", "quantity_ordered": "10", "unit_cost": null},
+            {"description": "Pen", "quantity_ordered": "1", "unit_cost": "2.50"}
+        ]
+    });
+    let saved = buyer.put(&format!("{ORDERS}/{order_id}"), body).await;
+    assert_eq!(saved.status, 200, "{}", saved.json);
+    let after =
+        ok_json(admin.get(&format!("{ORDERS}/{order_id}")).await, 200).await["purchase_order"]
+            .clone();
+    let costs: Vec<(String, f64)> = after["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| {
+            (
+                i["description"].as_str().unwrap().to_owned(),
+                i["unit_cost"].as_f64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        costs,
+        vec![
+            ("Ink".to_owned(), 3.25),
+            ("Paper".to_owned(), 7.5),
+            ("Pen".to_owned(), 2.5)
+        ],
+        "old lines keep their costs by id, the new line keeps its own"
+    );
+    assert_eq!(after["subtotal"], json!(84));
+}
+
+#[tokio::test]
+async fn editing_a_stock_item_without_see_costs_keeps_supplier_unit_costs() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let keeper = app
+        .with_permissions(&["view_inventory", "manage_stock_items"])
+        .await;
+    let supplier = new_supplier(&admin, "SUP1", "Supplier One").await;
+    let made = admin
+        .post(
+            ITEMS,
+            json!({
+                "sku": "PEN",
+                "name": "Pen",
+                "default_cost": "4.00",
+                "default_price": "9.00",
+                "suppliers": [{"supplier_id": supplier, "unit_cost": "3.50", "is_preferred": true}]
+            }),
+        )
+        .await;
+    let item = ok_json(made, 201).await["item"].clone();
+    let item_id = item["id"].as_i64().unwrap();
+    let detail = ok_json(keeper.get(&format!("{ITEMS}/{item_id}")).await, 200).await;
+    let link_id = detail["suppliers"][0]["id"].as_i64().unwrap();
+    assert_eq!(detail["suppliers"][0]["unit_cost"], Value::Null);
+    assert_eq!(detail["item"]["default_cost"], Value::Null);
+    assert_eq!(detail["item"]["default_price"], Value::Null);
+    // A blank or zero cost from someone who cannot see costs must not erase the stored one.
+    for cost in [Value::Null, json!("0")] {
+        let reply = keeper
+            .put(
+                &format!("{ITEMS}/{item_id}"),
+                json!({
+                    "sku": "PEN",
+                    "name": "Pen 2",
+                    "currency_code": "EUR",
+                    "default_cost": cost,
+                    "default_price": cost,
+                    "suppliers": [{
+                        "id": link_id,
+                        "supplier_id": supplier,
+                        "unit_cost": cost,
+                        "is_preferred": true
+                    }]
+                }),
+            )
+            .await;
+        assert_eq!(reply.status, 200, "{}", reply.json);
+        let after = ok_json(admin.get(&format!("{ITEMS}/{item_id}")).await, 200).await;
+        assert_eq!(after["item"]["name"], "Pen 2");
+        assert_eq!(after["item"]["default_cost"], json!(4), "{cost}");
+        assert_eq!(after["item"]["default_price"], json!(9), "{cost}");
+        assert_eq!(after["suppliers"][0]["unit_cost"], json!(3.5), "{cost}");
+    }
+}

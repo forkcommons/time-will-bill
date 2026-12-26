@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
+use twb_core::rusqlite::OptionalExtension;
 use twb_core::table::{Cell, Column, Table};
 use twb_core::{Date, Dec4, Filter, ListQuery, ListSpec, Page, Reader, Result, User, list};
 
@@ -378,7 +379,7 @@ pub fn detail(r: &Reader, id: i64) -> Result<Detail> {
     let project_name = match inv.project_id {
         Some(p) => r
             .query_row("SELECT name FROM projects WHERE id = ?1", [p], |x| x.get(0))
-            .ok(),
+            .optional()?,
         None => None,
     };
     let other_lines = calc::others(r, &inv)?
