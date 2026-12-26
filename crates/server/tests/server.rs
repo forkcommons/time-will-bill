@@ -340,13 +340,9 @@ async fn a_self_made_account_never_becomes_admin() {
     app.admin().await;
     app.write(|tx| tx.set_setting("allow_self_register", "true"))
         .await;
-    let default = app
-        .read(|r| r.setting::<String>("admin_usernames"))
-        .await;
+    let default = app.read(|r| r.setting::<String>("admin_usernames")).await;
     assert_eq!(default, "", "no name is an administrator name by itself");
-    let sign_up = |name: &str| {
-        serde_json::json!({"username": name, "password": "a-test-password"})
-    };
+    let sign_up = |name: &str| serde_json::json!({"username": name, "password": "a-test-password"});
     let made = app
         .anonymous()
         .post("/api/v1/auth/login", sign_up("admin"))
