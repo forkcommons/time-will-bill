@@ -358,7 +358,7 @@ F05992,route:GET /api/v1/invoice-look-templates/{id}/download;test:twb-design::s
 F05993,route:GET /uploads/logos/{filename},
 F05994,route:GET /api/v1/invoice-look-templates/builtin/{name};screen:/bill-design/code,
 F05995,route:GET /api/v1/invoice-look-templates/builtin/{name}/download,
-F05996,none:Flask debug page of the old HTML/CSS editor; the new editor is /bill-design/code,
+F05996,none:Flask debug page of the old HTML/CSS editor, replaced by /bill-design/code,
 F05997,route:GET /api/v1/invoice-pdf-templates/{page_size}/default,
 F05998,route:GET /api/v1/invoice-pdf-templates/{page_size}/export;test:twb-design::a_design_imports_exports_and_previews_as_a_pdf,
 F05999,screen:/bill-design/designer,"keyboard shortcuts: arrows, Delete, Ctrl+C/V/D/Z/Y"

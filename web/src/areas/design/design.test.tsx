@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { mockFetch } from "../../../mock/handle.ts";
+import { mockFetch, type MockRoute } from "../../../mock/handle.ts";
 import Designer from "./Designer.tsx";
 import Look from "./Look.tsx";
 import TemplateEdit from "./TemplateEdit.tsx";
@@ -39,6 +39,29 @@ it("keeps the HTML and CSS editor page closed by default", async () => {
   expect(await screen.findByText(/This page is for administrators who made a bill template in HTML and CSS/)).toBeTruthy();
   expect(screen.getByText(/It is closed/)).toBeTruthy();
   expect(screen.queryByLabelText("Template HTML and CSS")).toBeNull();
+});
+
+it("opens the HTML editor with upload and built-in copy buttons", async () => {
+  const routes: MockRoute[] = mock().map((r): MockRoute => {
+    if (r[0] === "GET" && r[1] === "/api/v1/settings/bill_design") {
+      return [r[0], r[1], (input) => {
+        const reply = r[2](input);
+        return { ...reply, body: { ...(reply.body as object), bill_design_code_editor: true } };
+      }];
+    }
+    return r;
+  });
+  vi.stubGlobal("fetch", mockFetch(routes));
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <RouterProvider router={createMemoryRouter([{ path: "*", element: <CodeEditor /> }])} />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByRole("button", { name: "Upload .html" })).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Copy built-in template" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Copy built-in template" }));
+  const area = (await screen.findByLabelText("Template HTML and CSS")) as HTMLTextAreaElement;
+  expect(area.value).toContain("Built-in");
 });
 
 it("lists the saved templates and opens one to edit", async () => {

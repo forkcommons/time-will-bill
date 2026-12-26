@@ -325,3 +325,47 @@ fn builtin_simple_prints_the_old_text_and_sums() {
         assert!(html.contains(needle), "missing {needle:?} in {html}");
     }
 }
+
+#[test]
+fn logo_png_and_svg_are_embedded_from_the_program() {
+    use base64::Engine as _;
+    let png = base64::engine::general_purpose::STANDARD
+        .decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
+        .unwrap();
+    let source = r#"<html><body>{% if seller.logo %}<img src="{{ seller.logo }}" alt="Logo">{% endif %}<p>{{ invoice.display_number }}</p></body></html>"#;
+    let pdf = render_html_bill(
+        &bill(),
+        source,
+        "A4",
+        "%d/%m/%Y",
+        Some(&twb_pdf::ImageData::png(png.clone())),
+    )
+    .expect("png logo");
+    assert_eq!(&pdf[..5], b"%PDF-");
+    let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><rect width="20" height="10" fill="#123456"/></svg>"##;
+    let pdf = render_html_bill(
+        &bill(),
+        source,
+        "A4",
+        "%d/%m/%Y",
+        Some(&twb_pdf::ImageData::svg(svg.to_vec())),
+    )
+    .expect("svg logo");
+    assert_eq!(&pdf[..5], b"%PDF-");
+
+    // Without @page the requested paper size is used.
+    let pdf = render_html_bill(
+        &bill(),
+        "<p>{{ invoice.display_number }}</p>",
+        "Letter",
+        "%d/%m/%Y",
+        None,
+    )
+    .expect("letter");
+    let parsed = lopdf::Document::load_mem(&pdf).expect("read pdf");
+    let (_, page_id) = parsed.get_pages().into_iter().next().unwrap();
+    let page = parsed.get_object(page_id).unwrap().as_dict().unwrap();
+    let media = page.get(b"MediaBox").unwrap().as_array().unwrap();
+    let width = media[2].as_float().unwrap_or(0.0);
+    assert!((width - 612.0).abs() < 1.0, "width {width}");
+}
