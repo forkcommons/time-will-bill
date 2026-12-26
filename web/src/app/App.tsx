@@ -10,7 +10,7 @@ import { ErrorBox, Loading } from "../kit/ui.tsx";
 import { routes as areaRoutes, widgets } from "./areas.ts";
 import { Frame } from "./Frame.tsx";
 import { Broken, Home, NoPermission, NotFound, SettingsRoute, YourSettings } from "./pages/simple.tsx";
-import { applyLook, applyTheme, PrefsContext, store, stored, type Theme } from "./prefs.ts";
+import { applyLook, applyTheme, newerServerTheme, PrefsContext, store, stored, type Theme } from "./prefs.ts";
 
 const client = new QueryClient({
   queryCache: new QueryCache(),
@@ -69,13 +69,9 @@ function usePrefsOfMe(
   // this browser stays also while its save is on the way or fails offline.
   const seenServerTheme = useRef<Theme | null>(null);
   useEffect(() => {
-    if (!myTheme) return;
-    if (seenServerTheme.current === null) {
-      seenServerTheme.current = myTheme;
-      return;
-    }
-    if (myTheme !== seenServerTheme.current) {
-      seenServerTheme.current = myTheme;
+    const next = newerServerTheme(seenServerTheme.current, myTheme);
+    seenServerTheme.current = next.seen;
+    if (next.adopt && myTheme) {
       store("twb.theme", myTheme);
       setChosenTheme(myTheme);
     }

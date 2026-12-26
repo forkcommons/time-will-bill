@@ -121,7 +121,7 @@ pub async fn restore_existing(
 
 /// `POST /api/v1/backups/secret-key`: an administrator downloads `secret.key` after typing the
 /// password again. Keep it in another place: a backup holds only its fingerprint.
-pub async fn secret_key(c: Ctx, Json(input): Json<Value>) -> Result<Response> {
+pub async fn secret_key(c: Ctx, Json(input): Json<Value>) -> Result<Json<Value>> {
     let user = c.user()?;
     let id = user.id;
     let password = input
@@ -151,7 +151,11 @@ pub async fn secret_key(c: Ctx, Json(input): Json<Value>) -> Result<Response> {
     let path = c.app.data_dir().join("secret.key");
     let bytes = std::fs::read(&path)
         .map_err(|_| Error::internal("secret.key is missing or cannot be read"))?;
-    twb_core::files::download(bytes, "secret.key")
+    use base64::Engine;
+    Ok(Json(serde_json::json!({
+        "filename": "secret.key",
+        "content_base64": base64::engine::general_purpose::STANDARD.encode(bytes),
+    })))
 }
 
 /// `POST /api/v1/backups/restore`: restore from an uploaded backup archive (`backup_file` or `file`).
@@ -253,9 +257,6 @@ pub async fn restore_upload(c: Ctx, req: Request) -> Result<Json<RestoreReply>> 
                 std::io::Write::write_all(&mut out, &chunk).map_err(Error::internal)?;
             }
             chosen = Some(file_name);
-            if preferred {
-                break;
-            }
         }
         Ok::<Option<(String, Option<Vec<u8>>, bool)>, Error>(
             chosen.map(|name| (name, secret_key, without_key)),
