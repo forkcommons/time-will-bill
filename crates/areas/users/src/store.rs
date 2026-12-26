@@ -448,9 +448,13 @@ pub fn role_stats(r: &Reader) -> Result<RoleStats> {
 pub fn role_options(r: &Reader, actor: &User) -> Result<Vec<RoleOption>> {
     let assignable = rules::assignable_role_names(
         actor,
-        &role_rows(r)?.into_iter().map(|x| x.name).collect::<Vec<_>>(),
+        &role_rows(r)?
+            .into_iter()
+            .map(|x| x.name)
+            .collect::<Vec<_>>(),
     );
-    let mut q = r.prepare("SELECT id, name, description, is_system_role FROM roles ORDER BY name")?;
+    let mut q =
+        r.prepare("SELECT id, name, description, is_system_role FROM roles ORDER BY name")?;
     let rows = q.query_map([], |x| {
         Ok((
             x.get::<_, i64>(0)?,
