@@ -6,6 +6,7 @@ import { api, ApiError } from "../../kit/api.ts";
 import { Form, type Field, type Values } from "../../kit/form.tsx";
 import { t } from "../../kit/t.ts";
 import { Card, ErrorBox, Loading } from "../../kit/ui.tsx";
+import { useOfficeLanguage } from "../officeLanguage.ts";
 import { Bare } from "./SignIn.tsx";
 
 const list = (kind: "currency" | "timeZone") => Intl.supportedValuesOf(kind).map((v) => ({ value: v, label: v }));
@@ -31,7 +32,8 @@ export default function Setup() {
     return () => removeEventListener("hashchange", again);
   }, []);
   const state = useQuery({ queryKey: ["setup"], queryFn: () => api.get<{ needed: boolean; code_required?: boolean }>("/api/v1/setup/state") });
-  if (state.isPending) return <Loading />;
+  const ready = useOfficeLanguage();
+  if (!ready || state.isPending) return <Loading />;
   if (state.data && !state.data.needed && !done) return <Navigate to="/sign-in" replace />;
 
   const steps: { title: string; fields: Field[] }[] = [

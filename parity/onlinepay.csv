@@ -1,0 +1,75 @@
+id,where,note
+F07479,route:POST /api/v1/payment-gateways;test:twb-onlinepay::gateways_are_created_listed_sealed_and_guarded,create_gateway accepted input
+F07480,route:POST /api/v1/payment-gateways/mollie/webhook;test:twb-onlinepay::mollie_checkout_webhook_and_refund_follow_the_documented_shape,Mollie webhook door
+F07481,route:POST /api/v1/payment-gateways/paypal/webhook;test:twb-onlinepay::paypal_checkout_capture_webhook_and_refund_follow_the_documented_shape,PayPal webhook door
+F07482,route:POST /api/v1/payment-gateways/stripe/webhook;test:twb-onlinepay::stripe_checkout_and_webhook_pay_the_bill_once,Stripe webhook door
+F07483,screen:/payment-gateways,Add Gateway button on the list
+F07484,screen:/payment-gateways,Add Gateway button in the empty state
+F07485,screen:/invoices/*/pay,Continue to Payment button
+F07486,screen:/payment-gateways/new,Save Gateway button
+F07487,test:twb-onlinepay::mollie_checkout_webhook_and_refund_follow_the_documented_shape,Mollie accepts 200 and 201
+F07488,test:twb-onlinepay::stripe_checkout_and_webhook_pay_the_bill_once,Stripe checkout session fields and reply
+F07489,route:POST /api/v1/payment-gateways;test:twb-onlinepay::gateways_are_created_listed_sealed_and_guarded,create_gateway provider list
+F07490,route:POST /api/v1/payment-gateways;test:twb-onlinepay::gateways_are_created_listed_sealed_and_guarded,create_gateway reply
+F07491,route:POST /api/v1/invoices/{id}/pay;test:twb-onlinepay::stripe_checkout_and_webhook_pay_the_bill_once,start_checkout reply
+F07492,test:twb-payments::gateway_transactions_and_the_provider_registry_work;test:twb-onlinepay::stripe_checkout_and_webhook_pay_the_bill_once,completed and failed transaction status
+F07493,test:twb-payments::gateway_transactions_and_the_provider_registry_work;test:twb-onlinepay::stripe_checkout_and_webhook_pay_the_bill_once,update_transaction_status reply and events
+F07494,screen:/payment-gateways/new;test:twb-onlinepay::gateways_are_created_listed_sealed_and_guarded,provider choice list
+F07495,column:payment_gateways.config,sealed gateway configuration
+F07496,column:payment_gateways.created_at,
+F07497,column:payment_gateways.id,
+F07498,column:payment_gateways.is_active,
+F07499,column:payment_gateways.is_test_mode,
+F07500,column:payment_gateways.name,
+F07501,column:payment_gateways.provider,
+F07502,column:payment_gateways.updated_at,
+F07503,none:donation/support prompt URLs are left out. the new program has no donation prompts (ARCHITECTURE rules for screens),build_support_checkout_urls
+F07504,test:twb-onlinepay::paypal_checkout_capture_webhook_and_refund_follow_the_documented_shape,capture_order
+F07505,test:twb-onlinepay::paypal_checkout_capture_webhook_and_refund_follow_the_documented_shape,capture_paypal_return
+F07506,test:twb-onlinepay::stripe_checkout_and_webhook_pay_the_bill_once;test:twb-onlinepay::paypal_checkout_capture_webhook_and_refund_follow_the_documented_shape;test:twb-onlinepay::mollie_checkout_webhook_and_refund_follow_the_documented_shape,provider create_checkout_session interface
+F07507,test:twb-onlinepay::mollie_checkout_webhook_and_refund_follow_the_documented_shape,Mollie create_checkout_session
+F07508,test:twb-onlinepay::paypal_checkout_capture_webhook_and_refund_follow_the_documented_shape,PayPal create_checkout_session
+F07509,test:twb-onlinepay::stripe_checkout_and_webhook_pay_the_bill_once,Stripe provider create_checkout_session
+F07510,test:twb-onlinepay::stripe_checkout_and_webhook_pay_the_bill_once,Stripe create_checkout_session
+F07511,route:POST /api/v1/payment-gateways;test:twb-onlinepay::gateways_are_created_listed_sealed_and_guarded,create_gateway service
+F07512,test:twb-payments::stripe_amounts_use_the_currency_smallest_unit;test:twb-onlinepay::stripe_checkout_and_webhook_pay_the_bill_once,from_stripe_amount
+F07513,test:twb-payments::gateway_transactions_and_the_provider_registry_work;test:twb-onlinepay::starting_a_checkout_needs_a_gateway_and_the_office_web_address,get_active_gateway
+F07514,route:GET /api/v1/invoices/{id}/pay;test:twb-onlinepay::starting_a_checkout_needs_a_gateway_and_the_office_web_address,get_checkout_gateway
+F07515,test:twb-payments::gateway_transactions_and_the_provider_registry_work,get_gateway
+F07516,test:twb-payments::gateway_transactions_and_the_provider_registry_work,get_transaction
+F07517,test:twb-payments::gateway_transactions_and_the_provider_registry_work;test:twb-onlinepay::gateways_are_created_listed_sealed_and_guarded,parse_gateway_config
+F07518,test:twb-onlinepay::paypal_checkout_capture_webhook_and_refund_follow_the_documented_shape,PayPal refund
+F07519,test:twb-payments::stripe_calls_follow_the_documented_shape_through_a_stand_in;route:POST /api/v1/payments/{id}/refund,Stripe refund
+F07520,route:POST /api/v1/invoices/{id}/pay;test:twb-onlinepay::stripe_checkout_and_webhook_pay_the_bill_once,start_checkout
+F07521,test:twb-payments::stripe_amounts_use_the_currency_smallest_unit;test:twb-onlinepay::stripe_checkout_and_webhook_pay_the_bill_once,to_stripe_amount
+F07522,test:twb-payments::gateway_transactions_and_the_provider_registry_work;test:twb-onlinepay::stripe_checkout_and_webhook_pay_the_bill_once,update_transaction_status
+F07523,test:twb-onlinepay::stripe_checkout_and_webhook_pay_the_bill_once;test:twb-onlinepay::paypal_checkout_capture_webhook_and_refund_follow_the_documented_shape;test:twb-onlinepay::mollie_checkout_webhook_and_refund_follow_the_documented_shape,checkout_service
+F07524,test:twb-onlinepay::mollie_checkout_webhook_and_refund_follow_the_documented_shape,mollie_provider
+F07525,test:twb-payments::gateway_transactions_and_the_provider_registry_work;route:POST /api/v1/payment-gateways,payment_gateway_service
+F07526,test:twb-onlinepay::paypal_checkout_capture_webhook_and_refund_follow_the_documented_shape,paypal_provider
+F07527,test:twb-onlinepay::stripe_checkout_and_webhook_pay_the_bill_once;test:twb-payments::stripe_calls_follow_the_documented_shape_through_a_stand_in,stripe_integration
+F07528,test:twb-onlinepay::stripe_checkout_and_webhook_pay_the_bill_once,stripe_provider
+F07529,screen:/payment-gateways/new;test:twb-onlinepay::gateways_are_created_listed_sealed_and_guarded,api_key field
+F07530,screen:/payment-gateways/new;test:twb-onlinepay::gateways_are_created_listed_sealed_and_guarded,client_id field
+F07531,screen:/payment-gateways/new;test:twb-onlinepay::gateways_are_created_listed_sealed_and_guarded,client_secret field
+F07532,screen:/payment-gateways/new;route:POST /api/v1/payment-gateways,is_test_mode field
+F07533,screen:/payment-gateways/new;route:POST /api/v1/payment-gateways,name field
+F07534,screen:/payment-gateways/new;route:POST /api/v1/payment-gateways,provider field
+F07535,screen:/payment-gateways/new;test:twb-onlinepay::gateways_are_created_listed_sealed_and_guarded,publishable_key field
+F07536,screen:/payment-gateways/new;test:twb-onlinepay::gateways_are_created_listed_sealed_and_guarded,webhook_id field
+F07537,screen:/payment-gateways/new;test:twb-onlinepay::gateways_are_created_listed_sealed_and_guarded,webhook_secret field
+F07538,screen:/payment-gateways/new;route:POST /api/v1/payment-gateways,create gateway form
+F07539,screen:/invoices/*/pay;route:POST /api/v1/invoices/{id}/pay,pay invoice form
+F07540,test:twb-onlinepay::paypal_checkout_capture_webhook_and_refund_follow_the_documented_shape,PayPal api base
+F07542,test:twb-onlinepay::paypal_checkout_capture_webhook_and_refund_follow_the_documented_shape,PayPal access token
+F07541,test:twb-onlinepay::stripe_checkout_and_webhook_pay_the_bill_once;test:twb-onlinepay::paypal_checkout_capture_webhook_and_refund_follow_the_documented_shape,_ensure_transaction
+F07543,test:twb-payments::stripe_amounts_use_the_currency_smallest_unit,_minor_unit_factor
+F07544,route:GET /api/v1/payment-gateways;test:twb-onlinepay::gateways_are_created_listed_sealed_and_guarded,Payment Gateways module
+F07545,route:GET /api/v1/payment-gateways;screen:/payment-gateways,list payment gateways
+F07546,screen:/payment-gateways/payment-success/*,payment success page
+F07547,route:GET /api/v1/invoices/{id}/pay;route:POST /api/v1/invoices/{id}/pay;screen:/invoices/*/pay,staff pay invoice page and form
+F07548,route:POST /api/v1/payment-gateways;screen:/payment-gateways/new,create payment gateway page and form
+F07549,perm:manage_payment_gateways;test:twb-onlinepay::gateways_are_created_listed_sealed_and_guarded,manage_payment_gateways permission
+F07550,setting:ui_show_payment_gateways,person menu setting
+F07551,screen:/payment-gateways/new,provider fields switch with the chosen provider
+F07552,column:payment_gateways.id;column:payment_gateways.name;test:twb-onlinepay::gateways_are_created_listed_sealed_and_guarded,payment_gateways table

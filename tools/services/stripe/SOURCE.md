@@ -5,6 +5,8 @@
   - `https://docs.stripe.com/api/payment_intents/create`
   - `https://docs.stripe.com/api/refunds/create`
   - `https://docs.stripe.com/api/errors`
+  - `https://docs.stripe.com/api/checkout/sessions/create`
+  - `https://docs.stripe.com/webhooks/signatures` (also the "Receive Stripe events" page)
 - Base address: `https://api.stripe.com`.
 - API version sent in `Stripe-Version`: `2026-12-16.endive` (the version shown in the doc curl
   examples on the day read).
@@ -25,6 +27,24 @@
 - Smallest unit by currency (from the Stripe currencies page linked by the doc): two decimals by
   default, none for BIF, CLP, DJF, GNF, JPY, KMF, KRW, MGA, PYG, RWF, VND, VUV, XAF, XOF, XPF, three
   for BHD, JOD, KWD, OMR, TND.
+- `POST /v1/checkout/sessions` (form-encoded): `mode=payment`, `line_items[0][price_data][currency]`
+  (lower-case), `line_items[0][price_data][product_data][name]`,
+  `line_items[0][price_data][unit_amount]` (smallest unit), `line_items[0][quantity]=1`,
+  `success_url`, `cancel_url`, `metadata[invoice_id]`, `allowed_payment_method_types[0]=card`, and
+  `payment_intent_data[metadata][invoice_id]` so the PaymentIntent carries the same invoice id.
+  Reply: a Checkout Session object with `id` and `url`.
+- Webhook signature (`Stripe-Signature` header): comma-separated entries. Use only `t` and every
+  `v1` entry; ignore `v0` and the debug entries `secret`, `destination`, `payload`. The signed
+  payload is the `t` text, a `.`, then the exact raw request body. Key: the `whsec_` secret.
+  HMAC-SHA256, hex, constant-time compare against at least one `v1`. Reject when the timestamp is
+  more than 5 minutes (300 seconds) from now. Missing or wrong signature: 400. The body must not
+  be changed before checking.
+- Events (snapshot): `{"id": "evt_...", "type": "...", "data": {"object": {...}}}`. We handle
+  `checkout.session.completed` (object has `payment_intent`, `amount_total`, `currency`,
+  `metadata.invoice_id`) and `payment_intent.succeeded` (object has `id`, `amount_received`,
+  `currency`, `metadata.invoice_id`). The event `id` is kept so a repeated delivery counts once.
+  Stripe does not guarantee event order and retries failed deliveries for up to 3 days; the
+  endpoint must return 2xx quickly.
 
 ## Limits and error replies
 
@@ -44,3 +64,10 @@
 - The refund `reason` list only allows three values; for any other text the old program sends
   `requested_by_customer` and keeps the text in `metadata[reason]`. We do the same.
 - The document did not show a `Retry-After` example; we accept the standard header when present.
+- The Checkout Session doc lists both `allowed_payment_method_types` (filter) and
+  `payment_method_types` (static list). The old program used `allowed_payment_method_types`; we keep
+  it. The doc does not state in the read part whether session `metadata` is copied to the
+  PaymentIntent, so we also send `payment_intent_data[metadata][invoice_id]`.
+- For `checkout.session.completed` the old program took the transaction id from `payment_intent`.
+  Some payment methods can complete a session without a PaymentIntent; such an event has no
+  transaction id and is ignored, as in the old program.

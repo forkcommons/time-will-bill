@@ -22,7 +22,7 @@ ipnet.workspace = true
 lettre.workspace = true
 rand.workspace = true
 reqwest.workspace = true
-rusqlite.workspace = true
+rusqlite = { workspace = true, features = ["trace"] }
 rust_xlsxwriter.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -36,3 +36,4 @@ url.workspace = true
 
 [dev-dependencies]
 twb-core = { path = ".", features = ["testing"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }

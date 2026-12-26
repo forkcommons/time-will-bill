@@ -12,7 +12,7 @@ use twb_core::axum::response::{IntoResponse, Response};
 use twb_core::axum::routing::any;
 use twb_core::serde_json::{Value, json};
 use twb_core::testing::TestApp;
-use twb_core::{Area, Ctx, Json, Need, Result};
+use twb_core::{Area, Ctx, Error, Json, Need, Path, Result, http};
 use twb_monitoring::{metrics, otel, sentry};
 
 async fn app() -> TestApp {
@@ -664,6 +664,24 @@ fn source_area() -> Area {
         ))
 }
 
+async fn thing(c: Ctx, Path(id): Path<String>) -> Result<Json<Value>> {
+    let _ = c;
+    Ok(Json(json!({"id": id})))
+}
+
+async fn failing(c: Ctx) -> Result<Json<Value>> {
+    let _ = c;
+    Err(Error::internal("inner detail that stays in the log"))
+}
+
+fn probes_area() -> Area {
+    Area::new("probes").routes(|r| {
+        r.get("/api/v1/things/{id}", Need::signed_in(), thing)
+            .get("/api/v1/fail/{id}", Need::signed_in(), failing)
+            .get("/api/v1/nothing", Need::signed_in(), failing)
+    })
+}
+
 // ---------------------------------------------------------------- tests
 async fn counter_rows(app: &TestApp) -> Vec<(String, String, i64)> {
     app.read(|r| {
@@ -736,6 +754,8 @@ async fn metrics_report_requests_jobs_and_outbound_calls() {
             "missing TYPE {family}"
         );
     }
+    // The request hook records the scrape after its reply went out: the next scrape shows it.
+    let text = app.anonymous().get("/metrics").await.text();
     assert!(
         text.contains(
             "tt_requests_total{endpoint=\"/metrics\",http_status=\"200\",method=\"GET\"} 1"
@@ -807,6 +827,150 @@ async fn metrics_report_requests_jobs_and_outbound_calls() {
         "{text}"
     );
     assert!(text.contains("tt_outbound_http_latency_seconds_count{host=\"example.com\"} 1"));
+}
+
+#[tokio::test]
+async fn the_request_hook_counts_every_route_and_adds_traceparent_when_tracing_is_on() {
+    let app = TestApp::new(vec![twb_monitoring::area(), probes_area()]).await;
+    let admin = app.admin().await;
+    let reply = admin.get("/api/v1/things/42?secret=query").await;
+    assert_eq!(reply.status, 200, "{}", reply.json);
+    assert!(!reply.headers.contains_key("traceparent"));
+    let rows = counter_rows(&app).await;
+    let (labels, value) = rows
+        .iter()
+        .find(|(name, labels, _)| {
+            name == "tt_requests_total" && labels.contains("/api/v1/things/{id}")
+        })
+        .map(|(_, labels, value)| (labels, *value))
+        .expect("the route pattern was counted");
+    assert_eq!(value, 1, "{labels}");
+    assert!(labels.contains("\"method\":\"GET\""), "{labels}");
+    assert!(labels.contains("\"http_status\":\"200\""), "{labels}");
+    assert!(
+        !labels.contains("42") && !labels.contains("secret"),
+        "{labels}"
+    );
+
+    // Turning tracing on through the settings page is remembered after that reply.
+    let saved = admin
+        .put(
+            "/api/v1/settings/monitoring",
+            json!({
+                "otel_exporter_otlp_endpoint": "https://collector.example",
+                "otel_exporter_otlp_token": "tok",
+                "enable_tracing": true,
+                "enable_metrics": false
+            }),
+        )
+        .await;
+    assert_eq!(saved.status, 200, "{}", saved.json);
+    let traced = admin.get("/api/v1/things/7").await;
+    assert_eq!(traced.status, 200, "{}", traced.json);
+    let header = traced
+        .headers
+        .get("traceparent")
+        .and_then(|v| v.to_str().ok())
+        .expect("traceparent when tracing is on")
+        .to_owned();
+    let parts: Vec<&str> = header.split('-').collect();
+    assert_eq!(parts.len(), 4, "{header}");
+    assert_eq!((parts[0], parts[3]), ("00", "01"), "{header}");
+    assert!(is_hex(parts[1], 32) && is_hex(parts[2], 16), "{header}");
+
+    // Off again: no header on the next reply.
+    let saved = admin
+        .put(
+            "/api/v1/settings/monitoring",
+            json!({"enable_tracing": false}),
+        )
+        .await;
+    assert_eq!(saved.status, 200, "{}", saved.json);
+    let plain = admin.get("/api/v1/things/8").await;
+    assert!(!plain.headers.contains_key("traceparent"));
+
+    // A setting saved in the program updates the quick header before the next reply, without
+    // waiting for any hook after a reply.
+    set(&app, "enable_tracing", "true").await;
+    let direct = admin
+        .send_without_waiting(Method::GET, "/api/v1/things/9", "", Vec::new())
+        .await;
+    assert_eq!(direct.status, 200, "{}", direct.json);
+    assert!(direct.headers.contains_key("traceparent"));
+    app.wait_for_hooks().await;
+}
+
+#[tokio::test]
+async fn the_server_error_hook_sends_an_error_report_without_the_address_or_the_body() {
+    let app = TestApp::new(vec![twb_monitoring::area(), probes_area()]).await;
+    let admin = app.admin().await;
+    let standin = StandIn::start(&app, None).await;
+    set(&app, "sentry_dsn", "https://publickey@sentry.example/42").await;
+
+    let reply = admin.get("/api/v1/fail/9?secret=query").await;
+    assert_eq!(reply.status, 500, "{}", reply.json);
+    assert_eq!(app.read(sentry::pending_count).await, 1);
+    // A client error is not a server error and sends nothing.
+    let missing = app.anonymous().get("/api/v1/not-there").await;
+    assert_eq!(missing.status, 404);
+    assert_eq!(app.read(sentry::pending_count).await, 1);
+
+    app.run_job("monitoring.export").await;
+    standin.assert_clean();
+    let seen = standin.seen();
+    let envelope = seen
+        .iter()
+        .find(|s| s.path == "/api/42/envelope/")
+        .expect("an error report");
+    let text = String::from_utf8_lossy(&envelope.body).into_owned();
+    let event: Value =
+        serde_json::from_str(text.split('\n').nth(2).expect("event")).expect("event json");
+    assert_eq!(event["exception"]["values"][0]["type"], "internal");
+    assert_eq!(
+        event["logentry"]["formatted"],
+        "Something went wrong. The log file has the details."
+    );
+    assert_eq!(event["extra"]["method"], "GET");
+    assert_eq!(event["extra"]["route"], "/api/v1/fail/{id}");
+    for secret in ["secret=query", "inner detail", "/fail/9"] {
+        assert!(!text.contains(secret), "{secret} leaked: {text}");
+    }
+}
+
+#[tokio::test]
+async fn the_outside_call_hook_counts_calls_of_core_http_with_the_host_only() {
+    let app = TestApp::new(vec![twb_monitoring::area()]).await;
+    let _admin = app.admin().await;
+    let router = Router::new()
+        .route("/ok", any(|| async { StatusCode::OK }))
+        .route("/bad", any(|| async { StatusCode::INTERNAL_SERVER_ERROR }));
+    app.stand_in(router).await;
+    app.app
+        .send(http::Request::get(
+            "https://api.example.com/ok?token=secret",
+        ))
+        .await
+        .expect("ok call");
+    app.app
+        .send(http::Request::get("https://api.example.com/bad"))
+        .await
+        .expect("bad call");
+    app.wait_for_hooks().await;
+    let text = app.anonymous().get("/metrics").await.text();
+    assert!(
+        text.contains("tt_outbound_http_requests_total{host=\"api.example.com\",outcome=\"ok\"} 1"),
+        "{text}"
+    );
+    assert!(
+        text.contains(
+            "tt_outbound_http_requests_total{host=\"api.example.com\",outcome=\"http_error\"} 1"
+        ),
+        "{text}"
+    );
+    assert!(
+        !text.contains("secret") && !text.contains("/ok?token"),
+        "{text}"
+    );
 }
 
 #[tokio::test]
@@ -1797,8 +1961,8 @@ async fn shutdown_flushes_metrics_spans_and_errors_and_reset_clears_samples() {
         .await
         .expect("error");
 
-    // shutdown sends now, whatever the interval says.
-    twb_monitoring::shutdown(&app.app).await.expect("shutdown");
+    // A clean stop runs the stop hook, which sends now, whatever the interval says.
+    app.app.shutdown().await;
     standin.assert_clean();
     assert_eq!(standin.count("/v1/metrics"), 1);
     assert_eq!(standin.count("/v1/traces"), 1);

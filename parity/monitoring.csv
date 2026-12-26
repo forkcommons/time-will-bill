@@ -1,21 +1,21 @@
 id,where,note
-F12820,"none:SQLAlchemy engine hook for query profiling, the new program reads SQLite with rusqlite and logs with tracing",
-F12821,"none:Flask before_request query count, the new program logs with tracing",
-F12822,"none:SQLAlchemy engine hook for slow query logging, the new program reads SQLite with rusqlite and logs with tracing",
-F12823,"none:SQLAlchemy engine hook for slow query logging, the new program reads SQLite with rusqlite and logs with tracing",
-F12824,"none:SQLAlchemy engine hook for query counting, the new program reads SQLite with rusqlite and logs with tracing",
-F12825,"none:Flask before_request query count reset, the new program logs with tracing",
+F12820,test:twb-core::a_slow_request_is_logged_with_its_route_pattern_and_query_count;setting:perf_query_profile,"core request scope counts the SQL statements of a request when the profile setting is on"
+F12821,test:twb-core::a_slow_request_is_logged_with_its_route_pattern_and_query_count;setting:perf_query_profile,"core request scope starts each count at 0"
+F12822,test:twb-core::a_slow_query_is_logged_with_its_sql_text_only_and_never_its_values;setting:slow_query_log_ms,"SQLite profile callback; SQL text and time only, never the values"
+F12823,test:twb-core::a_slow_query_is_logged_with_its_sql_text_only_and_never_its_values;setting:slow_query_log_ms,"SQLite profile callback gives the duration of each statement"
+F12824,test:twb-core::a_slow_request_is_logged_with_its_route_pattern_and_query_count;setting:perf_query_profile,"SQLite profile callback counts statements inside a request"
+F12825,test:twb-core::a_slow_request_is_logged_with_its_route_pattern_and_query_count;setting:perf_query_profile,"core request scope resets the count at the start of a request"
 F12826,none:no usage statistics (plan line 102),old census debug switch
 F12827,test:twb-monitoring::env_bool_accepts_the_old_truthy_words;setting:enable_tracing;setting:enable_metrics,
-F12828,"none:SQLAlchemy slow-query log fields, the new program logs with tracing",
-F12829,"none:Flask request logging fields, the new program logs with tracing",
-F12830,"none:SQLAlchemy slow-query log fields, the new program logs with tracing",
+F12828,test:twb-core::a_slow_query_is_logged_with_its_sql_text_only_and_never_its_values;setting:slow_query_log_ms,"fields query and duration only; the values of parameters are never logged"
+F12829,none:old helper had no callers (empty shell) and took a Flask request id - the new program logs with tracing
+F12830,test:twb-core::a_slow_query_is_logged_with_its_sql_text_only_and_never_its_values;setting:slow_query_log_ms,"fields query and duration only; the values of parameters are never logged"
 F12831,none:no usage statistics (plan line 102),old PostHog export performance event
 F12832,none:no usage statistics (plan line 102),old PostHog performance event
 F12833,test:twb-monitoring::http_duration_boundaries_match_the_old_program;test:twb-monitoring::otel_export_sends_metrics_and_spans_to_the_stand_in,
 F12834,test:twb-monitoring::business_span_records_a_trace_and_traceparent;test:twb-monitoring::otel_export_sends_metrics_and_spans_to_the_stand_in,"public helper, tested; no area may call monitoring (last line), so production callers need a core/area hook (SHARED)"
-F12835,"none:Flask/SQLAlchemy query counting setup, the new program reads SQLite with rusqlite and logs with tracing",
-F12836,"none:Flask/SQLAlchemy slow query logging setup, the new program reads SQLite with rusqlite and logs with tracing",
+F12835,test:twb-core::a_slow_request_is_logged_with_its_route_pattern_and_query_count;setting:perf_query_profile,"built in core::perf; no Flask app needed"
+F12836,test:twb-core::a_slow_query_is_logged_with_its_sql_text_only_and_never_its_values;setting:slow_query_log_ms,"built in core::perf; no Flask app needed"
 F12837,test:twb-monitoring::otel_export_sends_metrics_and_spans_to_the_stand_in,metric exporter sends /v1/metrics
 F12838,test:twb-monitoring::otel_export_sends_metrics_and_spans_to_the_stand_in,span exporter sends /v1/traces
 F12839,test:twb-monitoring::shutdown_flushes_metrics_spans_and_errors_and_reset_clears_samples,
@@ -25,35 +25,35 @@ F12842,test:twb-monitoring::otel_export_sends_metrics_and_spans_to_the_stand_in,
 F12843,test:twb-monitoring::business_span_records_a_trace_and_traceparent,
 F12844,test:twb-monitoring::status_class_host_label_and_job_id_are_cut_as_before;test:twb-monitoring::otel_export_sends_metrics_and_spans_to_the_stand_in,
 F12845,setting:otel_exporter_otlp_endpoint;setting:otel_exporter_otlp_token;test:twb-monitoring::otel_export_sends_metrics_and_spans_to_the_stand_in,"""settings replace init; the export job starts when address and token are set"""
-F12846,"none:Flask request timing and query profiling hook, the new program logs with tracing",
-F12847,test:twb-monitoring::business_span_records_a_trace_and_traceparent,"""helper is built; adding the header to every core reply needs a core hook (SHARED)"""
+F12846,test:twb-core::a_slow_request_is_logged_with_its_route_pattern_and_query_count;setting:slow_request_log_ms;setting:slow_query_log_ms,"built in core::perf and the core request middleware"
+F12847,test:twb-monitoring::the_request_hook_counts_every_route_and_adds_traceparent_when_tracing_is_on,"core reply_headers hook calls otel::reply_traceparent_headers"
 F12848,test:twb-monitoring::install_id_is_made_once_and_user_id_never_goes_on_spans;test:twb-monitoring::otel_export_sends_metrics_and_spans_to_the_stand_in,
 F12849,test:twb-monitoring::export_allowed_and_connection_follow_the_settings,"""no cache: the settings are read at each export"""
 F12850,test:twb-monitoring::export_allowed_and_connection_follow_the_settings,
 F12851,test:twb-monitoring::export_allowed_and_connection_follow_the_settings,
-F12852,"none:Python logging helper with a Flask request id, the new program logs with tracing",
+F12852,none:old helper had no callers (empty shell) and took a Flask request id - the new program logs with tracing
 F12853,none:no usage statistics (plan line 102),old PostHog performance helper
-F12854,test:twb-monitoring::metrics_report_requests_jobs_and_outbound_calls;route:GET /metrics,records monitoring's own OTLP/Sentry calls; all core::http calls need a core hook (SHARED)
+F12854,test:twb-monitoring::metrics_report_requests_jobs_and_outbound_calls;test:twb-monitoring::the_outside_call_hook_counts_calls_of_core_http_with_the_host_only,"core::http calls the outside call hook for every area"
 F12855,none:no usage statistics (plan line 102),old PostHog performance helper
 F12856,test:twb-monitoring::otel_export_sends_metrics_and_spans_to_the_stand_in;test:twb-monitoring::events_and_tables_feed_the_old_business_metrics,"""job runs are read from core_job_runs by monitoring.export"""
 F12857,test:twb-monitoring::otel_export_sends_metrics_and_spans_to_the_stand_in,listener records export.* events; no area emits them yet (reports area is not built) (SHARED)
-F12858,test:twb-monitoring::otel_export_sends_metrics_and_spans_to_the_stand_in,"""callable by a core request middleware (SHARED)"""
+F12858,test:twb-monitoring::the_request_hook_counts_every_route_and_adds_traceparent_when_tracing_is_on;test:twb-monitoring::otel_export_sends_metrics_and_spans_to_the_stand_in,"called by the core request hook for every route"
 F12859,test:twb-monitoring::events_and_tables_feed_the_old_business_metrics;test:twb-monitoring::otel_export_sends_metrics_and_spans_to_the_stand_in,
 F12860,test:twb-monitoring::otel_export_sends_metrics_and_spans_to_the_stand_in,"public function, tested; bills emits invoice.created but no duration/operation (SHARED)"
 F12861,test:twb-monitoring::events_and_tables_feed_the_old_business_metrics;test:twb-monitoring::otel_export_sends_metrics_and_spans_to_the_stand_in,listener records report.* events; reports area is not built yet (SHARED)
 F12862,test:twb-monitoring::events_and_tables_feed_the_old_business_metrics;test:twb-monitoring::otel_export_sends_metrics_and_spans_to_the_stand_in,
 F12863,test:twb-monitoring::shutdown_flushes_metrics_spans_and_errors_and_reset_clears_samples,
 F12864,test:twb-monitoring::export_allowed_and_connection_follow_the_settings;test:twb-monitoring::otlp_connection_and_auth_header_follow_the_old_rules,
-F12865,test:twb-monitoring::shutdown_flushes_metrics_spans_and_errors_and_reset_clears_samples,"metric exporter shutdown; function built, server shutdown does not call it yet (SHARED)"
-F12866,test:twb-monitoring::shutdown_flushes_metrics_spans_and_errors_and_reset_clears_samples,"span exporter shutdown; function built, server shutdown does not call it yet (SHARED)"
+F12865,test:twb-monitoring::shutdown_flushes_metrics_spans_and_errors_and_reset_clears_samples,"clean stop hook of core calls monitoring::shutdown"
+F12866,test:twb-monitoring::shutdown_flushes_metrics_spans_and_errors_and_reset_clears_samples,"clean stop hook of core calls monitoring::shutdown"
 F12867,test:twb-monitoring::install_id_is_made_once_and_user_id_never_goes_on_spans,"""no detailed analytics opt-in (no usage statistics), so never a user id"""
 F12868,none:no usage statistics (plan line 102),old PostHog export performance
 F12869,none:no usage statistics (plan line 102),old PostHog performance tracking
 F12870,none:no usage statistics (plan line 102),old PostHog query performance tracking
-F12871,route:GET /metrics;test:twb-monitoring::metrics_report_requests_jobs_and_outbound_calls,request counters cover /metrics only until the core request hook (SHARED)
+F12871,test:twb-monitoring::the_request_hook_counts_every_route_and_adds_traceparent_when_tracing_is_on,"request counters cover every route through the core request hook"
 F12872,setting:otel_exporter_otlp_endpoint;test:twb-monitoring::otel_export_sends_metrics_and_spans_to_the_stand_in,
-F12873,"none:Flask request and SQLAlchemy query profiling hooks, the new program logs with tracing",
-F12874,"none:SQLAlchemy engine query logging hooks, the new program reads SQLite with rusqlite and logs with tracing",
+F12873,test:twb-core::a_slow_request_is_logged_with_its_route_pattern_and_query_count;setting:slow_request_log_ms;setting:perf_query_profile,"built in core::perf and the core request middleware (SHARED)"
+F12874,test:twb-core::a_slow_query_is_logged_with_its_sql_text_only_and_never_its_values;setting:slow_query_log_ms,"built in core::perf (SHARED)"
 F12875,test:twb-monitoring::otel_export_sends_metrics_and_spans_to_the_stand_in,"""timetracker.active_timers gauge from time_entries"""
 F12876,test:twb-monitoring::otel_export_sends_metrics_and_spans_to_the_stand_in,"""service.version is the program version"""
 F12877,test:twb-monitoring::otlp_connection_and_auth_header_follow_the_old_rules,
@@ -69,11 +69,11 @@ F12886,test:twb-monitoring::otlp_connection_and_auth_header_follow_the_old_rules
 F12887,test:twb-monitoring::status_class_host_label_and_job_id_are_cut_as_before,
 F12888,merged:F12865,"""Python OTel provider shutdown; shutdown flushes and stops cleanly"""
 F12889,test:twb-monitoring::status_class_host_label_and_job_id_are_cut_as_before,
-F12890,route:GET /metrics;test:twb-monitoring::metrics_report_requests_jobs_and_outbound_calls;screen:/settings/monitoring,key via X-Metrics-Token or ?token= when metrics_token is set; request counts cover /metrics only until the core hook (SHARED)
-F12891,"none:SQLAlchemy engine event hook, the new program reads SQLite with rusqlite and logs with tracing",
-F12892,"none:SQLAlchemy engine event hook, the new program reads SQLite with rusqlite and logs with tracing",
-F12893,"none:SQLAlchemy engine event hook, the new program reads SQLite with rusqlite and logs with tracing",
-F12894,"none:SQLAlchemy engine event hook, the new program reads SQLite with rusqlite and logs with tracing",
+F12890,test:twb-monitoring::the_request_hook_counts_every_route_and_adds_traceparent_when_tracing_is_on;screen:/settings/monitoring,key via X-Metrics-Token or ?token= when metrics_token is set; request counts cover every route through the core hook
+F12891,test:twb-core::a_slow_query_is_logged_with_its_sql_text_only_and_never_its_values;setting:slow_query_log_ms,"SQLite profile callback in core::perf"
+F12892,test:twb-core::a_slow_request_is_logged_with_its_route_pattern_and_query_count;setting:perf_query_profile,"SQLite profile callback in core::perf"
+F12893,test:twb-core::a_slow_query_is_logged_with_its_sql_text_only_and_never_its_values;setting:slow_query_log_ms,"SQLite profile callback in core::perf"
+F12894,test:twb-core::a_slow_request_is_logged_with_its_route_pattern_and_query_count;setting:perf_query_profile,"SQLite profile callback in core::perf"
 F12895,setting:deployment_env;test:twb-monitoring::export_allowed_and_connection_follow_the_settings,
 F12896,setting:enable_metrics;test:twb-monitoring::export_allowed_and_connection_follow_the_settings,
 F12897,setting:enable_tracing;test:twb-monitoring::export_allowed_and_connection_follow_the_settings,
@@ -84,4 +84,4 @@ F12901,setting:otel_exporter_otlp_endpoint;test:twb-monitoring::otel_export_send
 F12902,setting:otel_exporter_otlp_token;test:twb-monitoring::otlp_connection_and_auth_header_follow_the_old_rules,
 F12903,setting:otel_metrics_export_interval_ms;test:twb-monitoring::otel_export_sends_metrics_and_spans_to_the_stand_in,
 F12904,setting:sentry_dsn;test:twb-monitoring::sentry_sends_error_reports_to_the_stand_in;screen:/settings/monitoring,
-F12905,setting:sentry_traces_rate;screen:/settings/monitoring,"""stored and shown; tracing every request needs the core request hook (SHARED)"""
+F12905,setting:sentry_traces_rate;screen:/settings/monitoring,"stored and shown; the request hook is in place but Sentry request transactions are not built"

@@ -5,7 +5,8 @@
 //! settings. Exports go to `{base}/v1/traces` and `{base}/v1/metrics` with
 //! `Content-Type: application/json` (see tools/services/opentelemetry/SOURCE.md).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{LazyLock, RwLock};
 use std::time::Duration;
 
 use rusqlite::params;
@@ -19,6 +20,55 @@ use crate::store;
 
 tokio::task_local! {
     static CURRENT_TRACE: (String, String);
+}
+
+/// Remembered for the reply header, which must be quick and cannot wait for a query. Kept by
+/// program (its shared state), so that two programs in one process (tests) do not share it.
+static TRACING_ON: LazyLock<RwLock<HashMap<usize, bool>>> =
+    LazyLock::new(|| RwLock::new(HashMap::new()));
+
+/// Remembers whether tracing is on for a program.
+pub fn set_tracing_cached_for(instance: usize, on: bool) {
+    TRACING_ON
+        .write()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(instance, on);
+}
+
+/// Remembers whether tracing is on for the program of this app.
+pub fn set_tracing_cached(app: &App, on: bool) {
+    set_tracing_cached_for(app.instance_id(), on);
+}
+
+/// True when tracing was on at the last check for the program of this app.
+pub fn tracing_cached(app: &App) -> bool {
+    TRACING_ON
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&app.instance_id())
+        .copied()
+        .unwrap_or(false)
+}
+
+/// Reads whether tracing is on and remembers it for the reply header.
+pub async fn refresh_tracing_cache(app: &App) -> Result<bool> {
+    let on = app.read(is_otel_tracing_active).await?;
+    set_tracing_cached(app, on);
+    Ok(on)
+}
+
+/// The `traceparent` header of a reply when tracing is on, else nothing. It is made without a
+/// query so the reply does not wait.
+pub fn reply_traceparent_headers(app: &App) -> Vec<(String, String)> {
+    if !tracing_cached(app) {
+        return Vec::new();
+    }
+    let trace_id = store::random_hex(16);
+    let span_id = store::random_hex(8);
+    vec![(
+        "traceparent".to_owned(),
+        format!("00-{trace_id}-{span_id}-01"),
+    )]
 }
 
 /// The auth headers of the collector.
@@ -992,9 +1042,14 @@ async fn export_all(app: &App, force: bool) -> Result<()> {
 
 /// The job calls this: exports when the interval of the office setting has passed.
 pub async fn export_if_due(app: &App) -> Result<()> {
-    let active = app
-        .read(|r| Ok(is_otel_tracing_active(r)? || is_otel_metrics_active(r)?))
+    let (tracing, active) = app
+        .read(|r| {
+            let tracing = is_otel_tracing_active(r)?;
+            let active = tracing || is_otel_metrics_active(r)?;
+            Ok((tracing, active))
+        })
         .await?;
+    set_tracing_cached(app, tracing);
     if !active {
         return Ok(());
     }
@@ -1023,19 +1078,7 @@ pub async fn flush(app: &App) -> Result<()> {
     export_all(app, true).await
 }
 
-/// Sends a request and records the old outbound HTTP Prometheus metrics of its host.
+/// Sends a request. The outside call hook of core records every call of `core::http`.
 pub(crate) async fn send_observed(app: &App, request: Request) -> Result<twb_core::http::Reply> {
-    let host = rules::host_from_url(&request.url);
-    let started = std::time::Instant::now();
-    let result = app.send(request).await;
-    let elapsed = started.elapsed().as_secs_f64();
-    let outcome = match &result {
-        Ok(reply) if (200..300).contains(&reply.status) => "ok",
-        Ok(_) => "http_error",
-        Err(_) => "error",
-    };
-    if let Err(e) = metrics::observe_outbound_http(app, &host, outcome, elapsed).await {
-        tracing::warn!("could not record outbound HTTP metric: {}", e.message);
-    }
-    result
+    app.send(request).await
 }
