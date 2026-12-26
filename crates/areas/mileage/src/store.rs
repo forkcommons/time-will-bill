@@ -388,22 +388,7 @@ pub fn summary_mileage(
         Some(scope.user_id)
     };
     // Old get_total_distance: status approved or reimbursed, date range, one person.
-    let mut q = r.prepare(
-        "SELECT COALESCE(SUM(distance_km), 0) FROM mileage
-         WHERE status IN ('approved', 'reimbursed')
-           AND (?1 IS NULL OR user_id = ?1)
-           AND (?2 IS NULL OR trip_date >= ?2)
-           AND (?3 IS NULL OR trip_date <= ?3)",
-    )?;
-    let total_distance: Dec4 = q.query_row(
-        params![
-            owner,
-            f.start_date.map(|d| d.to_string()),
-            f.end_date.map(|d| d.to_string())
-        ],
-        |x| x.get(0),
-    )?;
-    drop(q);
+    let total_distance = total_distance_km(r, owner, f.start_date, f.end_date)?;
     // Old total_amount: status approved or reimbursed, doubled for a round trip.
     let mut q = r.prepare(
         "SELECT COALESCE(SUM(calculated_amount * CASE WHEN is_round_trip = 1 THEN 2 ELSE 1 END), 0)

@@ -1138,3 +1138,61 @@ async fn export_of_user_helpers_give_the_old_shape() {
     assert_eq!(p["description"], "Brussels trip");
     assert_eq!(p["date"], "2026-06-01");
 }
+
+#[tokio::test]
+async fn pending_lists_and_total_distance_cover_the_old_helpers() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let ann = app.manager().await;
+    let bob = app.manager().await;
+    create_rate(&admin, brussels_rate()).await;
+    let first = create_mileage(&ann, mileage_body()).await;
+    let second = create_mileage(&ann, mileage_body()).await;
+    let bobs = create_mileage(&bob, mileage_body()).await;
+    admin
+        .post(&format!("{MILEAGE}/{first}/approve"), json!({}))
+        .await;
+    let _ = second;
+    let claim = create_per_diem(
+        &ann,
+        json!({
+            "trip_purpose": "Pending claim",
+            "start_date": "2026-06-01",
+            "end_date": "2026-06-03",
+            "country": "BE",
+            "city": "Brussels",
+            "full_days": 2
+        }),
+    )
+    .await;
+    let (pending, all_pending, pending_claims, all_claims, distance, all_mileage) = app
+        .read(move |r| {
+            Ok((
+                twb_mileage::store::pending_mileage(r, Some(ann.user_id))?,
+                twb_mileage::store::pending_mileage(r, None)?,
+                twb_mileage::store::pending_per_diems(r, Some(ann.user_id))?,
+                twb_mileage::store::pending_per_diems(r, None)?,
+                twb_mileage::store::total_distance_km(r, Some(ann.user_id), None, None)?,
+                twb_mileage::store::export_all_mileage(r)?,
+            ))
+        })
+        .await;
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].id, second);
+    assert_eq!(all_pending.len(), 2); // the second of Ann and Bob's entry
+    assert_eq!(pending_claims.len(), 1);
+    assert_eq!(pending_claims[0].id, claim);
+    assert_eq!(all_claims.len(), 1);
+    // Only the approved entry counts for the distance.
+    assert_eq!(distance, Dec4::parse("10.5").unwrap());
+    assert_eq!(all_mileage.len(), 3);
+    let _ = bobs;
+
+    // The summary uses the same distance and counts the entries of the list.
+    let summary = ann.get(&format!("{MILEAGE}/summary")).await;
+    assert_eq!(summary.status, 200, "{}", summary.json);
+    assert_eq!(summary.json["total_distance"], json!(10.5));
+    assert_eq!(summary.json["total_entries"], 2);
+    let all = app.read(twb_mileage::store::export_all_per_diem).await;
+    assert_eq!(all.len(), 1);
+}
