@@ -80,10 +80,27 @@ async fn open_tokens(app: &App, stored: &store::StoredIntegration) -> Result<(St
 }
 
 /// The access token of Google, renewed when it is about to run out (as `_refresh_token_if_needed`).
+/// With `force`, the token is renewed even when it does not look expired (after an HTTP 401).
 pub(crate) async fn google_access(app: &App, stored: &store::StoredIntegration) -> Result<String> {
+    google_access_with(app, stored, false).await
+}
+
+pub(crate) async fn google_access_fresh(
+    app: &App,
+    stored: &store::StoredIntegration,
+) -> Result<String> {
+    google_access_with(app, stored, true).await
+}
+
+async fn google_access_with(
+    app: &App,
+    stored: &store::StoredIntegration,
+    force: bool,
+) -> Result<String> {
     let (access, refresh) = open_tokens(app, stored).await?;
     let now = app.now();
-    if !access.is_empty()
+    if !force
+        && !access.is_empty()
         && stored
             .token_expires_at
             .is_some_and(|e| e > now.add_seconds(300))
@@ -91,7 +108,7 @@ pub(crate) async fn google_access(app: &App, stored: &store::StoredIntegration) 
         return Ok(access);
     }
     if refresh.is_empty() {
-        if !access.is_empty() {
+        if !force && !access.is_empty() {
             return Ok(access);
         }
         return Err(not_configured(
@@ -104,14 +121,30 @@ pub(crate) async fn google_access(app: &App, stored: &store::StoredIntegration) 
             "Google Calendar OAuth credentials are not configured. Ask an administrator to add them in the settings.",
         ));
     }
-    let (new_access, expires) = google::refresh(app, &client_id, &client_secret, &refresh).await?;
+    let (new_access, new_refresh, expires) =
+        match google::refresh(app, &client_id, &client_secret, &refresh).await {
+            Ok(value) => value,
+            Err(e) if e.code == "revoked" => {
+                let id = stored.integration.id;
+                let message = e.message.clone();
+                app.write(move |tx| store::revoke_tokens(tx, id)).await?;
+                return Err(Error::new(StatusCode::BAD_GATEWAY, "revoked", message));
+            }
+            Err(e) => return Err(e),
+        };
     let id = stored.integration.id;
-    let sealed = new_access.clone();
+    let sealed_access = new_access.clone();
     app.write(move |tx| {
-        let sealed = tx.seal(&sealed)?;
+        let sealed = tx.seal(&sealed_access)?;
+        let sealed_refresh = match &new_refresh {
+            Some(token) => Some(tx.seal(token)?),
+            None => None,
+        };
         tx.execute(
-            "UPDATE calendar_integrations SET access_token = ?1, token_expires_at = ?2, updated_at = ?3 WHERE id = ?4",
-            params![sealed, expires, tx.now(), id],
+            "UPDATE calendar_integrations SET access_token = ?1,
+                 refresh_token = coalesce(?2, refresh_token), token_expires_at = ?3, updated_at = ?4
+             WHERE id = ?5",
+            params![sealed, sealed_refresh, expires, tx.now(), id],
         )?;
         Ok(())
     })
@@ -121,9 +154,25 @@ pub(crate) async fn google_access(app: &App, stored: &store::StoredIntegration) 
 
 /// The access token of Microsoft Graph for Outlook Calendar.
 pub(crate) async fn outlook_access(app: &App, stored: &store::StoredIntegration) -> Result<String> {
+    outlook_access_with(app, stored, false).await
+}
+
+pub(crate) async fn outlook_access_fresh(
+    app: &App,
+    stored: &store::StoredIntegration,
+) -> Result<String> {
+    outlook_access_with(app, stored, true).await
+}
+
+async fn outlook_access_with(
+    app: &App,
+    stored: &store::StoredIntegration,
+    force: bool,
+) -> Result<String> {
     let (access, refresh) = open_tokens(app, stored).await?;
     let now = app.now();
-    if !access.is_empty()
+    if !force
+        && !access.is_empty()
         && stored
             .token_expires_at
             .is_some_and(|e| e > now.add_seconds(300))
@@ -131,7 +180,7 @@ pub(crate) async fn outlook_access(app: &App, stored: &store::StoredIntegration)
         return Ok(access);
     }
     if refresh.is_empty() {
-        if !access.is_empty() {
+        if !force && !access.is_empty() {
             return Ok(access);
         }
         return Err(not_configured(
@@ -145,7 +194,16 @@ pub(crate) async fn outlook_access(app: &App, stored: &store::StoredIntegration)
         ));
     }
     let (new_access, new_refresh, expires) =
-        outlook::refresh(app, &client_id, &client_secret, &tenant, &refresh).await?;
+        match outlook::refresh(app, &client_id, &client_secret, &tenant, &refresh).await {
+            Ok(value) => value,
+            Err(e) if e.code == "revoked" => {
+                let id = stored.integration.id;
+                let message = e.message.clone();
+                app.write(move |tx| store::revoke_tokens(tx, id)).await?;
+                return Err(Error::new(StatusCode::BAD_GATEWAY, "revoked", message));
+            }
+            Err(e) => return Err(e),
+        };
     let id = stored.integration.id;
     let access_to_store = new_access.clone();
     app.write(move |tx| {
@@ -690,7 +748,8 @@ pub async fn sync_integration(app: &App, integration_id: i64) -> Result<SyncResu
     let time_min = now.add_seconds(-settings.lookback_days.max(0) * 86400);
     let time_max = now.add_seconds(settings.lookahead_days.max(0) * 86400);
 
-    let mut fetched: Vec<net::FetchedEvent> = Vec::new();
+    let identity = settings.email.clone().or_else(|| settings.username.clone());
+    let mut fetch = net::FetchResult::default();
     let mut exported = 0i64;
     let mut export_errors: Vec<String> = Vec::new();
     let mut link_changes: Vec<LinkChange> = Vec::new();
@@ -717,7 +776,7 @@ pub async fn sync_integration(app: &App, integration_id: i64) -> Result<SyncResu
                 }
             };
             let text = String::from_utf8_lossy(&bytes).into_owned();
-            fetched = ics::read_events(&text);
+            fetch = net::FetchResult::full(ics::read_events(&text, identity.as_deref()));
         }
         rules::Provider::IcsFeed => {
             let Some(url) = settings.feed_url.clone() else {
@@ -725,7 +784,9 @@ pub async fn sync_integration(app: &App, integration_id: i64) -> Result<SyncResu
                     .await;
             };
             match ics::fetch_feed(app, &url).await {
-                Ok(text) => fetched = ics::read_events(&text),
+                Ok(text) => {
+                    fetch = net::FetchResult::full(ics::read_events(&text, identity.as_deref()));
+                }
                 Err(e) => return failure_message(app, integration_id, e.message).await,
             }
         }
@@ -775,8 +836,17 @@ pub async fn sync_integration(app: &App, integration_id: i64) -> Result<SyncResu
                 .await;
             };
             if direction.includes_import() {
-                match caldav::fetch_events(app, &creds, &calendar_url, time_min, time_max).await {
-                    Ok(events) => fetched = events,
+                match caldav::fetch_events(
+                    app,
+                    &creds,
+                    &calendar_url,
+                    time_min,
+                    time_max,
+                    identity.as_deref(),
+                )
+                .await
+                {
+                    Ok(events) => fetch = events,
                     Err(e) => return failure_message(app, integration_id, e.message).await,
                 }
             }
@@ -793,7 +863,7 @@ pub async fn sync_integration(app: &App, integration_id: i64) -> Result<SyncResu
             }
         }
         rules::Provider::Google => {
-            let access = match google_access(app, &stored).await {
+            let mut access = match google_access(app, &stored).await {
                 Ok(token) => token,
                 Err(e) => return failure_message(app, integration_id, e.message).await,
             };
@@ -802,8 +872,35 @@ pub async fn sync_integration(app: &App, integration_id: i64) -> Result<SyncResu
                 .clone()
                 .unwrap_or_else(|| "primary".to_owned());
             if direction.includes_import() {
-                match google::fetch_events(app, &access, &calendar_id, time_min, time_max).await {
-                    Ok(events) => fetched = events,
+                let result = match google::fetch_events(
+                    app,
+                    &access,
+                    &calendar_id,
+                    time_min,
+                    time_max,
+                    stored.sync_token.as_deref(),
+                )
+                .await
+                {
+                    Err(e) if e.code == "google_unauthorized" => {
+                        access = match google_access_fresh(app, &stored).await {
+                            Ok(token) => token,
+                            Err(e) => return failure_message(app, integration_id, e.message).await,
+                        };
+                        google::fetch_events(
+                            app,
+                            &access,
+                            &calendar_id,
+                            time_min,
+                            time_max,
+                            stored.sync_token.as_deref(),
+                        )
+                        .await
+                    }
+                    other => other,
+                };
+                match result {
+                    Ok(events) => fetch = events,
                     Err(e) => return failure_message(app, integration_id, e.message).await,
                 }
             }
@@ -820,7 +917,7 @@ pub async fn sync_integration(app: &App, integration_id: i64) -> Result<SyncResu
             }
         }
         rules::Provider::Outlook => {
-            let access = match outlook_access(app, &stored).await {
+            let mut access = match outlook_access(app, &stored).await {
                 Ok(token) => token,
                 Err(e) => return failure_message(app, integration_id, e.message).await,
             };
@@ -829,8 +926,35 @@ pub async fn sync_integration(app: &App, integration_id: i64) -> Result<SyncResu
                 .clone()
                 .unwrap_or_else(|| "calendar".to_owned());
             if direction.includes_import() {
-                match outlook::fetch_events(app, &access, time_min, time_max).await {
-                    Ok(events) => fetched = events,
+                let result = match outlook::fetch_events(
+                    app,
+                    &access,
+                    &calendar_id,
+                    time_min,
+                    time_max,
+                    stored.sync_token.as_deref(),
+                )
+                .await
+                {
+                    Err(e) if e.code == "outlook_unauthorized" => {
+                        access = match outlook_access_fresh(app, &stored).await {
+                            Ok(token) => token,
+                            Err(e) => return failure_message(app, integration_id, e.message).await,
+                        };
+                        outlook::fetch_events(
+                            app,
+                            &access,
+                            &calendar_id,
+                            time_min,
+                            time_max,
+                            stored.sync_token.as_deref(),
+                        )
+                        .await
+                    }
+                    other => other,
+                };
+                match result {
+                    Ok(events) => fetch = events,
                     Err(e) => return failure_message(app, integration_id, e.message).await,
                 }
             }
@@ -850,9 +974,18 @@ pub async fn sync_integration(app: &App, integration_id: i64) -> Result<SyncResu
     let mut proposed = 0i64;
     let mut skipped = 0i64;
     let errors = export_errors;
-    if direction.includes_import() && !fetched.is_empty() {
-        let mut meetings = Vec::with_capacity(fetched.len());
-        for event in fetched {
+    let token_update: Option<Option<String>> = if direction.includes_import()
+        && matches!(provider, rules::Provider::Google | rules::Provider::Outlook)
+    {
+        Some(fetch.next_token.clone())
+    } else {
+        None
+    };
+    if direction.includes_import() {
+        let mut meetings = Vec::with_capacity(fetch.events.len());
+        let mut keep_ids = std::collections::HashSet::with_capacity(fetch.events.len());
+        for event in fetch.events {
+            keep_ids.insert(event.external_id.clone());
             if is_own_event(&event) {
                 skipped += 1;
                 continue;
@@ -867,9 +1000,24 @@ pub async fn sync_integration(app: &App, integration_id: i64) -> Result<SyncResu
                 all_day: event.all_day,
             });
         }
+        let deleted_ids = fetch.deleted_ids;
+        let full_window = fetch.full.then_some((time_min, time_max));
         let saved = app
             .write(move |tx| {
-                store::upsert_proposals(tx, integration_id, user_id, provider, &meetings)
+                let saved = store::upsert_proposals(
+                    tx,
+                    integration_id,
+                    user_id,
+                    provider,
+                    &meetings,
+                    &deleted_ids,
+                    &keep_ids,
+                    full_window,
+                )?;
+                if let Some(token) = &token_update {
+                    store::set_sync_token(tx, integration_id, token.as_deref())?;
+                }
+                Ok(saved)
             })
             .await?;
         proposed += saved.created;
@@ -959,43 +1107,72 @@ pub async fn test_integration(app: &App, integration_id: i64) -> Result<TestResu
         return Ok(bad_test("Integration not configured".to_owned()));
     }
     let settings = integration.sync_settings.clone();
+    let identity = settings.email.clone().or_else(|| settings.username.clone());
     let result = match integration.provider {
         rules::Provider::Google => match google_access(app, &stored).await {
-            Ok(token) => match google::test_connection(app, &token).await {
-                Ok((message, calendars)) => ok_test(
-                    message,
-                    Some(
-                        calendars
-                            .into_iter()
-                            .map(|c| TestCalendar {
-                                id: c.id,
-                                name: c.name,
-                                primary: c.primary,
-                            })
-                            .collect(),
+            Ok(mut token) => {
+                let reply = match google::test_connection(app, &token).await {
+                    Err(e) if e.code == "google_unauthorized" => {
+                        match google_access_fresh(app, &stored).await {
+                            Ok(fresh) => {
+                                token = fresh;
+                                google::test_connection(app, &token).await
+                            }
+                            Err(e) => Err(e),
+                        }
+                    }
+                    other => other,
+                };
+                match reply {
+                    Ok((message, calendars)) => ok_test(
+                        message,
+                        Some(
+                            calendars
+                                .into_iter()
+                                .map(|c| TestCalendar {
+                                    id: c.id,
+                                    name: c.name,
+                                    primary: c.primary,
+                                })
+                                .collect(),
+                        ),
                     ),
-                ),
-                Err(e) => bad_test(e.message),
-            },
+                    Err(e) => bad_test(e.message),
+                }
+            }
             Err(e) => bad_test(e.message),
         },
         rules::Provider::Outlook => match outlook_access(app, &stored).await {
-            Ok(token) => match outlook::test_connection(app, &token).await {
-                Ok((message, calendars)) => ok_test(
-                    message,
-                    Some(
-                        calendars
-                            .into_iter()
-                            .map(|c| TestCalendar {
-                                id: c.id,
-                                name: c.name,
-                                primary: c.primary,
-                            })
-                            .collect(),
+            Ok(mut token) => {
+                let reply = match outlook::test_connection(app, &token).await {
+                    Err(e) if e.code == "outlook_unauthorized" => {
+                        match outlook_access_fresh(app, &stored).await {
+                            Ok(fresh) => {
+                                token = fresh;
+                                outlook::test_connection(app, &token).await
+                            }
+                            Err(e) => Err(e),
+                        }
+                    }
+                    other => other,
+                };
+                match reply {
+                    Ok((message, calendars)) => ok_test(
+                        message,
+                        Some(
+                            calendars
+                                .into_iter()
+                                .map(|c| TestCalendar {
+                                    id: c.id,
+                                    name: c.name,
+                                    primary: c.primary,
+                                })
+                                .collect(),
+                        ),
                     ),
-                ),
-                Err(e) => bad_test(e.message),
-            },
+                    Err(e) => bad_test(e.message),
+                }
+            }
             Err(e) => bad_test(e.message),
         },
         rules::Provider::Caldav => {
@@ -1038,6 +1215,7 @@ pub async fn test_integration(app: &App, integration_id: i64) -> Result<TestResu
                         url,
                         now.add_seconds(-86400),
                         now.add_seconds(86400),
+                        identity.as_deref(),
                     )
                     .await
                     {
@@ -1068,7 +1246,8 @@ pub async fn test_integration(app: &App, integration_id: i64) -> Result<TestResu
             None => bad_test("No ICS file uploaded yet.".to_owned()),
             Some(path) => match app.files().read(&path).await {
                 Ok(bytes) => {
-                    let events = ics::read_events(&String::from_utf8_lossy(&bytes));
+                    let events =
+                        ics::read_events(&String::from_utf8_lossy(&bytes), identity.as_deref());
                     ok_test(
                         format!("Read {} events from the ICS file.", events.len()),
                         None,
@@ -1081,7 +1260,7 @@ pub async fn test_integration(app: &App, integration_id: i64) -> Result<TestResu
             None => bad_test("The feed URL is not set.".to_owned()),
             Some(url) => match ics::fetch_feed(app, &url).await {
                 Ok(text) => {
-                    let events = ics::read_events(&text);
+                    let events = ics::read_events(&text, identity.as_deref());
                     ok_test(
                         format!("Read {} events from the calendar feed.", events.len()),
                         None,

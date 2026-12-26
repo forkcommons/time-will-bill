@@ -13,9 +13,9 @@ F10339,route:PUT /api/v1/calendar-integrations/{id};test:twb-calsync::caldav_syn
 F10340,route:PUT /api/v1/calendar-integrations/{id};test:twb-calsync::google_oauth_connect_callback_sync_refresh_and_disconnect,
 F10341,job:sync_calendar_integrations;test:twb-calsync::the_clock_job_syncs_due_connections_only,the job saves ok/synced/errors as last_sync_status and calendar_sync_events rows per connection
 F10342,route:POST /api/v1/calendar-integrations/{id}/sync;screen:/calendar/integrations/:id;test:twb-calsync::caldav_sync_proposes_meetings_and_accept_creates_one_time_entry_never_twice,"reply has success, message, sync_event, integration_id, sync_event_id and time_entry_id; the history keeps the rows"
-F10343,route:GET /api/v1/calendar-integrations/google/connect;test:twb-calsync::google_oauth_connect_callback_sync_refresh_and_disconnect,the four scopes of the old google_calendar_connector
-F10344,route:GET /api/v1/calendar-integrations/google/connect;test:twb-calsync::google_oauth_connect_callback_sync_refresh_and_disconnect,"the legacy Google scope list is covered by the connector scopes (calendar.readonly, calendar.events, openid, email)"
-F10345,route:GET /api/v1/calendar-integrations/outlook/connect;test:twb-calsync::outlook_oauth_graph_sync_leave_export_and_refresh,"Calendars.ReadWrite, offline_access, User.Read"
+F10343,route:GET /api/v1/calendar-integrations/google/connect;test:twb-calsync::google_oauth_connect_callback_sync_refresh_and_disconnect,four smallest scopes: calendar.events, calendar.calendarlist.readonly, openid, email
+F10344,route:GET /api/v1/calendar-integrations/google/connect;test:twb-calsync::google_oauth_connect_callback_sync_refresh_and_disconnect,"the legacy scope list covers less: calendar.readonly replaced by calendar.calendarlist.readonly"
+F10345,route:GET /api/v1/calendar-integrations/outlook/connect;test:twb-calsync::outlook_oauth_graph_sync_leave_export_and_refresh,"Calendars.ReadWrite, offline_access, User.Read with PKCE S256"
 F10346,test:twb-pdf::design_renders_every_element_kind_and_property,"PDF template vertical alignment is a PDF design property in crates/pdf, not calendar sync"
 F10347,screen:/calendar/integrations/caldav;screen:/calendar/integrations/:id,"three values: calendar_to_time_tracker, time_tracker_to_calendar, bidirectional"
 F10348,column:calendar_integrations.access_token,sealed with core::seal; a CalDAV password lives here as the old model stored it
