@@ -506,36 +506,23 @@ pub async fn auth_providers(c: Ctx) -> Result<Json<Value>> {
 }
 
 /// The hook of `POST /api/v1/auth/login`: LDAP checks the name and password when `auth_method`
-/// includes LDAP. When a sign-in service is lost, the last active administrator may still sign in
-/// with a local password (the base checks it).
+/// includes LDAP. With company sign-in only (`oidc`, `saml`, `ldap`), a local password never opens
+/// a session, not even for the last administrator. The way back is the one-time link that
+/// `twb setup-link` makes on the server computer.
 pub fn login_check(
     app: twb_core::App,
     username: String,
     password: String,
-    local_user_id: Option<i64>,
+    _local_user_id: Option<i64>,
     local_ok: bool,
 ) -> twb_core::registry::LoginCheckFuture {
     Box::pin(async move {
         let method: String = app.read(|r| r.setting(settings::AUTH_METHOD)).await?;
         let m = auth_method::normalize(Some(&method));
         let ldap_method = auth_method::auth_includes_ldap(Some(&method));
-        let last_admin = |id: i64| {
-            let app = app.clone();
-            async move {
-                app.read(move |r| {
-                    twb_users::external::would_lock_out_last_admin(r, id, false, false)
-                })
-                .await
-            }
-        };
         if !ldap_method {
-            // SSO-only: local passwords are refused, except for the last active administrator.
+            // SSO-only: local passwords are refused.
             if (m == "oidc" || m == "saml") && local_ok {
-                if let Some(id) = local_user_id
-                    && last_admin(id).await?
-                {
-                    return Ok(twb_core::LoginCheck::NotHandled);
-                }
                 return Ok(twb_core::LoginCheck::Refused);
             }
             return Ok(twb_core::LoginCheck::NotHandled);
@@ -544,14 +531,7 @@ pub fn login_check(
         if m == "all" && local_ok {
             return Ok(twb_core::LoginCheck::NotHandled);
         }
-        // "ldap" only: the last administrator keeps a way in with the local password.
-        if m == "ldap"
-            && local_ok
-            && let Some(id) = local_user_id
-            && last_admin(id).await?
-        {
-            return Ok(twb_core::LoginCheck::NotHandled);
-        }
+        // "ldap" only: never fall back to a local password, also not for the last administrator.
         let cfg = app.read(LdapConfig::from_reader).await?;
         let Some(ldap_auth) = ldap::authenticate(&cfg, &username, &password).await else {
             return Ok(if m == "ldap" {

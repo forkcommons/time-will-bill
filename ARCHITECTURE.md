@@ -42,6 +42,7 @@ An area may READ tables of any area with SQL. It may WRITE only its own tables. 
 - Lists: `page`, `per_page` (max 100), `sort`, `q`, reply `{items, total, page, per_page}` plus the old key where the old door had one.
 - Sign-in by cookie needs the `X-TWB` header on every change (against forged requests), on public routes too when there is a session. API keys use `Authorization: Bearer`; on a public route a key counts only when the route names a token scope the key has.
 - A person with `password_change_required` gets only `/api/v1/me`, `/api/v1/auth/change-password` and sign-out; on public routes they are nobody.
+- Company sign-in only (`auth_method` `oidc`, `saml` or `ldap`): a local password never opens a session or an app token. `none` signs in a person without a password, never an administrator. An account that signs in from outside never gets a local password. The way back when the sign-in service is lost: `twb setup-link` on the server computer prints a one-time link for an active administrator (`/sign-in#recovery=...`, 15 minutes, one use).
 - A screen that may not see a price gets `null`; a change that sends it back as `null` must leave the stored value.
 - List search and `twb_lower(..)` in SQL ignore case in every language; `lower` and `LIKE` of SQLite know only a to z.
 

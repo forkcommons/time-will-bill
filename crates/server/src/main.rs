@@ -12,7 +12,8 @@ use twb_core::{App, Options};
 const HELP: &str = "Time Will Bill
 
   twb [options]
-  twb setup-link [--data <folder>]   print the link for the first setup
+  twb setup-link [--data <folder>] [--user <name>] [--base <url>]
+      print the link for the first setup; after setup, a one-time sign-in link for an administrator
   twb backup [--data <folder>] [--to <file>]   make a full backup archive now
   twb restore [--data <folder>] <backup.zip>  restore a backup archive
       [--secret-key <file>] [--without-key]   when the backup was made with another secret key
@@ -43,6 +44,8 @@ struct Args {
     archive: Option<PathBuf>,
     secret_key: Option<PathBuf>,
     without_key: bool,
+    user: Option<String>,
+    base: Option<String>,
     print: Option<&'static str>,
 }
 
@@ -58,6 +61,8 @@ fn parse(
     let (mut backup, mut restore, mut to, mut archive) = (false, false, None, None);
     let mut secret_key = None;
     let mut without_key = false;
+    let mut user = None;
+    let mut base = None;
     while let Some(arg) = args.next() {
         let mut value = || args.next().ok_or_else(|| format!("{arg} needs a value"));
         match arg.as_str() {
@@ -66,6 +71,8 @@ fn parse(
             "--port" => port = Some(value()?),
             "--trusted-proxy" => proxies.push(value()?),
             "--to" | "-o" => to = Some(PathBuf::from(value()?)),
+            "--user" => user = Some(value()?),
+            "--base" => base = Some(value()?),
             "--secret-key" => secret_key = Some(PathBuf::from(value()?)),
             "--without-key" => without_key = true,
             "--no-browser" => browser = false,
@@ -126,6 +133,8 @@ fn parse(
         archive,
         secret_key,
         without_key,
+        user,
+        base,
         print,
     })
 }
@@ -195,18 +204,42 @@ fn data_folder(chosen: Option<PathBuf>) -> Result<PathBuf, String> {
     }
 }
 
-/// Only reads the file that the running program wrote: who may read the data folder may set up.
-fn print_setup_link(data: Option<PathBuf>) -> Result<(), String> {
-    let file = data_folder(data)?.join(twb_core::SETUP_LINK_FILE);
-    let link = std::fs::read_to_string(&file).map_err(|e| match e.kind() {
-        std::io::ErrorKind::NotFound => {
+/// Prints the link of the first setup while it is open. After the first setup, makes a one-time
+/// sign-in link for an active administrator on this computer (the way back when the company
+/// sign-in service cannot be reached). Who may read the data folder may run it.
+async fn print_setup_link(
+    data: Option<PathBuf>,
+    user: Option<String>,
+    base: Option<String>,
+) -> Result<(), String> {
+    let dir = data_folder(data)?;
+    let file = dir.join(twb_core::SETUP_LINK_FILE);
+    if let Ok(link) = std::fs::read_to_string(&file) {
+        println!("{}", link.trim());
+        return Ok(());
+    }
+    if !dir.join("twb.db").is_file() {
+        return Err(
             "There is no setup link: the setup is done, or the program has \
              not started with this data folder yet."
-                .to_owned()
-        }
-        _ => format!("cannot read {}: {e}", file.display()),
-    })?;
-    println!("{}", link.trim());
+                .to_owned(),
+        );
+    }
+    close_new_files();
+    let options = Options {
+        data_dir: dir,
+        trusted_proxies: Vec::new(),
+    };
+    let app = App::open(options, twb_server::areas())
+        .await
+        .map_err(|e| e.message)?;
+    let base = base.unwrap_or_else(|| "http://127.0.0.1:8088".to_owned());
+    let link = app
+        .recovery_link(&base, user.as_deref())
+        .await
+        .map_err(|e| e.message)?;
+    app.stop();
+    println!("{link}");
     Ok(())
 }
 
@@ -487,7 +520,17 @@ fn main() -> ExitCode {
         };
     }
     if args.setup_link {
-        return match print_setup_link(args.data) {
+        let runtime = match tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+        {
+            Ok(rt) => rt,
+            Err(e) => {
+                eprintln!("{e}");
+                return ExitCode::FAILURE;
+            }
+        };
+        return match runtime.block_on(print_setup_link(args.data, args.user, args.base)) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("{e}");

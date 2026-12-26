@@ -811,7 +811,7 @@ async fn sign_out_also_ends_the_session_at_the_oidc_provider() {
 }
 
 #[tokio::test]
-async fn the_last_administrator_keeps_a_local_password_when_the_sso_server_is_lost() {
+async fn the_last_administrator_gets_in_with_the_setup_link_when_the_sso_server_is_lost() {
     let app = app().await;
     let admin = app.admin().await;
     let member = app.member().await;
@@ -829,42 +829,66 @@ async fn the_last_administrator_keeps_a_local_password_when_the_sso_server_is_lo
     }
     let admin_name = admin.username.clone();
     let member_name = member.username.clone();
-    // OIDC only, with no provider reachable: the last administrator still gets in locally.
-    set(&app, "auth_method", "oidc").await;
     let anonymous = app.anonymous();
-    let refused = anonymous
-        .post(
-            "/api/v1/auth/login",
-            json!({"username": &member_name, "password": "a-local-password"}),
-        )
-        .await;
-    assert_eq!(refused.status, 401, "{}", refused.text());
-    let allowed = anonymous
-        .post(
-            "/api/v1/auth/login",
-            json!({"username": &admin_name, "password": "a-local-password"}),
-        )
-        .await;
-    assert_eq!(allowed.status, 200, "{}", allowed.text());
-    assert!(session_token(&allowed).is_some());
+    // OIDC only, with no provider reachable: no local password signs in, also not for the last admin.
+    set(&app, "auth_method", "oidc").await;
+    for name in [&admin_name, &member_name] {
+        let refused = anonymous
+            .post(
+                "/api/v1/auth/login",
+                json!({"username": name, "password": "a-local-password"}),
+            )
+            .await;
+        assert_eq!(refused.status, 401, "{}", refused.text());
+    }
 
     // LDAP only, with the LDAP server unreachable: the same rule holds.
     set(&app, "auth_method", "ldap").await;
     set(&app, "ldap_host", "127.0.0.1").await;
     set(&app, "ldap_port", "1").await;
     set(&app, "ldap_timeout", "1").await;
-    let allowed = anonymous
-        .post(
-            "/api/v1/auth/login",
-            json!({"username": &admin_name, "password": "a-local-password"}),
-        )
+    for name in [&admin_name, &member_name] {
+        let refused = anonymous
+            .post(
+                "/api/v1/auth/login",
+                json!({"username": name, "password": "a-local-password"}),
+            )
+            .await;
+        assert_eq!(refused.status, 401, "{}", refused.text());
+    }
+
+    // The way back: the setup-link command on the server computer makes a one-time link for an
+    // active administrator. It opens a session once.
+    let link = app
+        .app
+        .recovery_link("http://office.test", Some(&admin_name))
+        .await
+        .expect("a one-time link");
+    let code = link
+        .split_once("#recovery=")
+        .map(|(_, c)| c.to_owned())
+        .expect("the code behind #");
+    let reply = anonymous
+        .post("/api/v1/auth/recovery", json!({"code": code}))
         .await;
-    assert_eq!(allowed.status, 200, "{}", allowed.text());
-    let refused = anonymous
-        .post(
-            "/api/v1/auth/login",
-            json!({"username": &member_name, "password": "a-local-password"}),
-        )
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    let token = session_token(&reply).expect("session cookie");
+    let me = ok_json(
+        client_with_session(&app, &token).get("/api/v1/me").await,
+        200,
+    )
+    .await;
+    assert_eq!(me["user"]["username"], admin_name);
+    // One time only.
+    let again = anonymous
+        .post("/api/v1/auth/recovery", json!({"code": code}))
         .await;
-    assert_eq!(refused.status, 401, "{}", refused.text());
+    assert_eq!(again.status, 401, "{}", again.text());
+    // A one-time link is never made for a person who is not an administrator.
+    assert!(
+        app.app
+            .recovery_link("http://office.test", Some(&member_name))
+            .await
+            .is_err()
+    );
 }
