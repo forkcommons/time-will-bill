@@ -113,6 +113,7 @@ pub fn area() -> Area {
                 "/api/v1/mileage",
                 Need::signed_in()
                     .shows(OWN_MONEY_MILEAGE)
+                    .takes(OWN_MONEY_MILEAGE)
                     .token("write:mileage"),
                 api::create_mileage,
             )
@@ -120,6 +121,7 @@ pub fn area() -> Area {
                 "/api/v1/mileage/{id}",
                 Need::signed_in()
                     .shows(OWN_MONEY_MILEAGE)
+                    .takes(OWN_MONEY_MILEAGE)
                     .token("write:mileage"),
                 api::update_mileage,
             )
@@ -127,6 +129,7 @@ pub fn area() -> Area {
                 "/api/v1/mileage/{id}",
                 Need::signed_in()
                     .shows(OWN_MONEY_MILEAGE)
+                    .takes(OWN_MONEY_MILEAGE)
                     .token("write:mileage"),
                 api::update_mileage,
             )
@@ -183,7 +186,9 @@ pub fn area() -> Area {
             )
             .post(
                 "/api/v1/mileage/gps/{track_id}/expense",
-                Need::signed_in().shows(OWN_MONEY_MILEAGE),
+                Need::signed_in()
+                    .shows(OWN_MONEY_MILEAGE)
+                    .takes(OWN_MONEY_MILEAGE),
                 api::gps_expense,
             )
             // --- Per diem (old /api/v1/per-diems and the old screens) ---
@@ -233,6 +238,7 @@ pub fn area() -> Area {
                 "/api/v1/per-diems",
                 Need::signed_in()
                     .shows(OWN_MONEY_PER_DIEM)
+                    .takes(OWN_MONEY_PER_DIEM)
                     .token("write:per_diem")
                     .module("per_diem"),
                 api::create_per_diem,
@@ -241,6 +247,7 @@ pub fn area() -> Area {
                 "/api/v1/per-diems/{id}",
                 Need::signed_in()
                     .shows(OWN_MONEY_PER_DIEM)
+                    .takes(OWN_MONEY_PER_DIEM)
                     .token("write:per_diem")
                     .module("per_diem"),
                 api::update_per_diem,
@@ -249,6 +256,7 @@ pub fn area() -> Area {
                 "/api/v1/per-diems/{id}",
                 Need::signed_in()
                     .shows(OWN_MONEY_PER_DIEM)
+                    .takes(OWN_MONEY_PER_DIEM)
                     .token("write:per_diem")
                     .module("per_diem"),
                 api::update_per_diem,

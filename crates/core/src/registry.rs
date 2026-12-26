@@ -49,6 +49,10 @@ pub struct Need {
     /// Reply keys that stay visible to a person without `see_prices` on this door. Only for doors
     /// that give the person's own rows or the rows they may approve.
     pub shows: &'static [&'static str],
+    /// Price or cost keys that this door still takes from a person without `see_prices` or
+    /// `see_costs` (a saved form sends them back, or the person sets a price of an own row).
+    /// Every other price or cost key is taken out of the request body before the handler sees it.
+    pub takes: &'static [&'static str],
     /// When set, the door handles `Idempotency-Key` for API keys with this scope.
     pub idempotency: Option<&'static str>,
     /// No 20 MB body limit. The handler reads the body itself and limits it.
@@ -63,6 +67,7 @@ impl Need {
             module: None,
             before_setup: false,
             shows: &[],
+            takes: &[],
             idempotency: None,
             streamed_body: false,
         }
@@ -115,6 +120,13 @@ impl Need {
     /// rows they may approve.
     pub const fn shows(mut self, keys: &'static [&'static str]) -> Self {
         self.shows = keys;
+        self
+    }
+
+    /// Price or cost keys that this door takes from a person who may not see them. Use it only on a
+    /// door that sets the price or cost of the person's own row or of a row they may change.
+    pub const fn takes(mut self, keys: &'static [&'static str]) -> Self {
+        self.takes = keys;
         self
     }
 
@@ -850,6 +862,20 @@ impl Registry {
                     route.method, route.path
                 ));
             }
+            for key in route.need.takes {
+                if !r.all_price_keys.contains(*key) && !r.all_cost_keys.contains(*key) {
+                    errors.push(format!(
+                        "{area}: {} {} takes {key}, which is not a price or cost key",
+                        route.method, route.path
+                    ));
+                }
+            }
+            if !route.need.takes.is_empty() && matches!(route.need.rule, Rule::Public(_)) {
+                errors.push(format!(
+                    "{area}: {} {} is public and cannot take prices",
+                    route.method, route.path
+                ));
+            }
         }
         for (area, rule) in used {
             let wanted: &[&str] = match &rule {
@@ -1001,6 +1027,33 @@ mod tests {
             fails(Area::new("a").price_keys(&["amount"]).routes(|r| r.get(
                 "/x",
                 Need::public("open").shows(&["amount"]),
+                door
+            )))
+            .contains("public")
+        );
+        // A taken key must be a price or cost key, and an open door cannot take prices.
+        assert!(
+            fails(Area::new("a").routes(|r| r.post(
+                "/x",
+                Need::signed_in().takes(&["amount"]),
+                door
+            )))
+            .contains("amount")
+        );
+        assert!(
+            Registry::build(vec![
+                Area::new("a").cost_keys(&["margin"]).routes(|r| r.post(
+                    "/x",
+                    Need::signed_in().takes(&["margin"]),
+                    door
+                ))
+            ])
+            .is_ok()
+        );
+        assert!(
+            fails(Area::new("a").price_keys(&["amount"]).routes(|r| r.post(
+                "/x",
+                Need::public("open").takes(&["amount"]),
                 door
             )))
             .contains("public")

@@ -7,6 +7,7 @@ import type { ItemDetail, PurchaseOrder } from "./types/index.ts";
 
 interface Row {
   key: number;
+  id: number | null;
   stock_item_id: string;
   supplier_stock_item_id: number | null;
   description: string;
@@ -19,7 +20,7 @@ interface Row {
 let nextKey = 1;
 
 function blankRow(): Row {
-  return { key: nextKey++, stock_item_id: "", supplier_stock_item_id: null, description: "", quantity_ordered: "1", unit_cost: "", warehouse_id: "", supplier_sku: "" };
+  return { key: nextKey++, id: null, stock_item_id: "", supplier_stock_item_id: null, description: "", quantity_ordered: "1", unit_cost: "", warehouse_id: "", supplier_sku: "" };
 }
 
 interface Initial {
@@ -85,11 +86,12 @@ function OrderForm({ editing, orderId, initial }: { editing: boolean; orderId: s
       notes: values.notes || null,
       internal_notes: values.internal_notes || null,
       items: rows.map((r) => ({
+        id: r.id,
         stock_item_id: r.stock_item_id ? Number(r.stock_item_id) : null,
         supplier_stock_item_id: r.supplier_stock_item_id,
         description: r.description,
         quantity_ordered: r.quantity_ordered || "1",
-        unit_cost: r.unit_cost || "0",
+        unit_cost: r.unit_cost === "" ? null : r.unit_cost,
         warehouse_id: r.warehouse_id ? Number(r.warehouse_id) : null,
         supplier_sku: r.supplier_sku || null,
       })),
@@ -154,7 +156,7 @@ function OrderForm({ editing, orderId, initial }: { editing: boolean; orderId: s
                   </label>
                   <label className="field">
                     <span>{t("Unit Cost")}</span>
-                    <input className="num-input" inputMode="decimal" required value={row.unit_cost} onChange={(e) => setRow(row.key, { unit_cost: e.target.value })} />
+                    <input className="num-input" inputMode="decimal" required={row.id === null} value={row.unit_cost} onChange={(e) => setRow(row.key, { unit_cost: e.target.value })} />
                   </label>
                   <label className="field">
                     <span>{t("Warehouse")}</span>
@@ -208,6 +210,7 @@ export default function PurchaseOrderFormPage() {
     const order = detail.data.purchase_order;
     const rows: Row[] = order.items.map((item) => ({
       key: nextKey++,
+      id: item.id,
       stock_item_id: item.stock_item_id === null ? "" : String(item.stock_item_id),
       supplier_stock_item_id: item.supplier_stock_item_id,
       description: item.description,
@@ -228,6 +231,7 @@ export default function PurchaseOrderFormPage() {
     rows = [
       {
         key: nextKey++,
+        id: null,
         stock_item_id: String(detail.item.id),
         supplier_stock_item_id: link?.id ?? null,
         description: detail.item.name,

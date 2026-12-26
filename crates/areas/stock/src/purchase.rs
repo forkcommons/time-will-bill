@@ -219,6 +219,8 @@ pub fn page(
 
 #[derive(Debug, Clone, Default)]
 pub struct NewLine {
+    /// The line of the order when an existing line is sent again.
+    pub id: Option<i64>,
     pub stock_item_id: Option<i64>,
     pub supplier_stock_item_id: Option<i64>,
     pub description: String,

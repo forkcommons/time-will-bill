@@ -7,7 +7,7 @@ use ts_rs::TS;
 use twb_core::rusqlite::{Connection, OptionalExtension, params};
 use twb_core::{Change, Date, Dec4, Error, Instant, Reader, Result, Tx, User};
 
-use crate::access::project_visible;
+use crate::access::project_editable;
 use crate::projectcosts::{self, clean};
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -162,7 +162,7 @@ pub fn create(
     project_id: i64,
     body: &serde_json::Value,
 ) -> Result<RecurringCost> {
-    project_visible(tx, user, project_id)?;
+    project_editable(tx, user, project_id)?;
     let description = body
         .get("description")
         .and_then(|v| v.as_str())
@@ -274,10 +274,7 @@ pub fn after_logged(tx: &Tx, id: i64, amount: Option<Dec4>, end: Date) -> Result
 
 pub fn update(tx: &Tx, user: &User, id: i64, body: &serde_json::Value) -> Result<RecurringCost> {
     let old = find(tx, id)?.ok_or_else(|| Error::not_found("Recurring cost not found"))?;
-    project_visible(tx, user, old.project_id)?;
-    if !(user.is_admin || old.user_id == user.id) {
-        return Err(Error::forbidden());
-    }
+    project_editable(tx, user, old.project_id)?;
     let description = match body.get("description").and_then(|v| v.as_str()) {
         Some(text) if !text.trim().is_empty() => text.trim().to_owned(),
         Some(_) => return Err(Error::field("description", "Description is required.")),
@@ -372,10 +369,7 @@ pub fn update(tx: &Tx, user: &User, id: i64, body: &serde_json::Value) -> Result
 
 pub fn delete(tx: &Tx, user: &User, id: i64) -> Result<()> {
     let old = find(tx, id)?.ok_or_else(|| Error::not_found("Recurring cost not found"))?;
-    let project = project_visible(tx, user, old.project_id)?;
-    if !(user.is_admin || old.user_id == user.id) {
-        return Err(Error::forbidden());
-    }
+    let project = project_editable(tx, user, old.project_id)?;
     tx.execute("DELETE FROM recurring_project_costs WHERE id = ?1", [id])?;
     tx.log(
         Change::deleted("recurring_project_cost", id, &old.description)
@@ -426,10 +420,7 @@ fn generate_one(tx: &Tx, recurring: &RecurringCost) -> Result<i64> {
 /// `generate-now`: make a cost from the template at once, as the old route did.
 pub fn generate_now(tx: &Tx, user: &User, id: i64) -> Result<i64> {
     let recurring = find(tx, id)?.ok_or_else(|| Error::not_found("Recurring cost not found"))?;
-    project_visible(tx, user, recurring.project_id)?;
-    if !(user.is_admin || recurring.user_id == user.id) {
-        return Err(Error::forbidden());
-    }
+    project_editable(tx, user, recurring.project_id)?;
     let cost_id = generate_one(tx, &recurring)?;
     tx.log(
         Change::created("project_cost", cost_id, &recurring.description).describe(format!(

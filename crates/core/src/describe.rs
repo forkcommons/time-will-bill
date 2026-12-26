@@ -35,7 +35,8 @@ pub fn describe(areas: Vec<Area>) -> Result<Value> {
         .map(|(route, area)| {
             json!({"method": route.method, "path": route.path, "area": area, "need": need_text(route.need.rule),
                    "token_scope": route.need.token, "module": route.need.module,
-                   "shows": route.need.shows, "idempotency": route.need.idempotency})
+                   "shows": route.need.shows, "takes": route.need.takes,
+                   "idempotency": route.need.idempotency})
         })
         .collect();
     let jobs: Vec<Value> = r
