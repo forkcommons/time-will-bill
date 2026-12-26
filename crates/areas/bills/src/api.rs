@@ -1535,19 +1535,20 @@ pub async fn expense_receipt(
     req: Request,
 ) -> Result<Response> {
     let user = c.user()?;
-    let path: String = c
+    let current: Option<String> = c
         .read(move |r| {
             store::visible(r, &user, id)?;
             let found = twb_expenses::store::get(r, expense)?;
             if found.invoice_id != Some(id) {
                 return Err(Error::not_found("Expense not found."));
             }
-            found
-                .receipt_path
-                .ok_or_else(|| Error::not_found("There is no receipt for this expense."))
+            Ok(found.receipt_path)
         })
         .await?;
     if req.method() == twb_core::axum::http::Method::GET {
+        let Some(path) = current else {
+            return Err(Error::not_found("There is no receipt for this expense."));
+        };
         let name = format!(
             "receipt.{}",
             file_name(&path)
@@ -1570,6 +1571,7 @@ pub async fn expense_receipt(
     };
     let path_for_tx = stored.clone();
     let cleanup = stored;
+    let old_path = current;
     let result = c
         .write(move |tx| {
             let inv = store::get(tx, id)?;
@@ -1586,7 +1588,9 @@ pub async fn expense_receipt(
         .await;
     match result {
         Ok(detail) => {
-            let _ = c.app.files().delete(&path).await;
+            if let Some(old) = old_path {
+                let _ = c.app.files().delete(&old).await;
+            }
             let mut out = reply(&detail)?.0;
             out["message"] = json!("Receipt saved.");
             Ok(Json(out).into_response())

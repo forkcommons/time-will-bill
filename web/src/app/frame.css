@@ -64,7 +64,8 @@ main { flex: 1; inline-size: 100%; max-inline-size: 80rem; padding: clamp(1rem, 
 .shortcut-row kbd { display: inline-block; min-inline-size: 4.5rem; text-align: center; }
 
 @media (max-width: 40rem) {
-  .searchbox { inline-size: auto; min-block-size: 2.5rem; padding-inline: 0.6rem; }
+  .searchbox { inline-size: auto; min-inline-size: 2.5rem; min-block-size: 2.5rem; padding-inline: 0.55rem; }
+  .searchbox span { display: none; }
   .topbar { gap: 0.2rem; }
   .timer-elapsed { font-size: 0.78rem; }
   .timer-btn { min-inline-size: 1.9rem; min-block-size: 1.9rem; }
