@@ -991,7 +991,12 @@ pub async fn old_tasks(c: Ctx, Query(q): Query<OldListQuery>) -> Result<Json<Val
         .ok_or_else(|| Error::invalid("project_id is required"))?;
     let status = q.status;
     let tasks = c
-        .read(move |r| store::project_tasks(r, &user, project_id, status.as_deref(), true))
+        .read(move |r| {
+            if !store::project_is_active(r, project_id)? {
+                return Err(Error::invalid("Invalid project"));
+            }
+            store::project_tasks(r, &user, project_id, status.as_deref(), true)
+        })
         .await?;
     let rows: Vec<Value> = tasks
         .into_iter()

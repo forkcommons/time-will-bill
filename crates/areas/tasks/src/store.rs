@@ -1176,7 +1176,8 @@ fn merge_custom_fields(
             }
         }
     }
-    for def in cf_definitions(r)? {
+    let enforce = incoming.is_some();
+    for def in cf_definitions(r)?.into_iter().filter(|_| enforce) {
         if def.is_mandatory {
             let present = map.get(&def.field_key).is_some_and(|v| match v {
                 Value::Null => false,
@@ -1360,11 +1361,12 @@ struct StatusPlan {
 fn plan_status_change(
     r: &Reader,
     old: &RawTask,
+    project_id: i64,
     new_status: &str,
     columns: &[StatusColumn],
     now: Instant,
 ) -> Result<StatusPlan> {
-    let valid = rules::valid_statuses(columns, old.project_id);
+    let valid = rules::valid_statuses(columns, project_id);
     if !valid.iter().any(|v| v == new_status) {
         return Err(Error::field("status", "Invalid status"));
     }
@@ -1376,7 +1378,7 @@ fn plan_status_change(
             changed: false,
         });
     }
-    if let Some(message) = wip_violation(r, columns, old.project_id, new_status, Some(old.id))? {
+    if let Some(message) = wip_violation(r, columns, project_id, new_status, Some(old.id))? {
         return Err(Error {
             code: "WIP_LIMIT",
             ..Error::conflict(message)
@@ -1463,7 +1465,7 @@ pub fn change_status(tx: &Tx, user: &User, id: i64, new_status: &str) -> Result<
     let old_task = get(tx, id, today)?;
     let columns = status_columns(tx)?;
     let now = tx.now();
-    let plan = plan_status_change(tx, &old, new_status.trim(), &columns, now)?;
+    let plan = plan_status_change(tx, &old, old.project_id, new_status.trim(), &columns, now)?;
     if !plan.changed {
         return Ok(old_task);
     }
@@ -1597,7 +1599,7 @@ fn create(tx: &Tx, user: Option<&User>, new: NewTask) -> Result<Task> {
         .to_owned();
     let estimated_hours = check_estimated(new.estimated_hours)?;
     let mut hourly_rate = None;
-    if user.is_none() || user.is_some_and(|u| can_edit_project(u, &p)) {
+    if user.is_none() || user.is_some_and(|u| u.see_prices() && can_edit_project(u, &p)) {
         hourly_rate = clean_rate(new.hourly_rate)?;
     }
     let description = clean_description(new.description);
@@ -1747,10 +1749,13 @@ fn update(tx: &Tx, user: Option<&User>, id: i64, edit: TaskEdit) -> Result<Task>
     };
     let can_rate = match user {
         None => true,
-        Some(u) => match project(tx, project_id)? {
-            Some(p) => can_edit_project(u, &p),
-            None => false,
-        },
+        Some(u) => {
+            u.see_prices()
+                && match project(tx, project_id)? {
+                    Some(p) => can_edit_project(u, &p),
+                    None => false,
+                }
+        }
     };
     let hourly_rate = if can_rate {
         match edit.hourly_rate {
@@ -1788,7 +1793,7 @@ fn update(tx: &Tx, user: Option<&User>, id: i64, edit: TaskEdit) -> Result<Task>
     let mut completed_at = old.completed_at;
     let mut status_changed = false;
     if let Some(new_status) = edit.status.as_deref() {
-        let plan = plan_status_change(tx, &old, new_status.trim(), &columns, now)?;
+        let plan = plan_status_change(tx, &old, project_id, new_status.trim(), &columns, now)?;
         if plan.changed {
             status = plan.status;
             started_at = plan.started_at;
@@ -1944,6 +1949,16 @@ pub fn delete(tx: &Tx, user: &User, id: i64) -> Result<()> {
     if entries > 0 {
         return Err(Error::conflict(
             "Cannot delete task with existing time entries",
+        ));
+    }
+    let comments: i64 = tx.query_row(
+        "SELECT count(*) FROM comments WHERE task_id = ?1",
+        [id],
+        |x| x.get(0),
+    )?;
+    if comments > 0 {
+        return Err(Error::conflict(
+            "Cannot delete task with existing comments. Delete its comments first.",
         ));
     }
     tx.execute("DELETE FROM tasks WHERE id = ?1", [id])?;
@@ -2475,11 +2490,14 @@ pub fn checklist_reorder(
     for (position, id) in ordered.iter().enumerate() {
         q.execute(params![position as i64, id])?;
     }
+    let after = checklist_state(tx, task_id)?;
     tx.log(
         Change::updated("task_checklist", task_id, "Checklist")
-            .describe("Task checklist reordered"),
+            .describe("Task checklist reordered")
+            .before(&state)
+            .after(&after),
     )?;
-    checklist_state(tx, task_id)
+    Ok(after)
 }
 
 // ---------------------------------------------------------------------------
@@ -2561,9 +2579,20 @@ pub fn dependency_add(
         params![task_id, depends_on_id, kind, tx.now()],
     )?;
     let id = tx.last_insert_rowid();
+    let added = json!({
+        "id": id,
+        "task_id": task_id,
+        "depends_on_id": depends_on_id,
+        "dependency_type": kind,
+    });
     tx.log(
-        Change::created("task_dependency", id, &raw.name)
-            .describe(format!("Added dependency on \"{}\"", blocker.name)),
+        Change::created(
+            "task_dependency",
+            id,
+            format!("{} -> {}", raw.name, blocker.name),
+        )
+        .describe(format!("Added dependency on \"{}\"", blocker.name))
+        .after(&added),
     )?;
     let columns = status_columns(tx)?;
     blocked_by(tx, &columns, task_id, raw.project_id)
@@ -2571,20 +2600,27 @@ pub fn dependency_add(
 
 pub fn dependency_delete(tx: &Tx, user: &User, task_id: i64, dep_id: i64) -> Result<()> {
     let raw = task_for_manage(tx, user, task_id)?;
-    let found: Option<i64> = tx
+    let found: Option<(i64, DependencyType)> = tx
         .query_row(
-            "SELECT depends_on_id FROM task_dependencies WHERE id = ?1 AND task_id = ?2",
+            "SELECT depends_on_id, dependency_type FROM task_dependencies WHERE id = ?1 AND task_id = ?2",
             params![dep_id, task_id],
-            |x| x.get(0),
+            |x| Ok((x.get(0)?, x.get(1)?)),
         )
         .optional()?;
-    if found.is_none() {
+    let Some((depends_on_id, dependency_type)) = found else {
         return Err(Error::not_found("Dependency not found"));
-    }
+    };
+    let gone = json!({
+        "id": dep_id,
+        "task_id": task_id,
+        "depends_on_id": depends_on_id,
+        "dependency_type": dependency_type,
+    });
     tx.execute("DELETE FROM task_dependencies WHERE id = ?1", [dep_id])?;
     tx.log(
         Change::deleted("task_dependency", dep_id, &raw.name)
-            .describe(format!("Removed dependency {dep_id}")),
+            .describe(format!("Removed dependency {dep_id}"))
+            .before(&gone),
     )?;
     Ok(())
 }
@@ -2709,6 +2745,12 @@ pub fn milestones(tx: &Tx, user: &User, project_id: i64) -> Result<MilestoneList
             tx.execute(
                 "UPDATE milestones SET status = ?1, updated_at = ?2 WHERE id = ?3",
                 params![next, now, row.id],
+            )?;
+            tx.log(
+                Change::updated("milestone", row.id, &row.name)
+                    .describe(format!("Milestone status {} -> {}", row.status, next))
+                    .before(&json!({"status": row.status, "updated_at": row.updated_at}))
+                    .after(&json!({"status": next, "updated_at": now})),
             )?;
             row.status = next;
             row.updated_at = now;
@@ -3039,7 +3081,7 @@ pub fn options(r: &Reader, user: &User) -> Result<TaskOptions> {
                 color,
                 billable,
                 created_by,
-                can_edit_rates: can_edit_project(user, &info),
+                can_edit_rates: user.see_prices() && can_edit_project(user, &info),
             });
         }
         out
@@ -3169,7 +3211,9 @@ fn bulk_targets(r: &Reader, user: &User, ids: &[i64]) -> Result<Vec<(i64, RawTas
     for id in ids {
         if let Some(raw) = find_raw(r, *id)? {
             let access = access_for(r, user, &raw)?;
-            out.push((*id, raw, access));
+            if access.view {
+                out.push((*id, raw, access));
+            }
         }
     }
     Ok(out)
@@ -3203,8 +3247,30 @@ pub fn bulk_delete(tx: &Tx, user: &User, ids: &[i64]) -> Result<BulkOutcome> {
                 .push(format!("'{}': Has time entries", raw.name));
             continue;
         }
+        let comments: i64 = tx.query_row(
+            "SELECT count(*) FROM comments WHERE task_id = ?1",
+            [id],
+            |x| x.get(0),
+        )?;
+        if comments > 0 {
+            outcome.skipped += 1;
+            outcome.errors.push(format!("'{}': Has comments", raw.name));
+            continue;
+        }
         let old_task = get(tx, id, today)?;
-        tx.execute("DELETE FROM tasks WHERE id = ?1", [id])?;
+        match tx.execute("DELETE FROM tasks WHERE id = ?1", [id]) {
+            Ok(_) => {}
+            Err(rusqlite::Error::SqliteFailure(f, _))
+                if f.code == rusqlite::ErrorCode::ConstraintViolation =>
+            {
+                outcome.skipped += 1;
+                outcome
+                    .errors
+                    .push(format!("'{}': In use elsewhere", raw.name));
+                continue;
+            }
+            Err(e) => return Err(e.into()),
+        }
         tx.log(
             Change::deleted("task", id, &old_task.name)
                 .describe(format!("Deleted task \"{}\"", old_task.name))
@@ -3502,6 +3568,11 @@ pub fn project_for_task(r: &Reader, user: &User, project_id: i64) -> Result<Proj
         ));
     }
     Ok(p)
+}
+
+/// Whether a project exists and is active.
+pub fn project_is_active(r: &Reader, project_id: i64) -> Result<bool> {
+    Ok(project(r, project_id)?.is_some_and(|p| p.status == "active"))
 }
 
 /// Tasks of a project for the old project task picker (all statuses, by name).

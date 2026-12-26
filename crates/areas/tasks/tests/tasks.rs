@@ -880,7 +880,7 @@ async fn bulk_actions_update_skip_and_count() {
     assert_eq!(status.status, 200, "{}", status.json);
     assert_eq!(status.json["success"], true);
     assert_eq!(status.json["updated"], 2);
-    assert_eq!(status.json["skipped"], 1);
+    assert_eq!(status.json["skipped"], 0); // a task this person cannot see is left alone
     assert_eq!(
         ann.get(&format!("{API}/{a}")).await.json["task"]["status"],
         "review"
@@ -970,13 +970,7 @@ async fn bulk_actions_update_skip_and_count() {
         .await;
     assert_eq!(deleted.status, 200, "{}", deleted.json);
     assert_eq!(deleted.json["updated"], 2);
-    assert_eq!(deleted.json["skipped"], 1);
-    assert!(
-        deleted.json["errors"][0]
-            .as_str()
-            .unwrap()
-            .contains("No permission")
-    );
+    assert_eq!(deleted.json["skipped"], 0);
     assert_eq!(ann.get(&format!("{API}/{a}")).await.status, 404);
     assert_eq!(w.bob.get(&format!("{API}/{bobs}")).await.status, 200);
     let empty = ann
@@ -1351,6 +1345,9 @@ async fn the_old_json_doors_keep_their_shapes() {
             .unwrap()
             .contains("project_id")
     );
+    let unknown_project = ann.get("/api/tasks?project_id=99999").await;
+    assert_eq!(unknown_project.status, 400);
+    assert_eq!(unknown_project.json["error"], "Invalid project");
 
     // GET /api/projects/{id}/tasks: all statuses by name.
     let project_tasks = ann.get(&format!("/api/projects/{}/tasks", w.project)).await;
@@ -1648,4 +1645,115 @@ async fn saving_through_the_public_api_creates_and_updates_a_task() {
 
     // The admin door of the area sees the admin's own tasks.
     assert_eq!(w.admin.get(API).await.status, 200);
+}
+
+#[tokio::test]
+async fn a_project_change_checks_the_status_of_the_new_project() {
+    let w = world().await;
+    let other = w.other_project;
+    w.app
+        .write(move |tx| {
+            let now = tx.now();
+            for (key, label, pos) in [("backlog", "Backlog", 0), ("doing", "Doing", 1), ("done", "Done", 2)] {
+                tx.execute(
+                    "INSERT INTO kanban_columns (project_id, \"key\", label, position, is_active, is_complete_state, created_at, updated_at)
+                     VALUES (?1, ?2, ?3, ?4, 1, ?5, ?6, ?6)",
+                    twb_core::rusqlite::params![other, key, label, pos, key == "done", now],
+                )?;
+            }
+            Ok(())
+        })
+        .await;
+    let id = make_task(&w.ann, w.project, json!({"name": "Moves"})).await;
+    let moved = w
+        .ann
+        .put(
+            &format!("{API}/{id}"),
+            json!({"project_id": other, "status": "backlog"}),
+        )
+        .await;
+    assert_eq!(moved.status, 200, "{}", moved.json);
+    assert_eq!(moved.json["task"]["project_id"], other);
+    assert_eq!(moved.json["task"]["status"], "backlog");
+    assert_eq!(moved.json["task"]["status_display"], "Backlog");
+    // A status of the old project is refused in the new one.
+    let wrong = w
+        .ann
+        .put(&format!("{API}/{id}"), json!({"status": "review"}))
+        .await;
+    assert_eq!(wrong.status, 400, "{}", wrong.json);
+}
+
+#[tokio::test]
+async fn a_person_who_cannot_see_prices_keeps_the_rate_as_it_is() {
+    let w = world().await;
+    let id = make_task(&w.boss, w.project, json!({"name": "Priced again"})).await;
+    w.boss
+        .patch(&format!("{API}/{id}"), json!({"hourly_rate": "75"}))
+        .await;
+    // A custom role that edits projects and tasks but has no see_prices.
+    let editor = w
+        .app
+        .with_permissions(&[
+            "view_all_tasks",
+            "edit_all_tasks",
+            "edit_projects",
+            "view_all_projects",
+            "view_all_clients",
+        ])
+        .await;
+    let seen = editor.get(&format!("{API}/{id}")).await;
+    assert_eq!(seen.status, 200);
+    assert_eq!(seen.json["task"]["hourly_rate"], Value::Null);
+    let options = editor.get(&format!("{API}/options")).await;
+    let harbour = options.json["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == w.project)
+        .unwrap()
+        .clone();
+    assert_eq!(harbour["can_edit_rates"], false);
+    // Editing another field, with the form's usual empty price, does not clear the price.
+    let edited = editor
+        .put(
+            &format!("{API}/{id}"),
+            json!({"description": "Changed", "hourly_rate": null}),
+        )
+        .await;
+    assert_eq!(edited.status, 200, "{}", edited.json);
+    assert_eq!(edited.json["task"]["hourly_rate"], Value::Null);
+    assert_eq!(
+        w.boss.get(&format!("{API}/{id}")).await.json["task"]["hourly_rate"],
+        json!(75)
+    );
+}
+
+#[tokio::test]
+async fn a_task_with_comments_is_skipped_by_bulk_delete_not_stopping_the_rest() {
+    let w = world().await;
+    let a = make_task(&w.ann, w.project, json!({"name": "Clean"})).await;
+    let b = make_task(&w.ann, w.project, json!({"name": "Commented"})).await;
+    let owner = w.ann.user_id;
+    let commented = b;
+    w.app
+        .write(move |tx| {
+            tx.execute(
+                "INSERT INTO comments (content, task_id, user_id, created_at, updated_at) VALUES ('A note', ?1, ?2, ?3, ?3)",
+                twb_core::rusqlite::params![commented, owner, tx.now()],
+            )?;
+            Ok(())
+        })
+        .await;
+    let reply = w
+        .ann
+        .post(&format!("{API}/bulk-delete"), json!({"task_ids": [a, b]}))
+        .await;
+    assert_eq!(reply.status, 200, "{}", reply.json);
+    assert_eq!(reply.json["updated"], 1);
+    assert_eq!(reply.json["skipped"], 1);
+    assert_eq!(w.ann.get(&format!("{API}/{a}")).await.status, 404);
+    assert_eq!(w.ann.get(&format!("{API}/{b}")).await.status, 200);
+    let single = w.ann.delete(&format!("{API}/{b}")).await;
+    assert_eq!(single.status, 409, "{}", single.json);
 }

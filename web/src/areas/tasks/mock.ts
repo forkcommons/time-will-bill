@@ -306,8 +306,29 @@ export function mock(): MockRoute[] {
       if (!task) return missing();
       return ok(detailOf(task));
     }],
+    ["GET", "/api/v1/tasks/deadlines", () => {
+      const today = day(0);
+      const horizon = day(2);
+      const list = tasks
+        .map(refresh)
+        .filter((task) => task.due_date !== null && task.due_date >= today && task.due_date <= horizon && ["todo", "in_progress", "review"].includes(task.status) && projectOf(task.project_id)?.status === "active")
+        .map((task) => ({
+          task_id: task.id,
+          task_name: task.name,
+          project_id: task.project_id,
+          project_name: task.project_name,
+          due_date: `${task.due_date}T23:59:59Z`,
+          priority: task.priority,
+          status: task.status,
+        }));
+      return ok(list);
+    }],
     ["GET", "/api/v1/tasks", ({ query }) => {
-      const status = query.get("status") ?? "";
+      const statusRaw = (query.get("status") ?? "").trim();
+      const statusParts = statusRaw.split(",").map((s) => s.trim()).filter(Boolean);
+      const wantsActive = statusParts.some((s) => ["active", "open"].includes(s.toLowerCase()));
+      const exactStatuses = statusParts.filter((s) => !["active", "open"].includes(s.toLowerCase()));
+      const mine = ["1", "true", "on", "yes"].includes((query.get("mine") ?? "").toLowerCase());
       const priority = query.get("priority") ?? "";
       const projectId = query.get("project_id") ? Number(query.get("project_id")) : null;
       const assignedTo = query.get("assigned_to") ? Number(query.get("assigned_to")) : null;
@@ -317,8 +338,9 @@ export function mock(): MockRoute[] {
       const q = (query.get("q") ?? "").toLowerCase();
       const overdue = ["1", "true", "on", "yes"].includes((query.get("overdue") ?? "").toLowerCase());
       let rows = tasks.map(refresh).filter((task) => {
-        if (status && status !== "active" && status !== "open" && task.status !== status) return false;
-        if ((status === "active" || status === "open") && (task.status === "done" || task.status === "cancelled")) return false;
+        if (wantsActive && !exactStatuses.length && (task.status === "done" || task.status === "cancelled")) return false;
+        if (exactStatuses.length && !exactStatuses.includes(task.status)) return false;
+        if (mine && !(task.created_by === 1 || task.assignee_ids.includes(1))) return false;
         if (priority && task.priority !== priority) return false;
         if (projectId !== null && task.project_id !== projectId) return false;
         if (assignedTo !== null && !task.assignee_ids.includes(assignedTo)) return false;

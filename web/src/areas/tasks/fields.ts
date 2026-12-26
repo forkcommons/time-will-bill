@@ -155,7 +155,7 @@ export function fieldsFor(
 }
 
 export function taskInputFromForm(values: Values, options: TaskOptions | undefined, projectId: number): Record<string, unknown> {
-  return {
+  const body: Record<string, unknown> = {
     name: values.name,
     description: values.description || null,
     project_id: projectId,
@@ -163,7 +163,6 @@ export function taskInputFromForm(values: Values, options: TaskOptions | undefin
     priority: values.priority,
     due_date: values.due_date || null,
     estimated_hours: values.estimated_hours ?? null,
-    hourly_rate: values.hourly_rate ?? null,
     default_billable: values.default_billable,
     assignee_ids: (values.assignee_ids as (string | number)[] | undefined) ?? [],
     milestone_id: values.milestone_id ? Number(values.milestone_id) : null,
@@ -171,6 +170,9 @@ export function taskInputFromForm(values: Values, options: TaskOptions | undefin
     color: values.color || null,
     custom_fields: customFieldRecord(values, options),
   };
+  // Only send the price when the form showed it; a hidden price must stay as it is.
+  if (canEditRatesOf(options, projectId)) body.hourly_rate = values.hourly_rate ?? null;
+  return body;
 }
 
 export function taskValues(task: Task): Values {
