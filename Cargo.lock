@@ -6013,6 +6013,8 @@ dependencies = [
  "tokio",
  "ts-rs",
  "twb-core",
+ "twb-pdf",
+ "twb-prices",
 ]
 
 [[package]]
