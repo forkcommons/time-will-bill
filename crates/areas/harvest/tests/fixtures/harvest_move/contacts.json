@@ -1,0 +1,24 @@
+[
+  {
+    "id": 301,
+    "client": {"id": 201, "name": "Example Client"},
+    "title": "Billing",
+    "first_name": "",
+    "last_name": "",
+    "email": "contact@example.com",
+    "phone_office": "555-0100",
+    "phone_mobile": "555-0101",
+    "fax": "555-0199"
+  },
+  {
+    "id": 302,
+    "client": {"id": 202, "name": "Example Client"},
+    "title": null,
+    "first_name": "Jamie",
+    "last_name": "Example",
+    "email": "jamie@example.com",
+    "phone_office": "555-0200",
+    "phone_mobile": null,
+    "fax": null
+  }
+]

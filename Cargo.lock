@@ -5619,12 +5619,19 @@ dependencies = [
 name = "twb-harvest"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "rusqlite",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tokio",
+ "tracing",
  "ts-rs",
  "twb-core",
+ "twb-expenses",
+ "twb-prices",
+ "twb-settings",
+ "zip",
 ]
 
 [[package]]

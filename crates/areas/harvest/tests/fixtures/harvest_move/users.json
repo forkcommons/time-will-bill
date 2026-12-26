@@ -1,0 +1,50 @@
+[
+  {
+    "id": 101,
+    "first_name": "Admin",
+    "last_name": "Person",
+    "employee_id": "EMP-101",
+    "email": "admin@example.com",
+    "telephone": "555-0001",
+    "timezone": "America/Denver",
+    "is_contractor": false,
+    "is_active": true,
+    "weekly_capacity": 2400.00,
+    "default_hourly_rate": 100.00,
+    "cost_rate": 50.00,
+    "roles": [],
+    "access_roles": ["administrator", "manager"]
+  },
+  {
+    "id": 102,
+    "first_name": "Alice",
+    "last_name": "Active",
+    "employee_id": "EMP-102",
+    "email": "alice@example.com",
+    "telephone": "555-0002",
+    "timezone": "America/Denver",
+    "is_contractor": false,
+    "is_active": true,
+    "weekly_capacity": 2400.00,
+    "default_hourly_rate": 100.00,
+    "cost_rate": 40.00,
+    "roles": [],
+    "access_roles": ["member"]
+  },
+  {
+    "id": 103,
+    "first_name": "Bob",
+    "last_name": "Inactive",
+    "employee_id": "EMP-103",
+    "email": "bob@example.com",
+    "telephone": "555-0003",
+    "timezone": "America/Denver",
+    "is_contractor": true,
+    "is_active": false,
+    "weekly_capacity": 1200.00,
+    "default_hourly_rate": 75.00,
+    "cost_rate": 30.00,
+    "roles": [],
+    "access_roles": ["member"]
+  }
+]
