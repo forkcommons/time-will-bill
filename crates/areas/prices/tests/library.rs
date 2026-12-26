@@ -493,3 +493,47 @@ async fn the_currency_lists_of_the_old_program_and_their_decimals() {
         .await;
     assert!(none.is_empty());
 }
+
+#[tokio::test]
+async fn a_cost_logged_on_a_draft_takes_its_money_and_stays_inside_its_period() {
+    let (app, ann) = world().await;
+    draft(&app, ann).await;
+    sql(&app, "UPDATE invoices SET currency_code = 'CHF', period_start = '2026-03-01', period_end = '2026-03-31'".into()).await;
+    let input = |day: &str| CostInput {
+        description: Some("Taxi".into()),
+        category: Some("travel".into()),
+        amount: Some("12".into()),
+        cost_date: Some(day.into()),
+        ..CostInput::default()
+    };
+    let (late, good) = (input("2026-04-01"), input("2026-03-05"));
+    let other = good.clone();
+    assert_eq!(
+        app.db_write_err(move |tx| costlines::log_cost(tx, 1, &[2], 1, ann, &other, None))
+            .await,
+        "project_not_on_invoice"
+    );
+    let refused = app
+        .write(move |tx| {
+            let refused = costlines::log_cost(tx, 1, &[1], 1, ann, &late, None)
+                .err()
+                .map(|e| e.code);
+            // The refusal must take its row back, as a real request does.
+            tx.execute("DELETE FROM project_costs", [])?;
+            Ok(refused)
+        })
+        .await;
+    assert_eq!(refused, Some("date_outside_period"));
+    let cost = run(&app, move |tx| {
+        costlines::log_cost(tx, 1, &[1], 1, ann, &good, None)
+    })
+    .await;
+    assert_eq!(
+        (cost.currency_code.as_str(), cost.billable, cost.amount),
+        ("CHF", true, m("12"))
+    );
+    assert_eq!(
+        app.read(move |r| projectcosts::of_user(r, ann)).await.len(),
+        1
+    );
+}

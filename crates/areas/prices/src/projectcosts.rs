@@ -161,6 +161,15 @@ pub fn total_billable(costs: &[ProjectCost]) -> Result<Dec4> {
     Dec4::sum(costs.iter().filter(|c| c.billable).map(|c| c.amount))
 }
 
+/// Every cost a person logged, newest first (for the export of a person's data).
+pub fn of_user(r: &Reader, user_id: i64) -> Result<Vec<ProjectCost>> {
+    let mut q = r.prepare(&format!(
+        "{SELECT} WHERE c.user_id = ?1 ORDER BY c.cost_date DESC, c.id DESC"
+    ))?;
+    let rows = q.query_map([user_id], read)?;
+    Ok(rows.collect::<twb_core::rusqlite::Result<_>>()?)
+}
+
 /// The billable costs of a project that are on no bill.
 pub fn unbilled(r: &Reader, project_id: i64) -> Result<Vec<ProjectCost>> {
     let mut q = r.prepare(&format!(

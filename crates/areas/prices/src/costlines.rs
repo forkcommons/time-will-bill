@@ -6,9 +6,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use twb_core::rusqlite::params;
-use twb_core::{Dec4, Error, Reader, Result, Tx};
+use twb_core::{Date, Dec4, Error, Reader, Result, Tx};
 
-use crate::projectcosts::{self, ProjectCost, issued_bill};
+use crate::projectcosts::{self, CostInput, ProjectCost, issued_bill};
 
 const ONE_LINE_DESCRIPTION: &str = "Expenses";
 const NO_CATEGORY: &str = "Other";
@@ -215,6 +215,57 @@ fn not_on_bill() -> Error {
         code: "cost_not_on_invoice",
         ..Error::conflict("This cost is not on this invoice.")
     }
+}
+
+fn outside(message: &str) -> Error {
+    Error {
+        code: "date_outside_period",
+        ..Error::field("cost_date", message)
+    }
+}
+
+/// A new cost logged on a draft: in the bill's money, billable, dated inside its period.
+/// `projects` are the projects the draft bills. The bill area then puts it on a line
+/// ([`plan_lines`], [`bill`]). `recurring_cost_id`: the repeating cost it is one of.
+pub fn log_cost(
+    tx: &Tx,
+    invoice: i64,
+    projects: &[i64],
+    project_id: i64,
+    user_id: i64,
+    input: &CostInput,
+    recurring_cost_id: Option<i64>,
+) -> Result<ProjectCost> {
+    draft_only(tx, invoice)?;
+    if !projects.contains(&project_id) {
+        return Err(Error {
+            code: "project_not_on_invoice",
+            ..Error::field("project_id", "This project is not one the invoice bills.")
+        });
+    }
+    let (currency, start, end): (String, Option<Date>, Option<Date>) = tx.query_row(
+        "SELECT currency_code, period_start, period_end FROM invoices WHERE id = ?1",
+        [invoice],
+        |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?)),
+    )?;
+    let input = CostInput {
+        currency_code: Some(currency),
+        billable: Some(true),
+        ..input.clone()
+    };
+    let cost = projectcosts::create(tx, project_id, user_id, &input)?;
+    if start.is_some_and(|d| cost.cost_date < d) {
+        return Err(outside("This date is before the invoice's period."));
+    }
+    if end.is_some_and(|d| cost.cost_date > d) {
+        return Err(outside("This date is after the invoice's period."));
+    }
+    tx.execute(
+        "UPDATE project_costs SET recurring_cost_id = ?1
+         WHERE id = ?2 AND EXISTS (SELECT 1 FROM recurring_project_costs WHERE id = ?1 AND project_id = ?3)",
+        params![recurring_cost_id, cost.id, project_id],
+    )?;
+    projectcosts::get(tx, cost.id)
 }
 
 /// Marks the costs as billed on this line of a draft.
