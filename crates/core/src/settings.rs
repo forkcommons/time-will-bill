@@ -319,10 +319,18 @@ impl Tx<'_> {
                 v.to_owned()
             }
         };
+        // A price or a cost stands under its own name, so that whoever shows the log can hide it
+        // from people who may not see it (`hide_money`).
+        let r = &self.shared.registry;
+        let under = if r.all_price_keys.contains(spec.key) || r.all_cost_keys.contains(spec.key) {
+            spec.key
+        } else {
+            "value"
+        };
         self.log(
             Change::updated("setting", 0, spec.key)
-                .before(&serde_json::json!({ "value": shown(&old) }))
-                .after(&serde_json::json!({ "value": shown(&new) })),
+                .before(&serde_json::json!({ under: shown(&old) }))
+                .after(&serde_json::json!({ under: shown(&new) })),
         )
     }
 

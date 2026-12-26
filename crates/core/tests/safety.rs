@@ -298,3 +298,30 @@ async fn an_open_live_stream_ends_with_the_session() {
     tell(&app, 1, Audience::new()).await;
     assert_eq!(heard(&mut b).await, None, "archived");
 }
+
+#[tokio::test]
+async fn a_price_setting_is_hidden_in_the_log_like_other_prices() {
+    let area = Area::new("shop")
+        .price_keys(&["shop_price"])
+        .settings(&[Setting::dec("shop_price", "0", "Price")]);
+    let app = TestApp::new(vec![area]).await;
+    let member = app.member().await;
+    app.write(|tx| tx.set_setting("shop_price", "12.5")).await;
+    let id = member.user_id;
+    let (before, after) = app
+        .read(move |r| {
+            let user = User::load(r, id)?.unwrap();
+            let (old, new): (String, String) = r.query_row(
+                "SELECT full_old_state, full_new_state FROM audit_logs WHERE entity_name = 'shop_price'",
+                [],
+                |x| Ok((x.get(0)?, x.get(1)?)),
+            )?;
+            let mut old: twb_core::serde_json::Value = twb_core::serde_json::from_str(&old)?;
+            let mut new: twb_core::serde_json::Value = twb_core::serde_json::from_str(&new)?;
+            r.hide_money(&mut old, &user);
+            r.hide_money(&mut new, &user);
+            Ok((old, new))
+        })
+        .await;
+    assert_eq!((before, after), (json!({"shop_price": null}), json!({"shop_price": null})));
+}
