@@ -84,6 +84,7 @@ pub(crate) fn core_area() -> Area {
             .put("/api/v1/settings/{page}", Need::signed_in(), save_page)
             .get("/api/v1/live", Need::signed_in(), live)
             .get("/api/v1/system/status", Need::admin(), system_status)
+            .post("/api/v1/system/events/{id}/retry", Need::admin(), retry_event)
             .get("/api/v1/openapi.json", Need::signed_in(), openapi)
         })
         .job(Job::every("core.mail", 30, |app| async move {
@@ -108,21 +109,37 @@ pub(crate) fn core_area() -> Area {
 }
 
 async fn health(c: Ctx) -> Result<Json<Value>> {
-    let now = c
+    let (now, failed) = c
         .read(|r| {
-            r.query_row("SELECT 1", [], |_| Ok(()))?;
-            Ok(r.now())
+            // Events that were given up: the system page shows them.
+            let failed: i64 = r.query_row(
+                "SELECT count(DISTINCT event_id) FROM core_deliveries WHERE given_up_at IS NOT NULL",
+                [],
+                |x| x.get(0),
+            )?;
+            Ok((r.now(), failed))
         })
         .await?;
     // `status` and `timestamp` as the old program.
     Ok(Json(
-        json!({"status": "healthy", "timestamp": now, "version": env!("CARGO_PKG_VERSION")}),
+        json!({"status": "healthy", "timestamp": now, "version": env!("CARGO_PKG_VERSION"),
+               "failed_events": failed}),
     ))
 }
 
 /// What an admin must know about the program itself, for the system page.
-async fn system_status(c: Ctx) -> Json<Value> {
-    Json(json!({"warnings": c.app.warnings()}))
+async fn system_status(c: Ctx) -> Result<Json<Value>> {
+    let failed = c.read(events::given_up).await?;
+    Ok(Json(json!({"warnings": c.app.warnings(), "failed_events": failed})))
+}
+
+async fn retry_event(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
+    let found = c.write(move |tx| events::try_again(tx, id)).await?;
+    if !found {
+        return Err(Error::not_found("There is no such failed event."));
+    }
+    c.app.wake();
+    Ok(Json(json!({"ok": true})))
 }
 
 async fn setup_state(c: Ctx) -> Result<Json<Value>> {

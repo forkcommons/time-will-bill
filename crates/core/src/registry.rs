@@ -213,6 +213,9 @@ impl Job {
 #[derive(Clone)]
 pub(crate) struct Listener {
     pub pattern: &'static str,
+    /// Under this name the database knows what the listener took: "area:pattern", with "#2" and so
+    /// on for more of the same.
+    pub name: String,
     pub run: Arc<dyn Fn(App, Event) -> BoxFuture + Send + Sync>,
 }
 
@@ -324,8 +327,14 @@ impl Area {
         F: Fn(App, Event) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<()>> + Send + 'static,
     {
+        let same = self.listeners.iter().filter(|l| l.pattern == pattern).count();
+        let name = match same {
+            0 => format!("{}:{pattern}", self.name),
+            n => format!("{}:{pattern}#{}", self.name, n + 1),
+        };
         self.listeners.push(Listener {
             pattern,
+            name,
             run: Arc::new(move |app, e| Box::pin(run(app, e))),
         });
         self

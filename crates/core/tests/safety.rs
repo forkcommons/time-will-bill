@@ -433,3 +433,72 @@ async fn a_listener_that_panics_does_not_stop_the_others() {
     }
     assert_eq!(*heard.lock().unwrap(), [1, 2]);
 }
+
+#[tokio::test]
+async fn a_failed_listener_is_tried_again_for_days_and_alone() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let broken = std::sync::Arc::new(AtomicBool::new(true));
+    let good = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let tried = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let (ears, is_broken, log) = (good.clone(), broken.clone(), tried.clone());
+    let area = Area::new("e")
+        .events(&["e.made"])
+        .listen("e.made", move |_, event| {
+            let ears = ears.clone();
+            async move {
+                ears.lock().unwrap().push(event.payload["id"].as_i64().unwrap());
+                Ok(())
+            }
+        })
+        .listen("e.*", move |_, event| {
+            let (is_broken, log) = (is_broken.clone(), log.clone());
+            async move {
+                log.lock().unwrap().push(event.payload["id"].as_i64().unwrap());
+                if is_broken.load(Ordering::Relaxed) {
+                    Err(Error::invalid("not now"))
+                } else {
+                    Ok(())
+                }
+            }
+        });
+    let app = TestApp::new(vec![area]).await;
+    let admin = app.admin().await;
+    for id in 1..3 {
+        app.write(move |tx| tx.event("e.made", json!({"id": id}))).await;
+    }
+    // A request has the events handed on.
+    let hand_on = || admin.get("/api/v1/health");
+    for _ in 0..8 {
+        hand_on().await;
+    }
+    // The listener that works got each once; the other one is not hammered, and keeps the order.
+    assert_eq!(*good.lock().unwrap(), [1, 2]);
+    assert_eq!(*tried.lock().unwrap(), [1]);
+    app.set_now("2026-03-04T10:00:06Z");
+    hand_on().await;
+    assert_eq!(*tried.lock().unwrap(), [1, 1]);
+    // Almost two days later it is still tried; after that the event is given up.
+    let status = "/api/v1/system/status";
+    let mut now = Instant::parse("2026-03-04T10:00:06Z").unwrap();
+    let mut hours = 0;
+    while admin.get(status).await.json["failed_events"].as_array().unwrap().len() < 2 {
+        now = now.add_seconds(3600);
+        hours += 1;
+        assert!(hours < 120, "never given up");
+        app.set_now(&now.to_string());
+        hand_on().await;
+    }
+    assert!(hours >= 90, "both events had their two days, {hours} h");
+    assert_eq!(tried.lock().unwrap().iter().filter(|id| **id == 1).count(), 12);
+    assert_eq!(*good.lock().unwrap(), [1, 2]);
+    assert_eq!(hand_on().await.json["failed_events"], 2);
+    let failed = admin.get(status).await.json["failed_events"].clone();
+    assert_eq!(failed[0]["name"], "e.made");
+    assert_eq!(failed[0]["error"], "not now");
+    // "Try again" is for admins.
+    let again = format!("/api/v1/system/events/{}/retry", failed[0]["id"]);
+    assert_eq!(app.member().await.post(&again, json!({})).await.status, 403);
+    broken.store(false, Ordering::Relaxed);
+    assert_eq!(admin.post(&again, json!({})).await.status, 200);
+    assert_eq!(hand_on().await.json["failed_events"], 1);
+}

@@ -212,9 +212,14 @@ impl App {
                 if let Err(e) = crate::events::dispatch(&app).await {
                     tracing::warn!("events: {e}");
                 }
+                // Sooner when a listener is to be tried again.
+                let mut pause = 30;
+                if let Ok(Some(at)) = crate::events::next_try(&app).await {
+                    pause = at.seconds_since(app.now()).clamp(1, pause);
+                }
                 tokio::select! {
                     _ = wake.notified() => {}
-                    _ = tokio::time::sleep(std::time::Duration::from_secs(30)) => {}
+                    _ = tokio::time::sleep(std::time::Duration::from_secs(pause as u64)) => {}
                     _ = stop.wait_for(|s| *s) => return,
                 }
             }
@@ -229,6 +234,15 @@ impl App {
     /// Returns when `stop` was called.
     pub async fn stop_requested(&self) {
         let _ = self.stopped().wait_for(|s| *s).await;
+    }
+
+    pub(crate) fn stopping(&self) -> bool {
+        *self.0.stop.borrow()
+    }
+
+    /// Wakes the delivery of events.
+    pub(crate) fn wake(&self) {
+        self.0.db.wake().notify_one();
     }
 
     pub(crate) fn stopped(&self) -> watch::Receiver<bool> {
