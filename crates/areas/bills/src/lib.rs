@@ -126,6 +126,11 @@ pub fn area() -> Area {
                 )
                 .post("/api/v1/invoices/{id}/regroup", write(), api::regroup)
                 .post(
+                    "/api/v1/invoices/{id}/regroup-costs",
+                    write(),
+                    api::regroup_costs,
+                )
+                .post(
                     "/api/v1/invoices/{id}/apply-template",
                     write(),
                     api::apply_template,

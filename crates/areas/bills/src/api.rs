@@ -525,6 +525,26 @@ pub struct RegroupRequest {
     pub keep_edited: bool,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct RegroupCosts {
+    pub costs_layout: String,
+    /// Lines changed by hand stay.
+    #[serde(default)]
+    pub keep_edited: bool,
+}
+
+pub async fn regroup_costs(
+    c: Ctx,
+    Path(id): Path<i64>,
+    Json(body): Json<RegroupCosts>,
+) -> Result<Json<Value>> {
+    change(&c, id, move |tx, user| {
+        draft::regroup_costs(tx, user, id, &body.costs_layout, body.keep_edited)?;
+        Ok(Vec::new())
+    })
+    .await
+}
+
 pub async fn regroup(
     c: Ctx,
     Path(id): Path<i64>,

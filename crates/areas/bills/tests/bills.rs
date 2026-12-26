@@ -969,3 +969,60 @@ async fn a_draft_sent_by_mail_under_a_series_goes_out_with_its_final_number() {
     let text = format!("{mails:?}");
     assert!(!text.contains("DRAFT-"), "a draft number went out");
 }
+
+#[tokio::test]
+async fn cost_lines_are_grouped_again_without_losing_money() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let user = admin.user_id;
+    app.write(move |tx| {
+        for amount in [500_000, 250_000] {
+            tx.execute(
+                "INSERT INTO project_costs (project_id, user_id, description, category, amount,
+                   currency_code, billable, invoiced, cost_date, created_at, updated_at)
+                 VALUES (1, ?1, 'Licence', 'software', ?2, 'EUR', 1, 0, '2026-02-12',
+                   '2026-02-12T00:00:00Z', '2026-02-12T00:00:00Z')",
+                params![user, amount],
+            )?;
+        }
+        Ok(())
+    })
+    .await;
+    let draft = id(&make(&admin, json!({ "client_id": 1, "project_id": 1 })).await);
+    let added = admin
+        .post(
+            &format!("{BASE}/{draft}/add"),
+            json!({ "cost_ids": [1, 2], "time_entry_ids": [],
+            "fee_ids": [], "expense_ids": [], "good_ids": [] }),
+        )
+        .await;
+    assert_eq!(added.status, 200, "{}", added.json);
+    assert_eq!(
+        added.json["invoice"]["items"].as_array().map(Vec::len),
+        Some(2)
+    );
+    let one = admin
+        .post(
+            &format!("{BASE}/{draft}/regroup-costs"),
+            json!({ "costs_layout": "one_line" }),
+        )
+        .await;
+    assert_eq!(one.status, 200, "{}", one.json);
+    assert_eq!(
+        one.json["invoice"]["items"].as_array().map(Vec::len),
+        Some(1)
+    );
+    assert!(
+        (money(&one.json["invoice"]["subtotal"]) - 75.0).abs() < 1e-9,
+        "{}",
+        one.json
+    );
+    assert_eq!(
+        count(
+            &app,
+            "SELECT count(*) FROM project_costs WHERE invoiced = 1"
+        )
+        .await,
+        2
+    );
+}

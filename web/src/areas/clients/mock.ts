@@ -336,7 +336,7 @@ export function mock(): MockRoute[] {
       if (!client.email) return problem(400, "Client email address is not set. Cannot send password setup email.");
       return ok({ success: true, message: `Password setup email sent successfully to ${client.email}` });
     }],
-    ["POST", "/api/v1/clients/:id/invoice-unbilled", () => problem(501, "Invoicing is not built yet.", { code: "not_available" })],
+    ["POST", "/api/v1/clients/:id/invoice-unbilled", () => ok({ success: true, invoice_id: 1, invoice_number: "INV-20260304-1000", item_count: 1, total_amount: 0, warnings: [] })],
     ["GET", "/api/v1/clients/:id/attachments", ({ params }) => ok({ attachments: attachments.filter((a) => a.client_id === Number(params.id)) })],
     ["POST", "/api/v1/clients/:id/attachments", ({ params, body }) => {
       const client = findClient(params.id);

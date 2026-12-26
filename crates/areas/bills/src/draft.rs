@@ -643,6 +643,60 @@ pub fn add_costs(
     finished(tx, id, &before, "Costs added")
 }
 
+/// Builds the cost lines of a draft again in another layout, from the same costs. With `keep_edited`
+/// a line changed by hand stays, with its costs; the new lines take the place of the first one.
+pub fn regroup_costs(
+    tx: &Tx,
+    user: &User,
+    id: i64,
+    layout: &str,
+    keep_edited: bool,
+) -> Result<Invoice> {
+    let before = draft(tx, id)?;
+    if costlines::Layout::parse(layout).is_none() {
+        return Err(Error::field(
+            "costs_layout",
+            "Choose how to show the costs.",
+        ));
+    }
+    let by_line = costlines::by_line(tx, id)?;
+    let items = store::items(tx, id)?;
+    let rebuilt: Vec<i64> = items
+        .iter()
+        .filter(|i| by_line.contains_key(&i.id))
+        .filter(|i| !(keep_edited && (i.description_edited || i.quantity_edited || i.price_edited)))
+        .map(|i| i.id)
+        .collect();
+    let mut cost_ids = Vec::new();
+    for line in &rebuilt {
+        cost_ids.extend(by_line[line].iter().map(|c| c.id));
+    }
+    let kept: Vec<i64> = items
+        .iter()
+        .map(|i| i.id)
+        .filter(|i| !rebuilt.contains(i))
+        .collect();
+    let at = items
+        .iter()
+        .position(|i| rebuilt.contains(&i.id))
+        .unwrap_or(kept.len());
+    costlines::release(tx, id, &cost_ids)?;
+    for line in &rebuilt {
+        tx.execute("DELETE FROM invoice_items WHERE id = ?1", [line])?;
+    }
+    add_costs(tx, user, id, &cost_ids, Some(layout))?;
+    let mut order = kept.clone();
+    let new: Vec<i64> = store::items(tx, id)?
+        .iter()
+        .map(|i| i.id)
+        .filter(|i| !kept.contains(i))
+        .collect();
+    let at = at.min(order.len());
+    order.splice(at..at, new);
+    renumber(tx, &order)?;
+    finished(tx, id, &before, "Costs regrouped")
+}
+
 /// Takes costs off a draft; their lines go down or go.
 pub fn remove_costs(tx: &Tx, id: i64, cost_ids: &[i64]) -> Result<Invoice> {
     let before = draft(tx, id)?;

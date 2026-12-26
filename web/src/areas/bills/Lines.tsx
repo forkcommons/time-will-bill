@@ -29,6 +29,7 @@ export function Lines({ bill }: { bill: Detail }) {
   const [adding, setAdding] = useState(false);
   const [good, setGood] = useState(false);
   const [grouping, setGrouping] = useState(false);
+  const [costGrouping, setCostGrouping] = useState(false);
   const money = (value: number) => <Money value={value} currency={bill.currency_code} />;
 
   const save = async (values: Values) => {
@@ -47,6 +48,7 @@ export function Lines({ bill }: { bill: Detail }) {
           <Button small onClick={() => setAdding(true)}>{t("Add unbilled work")}</Button>
           <Button small onClick={() => setGood(true)}>{t("Add goods")}</Button>
           <Button small onClick={() => setGrouping(true)}>{t("Regroup hours")}</Button>
+        <Button small onClick={() => setCostGrouping(true)}>{t("Regroup costs")}</Button>
         </Row>
       )}
     >
@@ -135,6 +137,25 @@ export function Lines({ bill }: { bill: Detail }) {
               await api.post(`${base}/${text_only ? "apply-template" : "regroup"}`, filled(rest));
               setGrouping(false);
               await run(async () => undefined, t("Hours grouped again"));
+            }}
+          />
+        )}
+      </Dialog>
+      <Dialog title={t("Regroup costs")} open={costGrouping} onClose={() => setCostGrouping(false)}>
+        {costGrouping && (
+          <Form
+            fields={[
+              { name: "costs_layout", label: t("Show the costs"), type: "choice", required: true, options: [{ value: "by_cost", label: t("By cost") }, { value: "by_category", label: t("By category") }, { value: "one_line", label: t("As one line") }] },
+              { name: "keep_edited", label: t("Keep the lines changed by hand"), type: "switch" },
+            ]}
+            values={{ costs_layout: bill.costs_layout ?? "by_cost", keep_edited: true }}
+            submitLabel={t("Regroup")}
+            onCancel={() => setCostGrouping(false)}
+            noGuard
+            onSubmit={async (values) => {
+              await api.post(`${base}/regroup-costs`, values);
+              setCostGrouping(false);
+              await run(async () => undefined, t("Costs regrouped"));
             }}
           />
         )}
