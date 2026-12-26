@@ -5285,6 +5285,9 @@ dependencies = [
  "tokio",
  "ts-rs",
  "twb-core",
+ "twb-prices",
+ "twb-projects",
+ "twb-settings",
 ]
 
 [[package]]
@@ -6067,12 +6070,16 @@ dependencies = [
 name = "twb-timerules"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "rusqlite",
  "serde",
  "serde_json",
  "tokio",
  "ts-rs",
+ "twb-approvals",
  "twb-core",
+ "twb-prices",
+ "twb-projects",
 ]
 
 [[package]]
