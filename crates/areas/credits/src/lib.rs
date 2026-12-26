@@ -1,10 +1,60 @@
-//! Area `credits`. Not built yet: see crates/areas/README.md.
+//! Area `credits`: credit notes against bills (the old program's "Credit notes"): full, partial
+//! and free amount credit notes, issuing them, the PDF and the two electronic XML forms.
+//! Old: `app/services/credit_note_service.py`, `app/models/payments.py` (`CreditNote`),
+//! `app/routes/api_v1.py` and `app/routes/credit_notes.py`.
 
-use twb_core::Area;
+pub mod api;
+pub mod pdf;
+pub mod rules;
+pub mod store;
+pub mod xml;
+
+use twb_core::{Area, Need, Setting};
+
+const fn read() -> Need {
+    Need::signed_in().token("read:invoices")
+}
+
+const fn write() -> Need {
+    Need::signed_in().token("write:invoices")
+}
 
 pub fn area() -> Area {
     Area::new("credits")
+        .module("invoices")
+        .settings(&[Setting::text(
+            "credit_note_prefix",
+            "CN",
+            "Credit note number prefix",
+        )])
+        .routes(|r| {
+            r.get("/api/v1/credit-notes", read(), api::list)
+                .post("/api/v1/credit-notes", write(), api::create)
+                .get("/api/v1/credit-notes/{id}", read(), api::get)
+                .put("/api/v1/credit-notes/{id}", write(), api::update)
+                .patch("/api/v1/credit-notes/{id}", write(), api::update)
+                .delete("/api/v1/credit-notes/{id}", write(), api::delete)
+                .post("/api/v1/credit-notes/{id}/issue", write(), api::issue)
+                .get("/api/v1/credit-notes/{id}/pdf", read(), api::pdf_download)
+                .get("/api/v1/credit-notes/{id}/ubl", read(), api::ubl_download)
+                .get(
+                    "/api/v1/credit-notes/{id}/fatturapa",
+                    read(),
+                    api::fatturapa_download,
+                )
+        })
+        .events(&["credit_note.created"])
 }
+
+twb_core::export_types!(
+    "credits",
+    store::CreditNote,
+    store::CreditNoteItem,
+    store::CreditNoteView,
+    rules::TaxLineView,
+    twb_core::Page<store::CreditNoteView>,
+    twb_core::ListQuery,
+);
 
 #[cfg(test)]
 mod tests {
