@@ -334,6 +334,8 @@ pub struct Party {
     pub website: Option<String>,
     pub country: Option<String>,
     pub bank_details: Option<String>,
+    /// A named person at this company (client field `contact_person`).
+    pub contact_person: Option<String>,
 }
 
 /// Project block printed beside the client (old `invoice.project`).
@@ -593,6 +595,8 @@ pub struct BillDoc {
     pub seller: Party,
     pub buyer: Party,
     pub project: Option<ProjectInfo>,
+    /// Id of the project, for `invoice.project.id` (old designer field).
+    pub project_id: Option<i64>,
     pub lines: Vec<BillLine>,
     /// Print the quantity column (default true).
     pub show_quantity: bool,
@@ -614,6 +618,26 @@ pub struct BillDoc {
     pub balance_due: Option<AmountLine>,
     pub payment_details: Option<String>,
     pub payment_qr: Option<PaymentQr>,
+    /// Payment fields of the bill, as finished text. Empty when they are not set.
+    pub payment_date: Option<String>,
+    pub payment_method: Option<String>,
+    /// `unpaid`, `partially_paid`, `fully_paid`, `overpaid` (old `payment_status`).
+    pub payment_status: Option<String>,
+    pub payment_reference: Option<String>,
+    pub payment_notes: Option<String>,
+    /// What is still open: total + late fee - paid - credited. Finished text.
+    pub outstanding: Option<String>,
+    /// The bill's own number before a printed number was chosen (old `invoice_number`).
+    pub raw_number: Option<String>,
+    /// Dates in ISO form (`YYYY-MM-DD`) for the HTML helpers, next to the finished texts.
+    pub issue_date_iso: Option<String>,
+    pub due_date_iso: Option<String>,
+    pub payment_date_iso: Option<String>,
+    /// Finished date texts of when the bill was made and changed, and today (`now`).
+    pub created_at: Option<String>,
+    pub updated_at: Option<String>,
+    pub today: Option<String>,
+    pub today_iso: Option<String>,
     /// Notes; simple formatting: blank line = new paragraph, single line break, `**bold**`, `*italic*`.
     pub notes: Option<String>,
     pub terms: Option<String>,
@@ -1602,4 +1626,64 @@ impl DesignTextStyle {
             opacity: self.opacity.clamp(0.0, 1.0),
         }
     }
+}
+
+/// The old sample invoice (24 hourly lines, 20 % tax) for previews when there is no bill:
+/// `twb_design::doc::sample` and the legal entity preview use it.
+pub fn sample_bill(
+    seller: Party,
+    buyer: Party,
+    issue_date_iso: &str,
+    issue_date_text: &str,
+    due_date_iso: &str,
+    due_date_text: &str,
+    currency: &str,
+    today_iso: &str,
+) -> BillDoc {
+    let lines: [(&str, &str, &str, &str); 3] = [
+        (
+            "Development\n\nFor period 01.12.2026-31.12.2026",
+            "96",
+            "70.00",
+            "6720.00",
+        ),
+        ("Code review", "24.5", "45.00", "1102.50"),
+        ("Project management", "8", "60.00", "480.00"),
+    ];
+    let mut doc = BillDoc::invoice("SAMPLE-0001", seller, buyer);
+    doc.raw_number = Some("SAMPLE-0001".into());
+    doc.issue_date = issue_date_text.to_owned();
+    doc.issue_date_iso = Some(issue_date_iso.to_owned());
+    doc.due_date = Some(due_date_text.to_owned());
+    doc.due_date_iso = Some(due_date_iso.to_owned());
+    doc.today_iso = Some(today_iso.to_owned());
+    doc.today = Some(today_iso.to_owned());
+    doc.currency = currency.to_owned();
+    doc.status = Some(BillStatus::Draft);
+    for _ in 0..8 {
+        for (description, quantity, unit_price, amount) in lines {
+            doc.lines.push(BillLine {
+                description: description.to_owned(),
+                quantity: Some(quantity.to_owned()),
+                unit_price: Some(unit_price.to_owned()),
+                amount: amount.to_owned(),
+                kind: "time".into(),
+                ..BillLine::default()
+            });
+        }
+    }
+    doc.subtotal = Some("66420.00".into());
+    doc.tax_total = Some("13284.00".into());
+    doc.taxes.push(TaxLine {
+        rate: Some("20".into()),
+        amount: "13284.00".into(),
+        compound: false,
+        taxable: None,
+        label: None,
+    });
+    doc.total = "79704.00".into();
+    doc.outstanding = Some("79704.00".into());
+    doc.notes = Some("Services under the agreement of 1 January 2026".into());
+    doc.terms = Some("Payment within 30 days.".into());
+    doc
 }

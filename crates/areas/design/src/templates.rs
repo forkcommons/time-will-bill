@@ -57,14 +57,11 @@ pub fn parse_ref(reference: Option<&str>) -> (&'static str, Option<String>) {
 }
 
 pub fn builtin_names() -> Vec<&'static str> {
-    vec!["simple"]
+    twb_pdf::builtin_names()
 }
 
 pub fn builtin_source(name: &str) -> Option<&'static str> {
-    match name.trim() {
-        "simple" => Some(include_str!("simple.html")),
-        _ => None,
-    }
+    twb_pdf::builtin_html(name)
 }
 
 /// The current state of a reference; unknown or deleted -> visual.

@@ -3,7 +3,7 @@
 
 use twb_core::rusqlite::OptionalExtension;
 use twb_core::{App, Error, Reader, Result};
-use twb_pdf::{Design, ImageData, Look, Receipt};
+use twb_pdf::{BillDoc, Design, ImageData, Look, PlacedImage, Receipt};
 
 use crate::doc::{self, Collected};
 use crate::looks;
@@ -24,6 +24,44 @@ struct Plan {
     template_json: String,
     look: Look,
     collected: Collected,
+    html_date_format: String,
+}
+
+/// The date style of `doc_date()` in HTML templates: the office style when chosen,
+/// else the old HTML default `%d/%m/%Y` (old `document_date_format(factory=DEFAULT_DATE_FORMAT)`).
+pub fn html_date_format(r: &Reader) -> Result<String> {
+    let office: String = r.setting("date_format")?;
+    let key = office.trim();
+    if key.is_empty() || key == "YYYY-MM-DD" {
+        Ok("%d/%m/%Y".to_owned())
+    } else {
+        Ok(doc::document_date_pattern(key).to_owned())
+    }
+}
+
+fn canonical_size(size: &str) -> String {
+    ["A4", "A5", "A3", "Letter", "Legal", "Tabloid"]
+        .iter()
+        .find(|s| s.eq_ignore_ascii_case(size.trim()))
+        .map(|s| (*s).to_owned())
+        .unwrap_or_else(|| "A4".to_owned())
+}
+
+/// A template error as the API shows it: message, line and hint.
+pub fn template_error(e: twb_pdf::PdfError) -> Error {
+    match e.template_parts() {
+        Some((message, line, hint)) => {
+            let mut err = Error::invalid(message.to_owned()).and_field("html", message.to_owned());
+            if let Some(line) = line {
+                err = err.with("line", line as i64);
+            }
+            if let Some(hint) = hint {
+                err = err.with("hint", hint.to_owned());
+            }
+            err
+        }
+        None => Error::internal(format!("PDF: {e}")),
+    }
 }
 
 fn read_plan(
@@ -37,6 +75,7 @@ fn read_plan(
         Some(reference) => templates::load_ref(r, Some(reference))?,
         None => templates::resolve_invoice_template(r, invoice_id)?,
     };
+    let html_date_format = html_date_format(r)?;
     if resolved.is_visual() {
         let template = store::template_or_default(r, page_size)?;
         let raw = template.template_json;
@@ -54,6 +93,7 @@ fn read_plan(
             template_json,
             look: Look::default(),
             collected,
+            html_date_format,
         })
     } else {
         let look = looks::look_for(r, page_size, resolved.look.as_ref())?;
@@ -64,6 +104,7 @@ fn read_plan(
             template_json: String::new(),
             look,
             collected,
+            html_date_format,
         })
     }
 }
@@ -91,6 +132,39 @@ async fn load_logo(app: &App, name: &Option<String>) -> Option<ImageData> {
         bytes = app.files().read(&format!("logos/{name}")).await;
     }
     bytes.ok().and_then(|b| image(name, b))
+}
+
+async fn load_pictures(app: &App, collected: &Collected) -> Vec<PlacedImage> {
+    let mut out = Vec::new();
+    for pic in &collected.pictures {
+        let lower = pic.file_path.to_ascii_lowercase();
+        let Some(image) = app.files().read(&pic.file_path).await.ok().and_then(|b| {
+            if lower.ends_with(".png") {
+                Some(ImageData::png(b))
+            } else if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
+                Some(ImageData::jpg(b))
+            } else if lower.ends_with(".svg") {
+                Some(ImageData::svg(b))
+            } else {
+                None
+            }
+        }) else {
+            continue;
+        };
+        let mm = |v: twb_core::Dec4| (v.raw() as f64 / 10_000.0) as f32;
+        let opacity = (pic.opacity.raw() as f64 / 10_000.0).clamp(0.0, 1.0) as f32;
+        out.push(PlacedImage {
+            name: pic.original_filename.clone(),
+            image,
+            x_mm: mm(pic.position_x),
+            y_mm: mm(pic.position_y),
+            width_mm: pic.width.map(mm),
+            height_mm: pic.height.map(mm),
+            opacity,
+            on_every_page: false,
+        });
+    }
+    out
 }
 
 async fn append_attachments(app: &App, bytes: &mut Vec<u8>, collected: &Collected) -> Vec<String> {
@@ -126,27 +200,23 @@ pub async fn render_with_ref(
     as_sent: bool,
     force_ref: Option<&str>,
 ) -> Result<Rendered> {
-    let size = if store::is_page_size(page_size) {
-        page_size.trim().to_owned()
-    } else {
-        "A4".to_owned()
-    };
+    let size = canonical_size(page_size);
     let forced = force_ref.map(str::to_owned);
     let plan = app
         .read(move |r| read_plan(r, invoice_id, &size, as_sent, forced.as_deref()))
         .await?;
-    let page_size = if store::is_page_size(page_size) {
-        page_size.trim().to_owned()
-    } else {
-        "A4".to_owned()
-    };
+    let page_size = canonical_size(page_size);
     let mut collected = plan.collected;
     if let Some(logo) = load_logo(app, &collected.logo).await {
         collected.doc.logo = Some(logo);
     }
+    let pictures = load_pictures(app, &collected).await;
+    collected.doc.pictures = pictures;
     let doc = collected.doc.clone();
     let number = doc.number.clone();
     let reference = plan.resolved.reference.clone();
+    let html_format = plan.html_date_format.clone();
+    let html = plan.resolved.html.clone();
     let mut bytes = if plan.resolved.is_visual() {
         let design = Design::from_json(&plan.template_json)
             .map_err(|e| Error::invalid(format!("Invalid template JSON: {e}")))?;
@@ -154,6 +224,15 @@ pub async fn render_with_ref(
             .await
             .map_err(Error::internal)?
             .map_err(|e| Error::internal(format!("PDF: {e}")))?
+    } else if let Some(source) = html.as_deref().filter(|s| !s.trim().is_empty()) {
+        let page_size = page_size.clone();
+        let source = source.to_owned();
+        let result = twb_core::tokio::task::spawn_blocking(move || {
+            twb_pdf::render_html_bill(&doc, &source, &page_size, &html_format, doc.logo.as_ref())
+        })
+        .await
+        .map_err(Error::internal)?;
+        result.map_err(template_error)?
     } else {
         let look = plan.look;
         twb_core::tokio::task::spawn_blocking(move || twb_pdf::render_bill(&doc, &look))
@@ -213,6 +292,7 @@ fn preview_collect(r: &Reader, invoice_id: Option<i64>, format: &str) -> Result<
                 doc,
                 logo,
                 attachments: Vec::new(),
+                pictures: Vec::new(),
             })
         }
     }
@@ -283,4 +363,64 @@ pub async fn preview_look(
         .await
         .map_err(Error::internal)?
         .map_err(|e| Error::internal(format!("PDF: {e}")))
+}
+
+/// What the HTML template previews need: the bill (or sample), its date style and page size.
+async fn html_preview_input(
+    app: &App,
+    invoice_id: Option<i64>,
+    page_size: &str,
+) -> Result<(BillDoc, String, String)> {
+    let size = canonical_size(page_size);
+    let (mut collected, html_date_format) = app
+        .read(move |r| {
+            let format = doc::date_pattern(r, None)?;
+            let collected = preview_collect(r, invoice_id, &format)?;
+            let html_format = html_date_format(r)?;
+            Ok((collected, html_format))
+        })
+        .await?;
+    if let Some(logo) = load_logo(app, &collected.logo).await {
+        collected.doc.logo = Some(logo);
+    }
+    Ok((collected.doc, html_date_format, size))
+}
+
+/// Renders the HTML of a template in strict mode (old `/admin/invoice-templates/preview`).
+pub async fn preview_source_html(
+    app: &App,
+    source: &str,
+    invoice_id: Option<i64>,
+) -> Result<String> {
+    let (doc, format, size) = html_preview_input(app, invoice_id, "A4").await?;
+    let source = source.to_owned();
+    twb_core::tokio::task::spawn_blocking(move || {
+        twb_pdf::render_html_preview(&doc, &source, &size, &format, doc.logo.as_ref())
+    })
+    .await
+    .map_err(Error::internal)?
+    .map_err(template_error)
+}
+
+/// Builds the PDF of a template in strict mode (old `/admin/invoice-templates/preview.pdf`).
+pub async fn preview_source_pdf(
+    app: &App,
+    source: &str,
+    invoice_id: Option<i64>,
+    page_size: &str,
+) -> Result<Vec<u8>> {
+    let (doc, format, size) = html_preview_input(app, invoice_id, page_size).await?;
+    let source = source.to_owned();
+    twb_core::tokio::task::spawn_blocking(move || {
+        twb_pdf::render_html_bill_checked(&doc, &source, &size, &format, doc.logo.as_ref())
+    })
+    .await
+    .map_err(Error::internal)?
+    .map_err(template_error)
+}
+
+/// Checks a template before saving it: strict variables and the PDF must build.
+pub async fn validate_source(app: &App, source: &str, invoice_id: Option<i64>) -> Result<()> {
+    preview_source_pdf(app, source, invoice_id, "A4").await?;
+    Ok(())
 }

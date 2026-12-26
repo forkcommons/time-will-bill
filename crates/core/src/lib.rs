@@ -44,7 +44,8 @@ pub use events::{Audience, Event, FailedEvent, SystemStatus};
 pub use list::{Filter, ListQuery, ListSpec, Page, list};
 pub use mail::Mail;
 pub use registry::{
-    Area, Job, JobSummary, Need, Permission, Routes, Schedule, SecondStep, SettingsPage,
+    Area, BillPrintHook, Job, JobSummary, Need, Permission, PrintedBill, Routes, Schedule,
+    SecondStep, SettingsPage,
 };
 pub use settings::Setting;
 pub use time::{Clock, Date, Instant, Tz};

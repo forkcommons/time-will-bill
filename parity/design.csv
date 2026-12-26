@@ -6,7 +6,7 @@ F05640,route:GET /api/v1/email-templates,email templates live in the settings ar
 F05641,route:GET /api/v1/email-templates/{id},email templates live in the settings area
 F05642,route:PUT /api/v1/email-templates/{id},email templates live in the settings area
 F05643,route:POST /api/v1/email-templates,email templates live in the settings area
-F05644,screen:/bill-design/templates/:id;kit:Form,
+F05644,screen:/bill-design/code;kit:Form,
 F05645,route:POST /api/v1/invoice-look-templates;route:PUT /api/v1/invoice-look-templates/{id};test:twb-design::saved_templates_are_managed_copied_uploaded_and_deleted,
 F05646,route:POST /api/v1/email-templates,
 F05647,route:PUT /api/v1/invoices/{id};merged:F06077,
@@ -15,41 +15,41 @@ F05649,route:PUT /api/v1/invoice-pdf-templates/{page_size};test:twb-design::the_
 F05650,route:POST /api/v1/invoice-pdf-templates/{page_size}/import;test:twb-design::a_design_imports_exports_and_previews_as_a_pdf,
 F05651,route:POST /api/v1/invoice-pdf-templates/{page_size}/preview;test:twb-design::a_design_imports_exports_and_previews_as_a_pdf,
 F05652,route:POST /api/v1/invoice-pdf-templates/{page_size}/reset;test:twb-design::the_default_design_is_made_for_each_page_size_and_saved,
-F05653,route:POST /api/v1/bill-design/preview;test:twb-design::a_look_shows_on_the_preview_and_its_settings_are_saved,
-F05654,route:POST /api/v1/bill-design/preview;test:twb-design::a_look_shows_on_the_preview_and_its_settings_are_saved,
+F05653,route:POST /api/v1/invoice-look-templates/preview-html;test:twb-design::html_templates_print_the_old_names_filters_and_helpers,
+F05654,route:POST /api/v1/invoice-look-templates/preview-pdf;test:twb-design::html_templates_print_the_old_names_filters_and_helpers,
 F05655,route:PUT /api/v1/email-templates/{id},
-F05656,route:POST /api/v1/invoice-look-templates/upload;test:twb-design::saved_templates_are_managed_copied_uploaded_and_deleted,
+F05656,route:POST /api/v1/invoice-look-templates/upload;screen:/bill-design/code,
 F05657,route:DELETE /api/v1/invoice-look-templates/{id};test:twb-design::saved_templates_are_managed_copied_uploaded_and_deleted,
 F05658,route:POST /api/v1/invoice-look-templates/{id}/duplicate;test:twb-design::saved_templates_are_managed_copied_uploaded_and_deleted,
-F05659,route:POST /api/v1/invoice-look-templates;test:twb-design::templates_resolve_frozen_entity_and_office_choice,
-F05660,route:POST /api/v1/bill-design/preview,
-F05661,route:POST /api/v1/bill-design/preview,
-F05662,route:POST /api/v1/invoice-look-templates/upload,
+F05659,route:POST /api/v1/invoice-look-templates/builtin/{name}/duplicate;test:twb-design::saved_builtin_copied_uploaded_and_checked_templates,
+F05660,route:POST /api/v1/invoice-look-templates/preview-html;test:twb-design::html_templates_print_the_old_names_filters_and_helpers,
+F05661,route:POST /api/v1/invoice-look-templates/preview-pdf;test:twb-design::html_templates_print_the_old_names_filters_and_helpers,
+F05662,route:POST /api/v1/invoice-look-templates/upload;screen:/bill-design/code,
 F05663,route:POST /api/v1/invoice-pdf-templates/{page_size}/import,
 F05664,route:POST /api/v1/invoice-pdf-templates/{page_size}/preview,
 F05665,route:POST /api/v1/invoice-pdf-templates/{page_size}/reset,
-F05666,test:twb-design::a_bill_prints_with_the_visual_design_and_with_a_look,bill field in the twb-pdf context and the designer fields list
-F05667,test:twb-design::a_bill_prints_with_the_visual_design_and_with_a_look,bill field in the twb-pdf context and the designer fields list
-F05668,test:twb-design::a_bill_prints_with_the_visual_design_and_with_a_look,bill field in the twb-pdf context and the designer fields list
-F05669,test:twb-design::a_bill_prints_with_the_visual_design_and_with_a_look,bill field in the twb-pdf context and the designer fields list
-F05670,test:twb-design::a_bill_prints_with_the_visual_design_and_with_a_look,bill field in the twb-pdf context and the designer fields list
-F05671,test:twb-design::a_bill_prints_with_the_visual_design_and_with_a_look,bill field in the twb-pdf context and the designer fields list
-F05672,test:twb-design::a_bill_prints_with_the_visual_design_and_with_a_look,bill field in the twb-pdf context and the designer fields list
-F05673,test:twb-design::a_bill_prints_with_the_visual_design_and_with_a_look,bill field in the twb-pdf context and the designer fields list
-F05674,test:twb-design::a_bill_prints_with_the_visual_design_and_with_a_look,bill field in the twb-pdf context and the designer fields list
-F05675,test:twb-design::a_bill_prints_with_the_visual_design_and_with_a_look,bill field in the twb-pdf context and the designer fields list
-F05676,test:twb-design::a_bill_prints_with_the_visual_design_and_with_a_look,bill field in the twb-pdf context and the designer fields list
-F05677,test:twb-design::a_bill_prints_with_the_visual_design_and_with_a_look,bill field in the twb-pdf context and the designer fields list
-F05678,test:twb-design::a_bill_prints_with_the_visual_design_and_with_a_look,bill field in the twb-pdf context and the designer fields list
-F05679,test:twb-design::a_bill_prints_with_the_visual_design_and_with_a_look,bill field in the twb-pdf context and the designer fields list
-F05680,test:twb-design::a_bill_prints_with_the_visual_design_and_with_a_look,bill field in the twb-pdf context and the designer fields list
-F05681,test:twb-design::a_bill_prints_with_the_visual_design_and_with_a_look,bill field in the twb-pdf context and the designer fields list
-F05682,test:twb-design::a_bill_prints_with_the_visual_design_and_with_a_look,bill field in the twb-pdf context and the designer fields list
-F05683,test:twb-design::a_bill_prints_with_the_visual_design_and_with_a_look,bill field in the twb-pdf context and the designer fields list
-F05684,test:twb-design::a_bill_prints_with_the_visual_design_and_with_a_look,bill field in the twb-pdf context and the designer fields list
-F05685,test:twb-design::a_bill_prints_with_the_visual_design_and_with_a_look,bill field in the twb-pdf context and the designer fields list
-F05686,test:twb-design::a_bill_prints_with_the_visual_design_and_with_a_look,bill field in the twb-pdf context and the designer fields list
-F05687,test:twb-design::a_bill_prints_with_the_visual_design_and_with_a_look,bill field in the twb-pdf context and the designer fields list
+F05666,test:twb-design::html_templates_print_the_old_names_filters_and_helpers,bill field in the twb-pdf context and the designer fields list
+F05667,test:twb-design::html_templates_print_the_old_names_filters_and_helpers,bill field in the twb-pdf context and the designer fields list
+F05668,test:twb-design::html_templates_print_the_old_names_filters_and_helpers,bill field in the twb-pdf context and the designer fields list
+F05669,test:twb-design::html_templates_print_the_old_names_filters_and_helpers,bill field in the twb-pdf context and the designer fields list
+F05670,test:twb-design::html_templates_print_the_old_names_filters_and_helpers,bill field in the twb-pdf context and the designer fields list
+F05671,test:twb-design::html_templates_print_the_old_names_filters_and_helpers,bill field in the twb-pdf context and the designer fields list
+F05672,test:twb-design::html_templates_print_the_old_names_filters_and_helpers,bill field in the twb-pdf context and the designer fields list
+F05673,test:twb-design::html_templates_print_the_old_names_filters_and_helpers,bill field in the twb-pdf context and the designer fields list
+F05674,test:twb-design::html_templates_print_the_old_names_filters_and_helpers,bill field in the twb-pdf context and the designer fields list
+F05675,test:twb-design::html_templates_print_the_old_names_filters_and_helpers,bill field in the twb-pdf context and the designer fields list
+F05676,test:twb-design::html_templates_print_the_old_names_filters_and_helpers,bill field in the twb-pdf context and the designer fields list
+F05677,test:twb-design::html_templates_print_the_old_names_filters_and_helpers,bill field in the twb-pdf context and the designer fields list
+F05678,test:twb-design::html_templates_print_the_old_names_filters_and_helpers,bill field in the twb-pdf context and the designer fields list
+F05679,test:twb-design::html_templates_print_the_old_names_filters_and_helpers,bill field in the twb-pdf context and the designer fields list
+F05680,test:twb-design::html_templates_print_the_old_names_filters_and_helpers,bill field in the twb-pdf context and the designer fields list
+F05681,test:twb-design::html_templates_print_the_old_names_filters_and_helpers,bill field in the twb-pdf context and the designer fields list
+F05682,test:twb-design::html_templates_print_the_old_names_filters_and_helpers,bill field in the twb-pdf context and the designer fields list
+F05683,test:twb-design::html_templates_print_the_old_names_filters_and_helpers,bill field in the twb-pdf context and the designer fields list
+F05684,test:twb-design::html_templates_print_the_old_names_filters_and_helpers,bill field in the twb-pdf context and the designer fields list
+F05685,test:twb-design::html_templates_print_the_old_names_filters_and_helpers,bill field in the twb-pdf context and the designer fields list
+F05686,test:twb-design::html_templates_print_the_old_names_filters_and_helpers,bill field in the twb-pdf context and the designer fields list
+F05687,test:twb-design::html_templates_print_the_old_names_filters_and_helpers,bill field in the twb-pdf context and the designer fields list
 F05688,screen:/bill-design/designer;kit:Button,
 F05689,screen:/bill-design/templates/:id;kit:Button,
 F05690,screen:/bill-design/designer;kit:Button,
@@ -64,7 +64,7 @@ F05698,screen:/bill-design/designer;kit:Button,
 F05699,screen:/bill-design/designer;kit:Button,
 F05700,screen:/bill-design/designer;kit:Button,
 F05701,screen:/bill-design/designer;kit:Button,
-F05702,screen:/bill-design/templates/:id;kit:Form,HTML syntax error line: no HTML source editor in the look editor
+F05702,screen:/bill-design/code;kit:Button,HTML syntax error line: no HTML source editor in the look editor
 F05703,screen:/bill-design/templates/:id;kit:Button,
 F05704,screen:/bill-design/designer;kit:Button,
 F05705,screen:/bill-design/designer;kit:Button,
@@ -78,7 +78,7 @@ F05712,screen:/bill-design/designer;kit:Button,
 F05713,screen:/bill-design/designer;kit:Button,no code view: users never see code (brief)
 F05714,screen:/bill-design/designer;kit:Button,
 F05715,screen:/bill-design/designer;kit:Button,
-F05716,screen:/bill-design/templates/:id;kit:Form,variable hint of the old HTML editor
+F05716,screen:/bill-design/code;kit:Form,variable hint of the old HTML editor
 F05717,test:twb-design::the_default_design_follows_the_old_schema,
 F05718,screen:/bill-design/designer;test:twb-design::the_default_design_follows_the_old_schema,
 F05719,screen:/bill-design/designer,
@@ -87,8 +87,8 @@ F05721,test:twb-design::a_bill_prints_with_the_visual_design_and_with_a_look,
 F05722,merged:F05867,
 F05723,test:twb-design::a_bill_prints_with_the_visual_design_and_with_a_look,
 F05724,merged:F08044,
-F05725,route:POST /api/v1/bill-design/preview,
-F05726,test:twb-design::a_bill_prints_with_the_visual_design_and_with_a_look,
+F05725,route:POST /api/v1/invoice-look-templates/preview-html,
+F05726,test:twb-design::html_templates_print_the_old_names_filters_and_helpers,
 F05727,route:PUT /api/v1/invoices/{id};merged:F06077,
 F05728,route:PUT /api/v1/invoices/{id};merged:F06077,
 F05729,route:GET /api/v1/invoices/{id}/pdf;merged:F06018,
@@ -200,7 +200,7 @@ F05834,test:twb-design::the_default_design_follows_the_old_schema,
 F05835,merged:F05867,
 F05836,test:twb-design::the_default_design_follows_the_old_schema,
 F05837,test:twb-design::the_default_design_follows_the_old_schema,
-F05838,merged:F05867,
+F05838,test:twb-design::html_templates_print_the_old_names_filters_and_helpers,
 F05839,test:twb-design::templates_resolve_frozen_entity_and_office_choice,
 F05840,test:twb-design::templates_resolve_frozen_entity_and_office_choice,
 F05841,test:twb-design::a_bill_prints_with_the_visual_design_and_with_a_look,
@@ -211,7 +211,7 @@ F05845,merged:F10550,
 F05846,test:twb-design::templates_resolve_frozen_entity_and_office_choice,
 F05847,test:twb-design::templates_resolve_frozen_entity_and_office_choice,
 F05848,merged:F05867,
-F05849,merged:F05867,
+F05849,test:twb-design::html_templates_print_the_old_names_filters_and_helpers,
 F05850,test:twb-design::a_bill_prints_with_the_visual_design_and_with_a_look,
 F05851,merged:F05870,
 F05852,test:twb-design::templates_resolve_frozen_entity_and_office_choice,
@@ -229,10 +229,10 @@ F05863,route:POST /api/v1/invoice-pdf-templates/{page_size}/preview;test:twb-des
 F05864,test:twb-design::the_default_design_follows_the_old_schema,
 F05865,none:donation prompts and the donate-hide code are not part of the new program (ARCHITECTURE rules for screens),
 F05866,test:twb-design::a_bill_prints_with_the_visual_design_and_with_a_look,
-F05867,test:twb-design::a_bill_prints_with_the_visual_design_and_with_a_look,
+F05867,test:twb-design::html_templates_print_the_old_names_filters_and_helpers,
 F05868,merged:F10550,
 F05869,test:twb-design::templates_resolve_frozen_entity_and_office_choice,
-F05870,test:twb-design::a_bill_prints_with_the_visual_design_and_with_a_look,
+F05870,test:twb-pdf::builtin_simple_renders_to_pdf;test:twb-design::saved_builtin_copied_uploaded_and_checked_templates,
 F05871,test:twb-design::a_bill_prints_with_the_visual_design_and_with_a_look,
 F05872,test:twb-design::a_bill_prints_with_the_visual_design_and_with_a_look,
 F05873,test:twb-design::a_bill_prints_with_the_visual_design_and_with_a_look,
@@ -241,7 +241,7 @@ F05875,setting:pdf_credit_line;test:twb-design::a_bill_prints_with_the_visual_de
 F05876,route:PUT /api/v1/invoice-pdf-templates/{page_size};screen:/bill-design/designer,
 F05877,route:PUT /api/v1/invoice-look-templates/{id};screen:/bill-design/templates/:id,
 F05878,column:invoice_pdf_templates.design_json;route:PUT /api/v1/invoice-pdf-templates/{page_size},
-F05879,route:POST /api/v1/invoice-look-templates/upload,
+F05879,screen:/bill-design/code;kit:Form,
 F05880,route:PUT /api/v1/invoice-look-templates/{id};test:twb-design::saved_templates_are_managed_copied_uploaded_and_deleted,
 F05881,column:invoice_pdf_templates.template_css;setting:invoice_pdf_template_css,
 F05882,column:invoice_pdf_templates.template_html;setting:invoice_pdf_template_html,
@@ -252,9 +252,9 @@ F05886,route:PUT /api/v1/invoice-pdf-templates/{page_size};screen:/bill-design/d
 F05887,route:PUT /api/v1/invoice-look-templates/{id};screen:/bill-design/templates/:id,
 F05888,route:POST /api/v1/invoice-pdf-templates/{page_size}/reset,
 F05889,route:DELETE /api/v1/invoice-look-templates/{id},
-F05890,route:POST /api/v1/invoice-look-templates,
-F05891,route:POST /api/v1/invoice-look-templates,
-F05892,route:POST /api/v1/invoice-look-templates/{id}/duplicate,
+F05890,route:POST /api/v1/invoice-look-templates/builtin/{name}/duplicate;test:twb-design::saved_builtin_copied_uploaded_and_checked_templates,
+F05891,route:POST /api/v1/invoice-look-templates/builtin/{name}/duplicate;test:twb-design::saved_builtin_copied_uploaded_and_checked_templates,
+F05892,route:POST /api/v1/invoice-look-templates/builtin/{name}/duplicate;test:twb-design::saved_builtin_copied_uploaded_and_checked_templates,
 F05893,route:POST /api/v1/invoice-look-templates/{id}/duplicate;test:twb-design::saved_templates_are_managed_copied_uploaded_and_deleted,
 F05894,route:POST /api/v1/bill-design/preview,
 F05895,route:POST /api/v1/invoice-look-templates/upload,
@@ -291,7 +291,7 @@ F05925,route:POST /api/v1/invoice-look-templates/{id}/duplicate,
 F05926,screen:/bill-design/templates/:id;kit:Form,
 F05927,test:twb-design::templates_resolve_frozen_entity_and_office_choice,
 F05928,test:twb-design::templates_resolve_frozen_entity_and_office_choice,
-F05929,merged:F05867,
+F05929,test:twb-design::html_templates_print_the_old_names_filters_and_helpers,
 F05930,merged:F05867,
 F05931,test:twb-design::a_bill_prints_with_the_visual_design_and_with_a_look,
 F05932,route:POST /api/v1/invoice-look-templates/upload;test:twb-design::saved_templates_are_managed_copied_uploaded_and_deleted,
@@ -314,7 +314,7 @@ F05948,merged:F08948,
 F05949,test:twb-design::a_bill_prints_with_the_visual_design_and_with_a_look,
 F05950,merged:F05867,
 F05951,test:twb-design::a_bill_prints_with_the_visual_design_and_with_a_look,
-F05952,merged:F05867,
+F05952,test:twb-design::html_templates_print_the_old_names_filters_and_helpers,
 F05953,merged:F05867,
 F05954,test:twb-design::a_bill_prints_with_the_visual_design_and_with_a_look,
 F05955,test:twb-design::a_bill_prints_with_the_visual_design_and_with_a_look,
@@ -340,11 +340,11 @@ F05974,test:twb-design::a_bill_prints_with_the_visual_design_and_with_a_look,
 F05975,route:PUT /api/v1/invoice-look-templates/{id},
 F05976,test:twb-design::a_bill_prints_with_the_visual_design_and_with_a_look,
 F05977,test:twb-design::a_bill_prints_with_the_visual_design_and_with_a_look,
-F05978,merged:F05867,
+F05978,screen:/bill-design/code;kit:Button,
 F05979,test:twb-design::a_bill_prints_with_the_visual_design_and_with_a_look,
 F05980,test:twb-design::a_bill_prints_with_the_visual_design_and_with_a_look,
 F05981,merged:F05867,
-F05982,merged:F05867,
+F05982,test:twb-design::html_templates_print_the_old_names_filters_and_helpers,
 F05983,merged:F05867,
 F05984,route:POST /api/v1/bill-design/preview,
 F05985,setting:invoice_pdf_design_json;column:invoice_pdf_templates.design_json,
@@ -356,9 +356,9 @@ F05990,setting:pdf_credit_line;test:twb-design::a_bill_prints_with_the_visual_de
 F05991,screen:/bill-design/templates,
 F05992,route:GET /api/v1/invoice-look-templates/{id}/download;test:twb-design::saved_templates_are_managed_copied_uploaded_and_deleted,
 F05993,route:GET /uploads/logos/{filename},
-F05994,screen:/bill-design,
-F05995,test:twb-design::templates_resolve_frozen_entity_and_office_choice,
-F05996,none:Flask debug page for the old HTML/CSS editor,
+F05994,route:GET /api/v1/invoice-look-templates/builtin/{name};screen:/bill-design/code,
+F05995,route:GET /api/v1/invoice-look-templates/builtin/{name}/download,
+F05996,none:Flask debug page of the old HTML/CSS editor; the new editor is /bill-design/code,
 F05997,route:GET /api/v1/invoice-pdf-templates/{page_size}/default,
 F05998,route:GET /api/v1/invoice-pdf-templates/{page_size}/export;test:twb-design::a_design_imports_exports_and_previews_as_a_pdf,
 F05999,screen:/bill-design/designer,"keyboard shortcuts: arrows, Delete, Ctrl+C/V/D/Z/Y"

@@ -7,6 +7,7 @@ import Designer from "./Designer.tsx";
 import Look from "./Look.tsx";
 import TemplateEdit from "./TemplateEdit.tsx";
 import Templates from "./Templates.tsx";
+import CodeEditor from "./CodeEditor.tsx";
 import { mock } from "./mock.ts";
 
 afterEach(() => {
@@ -29,7 +30,15 @@ it("shows the bill look and its texts", async () => {
   expect(await screen.findByLabelText(/Accent colour/)).toBeTruthy();
   expect(screen.getByLabelText(/Default bill template/)).toBeTruthy();
   expect(screen.getByLabelText(/Notes on bills/)).toBeTruthy();
+  expect(screen.getByLabelText(/HTML template editor for administrators/)).toBeTruthy();
   expect(screen.getByRole("button", { name: "Preview PDF" })).toBeTruthy();
+});
+
+it("keeps the HTML and CSS editor page closed by default", async () => {
+  show(<CodeEditor />);
+  expect(await screen.findByText(/This page is for administrators who made a bill template in HTML and CSS/)).toBeTruthy();
+  expect(screen.getByText(/It is closed/)).toBeTruthy();
+  expect(screen.queryByLabelText("Template HTML and CSS")).toBeNull();
 });
 
 it("lists the saved templates and opens one to edit", async () => {
