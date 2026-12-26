@@ -95,8 +95,14 @@ impl Drop for Running {
 pub(crate) async fn runner(app: App) {
     let running: Arc<Mutex<HashSet<&'static str>>> = Arc::default();
     let mut stop = app.stopped();
+    let mut tasks = tokio::task::JoinSet::new();
     loop {
+        // Forget the finished ones.
+        while tasks.try_join_next().is_some() {}
         for job in app.registry().jobs.clone() {
+            if app.stopping() {
+                break;
+            }
             let name = job.name;
             if running
                 .lock()
@@ -112,7 +118,7 @@ pub(crate) async fn runner(app: App) {
                         .unwrap_or_else(|e| e.into_inner())
                         .insert(name);
                     let (app, mine) = (app.clone(), Running(running.clone(), name));
-                    tokio::spawn(async move {
+                    tasks.spawn(async move {
                         let _mine = mine;
                         if let Err(e) = run(&app, &job).await {
                             tracing::warn!("job {name} failed: {e}");
@@ -125,9 +131,11 @@ pub(crate) async fn runner(app: App) {
         }
         tokio::select! {
             _ = tokio::time::sleep(Duration::from_secs(10)) => {}
-            _ = stop.wait_for(|s| *s) => return,
+            _ = stop.wait_for(|s| *s) => break,
         }
     }
+    // Running jobs finish; `App::shutdown` sets the time limit.
+    while tasks.join_next().await.is_some() {}
 }
 
 #[cfg(test)]

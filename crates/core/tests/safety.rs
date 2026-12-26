@@ -502,3 +502,31 @@ async fn a_failed_listener_is_tried_again_for_days_and_alone() {
     assert_eq!(admin.post(&again, json!({})).await.status, 200);
     assert_eq!(hand_on().await.json["failed_events"], 1);
 }
+
+#[tokio::test]
+async fn stop_waits_for_the_item_in_work_and_starts_no_other() {
+    let (started, mut begun) = tokio::sync::mpsc::unbounded_channel();
+    let done = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = done.clone();
+    let area = Area::new("e").events(&["e.made"]).listen("e.made", move |_, event| {
+        let (started, log) = (started.clone(), log.clone());
+        async move {
+            let _ = started.send(());
+            tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+            log.lock().unwrap().push(event.payload["id"].as_i64().unwrap());
+            Ok(())
+        }
+    });
+    let app = TestApp::new(vec![area]).await;
+    app.write(|tx| {
+        tx.event("e.made", json!({"id": 1}))?;
+        tx.event("e.made", json!({"id": 2}))?;
+        tx.mail(&Mail::to("someone@example.test", "Hello", "Text"))
+    })
+    .await;
+    app.app.start();
+    begun.recv().await.unwrap();
+    app.app.shutdown().await;
+    assert_eq!(*done.lock().unwrap(), [1]);
+    assert_eq!(mail::send_queue(&app.app).await.unwrap(), 0, "no mail after stop");
+}

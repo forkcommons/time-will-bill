@@ -206,6 +206,9 @@ pub async fn send_queue(app: &App) -> Result<usize> {
         .await?;
     let mut sent = 0;
     for (id, message, attempts) in waiting {
+        if app.stopping() {
+            break;
+        }
         let result = match serde_json::from_str::<Mail>(&message) {
             Ok(mail) => match &sink {
                 Some(sink) => {

@@ -5,6 +5,7 @@ use std::net::IpAddr;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use tokio::sync::{broadcast, watch};
 
@@ -35,6 +36,8 @@ struct Inner {
     files: Files,
     dispatch: tokio::sync::Mutex<()>,
     live: broadcast::Sender<Signal>,
+    /// The background tasks, so that a stop can wait for them.
+    tasks: Mutex<Vec<tokio::task::JoinHandle<()>>>,
     stop: watch::Sender<bool>,
     has_user: AtomicBool,
     setup_code: String,
@@ -127,6 +130,7 @@ impl App {
             stop: watch::Sender::new(false),
             has_user: AtomicBool::new(false),
             setup_code: saved_code(&dir).unwrap_or_else(|| random_token()[..20].to_owned()),
+            tasks: Mutex::default(),
             limit: RateLimit::default(),
             unknown_proxies: Mutex::default(),
             mail_sink: Mutex::new(None),
@@ -203,10 +207,10 @@ impl App {
 
     /// Starts the clock jobs and the delivery of events.
     pub fn start(&self) {
-        tokio::spawn(crate::jobs::runner(self.clone()));
+        let jobs = tokio::spawn(crate::jobs::runner(self.clone()));
         let app = self.clone();
         let wake = app.0.db.wake();
-        tokio::spawn(async move {
+        let events = tokio::spawn(async move {
             let mut stop = app.stopped();
             loop {
                 if let Err(e) = crate::events::dispatch(&app).await {
@@ -224,6 +228,8 @@ impl App {
                 }
             }
         });
+        let mut tasks = self.0.tasks.lock().unwrap_or_else(|e| e.into_inner());
+        tasks.extend([jobs, events]);
     }
 
     /// Ends jobs and open live connections.
@@ -231,12 +237,28 @@ impl App {
         self.0.stop.send_replace(true);
     }
 
+    /// [`App::stop`], and then waits until the work in hand is done: the running jobs, the event
+    /// and the mail that are being handed on. At most 10 seconds.
+    pub async fn shutdown(&self) {
+        self.stop();
+        let tasks = std::mem::take(&mut *self.0.tasks.lock().unwrap_or_else(|e| e.into_inner()));
+        let all = async {
+            for task in tasks {
+                let _ = task.await;
+            }
+        };
+        if tokio::time::timeout(Duration::from_secs(10), all).await.is_err() {
+            tracing::warn!("stopped with work still running; it is done again at the next start");
+        }
+    }
+
     /// Returns when `stop` was called.
     pub async fn stop_requested(&self) {
         let _ = self.stopped().wait_for(|s| *s).await;
     }
 
-    pub(crate) fn stopping(&self) -> bool {
+    /// True after [`App::stop`]: a job with many items stops between two of them.
+    pub fn stopping(&self) -> bool {
         *self.0.stop.borrow()
     }
 

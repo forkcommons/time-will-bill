@@ -216,6 +216,8 @@ async fn run(args: Args) -> Result<(), String> {
         // A client that does not let go must not keep the program running.
         _ = async { app.stop_requested().await; tokio::time::sleep(Duration::from_secs(10)).await } => {}
     }
+    // Jobs, events and mails in hand are finished, with a time limit.
+    app.shutdown().await;
     tracing::info!("stopped");
     Ok(())
 }
