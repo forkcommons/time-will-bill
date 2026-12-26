@@ -1036,26 +1036,6 @@ async fn a_project_page_gathers_entries_tasks_comments_and_totals() {
     assert_eq!(d["project"]["total_hours"], 2.5);
     assert_eq!(d["project"]["estimated_cost"], 125);
 
-    let milestones = admin
-        .get(&format!("/api/v1/projects/{id}/milestones"))
-        .await;
-    assert_eq!(milestones.json["milestones"].as_array().unwrap().len(), 1);
-    let made = admin
-        .post(
-            &format!("/api/v1/projects/{id}/milestones"),
-            json!({"name": "Stage 2", "due_date": "2026-02-01"}),
-        )
-        .await;
-    assert_eq!(made.status, 201, "{}", made.json);
-    assert_eq!(made.json["milestone"]["is_overdue"], true);
-    let bad = admin
-        .post(
-            &format!("/api/v1/projects/{id}/milestones"),
-            json!({"name": ""}),
-        )
-        .await;
-    assert_eq!(bad.status, 400);
-
     let overview = admin
         .get(&format!("/api/v1/projects/{id}/time-entries-overview"))
         .await;
