@@ -576,3 +576,66 @@ async fn repeating_costs_keep_their_old_project_paths() {
     );
     assert_eq!(admin.get(&base).await.status, 404);
 }
+
+#[tokio::test]
+async fn a_missing_cost_of_a_draft_becomes_a_monthly_repeating_cost_once() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let creator = admin.user_id;
+    let draft = admin
+        .post(
+            "/api/v1/invoices",
+            json!({"client_id": 1, "project_id": 1, "tax_rate": "0"}),
+        )
+        .await;
+    assert_eq!(draft.status, 201, "{}", draft.json);
+    let inv = draft.json["invoice"]["id"].as_i64().unwrap();
+    app.write(move |tx| {
+        tx.execute(
+            "UPDATE invoices SET period_start = '2026-03-01', period_end = '2026-03-31' WHERE id = ?1",
+            [inv],
+        )?;
+        let now = tx.now();
+        tx.execute(
+            "INSERT INTO invoices (invoice_number, project_id, client_id, client_name, issue_date, due_date,
+                 status, total_amount, currency_code, payment_status, period_start, period_end,
+                 created_by, created_at, updated_at)
+             VALUES ('INV-OLD', 1, 1, 'Acme', '2026-01-31', '2026-02-28', 'sent', 250000, 'EUR',
+                 'unpaid', '2026-02-01', '2026-02-28', ?1, ?2, ?2)",
+            params![creator, now],
+        )?;
+        let old = tx.last_insert_rowid();
+        tx.execute(
+            "INSERT INTO project_costs (project_id, user_id, description, category, amount, currency_code,
+                 billable, invoiced, cost_date, invoice_id, created_at, updated_at)
+             VALUES (1, ?1, 'Hosting fee', 'Software', 250000, 'EUR', 1, 1, '2026-02-15', ?2, ?3, ?3)",
+            params![creator, old, now],
+        )?;
+        // An ended repeating cost with the same name does not stop a new one.
+        tx.execute(
+            "INSERT INTO recurring_project_costs (project_id, user_id, description, category, amount,
+                 currency_code, frequency, interval, next_run_date, is_active, created_at, updated_at)
+             VALUES (1, ?1, 'Hosting fee', 'Software', 250000, 'EUR', 'monthly', 1, '2026-02-01', 0, ?2, ?2)",
+            params![creator, now],
+        )?;
+        Ok(())
+    })
+    .await;
+    let body = json!({"project_id": 1, "description": "Hosting fee", "category": "Software", "amount": "25"});
+    let first = admin
+        .post(&format!("/api/v1/invoices/{inv}/costs/not-logged/recurring"), body.clone())
+        .await;
+    assert_eq!(first.status, 200, "{}", first.json);
+    let made = admin.get("/api/v1/projects/1/recurring-costs?is_active=true").await;
+    let items = made.json["recurring_costs"].as_array().unwrap();
+    assert_eq!(items.len(), 1, "{}", made.json);
+    assert_eq!(items[0]["frequency"], "monthly");
+    assert_eq!(items[0]["next_run_date"], "2026-04-30");
+    assert_eq!(items[0]["description"], "Hosting fee");
+    // A second one is refused.
+    let again = admin
+        .post(&format!("/api/v1/invoices/{inv}/costs/not-logged/recurring"), body)
+        .await;
+    assert_eq!(again.status, 409, "{}", again.json);
+    assert_eq!(count(&app, "SELECT count(*) FROM recurring_project_costs WHERE is_active = 1").await, 1);
+}

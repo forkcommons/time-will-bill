@@ -47,6 +47,18 @@ pub async fn get(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
     Ok(Json(json!({ "recurring_invoice": ri })))
 }
 
+/// The last bills a template made (the list of the old view page).
+pub async fn generated(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
+    let user = c.user()?;
+    let invoices = c
+        .read(move |r| {
+            store::visible(r, &user, id)?;
+            store::generated_bills(r, id)
+        })
+        .await?;
+    Ok(Json(json!({ "invoices": invoices })))
+}
+
 pub async fn create(c: Ctx, Json(body): Json<Value>) -> Result<(StatusCode, Json<Value>)> {
     let user = c.user()?;
     let ri = c.write(move |tx| store::create(tx, &user, &body)).await?;
@@ -106,7 +118,7 @@ pub struct GeneratedInvoice {
     pub tax_rate: Dec4,
 }
 
-fn generated(invoice: &twb_bills::store::Invoice) -> GeneratedInvoice {
+fn generated_of(invoice: &twb_bills::store::Invoice) -> GeneratedInvoice {
     GeneratedInvoice {
         id: invoice.id,
         invoice_number: invoice.invoice_number.clone(),
@@ -152,7 +164,7 @@ pub async fn generate(
                 StatusCode::CREATED,
                 Json(json!({
                     "message": "Invoice generated successfully",
-                    "invoice": generated(&invoice),
+                    "invoice": generated_of(&invoice),
                     "invoice_id": id,
                     "invoice_number": number,
                     "success": true,

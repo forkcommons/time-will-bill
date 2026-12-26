@@ -34,6 +34,11 @@ pub fn area() -> Area {
             r.get("/api/v1/recurring-invoices", READ, api::list)
                 .post("/api/v1/recurring-invoices", WRITE, api::create)
                 .get("/api/v1/recurring-invoices/{id}", READ, api::get)
+                .get(
+                    "/api/v1/recurring-invoices/{id}/invoices",
+                    READ,
+                    api::generated,
+                )
                 .put("/api/v1/recurring-invoices/{id}", WRITE, api::update)
                 .patch("/api/v1/recurring-invoices/{id}", WRITE, api::update)
                 .delete("/api/v1/recurring-invoices/{id}", WRITE, api::deactivate)
@@ -87,6 +92,7 @@ pub fn area() -> Area {
 twb_core::export_types!(
     "repeatbills",
     store::RecurringInvoice,
+    store::GeneratedBill,
     api::GeneratedInvoice,
     twb_core::Page<store::RecurringInvoice>,
     twb_core::ListQuery,

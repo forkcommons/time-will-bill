@@ -275,7 +275,10 @@ pub fn create(tx: &Tx, user: &User, body: &Value) -> Result<RecurringInvoice> {
         ("name", missing_text("name")),
         ("project_id", project_id.is_none_or(|id| id <= 0)),
         ("client_id", client_id.is_none_or(|id| id <= 0)),
-        ("client_name", missing_text("client_name")),
+        (
+            "client_name",
+            client_id.is_none_or(|id| id <= 0) && missing_text("client_name"),
+        ),
         ("frequency", missing_text("frequency")),
         ("next_run_date", missing_text("next_run_date")),
     ] {
@@ -295,6 +298,23 @@ pub fn create(tx: &Tx, user: &User, body: &Value) -> Result<RecurringInvoice> {
     let project_id = project_id.unwrap_or_default();
     let client_id = client_id.unwrap_or_default();
     may_write(tx, user, project_id, client_id)?;
+    // As the old create screen: what is not filled comes from the client.
+    let (client_row_name, client_row_email, client_row_address): (
+        String,
+        Option<String>,
+        Option<String>,
+    ) = tx.query_row(
+        "SELECT name, email, address FROM clients WHERE id = ?1",
+        [client_id],
+        |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?)),
+    )?;
+    let client_name = if client_name.trim().is_empty() {
+        client_row_name
+    } else {
+        client_name
+    };
+    let client_email = optional_text(body, "client_email").or(client_row_email);
+    let client_address = optional_text(body, "client_address").or(client_row_address);
 
     let freq_text = required_text(body, "frequency")?.unwrap_or_default();
     let frequency = rules::clean_frequency(&freq_text).ok_or_else(|| {
@@ -357,8 +377,6 @@ pub fn create(tx: &Tx, user: &User, body: &Value) -> Result<RecurringInvoice> {
     let auto_include_time_entries = bool_field(body, "auto_include_time_entries", true)?;
     let is_active = bool_field(body, "is_active", true)?;
     let template_id = id_field(body, "template_id")?;
-    let client_email = optional_text(body, "client_email");
-    let client_address = optional_text(body, "client_address");
     let notes = optional_text(body, "notes");
     let terms = optional_text(body, "terms");
 
@@ -417,6 +435,7 @@ pub fn update(tx: &Tx, user: &User, id: i64, body: &Value) -> Result<RecurringIn
         None => old.name.clone(),
     };
     let client_name = match body.get("client_name") {
+        Some(Value::Null) => String::new(),
         Some(_) => required_text(body, "client_name")?.unwrap_or_default(),
         None => old.client_name.clone(),
     };
@@ -718,6 +737,38 @@ pub fn deactivate_internal(tx: &Tx, id: i64) -> Result<()> {
 /// The id of a template for the job: `None` when it was removed since.
 pub fn maybe_get(r: &Reader, id: i64) -> Result<Option<RecurringInvoice>> {
     find(r, id)
+}
+
+/// One bill that a template made, for the detail screen of the old view page.
+#[derive(Debug, Clone, Serialize, TS)]
+pub struct GeneratedBill {
+    pub id: i64,
+    pub invoice_number: String,
+    pub issue_date: Date,
+    pub due_date: Date,
+    pub status: String,
+    pub total_amount: Dec4,
+    pub currency_code: String,
+}
+
+/// The last ten bills a template made, newest first.
+pub fn generated_bills(r: &Reader, id: i64) -> Result<Vec<GeneratedBill>> {
+    let mut q = r.prepare(
+        "SELECT id, invoice_number, issue_date, due_date, status, total_amount, currency_code
+         FROM invoices WHERE recurring_invoice_id = ?1 ORDER BY created_at DESC, id DESC LIMIT 10",
+    )?;
+    let rows = q.query_map([id], |x| {
+        Ok(GeneratedBill {
+            id: x.get(0)?,
+            invoice_number: x.get(1)?,
+            issue_date: x.get(2)?,
+            due_date: x.get(3)?,
+            status: x.get(4)?,
+            total_amount: x.get(5)?,
+            currency_code: x.get(6)?,
+        })
+    })?;
+    Ok(rows.collect::<twb_core::rusqlite::Result<_>>()?)
 }
 
 /// A person for a job: the creator of a template.
