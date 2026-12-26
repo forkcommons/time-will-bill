@@ -161,7 +161,7 @@ pub fn list<T>(
         let any: Vec<String> = spec
             .search
             .iter()
-            .map(|c| format!("{c} LIKE ? ESCAPE '\\'"))
+            .map(|c| format!("twb_lower({c}) LIKE twb_lower(?) ESCAPE '\\'"))
             .collect();
         filter.clauses.push(any.join(" OR "));
         filter

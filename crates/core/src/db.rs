@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use rusqlite::functions::FunctionFlags;
+use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 use serde::Serialize;
 use serde_json::Value;
@@ -72,7 +74,21 @@ pub struct Db(Arc<Inner>);
 fn configure(c: &Connection) -> rusqlite::Result<()> {
     c.busy_timeout(Duration::from_secs(10))?;
     c.pragma_update(None, "foreign_keys", true)?;
-    Ok(())
+    add_functions(c)
+}
+
+/// `twb_lower(text)`: small letters in every language. SQLite's own `lower` and `LIKE` know only a to z.
+fn add_functions(c: &Connection) -> rusqlite::Result<()> {
+    let flags = FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC;
+    c.create_scalar_function("twb_lower", 1, flags, |x| {
+        Ok(match x.get_raw(0) {
+            ValueRef::Null => None,
+            ValueRef::Text(t) => Some(String::from_utf8_lossy(t).to_lowercase()),
+            ValueRef::Integer(i) => Some(i.to_string()),
+            ValueRef::Real(f) => Some(f.to_string()),
+            ValueRef::Blob(_) => None,
+        })
+    })
 }
 
 pub(crate) fn open_writer(path: &Path) -> rusqlite::Result<Connection> {
