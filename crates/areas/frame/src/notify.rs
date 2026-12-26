@@ -349,9 +349,17 @@ pub fn dismiss(tx: &Tx, user_id: i64, kind: &str, local_date: &str) -> Result<bo
     Ok(true)
 }
 
-/// Hours with one decimal for a message, from whole seconds.
+/// Hours with one decimal for a message, from whole seconds (ties to even, as the old formatting).
 fn one_decimal(seconds: i64) -> String {
-    let tenths = (seconds.max(0) + 180) / 360;
+    let secs = seconds.max(0);
+    let whole = secs / 360;
+    let rest = secs % 360;
+    let tenths = match (rest * 2).cmp(&360) {
+        std::cmp::Ordering::Greater => whole + 1,
+        std::cmp::Ordering::Less => whole,
+        std::cmp::Ordering::Equal if whole % 2 == 0 => whole,
+        std::cmp::Ordering::Equal => whole + 1,
+    };
     format!("{}.{}", tenths / 10, tenths % 10)
 }
 
