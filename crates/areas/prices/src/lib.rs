@@ -1,7 +1,12 @@
 //! Area `prices`: what an hour costs the client and the office, the money it is in, prepaid hours,
 //! project costs, fixed fees and goods.
 
+pub mod costs;
+pub mod lines;
+pub mod money;
+pub mod prepaid;
 pub mod rules;
+pub mod snapshot;
 
 use twb_core::{Area, Date, Dec4, Result};
 
@@ -10,7 +15,7 @@ pub use rules::{
 };
 
 pub fn area() -> Area {
-    Area::new("prices")
+    Area::new("prices").events(&["price.changed", "cost.changed"])
 }
 
 /// What is needed to find the price of one hour of work.
