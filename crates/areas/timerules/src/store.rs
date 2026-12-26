@@ -827,3 +827,61 @@ pub async fn generate_daily(app: twb_core::App) -> Result<()> {
     }
     Ok(())
 }
+
+#[derive(Debug, Clone, Serialize, TS)]
+pub struct ChoiceOption {
+    pub id: i64,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+pub struct TaskChoice {
+    pub id: i64,
+    pub project_id: i64,
+    pub name: String,
+    pub project_name: String,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+pub struct RecurringChoices {
+    pub projects: Vec<ChoiceOption>,
+    pub tasks: Vec<TaskChoice>,
+}
+
+/// The projects this person may track time on, and the tasks of those projects (for the block form).
+pub fn choices(r: &Reader, user: &User) -> Result<RecurringChoices> {
+    let mut q =
+        r.prepare("SELECT id, name FROM projects WHERE status = 'active' ORDER BY name, id")?;
+    let rows = q
+        .query_map([], |x| {
+            Ok(ChoiceOption {
+                id: x.get(0)?,
+                name: x.get(1)?,
+            })
+        })?
+        .collect::<twb_core::rusqlite::Result<Vec<_>>>()?;
+    let mut projects = Vec::new();
+    for project in rows {
+        if twb_projects::may_track(r, user.id, project.id)? {
+            projects.push(project);
+        }
+    }
+    let mut tasks = Vec::new();
+    for project in &projects {
+        let mut q = r.prepare(
+            "SELECT id, project_id, name FROM tasks WHERE project_id = ?1 AND status <> 'cancelled' ORDER BY name, id",
+        )?;
+        let rows = q.query_map([project.id], |x| {
+            Ok(TaskChoice {
+                id: x.get(0)?,
+                project_id: x.get(1)?,
+                name: x.get(2)?,
+                project_name: project.name.clone(),
+            })
+        })?;
+        for row in rows {
+            tasks.push(row?);
+        }
+    }
+    Ok(RecurringChoices { projects, tasks })
+}

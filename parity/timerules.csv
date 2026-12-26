@@ -1,0 +1,43 @@
+id,where,note
+F09386,route:GET /api/analytics/overtime;route:GET /api/v1/analytics/overtime;test:twb-timerules::overtime_statistics_split_regular_overtime_and_double_time,same path; adds double_time_hours
+F09387,route:GET /api/analytics/overtime;test:twb-timerules::overtime_statistics_split_regular_overtime_and_double_time,"start_date, end_date, period, days; wrong values give 400"
+F09388,route:GET /api/analytics/overtime;test:twb-timerules::overtime_statistics_split_regular_overtime_and_double_time,"daily breakdown rows; date_str, weekday and counts kept"
+F09389,test:twb-timerules::overtime_statistics_split_regular_overtime_and_double_time,"period, hours, days_statistics, averages, max_overtime"
+F09390,test:twb-timerules::overtime_statistics_split_regular_overtime_and_double_time,weekly summary rows
+F09391,column:users.overtime_calculation_mode;screen:/settings/profile;test:twb-timerules::weekly_mode_splits_full_weeks_at_the_weekly_standard,"daily and weekly mode, saved on the profile settings page"
+F09392,test:twb-timerules::daily_overtime_is_hours_above_the_standard_day,
+F09393,route:GET /api/analytics/overtime;test:twb-timerules::overtime_statistics_split_regular_overtime_and_double_time,
+F09394,test:twb-timerules::overtime_statistics_split_regular_overtime_and_double_time,today minus 365 days through today
+F09395,test:twb-timerules::overtime_statistics_split_regular_overtime_and_double_time,
+F09396,route:GET /api/analytics/overtime;test:twb-timerules::overtime_statistics_split_regular_overtime_and_double_time,period=ytd and store::overtime_ytd
+F09397,test:twb-timerules::the_week_label_and_the_weekday_names_are_as_before,
+F09398,test:twb-timerules::overtime_statistics_split_regular_overtime_and_double_time,weeks parameter
+F09399,route:GET /api/analytics/overtime;test:twb-timerules::three_levels_split_the_hours_of_a_day,overtime utility; adds the double time level and factors
+F09400,column:users.overtime_calculation_mode;screen:/settings/profile;test:twb-timerules::the_factors_of_the_three_levels_are_person_settings,person setting on the profile page
+F09401,column:users.overtime_include_weekends;screen:/settings/profile;test:twb-timerules::weekend_hours_are_overtime_when_weekends_are_not_counted,person setting on the profile page
+F09402,route:PUT /api/recurring-blocks/{block_id};route:DELETE /api/recurring-blocks/{block_id};route:PUT /api/v1/recurring-blocks/{block_id};route:DELETE /api/v1/recurring-blocks/{block_id};test:twb-timerules::recurring_blocks_are_made_changed_deleted_and_generated_once,another person gets 404 (old 403)
+F09403,route:GET /api/recurring-blocks;route:POST /api/recurring-blocks;route:GET /api/v1/recurring-blocks;route:POST /api/v1/recurring-blocks;test:twb-timerules::recurring_blocks_are_made_changed_deleted_and_generated_once,"old {blocks} and {success, block} reply"
+F09404,route:PUT /api/recurring-blocks/{block_id};test:twb-timerules::recurring_blocks_are_made_changed_deleted_and_generated_once,"is_active, billable, starts_on, ends_on; null clears the dates"
+F09405,route:POST /api/recurring-blocks;test:twb-timerules::recurring_blocks_are_made_changed_deleted_and_generated_once,"every field accepted, same required error text"
+F09406,route:GET /api/recurring-blocks/{block_id};test:twb-timerules::recurring_blocks_are_made_changed_deleted_and_generated_once,"old helper read title and description that RecurringBlock never had; the reply has id, user_id, name, notes, created_at"
+F09407,job:timerules.generate_recurring;route:POST /api/v1/recurring-blocks/generate;test:twb-timerules::the_job_makes_entries_and_leaves_closed_timesheets_alone,daily job and a Generate now button; skips closed timesheets and duplicates
+F09408,column:recurring_blocks.billable,
+F09409,column:recurring_blocks.created_at,
+F09410,column:recurring_blocks.end_time_local,
+F09411,column:recurring_blocks.ends_on,
+F09412,column:recurring_blocks.id,
+F09413,column:recurring_blocks.is_active,
+F09414,column:recurring_blocks.last_generated_at,
+F09415,column:recurring_blocks.name,
+F09416,column:recurring_blocks.notes,
+F09417,column:recurring_blocks.project_id,
+F09418,column:recurring_blocks.recurrence,
+F09419,column:recurring_blocks.start_time_local,
+F09420,column:recurring_blocks.starts_on,
+F09421,column:recurring_blocks.tags,
+F09422,column:recurring_blocks.task_id,
+F09423,column:recurring_blocks.updated_at,
+F09424,column:recurring_blocks.user_id,
+F09425,column:recurring_blocks.weekdays,
+F09426,route:GET /api/recurring-blocks/{block_id};test:twb-timerules::recurring_blocks_are_made_changed_deleted_and_generated_once,block dictionary of the API and the export
+F09427,column:recurring_blocks.id;route:GET /api/recurring-blocks,table recurring_blocks

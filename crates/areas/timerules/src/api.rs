@@ -9,7 +9,7 @@ use ts_rs::TS;
 use twb_core::{Ctx, Date, Dec4, Error, Json, Path, Query, Result, User};
 
 use crate::rules::PeriodOvertime;
-use crate::store::{self, EditBlock, NewBlock, RecurringBlock};
+use crate::store::{self, EditBlock, NewBlock, RecurringBlock, RecurringChoices};
 
 // ---------------------------------------------------------------------------
 // Overtime analytics
@@ -230,6 +230,13 @@ fn flag(value: &Value, field: &str) -> Result<bool> {
         },
         _ => Err(Error::field(field, "Choose yes or no.")),
     }
+}
+
+/// The projects and tasks that the form of a block can choose.
+pub async fn choices(c: Ctx) -> Result<Json<RecurringChoices>> {
+    let user = c.user()?;
+    let result = c.read(move |r| store::choices(r, &user)).await?;
+    Ok(Json(result))
 }
 
 pub async fn list_blocks(c: Ctx) -> Result<Json<Value>> {

@@ -109,6 +109,11 @@ pub fn area() -> Area {
                     api::check_alerts_new,
                 )
                 .get(
+                    "/api/v1/budgets/estimates-vs-actuals",
+                    Need::signed_in().token("read:budget_alerts"),
+                    api::estimate_actuals,
+                )
+                .get(
                     "/api/v1/budgets/timesheet-warning",
                     Need::signed_in().token("read:budget_alerts"),
                     api::timesheet_warning,
@@ -168,6 +173,9 @@ twb_core::export_types!(
     store::ProjectBudgetView,
     store::TimesheetWarning,
     store::TimesheetWarningReply,
+    store::TaskVariance,
+    store::ProjectVariance,
+    store::EstimateActuals,
     api::PersonBudgetInput,
     api::TaskBudgetInput,
     api::SettingsInput,

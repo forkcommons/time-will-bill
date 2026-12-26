@@ -1,0 +1,69 @@
+id,where,note
+F09318,route:GET /api/budget/alerts;route:GET /api/v1/budget-alerts,old session door and /api/v1 list; scope by project
+F09319,route:GET /api/budget/burn-rate/{project_id};test:twb-budgets::burn_rate_and_completion_use_time_and_clean_costs,?days=
+F09320,route:GET /api/budget/completion-estimate/{project_id};test:twb-budgets::burn_rate_and_completion_use_time_and_clean_costs,?days=
+F09321,route:GET /api/budget/cost-trends/{project_id};test:twb-budgets::resource_allocation_and_cost_trends_hide_money_without_see_prices,?days=&granularity=
+F09322,route:GET /api/budget/resource-allocation/{project_id};test:twb-budgets::resource_allocation_and_cost_trends_hide_money_without_see_prices,?days=
+F09323,route:GET /api/budget/status/{project_id};test:twb-budgets::a_budget_status_counts_hours_and_money,also hours budget of the plan
+F09324,route:GET /api/budget/summary;route:GET /api/v1/budgets/summary;test:twb-budgets::a_budget_status_counts_hours_and_money,
+F09325,route:GET /api/v1/budget-alerts;test:twb-budgets::the_old_v1_api_lists_creates_and_acknowledges,"token read:budget_alerts, old pagination shape"
+F09326,route:POST /api/budget/alerts/{id}/acknowledge;test:twb-budgets::alerts_are_made_once_per_limit_and_period_and_mailed,already acknowledged answers 200 as before
+F09327,route:POST /api/budget/check-alerts/{project_id};route:POST /api/v1/budgets/projects/{project_id}/check-alerts;test:twb-budgets::alerts_are_made_once_per_limit_and_period_and_mailed,admin only
+F09328,route:POST /api/v1/budget-alerts;test:twb-budgets::the_old_v1_api_lists_creates_and_acknowledges,"admin, token admin:all"
+F09329,route:POST /api/v1/budget-alerts/{alert_id}/ack;test:twb-budgets::the_old_v1_api_lists_creates_and_acknowledges,token write:budget_alerts
+F09330,route:GET /api/v1/expense-categories/budget-alerts,period; built in the expenses area
+F09331,route:POST /api/v1/budget-alerts;test:twb-budgets::the_old_v1_api_lists_creates_and_acknowledges,"alert_level, default info"
+F09332,route:GET /api/budget/alerts;test:twb-budgets::alerts_are_made_once_per_limit_and_period_and_mailed,"project_id, acknowledged"
+F09333,route:GET /api/budget/burn-rate/{project_id};test:twb-budgets::burn_rate_and_completion_use_time_and_clean_costs,"days, default 30"
+F09334,route:GET /api/budget/completion-estimate/{project_id};test:twb-budgets::burn_rate_and_completion_use_time_and_clean_costs,"days, default 30"
+F09335,route:GET /api/v1/budget-alerts;test:twb-budgets::the_old_v1_api_lists_creates_and_acknowledges,"project_id, page, per_page"
+F09336,screen:/budgets,Refresh button on the dashboard
+F09337,screen:/budgets,Acknowledge button on the dashboard
+F09338,screen:/budgets/:id,Acknowledge button on the project budget detail
+F09339,screen:/budgets/:id,View Project button on the project budget detail
+F09340,route:PUT /api/v1/projects/{id},"Harvest budget_by project maps to estimated_hours; the Harvest move itself is the harvest area, not built yet"
+F09341,route:PUT /api/v1/projects/{id},"Harvest budget_by none/project/project_cost maps to the project hours and amount fields; the Harvest move is the harvest area, not built yet"
+F09342,screen:/budgets;test:twb-budgets::alerts_are_made_once_per_limit_and_period_and_mailed,alert levels critical and warning
+F09343,route:GET /api/budget/burn-rate/{project_id};test:twb-budgets::burn_rate_and_completion_use_time_and_clean_costs,all fields kept
+F09344,route:POST /api/budget/check-alerts/{project_id};test:twb-budgets::alerts_are_made_once_per_limit_and_period_and_mailed,"alert records of type, project_id, percent and amounts"
+F09345,route:GET /api/budget/completion-estimate/{project_id};test:twb-budgets::burn_rate_and_completion_use_time_and_clean_costs,all fields kept
+F09346,route:GET /api/budget/status/{project_id};test:twb-budgets::a_budget_status_counts_hours_and_money,"all fields kept, plus the hours budget"
+F09347,column:budget_alerts.acknowledged_at,
+F09348,column:budget_alerts.acknowledged_by,
+F09349,column:budget_alerts.alert_level,
+F09350,column:budget_alerts.alert_type,
+F09351,column:budget_alerts.budget_amount,
+F09352,column:budget_alerts.budget_consumed_percent,
+F09353,column:budget_alerts.consumed_amount,
+F09354,column:budget_alerts.created_at,
+F09355,column:budget_alerts.id,
+F09356,column:budget_alerts.is_acknowledged,
+F09357,column:budget_alerts.message,
+F09358,column:budget_alerts.project_id,
+F09359,route:POST /api/budget/alerts/{id}/acknowledge;test:twb-budgets::alerts_are_made_once_per_limit_and_period_and_mailed,"sets is_acknowledged, acknowledged_by and acknowledged_at"
+F09360,route:POST /api/budget/check-alerts/{project_id};test:twb-budgets::alerts_are_made_once_per_limit_and_period_and_mailed,one alert and mail per limit and period
+F09361,route:GET /api/budget/alerts;test:twb-budgets::alerts_are_made_once_per_limit_and_period_and_mailed,filter by project and acknowledged
+F09362,route:GET /api/budget/summary;test:twb-budgets::a_budget_status_counts_hours_and_money,"total, unacknowledged and critical counts"
+F09363,route:GET /api/v1/expense-categories/budget-alerts,built in the expenses area
+F09364,route:GET /api/budget/status/{project_id};test:twb-budgets::a_budget_status_counts_hours_and_money,resolved billable rates of finished entries
+F09365,route:GET /api/budget/status/{project_id};route:GET /api/v1/projects/{id};test:twb-budgets::a_budget_status_counts_hours_and_money,threshold check
+F09366,route:GET /api/budget/burn-rate/{project_id};test:twb-budgets::burn_rate_and_completion_use_time_and_clean_costs,time and billable project costs
+F09367,route:POST /api/budget/check-alerts/{project_id};test:twb-budgets::alerts_are_made_once_per_limit_and_period_and_mailed,"project, person, task and hours budgets"
+F09368,job:budgets.check_budget_alerts;test:twb-budgets::alerts_are_made_once_per_limit_and_period_and_mailed,"every 6 hours, safe to run twice"
+F09369,route:GET /api/budget/completion-estimate/{project_id};test:twb-budgets::burn_rate_and_completion_use_time_and_clean_costs,
+F09370,route:GET /api/budget/status/{project_id};test:twb-budgets::a_budget_status_counts_hours_and_money,
+F09371,test:twb-budgets::notify_budget_alert_writes_a_client_notification,writes a client notification; the clients area has no public create yet
+F09372,route:GET /api/budget/summary;test:twb-budgets::burn_rate_and_completion_use_time_and_clean_costs,budget forecasting utility
+F09373,route:GET /api/v1/budgets/estimates-vs-actuals;test:twb-budgets::estimates_are_compared_with_the_logged_hours,estimated hours of projects and tasks against logged time
+F09374,route:GET /api/v1/projects/{id}/health,built in the projects area
+F09375,test:twb-budgets::confidence_needs_seven_days_and_steady_costs,exact coefficient of variation
+F09376,test:twb-budgets::a_wrong_input_is_refused_and_rights_are_checked,projects worked on and still allowed
+F09377,route:GET /api/v1/projects/{id}/health,weekly spend of the project health report; built in the projects area
+F09378,screen:/budgets;test:twb-budgets::the_area_has_its_name,module budget_alerts of the area
+F09379,screen:/budgets,old /budget/dashboard
+F09380,screen:/budgets/:id,old /budget/project/<id>; joins the forecast and the new person and task budgets
+F09381,setting:ui_show_budget_alerts,person setting
+F09382,screen:/budgets;test:twb-budgets::alerts_are_made_once_per_limit_and_period_and_mailed,acknowledgeAlert and the notification toast
+F09383,screen:/budgets/:id;test:twb-budgets::alerts_are_made_once_per_limit_and_period_and_mailed,"acknowledgeAlert, money format and the notification toast"
+F09384,column:budget_alerts.id;route:GET /api/v1/budget-alerts,table budget_alerts
+F09385,job:budgets.check_budget_alerts;test:twb-budgets::alerts_are_made_once_per_limit_and_period_and_mailed,every 6 hours

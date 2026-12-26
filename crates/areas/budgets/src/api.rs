@@ -9,7 +9,9 @@ use ts_rs::TS;
 use twb_core::axum::http::StatusCode;
 use twb_core::{Ctx, Date, Dec4, Error, Json, Path, Query, Result};
 
-use crate::store::{self, PersonBudget, ProjectBudgetView, TaskBudget, TimesheetWarningReply};
+use crate::store::{
+    self, EstimateActuals, PersonBudget, ProjectBudgetView, TaskBudget, TimesheetWarningReply,
+};
 
 fn query_i64(params: &HashMap<String, String>, key: &str) -> Option<i64> {
     params.get(key).and_then(|v| v.trim().parse::<i64>().ok())
@@ -330,6 +332,26 @@ pub async fn delete_person(
     Ok(StatusCode::NO_CONTENT)
 }
 
+fn whole_number<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Option<i64>, D::Error> {
+    use serde::de::Error;
+    match Option::<Value>::deserialize(d)? {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Number(n)) => n
+            .as_i64()
+            .map(Some)
+            .ok_or_else(|| D::Error::custom("Enter a whole number.")),
+        Some(Value::String(text)) if text.trim().is_empty() => Ok(None),
+        Some(Value::String(text)) => text
+            .trim()
+            .parse::<i64>()
+            .map(Some)
+            .map_err(|_| D::Error::custom("Enter a whole number.")),
+        Some(_) => Err(D::Error::custom("Enter a whole number.")),
+    }
+}
+
 #[derive(Debug, Deserialize, TS)]
 pub struct TaskBudgetInput {
     #[serde(default)]
@@ -338,7 +360,7 @@ pub struct TaskBudgetInput {
     #[serde(default)]
     #[ts(optional)]
     pub budget_amount: Option<Dec4>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "whole_number")]
     #[ts(optional)]
     pub threshold_percent: Option<i64>,
 }
@@ -390,6 +412,12 @@ pub async fn set_settings(
         .write(move |tx| store::set_resets_monthly(tx, &user, project_id, input.resets_monthly))
         .await?;
     Ok(Json(json!({"resets_monthly": value})))
+}
+
+pub async fn estimate_actuals(c: Ctx) -> Result<Json<EstimateActuals>> {
+    let user = c.user()?;
+    let result = c.read(move |r| store::estimate_actuals(r, &user)).await?;
+    Ok(Json(result))
 }
 
 pub async fn timesheet_warning(

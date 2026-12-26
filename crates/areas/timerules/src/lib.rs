@@ -45,6 +45,11 @@ pub fn area() -> Area {
             )
             // The same doors under /api/v1, for the new screens.
             .get(
+                "/api/v1/recurring-blocks/choices",
+                Need::signed_in(),
+                api::choices,
+            )
+            .get(
                 "/api/v1/recurring-blocks",
                 Need::signed_in(),
                 api::list_blocks,
@@ -120,6 +125,9 @@ twb_core::export_types!(
     store::MaxOvertime,
     store::OvertimeStatistics,
     store::RecurringBlock,
+    store::ChoiceOption,
+    store::TaskChoice,
+    store::RecurringChoices,
     api::UserOvertime,
     api::OvertimeSummary,
     api::DailyPoint,

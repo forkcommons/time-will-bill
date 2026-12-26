@@ -1990,3 +1990,137 @@ pub fn new_alert_from_input(input: AlertInput) -> Result<NewAlert> {
         message: input.message.unwrap_or_default().trim().to_owned(),
     })
 }
+
+// ---------------------------------------------------------------------------
+// Estimates vs actuals (old EstimateActualsService.get_report)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, TS)]
+pub struct TaskVariance {
+    pub task_id: i64,
+    pub task_name: String,
+    pub project_id: i64,
+    pub estimated_hours: Option<Dec4>,
+    pub actual_hours: Dec4,
+    pub variance_hours: Option<Dec4>,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+pub struct ProjectVariance {
+    pub project_id: i64,
+    pub project_name: String,
+    pub estimated_hours: Option<Dec4>,
+    pub actual_hours: Dec4,
+    pub variance_hours: Option<Dec4>,
+    pub task_count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+pub struct EstimateActuals {
+    pub projects: Vec<ProjectVariance>,
+    pub tasks: Vec<TaskVariance>,
+}
+
+/// Compare the estimated hours of projects and tasks with the logged hours.
+/// A person without the right to see all projects only gets the projects they may open.
+pub fn estimate_actuals(r: &Reader, user: &User) -> Result<EstimateActuals> {
+    let allowed: Option<Vec<i64>> = if user.is_admin {
+        None
+    } else {
+        Some(user.scope(r)?.projects.unwrap_or_default())
+    };
+    let project_allowed = match &allowed {
+        None => "1=1".to_owned(),
+        Some(ids) if ids.is_empty() => "0=1".to_owned(),
+        Some(ids) => format!(
+            "p.id IN ({})",
+            ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",")
+        ),
+    };
+    let mut project_query = r.prepare(&format!(
+        "SELECT p.id, p.name, p.estimated_hours FROM projects p
+         WHERE p.status <> 'cancelled' AND {project_allowed}
+         ORDER BY twb_lower(p.name), p.id"
+    ))?;
+    let projects: Vec<(i64, String, Option<Dec4>)> = project_query
+        .query_map([], |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?)))?
+        .collect::<twb_core::rusqlite::Result<_>>()?;
+    let task_allowed = match &allowed {
+        None => "1=1".to_owned(),
+        Some(ids) if ids.is_empty() => "0=1".to_owned(),
+        Some(ids) => format!(
+            "t.project_id IN ({})",
+            ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",")
+        ),
+    };
+    let mut task_query = r.prepare(&format!(
+        "SELECT t.id, t.name, t.project_id, t.estimated_hours,
+                coalesce((SELECT sum(coalesce(e.duration_seconds, 0)) FROM time_entries e
+                          WHERE e.task_id = t.id AND e.end_time IS NOT NULL), 0)
+         FROM tasks t JOIN projects p ON p.id = t.project_id
+         WHERE p.status <> 'cancelled' AND {task_allowed}
+         ORDER BY t.project_id, twb_lower(t.name), t.id"
+    ))?;
+    let mut task_rows = Vec::new();
+    for row in task_query.query_map([], |x| {
+        Ok((
+            x.get::<_, i64>(0)?,
+            x.get::<_, String>(1)?,
+            x.get::<_, i64>(2)?,
+            x.get::<_, Option<Dec4>>(3)?,
+            x.get::<_, i64>(4)?,
+        ))
+    })? {
+        let (task_id, task_name, project_id, estimated, seconds) = row?;
+        let actual = hours_of(seconds)?;
+        let variance = match estimated {
+            Some(est) => Some(actual.sub(est)?.round_to(2)?),
+            None => None,
+        };
+        task_rows.push(TaskVariance {
+            task_id,
+            task_name,
+            project_id,
+            estimated_hours: estimated,
+            actual_hours: actual,
+            variance_hours: variance,
+        });
+    }
+    let mut project_rows = Vec::new();
+    for (project_id, project_name, estimated) in projects {
+        let mine: Vec<&TaskVariance> = task_rows
+            .iter()
+            .filter(|t| t.project_id == project_id)
+            .collect();
+        let task_estimated_sum =
+            Dec4::sum(mine.iter().map(|t| t.estimated_hours.unwrap_or(Dec4::ZERO)))?.round_to(2)?;
+        let task_actual_sum = Dec4::sum(mine.iter().map(|t| t.actual_hours))?.round_to(2)?;
+        let effective = match estimated {
+            Some(est) => Some(est),
+            None if task_estimated_sum > Dec4::ZERO => Some(task_estimated_sum),
+            None => None,
+        };
+        let variance = match effective {
+            Some(est) => Some(task_actual_sum.sub(est)?.round_to(2)?),
+            None => None,
+        };
+        project_rows.push(ProjectVariance {
+            project_id,
+            project_name,
+            estimated_hours: effective,
+            actual_hours: task_actual_sum,
+            variance_hours: variance,
+            task_count: mine.len() as i64,
+        });
+    }
+    project_rows.sort_by(|a, b| {
+        a.project_name
+            .to_lowercase()
+            .cmp(&b.project_name.to_lowercase())
+            .then(a.project_id.cmp(&b.project_id))
+    });
+    Ok(EstimateActuals {
+        projects: project_rows,
+        tasks: task_rows,
+    })
+}

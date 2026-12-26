@@ -689,3 +689,44 @@ async fn notify_budget_alert_writes_a_client_notification() {
     assert_eq!(title, "Budget Alert: Site");
     assert_eq!(message, "Project Site has reached 85% of its budget.");
 }
+
+#[tokio::test]
+async fn estimates_are_compared_with_the_logged_hours() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let ann = app.member().await;
+    world(&app, admin.user_id, "1000", "40").await;
+    // Task 1 has an estimate of 4 h and gets 5 h; the project estimate is 40 h.
+    app.write(move |tx| {
+        tx.execute("UPDATE tasks SET estimated_hours = 40000 WHERE id = 1", [])?;
+        tx.execute("UPDATE tasks SET estimated_hours = 60000 WHERE id = 2", [])?;
+        Ok(())
+    })
+    .await;
+    work(
+        &app,
+        ann.user_id,
+        Some(1),
+        "2026-03-02",
+        5 * 3600,
+        Some("100"),
+    )
+    .await;
+    let reply = admin.get("/api/v1/budgets/estimates-vs-actuals").await;
+    assert_eq!(reply.status, 200, "{}", reply.json);
+    let projects = reply.json["projects"].as_array().unwrap();
+    assert_eq!(projects.len(), 1);
+    let site = projects
+        .iter()
+        .find(|p| p["project_name"] == "Site")
+        .unwrap();
+    assert_eq!(site["estimated_hours"], json!(40));
+    assert_eq!(site["actual_hours"], json!(5));
+    assert_eq!(site["variance_hours"], json!(-35));
+    assert_eq!(site["task_count"], 2);
+    let tasks = reply.json["tasks"].as_array().unwrap();
+    let draw = tasks.iter().find(|t| t["task_name"] == "Draw").unwrap();
+    assert_eq!(draw["estimated_hours"], json!(4));
+    assert_eq!(draw["actual_hours"], json!(5));
+    assert_eq!(draw["variance_hours"], json!(1));
+}
