@@ -1475,8 +1475,7 @@ async fn too_short_entries_give_the_old_warning_text() {
     assert_eq!(reply.status, 201, "{}", reply.json);
     let warnings = reply.json["warnings"].as_array().expect("warnings");
     assert_eq!(
-        warnings[0],
-        "2 very short entries (under a minute) were left out: they stay unbilled",
+        warnings[0], "2 very short entries (under a minute) were left out: they stay unbilled",
         "{warnings:?}"
     );
 }
@@ -1583,4 +1582,106 @@ async fn a_cancelled_bill_owes_nothing_and_its_tax_rows_match_its_total() {
         Some(0),
         "{showed}"
     );
+}
+
+/// "Use next free": a typed number another bill has is refused with the taken bill and the next
+/// free number (F06249).
+#[tokio::test]
+async fn a_taken_number_offers_the_next_free_one() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let first = make(&admin, json!({ "client_id": 1, "invoice_number": "WEB-1" })).await;
+    assert_eq!(first["invoice_number"], "WEB-1");
+    let reply = admin
+        .post(BASE, json!({ "client_id": 1, "invoice_number": "WEB-1" }))
+        .await;
+    assert_eq!(reply.status, 409, "{}", reply.json);
+    assert_eq!(reply.json["code"], "number_taken");
+    assert_eq!(reply.json["taken"]["number"], "WEB-1");
+    assert_eq!(reply.json["next_free"], "WEB-1-2");
+    let second = admin
+        .post(
+            BASE,
+            json!({ "client_id": 1, "invoice_number": reply.json["next_free"] }),
+        )
+        .await;
+    assert_eq!(second.status, 201, "{}", second.json);
+    assert_eq!(second.json["invoice"]["invoice_number"], "WEB-1-2");
+}
+
+/// New entries of the draft's period join the matching line ("Add to matching lines"). The draft's
+/// own layout is used when the add door gets no layout (F06103, F06141, F06560).
+#[tokio::test]
+async fn new_entries_of_the_period_join_the_matching_line() {
+    let app = app().await;
+    let admin = app.admin().await;
+    entry(&app, admin.user_id, 1, "2026-02-10", 3600).await;
+    let reply = admin
+        .post(
+            &format!("{BASE}/from-work"),
+            json!({
+                "client_id": 1,
+                "project_ids": [1],
+                "hours_layout": "task",
+                "from": "2026-02-01",
+                "to": "2026-02-28",
+                "tax_rate": "0"
+            }),
+        )
+        .await;
+    assert_eq!(reply.status, 201, "{}", reply.json);
+    let inv = id(&reply.json["invoice"]);
+    let later = entry(&app, admin.user_id, 1, "2026-02-12", 7200).await;
+    // Logged after the draft was made.
+    app.write(move |tx| {
+        tx.execute(
+            "UPDATE time_entries SET created_at = '2026-03-05T09:00:00Z' WHERE id = ?1",
+            [later],
+        )?;
+        Ok(())
+    })
+    .await;
+    let addable = admin.get(&format!("{BASE}/{inv}/addable")).await;
+    assert_eq!(addable.status, 200, "{}", addable.json);
+    assert_eq!(addable.json["new_entry_ids"], json!([later]));
+    let added = admin
+        .post(
+            &format!("{BASE}/{inv}/add"),
+            json!({ "time_entry_ids": [later] }),
+        )
+        .await;
+    assert_eq!(added.status, 200, "{}", added.json);
+    let items = added.json["invoice"]["items"].as_array().expect("items");
+    assert_eq!(
+        items.len(),
+        1,
+        "the new hours joined the line: {}",
+        added.json
+    );
+    assert_eq!(money(&items[0]["quantity"]), 3.0);
+    assert_eq!(
+        items[0]["entries"].as_array().map(Vec::len),
+        Some(2),
+        "{}",
+        added.json
+    );
+}
+
+/// One bill as an Excel file (F06596, core::table).
+#[tokio::test]
+async fn one_bill_exports_as_an_excel_file() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let inv = id(&make(&admin, two_lines()).await);
+    let xlsx = admin
+        .get(&format!("{BASE}/{inv}/export/csv?format=xlsx"))
+        .await;
+    assert_eq!(xlsx.status, 200);
+    assert!(xlsx.body.starts_with(b"PK"), "an xlsx file is a zip");
+    let kind = xlsx
+        .headers
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default();
+    assert!(kind.contains("spreadsheetml"), "{kind}");
 }

@@ -480,13 +480,48 @@ async fn copying_a_project_copies_its_prices() {
         ..LineInput::default()
     };
     // Overlapping price lines on a project are taken; the one that starts latest wins on a day.
-    let added = run(&app, move |tx| lines::add(tx, List::Project, Some(2), &again)).await;
+    let added = run(&app, move |tx| {
+        lines::add(tx, List::Project, Some(2), &again)
+    })
+    .await;
     assert_eq!(added.hourly_rate, Dec4::parse("1").unwrap());
     assert_eq!(
         app.read(|r| lines::lines(r, List::Project, Some(2)))
             .await
             .len(),
         2
+    );
+}
+
+/// The old `CurrencyService.auto_convert_invoice`: the total in every other active currency at
+/// today's rate; a currency with no rate keeps the total (F06572).
+#[tokio::test]
+async fn the_invoice_total_is_converted_into_every_active_currency() {
+    let (app, _) = world().await;
+    sql(
+        &app,
+        format!(
+            "INSERT INTO currencies (code, name, decimal_places, is_active, created_at, updated_at) VALUES
+               ('EUR', 'Euro', 2, 1, '{NOW}', '{NOW}'), ('USD', 'Dollar', 2, 1, '{NOW}', '{NOW}'),
+               ('JPY', 'Yen', 0, 1, '{NOW}', '{NOW}'), ('CHF', 'Franc', 2, 1, '{NOW}', '{NOW}'),
+               ('GBP', 'Pound', 2, 0, '{NOW}', '{NOW}');
+             INSERT INTO exchange_rates (base_code, quote_code, rate, date, source, created_at, updated_at) VALUES
+               ('EUR', 'USD', 110000000, '2026-03-04', 'test', '{NOW}', '{NOW}'),
+               ('EUR', 'JPY', 16000000000, '2026-03-04', 'test', '{NOW}', '{NOW}');"
+        ),
+    )
+    .await;
+    let total = Dec4::parse("100").unwrap();
+    let out = app
+        .read(move |r| fx::auto_convert_invoice(r, "EUR", total))
+        .await;
+    assert_eq!(
+        out,
+        vec![
+            ("CHF".to_owned(), Dec4::parse("100").unwrap()),
+            ("JPY".to_owned(), Dec4::parse("16000").unwrap()),
+            ("USD".to_owned(), Dec4::parse("110").unwrap()),
+        ]
     );
 }
 

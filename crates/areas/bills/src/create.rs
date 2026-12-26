@@ -339,7 +339,16 @@ pub fn create_bill(tx: &Tx, user: &User, new: NewBill) -> Result<Invoice> {
         }
         numbering::apply_printed_from_form(&mut draft, new.printed_number.as_deref(), None);
     } else if !typed.is_empty() {
-        check_free(tx, &typed, None)?;
+        if let Err(taken) = numbering::check_number(
+            tx,
+            entity.as_ref(),
+            &typed,
+            Some(issue_date),
+            None,
+            new.period_end,
+        )? {
+            return Err(taken.into_error());
+        }
         if let Some(entity) = &entity {
             numbering::claim_number(tx, entity.id, &typed, Some(issue_date), new.period_end)?;
         }

@@ -402,6 +402,30 @@ pub fn convert(r: &Reader, amount: Dec4, from: &str, to: &str, date: Date) -> Re
     })
 }
 
+/// A bill's total in every other active currency, at today's rate (old
+/// `CurrencyService.auto_convert_invoice`). A currency with no rate keeps the total, as the old
+/// `convert` returned the amount it could not convert. Ordered by currency code.
+pub fn auto_convert_invoice(
+    r: &Reader,
+    currency: &str,
+    total: Dec4,
+) -> Result<Vec<(String, Dec4)>> {
+    let base = currency.trim().to_ascii_uppercase();
+    let today = r.today()?;
+    let mut q = r.prepare(
+        "SELECT code FROM currencies WHERE is_active = 1 AND upper(code) <> ?1 ORDER BY code",
+    )?;
+    let codes: Vec<String> = q
+        .query_map([&base], |x| x.get(0))?
+        .collect::<twb_core::rusqlite::Result<_>>()?;
+    let mut out = Vec::with_capacity(codes.len());
+    for code in codes {
+        let amount = convert(r, total, &base, &code, today)?.unwrap_or(total);
+        out.push((code, amount));
+    }
+    Ok(out)
+}
+
 async fn ask(app: &App, url: String, quote: &str, needs_success: bool) -> Option<Dec8> {
     let reply = app.send(http::Request::get(url)).await.ok()?;
     if reply.status != 200 {

@@ -511,7 +511,14 @@ pub fn add_entries(
     let mut wanted = ids.to_vec();
     wanted.sort_unstable();
     wanted.dedup();
-    let (layout, template) = layout_for(tx, inv.project_id, layout, template)?;
+    // Joining the lines that are there ("Add to matching lines") keeps the draft's own layout and
+    // template; new lines for the rest use them too.
+    let (layout, template) = if join && layout.is_none() && template.is_none() {
+        let own_layout = inv.hours_layout.as_deref().filter(|l| *l != "none");
+        layout_for(tx, inv.project_id, own_layout, inv.line_template.as_deref())?
+    } else {
+        layout_for(tx, inv.project_id, layout, template)?
+    };
     let mut out = AddedHours::default();
     if wanted.is_empty() || layout == Layout::None {
         set_layout(tx, invoice, layout, &template)?;

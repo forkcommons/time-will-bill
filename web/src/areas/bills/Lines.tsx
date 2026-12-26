@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
-  api, Button, Card, DateText, Dialog, ErrorBox, Form, Hours, Money, Num, Row, Stack, t, toFormData,
+  api, Button, Card, DateText, Dialog, ErrorBox, Form, Hours, Money, Num, Row, Stack, t, tn, toFormData,
   type Field, type Values,
 } from "../../kit";
-import { invoicesApi, layouts, vatCategories } from "./parts.tsx";
+import { hoursText, invoicesApi, layouts, vatCategories } from "./parts.tsx";
 import { useAct } from "./act.ts";
 import type { FormContext } from "./context.ts";
 import type { Addable, Detail, Good, LineView, NotLoggedRow } from "./types/index.ts";
@@ -48,7 +48,19 @@ export function Lines({ bill }: { bill: Detail }) {
   const [receiptFor, setReceiptFor] = useState<number | null>(null);
   const [missing, setMissing] = useState<NotLoggedRow | null>(null);
   const [recurring, setRecurring] = useState<NotLoggedRow | null>(null);
+  const [showNew, setShowNew] = useState(false);
   const money = (value: number, currency = bill.currency_code) => <Money value={value} currency={currency} />;
+
+  const addable = useQuery({
+    queryKey: ["invoices", "addable", base],
+    queryFn: () => api.get<Addable>(`${base}/addable`),
+    enabled: draft,
+  });
+  // Entries of this invoice's period logged after the draft was made (old "new entries" box).
+  const newEntries = (addable.data?.new_entry_ids ?? [])
+    .map((entryId) => addable.data?.entries.find((entry) => entry.id === entryId))
+    .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry));
+  const newHours = newEntries.reduce((sum, entry) => sum + entry.duration_seconds, 0) / 3600;
 
   const context = useQuery({
     queryKey: ["invoices", "form", "lines", bill.id],
@@ -111,6 +123,68 @@ export function Lines({ bill }: { bill: Detail }) {
       >
         <Stack>
           {Boolean(error) && <ErrorBox error={error} />}
+          {draft && newEntries.length > 0 && (
+            <section id="newEntries">
+              <Stack gap="small">
+                <Row between>
+                  <p>
+                    <strong>
+                      {tn(
+                        "{num} new entry in this invoice's period",
+                        "{num} new entries in this invoice's period",
+                        newEntries.length,
+                        { num: newEntries.length },
+                      )}
+                    </strong>{" "}
+                    ({hoursText(newHours)} h), {t("logged after the draft was created.")}
+                  </p>
+                  <Row>
+                    <Button small onClick={() => setShowNew((shown) => !shown)}>
+                      {showNew ? t("Hide") : t("Show")}
+                    </Button>
+                    <Button
+                      small
+                      variant="primary"
+                      onClick={() =>
+                        void run(
+                          () => api.post(`${base}/add`, { time_entry_ids: newEntries.map((entry) => entry.id) }),
+                          t("Added to the invoice"),
+                        )
+                      }
+                    >
+                      {t("Add to matching lines")}
+                    </Button>
+                  </Row>
+                </Row>
+                {showNew && (
+                  <table className="cards">
+                    <thead>
+                      <tr>
+                        <th scope="col">{t("Date")}</th>
+                        <th scope="col">{t("Person")}</th>
+                        <th scope="col">{t("Project")}</th>
+                        <th scope="col">{t("Task")}</th>
+                        <th scope="col">{t("Notes")}</th>
+                        <th scope="col" className="end">{t("Hours")}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {newEntries.map((entry) => (
+                        <tr key={entry.id}>
+                          <td data-label={t("Date")}><DateText value={entry.date} /></td>
+                          <td data-label={t("Person")} data-raw="">{entry.person}</td>
+                          <td data-label={t("Project")} data-raw="">{entry.project ?? ""}</td>
+                          <td data-label={t("Task")} data-raw="">{entry.task ?? ""}</td>
+                          <td data-label={t("Notes")} data-raw="">{entry.notes ?? ""}</td>
+                          <td data-label={t("Hours")} className="end"><Hours seconds={entry.duration_seconds} /></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </Stack>
+            </section>
+          )}
           {!bill.items.length && !bill.other_lines.length && <p className="muted">{t("No lines yet.")}</p>}
           {(bill.items.length > 0 || bill.other_lines.length > 0) && (
             <table className="cards">
@@ -549,7 +623,7 @@ export function Lines({ bill }: { bill: Detail }) {
 }
 
 function AddWork({ base, currency, close, run }: { base: string; currency: string; close: () => void; run: ReturnType<typeof useAct>["run"] }) {
-  const found = useQuery({ queryKey: ["invoices", "addable", base], queryFn: () => api.get<Addable>(`${base}/addable`) });
+  const found = useQuery({ queryKey: ["invoices", "addable", base], queryFn: () => api.get<Addable>(`${base}/addable`), enabled: true });
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [layout, setLayout] = useState("project");
   const [template, setTemplate] = useState("");

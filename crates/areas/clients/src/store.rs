@@ -439,9 +439,7 @@ fn choices(r: &Reader, sql: &str) -> Result<Vec<ClientChoice>> {
         Ok(ClientChoice {
             id: x.get(0)?,
             name: x.get(1)?,
-            default_rate: x
-                .get::<_, Option<Dec4>>(2)?
-                .filter(|r| !r.is_zero()),
+            default_rate: x.get::<_, Option<Dec4>>(2)?.filter(|r| !r.is_zero()),
         })
     })?;
     Ok(rows.collect::<twb_core::rusqlite::Result<_>>()?)
