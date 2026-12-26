@@ -436,6 +436,20 @@ fn cii_invoice_has_the_facturx_rules() {
     .expect("cii");
     assert_eq!(sha.len(), 64);
     assert!(xml.contains(cii::FACTURX_GUIDELINE_EN16931));
+    assert_eq!(cii::FACTURX_GUIDELINE_EN16931, "urn:cen.eu:en16931:2017");
+    assert_eq!(
+        cii::profile_name_of_document(&xml),
+        Some("EN 16931"),
+        "the profile name comes from the CII document itself"
+    );
+    assert_eq!(
+        cii::profile_name("urn:factur-x.eu:1p0:minimum"),
+        Some("MINIMUM")
+    );
+    assert_eq!(
+        cii::profile_name("urn:cen.eu:en16931:2017#compliant#urn:factur-x.eu:1p0:basic"),
+        Some("BASIC")
+    );
     assert!(xml.contains(">380<"));
     assert!(xml.contains("20260131"));
     assert!(xml.contains("format=\"102\""));
@@ -766,6 +780,7 @@ fn facturx_embedding_and_pdfa3_add_the_markers() {
         .unwrap_or_else(|_| stream.content.clone());
     let xmp = String::from_utf8_lossy(&bytes).to_string();
     assert!(xmp.contains("fx:DocumentType") || xmp.to_lowercase().contains("factur-x"));
+    assert!(xmp.contains("<fx:ConformanceLevel>EN 16931</fx:ConformanceLevel>"));
     assert!(xmp.contains("pdfaid:part"));
     assert!(xmp.contains("pdfaExtension"));
     assert!(

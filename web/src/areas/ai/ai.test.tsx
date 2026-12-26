@@ -60,6 +60,10 @@ it("saves the AI settings and tests the connection", async () => {
   show(<Settings />);
   expect(await screen.findByText("What leaves this computer")).toBeTruthy();
   expect(await screen.findByLabelText(/AI provider/)).toBeTruthy();
+  expect(screen.queryByLabelText("Allow addresses in your own network")).toBeNull();
+  const network = screen.getByRole("link", { name: "Network access" });
+  expect(network.getAttribute("href")).toBe("/settings/network");
+  expect(screen.getByRole("button", { name: "Clear AI API key" })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Test AI connection" }));
   expect(await screen.findByText("Connected.")).toBeTruthy();
 });

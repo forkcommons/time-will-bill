@@ -149,8 +149,9 @@ pub async fn ldap_test(c: Ctx) -> Result<Json<Value>> {
 }
 
 /// POST /api/v1/sso/ldap/wizard/test-connection: test the values typed in the wizard.
-pub async fn ldap_wizard_test(Json(data): Json<Value>) -> Result<Json<Value>> {
-    let cfg = ldap::wizard_cfg_from_json(&data);
+pub async fn ldap_wizard_test(c: Ctx, Json(data): Json<Value>) -> Result<Json<Value>> {
+    let mut cfg = ldap::wizard_cfg_from_json(&data);
+    cfg.allow_private = c.read(|r| r.setting("allow_private_addresses")).await?;
     let result = ldap::test_connection(&cfg).await;
     Ok(Json(test_result_json(&result)))
 }

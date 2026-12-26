@@ -6,6 +6,7 @@
 pub mod api;
 pub mod export;
 pub mod gateway;
+pub mod import;
 pub mod report;
 pub mod rules;
 pub mod store;

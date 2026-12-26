@@ -1,7 +1,6 @@
 //! The daily job `generate_recurring_invoices`: makes the bills of the templates whose date has
 //! come (old `app/utils/scheduled_tasks.py::generate_recurring_invoices`).
 
-use twb_core::rusqlite::params;
 use twb_core::{App, Change, Mail, Result, Tx};
 
 use crate::rules;
@@ -108,11 +107,16 @@ async fn auto_send(app: &App, invoice_id: i64, to: &str, creator_id: i64) -> Res
             ..Default::default()
         })?;
         let now = tx.now();
-        tx.execute(
-            "INSERT INTO invoice_emails (invoice_id, recipient_email, subject, sent_at, sent_by,
-               status, opened_count, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, 'sent', 0, ?4, ?4)",
-            params![invoice_id, to, subject, now, creator_id],
+        twb_bills::import::record_mail(
+            tx,
+            &twb_bills::import::MailRecord {
+                invoice_id,
+                recipient_email: to.clone(),
+                subject: subject.clone(),
+                sent_at: Some(now),
+                sent_by: creator_id,
+                status: Some("sent".to_owned()),
+            },
         )?;
         twb_bills::sent::keep_file(tx, &inv, &bytes)?;
         tx.log(

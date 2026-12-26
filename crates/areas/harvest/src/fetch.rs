@@ -5,7 +5,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use serde_json::{Map, Value, json};
-use twb_core::http::{Request, Url};
+use twb_core::http::{Redirects, Request, Url};
 use twb_core::{App, Instant};
 
 pub const USER_AGENT: &str = "time-will-bill-move-in";
@@ -226,7 +226,7 @@ async fn get_json(
         if app.stopping() {
             return err(format!("Interrupted while waiting to retry {resource}"));
         }
-        let mut request = Request::get(url);
+        let mut request = Request::get(url).redirects(Redirects::None);
         for (name, value) in headers {
             request = request.header(name, value);
         }

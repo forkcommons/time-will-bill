@@ -39,6 +39,8 @@ pub struct LdapConfig {
     pub required_group: String,
     pub tls_ca_cert_file: String,
     pub timeout: i64,
+    /// The office allows addresses in its own network (`allow_private_addresses`).
+    pub allow_private: bool,
 }
 
 impl Default for LdapConfig {
@@ -63,6 +65,7 @@ impl Default for LdapConfig {
             required_group: String::new(),
             tls_ca_cert_file: String::new(),
             timeout: 10,
+            allow_private: false,
         }
     }
 }
@@ -89,6 +92,7 @@ impl LdapConfig {
             required_group: r.setting(settings::LDAP_REQUIRED_GROUP)?,
             tls_ca_cert_file: r.setting(settings::LDAP_TLS_CA_CERT_FILE)?,
             timeout: r.setting(settings::LDAP_TIMEOUT)?,
+            allow_private: r.setting("allow_private_addresses")?,
         })
     }
 }
@@ -194,6 +198,7 @@ pub fn wizard_cfg_from_json(data: &Value) -> LdapConfig {
         required_group: text_field(data, "LDAP_REQUIRED_GROUP"),
         tls_ca_cert_file: text_field(data, "LDAP_TLS_CA_CERT_FILE"),
         timeout: wizard_int(data.get("LDAP_TIMEOUT"), 10, Some(1), Some(120)),
+        allow_private: false,
     }
 }
 
@@ -627,11 +632,33 @@ async fn wrap_tls(stream: TcpStream, cfg: &LdapConfig) -> std::result::Result<St
 impl Conn {
     async fn open(cfg: &LdapConfig) -> std::result::Result<Conn, LdapError> {
         let timeout = Duration::from_secs(cfg.timeout.clamp(1, 120) as u64);
-        let address = format!("{}:{}", cfg.host.trim(), cfg.port);
-        let tcp = tokio::time::timeout(timeout, TcpStream::connect(address))
-            .await
-            .map_err(|_| LdapError("LDAP connection failed".into()))?
-            .map_err(|_| LdapError("LDAP connection failed".into()))?;
+        let host = cfg.host.trim();
+        let resolved =
+            tokio::time::timeout(timeout, tokio::net::lookup_host((host, cfg.port as u16)))
+                .await
+                .map_err(|_| LdapError("LDAP connection failed".into()))?
+                .map_err(|_| LdapError("LDAP connection failed".into()))?;
+        // The same address guard as core::http: a private address is refused unless the office
+        // allows it. We connect to the checked address, so a name cannot change its address
+        // between the check and the call.
+        let allowed: Vec<std::net::SocketAddr> = resolved
+            .filter(|address| cfg.allow_private || !twb_core::http::is_private(address.ip()))
+            .collect();
+        if allowed.is_empty() {
+            return Err(LdapError(
+                "LDAP address is inside your own computer or network. The office can allow this in the settings."
+                    .into(),
+            ));
+        }
+        let mut tcp = None;
+        for address in allowed {
+            if let Ok(Ok(stream)) = tokio::time::timeout(timeout, TcpStream::connect(address)).await
+            {
+                tcp = Some(stream);
+                break;
+            }
+        }
+        let tcp = tcp.ok_or_else(|| LdapError("LDAP connection failed".into()))?;
         let stream = if cfg.use_ssl {
             wrap_tls(tcp, cfg).await?
         } else {

@@ -13,7 +13,6 @@ export function mock(): MockRoute[] {
     ai_timeout_seconds: 30,
     ai_context_limit: 40,
     ai_system_prompt: "",
-    allow_private_addresses: true,
   };
   const provider: ProviderPublic = {
     enabled: true,

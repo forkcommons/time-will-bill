@@ -18,6 +18,10 @@ pub fn attach_facturx_xml(
     cii_bytes: &[u8],
     pdfa3: bool,
 ) -> std::result::Result<Vec<u8>, String> {
+    let document = String::from_utf8_lossy(cii_bytes);
+    let conformance_level = cii::profile_name_of_document(&document)
+        .unwrap_or("EN 16931")
+        .to_owned();
     let options = XmlEmbed {
         file_name: FACTURX_EMBEDDED_FILENAME.to_owned(),
         mime_type: "text/xml".to_owned(),
@@ -25,7 +29,7 @@ pub fn attach_facturx_xml(
         description: Some("Factur-X Invoice".to_owned()),
         pdfa3,
         facturx: true,
-        conformance_level: "EN 16931".to_owned(),
+        conformance_level,
     };
     embed_xml(pdf, cii_bytes, &options).map_err(|e| e.to_string())
 }

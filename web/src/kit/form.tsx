@@ -138,7 +138,7 @@ function LeaveGuard({ saving }: { saving: { current: boolean } }) {
   );
 }
 
-export function Form({ fields, values, onSubmit, submitLabel, cancelLabel, onCancel, onChange, children, noGuard }: {
+export function Form({ fields, values, onSubmit, submitLabel, cancelLabel, onCancel, onChange, onClearSecret, children, noGuard }: {
   fields: Field[];
   values?: Values;
   onSubmit: (values: Values) => Promise<unknown> | void;
@@ -146,6 +146,8 @@ export function Form({ fields, values, onSubmit, submitLabel, cancelLabel, onCan
   cancelLabel?: string;
   onCancel?: () => void;
   onChange?: (values: Values) => void;
+  /** Clears a saved secret field; the button beside each password field calls it. */
+  onClearSecret?: (name: string) => Promise<void>;
   children?: ReactNode;
   noGuard?: boolean;
 }) {
@@ -156,6 +158,7 @@ export function Form({ fields, values, onSubmit, submitLabel, cancelLabel, onCan
   const [errors, setErrors] = useState<Errors>({});
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  const [clearing, setClearing] = useState<string | null>(null);
   const saving = useRef(false);
   const form = useRef<HTMLFormElement>(null);
   const base = useId();
@@ -227,7 +230,32 @@ export function Form({ fields, values, onSubmit, submitLabel, cancelLabel, onCan
       case "richtext":
         return <RichTextInput {...aria} value={value as string} onChange={(v) => set(field.name, v)} />;
       case "password":
-        return <input type="password" {...text} />;
+        if (!onClearSecret) return <input type="password" {...text} />;
+        return (
+          <span className="row">
+            <input type="password" {...text} />
+            <Button
+              small
+              disabled={clearing === field.name}
+              aria-label={t("Clear {label}", { label: field.label })}
+              onClick={async () => {
+                setClearing(field.name);
+                setError(null);
+                setErrors((old) => ({ ...old, [field.name]: "" }));
+                try {
+                  await onClearSecret(field.name);
+                  set(field.name, "");
+                } catch (problem) {
+                  setError(problem);
+                } finally {
+                  setClearing(null);
+                }
+              }}
+            >
+              {t("Clear")}
+            </Button>
+          </span>
+        );
       case "date":
         return <input type="date" {...text} />;
       case "time":

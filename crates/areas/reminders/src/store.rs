@@ -702,11 +702,16 @@ pub fn apply_level(
             });
         }
         tx.mail(&mail)?;
-        tx.execute(
-            "INSERT INTO invoice_emails (invoice_id, recipient_email, subject, sent_at, sent_by,
-                 status, opened_count, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, 'sent', 0, ?4, ?4)",
-            params![bill.id, to, subject, now, bill.created_by],
+        twb_bills::import::record_mail(
+            tx,
+            &twb_bills::import::MailRecord {
+                invoice_id: bill.id,
+                recipient_email: to.to_owned(),
+                subject: subject.clone(),
+                sent_at: Some(now),
+                sent_by: bill.created_by,
+                status: Some("sent".to_owned()),
+            },
         )?;
     }
     match existing {
@@ -733,15 +738,11 @@ pub fn apply_level(
     )?;
     if fee > Dec4::ZERO {
         let new_fee = bill.late_fee_amount.add(fee)?;
-        tx.execute(
-            "UPDATE invoices SET late_fee_amount = ?1, updated_at = ?2 WHERE id = ?3",
-            params![new_fee, now, bill.id],
-        )?;
-        tx.log(
-            Change::updated("invoice", bill.id, &bill.invoice_number).describe(format!(
-                "Late fee added by reminder level {}",
-                level.days_offset
-            )),
+        twb_bills::import::set_late_fee(
+            tx,
+            bill.id,
+            new_fee,
+            format!("Late fee added by reminder level {}", level.days_offset),
         )?;
     }
     Ok(true)
@@ -944,7 +945,8 @@ pub fn send_overdue_notification(
     Ok(())
 }
 
-/// The in-app notice of the client portal (old `notify_invoice_overdue`).
+/// The in-app notice of the client portal (old `notify_invoice_overdue`). The portal area owns
+/// `client_notifications`; its public function writes the row.
 pub fn notify_invoice_overdue(tx: &Tx, bill: &Bill, days_overdue: i64) -> Result<()> {
     let amount = outstanding(tx, bill)?;
     let amount_text = money_text(amount, &bill.currency_code)?;
@@ -953,18 +955,19 @@ pub fn notify_invoice_overdue(tx: &Tx, bill: &Bill, days_overdue: i64) -> Result
         "Invoice {} is {days_overdue} days overdue. Amount: {amount_text} {}.",
         bill.display_number, bill.currency_code
     );
-    tx.execute(
-        "INSERT INTO client_notifications (client_id, type, title, message, link_url, link_text,
-             is_read, extra_data, created_at)
-         VALUES (?1, 'invoice_overdue', ?2, ?3, ?4, 'View Invoice', 0, ?5, ?6)",
-        params![
-            bill.client_id,
-            title,
-            message,
-            format!("/client-portal/invoices/{}", bill.id),
-            json!({ "invoice_id": bill.id, "days_overdue": days_overdue }).to_string(),
-            tx.now()
-        ],
+    let link = format!("/client-portal/invoices/{}", bill.id);
+    let extra = json!({ "invoice_id": bill.id, "days_overdue": days_overdue }).to_string();
+    twb_portal::notifications::add(
+        tx,
+        &twb_portal::notifications::NewNotification {
+            client_id: bill.client_id,
+            kind: "invoice_overdue",
+            title: &title,
+            message: &message,
+            link_url: Some(&link),
+            link_text: Some("View Invoice"),
+            extra_data: Some(&extra),
+        },
     )?;
     Ok(())
 }
