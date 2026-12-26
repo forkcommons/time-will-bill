@@ -63,6 +63,7 @@ An area may READ tables of any area with SQL. It may WRITE only its own tables. 
 - Test names say the rule: `a_locked_week_refuses_changes`.
 - A worker runs only `cargo test -p <its crate>`, `cargo clippy -p <its crate> --all-targets -- -D warnings`, `cargo fmt`, `npm run check -- <area>` in `web/`.
 - Money rules are also compared with the old program by `tools/compare/`.
+  Where the old program was wrong: MONEY.md.
 
 ## Parity file
 `parity/<area>.csv`: `id,where,note`. `id` is from `parity/functions.csv`. `where` is one or more of:
