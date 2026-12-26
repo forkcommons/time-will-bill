@@ -7,8 +7,8 @@ use ts_rs::TS;
 use twb_core::axum::http::StatusCode;
 use twb_core::rusqlite::{Connection, OptionalExtension, Row, params};
 use twb_core::{
-    Change, Date, Dec4, Error, Filter, Instant, ListQuery, ListSpec, Page, Reader, Result, Tx,
-    User, list,
+    Audience, Change, Date, Dec4, Error, Filter, Instant, ListQuery, ListSpec, Page, Reader,
+    Result, Tx, User, list,
 };
 
 use crate::rules::{self, ApprovalStatus, PeriodStatus, PolicyFacts};
@@ -297,7 +297,13 @@ fn announce(
             payload.insert(key.clone(), value.clone());
         }
     }
-    tx.event(name, payload)
+    tx.event_for(
+        name,
+        payload,
+        &Audience::new()
+            .user(period.user_id)
+            .or_can("view_all_time_entries"),
+    )
 }
 
 /// The periods of a person or of everybody, newest week first.
@@ -1248,7 +1254,7 @@ pub fn request_approval(
         )
         .after(&approval_log_value(&row)),
     )?;
-    tx.event(
+    tx.event_for(
         "time_entry_approval.requested",
         twb_core::serde_json::json!({
             "id": first_id,
@@ -1256,6 +1262,9 @@ pub fn request_approval(
             "user_id": viewer.id,
             "approver_ids": approvers,
         }),
+        &Audience::new()
+            .user(viewer.id)
+            .or_can("view_all_time_entries"),
     )?;
     Ok(view)
 }
@@ -1309,7 +1318,7 @@ pub fn approve(
         .before(&approval_log_value(&row))
         .after(&approval_log_value(&after)),
     )?;
-    tx.event(
+    tx.event_for(
         "time_entry_approval.approved",
         twb_core::serde_json::json!({
             "id": approval_id,
@@ -1318,6 +1327,9 @@ pub fn approve(
             "pending_next": child.is_some(),
             "next_id": child,
         }),
+        &Audience::new()
+            .user(row.requested_by)
+            .or_can("view_all_time_entries"),
     )?;
     let message = if child.is_some() {
         "Approved, awaiting next level approval"
@@ -1364,13 +1376,16 @@ pub fn reject(tx: &Tx, viewer: &User, approval_id: i64, reason: &str) -> Result<
         .before(&approval_log_value(&row))
         .after(&approval_log_value(&after)),
     )?;
-    tx.event(
+    tx.event_for(
         "time_entry_approval.rejected",
         twb_core::serde_json::json!({
             "id": approval_id,
             "time_entry_id": row.time_entry_id,
             "user_id": row.requested_by,
         }),
+        &Audience::new()
+            .user(row.requested_by)
+            .or_can("view_all_time_entries"),
     )?;
     let view = view_of(tx, &after, viewer, &entry, &approvers)?;
     Ok(ApprovalOutcome {
@@ -1408,13 +1423,16 @@ pub fn cancel_approval(tx: &Tx, viewer: &User, approval_id: i64) -> Result<Appro
         .before(&approval_log_value(&row))
         .after(&approval_log_value(&after)),
     )?;
-    tx.event(
+    tx.event_for(
         "time_entry_approval.cancelled",
         twb_core::serde_json::json!({
             "id": approval_id,
             "time_entry_id": row.time_entry_id,
             "user_id": row.requested_by,
         }),
+        &Audience::new()
+            .user(row.requested_by)
+            .or_can("view_all_time_entries"),
     )?;
     let view = view_of_id(tx, &after, viewer)?;
     Ok(ApprovalOutcome {

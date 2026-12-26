@@ -54,7 +54,7 @@ function BudgetRow({
           <Facts
             items={[
               [t("Spent"), <Money value={utilization.spent} />],
-              [t("Remaining"), <Money value={utilization.remaining} />],
+              [t("Remaining"), <Money value={utilization.remaining_amount} />],
             ]}
           />
         </>

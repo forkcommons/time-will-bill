@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use twb_core::rusqlite::{OptionalExtension, Row, params};
-use twb_core::{Change, Date, Dec4, Error, Instant, Reader, Result, Tx};
+use twb_core::{Audience, Change, Date, Dec4, Error, Instant, Reader, Result, Tx};
 
 /// Which list a line is on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, TS)]
@@ -328,10 +328,27 @@ pub fn add(tx: &Tx, list: List, owner: Option<i64>, input: &LineInput) -> Result
     created(tx, list, tx.last_insert_rowid())
 }
 
+/// Who is told on the live screens about a change of this price line.
+fn line_audience(line: &Line) -> Audience {
+    if let Some(id) = line.project_id {
+        Audience::new().project(id)
+    } else if let Some(id) = line.client_id {
+        Audience::new().client(id)
+    } else if let Some(id) = line.user_id {
+        Audience::new().user(id).or_can("see_prices")
+    } else {
+        Audience::new()
+    }
+}
+
 fn created(tx: &Tx, list: List, id: i64) -> Result<Line> {
     let line = line(tx, list, id)?;
     tx.log(Change::created(list.entity(), id, "price").after(&line))?;
-    tx.event("price.changed", serde_json::json!({"id": id}))?;
+    tx.event_for(
+        "price.changed",
+        serde_json::json!({"id": id}),
+        &line_audience(&line),
+    )?;
     Ok(line)
 }
 
@@ -378,7 +395,11 @@ pub fn update(tx: &Tx, list: List, id: i64, input: &LineInput) -> Result<Line> {
             .before(&old)
             .after(&line),
     )?;
-    tx.event("price.changed", serde_json::json!({"id": id}))?;
+    tx.event_for(
+        "price.changed",
+        serde_json::json!({"id": id}),
+        &line_audience(&line),
+    )?;
     Ok(line)
 }
 
@@ -386,7 +407,11 @@ pub fn remove(tx: &Tx, list: List, id: i64) -> Result<Line> {
     let old = line(tx, list, id)?;
     tx.execute(&format!("DELETE FROM {} WHERE id = ?1", list.table()), [id])?;
     tx.log(Change::deleted(list.entity(), id, "price").before(&old))?;
-    tx.event("price.changed", serde_json::json!({"id": id}))?;
+    tx.event_for(
+        "price.changed",
+        serde_json::json!({"id": id}),
+        &line_audience(&old),
+    )?;
     Ok(old)
 }
 

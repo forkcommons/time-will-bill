@@ -177,6 +177,29 @@ pub enum Schedule {
     Daily { hour: u32, minute: u32 },
 }
 
+impl Schedule {
+    /// The schedule in words, for the system page.
+    pub fn describe(&self) -> String {
+        match self {
+            Schedule::Every(seconds) if *seconds % 3600 == 0 => {
+                format!("every {} hours", seconds / 3600)
+            }
+            Schedule::Every(seconds) if *seconds % 60 == 0 => {
+                format!("every {} minutes", seconds / 60)
+            }
+            Schedule::Every(seconds) => format!("every {seconds} seconds"),
+            Schedule::Daily { hour, minute } => format!("daily at {hour:02}:{minute:02}"),
+        }
+    }
+}
+
+/// One job as the system page lists it: the name and the schedule in words.
+#[derive(Debug, Clone, Serialize)]
+pub struct JobSummary {
+    pub name: &'static str,
+    pub schedule: String,
+}
+
 pub(crate) type BoxFuture = Pin<Box<dyn Future<Output = Result<()>> + Send>>;
 
 /// A clock job. It must be safe to run twice.
@@ -397,6 +420,31 @@ pub struct Registry {
 }
 
 impl Registry {
+    /// Every job of every area, in the order they were declared.
+    pub fn job_list(&self) -> Vec<JobSummary> {
+        self.jobs
+            .iter()
+            .map(|j| JobSummary {
+                name: j.name,
+                schedule: j.schedule.describe(),
+            })
+            .collect()
+    }
+
+    /// Every price key declared by any area, sorted.
+    pub fn price_keys(&self) -> Vec<&'static str> {
+        let mut keys: Vec<&'static str> = self.all_price_keys.iter().copied().collect();
+        keys.sort_unstable();
+        keys
+    }
+
+    /// Every cost key declared by any area, sorted.
+    pub fn cost_keys(&self) -> Vec<&'static str> {
+        let mut keys: Vec<&'static str> = self.all_cost_keys.iter().copied().collect();
+        keys.sort_unstable();
+        keys
+    }
+
     /// Puts the areas together. A mistake in a declaration is an error here, at the start and in every test.
     /// Every double declaration is collected, so one message names all of them.
     pub(crate) fn build(areas: Vec<Area>) -> Result<Registry, String> {

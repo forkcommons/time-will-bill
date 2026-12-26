@@ -65,7 +65,7 @@ Type: files; Name: "{commonprograms}\{#ProductName}.url"
 
 [Run]
 Filename: "{app}\twb.exe"; Parameters: "{code:GetRunParams}"; Description: "Open {#ProductName}"; Flags: nowait postinstall skipifsilent runhidden; Check: IsPersonalInstall
-Filename: "{code:GetLocalUrl}"; Description: "Open {#ProductName}"; Flags: shellexec nowait postinstall skipifsilent; Check: IsServiceInstall
+Filename: "{code:GetServiceUrl}"; Description: "Open {#ProductName}"; Flags: shellexec nowait postinstall skipifsilent; Check: IsServiceInstall
 
 [Code]
 const
@@ -78,6 +78,7 @@ var
   DataDir: String;
   LocalUrl: String;
   RemoteUrl: String;
+  ServiceUrl: String;
   ListenAddr: String;
   Port: Integer;
   InstallIsService: Boolean;
@@ -471,6 +472,24 @@ begin
   Result := True;
 end;
 
+function ReadSetupLink: String;
+var
+  TempFile, Params: String;
+  ResultCode: Integer;
+  Lines: TArrayOfString;
+begin
+  Result := '';
+  TempFile := ExpandConstant('{tmp}\twb-setup-link.txt');
+  DeleteFile(TempFile);
+  Params := '/C ""' + AppDir + 'twb.exe" setup-link --data "' + DataDir + '" > "' + TempFile + '""';
+  if Exec(ExpandConstant('{sys}\cmd.exe'), Params, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0) then
+  begin
+    if LoadStringsFromFile(TempFile, Lines) and (GetArrayLength(Lines) > 0) then
+      Result := Trim(Lines[0]);
+  end;
+  DeleteFile(TempFile);
+end;
+
 function FirewallRuleExists: Boolean;
 var
   Params: String;
@@ -543,6 +562,7 @@ begin
   Updating := False;
   BadMode := False;
   ListenAddr := '127.0.0.1';
+  ServiceUrl := '';
   Port := {#DefaultPort};
 end;
 
@@ -689,6 +709,12 @@ begin
       OK := False;
     if OK and (not StartServiceAndWait) then
       OK := False;
+    if OK then
+    begin
+      ServiceUrl := ReadSetupLink;
+      if ServiceUrl = '' then
+        ServiceUrl := LocalUrl + '/';
+    end;
   end
   else
   begin
@@ -734,6 +760,9 @@ begin
     begin
       WizardForm.FinishedLabel.Caption :=
         'Open it on this computer:' + #13#10 + LocalUrl;
+      if InstallIsService and (Pos('/setup#code=', ServiceUrl) > 0) then
+        WizardForm.FinishedLabel.Caption := WizardForm.FinishedLabel.Caption + #13#10#13#10 +
+          'First setup link:' + #13#10 + ServiceUrl;
       if InstallIsService and (ListenAddr = '0.0.0.0') then
         WizardForm.FinishedLabel.Caption := WizardForm.FinishedLabel.Caption + #13#10#13#10 +
           'Open it on other computers and phones:' + #13#10 + RemoteUrl;
@@ -773,6 +802,14 @@ end;
 function GetLocalUrl(Param: String): String;
 begin
   Result := LocalUrl;
+end;
+
+function GetServiceUrl(Param: String): String;
+begin
+  if ServiceUrl <> '' then
+    Result := ServiceUrl
+  else
+    Result := LocalUrl + '/';
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

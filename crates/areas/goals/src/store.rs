@@ -4,8 +4,8 @@ use serde::Serialize;
 use ts_rs::TS;
 use twb_core::rusqlite::{OptionalExtension, Row, params};
 use twb_core::{
-    Change, Date, Dec4, Error, Filter, Instant, ListQuery, ListSpec, Page, Reader, Result, Tx,
-    User, list,
+    Audience, Change, Date, Dec4, Error, Filter, Instant, ListQuery, ListSpec, Page, Reader,
+    Result, Tx, User, list,
 };
 
 use crate::rules::{self, Status};
@@ -214,9 +214,10 @@ pub fn create(tx: &Tx, user: &User, new: NewGoal) -> Result<Goal> {
     )?;
     let goal = get(tx, tx.last_insert_rowid())?;
     tx.log(Change::created("weekly_goal", goal.id, &goal.week_label).after(&goal))?;
-    tx.event(
+    tx.event_for(
         "weekly_goal.created",
         twb_core::serde_json::json!({"id": goal.id, "user_id": user.id}),
+        &Audience::new().user(goal.user_id),
     )?;
     Ok(goal)
 }
@@ -281,9 +282,10 @@ pub fn update(tx: &Tx, user: &User, id: i64, edit: Edit) -> Result<Goal> {
             .before(&old)
             .after(&goal),
     )?;
-    tx.event(
+    tx.event_for(
         "weekly_goal.updated",
         twb_core::serde_json::json!({"id": id, "user_id": user.id}),
+        &Audience::new().user(goal.user_id),
     )?;
     Ok(goal)
 }
@@ -292,9 +294,10 @@ pub fn delete(tx: &Tx, user: &User, id: i64) -> Result<()> {
     let old = own(tx, user, id)?;
     tx.execute("DELETE FROM weekly_time_goals WHERE id = ?1", [id])?;
     tx.log(Change::deleted("weekly_goal", id, &old.week_label).before(&old))?;
-    tx.event(
+    tx.event_for(
         "weekly_goal.deleted",
         twb_core::serde_json::json!({"id": id, "user_id": user.id}),
+        &Audience::new().user(old.user_id),
     )
 }
 

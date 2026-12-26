@@ -11,7 +11,16 @@ export interface Settings extends FormatSettings {
 }
 
 export interface Me {
-  user: { id: number; username: string; name: string; is_admin: boolean; avatar_url?: string | null };
+  user: {
+    id: number;
+    username: string;
+    name: string;
+    is_admin: boolean;
+    avatar_url?: string | null;
+    password_change_required?: boolean;
+    has_password?: boolean;
+    auth_provider?: string;
+  };
   permissions: string[];
   modules: string[];
   settings: Settings;

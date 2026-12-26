@@ -3,4 +3,4 @@
 /**
  * What a budget has used so far, as `ExpenseCategory.get_budget_utilization`.
  */
-export type Utilization = { spent: number, budget: number, utilization_percent: number, remaining: number, over_threshold: boolean, };
+export type Utilization = { spent: number, budget_amount: number, utilization_percent: number, remaining_amount: number, over_threshold: boolean, };

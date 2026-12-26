@@ -1165,3 +1165,27 @@ async fn comments_need_sign_in_and_api_key_scope() {
         403
     );
 }
+
+#[tokio::test]
+async fn comment_events_go_only_to_people_who_may_see_the_project() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let seeded = seed(&app, admin.user_id).await;
+    post_comment(
+        &admin,
+        json!({"content": "Hello", "project_id": seeded.project}),
+    )
+    .await;
+    let project = seeded.project;
+    let aud: String = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT audience FROM core_events WHERE name = 'comment.created' ORDER BY id DESC LIMIT 1",
+                [],
+                |x| x.get(0),
+            )?)
+        })
+        .await;
+    let audience: Value = serde_json::from_str(&aud).expect("an audience");
+    assert_eq!(audience["project_id"], json!(project), "{audience}");
+}

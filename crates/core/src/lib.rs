@@ -32,14 +32,16 @@ pub mod types;
 pub mod user;
 pub mod web;
 
-pub use app::{App, Options, SETUP_LINK_FILE};
+pub use app::{App, Options, SETUP_LINK_FILE, setup_link_command};
 pub use db::{Actor, Change, Db, Reader, Tx};
 pub use dec::{Dec4, Dec8, currency_decimals, is_currency};
 pub use error::{Error, Result};
-pub use events::{Audience, Event};
+pub use events::{Audience, Event, FailedEvent, SystemStatus};
 pub use list::{Filter, ListQuery, ListSpec, Page, list};
 pub use mail::Mail;
-pub use registry::{Area, Job, Need, Permission, Routes, SecondStep, SettingsPage};
+pub use registry::{
+    Area, Job, JobSummary, Need, Permission, Routes, Schedule, SecondStep, SettingsPage,
+};
 pub use settings::Setting;
 pub use time::{Clock, Date, Instant, Tz};
 pub use user::{Scope, User};

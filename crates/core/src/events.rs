@@ -6,6 +6,7 @@ use std::future::Future;
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use ts_rs::TS;
 
 use crate::app::App;
 use crate::auth;
@@ -172,7 +173,7 @@ async fn take_in(app: &App) -> Result<bool> {
     let new: Vec<(i64, String, i64, i64, Audience)> = app
         .read(|r| {
             let mut q = r.prepare(
-                "SELECT id, name, attempts, coalesce(json_extract(payload, '$.id'), 0), audience FROM core_events e
+                "SELECT id, name, attempts, payload, audience FROM core_events e
                  WHERE done_at IS NULL AND NOT EXISTS (SELECT 1 FROM core_deliveries d WHERE d.event_id = e.id)
                  ORDER BY id LIMIT 100",
             )?;
@@ -184,7 +185,12 @@ async fn take_in(app: &App) -> Result<bool> {
                     Some(text) => serde_json::from_str(&text)
                         .unwrap_or_else(|_| Audience::default().user(0)),
                 };
-                Ok((x.get(0)?, x.get(1)?, x.get(2)?, x.get(3)?, audience))
+                // The live screens only need the id. Payloads may hold a text id or no id at all;
+                // neither stops the delivery.
+                let payload: String = x.get(3)?;
+                let payload: Value = serde_json::from_str(&payload).unwrap_or(Value::Null);
+                let row = payload.get("id").and_then(Value::as_i64).unwrap_or(0);
+                Ok((x.get(0)?, x.get(1)?, x.get(2)?, row, audience))
             })?;
             Ok(rows.collect::<rusqlite::Result<_>>()?)
         })
@@ -343,18 +349,38 @@ pub(crate) async fn next_try(app: &App) -> Result<Option<Instant>> {
     .await
 }
 
+/// One event that a listener was given up on, for the system page.
+#[derive(Debug, Clone, Serialize, TS)]
+pub struct FailedEvent {
+    pub id: i64,
+    pub name: String,
+    pub at: Instant,
+    pub listener: String,
+    pub error: Option<String>,
+}
+
+/// What an admin sees about the program itself: the system page shows it.
+#[derive(Debug, Clone, Serialize, TS)]
+pub struct SystemStatus {
+    pub warnings: Vec<String>,
+    pub failed_events: Vec<FailedEvent>,
+}
+
 /// Events that a listener was given up on, for the system page.
-pub(crate) fn given_up(r: &Reader) -> Result<Vec<Value>> {
+pub(crate) fn given_up(r: &Reader) -> Result<Vec<FailedEvent>> {
     let mut q = r.prepare(
         "SELECT e.id, e.name, e.created_at, d.listener, d.last_error
          FROM core_deliveries d JOIN core_events e ON e.id = d.event_id
          WHERE d.given_up_at IS NOT NULL ORDER BY e.id LIMIT 200",
     )?;
     let rows = q.query_map([], |x| {
-        Ok(serde_json::json!({
-            "id": x.get::<_, i64>(0)?, "name": x.get::<_, String>(1)?, "at": x.get::<_, Instant>(2)?,
-            "listener": x.get::<_, String>(3)?, "error": x.get::<_, Option<String>>(4)?,
-        }))
+        Ok(FailedEvent {
+            id: x.get(0)?,
+            name: x.get(1)?,
+            at: x.get(2)?,
+            listener: x.get(3)?,
+            error: x.get(4)?,
+        })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
