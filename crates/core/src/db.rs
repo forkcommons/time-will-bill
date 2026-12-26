@@ -17,6 +17,7 @@ use serde_json::Value;
 use tokio::sync::Semaphore;
 
 use crate::error::{Error, Result};
+use crate::events::Audience;
 use crate::mail::Mail;
 use crate::registry::Registry;
 use crate::seal::Sealer;
@@ -412,14 +413,27 @@ impl Tx<'_> {
     /// Something that others react to. Listeners and the live screens get it after the commit, at least
     /// once. Put an `id` in the payload; never a secret.
     pub fn event(&self, name: &str, payload: Value) -> Result<()> {
+        self.event_for(name, payload, &Audience::default())
+    }
+
+    /// [`Tx::event`] that the live screens tell only to some people, such as the owner of a row.
+    pub fn event_for(&self, name: &str, payload: Value, audience: &Audience) -> Result<()> {
         if !self.shared.registry.events.contains(name) {
             return Err(Error::internal(format!(
                 "event {name} is not declared in an area"
             )));
         }
         self.execute(
-            "INSERT INTO core_events (name, payload, actor_id, created_at) VALUES (?1, ?2, ?3, ?4)",
-            rusqlite::params![name, payload.to_string(), self.actor.user_id, self.now()],
+            "INSERT INTO core_events (name, payload, actor_id, created_at, audience) VALUES (?1, ?2, ?3, ?4, ?5)",
+            rusqlite::params![
+                name,
+                payload.to_string(),
+                self.actor.user_id,
+                self.now(),
+                (*audience != Audience::default())
+                    .then(|| serde_json::to_string(audience))
+                    .transpose()?
+            ],
         )?;
         self.events.set(self.events.get() + 1);
         Ok(())

@@ -2,17 +2,20 @@
 //! and the settings and jobs that the base needs.
 
 use std::convert::Infallible;
+use std::time::Duration;
 
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use tokio::sync::broadcast::error::RecvError;
 
 use crate::auth;
 use crate::db::{Change, Reader};
 use crate::dec::Dec4;
 use crate::error::{Error, Result};
+use crate::events::{self, Signal};
 use crate::modules;
 use crate::registry::{Area, Job, Need};
 use crate::settings::{Kind, Setting};
@@ -591,37 +594,59 @@ async fn logout(c: Ctx, headers: HeaderMap) -> Result<Response> {
     need_header(&headers)?;
     if let Some(token) = cookie(&headers, auth::SESSION_COOKIE) {
         c.write(move |tx| auth::end_session(tx, &token)).await?;
+        c.app.recheck_live();
     }
     let gone = auth::session_cookie("", false, c.https);
     Ok(([(header::SET_COOKIE, gone)], StatusCode::NO_CONTENT).into_response())
 }
 
+/// How often an open stream looks again whether its session still holds.
+const LIVE_CHECK: Duration = Duration::from_secs(5);
+
 /// Unnamed server-sent events: `data: {"event":"weekly_goal.created","data":{"id":7}}`. The screen loads again
-/// what it shows.
-async fn live(c: Ctx) -> Response {
-    let (send, receive) = tokio::sync::mpsc::channel::<Result<SseEvent, Infallible>>(64);
-    let mut messages = c.app.live();
+/// what it shows. Who is told what: [`crate::events::Audience`]. The stream ends with the session.
+async fn live(c: Ctx, headers: HeaderMap) -> Result<Response> {
+    let token = cookie(&headers, auth::SESSION_COOKIE).ok_or_else(Error::unauthorized)?;
+    let (send, receive) = tokio::sync::mpsc::channel::<std::result::Result<SseEvent, Infallible>>(64);
+    let mut signals = c.app.live();
     let mut stop = c.app.stopped();
+    let app = c.app.clone();
     tokio::spawn(async move {
+        let mut again = tokio::time::interval(LIVE_CHECK);
         loop {
-            let text = tokio::select! {
-                m = messages.recv() => match m {
-                    Ok(m) => serde_json::to_string(&m).unwrap_or_default(),
+            let (signal, lagged) = tokio::select! {
+                m = signals.recv() => match m {
+                    Ok(signal) => (Some(signal), false),
                     // Some were missed: load everything again.
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => r#"{"event":"reload","data":null}"#.to_owned(),
-                    Err(_) => return,
+                    Err(RecvError::Lagged(_)) => (None, true),
+                    Err(RecvError::Closed) => return,
                 },
+                _ = again.tick() => (None, false),
                 _ = stop.wait_for(|s| *s) => return,
                 _ = send.closed() => return,
+            };
+            let (token, asked) = (token.clone(), signal.clone());
+            let told = app
+                .read(move |r| events::may_hear(r, &token, asked.as_ref()))
+                .await;
+            let Ok(Some(told)) = told else {
+                return;
+            };
+            let text = match signal {
+                Some(Signal::Event { message, .. }) if told => {
+                    serde_json::to_string(&message).unwrap_or_default()
+                }
+                _ if lagged => r#"{"event":"reload","data":null}"#.to_owned(),
+                _ => continue,
             };
             if send.send(Ok(SseEvent::default().data(text))).await.is_err() {
                 return;
             }
         }
     });
-    Sse::new(tokio_stream::wrappers::ReceiverStream::new(receive))
+    Ok(Sse::new(tokio_stream::wrappers::ReceiverStream::new(receive))
         .keep_alive(KeepAlive::default())
-        .into_response()
+        .into_response())
 }
 
 async fn openapi(c: Ctx) -> Json<Value> {

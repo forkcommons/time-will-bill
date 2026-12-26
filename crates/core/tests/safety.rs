@@ -225,3 +225,76 @@ async fn only_the_user_of_the_program_can_read_the_data_folder() {
     drop(again);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+fn news() -> Area {
+    Area::new("news")
+        .events(&["news.made"])
+        .routes(|r| r.get("/api/v1/news", Need::perm("view_projects"), || async { Json(json!({})) }))
+}
+
+type Screen = twb_core::axum::body::BodyDataStream;
+
+/// The next live message as text; `None` when the stream ended, "" when nothing came.
+async fn heard(screen: &mut Screen) -> Option<String> {
+    use tokio_stream::StreamExt;
+    match tokio::time::timeout(std::time::Duration::from_millis(700), screen.next()).await {
+        Ok(frame) => Some(String::from_utf8_lossy(&frame?.unwrap()).into_owned()),
+        Err(_) => Some(String::new()),
+    }
+}
+
+/// Writes the event and has it handed on.
+async fn tell(app: &TestApp, id: i64, audience: Audience) {
+    app.write(move |tx| tx.event_for("news.made", json!({"id": id}), &audience))
+        .await;
+    app.anonymous().get("/api/v1/health").await;
+}
+
+#[tokio::test]
+async fn live_updates_go_only_to_people_who_may_see_them() {
+    let app = TestApp::new(vec![news()]).await;
+    let ann = app.with_permissions(&["view_projects"]).await;
+    let bob = app.with_permissions(&["view_projects", "view_all_reports"]).await;
+    let outsider = app.with_permissions(&[]).await;
+    let live = "/api/v1/live";
+    let (mut a, mut b, mut o) = (
+        ann.stream(live).await,
+        bob.stream(live).await,
+        outsider.stream(live).await,
+    );
+    tell(&app, 1, Audience::new()).await;
+    assert!(heard(&mut a).await.unwrap().contains("news.made"));
+    assert!(heard(&mut b).await.unwrap().contains("news.made"));
+    assert_eq!(heard(&mut o).await.unwrap(), "", "not a user of the area");
+    tell(&app, 2, Audience::new().user(ann.user_id)).await;
+    assert!(heard(&mut a).await.unwrap().contains("\"id\":2"));
+    assert_eq!(heard(&mut b).await.unwrap(), "");
+    tell(&app, 3, Audience::new().user(ann.user_id).or_can("view_all_reports")).await;
+    assert!(heard(&mut a).await.unwrap().contains("\"id\":3"));
+    assert!(heard(&mut b).await.unwrap().contains("\"id\":3"));
+    tell(&app, 4, Audience::new().permission("view_all_reports")).await;
+    assert_eq!(heard(&mut a).await.unwrap(), "");
+    assert!(heard(&mut b).await.unwrap().contains("\"id\":4"));
+    // A client that the person may not see.
+    tell(&app, 5, Audience::new().client(1)).await;
+    assert_eq!(heard(&mut a).await.unwrap(), "");
+}
+
+#[tokio::test]
+async fn an_open_live_stream_ends_with_the_session() {
+    let app = TestApp::new(vec![news()]).await;
+    let ann = app.with_permissions(&["view_projects"]).await;
+    let bob = app.with_permissions(&["view_projects"]).await;
+    let mut a = ann.stream("/api/v1/live").await;
+    let mut b = bob.stream("/api/v1/live").await;
+    ann.post("/api/v1/auth/logout", json!(null)).await;
+    assert_eq!(heard(&mut a).await, None, "signed out");
+    let id = bob.user_id;
+    app.write(move |tx| {
+        tx.execute("UPDATE users SET is_active = 0 WHERE id = ?1", [id])?;
+        Ok(())
+    })
+    .await;
+    tell(&app, 1, Audience::new()).await;
+    assert_eq!(heard(&mut b).await, None, "archived");
+}

@@ -36,7 +36,7 @@ pub use app::{App, Options, SETUP_LINK_FILE};
 pub use db::{Actor, Change, Db, Reader, Tx};
 pub use dec::{Dec4, Dec8, currency_decimals};
 pub use error::{Error, Result};
-pub use events::Event;
+pub use events::{Audience, Event};
 pub use list::{Filter, ListQuery, ListSpec, Page, list};
 pub use mail::Mail;
 pub use registry::{Area, Job, Need, Permission, Routes, SecondStep, SettingsPage};

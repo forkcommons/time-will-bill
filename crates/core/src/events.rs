@@ -1,10 +1,14 @@
 //! Events written by `tx.event` go to the listeners and to the live screens after the commit. An event
 //! stays in the database until every listener took it, so nothing is lost when the program stops.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::app::App;
+use crate::auth;
+use crate::db::Reader;
+use crate::modules;
+use crate::registry::Rule;
 use crate::error::Result;
 use crate::time::Instant;
 
@@ -25,6 +29,106 @@ pub struct LiveMessage {
     pub data: Value,
 }
 
+/// Who is told on the live screens, beyond "may use the area of the event". Every part that is set
+/// must hold. The message itself is only the name and the id.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Audience {
+    permission: Option<String>,
+    user_id: Option<i64>,
+    or_permission: Option<String>,
+    project_id: Option<i64>,
+    client_id: Option<i64>,
+}
+
+impl Audience {
+    pub fn new() -> Audience {
+        Audience::default()
+    }
+
+    /// Only people with this permission.
+    pub fn permission(mut self, name: &str) -> Audience {
+        self.permission = Some(name.to_owned());
+        self
+    }
+
+    /// Only this person (and, with [`Audience::or_can`], those who see the rows of all).
+    pub fn user(mut self, id: i64) -> Audience {
+        self.user_id = Some(id);
+        self
+    }
+
+    /// Besides the person of [`Audience::user`], people with this permission.
+    pub fn or_can(mut self, permission: &str) -> Audience {
+        self.or_permission = Some(permission.to_owned());
+        self
+    }
+
+    /// Only people who may see this project.
+    pub fn project(mut self, id: i64) -> Audience {
+        self.project_id = Some(id);
+        self
+    }
+
+    /// Only people who may see this client.
+    pub fn client(mut self, id: i64) -> Audience {
+        self.client_id = Some(id);
+        self
+    }
+}
+
+/// What goes to the open live streams.
+#[derive(Debug, Clone)]
+pub(crate) enum Signal {
+    Event {
+        message: LiveMessage,
+        audience: Audience,
+    },
+    /// Somebody signed out or may do less: every stream looks at its session again.
+    Check,
+}
+
+/// Whether this person is told. `None`: the session is over, the stream must end.
+pub(crate) fn may_hear(r: &Reader, token: &str, signal: Option<&Signal>) -> Result<Option<bool>> {
+    let Some((user, _)) = auth::session_user(r, token)? else {
+        return Ok(None);
+    };
+    let Some(Signal::Event { message, audience }) = signal else {
+        return Ok(Some(false));
+    };
+    let Some(area) = r.registry().event_areas.get(message.event.as_str()) else {
+        return Ok(Some(false));
+    };
+    if let Some(module) = area.module {
+        let disabled: String = r.setting("disabled_module_ids")?;
+        let who = modules::Who {
+            is_admin: user.is_admin,
+            is_super_admin: user.is_super_admin,
+            hidden_by_role: &user.hidden_modules_by_role,
+        };
+        if !modules::is_enabled(module, &serde_json::from_str(&disabled).unwrap_or_default(), &who) {
+            return Ok(Some(false));
+        }
+    }
+    let uses = user.is_admin
+        || area.readers.iter().any(|rule| match rule {
+            Rule::SignedIn => true,
+            Rule::Permission(p) => user.can(p),
+            Rule::AnyPermission(list) => user.can_any(list),
+            Rule::Admin | Rule::Public(_) => false,
+        });
+    let mut may = uses
+        && audience.permission.as_deref().is_none_or(|p| user.can(p))
+        && audience.user_id.is_none_or(|id| {
+            id == user.id || audience.or_permission.as_deref().is_some_and(|p| user.can(p))
+        });
+    if may && (audience.project_id.is_some() || audience.client_id.is_some()) {
+        let scope = user.scope(r)?;
+        may = audience.project_id.is_none_or(|id| scope.allows_project(id))
+            && audience.client_id.is_none_or(|id| scope.allows_client(id));
+    }
+    Ok(Some(may))
+}
+
 const MAX_ATTEMPTS: i64 = 5;
 
 /// Gives waiting events to the listeners. Called by the background task; tests call it through `TestApp`.
@@ -32,10 +136,10 @@ pub(crate) async fn dispatch(app: &App) -> Result<()> {
     let _one_at_a_time = app.dispatch_lock().lock().await;
     let mut after = 0;
     loop {
-        let batch: Vec<(Event, i64)> = app
+        let batch: Vec<(Event, i64, Audience)> = app
             .read(move |r| {
                 let mut q = r.prepare(
-                    "SELECT id, name, payload, actor_id, created_at, attempts FROM core_events
+                    "SELECT id, name, payload, actor_id, created_at, attempts, audience FROM core_events
                      WHERE done_at IS NULL AND id > ?1 AND attempts < ?2 ORDER BY id LIMIT 100",
                 )?;
                 let rows = q.query_map((after, MAX_ATTEMPTS), |x| {
@@ -47,7 +151,14 @@ pub(crate) async fn dispatch(app: &App) -> Result<()> {
                         actor_id: x.get(3)?,
                         at: x.get(4)?,
                     };
-                    Ok((event, x.get(5)?))
+                    let audience: Option<String> = x.get(6)?;
+                    // A value that cannot be read tells nobody.
+                    let audience = match audience {
+                        None => Audience::default(),
+                        Some(text) => serde_json::from_str(&text)
+                            .unwrap_or_else(|_| Audience::default().user(0)),
+                    };
+                    Ok((event, x.get(5)?, audience))
                 })?;
                 Ok(rows.collect::<rusqlite::Result<_>>()?)
             })
@@ -55,12 +166,15 @@ pub(crate) async fn dispatch(app: &App) -> Result<()> {
         if batch.is_empty() {
             return Ok(());
         }
-        for (event, attempts) in batch {
+        for (event, attempts, audience) in batch {
             after = event.id;
             if attempts == 0 {
-                app.send_live(LiveMessage {
-                    event: event.name.clone(),
-                    data: serde_json::json!({ "id": event.payload["id"].as_i64() }),
+                app.send_live(Signal::Event {
+                    message: LiveMessage {
+                        event: event.name.clone(),
+                        data: serde_json::json!({ "id": event.payload["id"].as_i64() }),
+                    },
+                    audience,
                 });
             }
             let mut failure = None;

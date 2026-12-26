@@ -11,7 +11,7 @@ use tokio::sync::{Notify, broadcast, watch};
 use crate::auth::{RateLimit, random_token};
 use crate::db::{Actor, Db, Reader, Shared, Tx, open_writer};
 use crate::error::{Error, Result};
-use crate::events::LiveMessage;
+use crate::events::Signal;
 use crate::files::Files;
 use crate::mail::Mail;
 use crate::private;
@@ -35,7 +35,7 @@ struct Inner {
     files: Files,
     wake: Notify,
     dispatch: tokio::sync::Mutex<()>,
-    live: broadcast::Sender<LiveMessage>,
+    live: broadcast::Sender<Signal>,
     stop: watch::Sender<bool>,
     has_user: AtomicBool,
     setup_code: String,
@@ -240,16 +240,22 @@ impl App {
         self.0.stop.subscribe()
     }
 
+    /// Call after a person was archived, signed out or lost rights: open live streams look again at
+    /// once (they also do so by themselves every few seconds).
+    pub fn recheck_live(&self) {
+        self.send_live(Signal::Check);
+    }
+
     pub(crate) fn dispatch_lock(&self) -> &tokio::sync::Mutex<()> {
         &self.0.dispatch
     }
 
-    pub(crate) fn send_live(&self, message: LiveMessage) {
+    pub(crate) fn send_live(&self, signal: Signal) {
         // Nobody listening is not an error.
-        let _ = self.0.live.send(message);
+        let _ = self.0.live.send(signal);
     }
 
-    pub(crate) fn live(&self) -> broadcast::Receiver<LiveMessage> {
+    pub(crate) fn live(&self) -> broadcast::Receiver<Signal> {
         self.0.live.subscribe()
     }
 

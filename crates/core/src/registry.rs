@@ -343,6 +343,14 @@ const ALWAYS_PRICE: [&str; 6] = [
 ];
 const ALWAYS_COST: [&str; 4] = ["cost_rate", "cost_amount", "labor_cost", "cost_per_hour"];
 
+/// Who is told about the events of one area on the live screens.
+#[derive(Clone)]
+pub(crate) struct EventArea {
+    pub module: Option<&'static str>,
+    /// The rules of its reading doors. With none, only admins are told.
+    pub readers: Vec<Rule>,
+}
+
 /// All areas together.
 pub struct Registry {
     pub(crate) routes: Vec<(Route, &'static str)>,
@@ -353,6 +361,7 @@ pub struct Registry {
     pub(crate) jobs: Vec<Job>,
     pub events: BTreeSet<&'static str>,
     pub(crate) listeners: Vec<Listener>,
+    pub(crate) event_areas: BTreeMap<&'static str, EventArea>,
     pub(crate) all_price_keys: HashSet<&'static str>,
     pub(crate) all_cost_keys: HashSet<&'static str>,
     pub(crate) settings_columns: HashSet<String>,
@@ -371,6 +380,7 @@ impl Registry {
             jobs: Vec::new(),
             events: BTreeSet::new(),
             listeners: Vec::new(),
+            event_areas: BTreeMap::new(),
             all_price_keys: ALWAYS_PRICE.into(),
             all_cost_keys: ALWAYS_COST.into(),
             settings_columns: HashSet::new(),
@@ -431,7 +441,19 @@ impl Registry {
                 }
                 r.jobs.push(job);
             }
+            // Who may use the area: who may read one of its doors.
+            let readers = EventArea {
+                module: area.module,
+                readers: area
+                    .routes
+                    .0
+                    .iter()
+                    .filter(|x| x.method == "GET")
+                    .map(|x| x.need.rule)
+                    .collect(),
+            };
             for e in area.events {
+                r.event_areas.insert(e, readers.clone());
                 if !r.events.insert(e) {
                     return Err(format!("{name}: event {e} is declared twice"));
                 }
