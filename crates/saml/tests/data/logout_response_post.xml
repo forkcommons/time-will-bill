@@ -1,0 +1,17 @@
+<samlp:LogoutResponse xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="_logout-resp-idp-2" Version="2.0" IssueInstant="2026-01-15T11:59:40Z" InResponseTo="_logout-req-2" Destination="https://sp.example.test/auth/saml/slo"><saml:Issuer>https://idp.example.test/metadata</saml:Issuer><samlp:Status><samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></samlp:Status><ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><ds:SignedInfo><ds:CanonicalizationMethod Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/><ds:SignatureMethod Algorithm="http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"/><ds:Reference URI="#_logout-resp-idp-2"><ds:Transforms><ds:Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"/><ds:Transform Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/></ds:Transforms><ds:DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/><ds:DigestValue>NKGJspYQvgB5JRAGzU6prl7T4datpP59vjDAqpuv2nc=</ds:DigestValue></ds:Reference></ds:SignedInfo><ds:SignatureValue>RdP1kqZRX9AbDl4IgchApJ98/65E7FrXxV7dqZvqPHMx+BmnAT8TeLZIgsUgxyVLmP10Kw5MKwc7exM/3oYZdJMJ0YrbyzpV2Htt19TnyOXkJK6nac60S97VDvesE9V8ZA9+SUz672LJd/65sPCr1XEqd9jnMxQHnDPzqfaqn+o+qAHB1+k8eTiZkkm1OrSE9g0g4Na7len4DcIX7Vz/71B4SuimHC3BSWmlyii2yExjXjnS3kltZWW/0aHI6v/rn6YRUqumXQdkEgBKsVPznnjLz/nzu9XjTGWdpQQKWIe62ka0YkeExRIcoqp7GzXUOmrzAb1UVztrikHwd9DW+w==</ds:SignatureValue><ds:KeyInfo><ds:X509Data><ds:X509Certificate>MIIC6DCCAdCgAwIBAgIUAs/+QnQ+BGLApmMBnnQo3KP9eBowDQYJKoZIhvcNAQEL
+BQAwJTEjMCEGA1UEAwwaaWRwLmV4YW1wbGUudGVzdCB0ZXN0IG9ubHkwHhcNMjAw
+MTAxMDAwMDAwWhcNNDAwMTAxMDAwMDAwWjAlMSMwIQYDVQQDDBppZHAuZXhhbXBs
+ZS50ZXN0IHRlc3Qgb25seTCCASIwDQYJKoZIhvcNAQEBBQADggEPADCCAQoCggEB
+AIKVMYqKxRWWPij0zGYjJiwxjA9WZa1MzhOCoxp6FGmgOjJD+W3GiJC6+rTP1Aib
+np4vvKEroylyAGBf11yksYU6rjDKm1LoWfHhPLVJr6VOJ8Xilxhg8Ya2lDk74hHS
+rH8FVH9szbaR/O3oulfweUOnCZ3yIs1QzL5589cDuGwLcs8SHRMKE1q/BirdU6pd
+te1N2fNmOChVmF063jyoqQTkM4OfYON9xPhLmacg+FwLQ8vJhXUBdvFqnQl6Cq2M
+AHp1NIIM2wnI9TZlohxRIkkO6bPxbBw3i/LPbexJ7MsTXfmrCUI6wdqEP9WV2xYn
+Vc8AogRkmdoj9q9I8Cxv32MCAwEAAaMQMA4wDAYDVR0TAQH/BAIwADANBgkqhkiG
+9w0BAQsFAAOCAQEAUu+Sfv7B6qaVbNn4BCEbQQUv8gNwKPXVz3smFT3gHn+h5rgJ
+6fPVtmEHbvdrgT/r3CLxbu1UANx1Tbb2q8LPRBwJoSsDwPsnOggMM2fyzZorZBIg
+tqgOi+PNQjAt7u22+W09124XK8bwNa7TYY1cz1LRdHgYunHUI6q2jY+6ydE9Fo8h
+AhYptZpBsDPaTpBYNf5H1rNle43V3Fm/b2+1Qywo+Wov8VQYIaIOTIjhW0NfMcvZ
+KgARx8WDUAkGjryX+Id2c6eiaOKAPHkx89hgpMoQEmYTjRvYBuvtamTVrtyTf1oU
+tqHnUf0fKTmbyZyNfIY4JfuCeztiQNn4SSLRlw==
+</ds:X509Certificate></ds:X509Data></ds:KeyInfo></ds:Signature></samlp:LogoutResponse>
