@@ -1,0 +1,221 @@
+id,where,note
+F08668,route:GET /api/calendar/export,the calendar area keeps the old address
+F08669,route:GET /api/v1/exports/{id}/download;test:twb-exchange::an_export_is_recorded_expires_after_seven_days_and_can_be_downloaded,
+F08670,route:GET /api/v1/exports/history,old /api/export/history
+F08671,route:GET /api/v1/exports/{id},old /api/export/status/<id>
+F08672,route:GET /api/v1/imports/history,old /api/import/history
+F08673,route:GET /api/v1/imports/{id},old /api/import/status/<id>
+F08674,route:GET /api/v1/imports/templates/time-entries;test:twb-exchange::templates_and_history_doors_are_open_to_the_right_people,
+F08675,route:GET /api/v1/imports/templates/clients;test:twb-exchange::templates_and_history_doors_are_open_to_the_right_people,
+F08676,route:GET /api/v1/exports/payroll;test:twb-exchange::payroll_export_uses_the_template_columns_and_approved_only,old path kept
+F08677,route:GET /api/v1/reports/labor-compliance;test:twb-exchange::labor_compliance_exports_presets_weekly_hours_and_belgium_attendance,
+F08678,route:GET /api/v1/reports/labor-compliance/{preset_id};test:twb-exchange::labor_compliance_exports_presets_weekly_hours_and_belgium_attendance,?format=csv for the CSV file
+F08679,route:POST /api/v1/backups/json,the backup area makes the JSON data backup
+F08680,route:POST /api/v1/exports/filtered;test:twb-exchange::filtered_export_keeps_to_the_filters_and_format,
+F08681,route:POST /api/v1/exports/gdpr;test:twb-exchange::a_full_data_export_in_zip_has_csv_files_and_keeps_prices_from_people_without_them,
+F08682,route:POST /api/v1/imports/csv;test:twb-exchange::csv_import_of_hours_creates_client_project_task_and_can_be_undone,old /api/import/csv
+F08683,route:POST /api/v1/imports/csv/clients;test:twb-exchange::csv_import_of_clients_makes_contacts_and_custom_fields_skips_duplicates_and_undoes,old /api/import/csv/clients
+F08684,route:POST /api/v1/imports/toggl;test:twb-exchange::toggl_import_maps_entries_and_skips_running_timers,old /api/import/toggl
+F08685,route:GET /api/v1/reports/audit-events.csv;test:twb-exchange::audit_events_csv_is_for_approvers_and_shows_time_events,approver or admin
+F08686,route:GET /api/calendar/export,
+F08687,route:GET /api/v1/clients/export.csv,the clients area owns the door
+F08688,route:GET /api/v1/exports/time-entries;test:twb-exchange::detailed_time_export_has_the_old_columns_email_and_hidden_prices,old /reports/export/csv; format=csv default
+F08689,route:GET /api/v1/exports/time-entries;test:twb-exchange::detailed_time_export_has_the_old_columns_email_and_hidden_prices,?format=excel for the workbook
+F08690,route:POST /api/v1/exports/filtered;test:twb-exchange::filtered_export_keeps_to_the_filters_and_format,
+F08691,route:GET /api/v1/exports/time-entries;screen:/exchange/export,format=csv or excel
+F08692,route:POST /api/v1/exports/gdpr;test:twb-exchange::a_full_data_export_in_zip_has_csv_files_and_keeps_prices_from_people_without_them,format json or zip
+F08693,route:GET /api/v1/inventory/movements/export.csv,the stock area owns the door
+F08694,route:GET /api/v1/exports/profit;test:twb-exchange::project_user_task_unpaid_profit_and_summary_exports_work_and_respect_scope,admin only; old /reports/profit/export/excel
+F08695,route:GET /api/v1/exports/projects-report;test:twb-exchange::project_user_task_unpaid_profit_and_summary_exports_work_and_respect_scope,
+F08696,route:GET /api/v1/projects/export,the projects area owns the door
+F08697,route:GET /api/v1/exports/tasks-report;test:twb-exchange::project_user_task_unpaid_profit_and_summary_exports_work_and_respect_scope,
+F08698,route:GET /api/v1/tasks/export,the tasks area owns the door
+F08699,route:GET /api/v1/time-entries/export/csv,the time area mirrors the old list filters
+F08700,route:GET /api/v1/time-entries/export/pdf,the time area mirrors the old list filters
+F08701,route:GET /api/v1/exports/unpaid-hours;test:twb-exchange::project_user_task_unpaid_profit_and_summary_exports_work_and_respect_scope,
+F08702,route:GET /api/v1/exports/time-entries;test:twb-exchange::detailed_time_export_has_the_old_columns_email_and_hidden_prices,"?columns=date,user,..."
+F08703,route:GET /api/v1/exports/users-report;test:twb-exchange::project_user_task_unpaid_profit_and_summary_exports_work_and_respect_scope,
+F08704,route:GET /api/v1/inventory/reports/valuation/export.csv,the stock area owns the door
+F08705,route:GET /api/v1/client-notes/important,the clients area owns the door
+F08706,route:POST /api/v1/imports/csv/clients;test:twb-exchange::csv_import_of_clients_makes_contacts_and_custom_fields_skips_duplicates_and_undoes,
+F08707,route:POST /api/v1/time-entries/import-csv,"the time area accepts file, csv or data"
+F08708,route:POST /api/v1/imports/toggl;test:twb-exchange::toggl_import_maps_entries_and_skips_running_timers,
+F08709,route:GET /api/v1/exports/time-entries;route:GET /api/v1/time-entries/export/csv;test:twb-exchange::detailed_time_export_has_the_old_columns_email_and_hidden_prices,includes Billed and Client
+F08710,route:GET /api/v1/exports/time-entries;test:twb-exchange::detailed_time_export_has_the_old_columns_email_and_hidden_prices,?format=excel
+F08711,screen:/exchange,Cancel button of the Toggl dialog
+F08712,screen:/exchange;route:POST /api/v1/backups/json,
+F08713,screen:/exchange;route:POST /api/v1/users/me/erase,
+F08714,screen:/exchange;route:GET /api/v1/clients/export.csv,
+F08715,screen:/exchange;route:POST /api/v1/exports/gdpr,
+F08716,screen:/exchange;route:POST /api/v1/exports/gdpr,
+F08717,screen:/exchange/export,
+F08718,screen:/exchange;route:POST /api/v1/exports/filtered,
+F08719,screen:/exchange;route:POST /api/v1/imports/toggl,
+F08720,screen:/exchange;route:POST /api/v1/imports/toggl,
+F08721,screen:/exchange/export,
+F08722,route:GET /api/v1/exports/time-entries;test:twb-exchange::detailed_time_export_has_the_old_columns_email_and_hidden_prices,"billable all, yes or no"
+F08723,route:POST /api/v1/exports/gdpr;test:twb-exchange::an_export_is_recorded_expires_after_seven_days_and_can_be_downloaded,
+F08724,route:POST /api/v1/imports/csv;test:twb-exchange::csv_import_of_hours_creates_client_project_task_and_can_be_undone,
+F08725,merged:F08929,harvest move-in helper; owned by the harvest area (not built yet)
+F08726,test:twb-calsync::google_oauth_connect_callback_sync_refresh_and_disconnect;route:PUT /api/v1/calendar-integrations/{id},the calsync area owns the Google sync
+F08727,route:GET /api/calendar/export,
+F08728,route:GET /api/v1/clients/export.csv,
+F08729,route:POST /api/v1/exports/filtered;test:twb-exchange::filtered_export_keeps_to_the_filters_and_format,
+F08730,route:POST /api/v1/exports/filtered;test:twb-exchange::filtered_export_keeps_to_the_filters_and_format,
+F08731,route:POST /api/v1/exports/filtered;test:twb-exchange::filtered_export_keeps_to_the_filters_and_format,
+F08732,route:GET /api/v1/exports/time-entries;screen:/exchange/export,
+F08733,route:POST /api/v1/exports/gdpr;test:twb-exchange::a_full_data_export_in_zip_has_csv_files_and_keeps_prices_from_people_without_them,
+F08734,route:GET /api/v1/projects/export,
+F08735,route:GET /api/v1/projects/export,
+F08736,route:GET /api/v1/time-entries/export/csv,
+F08737,route:GET /api/v1/time-entries/export/csv,
+F08738,route:GET /api/v1/time-entries/export/pdf,
+F08739,route:GET /api/v1/time-entries/export/pdf,
+F08740,route:POST /api/v1/exports/gdpr;test:twb-exchange::a_full_data_export_in_zip_has_csv_files_and_keeps_prices_from_people_without_them,
+F08741,route:GET /api/v1/exports/{id}/download;test:twb-exchange::an_export_is_recorded_expires_after_seven_days_and_can_be_downloaded,
+F08742,route:POST /api/v1/imports/csv/clients;test:twb-exchange::csv_import_of_clients_makes_contacts_and_custom_fields_skips_duplicates_and_undoes,archived is taken as inactive
+F08743,route:POST /api/v1/imports/csv/clients;test:twb-exchange::csv_import_of_clients_makes_contacts_and_custom_fields_skips_duplicates_and_undoes,
+F08744,test:twb-exchange::csv_import_of_clients_makes_contacts_and_custom_fields_skips_duplicates_and_undoes,
+F08745,test:twb-exchange::csv_import_of_hours_creates_client_project_task_and_can_be_undone,
+F08746,test:twb-exchange::toggl_import_maps_entries_and_skips_running_timers,
+F08747,route:POST /api/v1/imports/wizard/load;test:twb-exchange::wizard_imports_projects_tasks_people_hours_and_expenses_and_undoes_the_whole_load,
+F08748,route:POST /api/v1/imports/wizard/load;test:twb-exchange::wizard_imports_projects_tasks_people_hours_and_expenses_and_undoes_the_whole_load,
+F08749,route:POST /api/v1/time-entries/import-csv,the time area owns the API v1 service
+F08750,merged:F10582,peppol inbound service; owned by the einvoice area (not built yet)
+F08751,merged:F08927,harvest move-in helper; owned by the harvest area (not built yet)
+F08752,merged:F08927,harvest move-in helper; owned by the harvest area (not built yet)
+F08753,merged:F08927,harvest move-in helper; owned by the harvest area (not built yet)
+F08754,route:GET /api/v1/exports/time-entries;test:twb-exchange::detailed_time_export_has_the_old_columns_email_and_hidden_prices,"email, billable rate and cost rate added"
+F08755,screen:/exchange/export;route:GET /api/v1/exports/time-entries,
+F08756,route:GET /api/v1/exports/time-entries;screen:/exchange/export,
+F08757,screen:/exchange/export;route:GET /api/v1/exports/time-entries,
+F08758,column:data_exports.completed_at,
+F08759,column:data_exports.created_at,
+F08760,column:data_exports.error_message,
+F08761,column:data_exports.expires_at,
+F08762,column:data_exports.export_format,
+F08763,column:data_exports.export_type,
+F08764,column:data_exports.file_path,
+F08765,column:data_exports.file_size,
+F08766,column:data_exports.filters,
+F08767,column:data_exports.id,
+F08768,column:data_exports.record_count,
+F08769,column:data_exports.status,
+F08770,column:data_exports.user_id,
+F08771,column:data_imports.completed_at,
+F08772,column:data_imports.error_log,
+F08773,column:data_imports.failed_records,
+F08774,column:data_imports.id,
+F08775,column:data_imports.import_summary,
+F08776,column:data_imports.import_type,
+F08777,column:data_imports.source_file,
+F08778,column:data_imports.started_at,
+F08779,column:data_imports.status,
+F08780,column:data_imports.successful_records,
+F08781,column:data_imports.total_records,
+F08782,column:data_imports.user_id,
+F08783,route:GET /api/v1/client-notes/important,the clients area owns the door
+F08784,route:GET /api/v1/exports/{id};test:twb-exchange::export_and_import_rules_record_states;test:twb-exchange::an_export_is_recorded_expires_after_seven_days_and_can_be_downloaded,
+F08785,test:twb-exchange::export_and_import_rules_record_states,
+F08786,test:twb-exchange::an_export_is_recorded_expires_after_seven_days_and_can_be_downloaded,
+F08787,test:twb-exchange::export_and_import_rules_record_states,
+F08788,test:twb-exchange::export_and_import_rules_record_states;test:twb-exchange::wizard_inspects_guesses_columns_previews_faults_loads_and_undoes,
+F08789,test:twb-exchange::export_and_import_rules_record_states;test:twb-exchange::an_export_is_recorded_expires_after_seven_days_and_can_be_downloaded,
+F08790,test:twb-exchange::export_and_import_rules_record_states,
+F08791,test:twb-exchange::wizard_inspects_guesses_columns_previews_faults_loads_and_undoes;test:twb-exchange::export_and_import_rules_record_states,
+F08792,test:twb-exchange::export_and_import_rules_record_states,
+F08793,test:twb-exchange::export_and_import_rules_record_states,
+F08794,test:twb-exchange::export_and_import_rules_record_states,
+F08795,merged:F08927,harvest move-in helper; owned by the harvest area (not built yet)
+F08796,merged:F08927,harvest move-in helper; owned by the harvest area (not built yet)
+F08797,merged:F08927,harvest move-in helper; owned by the harvest area (not built yet)
+F08798,merged:F08927,harvest move-in helper; owned by the harvest area (not built yet)
+F08799,route:POST /api/v1/exports/filtered;test:twb-exchange::filtered_export_keeps_to_the_filters_and_format,
+F08800,route:GET /api/v1/projects/export,the projects area owns the door
+F08801,route:GET /api/v1/reports/labor-compliance/{preset_id};test:twb-exchange::labor_compliance_exports_presets_weekly_hours_and_belgium_attendance,
+F08802,route:GET /api/v1/time-entries/export/csv;route:GET /api/v1/exports/time-entries,
+F08803,route:POST /api/v1/exports/gdpr;test:twb-exchange::a_full_data_export_in_zip_has_csv_files_and_keeps_prices_from_people_without_them,
+F08804,merged:F08927,harvest move-in helper; owned by the harvest area (not built yet)
+F08805,merged:F08927,harvest move-in helper; owned by the harvest area (not built yet)
+F08806,merged:F08927,harvest move-in helper; owned by the harvest area (not built yet)
+F08807,route:POST /api/v1/imports/csv/clients;test:twb-exchange::csv_import_of_clients_makes_contacts_and_custom_fields_skips_duplicates_and_undoes,
+F08808,route:POST /api/v1/imports/csv;test:twb-exchange::csv_import_of_hours_creates_client_project_task_and_can_be_undone,
+F08809,route:POST /api/v1/imports/toggl;test:twb-exchange::toggl_import_maps_entries_and_skips_running_timers,
+F08810,route:POST /api/v1/imports/wizard/load;test:twb-exchange::wizard_imports_projects_tasks_people_hours_and_expenses_and_undoes_the_whole_load,
+F08811,merged:F12184,bank statement import; owned by the bank area (not built yet)
+F08812,route:POST /api/v1/imports/wizard/load;test:twb-exchange::wizard_imports_projects_tasks_people_hours_and_expenses_and_undoes_the_whole_load,
+F08813,route:POST /api/v1/time-entries/import-csv,
+F08814,merged:F08927,harvest move-in helper; owned by the harvest area (not built yet)
+F08815,merged:F08928,harvest move-in load; owned by the harvest area (not built yet)
+F08816,merged:F08927,harvest move-in helper; owned by the harvest area (not built yet)
+F08817,merged:F10582,peppol inbound service; owned by the einvoice area (not built yet)
+F08818,none:usage tracking for PostHog is not in the new program (no usage statistics),
+F08819,none:usage tracking for PostHog is not in the new program (no usage statistics),
+F08820,none:usage tracking for PostHog is not in the new program (no usage statistics),
+F08821,none:usage tracking for PostHog is not in the new program (no usage statistics),
+F08822,merged:F08927,harvest move-in helper; owned by the harvest area (not built yet)
+F08823,route:POST /api/v1/exports/gdpr;route:POST /api/v1/exports/filtered;test:twb-exchange::a_full_data_export_in_zip_has_csv_files_and_keeps_prices_from_people_without_them,
+F08824,route:POST /api/v1/imports/csv;route:POST /api/v1/imports/csv/clients;route:POST /api/v1/imports/wizard/load;test:twb-exchange::csv_import_of_clients_makes_contacts_and_custom_fields_skips_duplicates_and_undoes,
+F08825,route:GET /api/v1/exports/time-entries;route:GET /api/v1/exports/projects-report;route:GET /api/v1/exports/users-report;route:GET /api/v1/exports/tasks-report;route:GET /api/v1/exports/unpaid-hours;route:GET /api/v1/exports/profit;test:twb-exchange::detailed_time_export_has_the_old_columns_email_and_hidden_prices,
+F08826,route:GET /api/v1/exports/time-entries;route:GET /api/v1/projects/export;route:GET /api/v1/invoices/export,
+F08827,route:POST /api/v1/imports/wizard/load;test:twb-exchange::wizard_imports_projects_tasks_people_hours_and_expenses_and_undoes_the_whole_load,
+F08828,none:the old program only imported it and no route used PowerPoint export (empty shell),named in the report
+F08829,route:POST /api/v1/time-entries/import-csv,
+F08830,screen:/exchange,Toggl dialog field
+F08831,screen:/exchange/export,
+F08832,screen:/exchange,Toggl dialog field
+F08833,screen:/exchange/export,
+F08834,screen:/exchange/export,
+F08835,screen:/exchange/export,
+F08836,screen:/exchange,Toggl dialog field
+F08837,screen:/exchange/export,
+F08838,screen:/exchange/export,
+F08839,screen:/exchange/export,
+F08840,screen:/exchange/export,
+F08841,screen:/exchange,Toggl dialog field
+F08842,screen:/exchange,Toggl dialog form
+F08843,screen:/exchange/export,
+F08844,route:GET /api/v1/exports/time-entries;test:twb-exchange::detailed_time_export_has_the_old_columns_email_and_hidden_prices,
+F08845,merged:F11051,dexxter export helper; owned by the links area (not built yet)
+F08846,route:POST /api/v1/exports/gdpr;test:twb-exchange::a_full_data_export_in_zip_has_csv_files_and_keeps_prices_from_people_without_them,
+F08847,route:POST /api/v1/exports/gdpr;test:twb-exchange::an_export_is_recorded_expires_after_seven_days_and_can_be_downloaded,
+F08848,route:POST /api/v1/exports/gdpr;test:twb-exchange::an_export_is_recorded_expires_after_seven_days_and_can_be_downloaded,
+F08849,route:POST /api/v1/exports/gdpr;test:twb-exchange::an_export_is_recorded_expires_after_seven_days_and_can_be_downloaded,
+F08850,route:POST /api/v1/exports/gdpr;test:twb-exchange::an_export_is_recorded_expires_after_seven_days_and_can_be_downloaded,
+F08851,route:POST /api/v1/exports/gdpr;test:twb-exchange::a_full_data_export_in_zip_has_csv_files_and_keeps_prices_from_people_without_them,
+F08852,route:POST /api/v1/exports/gdpr;test:twb-exchange::an_export_is_recorded_expires_after_seven_days_and_can_be_downloaded,
+F08853,merged:F11056,integration sync context; owned by the links area (not built yet)
+F08854,route:POST /api/v1/exports/filtered;test:twb-exchange::filtered_export_keeps_to_the_filters_and_format,
+F08855,route:POST /api/v1/imports/csv;test:twb-exchange::csv_import_of_hours_creates_client_project_task_and_can_be_undone,
+F08856,route:POST /api/v1/imports/csv;test:twb-exchange::csv_import_of_hours_creates_client_project_task_and_can_be_undone,
+F08857,route:POST /api/v1/time-entries/import-csv,
+F08858,merged:F08928,harvest move-in helper; owned by the harvest area (not built yet)
+F08859,merged:F08929,harvest move-in helper; owned by the harvest area (not built yet)
+F08860,merged:F08927,harvest move-in helper; owned by the harvest area (not built yet)
+F08861,test:twb-calsync::google_oauth_connect_callback_sync_refresh_and_disconnect;route:PUT /api/v1/calendar-integrations/{id},
+F08862,test:twb-calsync::google_oauth_connect_callback_sync_refresh_and_disconnect;route:PUT /api/v1/calendar-integrations/{id},
+F08863,merged:F10579,datev export; owned by the einvoice area (not built yet)
+F08864,merged:F11051,dexxter export helper; owned by the links area (not built yet)
+F08865,screen:/exchange;route:GET /api/v1/exports/history,module import_export in the area registry
+F08866,setting:export_delimiter;route:GET /api/v1/exports/time-entries,declared by the settings area
+F08867,screen:/exchange,
+F08868,route:GET /api/v1/exports/time-entries,
+F08869,route:GET /api/v1/exports/time-entries,?format=excel
+F08870,screen:/exchange/export,
+F08871,route:GET /api/v1/exports/profit,
+F08872,route:GET /api/v1/exports/projects-report,
+F08873,route:GET /api/v1/exports/summary.pdf,
+F08874,route:GET /api/v1/exports/tasks-report,
+F08875,route:GET /api/v1/exports/time-entries;route:GET /api/v1/time-entries/export/csv,
+F08876,route:GET /api/v1/exports/time-entries,?format=excel
+F08877,route:GET /api/v1/exports/unpaid-hours,
+F08878,route:GET /api/v1/exports/time-entries,?columns=...&format=excel
+F08879,route:GET /api/v1/exports/users-report,
+F08880,perm:export_reports,seed permission of the old program
+F08881,setting:ui_show_import_export,
+F08882,kit:DataTable,"the kit table has search, filters, columns, paging and exports"
+F08883,kit:DataTable;kit:Form;kit:Dialog;kit:ConfirmDelete,
+F08884,screen:/exchange/export,format choice picks CSV or Excel
+F08885,screen:/exchange,
+F08886,column:data_exports.id;test:twb-exchange::an_export_is_recorded_expires_after_seven_days_and_can_be_downloaded,
+F08887,column:data_imports.id;test:twb-exchange::wizard_inspects_guesses_columns_previews_faults_loads_and_undoes,
