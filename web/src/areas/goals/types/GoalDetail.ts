@@ -7,4 +7,4 @@ export type GoalDetail = { weekly_goal: Goal,
 /**
  * Every day of the week of the goal, also the days without hours.
  */
-daily_hours: Array<DayHours>, time_entries: Array<GoalEntry>, };
+daily: Array<DayHours>, time_entries: Array<GoalEntry>, };

@@ -1,6 +1,6 @@
 # How to write an area
 
-The example is `goals`. Your folder: `crates/areas/<area>/` (`src/lib.rs`, `tests/`), `parity/<area>.csv`, and `crates/schema/migrations/<area>/` for a new SQL file (`0002_words.sql`; never edit one that exists). The server knows your crate already. `use twb_core::..` is all of the base.
+The example is `goals` (screens: `web/src/areas/goals`, see web/README.md). Your folder: `crates/areas/<area>/` (`src/lib.rs`, `tests/`), `parity/<area>.csv`, and `crates/schema/migrations/<area>/` for a new SQL file (`0002_words.sql`; never edit one that exists). The server knows your crate already. `use twb_core::..` is all of the base.
 
 ## 1. Declare (`lib.rs`)
 ```rust
@@ -18,6 +18,7 @@ twb_core::export_types!("goals", store::Goal, api::GoalInput, twb_core::Page<sto
 ```
 Also: `.permission(Permission{..})`, `.price_keys(&[..])`, `.cost_keys(&[..])`, `.job(Job::daily("x.y", 2, 0, f))`, `.listen("invoice.*", f)`.
 `Need`: `perm("..")`, `any(&[..])`, `admin()`, `public("why")`. API keys work only on routes with `.token(scope)`.
+A settings screen reads and saves at one address: `.settings_page("goals", &["ui_show_weekly_goals"])` gives `GET`/`PUT /api/v1/settings/goals`; its `path` in `index.ts` is that address. All keys of a page are office settings, or all personal ones. The area that keeps two-step sign-in gives `.second_step(check)`.
 The base already declares the settings `company_name timezone currency date_format time_format app_base_url disabled_module_ids mail_*`.
 
 ## 2. Doors (`api.rs`)
@@ -45,6 +46,8 @@ tx.event("weekly_goal.deleted", json!({"id": id, "user_id": user.id}))      // d
 - **Other things**: `tx.mail(&Mail::to(..))`, `tx.seal`/`unseal`, `c.app.files().save("folder", name, &bytes, files::Rules::IMAGES).await`, `c.app.send(http::Request::post(url).json(&x)?)`, `tx.setting::<bool>("key")`.
 - A **listener** may run twice and gives up after 5 failures: let it write what must be done into your own table and let a job do it.
 
+Reply errors are `{error, code, fields}`; `Error::conflict("..").with("goal_id", 7)` adds a key. A change sent as `null` to remove a value needs `Option<Option<T>>` (see `goals::api::GoalChange`). Live screens get `{"event": name, "data": {"id": ..}}`, so put `id` into the event payload.
+
 ## 4. Test (`tests/<area>.rs`), through the real doors
 ```rust
 let app = TestApp::new(vec![twb_goals::area()]).await;   // clock: Wed 2026-03-04T10:00Z, UTC, EUR
@@ -55,7 +58,7 @@ assert_eq!(bob.get(&format!("/api/v1/weekly-goals/{id}")).await.status, 404);
 Also `app.admin()`, `.role("viewer")`, `.with_permissions(&[..])`, `.api_key(&ann, &["read:users"])`, `.anonymous()`, `app.write(..)`, `.events()`, `.mails()`, `.set_now(..)`, `.run_job(..)`, `.stand_in(router)`.
 At least: the normal way, a wrong input, no permission, another person's row, hidden prices. Test names say the rule.
 
-Run: `cargo test -p twb-<area> -j 6` (writes the TypeScript types to `web/src/areas/<area>/types/`; commit them), `cargo clippy -p twb-<area> --all-targets -j 6 -- -D warnings`, `cargo fmt`.
+Run: `cargo test -p twb-<area> -j 6` (writes the TypeScript types and `index.ts` to `web/src/areas/<area>/types/`; never write them by hand, commit them), `cargo clippy -p twb-<area> --all-targets -j 6 -- -D warnings`, `cargo fmt`.
 
 ## 5. Parity file `parity/<area>.csv`: `id,where,note`
 `where`: one or more pointers split by `;` — `route:GET /api/v1/..` `column:t.c` `screen:/path` `test:twb-<area>::name` `setting:key` `job:..` `event:..` `perm:..` `kit:Part` `merged:<id>` `none:reason`. Not built yet = leave the line out.

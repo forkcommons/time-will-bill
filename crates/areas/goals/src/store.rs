@@ -198,10 +198,13 @@ pub fn create(tx: &Tx, user: &User, new: NewGoal) -> Result<Goal> {
         Some(date) => date,
         None => current_week_start(tx, user)?,
     };
-    if id_of_week(tx, user.id, start)?.is_some() {
-        return Err(Error::conflict(
-            "A goal already exists for this week. Please edit the existing goal instead.",
-        ));
+    if let Some(id) = id_of_week(tx, user.id, start)? {
+        let text = "A goal already exists for this week. Please edit the existing goal instead.";
+        return Err(Error {
+            code: "goal_exists",
+            ..Error::conflict(text)
+        }
+        .with("goal_id", id));
     }
     let now = tx.now();
     tx.execute(
@@ -241,7 +244,8 @@ pub struct Edit {
     pub target_hours: Option<Dec4>,
     pub status: Option<Status>,
     pub exclude_weekends: Option<bool>,
-    pub notes: Option<String>,
+    /// `Some(None)` removes the notes.
+    pub notes: Option<Option<String>>,
 }
 
 /// The goal of `user`, else "not found": only the own goals can be changed.
@@ -263,7 +267,7 @@ pub fn update(tx: &Tx, user: &User, id: i64, edit: Edit) -> Result<Goal> {
         rules::week_end(old.week_start_date, exclude)
     };
     let notes = match edit.notes {
-        Some(n) => clean(Some(n)),
+        Some(n) => clean(n),
         None => old.notes.clone(),
     };
     tx.execute(

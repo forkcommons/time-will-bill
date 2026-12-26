@@ -9,6 +9,7 @@ use twb_core::{Date, Dec4, Error, Result};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "lowercase")]
+#[ts(rename = "GoalStatus")]
 pub enum Status {
     Active,
     Completed,

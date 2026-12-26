@@ -50,9 +50,9 @@ async fn a_goal_counts_the_hours_of_its_week() {
     assert_eq!(goal["average_hours_per_day"], json!(5.3));
     assert_eq!(goal["status"], "active");
     assert_eq!(goal["notes"], "spring");
-    assert_eq!(reply.json["daily_hours"].as_array().unwrap().len(), 7);
+    assert_eq!(reply.json["daily"].as_array().unwrap().len(), 7);
     assert_eq!(
-        reply.json["daily_hours"][1],
+        reply.json["daily"][1],
         json!({"date": "2026-03-03", "hours": 8.5})
     );
     assert_eq!(reply.json["time_entries"].as_array().unwrap().len(), 2);
@@ -78,7 +78,7 @@ async fn a_weekday_goal_ends_on_friday_and_ignores_the_weekend() {
     let goal = ann.get(&format!("{BASE}/{id}")).await.json;
     assert_eq!(goal["weekly_goal"]["week_end_date"], "2026-03-06");
     assert_eq!(goal["weekly_goal"]["actual_hours"], json!(1));
-    assert_eq!(goal["daily_hours"].as_array().unwrap().len(), 5);
+    assert_eq!(goal["daily"].as_array().unwrap().len(), 5);
     // Back to a whole week: the Saturday counts again.
     let reply = ann
         .put(&format!("{BASE}/{id}"), json!({"exclude_weekends": false}))
@@ -177,7 +177,10 @@ async fn one_week_has_one_goal_unless_it_is_cancelled() {
         .put(&format!("{BASE}/{id}"), json!({"status": "cancelled"}))
         .await;
     assert_eq!(reply.json["weekly_goal"]["status"], "cancelled");
-    assert_eq!(ann.get(&format!("{BASE}/current")).await.status, 404);
+    assert_eq!(
+        ann.get(&format!("{BASE}/current")).await.json,
+        json!({"weekly_goal": null})
+    );
     new_goal(&ann, json!({"target_hours": 30})).await;
 }
 

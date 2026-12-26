@@ -12,15 +12,16 @@ export function mock(): MockRoute[] {
     const remaining = Math.max(0, target - actual);
     return {
       id, user_id: 1, target_hours: target, actual_hours: actual, week_start_date: day(start), week_end_date: day(start + (weekdays ? 4 : 6)),
-      exclude_weekends: weekdays, status, notes: id === 1 ? "Finish the discovery review.\nKeep Friday free." : null,
+      exclude_weekends: weekdays, status, week_label: day(start), is_completed: actual >= target, is_overdue: weeksAgo > 0 && actual < target,
+      created_at: `${day(start)}T08:00:00Z`, updated_at: `${day(start)}T08:00:00Z`, notes: id === 1 ? "Finish the discovery review.\nKeep Friday free." : null,
       progress_percentage: Math.min(100, Math.round((actual / target) * 1000) / 10), remaining_hours: remaining,
       days_remaining: weeksAgo ? 0 : left, average_hours_per_day: !weeksAgo && left ? Math.round((remaining / left) * 100) / 100 : 0,
     };
   };
   let goals = [make(1, 0, 40, 18.5, "active", true), make(2, 1, 38, 39.25, "completed"), make(3, 2, 40, 31, "failed"), make(4, 3, 20, 22, "completed")];
   const entries: GoalEntry[] = [
-    { id: 1, start_time: `${day(monday())}T09:00:00Z`, duration_seconds: 9000, project_name: "Harbour lease", client_name: "Example Client", task_name: "Review", notes: "First pass through the annexes and the schedule of works" },
-    { id: 2, start_time: `${day(monday())}T13:00:00Z`, duration_seconds: 5400, project_name: null, client_name: "Example Client", task_name: null, notes: null },
+    { id: 1, work_date: day(monday()), start_time: `${day(monday())}T09:00:00Z`, duration_seconds: 9000, project_name: "Harbour lease", client_name: "Example Client", task_name: "Review", notes: "First pass through the annexes and the schedule of works" },
+    { id: 2, work_date: day(monday()), start_time: `${day(monday())}T13:00:00Z`, duration_seconds: 5400, project_name: null, client_name: "Example Client", task_name: null, notes: null },
   ];
   const find = (id: string | undefined) => goals.find((g) => g.id === Number(id));
   const missing = () => problem(404, "Weekly goal not found");

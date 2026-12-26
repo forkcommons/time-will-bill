@@ -17,11 +17,12 @@ pub struct Event {
     pub at: Instant,
 }
 
-/// What a screen is told: the name and the id, never the whole payload.
+/// What a screen is told: `{"event": name, "data": {"id": ..}}`. Never the whole payload, which may hold
+/// what this person must not see.
 #[derive(Debug, Clone, Serialize)]
 pub struct LiveMessage {
-    pub name: String,
-    pub id: Option<i64>,
+    pub event: String,
+    pub data: Value,
 }
 
 const MAX_ATTEMPTS: i64 = 5;
@@ -58,8 +59,8 @@ pub(crate) async fn dispatch(app: &App) -> Result<()> {
             after = event.id;
             if attempts == 0 {
                 app.send_live(LiveMessage {
-                    name: event.name.clone(),
-                    id: event.payload["id"].as_i64(),
+                    event: event.name.clone(),
+                    data: serde_json::json!({ "id": event.payload["id"].as_i64() }),
                 });
             }
             let mut failure = None;

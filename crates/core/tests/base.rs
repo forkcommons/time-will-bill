@@ -78,6 +78,8 @@ fn area(heard: Arc<Mutex<Vec<i64>>>) -> Area {
             Setting::dec("daily_hour_limit", "10", "A column of the settings table"),
         ])
         .events(&["thing.made"])
+        .settings_page("probe", &["probe_key", "probe_choice", "daily_hour_limit"])
+        .second_step(|_, _, code| Ok(code == "123456"))
         .routes(|r| {
             r.get(
                 "/api/v1/probe/clients",
@@ -371,10 +373,14 @@ async fn events_reach_listeners_and_live_screens() {
         .unwrap()
         .unwrap()
         .unwrap();
-    // The name and the id only, never the whole payload.
+    // Unnamed, with the name and the id only, never the whole payload.
+    let text = std::str::from_utf8(&frame)
+        .unwrap()
+        .strip_prefix("data: ")
+        .unwrap();
     assert_eq!(
-        std::str::from_utf8(&frame).unwrap(),
-        "data: {\"name\":\"thing.made\",\"id\":7}\n\n"
+        serde_json::from_str::<Value>(text).unwrap(),
+        json!({"event": "thing.made", "data": {"id": 7}})
     );
     assert_eq!(*heard.lock().unwrap(), [7]);
     assert_eq!(
@@ -428,7 +434,7 @@ async fn mails_wait_in_the_queue_and_wrong_addresses_are_refused() {
             .post("/api/v1/probe/hook", Value::Null)
             .await
             .status,
-        409,
+        401,
         "no user yet"
     );
     app.admin().await;
@@ -586,4 +592,122 @@ async fn a_permission_taken_from_a_role_stays_away_after_a_restart() {
     assert_eq!(count(again.clone()).await, 0);
     drop(again);
     let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn the_doors_of_the_frame_answer_as_the_screens_expect() {
+    let (app, _) = app().await;
+    let member = app.member().await;
+    let me = member.get("/api/v1/me").await.json;
+    assert_eq!(me["user"]["name"], me["user"]["username"]);
+    for (key, value) in [
+        ("office_name", json!("Test Office")),
+        ("week_start_day", json!(1)),
+        ("theme", json!("system")),
+        ("language", json!("en")),
+        ("hours_format", json!("decimal")),
+        ("time_format", json!("24h")),
+    ] {
+        assert_eq!(me["settings"][key], value, "{key}");
+    }
+    assert_eq!(
+        member
+            .patch("/api/v1/me/settings", json!({"theme": "dark"}))
+            .await
+            .status,
+        200
+    );
+    assert_eq!(
+        member
+            .patch("/api/v1/me/settings", json!({"language": "de"}))
+            .await
+            .status,
+        200
+    );
+    let me = member.get("/api/v1/me").await.json;
+    assert_eq!(
+        (
+            me["settings"]["theme"].as_str(),
+            me["settings"]["language"].as_str()
+        ),
+        (Some("dark"), Some("de"))
+    );
+    assert!(
+        member
+            .patch("/api/v1/me/settings", json!({"theme": "pink"}))
+            .await
+            .json["fields"]["theme"]
+            .is_string()
+    );
+
+    let forgot = app
+        .anonymous()
+        .post("/api/v1/auth/forgot", json!({"identifier": "someone"}))
+        .await;
+    assert_eq!(
+        (forgot.status, forgot.json["code"].as_str()),
+        (501, Some("not_available"))
+    );
+    assert_eq!(forgot.json["fields"], json!({}));
+}
+
+#[tokio::test]
+async fn a_settings_page_is_read_and_saved_at_one_address() {
+    let (app, _) = app().await;
+    let admin = app.admin().await;
+    let page = "/api/v1/settings/probe";
+    let saved = admin.put(page, json!({"probe_key": "hidden-value", "probe_choice": "b", "daily_hour_limit": "7.5", "other": 1})).await;
+    assert_eq!(saved.status, 200, "{}", saved.json);
+    assert_eq!(
+        saved.json,
+        json!({"probe_key": "", "probe_choice": "b", "daily_hour_limit": 7.5})
+    );
+    // The secret comes back empty from the screen and stays.
+    admin.put(page, saved.json.clone()).await;
+    assert_eq!(
+        app.read(|r| r.secret_setting("probe_key")).await,
+        "hidden-value"
+    );
+    assert!(
+        admin.put(page, json!({"probe_choice": "z"})).await.json["fields"]["probe_choice"]
+            .is_string()
+    );
+    assert_eq!(app.member().await.get(page).await.status, 403);
+    assert_eq!(admin.get("/api/v1/settings/none").await.status, 404);
+}
+
+#[tokio::test]
+async fn the_second_step_is_asked_for_and_checked() {
+    let (app, _) = app().await;
+    let hash = auth::hash_password("a-test-password").unwrap();
+    app.write(move |tx| {
+        tx.execute(
+            "INSERT INTO users (username, password_hash, two_factor_enabled, created_at) VALUES ('two', ?1, 1, ?2)",
+            (hash, tx.now()),
+        )?;
+        Ok(())
+    })
+    .await;
+    let nobody = app.anonymous();
+    let login =
+        |code: &str| json!({"username": "two", "password": "a-test-password", "code": code});
+    for _ in 0..8 {
+        let asked = nobody.post("/api/v1/auth/login", login("")).await;
+        assert_eq!(
+            (asked.status, &asked.json),
+            (200, &json!({"second_step": true}))
+        );
+        assert!(!asked.headers.contains_key("set-cookie"));
+    }
+    let wrong = nobody.post("/api/v1/auth/login", login("000000")).await;
+    assert_eq!(
+        (wrong.status, wrong.json["code"].as_str()),
+        (401, Some("wrong_code"))
+    );
+    let right = nobody.post("/api/v1/auth/login", login("123456")).await;
+    assert!(
+        right.status == 200 && right.headers.contains_key("set-cookie"),
+        "{}",
+        right.json
+    );
 }

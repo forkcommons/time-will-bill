@@ -1,9 +1,11 @@
 // npm run walk: opens every page of every area, light, dark and 375 px wide.
 // TWB_URL=http://127.0.0.1:port walks a running program (with TWB_USER and TWB_PASSWORD to sign in);
+// a program that is new gets its first start through the screens, with that name and password.
+// Then every src/areas/<area>/walk.ts makes the rows that the sample addresses need.
 // without it, the screens are built and served with the pretend program on a free port.
 // TWB_SHOTS=<directory> keeps a picture of every page.
 import { spawnSync } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { chromium } from "playwright";
 
@@ -96,7 +98,72 @@ async function visit(page, path, way, data) {
   for (const problem of new Set(problems)) failures.push(`${way.name} ${path}: ${problem}`);
 }
 
+const credentials = () => ({ username: process.env.TWB_USER, password: process.env.TWB_PASSWORD });
+
+async function signIn(context) {
+  const reply = await context.request.post("/api/v1/auth/login", { headers: { "X-TWB": "1" }, data: credentials() });
+  if (!reply.ok()) throw new Error(`Sign-in failed: ${reply.status()}`);
+}
+
+/** A new program: the setup pages in every way, then through them, then signing out and in again. */
+async function firstStart() {
+  const context = await browser.newContext({ baseURL: base });
+  const page = await context.newPage();
+  const state = await (await context.request.get("/api/v1/setup/state")).json();
+  if (!state.needed) return context.close();
+  if (!process.env.TWB_USER || !process.env.TWB_PASSWORD) throw new Error("A new program: give TWB_USER and TWB_PASSWORD for its first administrator.");
+  for (const way of WAYS) {
+    const looking = await browser.newContext({ viewport: way.viewport, reducedMotion: "reduce", baseURL: base });
+    await looking.addInitScript((theme) => {
+      localStorage.setItem("twb.pseudo", "1");
+      localStorage.setItem("twb.theme", theme);
+    }, way.theme);
+    await visit(await looking.newPage(), "/setup", way, new Set());
+    await looking.close();
+  }
+  const press = (name) => page.getByRole("button", { name, exact: true }).click();
+  const password = page.locator('input[autocomplete="new-password"]');
+  await page.goto("/");
+  await page.waitForURL("**/setup");
+  // From here on: before this, the 401 that leads to the setup is meant to be.
+  page.on("pageerror", (e) => failures.push(`first start: page error: ${e.message}`));
+  page.on("console", (m) => m.type() === "error" && failures.push(`first start: console: ${m.text()}`));
+  await page.locator('input[autocomplete="organization"]').fill("Walk Office");
+  await press("Next");
+  await page.locator('input[autocomplete="username"]').fill(process.env.TWB_USER);
+  await password.nth(0).fill(process.env.TWB_PASSWORD);
+  await password.nth(1).fill(process.env.TWB_PASSWORD);
+  await press("Next");
+  await press("Finish");
+  await page.waitForURL((url) => url.pathname === "/");
+  await page.getByText("Walk Office").first().waitFor();
+  await context.clearCookies();
+  await page.goto("/sign-in");
+  await page.locator('input[autocomplete="username"]').fill(process.env.TWB_USER);
+  await page.locator('input[autocomplete="current-password"]').fill(process.env.TWB_PASSWORD);
+  await press("Sign in");
+  await page.waitForURL((url) => url.pathname === "/");
+  await page.locator("h1").first().waitFor();
+  console.log("First start and sign-in done through the screens.");
+  await context.close();
+}
+
+/** The rows that the sample addresses of the routes point at. */
+async function seed() {
+  const context = await browser.newContext({ baseURL: base });
+  if (process.env.TWB_USER) await signIn(context);
+  const post = (path, data) => context.request.post(path, { headers: { "X-TWB": "1" }, data });
+  for (const area of readdirSync("src/areas")) {
+    if (existsSync(`src/areas/${area}/walk.ts`)) await (await import(`../src/areas/${area}/walk.ts`)).seed(post);
+  }
+  await context.close();
+}
+
 try {
+  if (!server) {
+    await firstStart();
+    await seed();
+  }
   let paths = [];
   for (const way of WAYS) {
     const context = await browser.newContext({ viewport: way.viewport, reducedMotion: "reduce", baseURL: base });
@@ -104,10 +171,7 @@ try {
       localStorage.setItem("twb.pseudo", "1");
       localStorage.setItem("twb.theme", theme);
     }, way.theme);
-    if (process.env.TWB_USER) {
-      const reply = await context.request.post("/api/v1/auth/login", { headers: { "X-TWB": "1" }, data: { username: process.env.TWB_USER, password: process.env.TWB_PASSWORD } });
-      if (!reply.ok()) throw new Error(`Sign-in failed: ${reply.status()}`);
-    }
+    if (process.env.TWB_USER) await signIn(context);
     const page = await context.newPage();
     const data = new Set();
     if (!paths.length) {

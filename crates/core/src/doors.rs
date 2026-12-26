@@ -11,13 +11,14 @@ use serde_json::{Value, json};
 
 use crate::auth;
 use crate::db::{Change, Reader};
+use crate::dec::Dec4;
 use crate::error::{Error, Result};
 use crate::modules;
 use crate::registry::{Area, Job, Need};
-use crate::settings::Setting;
+use crate::settings::{Kind, Setting};
 use crate::time::zone;
 use crate::user::User;
-use crate::web::{Ctx, Json, cookie};
+use crate::web::{Ctx, Json, Path, cookie};
 
 const SETTINGS: &[Setting] = &[
     Setting::text("company_name", "", "Office name").public(),
@@ -68,7 +69,16 @@ pub(crate) fn core_area() -> Area {
             )
             .post("/api/v1/auth/login", Need::public("sign-in"), login)
             .post("/api/v1/auth/logout", Need::public("sign-out"), logout)
+            .post(
+                "/api/v1/auth/forgot",
+                Need::public("forgotten password"),
+                forgot,
+            )
+            .until_an_area_has_it()
             .get("/api/v1/me", Need::signed_in(), me)
+            .patch("/api/v1/me/settings", Need::signed_in(), change_look)
+            .get("/api/v1/settings/{page}", Need::signed_in(), read_page)
+            .put("/api/v1/settings/{page}", Need::signed_in(), save_page)
             .get("/api/v1/live", Need::signed_in(), live)
             .get("/api/v1/openapi.json", Need::signed_in(), openapi)
         })
@@ -162,31 +172,201 @@ fn me_value(r: &Reader, user: &User) -> Result<Value> {
     {
         settings.insert(s.key.to_owned(), Value::String(r.setting(s.key)?));
     }
-    let change: bool = r.query_row(
-        "SELECT password_change_required FROM users WHERE id = ?1",
+    let (change, date_format, time_format): (bool, Option<String>, Option<String>) = r.query_row(
+        "SELECT password_change_required, date_format, time_format FROM users WHERE id = ?1",
         [user.id],
-        |x| x.get(0),
+        |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?)),
     )?;
+    let zone = r.zone_of(user)?.name();
+    let own = |key: &str, value: Option<String>| -> Result<String> {
+        match value.filter(|v| !v.is_empty()) {
+            Some(v) => Ok(v),
+            None => r.setting(key),
+        }
+    };
+    for (key, value) in [
+        ("office_name", json!(r.setting::<String>("company_name")?)),
+        ("timezone", json!(zone)),
+        ("date_format", json!(own("date_format", date_format)?)),
+        ("time_format", json!(own("time_format", time_format)?)),
+        ("week_start_day", json!(user.week_start_day)),
+        // The old program has no other way to write hours.
+        ("hours_format", json!("decimal")),
+        ("language", json!(user.language.as_deref().unwrap_or("en"))),
+        ("theme", json!(user.theme.as_deref().unwrap_or("system"))),
+    ] {
+        settings.insert(key.to_owned(), value);
+    }
     Ok(json!({
         "user": {
             "id": user.id,
             "username": user.username,
+            "name": user.display_name(),
             "full_name": user.full_name,
-            "display_name": user.display_name(),
             "email": user.email,
             "role": user.role,
             "roles": user.roles,
             "is_admin": user.is_admin,
-            "timezone": r.zone_of(user)?.name(),
-            "week_start_day": user.week_start_day,
-            "language": user.language,
-            "theme": user.theme,
             "password_change_required": change,
         },
         "permissions": user.permissions,
         "modules": enabled,
         "settings": settings,
     }))
+}
+
+#[derive(Deserialize)]
+struct Look {
+    theme: Option<String>,
+    language: Option<String>,
+}
+
+async fn change_look(c: Ctx, Json(look): Json<Look>) -> Result<Json<Value>> {
+    let user = c.user()?;
+    if let Some(t) = &look.theme
+        && !["light", "dark", "system"].contains(&t.as_str())
+    {
+        return Err(Error::field(
+            "theme",
+            "Choose light, dark or like the system.",
+        ));
+    }
+    if let Some(l) = &look.language
+        && !((2..=10).contains(&l.len())
+            && l.bytes()
+                .all(|b| b.is_ascii_alphabetic() || b == b'-' || b == b'_'))
+    {
+        return Err(Error::field("language", "This is not a language."));
+    }
+    c.write(move |tx| {
+        tx.execute(
+            "UPDATE users SET theme_preference = coalesce(?1, theme_preference),
+                 preferred_language = coalesce(?2, preferred_language) WHERE id = ?3",
+            (look.theme, look.language, user.id),
+        )?;
+        Ok(())
+    })
+    .await?;
+    Ok(Json(json!({"ok": true})))
+}
+
+/// The settings of a page, when this person may see and change them.
+fn page_of(r: &Reader, user: &User, id: &str) -> Result<Vec<Setting>> {
+    let missing = || Error::not_found("There is no such settings page.");
+    let page = r.registry().settings_pages.get(id).ok_or_else(missing)?;
+    if let Some(module) = page.module {
+        let disabled: String = r.setting("disabled_module_ids")?;
+        let disabled = serde_json::from_str(&disabled).unwrap_or_default();
+        let who = modules::Who {
+            is_admin: user.is_admin,
+            is_super_admin: user.is_super_admin,
+            hidden_by_role: &user.hidden_modules_by_role,
+        };
+        if !modules::is_enabled(module, &disabled, &who) {
+            return Err(missing());
+        }
+    }
+    let settings: Vec<Setting> = page
+        .keys
+        .iter()
+        .filter_map(|k| r.registry().settings.get(k).copied())
+        .collect();
+    for s in settings.iter().filter(|s| !s.person) {
+        user.require(s.changed_by)?;
+    }
+    Ok(settings)
+}
+
+/// Values by name: switches as true/false, numbers as numbers. A secret is never sent back.
+fn page_values(r: &Reader, user: &User, settings: &[Setting]) -> Result<Value> {
+    let mut values = serde_json::Map::new();
+    for s in settings {
+        let person = s.person;
+        let value = match s.kind {
+            Kind::Secret => json!(""),
+            Kind::Bool => json!(if person {
+                r.person_setting::<bool>(user.id, s.key)?
+            } else {
+                r.setting::<bool>(s.key)?
+            }),
+            Kind::Int => json!(if person {
+                r.person_setting::<i64>(user.id, s.key)?
+            } else {
+                r.setting::<i64>(s.key)?
+            }),
+            Kind::Dec => json!(if person {
+                r.person_setting::<Dec4>(user.id, s.key)?
+            } else {
+                r.setting::<Dec4>(s.key)?
+            }),
+            Kind::Text | Kind::Choice(_) => {
+                json!(if person {
+                    r.person_setting::<String>(user.id, s.key)?
+                } else {
+                    r.setting::<String>(s.key)?
+                })
+            }
+        };
+        values.insert(s.key.to_owned(), value);
+    }
+    Ok(Value::Object(values))
+}
+
+async fn read_page(c: Ctx, Path(id): Path<String>) -> Result<Json<Value>> {
+    let user = c.user()?;
+    c.read(move |r| page_values(r, &user, &page_of(r, &user, &id)?))
+        .await
+        .map(Json)
+}
+
+/// A key that is not sent stays; so does a secret sent empty (the screen never got it).
+async fn save_page(
+    c: Ctx,
+    Path(id): Path<String>,
+    Json(input): Json<serde_json::Map<String, Value>>,
+) -> Result<Json<Value>> {
+    let user = c.user()?;
+    c.write(move |tx| {
+        let settings = page_of(tx, &user, &id)?;
+        for s in &settings {
+            let Some(value) = input.get(s.key) else {
+                continue;
+            };
+            let text = match value {
+                Value::String(t) => t.clone(),
+                Value::Null => String::new(),
+                Value::Bool(_) | Value::Number(_) => value.to_string(),
+                _ => return Err(Error::field(s.key, "This is not a value.")),
+            };
+            if s.kind == Kind::Secret && text.is_empty() {
+                continue;
+            }
+            if s.person {
+                tx.set_person_setting(user.id, s.key, &text)?;
+            } else {
+                tx.set_setting(s.key, &text)?;
+            }
+        }
+        page_values(tx, &user, &settings)
+    })
+    .await
+    .map(Json)
+}
+
+#[derive(Deserialize)]
+struct Forgot {
+    #[serde(rename = "identifier")]
+    _identifier: String,
+}
+
+/// Until the area `users` sends the mail: say so, and never pretend that a mail went out.
+async fn forgot(headers: HeaderMap, Json(_input): Json<Forgot>) -> Result<Response> {
+    need_header(&headers)?;
+    Err(Error::new(
+        StatusCode::NOT_IMPLEMENTED,
+        "not_available",
+        "This program cannot send a reset link yet. Ask your office administrator for a new password.",
+    ))
 }
 
 async fn me(c: Ctx) -> Result<Json<Value>> {
@@ -205,7 +385,8 @@ async fn signed_in(c: &Ctx, user_id: i64, token: String, remember: bool) -> Resu
 
 #[derive(Deserialize)]
 struct Setup {
-    company_name: String,
+    #[serde(alias = "company_name")]
+    office_name: String,
     username: String,
     password: String,
     #[serde(default)]
@@ -236,10 +417,10 @@ async fn setup(c: Ctx, headers: HeaderMap, Json(input): Json<Setup>) -> Result<R
     }
     let username = clean_username(&input.username);
     check_username(&username)?;
-    let company = input.company_name.trim().to_owned();
+    let company = input.office_name.trim().to_owned();
     if company.is_empty() {
         return Err(Error::field(
-            "company_name",
+            "office_name",
             "Enter the name of your office.",
         ));
     }
@@ -295,6 +476,9 @@ struct Login {
     password: String,
     #[serde(default)]
     remember: bool,
+    /// The code of the second step, sent after the reply `{"second_step": true}`.
+    #[serde(default)]
+    code: Option<String>,
 }
 
 async fn login(c: Ctx, headers: HeaderMap, Json(input): Json<Login>) -> Result<Response> {
@@ -337,12 +521,37 @@ async fn login(c: Ctx, headers: HeaderMap, Json(input): Json<Login>) -> Result<R
         return Err(wrong());
     }
     if two_step {
-        // Never a session with the password alone. The second step is part of the area `users`.
-        return Err(Error::new(
-            StatusCode::UNAUTHORIZED,
-            "two_factor_required",
-            "Enter the code of your second step.",
-        ));
+        let Some(code) = input
+            .code
+            .as_deref()
+            .map(str::trim)
+            .filter(|c| !c.is_empty())
+            .map(str::to_owned)
+        else {
+            // The password was right: this was not a wrong try.
+            c.write(move |tx| {
+                tx.execute("DELETE FROM core_login_attempts WHERE id = ?1", [attempt])?;
+                Ok(())
+            })
+            .await?;
+            return Ok(Json(json!({"second_step": true})).into_response());
+        };
+        // Never a session with the password alone.
+        let Some(check) = c.app.registry().second_step else {
+            return Err(Error::new(
+                StatusCode::NOT_IMPLEMENTED,
+                "not_available",
+                "This program cannot check the second step yet. Ask your office administrator.",
+            ));
+        };
+        if !c.write(move |tx| check(tx, id, &code)).await? {
+            return Err(Error::new(
+                StatusCode::UNAUTHORIZED,
+                "wrong_code",
+                "This code is not right.",
+            )
+            .and_field("code", "This code is not right."));
+        }
     }
     let remember = input.remember;
     let actor = crate::db::Actor {
@@ -369,7 +578,8 @@ async fn logout(c: Ctx, headers: HeaderMap) -> Result<Response> {
     Ok(([(header::SET_COOKIE, gone)], StatusCode::NO_CONTENT).into_response())
 }
 
-/// Server-sent events: `data: {"name":"weekly_goal.created","id":7}`. The screen loads again what it shows.
+/// Unnamed server-sent events: `data: {"event":"weekly_goal.created","data":{"id":7}}`. The screen loads again
+/// what it shows.
 async fn live(c: Ctx) -> Response {
     let (send, receive) = tokio::sync::mpsc::channel::<Result<SseEvent, Infallible>>(64);
     let mut messages = c.app.live();
@@ -380,7 +590,7 @@ async fn live(c: Ctx) -> Response {
                 m = messages.recv() => match m {
                     Ok(m) => serde_json::to_string(&m).unwrap_or_default(),
                     // Some were missed: load everything again.
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => r#"{"name":"reload","id":null}"#.to_owned(),
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => r#"{"event":"reload","data":null}"#.to_owned(),
                     Err(_) => return,
                 },
                 _ = stop.wait_for(|s| *s) => return,

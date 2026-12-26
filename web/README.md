@@ -12,6 +12,7 @@ Make `src/areas/<area>/`. Nothing else changes: the folder is found by itself. C
 | `*.tsx` | the screens (`export default`) |
 | `types/` | the types of the API, written by ts-rs from the crate of the area |
 | `mock.ts` | the doors of the area for `dev`, the walk and tests: `export function mock(): MockRoute[]` |
+| `walk.ts` | if a `sample` address needs a row in a real program: `export async function seed(post)` |
 
 `mock.ts` also runs in plain Node: imports need `.ts` endings; no JSX, no `import.meta`.
 Every page needs a main heading (`PageHead`), and every route with `:id` a `sample` address: the walk checks both.

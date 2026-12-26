@@ -19,6 +19,7 @@ use axum::routing::{MethodFilter, MethodRouter, on};
 use serde::Serialize;
 
 use crate::app::App;
+use crate::db::Tx;
 use crate::error::Result;
 use crate::events::Event;
 use crate::modules::module;
@@ -96,6 +97,8 @@ pub(crate) struct Route {
     pub path: &'static str,
     pub need: Need,
     pub handler: MethodRouter<App>,
+    /// A door of the base that gives way when an area declares the same one.
+    stand_in: bool,
 }
 
 #[derive(Default)]
@@ -114,6 +117,7 @@ macro_rules! method {
                 path,
                 need,
                 handler: on(MethodFilter::$filter, handler),
+                stand_in: false,
             });
             self
         }
@@ -126,6 +130,27 @@ impl Routes {
     method!(put, "PUT", PUT);
     method!(patch, "PATCH", PATCH);
     method!(delete, "DELETE", DELETE);
+}
+
+impl Routes {
+    /// The door just added gives way when an area declares the same one.
+    pub(crate) fn until_an_area_has_it(&mut self) -> &mut Self {
+        if let Some(route) = self.0.last_mut() {
+            route.stand_in = true;
+        }
+        self
+    }
+}
+
+/// Checks the code of the second step of a person. `Ok(false)`: wrong code.
+pub type SecondStep = fn(&Tx, i64, &str) -> Result<bool>;
+
+/// A page of settings at `/api/v1/settings/{id}`.
+#[derive(Debug, Clone, Serialize)]
+pub struct SettingsPage {
+    pub id: &'static str,
+    pub keys: &'static [&'static str],
+    pub module: Option<&'static str>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -212,6 +237,8 @@ pub struct Area {
     price_keys: Vec<&'static str>,
     cost_keys: Vec<&'static str>,
     listeners: Vec<Listener>,
+    pages: Vec<(&'static str, &'static [&'static str])>,
+    second_step: Option<SecondStep>,
 }
 
 impl Area {
@@ -227,7 +254,23 @@ impl Area {
             price_keys: Vec::new(),
             cost_keys: Vec::new(),
             listeners: Vec::new(),
+            pages: Vec::new(),
+            second_step: None,
         }
+    }
+
+    /// `GET` and `PUT /api/v1/settings/{id}` give and save these settings, by key. All keys are office
+    /// settings, or all are settings of the person. For an office page a person needs `changed_by` of
+    /// every key.
+    pub fn settings_page(mut self, id: &'static str, keys: &'static [&'static str]) -> Area {
+        self.pages.push((id, keys));
+        self
+    }
+
+    /// The area that keeps the second step of sign-in. One area only.
+    pub fn second_step(mut self, check: SecondStep) -> Area {
+        self.second_step = Some(check);
+        self
     }
 
     /// The module that switches the routes of this area on and off (see `MODULES`).
@@ -310,6 +353,8 @@ pub struct Registry {
     pub(crate) routes: Vec<(Route, Arc<Keys>, &'static str)>,
     pub permissions: BTreeMap<&'static str, Permission>,
     pub settings: BTreeMap<&'static str, Setting>,
+    pub settings_pages: BTreeMap<&'static str, SettingsPage>,
+    pub(crate) second_step: Option<SecondStep>,
     pub(crate) jobs: Vec<Job>,
     pub events: BTreeSet<&'static str>,
     pub(crate) listeners: Vec<Listener>,
@@ -326,6 +371,8 @@ impl Registry {
             routes: Vec::new(),
             permissions: BTreeMap::new(),
             settings: BTreeMap::new(),
+            settings_pages: BTreeMap::new(),
+            second_step: None,
             jobs: Vec::new(),
             events: BTreeSet::new(),
             listeners: Vec::new(),
@@ -347,6 +394,12 @@ impl Registry {
         }
         let mut seen = HashSet::new();
         let mut used = Vec::new();
+        let of_areas: HashSet<(&str, &str)> = areas
+            .iter()
+            .flat_map(|a| a.routes.0.iter())
+            .filter(|route| !route.stand_in)
+            .map(|route| (route.method, route.path))
+            .collect();
         for area in areas {
             let name = area.name;
             for p in area.permissions {
@@ -359,6 +412,23 @@ impl Registry {
                     return Err(format!("{name}: setting {} is declared twice", s.key));
                 }
                 used.push((name, Rule::Permission(s.changed_by)));
+            }
+            for (id, keys) in area.pages {
+                let page = SettingsPage {
+                    id,
+                    keys,
+                    module: area.module,
+                };
+                if r.settings_pages.insert(id, page).is_some() {
+                    return Err(format!("{name}: settings page {id} is declared twice"));
+                }
+            }
+            if let Some(check) = area.second_step
+                && r.second_step.replace(check).is_some()
+            {
+                return Err(format!(
+                    "{name}: the second step of sign-in is declared twice"
+                ));
             }
             for job in area.jobs {
                 if r.jobs.iter().any(|j| j.name == job.name) {
@@ -382,6 +452,9 @@ impl Registry {
             keys.cost.extend(&area.cost_keys);
             let keys = Arc::new(keys);
             for mut route in area.routes.0 {
+                if route.stand_in && of_areas.contains(&(route.method, route.path)) {
+                    continue;
+                }
                 route.need.module = route.need.module.or(area.module);
                 if !seen.insert((route.method, route.path)) {
                     return Err(format!(
@@ -399,6 +472,18 @@ impl Registry {
                 }
                 used.push((name, route.need.rule));
                 r.routes.push((route, keys.clone(), name));
+            }
+        }
+        for page in r.settings_pages.values() {
+            let found: Vec<_> = page.keys.iter().filter_map(|k| r.settings.get(k)).collect();
+            if found.len() != page.keys.len()
+                || found.is_empty()
+                || found.iter().any(|s| s.person != found[0].person)
+            {
+                return Err(format!(
+                    "settings page {}: the keys must be declared settings, all of the office or all of a person",
+                    page.id
+                ));
             }
         }
         for (area, rule) in used {

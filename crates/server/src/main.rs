@@ -50,7 +50,7 @@ fn parse(
             "--no-browser" => browser = false,
             "--describe" => describe = true,
             "--help" | "-h" => print = Some(HELP),
-            "--version" | "-V" => print = Some(env!("CARGO_PKG_VERSION")),
+            "--version" | "-V" => print = Some(concat!("twb ", env!("CARGO_PKG_VERSION"))),
             other => return Err(format!("unknown option {other}\n\n{HELP}")),
         }
     }

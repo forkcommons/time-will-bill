@@ -311,7 +311,8 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
     let need = door.need;
     if !need.before_setup && !app.has_user().await? {
         return Err(Error::new(
-            StatusCode::CONFLICT,
+            // 401, so that the screens go to sign-in, which goes on to the setup.
+            StatusCode::UNAUTHORIZED,
             "setup_required",
             "The first setup is not done yet.",
         ));

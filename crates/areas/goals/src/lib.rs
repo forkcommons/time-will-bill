@@ -52,5 +52,6 @@ twb_core::export_types!(
     api::GoalDetail,
     api::GoalStats,
     twb_core::Page<store::Goal>,
+    api::DayHours,
     twb_core::ListQuery,
 );

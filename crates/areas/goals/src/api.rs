@@ -44,9 +44,16 @@ pub struct GoalChange {
     #[serde(default)]
     #[ts(optional)]
     pub exclude_weekends: Option<bool>,
-    #[serde(default)]
+    /// Not sent: stays. `null`: removed.
+    #[serde(default, deserialize_with = "sent")]
     #[ts(optional)]
-    pub notes: Option<String>,
+    pub notes: Option<Option<String>>,
+}
+
+fn sent<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Option<Option<String>>, D::Error> {
+    Option::<String>::deserialize(d).map(Some)
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -62,6 +69,8 @@ pub struct GoalEntry {
     pub start_time: Instant,
     pub duration_seconds: i64,
     pub project_name: Option<String>,
+    pub client_name: Option<String>,
+    pub task_name: Option<String>,
     pub notes: Option<String>,
 }
 
@@ -69,7 +78,7 @@ pub struct GoalEntry {
 pub struct GoalDetail {
     pub weekly_goal: Goal,
     /// Every day of the week of the goal, also the days without hours.
-    pub daily_hours: Vec<DayHours>,
+    pub daily: Vec<DayHours>,
     pub time_entries: Vec<GoalEntry>,
 }
 
@@ -127,12 +136,12 @@ pub async fn list(
     Ok(Json(reply))
 }
 
+/// `{"weekly_goal": null}` when there is none this week.
 pub async fn current(c: Ctx) -> Result<Json<Value>> {
     let user = c.user()?;
     let goal = read_fresh(&c, move |r| {
-        let goal = store::current(r, &user)?
-            .ok_or_else(|| Error::not_found("No goal set for current week"))?;
-        Ok((goal.clone(), vec![goal]))
+        let goal = store::current(r, &user)?;
+        Ok((goal.clone(), goal.into_iter().collect()))
     })
     .await?;
     Ok(Json(json!({ "weekly_goal": goal })))
@@ -194,8 +203,9 @@ pub async fn stats(c: Ctx, Query(q): Query<Weeks>) -> Result<Json<GoalStats>> {
 fn week_of(r: &Reader, goal: &Goal) -> Result<(Vec<DayHours>, Vec<GoalEntry>)> {
     let counted = |d: Date| !(goal.exclude_weekends && d.is_weekend());
     let mut q = r.prepare(
-        "SELECT t.id, t.work_date, t.start_time, coalesce(t.duration_seconds, 0), p.name, t.notes
+        "SELECT t.id, t.work_date, t.start_time, coalesce(t.duration_seconds, 0), p.name, t.notes, c.name, k.name
          FROM time_entries t LEFT JOIN projects p ON p.id = t.project_id
+             LEFT JOIN clients c ON c.id = coalesce(t.client_id, p.client_id) LEFT JOIN tasks k ON k.id = t.task_id
          WHERE t.user_id = ?1 AND t.end_time IS NOT NULL AND t.work_date BETWEEN ?2 AND ?3 ORDER BY t.start_time DESC",
     )?;
     let entries: Vec<GoalEntry> = q
@@ -209,6 +219,8 @@ fn week_of(r: &Reader, goal: &Goal) -> Result<(Vec<DayHours>, Vec<GoalEntry>)> {
                     duration_seconds: x.get(3)?,
                     project_name: x.get(4)?,
                     notes: x.get(5)?,
+                    client_name: x.get(6)?,
+                    task_name: x.get(7)?,
                 })
             },
         )?
@@ -240,11 +252,11 @@ pub async fn get(c: Ctx, Path(id): Path<i64>) -> Result<Json<GoalDetail>> {
         if goal.user_id != user.id && !user.is_admin {
             return Err(Error::not_found("Weekly goal not found"));
         }
-        let (daily_hours, time_entries) = week_of(r, &goal)?;
+        let (daily, time_entries) = week_of(r, &goal)?;
         Ok((
             GoalDetail {
                 weekly_goal: goal.clone(),
-                daily_hours,
+                daily,
                 time_entries,
             },
             vec![goal],

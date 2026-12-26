@@ -1,7 +1,7 @@
 id,where,note
 F15158,route:GET /api/v1/weekly-goals,old /api/goals; the reply has the list under weekly_goals and items
 F15159,route:GET /api/v1/weekly-goals/{id},another person: 404 (old: 403)
-F15160,route:GET /api/v1/weekly-goals/current,old /api/goals/current; reply under weekly_goal
+F15160,route:GET /api/v1/weekly-goals/current,"old /api/goals/current gave 404 without a goal; here {""weekly_goal"": null}, as the screens expect"
 F15161,route:GET /api/v1/weekly-goals/stats,old /api/goals/stats; ?weeks=12 gives the numbers of the old overview page
 F15162,route:GET /api/v1/weekly-goals,
 F15163,route:GET /api/v1/weekly-goals/{id},
@@ -10,10 +10,22 @@ F15165,route:POST /api/v1/weekly-goals;test:twb-goals::a_goal_counts_the_hours_o
 F15166,route:PUT /api/v1/weekly-goals/{id};test:twb-goals::a_wrong_input_is_refused,
 F15167,route:GET /api/v1/weekly-goals,
 F15168,route:DELETE /api/v1/weekly-goals/{id};test:twb-goals::every_change_is_logged_and_announced,
+F15169,screen:/goals,
+F15170,screen:/goals/new,preset of the hours field
+F15171,screen:/goals/new,preset
+F15172,screen:/goals/new,preset
+F15173,screen:/goals/new,preset
+F15174,screen:/goals/:id,back link to Weekly Goals
+F15175,screen:/goals/new,Create Goal on the dashboard widget (src/areas/goals/Widget.tsx) goes here
+F15176,screen:/goals/new,
+F15177,screen:/goals/:id/edit,
+F15178,screen:/goals/:id,
+F15179,screen:/goals/:id/edit,
 F15180,test:twb-goals::the_goal_of_this_week_is_made_when_it_is_asked_for,"twb_goals::store::export_of_user, for the export area"
 F15181,test:twb-goals::a_wrong_input_is_refused,
 F15182,route:GET /api/v1/weekly-goals/stats,
 F15183,test:twb-goals::a_status_follows_the_week,
+F15184,screen:/goals/:id/edit,
 F15185,column:weekly_time_goals.created_at,
 F15186,column:weekly_time_goals.exclude_weekends,
 F15187,column:weekly_time_goals.id,
@@ -34,7 +46,22 @@ F15201,test:twb-goals::progress_is_capped_and_rounded_as_before,
 F15202,test:twb-goals::progress_is_capped_and_rounded_as_before,
 F15203,test:twb-goals::the_status_follows_the_week_and_is_saved_on_reading,
 F15204,test:twb-goals::a_weekday_goal_counts_only_weekdays,
+F15205,screen:/goals/new,
+F15206,screen:/goals/:id/edit,
+F15207,screen:/goals/new,
+F15208,screen:/goals/:id/edit,
+F15209,screen:/goals/:id/edit,
+F15210,screen:/goals/new,
+F15211,screen:/goals/:id/edit,
+F15212,screen:/goals/new,
+F15213,screen:/goals/new;route:POST /api/v1/weekly-goals,
+F15214,screen:/goals/:id/edit;route:DELETE /api/v1/weekly-goals/{id},
+F15215,screen:/goals/:id/edit;route:PUT /api/v1/weekly-goals/{id},
 F15216,test:twb-goals::the_goal_of_this_week_is_made_when_it_is_asked_for,twb_goals::store::export_of_user
 F15217,test:twb-goals::the_goal_of_this_week_is_made_when_it_is_asked_for,twb_goals::store::ExportedGoal
+F15218,screen:/goals,
+F15219,screen:/goals/:id,
+F15220,screen:/goals/:id/edit,
+F15221,screen:/goals/new,
 F15222,setting:ui_show_weekly_goals,
 F15223,column:weekly_time_goals.id,

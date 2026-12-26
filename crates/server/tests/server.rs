@@ -129,7 +129,7 @@ fn the_program_starts_and_answers_with_safe_headers() {
         assert_eq!(headers["cache-control"], "no-store");
 
         // Before the first setup only the setup door is open.
-        assert_eq!(get(&format!("{url}/api/v1/me")).0, 409);
+        assert_eq!(get(&format!("{url}/api/v1/me")).0, 401);
         assert!(
             get(&format!("{url}/api/v1/setup/state"))
                 .1
@@ -156,7 +156,7 @@ fn the_program_starts_and_answers_with_safe_headers() {
                 })
             })
             .expect("the log has the code");
-        let setup = serde_json::json!({"company_name": "A Test Office", "username": "owner",
+        let setup = serde_json::json!({"office_name": "A Test Office", "username": "owner",
             "password": "a-test-password", "code": code});
         assert_eq!(
             post_from_outside(&format!("{url}/api/v1/setup"), &setup),
@@ -176,8 +176,8 @@ fn the_program_starts_and_answers_with_safe_headers() {
 async fn the_first_setup_makes_the_admin_and_sign_in_has_a_limit() {
     let app = TestApp::new(twb_server::areas()).await;
     let nobody = app.anonymous();
-    assert_eq!(nobody.get("/api/v1/me").await.status, 409);
-    let setup = serde_json::json!({"company_name": "A Test Office", "username": "Owner", "password": "a-test-password",
+    assert_eq!(nobody.get("/api/v1/me").await.status, 401);
+    let setup = serde_json::json!({"office_name": "A Test Office", "username": "Owner", "password": "a-test-password",
         "currency": "usd", "timezone": "Europe/Rome"});
     // From another computer the code of the log is needed.
     let outside = app.anonymous().with_header("x-forwarded-for", "192.0.2.9");

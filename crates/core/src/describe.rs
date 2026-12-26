@@ -44,6 +44,7 @@ pub fn describe(areas: Vec<Area>) -> Result<Value> {
     Ok(json!({
         "routes": routes,
         "settings": r.settings.values().collect::<Vec<_>>(),
+        "settings_pages": r.settings_pages.values().collect::<Vec<_>>(),
         "jobs": jobs,
         "events": r.events,
         "permissions": r.permissions.values().collect::<Vec<_>>(),

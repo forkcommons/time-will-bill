@@ -7,9 +7,6 @@ license = "GPL-3.0-only"
 description = "SAML 2.0 service provider checks for Time Will Bill, with no system libraries"
 publish = false
 
-# Build and test this crate on its own, from crates/saml.
-[workspace]
-
 [dependencies]
 # Pure Rust SAML 2.0 library. Only the RustCrypto provider is enabled:
 # no OpenSSL, no xmlsec1, no PKCS#11, no post-quantum, no legacy algorithms.

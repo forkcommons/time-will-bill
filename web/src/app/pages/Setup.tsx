@@ -16,12 +16,19 @@ export default function Setup() {
   const [step, setStep] = useState(0);
   const [values, setValues] = useState<Values>({ currency: "EUR", timezone: Intl.DateTimeFormat().resolvedOptions().timeZone });
   const [done, setDone] = useState(false);
-  const state = useQuery({ queryKey: ["setup"], queryFn: () => api.get<{ needed: boolean }>("/api/v1/setup/state") });
+  const state = useQuery({ queryKey: ["setup"], queryFn: () => api.get<{ needed: boolean; code_required?: boolean }>("/api/v1/setup/state") });
   if (state.isPending) return <Loading />;
   if (state.data && !state.data.needed && !done) return <Navigate to="/sign-in" replace />;
 
   const steps: { title: string; fields: Field[] }[] = [
-    { title: t("Your office"), fields: [{ name: "office_name", label: t("Office name"), type: "text", required: true, autoComplete: "organization" }] },
+    {
+      title: t("Your office"),
+      fields: [
+        { name: "office_name", label: t("Office name"), type: "text", required: true, autoComplete: "organization" },
+        // From another computer the program asks for the code that it wrote in its log file.
+        ...(state.data?.code_required ? [{ name: "code", label: t("Code from the log file of the program"), type: "text" as const, required: true }] : []),
+      ],
+    },
     {
       title: t("First administrator"),
       fields: [

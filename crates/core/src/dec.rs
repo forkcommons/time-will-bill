@@ -377,6 +377,10 @@ mod tests {
         assert_eq!(d("2.345").round_to(2).unwrap(), d("2.35"));
         assert_eq!(d("-2.345").round_to(2).unwrap(), d("-2.35"));
         assert_eq!(d("-2.3449").round_to(2).unwrap(), d("-2.34"));
+        // MONEY.md: half up, away from zero, with no way through float.
+        assert_eq!(d("2.675").round_currency("EUR").unwrap(), d("2.68"));
+        assert_eq!(d("-2.675").round_currency("EUR").unwrap(), d("-2.68"));
+        assert_eq!(d("1.0005").round_currency("BHD").unwrap(), d("1.001"));
         assert_eq!(d("2.5").round_currency("JPY").unwrap(), d("3"));
         assert_eq!(d("-2.5").round_currency("JPY").unwrap(), d("-3"));
         assert_eq!(d("1.2345").round_currency("KWD").unwrap(), d("1.235"));

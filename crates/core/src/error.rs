@@ -15,6 +15,8 @@ pub struct Error {
     pub message: String,
     pub fields: BTreeMap<String, String>,
     pub retry_after: Option<u64>,
+    /// More keys in the reply, next to `error`, `code` and `fields`.
+    pub extra: BTreeMap<&'static str, serde_json::Value>,
 }
 
 impl Error {
@@ -25,7 +27,14 @@ impl Error {
             message: message.into(),
             fields: BTreeMap::new(),
             retry_after: None,
+            extra: BTreeMap::new(),
         }
+    }
+
+    /// `Error::conflict("..").with("goal_id", 7)`: the reply also has `"goal_id": 7`.
+    pub fn with(mut self, key: &'static str, value: impl Into<serde_json::Value>) -> Self {
+        self.extra.insert(key, value.into());
+        self
     }
 
     /// 400: the input is wrong.
@@ -94,9 +103,10 @@ impl Error {
     }
 
     pub fn to_json(&self) -> serde_json::Value {
-        let mut v = serde_json::json!({"error": self.message, "code": self.code});
-        if !self.fields.is_empty() {
-            v["fields"] = serde_json::json!(self.fields);
+        let mut v =
+            serde_json::json!({"error": self.message, "code": self.code, "fields": self.fields});
+        for (key, value) in &self.extra {
+            v[*key] = value.clone();
         }
         v
     }
