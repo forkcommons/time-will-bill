@@ -1,0 +1,12 @@
+{
+"activity":["Activity log"],"backup":["Backup"],"settings":["Setup, settings and the office"],"users":["Users and sign-in","Two-step sign-in","Roles and permissions"],"frame":["Page frame and shared parts"],
+"calendar":["Calendar"],"clients":["Clients and contacts"],"projects":["Projects"],"search":["Search and keyboard"],"notes":["Tags, notes, comments and own fields"],"tasks":["Tasks"],"time":["Timer and idle check","Timesheet (day and week)"],
+"expenses":["Expenses"],"mileage":["Mileage and daily allowance"],"prices":["Prices and costs","Prepaid hours"],
+"design":["Bill design and PDF"],"bills":["Bills","Bill approval"],"credits":["Credit notes"],"entities":["Legal entities"],"onlinepay":["Online payment (Stripe, PayPal)"],"payments":["Payments"],"quotes":["Quotes"],"reminders":["Reminders and overdue bills"],"repeatbills":["Repeating bills"],"taxes":["Taxes"],
+"exchange":["Import and export"],"harvest":["Move out of Harvest"],"reports":["Reports"],
+"budgets":["Budgets and alerts"],"timerules":["Overtime","Repeating hours"],"approvals":["Timesheet approval and locks"],
+"dashboard":["Dashboard"],"ownreports":["Own reports"],"planning":["Team planning"],"timeoff":["Time off and holidays"],
+"mcp":["AI helper tools (MCP)"],"apikeys":["API and its keys"],"calsync":["Google and Outlook calendars"],"einvoice":["Peppol, Italian and German e-bills"],"links":["QuickBooks, Xero, payroll and other links"],"sso":["Sign-in for large firms (SAML, OIDC, LDAP, SCIM, OAuth)"],"webhooks":["Webhooks"],
+"desktop":["Desktop app"],"phone":["Phone app"],
+"ai":["AI help and receipt reading"],"bank":["Bank matching"],"belgium":["Belgian work rules and attendance"],"extension":["Browser extension"],"portal":["Client portal"],"monitoring":["Error reports and monitoring on your own server"],"gantt":["Gantt chart"],"hourtemplates":["Hour templates"],"workday":["Hours before a workday (workday clock)"],"issues":["Issues"],"kanban":["Kanban board"],"kiosk":["Kiosk"],"languages":["Languages"],"leaderboard":["Leaderboard"],"crm":["Leads and deals"],"projecttemplates":["Project templates"],"repeattasks":["Repeating tasks"],"salesreports":["Sales person reports"],"filters":["Saved filters"],"stock":["Stock"],"chat":["Team chat"],"timedreports":["Timed reports"],"goals":["Weekly goals"],"workflows":["Workflows"]
+}

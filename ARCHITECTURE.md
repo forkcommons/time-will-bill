@@ -1,0 +1,70 @@
+# How Time Will Bill is built
+
+This is the contract for everybody who writes code here. If code and this file differ, fix one of them in the same change.
+
+Rust core, TypeScript + React screens, one SQLite file, one program. Runs on Windows, Mac and Linux.
+The old Python program (branch `main`) is the guide for WHAT the program does. It is never the guide for how it is written.
+
+## Layout
+```
+Cargo.toml                 workspace
+crates/core/               database, money, time, sign-in, permissions, registry, events, jobs, mail, files, settings
+crates/schema/             all SQL migrations (one folder per area)
+crates/pdf/                bill and report PDFs
+crates/areas/<area>/       one crate per area: the rules and the API of that area
+crates/server/             the program: puts the areas together, serves the screens, command line for the setup
+web/src/kit/               shared screen parts (table, form, dialog, menu, date, money, charts)
+web/src/areas/<area>/      screens of one area; index.ts exports routes and menu entries, found automatically
+parity/<area>.csv          which old function is where in the new program
+tools/                     checks and generators (Python or TypeScript)
+```
+One area = one crate + one screen folder + one parity file. A worker changes only its own area.
+Shared places (core, schema, pdf, server, kit, tools) are changed only by the coordinator, or by a worker whose brief says so.
+An area may READ tables of any area with SQL. It may WRITE only its own tables. To change another area's data, call that crate's public function.
+
+## Rules for data
+- **Decimals:** `core::Dec4`, an i64 that counts ten-thousandths. All prices, amounts, hours-as-decimals, quantities and percentages use it, in Rust and in SQLite (INTEGER column). Multiply through i128. Never f32/f64 for these, also not "only for display". Rounding is half-up, away from zero, to the decimals of the currency, at the same place where the old program rounds. JSON out: a number (as the old API). JSON in: number or string.
+- **Durations:** whole seconds, INTEGER.
+- **Instants:** TEXT, UTC, `YYYY-MM-DDTHH:MM:SSZ`, type `core::Instant`. Shown in the time zone of the person, else of the office. **Dates:** TEXT `YYYY-MM-DD`. `time_entries.work_date` holds the local date of the entry, so that day and week sums do not depend on the reader.
+- **Tables and columns** keep the old names. The baseline schema is generated from the old program by `tools/make_schema.py`.
+- Map positions are REAL. `exchange_rates.rate` counts hundred-millionths (`Dec8`).
+- Foreign keys are ON. Every write goes through `db.write(|tx| ...)`, one transaction for the whole action. Reads go through `db.read(|c| ...)`. Both run on the blocking pool.
+- SQL only with bound parameters. A column name that comes from outside goes through an allow-list.
+
+## Rules for the API
+- All under `/api/v1/`. Where the old program has a door there, path, method, field names and status codes stay the same. Doors that the old screens used elsewhere get a clear `/api/v1/` path.
+- Every route is declared through the registry, with its permission. A route without one does not compile:
+  `r.get("/api/v1/projects", Need::perm("view_projects"), list_projects)`; `Need::signed_in()`, `Need::admin()`, `Need::public("reason")`.
+- Permission says who may use a door. **Scope** says which rows: use `user.scope()` helpers for "own", "my clients", "my projects", "all". Test it with a second person who must NOT see the row. Not visible = 404.
+- Errors: `core::Error` → `{"error": "...", "code": "...", "fields": {...}}`. Text for people, no inner details. Never `unwrap`/`expect`/`panic` outside tests.
+- **Hidden prices and costs (line 92):** every JSON reply passes the price filter in core. An area lists its price and cost keys in its registry entry. Files (CSV, Excel, PDF) are built from `core::table` columns that carry the same mark. Search, sort and totals must not give a hidden number away.
+- Lists: `page`, `per_page` (max 100), `sort`, `q`, reply `{items, total, page, per_page}` plus the old key where the old door had one.
+- Sign-in by cookie needs the `X-TWB` header on every change (against forged requests). API keys use `Authorization: Bearer`.
+
+## Activity log, events, jobs, settings
+- Each create, change, delete calls `tx.log(...)` with before and after. No secrets in it.
+- Things that others react to (webhooks, workflows, mails, live updates) are written with `tx.event("invoice.paid", json)` in the same transaction. Listeners read them after commit.
+- Clock jobs are declared in the registry: name, schedule, function. A job must be safe to run twice.
+- Settings are declared in the registry: key, type, default, who may change it, label. No loose environment variables; only data folder, address and port come from the command line or environment.
+- Secrets in the database are sealed with the key file in the data folder (`core::seal`).
+- Calls to other programs go through `core::http`, which blocks private addresses unless the setting allows it, has timeouts, and can be pointed to a stand-in server in tests.
+
+## Rules for screens
+- React + TypeScript strict, no `any`. Types of the API come from Rust (`ts-rs`), in `types/` of the area. Never write them by hand.
+- Use the kit. No own table, form, dialog, button or colors. Light and dark. Works at 375 px wide. Every input has a label; everything works with the keyboard.
+- Every visible text goes through `t("English text")`. The English text is the key; the old translations use the same keys.
+- Plain words for lawyers and accountants. No code boxes, no typed commands, no internal names.
+- An empty list says what to do next. An error says what happened and what to do. A delete asks first and says what will be lost.
+- No requests to other servers: fonts, icons and scripts are in the program.
+- No donation prompts, no usage statistics.
+
+## Tests
+- Each area has tests in `crates/areas/<area>/tests/`, through the real API with `core::testing::TestApp` (its own temporary database). At least: the normal way, a wrong input, a person without the permission, a person who may not see the row, hidden prices where there are prices.
+- Test names say the rule: `a_locked_week_refuses_changes`.
+- A worker runs only `cargo test -p <its crate>`, `cargo clippy -p <its crate> --all-targets -- -D warnings`, `cargo fmt`, `npm run check -- <area>` in `web/`.
+- Money rules are also compared with the old program by `tools/compare/`.
+
+## Parity file
+`parity/<area>.csv`: `id,where,note`. `id` is from `parity/functions.csv`. `where` is one or more of:
+`route:GET /api/v1/...`, `column:table.column`, `screen:/path`, `test:crate::test_name`, `setting:key`, `job:name`, `event:name`, `perm:name`, `kit:Part`, `merged:<other id>`, `none:reason`.
+`tools/check_parity.py` checks each pointer against the program itself (`twb --describe`), the schema and the test list. `none:` needs a reason that is true: the function did only exist because of Flask, Docker or Postgres. Anything else is a lost function.
