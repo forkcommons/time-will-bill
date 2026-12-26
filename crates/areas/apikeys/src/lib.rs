@@ -10,7 +10,7 @@ pub mod rate_limit;
 pub mod rules;
 pub mod store;
 
-use twb_core::{Area, Need, Permission, Setting};
+use twb_core::{Area, Job, Need, Permission, Setting};
 
 pub fn area() -> Area {
     Area::new("apikeys")
@@ -19,8 +19,9 @@ pub fn area() -> Area {
             cors_preflight: cors::preflight,
             cors_origin_allowed: cors::origin_allowed,
             idempotency_key: idempotency::normalize_key,
-            idempotency_lookup: idempotency::lookup_raw,
-            idempotency_store: idempotency::store_json,
+            idempotency_begin: idempotency::begin_hook,
+            idempotency_finish: idempotency::finish_hook,
+            idempotency_abort: idempotency::abort_hook,
         })
         .routes(|r| {
             r.get(
@@ -114,7 +115,8 @@ pub fn area() -> Area {
                 "90",
                 "Days an app sign-in token is valid (0: no expiry)",
             )
-            .range(0, 3650),
+            .range(0, 3650)
+            .public(),
             Setting::int(
                 "api_token_rate_limit_per_minute",
                 "100",
@@ -139,6 +141,10 @@ pub fn area() -> Area {
             "api_token.rotated",
             "api_token.revoked",
         ])
+        .job(Job::every("idempotency_cleanup", 3600, |app| async move {
+            app.write(idempotency::cleanup).await?;
+            Ok(())
+        }))
 }
 
 twb_core::export_types!(

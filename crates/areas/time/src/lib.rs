@@ -2,6 +2,7 @@
 //! projects, time entry approvals and focus (Pomodoro) sessions.
 
 pub mod api;
+pub mod billing;
 pub mod extras;
 pub mod idle;
 pub mod rules;
@@ -15,6 +16,7 @@ const ROUNDING_METHODS: &[&str] = &["nearest", "up", "down", "boundary"];
 pub fn area() -> Area {
     const READ: Need = Need::signed_in().token("read:time_entries");
     const WRITE: Need = Need::signed_in().token("write:time_entries");
+    const WRITE_IDEM: Need = WRITE.idempotent("post:time_entries");
     const READ_APPROVALS: Need = Need::signed_in()
         .token("read:time_approvals")
         .module("time_approvals");
@@ -58,7 +60,7 @@ pub fn area() -> Area {
                 )
                 // time entries
                 .get("/api/v1/time-entries", READ, api::entries_list)
-                .post("/api/v1/time-entries", WRITE, api::entry_create)
+                .post("/api/v1/time-entries", WRITE_IDEM, api::entry_create)
                 .get(
                     "/api/v1/time-entries/options",
                     Need::signed_in(),

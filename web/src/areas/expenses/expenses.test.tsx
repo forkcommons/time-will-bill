@@ -11,6 +11,8 @@ import Create from "./Create.tsx";
 import Dashboard from "./Dashboard.tsx";
 import Detail from "./Detail.tsx";
 import List from "./List.tsx";
+import Edit from "./Edit.tsx";
+import Scan from "./Scan.tsx";
 import { mock } from "./mock.ts";
 
 afterEach(() => {
@@ -83,6 +85,59 @@ it("shows the category directory and its budgets", async () => {
   expect(await screen.findByText("Meals")).toBeTruthy();
   expect(screen.getByText("Total Categories")).toBeTruthy();
   expect(screen.getByText("With Budgets")).toBeTruthy();
+});
+
+it("asks for a quantity when the chosen category has a unit price", async () => {
+  show(<Create />);
+  await screen.findByLabelText(/^Title/);
+  expect(screen.queryByLabelText(/^Quantity/)).toBeNull();
+  fireEvent.change(screen.getByLabelText(/^Category/), { target: { value: "meals" } });
+  expect(await screen.findByLabelText(/^Quantity/)).toBeTruthy();
+  expect(screen.queryByLabelText(/^Amount/)).toBeNull();
+});
+
+it("keeps the amount of an old expense after its category gets a unit price", async () => {
+  show(<Edit />, "/expenses/2/edit", "/expenses/:id/edit");
+  expect(await screen.findByRole("heading", { name: "Edit Expense" })).toBeTruthy();
+  expect(screen.getByLabelText(/^Amount/)).toBeTruthy();
+  expect(screen.queryByLabelText(/^Quantity/)).toBeNull();
+});
+
+it("asks for a quantity on the scan screen for a unit-priced category", async () => {
+  const base = mockFetch(mock());
+  vi.stubGlobal("fetch", async (path: string | URL, init?: RequestInit) => {
+    if (String(path).endsWith("/scan-receipt")) {
+      return new Response(JSON.stringify({
+        success: true,
+        receipt_data: {
+          vendor: "Example Store", date: "2026-03-04", total: 12.5, tax: 2, subtotal: 10.5,
+          items: [], currency: "EUR", raw_text: "",
+        },
+        suggestions: {
+          vendor: "Example Store", title: "Receipt from Example Store", amount: 12.5,
+          tax_amount: 2, expense_date: "2026-03-04", currency_code: "EUR",
+        },
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    return base(path, init);
+  });
+  render(
+    <MeContext.Provider value={me}>
+      <ToastProvider>
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <RouterProvider router={createMemoryRouter([{ path: "*", element: <Scan /> }])} />
+        </QueryClientProvider>
+      </ToastProvider>
+    </MeContext.Provider>,
+  );
+  const fileInput = (await screen.findByLabelText(/Choose a file/)) as HTMLInputElement;
+  const file = new File(["receipt"], "receipt.pdf", { type: "application/pdf" });
+  fireEvent.change(fileInput, { target: { files: [file] } });
+  fireEvent.click(screen.getByRole("button", { name: "Scan Receipt" }));
+  expect(await screen.findByText("Create Expense from Scan")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText(/^Category/), { target: { value: "meals" } });
+  expect(await screen.findByLabelText(/^Quantity/)).toBeTruthy();
+  expect(screen.queryByLabelText(/^Amount/)).toBeNull();
 });
 
 it("shows the dashboard numbers and recent expenses", async () => {

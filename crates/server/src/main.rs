@@ -15,6 +15,7 @@ const HELP: &str = "Time Will Bill
   twb setup-link [--data <folder>]   print the link for the first setup
   twb backup [--data <folder>] [--to <file>]   make a full backup archive now
   twb restore [--data <folder>] <backup.zip>  restore a backup archive
+      [--secret-key <file>] [--without-key]   when the backup was made with another secret key
 
   --data <folder>        where the database, files and logs are (or TWB_DATA)
   --listen <address>     default 127.0.0.1, only this computer (or TWB_LISTEN); 0.0.0.0 for the network
@@ -23,6 +24,8 @@ const HELP: &str = "Time Will Bill
   --no-browser           do not open the browser
   --describe             print routes, settings, jobs, events, permissions and tables as JSON
   --to <file>            for backup: also write the archive to this file
+  --secret-key <file>    for restore: the old secret.key that goes with the backup
+  --without-key          for restore: go on without the old secret.key
   --version
   --help";
 
@@ -38,6 +41,8 @@ struct Args {
     restore: bool,
     to: Option<PathBuf>,
     archive: Option<PathBuf>,
+    secret_key: Option<PathBuf>,
+    without_key: bool,
     print: Option<&'static str>,
 }
 
@@ -51,6 +56,8 @@ fn parse(
     let (mut proxies, mut browser, mut describe, mut print) = (Vec::new(), true, false, None);
     let mut setup_link = false;
     let (mut backup, mut restore, mut to, mut archive) = (false, false, None, None);
+    let mut secret_key = None;
+    let mut without_key = false;
     while let Some(arg) = args.next() {
         let mut value = || args.next().ok_or_else(|| format!("{arg} needs a value"));
         match arg.as_str() {
@@ -59,6 +66,8 @@ fn parse(
             "--port" => port = Some(value()?),
             "--trusted-proxy" => proxies.push(value()?),
             "--to" | "-o" => to = Some(PathBuf::from(value()?)),
+            "--secret-key" => secret_key = Some(PathBuf::from(value()?)),
+            "--without-key" => without_key = true,
             "--no-browser" => browser = false,
             "--describe" => describe = true,
             "setup-link" => setup_link = true,
@@ -90,6 +99,12 @@ fn parse(
     if (backup || restore) && to.is_some() && !backup {
         return Err("--to is only for backup.".to_owned());
     }
+    if (secret_key.is_some() || without_key) && !restore {
+        return Err("--secret-key and --without-key are only for restore.".to_owned());
+    }
+    if secret_key.is_some() && without_key {
+        return Err("Choose --secret-key or --without-key, not both.".to_owned());
+    }
     let ip: IpAddr = match address {
         Some(a) => a.parse().map_err(|_| format!("not an address: {a}"))?,
         None => Ipv4Addr::LOCALHOST.into(),
@@ -109,6 +124,8 @@ fn parse(
         restore,
         to,
         archive,
+        secret_key,
+        without_key,
         print,
     })
 }
@@ -193,11 +210,77 @@ fn print_setup_link(data: Option<PathBuf>) -> Result<(), String> {
     Ok(())
 }
 
+/// Everything that is made from here on (database, logs, files, backups) is for this user alone.
+fn close_new_files() {
+    #[cfg(unix)]
+    // SAFETY: only sets the file mode mask of this process.
+    unsafe {
+        libc::umask(0o077);
+    }
+}
+
+/// A running program holds the lock of its data folder until it stops or crashes. The system lets
+/// go of it when the process ends, so a crash leaves no lock behind.
+struct FolderLock(#[allow(dead_code)] std::fs::File);
+
+fn lock_busy(error: &std::io::Error) -> bool {
+    #[cfg(unix)]
+    let unix = error.raw_os_error() == Some(libc::EWOULDBLOCK)
+        || error.raw_os_error() == Some(libc::EAGAIN);
+    #[cfg(not(unix))]
+    let unix = false;
+    #[cfg(windows)]
+    let windows = matches!(error.raw_os_error(), Some(32) | Some(33));
+    #[cfg(not(windows))]
+    let windows = false;
+    unix || windows
+}
+
+fn try_take_folder_lock(dir: &std::path::Path) -> Result<Option<FolderLock>, String> {
+    let path = dir.join("twb.lock");
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true).write(true).create(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.share_mode(0);
+    }
+    let file = match options.open(&path) {
+        Ok(file) => file,
+        Err(e) if lock_busy(&e) => return Ok(None),
+        Err(e) => return Err(format!("cannot open {}: {e}", path.display())),
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::io::AsRawFd;
+        // SAFETY: `file` is open and the call only locks its descriptor.
+        let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+        if rc != 0 {
+            let e = std::io::Error::last_os_error();
+            if lock_busy(&e) {
+                return Ok(None);
+            }
+            return Err(format!("cannot lock {}: {e}", path.display()));
+        }
+    }
+    Ok(Some(FolderLock(file)))
+}
+
 /// `twb backup`: makes a full backup archive of the data folder now. Prints its path.
 async fn run_backup(data: Option<PathBuf>, to: Option<PathBuf>) -> Result<(), String> {
+    close_new_files();
     let data_dir = data_folder(data)?;
-    std::fs::create_dir_all(&data_dir)
-        .map_err(|e| format!("cannot make {}: {e}", data_dir.display()))?;
+    if !data_dir.join("twb.db").is_file() {
+        return Err(format!(
+            "No Time Will Bill office was found in {}. Check the --data folder.",
+            data_dir.display()
+        ));
+    }
     let options = Options {
         data_dir: data_dir.clone(),
         trusted_proxies: Vec::new(),
@@ -223,13 +306,35 @@ async fn run_backup(data: Option<PathBuf>, to: Option<PathBuf>) -> Result<(), St
 }
 
 /// `twb restore`: puts a backup archive back into the data folder.
-async fn run_restore(data: Option<PathBuf>, archive: PathBuf) -> Result<(), String> {
+async fn run_restore(
+    data: Option<PathBuf>,
+    archive: PathBuf,
+    secret_key: Option<PathBuf>,
+    without_key: bool,
+) -> Result<(), String> {
+    close_new_files();
     let data_dir = data_folder(data)?;
     std::fs::create_dir_all(&data_dir)
         .map_err(|e| format!("cannot make {}: {e}", data_dir.display()))?;
+    let _lock = match try_take_folder_lock(&data_dir)? {
+        Some(lock) => lock,
+        None => {
+            return Err(
+                "Time Will Bill is using this data folder now. Stop the program first, then restore."
+                    .to_owned(),
+            );
+        }
+    };
     if !archive.is_file() {
         return Err(format!("there is no file {}", archive.display()));
     }
+    let secret_key_bytes = match secret_key {
+        Some(path) => Some(
+            std::fs::read(&path)
+                .map_err(|e| format!("cannot read the secret key {}: {e}", path.display()))?,
+        ),
+        None => None,
+    };
     let name = archive
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -241,27 +346,58 @@ async fn run_restore(data: Option<PathBuf>, archive: PathBuf) -> Result<(), Stri
     let app = App::open(options, twb_server::areas())
         .await
         .map_err(|e| e.message)?;
-    let reply = twb_backup::store::restore_from_file(&app, &name, &archive)
-        .await
-        .map_err(|e| e.message)?;
+    let restore_options = twb_backup::store::RestoreOptions {
+        secret_key: secret_key_bytes,
+        without_key,
+    };
+    let reply = match twb_backup::store::restore_from_file_with(
+        &app,
+        &name,
+        &archive,
+        restore_options,
+        None,
+    )
+    .await
+    {
+        Ok(reply) => reply,
+        Err(e) if e.code == "secret_key_mismatch" => {
+            return Err(format!(
+                "{}\nGive the old secret.key file with --secret-key <file>, or go on without it with --without-key.",
+                e.message
+            ));
+        }
+        Err(e) => return Err(e.message),
+    };
     app.stop();
     // A backup that has people means the first setup is done: the old code is not needed.
     let _ = std::fs::remove_file(data_dir.join("setup.code"));
     let _ = std::fs::remove_file(data_dir.join(twb_core::SETUP_LINK_FILE));
     println!("{}", reply.message);
+    if let Some(code) = &reply.restore_code {
+        println!("One-time code for people with a second step: {code}");
+        println!(
+            "They sign in with their password and this code, then set up the second step again."
+        );
+    }
+    if !reply.enter_again.is_empty() {
+        println!("Enter these again: {}", reply.enter_again.join(", "));
+    }
     Ok(())
 }
 
 async fn run(args: Args) -> Result<(), String> {
-    // Everything that is made from here on (database, logs, files) is for this user alone.
-    #[cfg(unix)]
-    // SAFETY: only sets the file mode mask of this process.
-    unsafe {
-        libc::umask(0o077);
-    }
+    close_new_files();
     let data_dir = data_folder(args.data)?;
     std::fs::create_dir_all(&data_dir)
         .map_err(|e| format!("cannot make {}: {e}", data_dir.display()))?;
+    let _lock = match try_take_folder_lock(&data_dir)? {
+        Some(lock) => lock,
+        None => {
+            return Err(
+                "Another Time Will Bill is using this data folder. Close it first.".to_owned(),
+            );
+        }
+    };
     let _log = start_log(&data_dir)?;
     // Listen first: a second start must not touch the database of the first.
     let listener = tokio::net::TcpListener::bind(args.listen)
@@ -280,6 +416,8 @@ async fn run(args: Args) -> Result<(), String> {
     let app = App::open(options, twb_server::areas())
         .await
         .map_err(|e| e.message)?;
+    // Restore files that a crash left behind are not kept.
+    let _ = twb_backup::store::sweep_restore_leftovers(&app, None, None).await;
     app.start();
     let shown = if address.ip().is_unspecified() {
         SocketAddr::new(Ipv4Addr::LOCALHOST.into(), address.port())
@@ -378,7 +516,12 @@ fn main() -> ExitCode {
     }
     if args.restore {
         let archive = args.archive.unwrap_or_default();
-        return match runtime.block_on(run_restore(args.data, archive)) {
+        return match runtime.block_on(run_restore(
+            args.data,
+            archive,
+            args.secret_key,
+            args.without_key,
+        )) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("{e}");

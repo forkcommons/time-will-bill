@@ -107,7 +107,7 @@ pub fn preflight(
         ),
         (
             "Access-Control-Allow-Headers".to_owned(),
-            "Authorization, Content-Type, Accept, X-Request-ID".to_owned(),
+            "Authorization, Content-Type, Accept, X-Request-ID, Idempotency-Key".to_owned(),
         ),
         ("Access-Control-Max-Age".to_owned(), "600".to_owned()),
     ])

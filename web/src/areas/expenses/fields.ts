@@ -14,7 +14,13 @@ export function expenseFields(choices: Choices, expense?: Expense, directory: Ex
   const unitInfo = (category: unknown) => {
     const key = normalize(category);
     const found = directory.find((c) => normalize(c.name) === key || (c.code !== null && normalize(c.code) === key));
-    return found && found.unit_price !== null ? found : null;
+    if (!found || found.unit_price === null) return null;
+    // An old expense entered as an amount stays editable with an amount, even when its category
+    // has a unit price now.
+    if (expense && normalize(expense.category) === key) {
+      return expense.quantity !== null || expense.unit_price !== null ? found : null;
+    }
+    return found;
   };
   return [
     {

@@ -13,8 +13,8 @@ use serde_json::{Value, json};
 use ts_rs::TS;
 use twb_core::rusqlite::backup::Backup;
 use twb_core::rusqlite::types::ValueRef;
-use twb_core::rusqlite::{Connection, OptionalExtension};
-use twb_core::{App, Dec4, Error, Instant, Reader, Result, User};
+use twb_core::rusqlite::{Connection, OptionalExtension, params};
+use twb_core::{App, Dec4, Error, Instant, Reader, Result, Tx, User};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
@@ -91,6 +91,13 @@ pub struct RestoreReply {
     pub message: String,
     pub import_id: Option<i64>,
     pub statistics: RestoreStatistics,
+    /// After a restore without the old secret key: the one-time code that the administrator gives
+    /// to people with the second step of sign-in. They sign in with their password and this code,
+    /// then set up the second step again.
+    pub restore_code: Option<String>,
+    /// Stored service keys that cannot be opened with the key of this computer now. They must be
+    /// entered again.
+    pub enter_again: Vec<String>,
 }
 
 fn random_suffix() -> String {
@@ -369,6 +376,7 @@ fn write_archive(
 
 /// Creates the full archive `<timewillbill_backup_YYYYMMDD_HHMMSS.zip>` in the backup folder.
 pub async fn create_archive(app: &App) -> Result<BackupCreated> {
+    let _ = sweep_restore_leftovers(app, None, None).await;
     let dir = backup_dir(app).await?;
     let snap_path = dir.join(format!(".snapshot-{}.sqlite", random_suffix()));
     let snap_for_read = snap_path.clone();
@@ -401,6 +409,8 @@ pub async fn create_archive(app: &App) -> Result<BackupCreated> {
         "db_type": "sqlite",
         "alembic_revision": Value::Null,
         "app_version": env!("CARGO_PKG_VERSION"),
+        // A hash of secret.key, never the key. The archive does not hold the key.
+        "secret_key_fingerprint": app.secret_key_fingerprint(),
     });
     let written = write_archive(&dir, app, &archive_path, &snap_path, &manifest, &settings);
     let _ = fs::remove_file(&snap_path);
@@ -657,32 +667,226 @@ fn safe_relative(rel: &str) -> bool {
             !part.is_empty() && part != "." && part != ".." && !part.contains(['\\', ':', '\0'])
         })
 }
+/// Where a restore may be stopped in a test, to prove that the old data keeps working.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RestoreStep {
+    /// Before anything is read or made.
+    Prepare,
+    /// While the files are unpacked into the side folder.
+    ExtractFiles,
+    /// While the old files folder and the new one change places.
+    SwapFiles,
+    /// While the database file changes places.
+    SwapDatabase,
+    /// While the old secret key is put in place.
+    SwapKey,
+    /// After the swap, before the stored service keys are marked.
+    MarkServices,
+}
 
-fn merge_files(data_dir: &Path, archive_path: &Path) -> Result<()> {
+/// What the person gave about the secret key of the backup.
+#[derive(Debug, Clone, Default)]
+pub struct RestoreOptions {
+    /// The bytes of the old `secret.key` file.
+    pub secret_key: Option<Vec<u8>>,
+    /// Go on without the old key: people with a second step set it up again.
+    pub without_key: bool,
+}
+
+/// Removes a side folder when the restore ends, also when a step fails.
+struct StagingGuard(PathBuf);
+
+impl Drop for StagingGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Deletes restore files left by a crash: `restore_*.zip` in the backup folder and `.restore-*`
+/// folders or files in the data folder. `keep_*` name the ones that belong to a restore in hand.
+pub async fn sweep_restore_leftovers(
+    app: &App,
+    keep_backup: Option<&Path>,
+    keep_data: Option<&Path>,
+) -> Result<usize> {
+    let mut removed = 0usize;
+    let dir = backup_dir(app).await?;
+    if let Ok(entries) = fs::read_dir(&dir) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let low = name.to_ascii_lowercase();
+            if low.starts_with("restore_") && low.ends_with(".zip") {
+                let path = entry.path();
+                if keep_backup.is_some_and(|keep| same_path(&path, keep)) {
+                    continue;
+                }
+                if fs::remove_file(&path).is_ok() {
+                    removed += 1;
+                }
+            }
+        }
+    }
+    if let Ok(entries) = fs::read_dir(app.data_dir()) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with(".restore-") {
+                let path = entry.path();
+                if keep_data.is_some_and(|keep| path.starts_with(keep)) {
+                    continue;
+                }
+                if path.is_dir() {
+                    if fs::remove_dir_all(&path).is_ok() {
+                        removed += 1;
+                    }
+                } else if fs::remove_file(&path).is_ok() {
+                    removed += 1;
+                }
+            }
+        }
+    }
+    Ok(removed)
+}
+
+fn read_manifest_sizes(archive_path: &Path) -> Result<(Value, u64)> {
+    let file = File::open(archive_path)?;
+    let mut archive = ZipArchive::new(file)
+        .map_err(|_| Error::invalid("The backup file is not a valid ZIP archive."))?;
+    let mut manifest = Value::Null;
+    let mut total: u64 = 0;
+    for i in 0..archive.len() {
+        let (name, is_file, size) = {
+            let entry = archive.by_index(i).map_err(Error::internal)?;
+            (
+                entry.name().trim_start_matches("./").replace('\\', "/"),
+                entry.is_file(),
+                entry.size(),
+            )
+        };
+        if !is_file {
+            continue;
+        }
+        if name == "manifest.json" {
+            let mut entry = archive.by_index(i).map_err(Error::internal)?;
+            let mut text = String::new();
+            std::io::Read::read_to_string(&mut entry, &mut text)?;
+            manifest = serde_json::from_str(&text).unwrap_or(Value::Null);
+        } else if name == "db.sqlite"
+            || name.starts_with("files/")
+            || name.starts_with("uploads/")
+            || name.starts_with("data_uploads/")
+            || name.starts_with("app_uploads/")
+        {
+            total = total.saturating_add(size);
+        }
+    }
+    Ok((manifest, total))
+}
+
+fn extract_database(archive_path: &Path, to: &Path) -> Result<()> {
+    let file = File::open(archive_path)?;
+    let mut archive = ZipArchive::new(file)
+        .map_err(|_| Error::invalid("The backup file is not a valid ZIP archive."))?;
+    let mut found = false;
+    for i in 0..archive.len() {
+        let mut entry = archive.by_index(i).map_err(Error::internal)?;
+        let name = entry.name().trim_start_matches("./").replace('\\', "/");
+        if entry.is_file() && name == "db.sqlite" {
+            let mut out = File::create(to)?;
+            std::io::copy(&mut entry, &mut out)?;
+            found = true;
+            break;
+        }
+    }
+    if !found {
+        return Err(Error::invalid(
+            "Backup does not contain db.sqlite for SQLite restore",
+        ));
+    }
+    Ok(())
+}
+
+/// The database must be from this program, and is upgraded to this version before it replaces
+/// anything.
+fn validate_database(path: &Path) -> Result<()> {
+    let mut conn = Connection::open(path)?;
+    let migrations: i64 = conn.query_row(
+        "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'",
+        [],
+        |x| x.get(0),
+    )?;
+    if migrations == 0 {
+        return Err(Error::invalid(
+            "This backup does not have a database of this program. It cannot be restored here.",
+        ));
+    }
+    twb_schema::migrate(&mut conn, None).map_err(|e| {
+        Error::invalid(format!(
+            "Restore failed: the backup database cannot be upgraded to this version ({e})."
+        ))
+    })?;
+    let bad: Option<String> = conn
+        .query_row("PRAGMA integrity_check", [], |x| x.get(0))
+        .optional()?;
+    if bad.as_deref().is_some_and(|t| t != "ok") {
+        return Err(Error::invalid(
+            "The backup database is damaged and cannot be restored.",
+        ));
+    }
+    Ok(())
+}
+
+fn copy_tree(from: &Path, to: &Path) -> Result<()> {
+    if !from.is_dir() {
+        return Ok(());
+    }
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)?.flatten() {
+        let path = entry.path();
+        let target = to.join(entry.file_name());
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        if meta.is_dir() {
+            copy_tree(&path, &target)?;
+        } else if meta.is_file() {
+            fs::copy(&path, &target)?;
+        }
+    }
+    Ok(())
+}
+
+fn prepare_files(data_dir: &Path, archive_path: &Path, staged: &Path, fail: bool) -> Result<()> {
+    // Files that the archive does not have stay.
+    copy_tree(&data_dir.join("files"), staged)?;
     let file = File::open(archive_path)?;
     let mut archive = ZipArchive::new(file).map_err(Error::internal)?;
-    let root = data_dir.join("files");
-    fs::create_dir_all(&root)?;
-    let real_root = fs::canonicalize(&root).unwrap_or_else(|_| root.clone());
+    fs::create_dir_all(staged)?;
+    let real_root = fs::canonicalize(staged).unwrap_or_else(|_| staged.to_path_buf());
     for i in 0..archive.len() {
+        if fail {
+            return Err(Error::internal("test failure"));
+        }
         let mut entry = archive.by_index(i).map_err(Error::internal)?;
         if !entry.is_file() {
             continue;
         }
         let raw = entry.name().replace('\\', "/");
         let name = raw.trim_start_matches("./");
-        let mut rel: Option<&str> = None;
+        let mut rel: Option<String> = None;
         for prefix in ["files/", "uploads/", "data_uploads/", "app_uploads/"] {
             if let Some(rest) = name.strip_prefix(prefix) {
-                rel = Some(rest);
+                rel = Some(rest.to_owned());
                 break;
             }
         }
         let Some(rel) = rel else { continue };
-        if !safe_relative(rel) {
+        if !safe_relative(&rel) {
             continue;
         }
-        let target = root.join(rel);
+        let target = staged.join(&rel);
         let Some(parent) = target.parent() else {
             continue;
         };
@@ -697,80 +901,305 @@ fn merge_files(data_dir: &Path, archive_path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn restore_blocking(app: &App, archive_path: &Path) -> Result<RestoreReply> {
+fn swap_files_in(live: &Path, staged: &Path, old: &Path, fail: bool) -> Result<bool> {
+    let had_old = live.exists();
+    if had_old && let Err(e) = fs::rename(live, old) {
+        return Err(Error::internal(e));
+    }
+    if fail {
+        if had_old {
+            let _ = fs::rename(old, live);
+        }
+        return Err(Error::internal("test failure"));
+    }
+    if let Err(e) = fs::rename(staged, live) {
+        if had_old {
+            let _ = fs::rename(old, live);
+        }
+        return Err(Error::internal(e));
+    }
+    Ok(had_old)
+}
+
+fn rollback_files(live: &Path, old: &Path, had_old: bool) {
+    let _ = fs::remove_dir_all(live);
+    if had_old {
+        let _ = fs::rename(old, live);
+    }
+}
+
+/// Marks the stored service keys that the new secret key cannot open: each must be entered again.
+/// People with a second step keep it on, get one one-time code from the administrator, and set it
+/// up again after signing in.
+fn apply_without_key_repairs(tx: &Tx) -> Result<(Option<String>, Vec<String>)> {
+    let mut enter_again: Vec<String> = Vec::new();
+    let now = tx.now();
+    let users: Vec<i64> = {
+        let mut q = tx.prepare(
+            "SELECT id FROM users WHERE two_factor_enabled = 1
+             AND two_factor_secret IS NOT NULL AND two_factor_secret <> ''",
+        )?;
+        let rows = q.query_map([], |x| x.get(0))?;
+        rows.collect::<twb_core::rusqlite::Result<Vec<_>>>()?
+    };
+    let mut restore_code: Option<String> = None;
+    if !users.is_empty() {
+        let raw: String = twb_core::auth::random_token()
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric())
+            .map(|c| c.to_ascii_uppercase())
+            .take(12)
+            .collect();
+        let code = if raw.len() == 12 {
+            format!("{}-{}-{}", &raw[0..4], &raw[4..8], &raw[8..12])
+        } else {
+            raw.clone()
+        };
+        let hash = twb_core::auth::token_hash(tx, &raw);
+        for uid in &users {
+            tx.execute(
+                "UPDATE users SET two_factor_secret = ?1, two_factor_confirmed_at = NULL WHERE id = ?2",
+                params![twb_core::TWO_FACTOR_RESET_MARKER, uid],
+            )?;
+            tx.execute("DELETE FROM user_recovery_codes WHERE user_id = ?1", [uid])?;
+            tx.execute(
+                "INSERT INTO user_recovery_codes (user_id, code_hash, created_at) VALUES (?1, ?2, ?3)",
+                params![uid, &hash, now],
+            )?;
+        }
+        restore_code = Some(code);
+    }
+    // A secret that is off is only old remains of a setup; a new setup makes a new one.
+    tx.execute(
+        "UPDATE users SET two_factor_secret = NULL
+         WHERE two_factor_enabled = 0 AND two_factor_secret IS NOT NULL AND two_factor_secret <> ''",
+        [],
+    )?;
+
+    let column_names: HashSet<String> = {
+        let mut q = tx.prepare("SELECT name FROM pragma_table_info('settings')")?;
+        let rows = q.query_map([], |x| x.get(0))?;
+        rows.collect::<twb_core::rusqlite::Result<HashSet<_>>>()?
+    };
+    let secret_settings: Vec<(&'static str, &'static str)> = tx
+        .registry()
+        .settings
+        .values()
+        .filter(|s| s.kind == twb_core::settings::Kind::Secret && !s.person)
+        .map(|s| (s.key, s.label))
+        .collect();
+    for (key, label) in secret_settings {
+        let changed = if column_names.contains(key) {
+            tx.execute(
+                &format!("UPDATE settings SET \"{key}\" = '' WHERE \"{key}\" LIKE 'sealed:v1:%'"),
+                [],
+            )?
+        } else {
+            tx.execute(
+                "DELETE FROM core_settings WHERE key = ?1 AND value LIKE 'sealed:v1:%'",
+                [key],
+            )?
+        };
+        if changed > 0 {
+            enter_again.push(label.to_owned());
+        }
+    }
+    if tx.execute(
+        "UPDATE webhooks SET secret = NULL WHERE secret LIKE 'sealed:v1:%'",
+        [],
+    )? > 0
+    {
+        enter_again.push("Webhook secrets".to_owned());
+    }
+    if tx.execute(
+        "UPDATE calendar_integrations SET access_token = '', refresh_token = '',
+             token_expires_at = NULL, is_active = 0, last_sync_status = 'enter_again'
+         WHERE access_token LIKE 'sealed:v1:%'",
+        [],
+    )? > 0
+    {
+        enter_again.push("Calendar connections".to_owned());
+    }
+    if tx.execute(
+        "UPDATE invoice_links SET token_sealed = '', active = 0 WHERE token_sealed LIKE 'sealed:v1:%'",
+        [],
+    )? > 0
+    {
+        enter_again.push("Invoice links".to_owned());
+    }
+    if tx.execute(
+        "UPDATE api_tokens SET is_active = 0 WHERE is_active = 1",
+        [],
+    )? > 0
+    {
+        enter_again.push("API keys".to_owned());
+    }
+    Ok((restore_code, enter_again))
+}
+
+async fn restore_run(
+    app: &App,
+    archive_path: &Path,
+    options: &RestoreOptions,
+    fail: Option<RestoreStep>,
+) -> Result<RestoreReply> {
     if !archive_path.is_file() {
         return Err(Error::not_found("Backup file not found"));
     }
-    let temp_db = app
-        .data_dir()
-        .join(format!(".restore-{}.sqlite", random_suffix()));
-    let result = restore_inner(app, archive_path, &temp_db);
-    let _ = fs::remove_file(&temp_db);
-    result
-}
-
-fn restore_inner(app: &App, archive_path: &Path, temp_db: &Path) -> Result<RestoreReply> {
-    // 1. Take db.sqlite out of the archive.
-    {
-        let file = File::open(archive_path)?;
-        let mut archive = ZipArchive::new(file)
-            .map_err(|_| Error::invalid("The backup file is not a valid ZIP archive."))?;
-        let mut found = false;
-        for i in 0..archive.len() {
-            let mut entry = archive.by_index(i).map_err(Error::internal)?;
-            let name = entry.name().trim_start_matches("./").replace('\\', "/");
-            if entry.is_file() && name == "db.sqlite" {
-                let mut out = File::create(temp_db)?;
-                std::io::copy(&mut entry, &mut out)?;
-                found = true;
-                break;
+    if fail == Some(RestoreStep::Prepare) {
+        return Err(Error::internal("test failure"));
+    }
+    let path_for_read = archive_path.to_path_buf();
+    let (manifest, needed) =
+        twb_core::tokio::task::spawn_blocking(move || read_manifest_sizes(&path_for_read))
+            .await
+            .map_err(Error::internal)??;
+    let manifest_fp = manifest
+        .get("secret_key_fingerprint")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    let current_fp = app.secret_key_fingerprint();
+    let mismatch = manifest_fp
+        .as_deref()
+        .is_some_and(|fp| fp != current_fp.as_str());
+    let mut use_key: Option<Vec<u8>> = None;
+    if mismatch {
+        match &options.secret_key {
+            Some(bytes) => {
+                if bytes.len() != 32
+                    || twb_core::seal::Sealer::fingerprint_of(bytes)
+                        != manifest_fp.as_deref().unwrap_or("")
+                {
+                    return Err(Error::invalid(
+                        "That file is not the secret key of this backup.",
+                    ));
+                }
+                use_key = Some(bytes.clone());
+            }
+            None if options.without_key => {}
+            None => {
+                return Err(Error::new(
+                    twb_core::axum::http::StatusCode::CONFLICT,
+                    "secret_key_mismatch",
+                    "This backup was made with another secret key. The second step of sign-in and the stored keys of services will not work. Give the old secret.key file, or go on without it.",
+                )
+                .with(
+                    "will_not_work",
+                    json!([
+                        "The second step of sign-in: authenticator app codes",
+                        "Stored keys of services: mail password, webhook secrets, calendar connections"
+                    ]),
+                ));
             }
         }
-        if !found {
-            return Err(Error::invalid(
-                "Backup does not contain db.sqlite for SQLite restore",
-            ));
-        }
     }
-    // 2. The database must be from this program, and is upgraded to this version before it replaces anything.
-    {
-        let mut conn = Connection::open(temp_db)?;
-        let migrations: i64 = conn.query_row(
-            "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'",
-            [],
-            |x| x.get(0),
+    // The unpacked size must fit on the disk, with room for the database copy.
+    let data_dir = app.data_dir().to_path_buf();
+    let free = free_bytes(&data_dir)?;
+    let db_size = fs::metadata(app.database_path())
+        .map(|m| m.len())
+        .unwrap_or(0);
+    let reserve = db_size.saturating_mul(2).saturating_add(8 * 1024 * 1024);
+    if free < needed.saturating_add(reserve) {
+        return Err(Error::new(
+            twb_core::axum::http::StatusCode::PAYLOAD_TOO_LARGE,
+            "too_large",
+            "There is not enough free space on the disk for this restore.",
+        ));
+    }
+    let _ = sweep_restore_leftovers(app, Some(archive_path), None).await;
+    let suffix = random_suffix();
+    let staging = data_dir.join(format!(".restore-{suffix}"));
+    fs::create_dir_all(&staging)?;
+    let _staging_guard = StagingGuard(staging.clone());
+    let staged_db = staging.join("db.sqlite");
+    let staged_files = staging.join("files");
+    let archive_for_work = archive_path.to_path_buf();
+    let data_for_work = data_dir.clone();
+    let staged_db_for_work = staged_db.clone();
+    let staged_files_for_work = staged_files.clone();
+    let fail_extract = fail == Some(RestoreStep::ExtractFiles);
+    twb_core::tokio::task::spawn_blocking(move || -> Result<()> {
+        extract_database(&archive_for_work, &staged_db_for_work)?;
+        validate_database(&staged_db_for_work)?;
+        prepare_files(
+            &data_for_work,
+            &archive_for_work,
+            &staged_files_for_work,
+            fail_extract,
         )?;
-        if migrations == 0 {
-            return Err(Error::invalid(
-                "This backup does not have a database of this program. It cannot be restored here.",
-            ));
+        Ok(())
+    })
+    .await
+    .map_err(Error::internal)??;
+
+    // Files: the old folder goes aside, the staged one takes its place.
+    let live_files = data_dir.join("files");
+    let old_files = data_dir.join(format!(".files-old-{suffix}"));
+    let had_old = swap_files_in(
+        &live_files,
+        &staged_files,
+        &old_files,
+        fail == Some(RestoreStep::SwapFiles),
+    )?;
+    let old_key = if use_key.is_some() {
+        fs::read(data_dir.join("secret.key")).ok()
+    } else {
+        None
+    };
+    let mut key_changed = false;
+    if let Some(bytes) = &use_key {
+        if fail == Some(RestoreStep::SwapKey) {
+            rollback_files(&live_files, &old_files, had_old);
+            return Err(Error::internal("test failure"));
         }
-        twb_schema::migrate(&mut conn, None).map_err(|e| {
-            Error::invalid(format!(
-                "Restore failed: the backup database cannot be upgraded to this version ({e})."
-            ))
-        })?;
-        let bad: Option<String> = conn
-            .query_row("PRAGMA integrity_check", [], |x| x.get(0))
-            .optional()?;
-        if bad.as_deref().is_some_and(|t| t != "ok") {
-            return Err(Error::invalid(
-                "The backup database is damaged and cannot be restored.",
-            ));
+        if let Err(e) = app.replace_secret_key(bytes) {
+            rollback_files(&live_files, &old_files, had_old);
+            return Err(e);
         }
+        key_changed = true;
     }
-    // 3. Keep a safety copy of the current database next to it, as the old restore did.
+
+    // The safety copy of the database from before, next to it, as the old restore did.
     let live = app.database_path().to_path_buf();
+    let safety = PathBuf::from(format!("{}.bak_{}", live.to_string_lossy(), stamp(app)));
     if live.is_file() {
-        let safety = PathBuf::from(format!("{}.bak_{}", live.to_string_lossy(), stamp(app)));
-        copy_database(&live, &safety)
+        let (from, to) = (live.clone(), safety.clone());
+        twb_core::tokio::task::spawn_blocking(move || copy_database(&from, &to))
+            .await
+            .map_err(Error::internal)?
             .map_err(|_| Error::internal("Failed to write SQLite database file"))?;
     }
-    // 4. Replace the live database through SQLite's online backup API.
-    copy_database(temp_db, &live)
-        .map_err(|_| Error::internal("Failed to write SQLite database file"))?;
-    // 5. Copy the uploads back, keeping files that the archive does not have.
-    merge_files(app.data_dir(), archive_path)?;
+    let swap_db = if fail == Some(RestoreStep::SwapDatabase) {
+        Err(Error::internal("test failure"))
+    } else {
+        app.replace_database(&staged_db).await
+    };
+    if let Err(e) = swap_db {
+        rollback_files(&live_files, &old_files, had_old);
+        if key_changed && let Some(bytes) = &old_key {
+            let _ = app.replace_secret_key(bytes);
+        }
+        return Err(e);
+    }
+    if fail == Some(RestoreStep::MarkServices) {
+        if safety.is_file() {
+            let _ = app.replace_database(&safety).await;
+        }
+        rollback_files(&live_files, &old_files, had_old);
+        if key_changed && let Some(bytes) = &old_key {
+            let _ = app.replace_secret_key(bytes);
+        }
+        return Err(Error::internal("test failure"));
+    }
+    let (restore_code, enter_again) = if mismatch && use_key.is_none() {
+        app.write(apply_without_key_repairs).await?
+    } else {
+        (None, Vec::new())
+    };
+    if had_old {
+        let _ = fs::remove_dir_all(&old_files);
+    }
     Ok(RestoreReply {
         success: true,
         message: "Backup restored successfully".to_owned(),
@@ -778,35 +1207,50 @@ fn restore_inner(app: &App, archive_path: &Path, temp_db: &Path) -> Result<Resto
         statistics: RestoreStatistics {
             message: "Backup restored successfully".to_owned(),
         },
+        restore_code,
+        enter_again,
     })
 }
 
 /// Restores from a backup file in the backup folder.
 pub async fn restore_existing(app: &App, filename: &str) -> Result<RestoreReply> {
+    restore_existing_with(app, filename, RestoreOptions::default()).await
+}
+
+/// Restores a backup of the backup folder with the secret key choice of the person.
+pub async fn restore_existing_with(
+    app: &App,
+    filename: &str,
+    options: RestoreOptions,
+) -> Result<RestoreReply> {
     let name = archive_name(filename)?;
     let dir = backup_dir(app).await?;
     let path = dir.join(&name);
     if !path.is_file() {
         return Err(Error::not_found("Backup file not found."));
     }
-    let app_clone = app.clone();
-    twb_core::tokio::task::spawn_blocking(move || restore_blocking(&app_clone, &path))
-        .await
-        .map_err(Error::internal)?
+    restore_run(app, &path, &options, None).await
 }
 
 /// Restores from an uploaded archive already written to `path`. The field name is checked here.
 pub async fn restore_from_file(app: &App, filename: &str, path: &Path) -> Result<RestoreReply> {
+    restore_from_file_with(app, filename, path, RestoreOptions::default(), None).await
+}
+
+/// [`restore_from_file`] with the secret key choice and an optional stop in a test.
+pub async fn restore_from_file_with(
+    app: &App,
+    filename: &str,
+    path: &Path,
+    options: RestoreOptions,
+    fail: Option<RestoreStep>,
+) -> Result<RestoreReply> {
     if !filename.trim().is_empty() && !filename.to_ascii_lowercase().trim().ends_with(".zip") {
         return Err(Error::invalid(
             "Invalid file type. Please upload a .zip backup archive.",
         ));
     }
-    let app_clone = app.clone();
-    let path = path.to_path_buf();
-    twb_core::tokio::task::spawn_blocking(move || restore_blocking(&app_clone, &path))
-        .await
-        .map_err(Error::internal)?
+    restore_run(app, path, &options, fail).await
 }
 
 /// Restores from an uploaded archive in memory (small files and tests).
@@ -818,15 +1262,27 @@ pub async fn restore_upload(app: &App, filename: &str, bytes: &[u8]) -> Result<R
     }
     let dir = backup_dir(app).await?;
     let temp = dir.join(format!("restore_{}.zip", random_suffix()));
+    struct TempFileGuard(PathBuf);
+    impl Drop for TempFileGuard {
+        fn drop(&mut self) {
+            let _ = fs::remove_file(&self.0);
+        }
+    }
     fs::write(&temp, bytes)?;
-    let result = restore_from_file(app, filename, &temp).await;
-    let _ = fs::remove_file(&temp);
-    result
+    let _guard = TempFileGuard(temp.clone());
+    restore_from_file(app, filename, &temp).await
+}
+/// Free bytes on the disk that holds `path`. An error stops the action; there is no fall-back.
+fn space_error() -> Error {
+    Error::new(
+        twb_core::axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+        "disk_check_failed",
+        "The free space on the disk cannot be read. Nothing was changed.",
+    )
 }
 
-/// Free bytes on the disk that holds `path`, when the system can tell.
 #[cfg(windows)]
-pub fn free_bytes(path: &Path) -> Option<u64> {
+pub fn free_bytes(path: &Path) -> Result<u64> {
     use std::os::windows::ffi::OsStrExt;
     #[link(name = "kernel32")]
     unsafe extern "system" {
@@ -852,17 +1308,25 @@ pub fn free_bytes(path: &Path) -> Option<u64> {
             std::ptr::null_mut(),
         )
     };
-    (ok != 0).then_some(available)
+    if ok == 0 {
+        Err(space_error())
+    } else {
+        Ok(available)
+    }
 }
 
 #[cfg(unix)]
-pub fn free_bytes(path: &Path) -> Option<u64> {
+pub fn free_bytes(path: &Path) -> Result<u64> {
     use std::ffi::CString;
     use std::os::unix::ffi::OsStrExt;
-    let c = CString::new(path.as_os_str().as_bytes()).ok()?;
+    let c = CString::new(path.as_os_str().as_bytes()).map_err(|_| space_error())?;
     let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
     let rc = unsafe { libc::statvfs(c.as_ptr(), &mut st) };
-    (rc == 0).then(|| (st.f_bavail as u64).saturating_mul(st.f_frsize as u64))
+    if rc == 0 {
+        Ok((st.f_bavail as u64).saturating_mul(st.f_frsize as u64))
+    } else {
+        Err(space_error())
+    }
 }
 
 /// Deletes `timewillbill_backup_*.zip` archives older than `retention_days` (or the setting).

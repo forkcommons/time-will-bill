@@ -91,6 +91,7 @@ export default function NewInvoice() {
     ...(bill_to.client_entities_enabled && buyers.length
       ? ([{ name: "client_entity_id", label: t("Bill to"), type: "choice", options: buyers.map((e) => ({ value: e.id, label: e.legal_name })) }] as Field[])
       : []),
+    { name: "number_set_now", label: t("Set the number now"), type: "switch", showIf: (v) => Boolean(v.billing_entity_id), help: t("Off: the series numbers the bill when it is issued.") },
     { name: "invoice_number", label: t("Invoice number"), type: "text", help: t("Empty: the next one.") },
     { name: "currency_code", label: t("Currency"), type: "text", maxLength: 3, help: t("Empty: the currency of the project or client.") },
     { name: "tax_rate", label: t("Tax rate (%)"), type: "number" },
@@ -102,7 +103,8 @@ export default function NewInvoice() {
   ];
 
   const create = async (sent: Values) => {
-    const { bill_work, from, to, project_ids, client_id: _client, ...rest } = sent;
+    const { bill_work, from, to, project_ids, client_id: _client, number_set_now, ...rest } = sent;
+    if (number_set_now) rest.number_set_now = true;
     const header = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== "" && v !== null && v !== undefined));
     for (const name of ["billing_entity_id", "payment_account_id", "client_entity_id"]) if (header[name]) header[name] = Number(header[name]);
     if (!header.tax2_compound) delete header.tax2_compound;
@@ -136,6 +138,14 @@ export default function NewInvoice() {
             <p>
               {t("Numbered by the series when issued:")} <strong data-raw="">{number.data.printed || number.data.number}</strong>
             </p>
+          )}
+          {work.data && work.data.warnings.length > 0 && (
+            <Stack>
+              <h3>{t("Before you create")}</h3>
+              {work.data.warnings.map((w) => (
+                <p key={`${w.kind}-${w.text}`} className="muted" data-raw="">{w.text}</p>
+              ))}
+            </Stack>
           )}
           {Boolean(values.bill_work) && clientId > 0 && groups && (
             <Stack>
