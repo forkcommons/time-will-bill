@@ -446,11 +446,19 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
             _ => return Err(Error::forbidden()),
         }
     }
-    if let (Some(id), Some(user)) = (need.module, user.as_ref()) {
-        let who = modules::Who {
-            is_admin: user.is_admin,
-            is_super_admin: user.is_super_admin,
-            hidden_by_role: &user.hidden_modules_by_role,
+    if let Some(id) = need.module {
+        // Also for open doors: without a person, the module must be on for everybody.
+        let who = match user.as_deref() {
+            Some(u) => modules::Who {
+                is_admin: u.is_admin,
+                is_super_admin: u.is_super_admin,
+                hidden_by_role: &u.hidden_modules_by_role,
+            },
+            None => modules::Who {
+                is_admin: false,
+                is_super_admin: false,
+                hidden_by_role: &[],
+            },
         };
         if !modules::is_enabled(id, &disabled, &who) {
             let name = modules::module(id).map_or(id, |m| m.name);

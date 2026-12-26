@@ -1,0 +1,40 @@
+id,where,note
+F15158,route:GET /api/v1/weekly-goals,old /api/goals; the reply has the list under weekly_goals and items
+F15159,route:GET /api/v1/weekly-goals/{id},another person: 404 (old: 403)
+F15160,route:GET /api/v1/weekly-goals/current,old /api/goals/current; reply under weekly_goal
+F15161,route:GET /api/v1/weekly-goals/stats,old /api/goals/stats; ?weeks=12 gives the numbers of the old overview page
+F15162,route:GET /api/v1/weekly-goals,
+F15163,route:GET /api/v1/weekly-goals/{id},
+F15164,route:GET /api/v1/weekly-goals;test:twb-goals::the_status_follows_the_week_and_is_saved_on_reading,?limit= and ?status=
+F15165,route:POST /api/v1/weekly-goals;test:twb-goals::a_goal_counts_the_hours_of_its_week,
+F15166,route:PUT /api/v1/weekly-goals/{id};test:twb-goals::a_wrong_input_is_refused,
+F15167,route:GET /api/v1/weekly-goals,
+F15168,route:DELETE /api/v1/weekly-goals/{id};test:twb-goals::every_change_is_logged_and_announced,
+F15180,test:twb-goals::the_goal_of_this_week_is_made_when_it_is_asked_for,"twb_goals::store::export_of_user, for the export area"
+F15181,test:twb-goals::a_wrong_input_is_refused,
+F15182,route:GET /api/v1/weekly-goals/stats,
+F15183,test:twb-goals::a_status_follows_the_week,
+F15185,column:weekly_time_goals.created_at,
+F15186,column:weekly_time_goals.exclude_weekends,
+F15187,column:weekly_time_goals.id,
+F15188,column:weekly_time_goals.notes,
+F15189,column:weekly_time_goals.status,
+F15190,column:weekly_time_goals.target_hours,
+F15191,column:weekly_time_goals.updated_at,
+F15192,column:weekly_time_goals.user_id,
+F15193,column:weekly_time_goals.week_end_date,
+F15194,column:weekly_time_goals.week_start_date,
+F15195,test:twb-goals::a_goal_counts_the_hours_of_its_week,
+F15196,test:twb-goals::progress_is_capped_and_rounded_as_before,
+F15197,test:twb-goals::a_weekday_goal_counts_only_weekdays,
+F15198,test:twb-goals::one_week_has_one_goal_unless_it_is_cancelled,
+F15199,test:twb-goals::the_goal_of_this_week_is_made_when_it_is_asked_for,twb_goals::store::get_or_create_current_week
+F15200,test:twb-goals::progress_is_capped_and_rounded_as_before,
+F15201,test:twb-goals::progress_is_capped_and_rounded_as_before,
+F15202,test:twb-goals::progress_is_capped_and_rounded_as_before,
+F15203,test:twb-goals::the_status_follows_the_week_and_is_saved_on_reading,
+F15204,test:twb-goals::a_weekday_goal_counts_only_weekdays,
+F15216,test:twb-goals::the_goal_of_this_week_is_made_when_it_is_asked_for,twb_goals::store::export_of_user
+F15217,test:twb-goals::the_goal_of_this_week_is_made_when_it_is_asked_for,twb_goals::store::ExportedGoal
+F15222,setting:ui_show_weekly_goals,
+F15223,column:weekly_time_goals.id,

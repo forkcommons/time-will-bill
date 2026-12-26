@@ -40,7 +40,7 @@ pub(crate) fn seed(tx: &Tx) -> Result<()> {
             .registry()
             .permissions
             .values()
-            .filter(|p| p.roles.contains(role))
+            .filter(|p| *role == "super_admin" || p.roles.contains(role))
             .map(|p| p.name);
         for name in permissions.iter().copied().chain(of_areas) {
             if new_role || new_permissions.contains(name) {
