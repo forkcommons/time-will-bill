@@ -565,7 +565,8 @@ fn resolve_unit_amount(
             "Enter a quantity greater than zero.",
         ));
     }
-    values.amount = quantity.mul_round(price, twb_core::currency_decimals(&values.currency_code))?;
+    values.amount =
+        quantity.mul_round(price, twb_core::currency_decimals(&values.currency_code))?;
     values.unit = category.unit.clone();
     values.unit_price = Some(price);
     Ok(())

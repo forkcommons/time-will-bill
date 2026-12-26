@@ -54,7 +54,9 @@ async fn failing_idempotent_write(c: Ctx) -> Result<Json<Value>> {
 async fn money_idempotent_write(c: Ctx) -> Result<Json<Value>> {
     let user = c.user()?;
     let n = IDEM_CALLS.fetch_add(1, Ordering::SeqCst) + 1;
-    Ok(Json(json!({"ok": true, "n": n, "tax_amount": 12.5, "user_id": user.id})))
+    Ok(Json(
+        json!({"ok": true, "n": n, "tax_amount": 12.5, "user_id": user.id}),
+    ))
 }
 
 async fn varied(c: Ctx) -> Result<Response> {
@@ -63,59 +65,60 @@ async fn varied(c: Ctx) -> Result<Response> {
 }
 
 fn test_area() -> Area {
-    Area::new("testkeys").routes(|r| {
-        r.get(
-            "/api/v1/test-key/read",
-            Need::signed_in().token("read:projects"),
-            read_key,
-        )
-        .get(
-            "/api/v1/test-key/varied",
-            Need::signed_in().token("read:projects"),
-            varied,
-        )
-        .post(
-            "/api/v1/test-key/write",
-            Need::signed_in().token("write:projects"),
-            write_key,
-        )
-        .post(
-            "/api/v1/test-key/idempotent",
-            Need::signed_in()
-                .token("write:projects")
-                .idempotent("post:time_entries"),
-            idempotent_write,
-        )
-        .post(
-            "/api/v1/test-key/idempotent-again",
-            Need::signed_in()
-                .token("write:projects")
-                .idempotent("post:time_entries"),
-            idempotent_write,
-        )
-        .post(
-            "/api/v1/test-key/slow-idempotent",
-            Need::signed_in()
-                .token("write:projects")
-                .idempotent("post:time_entries"),
-            slow_idempotent_write,
-        )
-        .post(
-            "/api/v1/test-key/failing-idempotent",
-            Need::signed_in()
-                .token("write:projects")
-                .idempotent("post:time_entries"),
-            failing_idempotent_write,
-        )
-        .post(
-            "/api/v1/test-key/money-idempotent",
-            Need::signed_in()
-                .token("write:projects")
-                .idempotent("post:time_entries"),
-            money_idempotent_write,
-        )
-    })
-    .price_keys(&["tax_amount"])
+    Area::new("testkeys")
+        .routes(|r| {
+            r.get(
+                "/api/v1/test-key/read",
+                Need::signed_in().token("read:projects"),
+                read_key,
+            )
+            .get(
+                "/api/v1/test-key/varied",
+                Need::signed_in().token("read:projects"),
+                varied,
+            )
+            .post(
+                "/api/v1/test-key/write",
+                Need::signed_in().token("write:projects"),
+                write_key,
+            )
+            .post(
+                "/api/v1/test-key/idempotent",
+                Need::signed_in()
+                    .token("write:projects")
+                    .idempotent("post:time_entries"),
+                idempotent_write,
+            )
+            .post(
+                "/api/v1/test-key/idempotent-again",
+                Need::signed_in()
+                    .token("write:projects")
+                    .idempotent("post:time_entries"),
+                idempotent_write,
+            )
+            .post(
+                "/api/v1/test-key/slow-idempotent",
+                Need::signed_in()
+                    .token("write:projects")
+                    .idempotent("post:time_entries"),
+                slow_idempotent_write,
+            )
+            .post(
+                "/api/v1/test-key/failing-idempotent",
+                Need::signed_in()
+                    .token("write:projects")
+                    .idempotent("post:time_entries"),
+                failing_idempotent_write,
+            )
+            .post(
+                "/api/v1/test-key/money-idempotent",
+                Need::signed_in()
+                    .token("write:projects")
+                    .idempotent("post:time_entries"),
+                money_idempotent_write,
+            )
+        })
+        .price_keys(&["tax_amount"])
 }
 
 async fn app() -> TestApp {
@@ -762,7 +765,10 @@ async fn idempotency_keys_are_tied_to_the_request_and_kept_for_a_day() {
             )
         })
         .await;
-    assert!(matches!(start, twb_core::registry::IdempotencyStart::Proceed));
+    assert!(matches!(
+        start,
+        twb_core::registry::IdempotencyStart::Proceed
+    ));
     // A second equal call while the first runs is a conflict.
     let same_time = app
         .write(move |tx| {
@@ -783,16 +789,7 @@ async fn idempotency_keys_are_tied_to_the_request_and_kept_for_a_day() {
     ));
     app.write({
         let first = first.clone();
-        move |tx| {
-            idempotency::finish(
-                tx,
-                token_id,
-                scope,
-                "key-1",
-                201,
-                &first,
-            )
-        }
+        move |tx| idempotency::finish(tx, token_id, scope, "key-1", 201, &first)
     })
     .await;
     let saved = app
@@ -837,9 +834,7 @@ async fn idempotency_keys_are_tied_to_the_request_and_kept_for_a_day() {
         ("/api/v1/other", "body-1"),
     ] {
         let start = app
-            .write(move |tx| {
-                idempotency::begin(tx, token_id, scope, "key-1", "POST", path, body)
-            })
+            .write(move |tx| idempotency::begin(tx, token_id, scope, "key-1", "POST", path, body))
             .await;
         assert!(
             matches!(start, twb_core::registry::IdempotencyStart::Mismatch),
@@ -874,13 +869,20 @@ async fn idempotency_keys_are_tied_to_the_request_and_kept_for_a_day() {
             )
         })
         .await;
-    assert!(matches!(start, twb_core::registry::IdempotencyStart::Proceed));
+    assert!(matches!(
+        start,
+        twb_core::registry::IdempotencyStart::Proceed
+    ));
     // The cleanup job removes the old rows.
     app.set_now("2026-03-06T11:00:00Z");
     app.run_job("idempotency_cleanup").await;
     let left: i64 = app
         .read(|r| {
-            Ok(r.query_row("SELECT count(*) FROM api_idempotency_keys", [], |x| x.get(0))?)
+            Ok(
+                r.query_row("SELECT count(*) FROM api_idempotency_keys", [], |x| {
+                    x.get(0)
+                })?,
+            )
         })
         .await;
     assert_eq!(left, 0);
@@ -1426,11 +1428,11 @@ async fn a_server_error_is_not_kept_and_the_key_runs_again() {
     assert_eq!(FAIL_CALLS.load(Ordering::SeqCst), before + 2);
     let rows: i64 = app
         .read(|r| {
-            Ok(r.query_row(
-                "SELECT count(*) FROM api_idempotency_keys",
-                [],
-                |x| x.get(0),
-            )?)
+            Ok(
+                r.query_row("SELECT count(*) FROM api_idempotency_keys", [], |x| {
+                    x.get(0)
+                })?,
+            )
         })
         .await;
     assert_eq!(rows, 0);
@@ -1477,10 +1479,7 @@ async fn a_rotated_key_keeps_its_end_date_and_the_default_is_shown_in_me() {
     let admin = app.admin().await;
     let me = admin.get("/api/v1/me").await;
     assert_eq!(me.status, 200, "{}", me.json);
-    assert_eq!(
-        me.json["settings"]["api_token_default_expiry_days"],
-        "90"
-    );
+    assert_eq!(me.json["settings"]["api_token_default_expiry_days"], "90");
     let (token, id, created) = make_token(
         &admin,
         json!({"name": "Ends", "user_id": admin.user_id, "scopes": ["read:projects"], "expires_days": 30}),

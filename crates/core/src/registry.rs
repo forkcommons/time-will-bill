@@ -156,15 +156,8 @@ pub enum IdempotencyStart {
 
 /// Reserves the key for this request (method, path and a hash of the body). The reply is kept
 /// before the handler runs, so two equal calls at the same time cannot both run.
-pub type IdempotencyBegin = fn(
-    &crate::db::Tx,
-    i64,
-    &str,
-    &str,
-    &str,
-    &str,
-    &str,
-) -> Result<IdempotencyStart>;
+pub type IdempotencyBegin =
+    fn(&crate::db::Tx, i64, &str, &str, &str, &str, &str) -> Result<IdempotencyStart>;
 /// Keeps the reply of a reserved key for 24 hours.
 pub type IdempotencyFinish =
     fn(&crate::db::Tx, i64, &str, &str, u16, &serde_json::Value) -> Result<()>;

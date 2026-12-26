@@ -1135,14 +1135,13 @@ pub async fn entry_create(
                 )
                 .optional()?;
             if let Some(text) = current {
-                let mut envelope = serde_json::from_str::<TimeIdemEnvelope>(&text).unwrap_or(
-                    TimeIdemEnvelope {
+                let mut envelope =
+                    serde_json::from_str::<TimeIdemEnvelope>(&text).unwrap_or(TimeIdemEnvelope {
                         method: String::new(),
                         path: String::new(),
                         body: String::new(),
                         reply: Value::Null,
-                    },
-                );
+                    });
                 envelope.reply = body;
                 tx.execute(
                     "UPDATE time_idempotency_keys SET response_status = 201, response_body = ?1

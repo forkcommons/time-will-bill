@@ -1292,7 +1292,10 @@ async fn limited_admin(app: &TestApp) -> Client {
         .await;
     let mut client = app
         .anonymous()
-        .with_header("cookie", format!("{}={token}", twb_core::auth::SESSION_COOKIE))
+        .with_header(
+            "cookie",
+            format!("{}={token}", twb_core::auth::SESSION_COOKIE),
+        )
         .with_header("x-twb", "1");
     client.user_id = id;
     client.username = "editedadmin".to_owned();

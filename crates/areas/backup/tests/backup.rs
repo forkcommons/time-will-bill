@@ -633,9 +633,15 @@ async fn a_backup_keeps_the_key_fingerprint_and_stops_on_another_key() {
     let archive = std::fs::read(&archive_path).unwrap();
     // The archive has the fingerprint, not the key itself.
     let names = zip_names(&archive);
-    assert!(!names.iter().any(|n| n.ends_with("secret.key")), "{names:?}");
+    assert!(
+        !names.iter().any(|n| n.ends_with("secret.key")),
+        "{names:?}"
+    );
     let manifest: Value = serde_json::from_str(&zip_text(&archive, "manifest.json")).unwrap();
-    let fingerprint = manifest["secret_key_fingerprint"].as_str().unwrap().to_owned();
+    let fingerprint = manifest["secret_key_fingerprint"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     assert_eq!(fingerprint.len(), 64);
     assert_eq!(fingerprint, app.app.secret_key_fingerprint());
 
@@ -708,7 +714,10 @@ async fn going_on_without_the_key_keeps_the_second_step_and_gives_a_one_time_cod
     let secret = status.json["secret"].as_str().unwrap().to_owned();
     let code = twb_users::totp::code_at(
         &twb_users::totp::base32_decode(&secret).unwrap(),
-        (twb_core::Instant::parse("2026-03-04T10:00:00Z").unwrap().unix() / 30) as u64,
+        (twb_core::Instant::parse("2026-03-04T10:00:00Z")
+            .unwrap()
+            .unix()
+            / 30) as u64,
     )
     .unwrap();
     let enabled = two_client
@@ -741,8 +750,7 @@ async fn going_on_without_the_key_keeps_the_second_step_and_gives_a_one_time_cod
         .expect("a one-time code")
         .to_owned();
     assert_eq!(restore_code.len(), 14, "{restore_code}");
-    let enter: Vec<String> = restored
-        .json["enter_again"]
+    let enter: Vec<String> = restored.json["enter_again"]
         .as_array()
         .unwrap()
         .iter()
@@ -751,12 +759,15 @@ async fn going_on_without_the_key_keeps_the_second_step_and_gives_a_one_time_cod
     assert!(enter.iter().any(|s| s == "Mail password"), "{enter:?}");
     assert!(enter.iter().any(|s| s == "API keys"), "{enter:?}");
     // The service key is empty now, and the API key is off.
-    assert_eq!(
-        app.read(|r| r.secret_setting("mail_password")).await,
-        ""
-    );
+    assert_eq!(app.read(|r| r.secret_setting("mail_password")).await, "");
     let active_tokens: i64 = app
-        .read(|r| Ok(r.query_row("SELECT count(*) FROM api_tokens WHERE is_active = 1", [], |x| x.get(0))?))
+        .read(|r| {
+            Ok(r.query_row(
+                "SELECT count(*) FROM api_tokens WHERE is_active = 1",
+                [],
+                |x| x.get(0),
+            )?)
+        })
         .await;
     assert_eq!(active_tokens, 0);
     // The second step stays on: the password alone is not enough.
@@ -799,7 +810,10 @@ async fn going_on_without_the_key_keeps_the_second_step_and_gives_a_one_time_cod
     let new_secret = status.json["secret"].as_str().unwrap().to_owned();
     let new_code = twb_users::totp::code_at(
         &twb_users::totp::base32_decode(&new_secret).unwrap(),
-        (twb_core::Instant::parse("2026-03-04T10:00:00Z").unwrap().unix() / 30) as u64,
+        (twb_core::Instant::parse("2026-03-04T10:00:00Z")
+            .unwrap()
+            .unix()
+            / 30) as u64,
     )
     .unwrap();
     let enabled = person
@@ -853,7 +867,10 @@ async fn an_administrator_downloads_the_secret_key_only_with_the_password() {
     let member = app.member().await;
     assert_eq!(
         member
-            .post("/api/v1/backups/secret-key", json!({"password": "a-test-password"}))
+            .post(
+                "/api/v1/backups/secret-key",
+                json!({"password": "a-test-password"})
+            )
             .await
             .status,
         403
@@ -1005,8 +1022,7 @@ async fn a_failure_at_any_step_of_a_restore_keeps_the_old_data_working() {
 
     // A normal restore with the backup's key still works and brings the backup state back.
     app.app.replace_secret_key(&old_key).unwrap();
-    let done = twb_backup::store::restore_from_file(&app.app, "backup.zip", &archive_path)
-        .await;
+    let done = twb_backup::store::restore_from_file(&app.app, "backup.zip", &archive_path).await;
     assert!(done.is_ok(), "{:?}", done.err().map(|e| e.message));
     assert_eq!(setting(&app, "company_name").await, "Backup State");
     assert_eq!(

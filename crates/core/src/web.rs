@@ -473,13 +473,16 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
             };
             let must_setup_2fa = match person {
                 Some(id) => {
-                    let (enabled, secret, confirmed): (bool, Option<String>, Option<crate::Instant>) =
-                        r.query_row(
-                            "SELECT two_factor_enabled, two_factor_secret, two_factor_confirmed_at
+                    let (enabled, secret, confirmed): (
+                        bool,
+                        Option<String>,
+                        Option<crate::Instant>,
+                    ) = r.query_row(
+                        "SELECT two_factor_enabled, two_factor_secret, two_factor_confirmed_at
                              FROM users WHERE id = ?1",
-                            [id],
-                            |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?)),
-                        )?;
+                        [id],
+                        |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?)),
+                    )?;
                     // A person whose second step was lost in a restore must set it up again,
                     // whatever the office rule says.
                     let reset_needed = enabled
@@ -640,8 +643,19 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
     // comes back with the same method, path and body.
     let hooks = app.registry().api_hooks;
     let mut idem = match (need.idempotency, key_id, hooks) {
-        (Some(scope), Some(id), Some(h)) => (h.idempotency_key)(idempotency_header.as_deref())
-            .map(|key| (scope, id, key, h, String::new(), String::new(), String::new())),
+        (Some(scope), Some(id), Some(h)) => {
+            (h.idempotency_key)(idempotency_header.as_deref()).map(|key| {
+                (
+                    scope,
+                    id,
+                    key,
+                    h,
+                    String::new(),
+                    String::new(),
+                    String::new(),
+                )
+            })
+        }
         _ => None,
     };
     if idem.is_some() {
@@ -866,8 +880,10 @@ async fn cors(State(app): State<App>, request: axum::extract::Request, next: Nex
 /// Adds `value` to `Vary` when it is not there yet; other values stay.
 fn append_vary(headers: &mut HeaderMap, value: &'static str) {
     let present = headers.get_all(header::VARY).iter().any(|v| {
-        v.to_str()
-            .is_ok_and(|text| text.split(',').any(|part| part.trim().eq_ignore_ascii_case(value)))
+        v.to_str().is_ok_and(|text| {
+            text.split(',')
+                .any(|part| part.trim().eq_ignore_ascii_case(value))
+        })
     });
     if !present {
         headers.append(header::VARY, header::HeaderValue::from_static(value));

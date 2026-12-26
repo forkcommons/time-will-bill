@@ -1582,7 +1582,10 @@ async fn limited_admin(app: &TestApp) -> Client {
         .await;
     let mut client = app
         .anonymous()
-        .with_header("cookie", format!("{}={token}", twb_core::auth::SESSION_COOKIE))
+        .with_header(
+            "cookie",
+            format!("{}={token}", twb_core::auth::SESSION_COOKIE),
+        )
         .with_header("x-twb", "1");
     client.user_id = id;
     client.username = "editedadmin".to_owned();
@@ -1606,8 +1609,7 @@ async fn a_unit_price_is_shown_to_people_who_enter_expenses_and_the_amount_round
     // A person who may enter expenses sees the unit price of the category.
     let cats = ann.get(CATS).await;
     assert_eq!(cats.status, 200, "{}", cats.json);
-    let row = cats
-        .json["expense_categories"]
+    let row = cats.json["expense_categories"]
         .as_array()
         .unwrap()
         .iter()
@@ -1714,15 +1716,22 @@ async fn an_edited_admin_without_see_prices_cannot_read_or_change_another_person
         .as_i64()
         .unwrap();
     let path = format!("{BASE}/{id}");
-    manager
-        .post(&format!("{path}/approve"), json!({}))
-        .await;
+    manager.post(&format!("{path}/approve"), json!({})).await;
 
     // The edited admin has no see_prices, so the row and its money are not visible.
     assert_eq!(edited.get(&path).await.status, 404);
     assert_eq!(edited.put(&path, json!({})).await.status, 404);
-    assert_eq!(edited.patch(&path, json!({"notes": "mine"})).await.status, 404);
-    assert_eq!(edited.post(&format!("{path}/reimburse"), json!({})).await.status, 404);
+    assert_eq!(
+        edited.patch(&path, json!({"notes": "mine"})).await.status,
+        404
+    );
+    assert_eq!(
+        edited
+            .post(&format!("{path}/reimburse"), json!({}))
+            .await
+            .status,
+        404
+    );
     let after = app.read(move |r| twb_expenses::store::get(r, id)).await;
     assert_eq!(after.status, twb_expenses::rules::Status::Approved);
     assert_eq!(after.notes, None);

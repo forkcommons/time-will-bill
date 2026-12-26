@@ -2752,8 +2752,7 @@ pub fn two_factor_reset_needed(
     stored: Option<&str>,
     confirmed: Option<Instant>,
 ) -> bool {
-    enabled
-        && (confirmed.is_none() || stored == Some(twb_core::TWO_FACTOR_RESET_MARKER))
+    enabled && (confirmed.is_none() || stored == Some(twb_core::TWO_FACTOR_RESET_MARKER))
 }
 
 pub fn two_factor_status(r: &Reader, user_id: i64) -> Result<TwoFactorStatus> {

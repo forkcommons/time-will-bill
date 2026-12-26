@@ -225,14 +225,15 @@ struct FolderLock(#[allow(dead_code)] std::fs::File);
 
 fn lock_busy(error: &std::io::Error) -> bool {
     #[cfg(unix)]
-    if error.raw_os_error() == Some(libc::EWOULDBLOCK) || error.raw_os_error() == Some(libc::EAGAIN) {
-        return true;
-    }
+    let unix = error.raw_os_error() == Some(libc::EWOULDBLOCK)
+        || error.raw_os_error() == Some(libc::EAGAIN);
+    #[cfg(not(unix))]
+    let unix = false;
     #[cfg(windows)]
-    if matches!(error.raw_os_error(), Some(32) | Some(33)) {
-        return true;
-    }
-    false
+    let windows = matches!(error.raw_os_error(), Some(32) | Some(33));
+    #[cfg(not(windows))]
+    let windows = false;
+    unix || windows
 }
 
 fn try_take_folder_lock(dir: &std::path::Path) -> Result<Option<FolderLock>, String> {
@@ -349,19 +350,24 @@ async fn run_restore(
         secret_key: secret_key_bytes,
         without_key,
     };
-    let reply =
-        match twb_backup::store::restore_from_file_with(&app, &name, &archive, restore_options, None)
-            .await
-        {
-            Ok(reply) => reply,
-            Err(e) if e.code == "secret_key_mismatch" => {
-                return Err(format!(
-                    "{}\nGive the old secret.key file with --secret-key <file>, or go on without it with --without-key.",
-                    e.message
-                ));
-            }
-            Err(e) => return Err(e.message),
-        };
+    let reply = match twb_backup::store::restore_from_file_with(
+        &app,
+        &name,
+        &archive,
+        restore_options,
+        None,
+    )
+    .await
+    {
+        Ok(reply) => reply,
+        Err(e) if e.code == "secret_key_mismatch" => {
+            return Err(format!(
+                "{}\nGive the old secret.key file with --secret-key <file>, or go on without it with --without-key.",
+                e.message
+            ));
+        }
+        Err(e) => return Err(e.message),
+    };
     app.stop();
     // A backup that has people means the first setup is done: the old code is not needed.
     let _ = std::fs::remove_file(data_dir.join("setup.code"));

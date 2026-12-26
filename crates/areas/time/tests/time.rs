@@ -1664,7 +1664,11 @@ async fn a_person_idempotency_key_replays_only_the_same_request_and_hides_money_
     assert!(failed.status >= 400, "{}", failed.json);
     let rows: i64 = app
         .read(|r| {
-            Ok(r.query_row("SELECT count(*) FROM time_idempotency_keys", [], |x| x.get(0))?)
+            Ok(
+                r.query_row("SELECT count(*) FROM time_idempotency_keys", [], |x| {
+                    x.get(0)
+                })?,
+            )
         })
         .await;
     assert_eq!(rows, 1);

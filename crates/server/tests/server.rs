@@ -774,7 +774,10 @@ fn the_backup_refuses_a_folder_without_an_office_and_makes_nothing() {
             .unwrap();
         assert!(!made.status.success(), "backup must fail without an office");
         let text = String::from_utf8_lossy(&made.stderr);
-        assert!(text.contains("No Time Will Bill office was found"), "{text}");
+        assert!(
+            text.contains("No Time Will Bill office was found"),
+            "{text}"
+        );
     }
     assert!(!base.join("missing").exists());
     assert!(!empty.join("twb.db").exists());
@@ -822,7 +825,10 @@ fn restore_refuses_while_a_server_uses_the_folder() {
         .arg(&archive)
         .output()
         .unwrap();
-    assert!(!busy.status.success(), "restore must refuse a folder in use");
+    assert!(
+        !busy.status.success(),
+        "restore must refuse a folder in use"
+    );
     let text = String::from_utf8_lossy(&busy.stderr);
     assert!(
         text.contains("Time Will Bill is using this data folder now"),

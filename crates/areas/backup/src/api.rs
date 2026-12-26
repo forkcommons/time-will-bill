@@ -74,10 +74,12 @@ async fn read_options(req: Request) -> Result<store::RestoreOptions> {
         .is_some_and(|v| v.to_ascii_lowercase().starts_with("multipart/form-data"));
     if is_form {
         let upload = <Upload as FromRequest<()>>::from_request(req, &()).await?;
-        let without_key = upload
-            .fields
-            .get("without_key")
-            .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"));
+        let without_key = upload.fields.get("without_key").is_some_and(|v| {
+            matches!(
+                v.trim().to_ascii_lowercase().as_str(),
+                "1" | "true" | "yes" | "on"
+            )
+        });
         let secret_key = upload
             .files
             .iter()
@@ -131,13 +133,13 @@ pub async fn secret_key(c: Ctx, Json(input): Json<Value>) -> Result<Json<Value>>
         .to_owned();
     let hash: Option<String> = c
         .read(move |r| {
-            Ok(r.query_row(
-                "SELECT password_hash FROM users WHERE id = ?1",
-                [id],
-                |x| x.get(0),
+            Ok(
+                r.query_row("SELECT password_hash FROM users WHERE id = ?1", [id], |x| {
+                    x.get(0)
+                })
+                .optional()?
+                .flatten(),
             )
-            .optional()?
-            .flatten())
         })
         .await?;
     let ok = twb_core::tokio::task::spawn_blocking(move || {
@@ -269,7 +271,6 @@ pub async fn restore_upload(c: Ctx, req: Request) -> Result<Json<RestoreReply>> 
         secret_key,
         without_key,
     };
-    let reply =
-        store::restore_from_file_with(&c.app, &file_name, &temp, options, None).await;
+    let reply = store::restore_from_file_with(&c.app, &file_name, &temp, options, None).await;
     Ok(Json(reply?))
 }

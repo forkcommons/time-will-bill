@@ -1637,9 +1637,7 @@ async fn an_admin_who_must_change_the_password_first_does_that_then_sets_up_the_
         )
         .await;
     assert_eq!(changed.status, 200, "{}", changed.json);
-    let fresh = app
-        .anonymous()
-        .with_header("cookie", cookie_of(&changed));
+    let fresh = app.anonymous().with_header("cookie", cookie_of(&changed));
     let me = fresh.get("/api/v1/me").await;
     assert_eq!(me.json["user"]["password_change_required"], false);
     assert_eq!(me.json["user"]["two_factor_setup_required"], true);

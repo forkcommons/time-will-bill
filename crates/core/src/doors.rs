@@ -210,19 +210,16 @@ fn me_value(r: &Reader, user: &User) -> Result<Value> {
     {
         settings.insert(s.key.to_owned(), Value::String(r.setting(s.key)?));
     }
-    let (change, date_format, time_format, has_password, auth_provider, two_factor_enabled, two_factor_secret, two_factor_confirmed): (
+    let (change, date_format, time_format, has_password, auth_provider, two_factor_enabled): (
         bool,
         Option<String>,
         Option<String>,
         bool,
         String,
         bool,
-        Option<String>,
-        Option<crate::Instant>,
     ) = r.query_row(
         "SELECT password_change_required, date_format, time_format,
-                password_hash IS NOT NULL AND password_hash <> '', auth_provider, two_factor_enabled,
-                two_factor_secret, two_factor_confirmed_at
+                password_hash IS NOT NULL AND password_hash <> '', auth_provider, two_factor_enabled
          FROM users WHERE id = ?1",
         [user.id],
         |x| {
@@ -233,11 +230,15 @@ fn me_value(r: &Reader, user: &User) -> Result<Value> {
                 x.get(3)?,
                 x.get(4)?,
                 x.get(5)?,
-                x.get(6)?,
-                x.get(7)?,
             ))
         },
     )?;
+    let (two_factor_secret, two_factor_confirmed): (Option<String>, Option<crate::Instant>) = r
+        .query_row(
+            "SELECT two_factor_secret, two_factor_confirmed_at FROM users WHERE id = ?1",
+            [user.id],
+            |x| Ok((x.get(0)?, x.get(1)?)),
+        )?;
     let needs_two_factor = {
         let reset_needed = two_factor_enabled
             && (two_factor_confirmed.is_none()

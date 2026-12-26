@@ -858,12 +858,7 @@ fn copy_tree(from: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
-fn prepare_files(
-    data_dir: &Path,
-    archive_path: &Path,
-    staged: &Path,
-    fail: bool,
-) -> Result<()> {
+fn prepare_files(data_dir: &Path, archive_path: &Path, staged: &Path, fail: bool) -> Result<()> {
     // Files that the archive does not have stay.
     copy_tree(&data_dir.join("files"), staged)?;
     let file = File::open(archive_path)?;
@@ -908,9 +903,7 @@ fn prepare_files(
 
 fn swap_files_in(live: &Path, staged: &Path, old: &Path, fail: bool) -> Result<bool> {
     let had_old = live.exists();
-    if had_old
-        && let Err(e) = fs::rename(live, old)
-    {
+    if had_old && let Err(e) = fs::rename(live, old) {
         return Err(Error::internal(e));
     }
     if fail {
@@ -968,10 +961,7 @@ fn apply_without_key_repairs(tx: &Tx) -> Result<(Option<String>, Vec<String>)> {
                 "UPDATE users SET two_factor_secret = ?1, two_factor_confirmed_at = NULL WHERE id = ?2",
                 params![twb_core::TWO_FACTOR_RESET_MARKER, uid],
             )?;
-            tx.execute(
-                "DELETE FROM user_recovery_codes WHERE user_id = ?1",
-                [uid],
-            )?;
+            tx.execute("DELETE FROM user_recovery_codes WHERE user_id = ?1", [uid])?;
             tx.execute(
                 "INSERT INTO user_recovery_codes (user_id, code_hash, created_at) VALUES (?1, ?2, ?3)",
                 params![uid, &hash, now],
@@ -1187,9 +1177,7 @@ async fn restore_run(
     };
     if let Err(e) = swap_db {
         rollback_files(&live_files, &old_files, had_old);
-        if key_changed
-            && let Some(bytes) = &old_key
-        {
+        if key_changed && let Some(bytes) = &old_key {
             let _ = app.replace_secret_key(bytes);
         }
         return Err(e);
@@ -1199,9 +1187,7 @@ async fn restore_run(
             let _ = app.replace_database(&safety).await;
         }
         rollback_files(&live_files, &old_files, had_old);
-        if key_changed
-            && let Some(bytes) = &old_key
-        {
+        if key_changed && let Some(bytes) = &old_key {
             let _ = app.replace_secret_key(bytes);
         }
         return Err(Error::internal("test failure"));

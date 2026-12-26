@@ -157,7 +157,9 @@ fn replace_file_blocking(inner: &Inner, staged: &Path) -> Result<()> {
         let (writer, readers) = open_pool(&live)?;
         *writer_guard = Some(writer);
         *readers_guard = readers;
-        return Err(Error::internal("the restored database file could not be put in place"));
+        return Err(Error::internal(
+            "the restored database file could not be put in place",
+        ));
     }
     remove_side_files(&live);
     match open_pool(&live) {
