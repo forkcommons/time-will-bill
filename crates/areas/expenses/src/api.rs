@@ -934,6 +934,12 @@ pub async fn receipt(c: Ctx, Path(id): Path<i64>) -> Result<Response> {
     c.app.files().download(&path, name).await
 }
 
+/// `GET /api/v1/expenses/ocr-status`: whether receipt scanning is available on this computer.
+pub async fn ocr_status(c: Ctx) -> Result<Json<Value>> {
+    let _user = c.user()?;
+    Ok(Json(json!({ "available": ocr::is_ocr_available() })))
+}
+
 /// `POST /api/v1/expenses/scan-receipt`: a receipt picture and `lang`; the data and form suggestions.
 pub async fn scan_receipt(c: Ctx, req: Request) -> Result<Json<Value>> {
     let _user = c.user()?;

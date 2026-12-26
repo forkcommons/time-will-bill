@@ -1003,7 +1003,7 @@ pub fn choices(r: &Reader, user: &User) -> Result<Choices> {
         })?
         .collect::<twb_core::rusqlite::Result<Vec<_>>>()?;
     let mut users = Vec::new();
-    if user.is_admin {
+    if user.is_admin || user.can_any(&["view_all_time_entries", "approve_expenses"]) {
         let mut q = r.prepare(
             "SELECT id, username, coalesce(nullif(trim(full_name), ''), username) FROM users
              WHERE is_active = 1 ORDER BY username",

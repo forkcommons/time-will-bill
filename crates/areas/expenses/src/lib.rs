@@ -119,6 +119,11 @@ pub fn area() -> Area {
                 Need::signed_in().token("read:expenses"),
                 api::export,
             )
+            .get(
+                "/api/v1/expenses/ocr-status",
+                Need::signed_in(),
+                api::ocr_status,
+            )
             .post(
                 "/api/v1/expenses/scan-receipt",
                 Need::signed_in(),
