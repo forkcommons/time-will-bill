@@ -4,8 +4,8 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use twb_core::rusqlite::{OptionalExtension, Row, params};
 use twb_core::{
-    Change, Date, Dec4, Error, Filter, Instant, ListQuery, ListSpec, Page, Reader, Result, Tx, Tz,
-    User, list,
+    Audience, Change, Date, Dec4, Error, Filter, Instant, ListQuery, ListSpec, Page, Reader,
+    Result, Tx, Tz, User, list,
 };
 
 use crate::rules::{self, Status};
@@ -592,9 +592,12 @@ pub fn create_mileage(tx: &Tx, new: NewMileage) -> Result<MileageEntry> {
     }
     let entry = get_mileage(tx, id)?;
     tx.log(Change::created("mileage", id, &entry.purpose).after(&entry))?;
-    tx.event(
+    tx.event_for(
         "mileage.created",
         serde_json::json!({"id": id, "user_id": entry.user_id}),
+        &Audience::new()
+            .user(entry.user_id)
+            .or_can("view_all_time_entries"),
     )?;
     Ok(entry)
 }
@@ -720,9 +723,12 @@ pub fn update_mileage(tx: &Tx, user: &User, id: i64, edit: MileageEdit) -> Resul
             .before(&old)
             .after(&entry),
     )?;
-    tx.event(
+    tx.event_for(
         "mileage.updated",
         serde_json::json!({"id": id, "user_id": entry.user_id}),
+        &Audience::new()
+            .user(entry.user_id)
+            .or_can("view_all_time_entries"),
     )?;
     Ok(entry)
 }
@@ -731,9 +737,12 @@ pub fn delete_mileage(tx: &Tx, user: &User, id: i64) -> Result<()> {
     let old = editable_mileage(tx, user, id)?;
     tx.execute("DELETE FROM mileage WHERE id = ?1", [id])?;
     tx.log(Change::deleted("mileage", id, &old.purpose).before(&old))?;
-    tx.event(
+    tx.event_for(
         "mileage.deleted",
         serde_json::json!({"id": id, "user_id": old.user_id}),
+        &Audience::new()
+            .user(old.user_id)
+            .or_can("view_all_time_entries"),
     )
 }
 
@@ -759,9 +768,12 @@ pub fn bulk_delete_mileage(tx: &Tx, user: &User, ids: &[i64]) -> Result<BulkResu
         }
         tx.execute("DELETE FROM mileage WHERE id = ?1", [id])?;
         tx.log(Change::deleted("mileage", *id, &old.purpose).before(&old))?;
-        tx.event(
+        tx.event_for(
             "mileage.deleted",
             serde_json::json!({"id": id, "user_id": old.user_id}),
+            &Audience::new()
+                .user(old.user_id)
+                .or_can("view_all_time_entries"),
         )?;
         deleted += 1;
     }
@@ -799,9 +811,12 @@ pub fn bulk_status_mileage(
                 .before(&old)
                 .after(&entry),
         )?;
-        tx.event(
+        tx.event_for(
             "mileage.updated",
             serde_json::json!({"id": id, "user_id": entry.user_id}),
+            &Audience::new()
+                .user(entry.user_id)
+                .or_can("view_all_time_entries"),
         )?;
         updated += 1;
     }
@@ -837,9 +852,12 @@ pub fn approve_mileage(tx: &Tx, user: &User, id: i64, notes: &str) -> Result<Mil
             .before(&old)
             .after(&entry),
     )?;
-    tx.event(
+    tx.event_for(
         "mileage.approved",
         serde_json::json!({"id": id, "user_id": entry.user_id}),
+        &Audience::new()
+            .user(entry.user_id)
+            .or_can("view_all_time_entries"),
     )?;
     Ok(entry)
 }
@@ -871,9 +889,12 @@ pub fn reject_mileage(tx: &Tx, user: &User, id: i64, reason: &str) -> Result<Mil
             .before(&old)
             .after(&entry),
     )?;
-    tx.event(
+    tx.event_for(
         "mileage.rejected",
         serde_json::json!({"id": id, "user_id": entry.user_id}),
+        &Audience::new()
+            .user(entry.user_id)
+            .or_can("view_all_time_entries"),
     )?;
     Ok(entry)
 }
@@ -891,9 +912,12 @@ pub fn api_reject_mileage(tx: &Tx, user: &User, id: i64) -> Result<MileageEntry>
             .before(&old)
             .after(&entry),
     )?;
-    tx.event(
+    tx.event_for(
         "mileage.rejected",
         serde_json::json!({"id": id, "user_id": entry.user_id}),
+        &Audience::new()
+            .user(entry.user_id)
+            .or_can("view_all_time_entries"),
     )?;
     Ok(entry)
 }
@@ -918,9 +942,12 @@ pub fn reimburse_mileage(tx: &Tx, user: &User, id: i64) -> Result<MileageEntry> 
             .before(&old)
             .after(&entry),
     )?;
-    tx.event(
+    tx.event_for(
         "mileage.reimbursed",
         serde_json::json!({"id": id, "user_id": entry.user_id}),
+        &Audience::new()
+            .user(entry.user_id)
+            .or_can("view_all_time_entries"),
     )?;
     Ok(entry)
 }
@@ -1451,9 +1478,12 @@ pub fn create_per_diem(tx: &Tx, new: NewPerDiem) -> Result<PerDiem> {
     }
     let claim = get_per_diem(tx, id)?;
     tx.log(Change::created("per_diem", id, &claim.trip_purpose).after(&claim))?;
-    tx.event(
+    tx.event_for(
         "per_diem.created",
         serde_json::json!({"id": id, "user_id": claim.user_id}),
+        &Audience::new()
+            .user(claim.user_id)
+            .or_can("view_all_time_entries"),
     )?;
     Ok(claim)
 }
@@ -1623,9 +1653,12 @@ pub fn update_per_diem(tx: &Tx, user: &User, id: i64, edit: PerDiemEdit) -> Resu
             .before(&old)
             .after(&claim),
     )?;
-    tx.event(
+    tx.event_for(
         "per_diem.updated",
         serde_json::json!({"id": id, "user_id": claim.user_id}),
+        &Audience::new()
+            .user(claim.user_id)
+            .or_can("view_all_time_entries"),
     )?;
     Ok(claim)
 }
@@ -1634,9 +1667,12 @@ pub fn delete_per_diem(tx: &Tx, user: &User, id: i64) -> Result<()> {
     let old = editable_per_diem(tx, user, id)?;
     tx.execute("DELETE FROM per_diems WHERE id = ?1", [id])?;
     tx.log(Change::deleted("per_diem", id, &old.trip_purpose).before(&old))?;
-    tx.event(
+    tx.event_for(
         "per_diem.deleted",
         serde_json::json!({"id": id, "user_id": old.user_id}),
+        &Audience::new()
+            .user(old.user_id)
+            .or_can("view_all_time_entries"),
     )
 }
 
@@ -1655,9 +1691,12 @@ pub fn bulk_delete_per_diem(tx: &Tx, user: &User, ids: &[i64]) -> Result<BulkRes
         }
         tx.execute("DELETE FROM per_diems WHERE id = ?1", [id])?;
         tx.log(Change::deleted("per_diem", *id, &old.trip_purpose).before(&old))?;
-        tx.event(
+        tx.event_for(
             "per_diem.deleted",
             serde_json::json!({"id": id, "user_id": old.user_id}),
+            &Audience::new()
+                .user(old.user_id)
+                .or_can("view_all_time_entries"),
         )?;
         deleted += 1;
     }
@@ -1695,9 +1734,12 @@ pub fn bulk_status_per_diem(
                 .before(&old)
                 .after(&claim),
         )?;
-        tx.event(
+        tx.event_for(
             "per_diem.updated",
             serde_json::json!({"id": id, "user_id": claim.user_id}),
+            &Audience::new()
+                .user(claim.user_id)
+                .or_can("view_all_time_entries"),
         )?;
         updated += 1;
     }
@@ -1725,9 +1767,12 @@ pub fn approve_per_diem(tx: &Tx, user: &User, id: i64, notes: &str) -> Result<Pe
             .before(&old)
             .after(&claim),
     )?;
-    tx.event(
+    tx.event_for(
         "per_diem.approved",
         serde_json::json!({"id": id, "user_id": claim.user_id}),
+        &Audience::new()
+            .user(claim.user_id)
+            .or_can("view_all_time_entries"),
     )?;
     Ok(claim)
 }
@@ -1759,9 +1804,12 @@ pub fn reject_per_diem(tx: &Tx, user: &User, id: i64, reason: &str) -> Result<Pe
             .before(&old)
             .after(&claim),
     )?;
-    tx.event(
+    tx.event_for(
         "per_diem.rejected",
         serde_json::json!({"id": id, "user_id": claim.user_id}),
+        &Audience::new()
+            .user(claim.user_id)
+            .or_can("view_all_time_entries"),
     )?;
     Ok(claim)
 }
@@ -1779,9 +1827,12 @@ pub fn api_reject_per_diem(tx: &Tx, user: &User, id: i64) -> Result<PerDiem> {
             .before(&old)
             .after(&claim),
     )?;
-    tx.event(
+    tx.event_for(
         "per_diem.rejected",
         serde_json::json!({"id": id, "user_id": claim.user_id}),
+        &Audience::new()
+            .user(claim.user_id)
+            .or_can("view_all_time_entries"),
     )?;
     Ok(claim)
 }
@@ -1801,9 +1852,12 @@ pub fn mark_per_diem_reimbursed(tx: &Tx, id: i64) -> Result<PerDiem> {
             .before(&old)
             .after(&claim),
     )?;
-    tx.event(
+    tx.event_for(
         "per_diem.reimbursed",
         serde_json::json!({"id": id, "user_id": claim.user_id}),
+        &Audience::new()
+            .user(claim.user_id)
+            .or_can("view_all_time_entries"),
     )?;
     Ok(claim)
 }

@@ -175,7 +175,9 @@ async function seed() {
   const context = await browser.newContext({ baseURL: base });
   if (process.env.TWB_USER) await signIn(context);
   const post = (path, data) => context.request.post(path, { headers: { "X-TWB": "1" }, data });
-  for (const area of readdirSync("src/areas")) {
+  // When only some areas are walked, only the rows of their sample addresses are made.
+  const areas = only.length ? only : readdirSync("src/areas");
+  for (const area of areas) {
     if (existsSync(`src/areas/${area}/walk.ts`)) await (await import(`../src/areas/${area}/walk.ts`)).seed(post);
   }
   await context.close();

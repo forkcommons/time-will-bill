@@ -399,4 +399,24 @@ mod tests {
         let json = table().json(&none).unwrap().to_string();
         assert!(!json.contains("rate") && !json.contains("cost") && !json.contains("12.5"));
     }
+
+    #[test]
+    fn a_door_may_keep_the_price_column_it_names_in_csv_excel_and_json() {
+        let none = person(&[]);
+        let csv = table().csv_shows(&none, &["rate"], ',');
+        assert!(csv.starts_with("Name,Rate\r\n"), "{csv}");
+        assert!(!csv.contains("Cost"), "{csv}");
+        assert!(csv.contains("-12.5"), "{csv}");
+        let json = table().json_shows(&none, &["rate"]).unwrap().to_string();
+        assert!(json.contains("\"rate\":-12.5"), "{json}");
+        assert!(!json.contains("cost"), "{json}");
+        assert!(
+            table()
+                .xlsx_shows(&none, &["rate"])
+                .unwrap()
+                .starts_with(b"PK")
+        );
+        // The cost column stays hidden even when a price column is shown.
+        assert!(!table().csv_shows(&none, &["rate"], ',').contains("Cost"));
+    }
 }

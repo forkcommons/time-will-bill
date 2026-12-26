@@ -9,6 +9,7 @@ import ProfileSettings from "./ProfileSettings.tsx";
 import ChangePassword from "./ChangePassword.tsx";
 import RoleForm from "./RoleForm.tsx";
 import TwoFactor from "./TwoFactor.tsx";
+import UserEdit from "./UserEdit.tsx";
 import { mock } from "./mock.ts";
 
 const me: Me = {
@@ -119,4 +120,13 @@ it("changes a required password from /me, not from /profile", async () => {
   fireEvent.change(screen.getByLabelText(/^Confirm New Password/), { target: { value: "new-password-1" } });
   fireEvent.click(screen.getByRole("button", { name: "Change Password" }));
   expect(await screen.findByText("Password changed successfully. You can now continue.")).toBeTruthy();
+});
+
+it("shows the reminder time and the cost rate controls on the person page", async () => {
+  show(<UserEdit />, "/admin/users/:id", "/admin/users/1");
+  expect(await screen.findByDisplayValue("sam")).toBeTruthy();
+  expect(await screen.findByLabelText("Remind me to log time")).toBeTruthy();
+  expect(await screen.findByText("What this person costs")).toBeTruthy();
+  expect(await screen.findByText("Cost per hour")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Remove" })).toBeTruthy();
 });

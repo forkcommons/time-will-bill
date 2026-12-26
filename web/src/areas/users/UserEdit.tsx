@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router";
 import {
-  api, Avatar, Button, Card, ConfirmDelete, Data, DateText, ErrorBox, Facts, Form, LinkButton, Loading, Money,
+  api, Avatar, Button, Card, ConfirmDelete, Data, DateText, ErrorBox, Facts, Form, LinkButton, Loading,
   PageHead, Stack, t, useCan, useMe, useToast, type Values,
 } from "../../kit";
 import { RoleBadges, usersApi } from "./parts.tsx";
@@ -61,7 +61,7 @@ export default function UserEdit() {
   if (detail.isPending || roles.isPending || clients.isPending) return <Loading />;
   if (detail.error) return <ErrorBox error={detail.error} retry={() => void detail.refetch()} />;
   if (!detail.data) return null;
-  const { user, assigned_client_ids, cost_rates } = detail.data;
+  const { user, assigned_client_ids } = detail.data;
   const remind = detail.data.notification_remind_to_log;
   const remindTime = detail.data.reminder_to_log_time ?? "";
   const primary = user.roles[0]?.name ?? user.role;
@@ -162,20 +162,6 @@ export default function UserEdit() {
               </>
             )}
           </div>
-          {cost_rates.length > 0 && (
-            <Stack gap="small">
-              <h3>{t("What this person costs")}</h3>
-              <p className="muted">{t("Hourly cost is used only for internal profit reporting. It never changes a bill or a price.")}</p>
-              <ul>
-                {cost_rates.map((row) => (
-                  <li key={row.id} className="row">
-                    <span>{row.start_date ? <DateText value={row.start_date} /> : t("From the start")}</span>
-                    <Money value={row.cost_rate} />
-                  </li>
-                ))}
-              </ul>
-            </Stack>
-          )}
         </Stack>
       </Card>
       {me.user.is_admin && <CostRates userId={id} />}
