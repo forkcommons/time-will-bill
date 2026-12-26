@@ -66,7 +66,7 @@ F13581,column:user_badges.progress,
 F13582,column:user_badges.user_id,
 F13583,event:badge.awarded;test:twb-leaderboard::a_stopped_timer_or_saved_entry_awards_and_counts_the_badges,listeners on time task project and invoice events
 F13584,route:POST /api/v1/focus-sessions/{id}/cycle;test:twb-time::focus_session_runs_cycles_and_stops_its_entry,built in the time area
-F13585,event:badge.awarded,each award writes badge.awarded for the person; the leaderboard screen refreshes on it
+F13585,event:badge.awarded,"each award writes badge.awarded for the person; the leaderboard page refreshes on it (the old flash toast on other pages is not shown there)"
 F13586,route:GET /api/v1/gamification/me;test:twb-leaderboard::me_shows_the_streak_and_live_progress_of_the_catalog,
 F13587,kit:Badge;screen:/issues,priority colour through the kit Badge
 F13588,kit:Badge;screen:/issues,status colour through the kit Badge
