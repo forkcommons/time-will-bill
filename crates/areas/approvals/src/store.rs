@@ -591,7 +591,7 @@ pub fn close_period(
         tx,
         "timesheet_period.closed",
         &period,
-        twb_core::serde_json::json!({"auto_locked": false}),
+        twb_core::serde_json::json!({"auto_locked": false, "closed_by": closer_id}),
     )?;
     Ok(period)
 }
@@ -629,7 +629,7 @@ pub fn apply_auto_lock(tx: &Tx, actor_id: Option<i64>) -> Result<usize> {
             tx,
             "timesheet_period.closed",
             &period,
-            twb_core::serde_json::json!({"auto_locked": true}),
+            twb_core::serde_json::json!({"auto_locked": true, "closed_by": actor_id}),
         )?;
         count += 1;
     }
