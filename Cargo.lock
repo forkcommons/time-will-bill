@@ -5671,12 +5671,17 @@ dependencies = [
 name = "twb-monitoring"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
+ "rand 0.8.8",
  "rusqlite",
  "serde",
  "serde_json",
  "tokio",
+ "tokio-stream",
+ "tracing",
  "ts-rs",
  "twb-core",
+ "url",
 ]
 
 [[package]]
