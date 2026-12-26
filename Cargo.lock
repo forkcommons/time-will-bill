@@ -5559,7 +5559,9 @@ dependencies = [
  "serde_json",
  "tokio",
  "ts-rs",
+ "twb-clients",
  "twb-core",
+ "twb-tasks",
 ]
 
 [[package]]
