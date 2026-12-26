@@ -280,6 +280,16 @@ async fn gateways_are_created_listed_sealed_and_guarded() {
     assert_eq!(list.json["items"][0]["provider"], "stripe");
     assert_eq!(list.json["items"][0]["is_test_mode"], true);
     assert!(list.json["items"][0].get("config").is_none());
+    let page = admin
+        .get(&format!("{BASE}?per_page=1&page=2&sort=-name"))
+        .await;
+    assert_eq!(page.status, 200, "{}", page.json);
+    assert_eq!(page.json["total"], 3);
+    assert_eq!(page.json["items"].as_array().map(Vec::len), Some(1));
+    assert_eq!(page.json["items"][0]["name"], "PayPal Test");
+    let searched = admin.get(&format!("{BASE}?q=MOLLIE")).await;
+    assert_eq!(searched.json["total"], 1, "{}", searched.json);
+    assert_eq!(searched.json["items"][0]["provider"], "mollie");
 
     // Duplicate name and wrong input.
     let duplicate = admin
@@ -1651,4 +1661,242 @@ async fn starting_a_checkout_needs_a_gateway_and_the_office_web_address() {
     .await;
     assert_eq!(hook.status, 404, "{}", hook.json);
     assert_eq!(hook.json["error"], "Gateway not found");
+}
+
+// ---------------------------------------------------------------------------------------------
+// Provider error replies
+// ---------------------------------------------------------------------------------------------
+
+#[tokio::test]
+async fn provider_error_replies_and_retry_after_are_handled() {
+    // Stripe: 429 with Retry-After, 500, and a cut-off 200 body.
+    let stripe_app = app().await;
+    let admin = stripe_app.admin().await;
+    set_base(&stripe_app).await;
+    let invoice = bill(&admin, "100").await;
+    gateway(
+        &admin,
+        json!({
+            "name": "Stripe",
+            "provider": "stripe",
+            "api_key": "sk_test_example",
+            "webhook_secret": "whsec_example"
+        }),
+    )
+    .await;
+    stripe_app.stand_in(Router::new().route(
+        "/v1/checkout/sessions",
+        post(|| async {
+            (
+                StatusCode::TOO_MANY_REQUESTS,
+                [("retry-after", "7")],
+                Json(
+                    json!({"error": {"type": "rate_limit_error", "message": "Too many requests"}}),
+                ),
+            )
+        }),
+    ))
+    .await;
+    let limited = admin.post(&format!("{PAY}/{invoice}/pay"), json!({})).await;
+    assert_eq!(limited.status, 429, "{}", limited.json);
+    assert_eq!(limited.json["code"], "rate_limited");
+    assert_eq!(
+        limited
+            .headers
+            .get("retry-after")
+            .and_then(|value| value.to_str().ok()),
+        Some("7")
+    );
+
+    stripe_app.stand_in(Router::new().route(
+        "/v1/checkout/sessions",
+        post(|| async {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(
+                    json!({"error": {"type": "api_error", "code": "api_error", "message": "boom"}}),
+                ),
+            )
+        }),
+    ))
+    .await;
+    let failed = admin.post(&format!("{PAY}/{invoice}/pay"), json!({})).await;
+    assert_eq!(failed.status, 502, "{}", failed.json);
+    assert_eq!(failed.json["code"], "stripe_error");
+    assert_eq!(failed.json["error_code"], "api_error");
+
+    stripe_app
+        .stand_in(Router::new().route(
+            "/v1/checkout/sessions",
+            post(|| async { (StatusCode::OK, "not json") }),
+        ))
+        .await;
+    let cut = admin.post(&format!("{PAY}/{invoice}/pay"), json!({})).await;
+    assert_eq!(cut.status, 200, "{}", cut.json);
+    assert_eq!(cut.json["success"], false);
+    assert_eq!(cut.json["message"], "Stripe did not return a checkout URL");
+
+    // PayPal: a refused token, a 422 order, and a 500 on webhook verify.
+    let paypal_app = app().await;
+    let paypal_admin = paypal_app.admin().await;
+    set_base(&paypal_app).await;
+    let paypal_bill = bill(&paypal_admin, "100").await;
+    gateway(
+        &paypal_admin,
+        json!({
+            "name": "PayPal",
+            "provider": "paypal",
+            "is_test_mode": true,
+            "client_id": "client_example",
+            "client_secret": "secret_example",
+            "webhook_id": "WH_example"
+        }),
+    )
+    .await;
+    paypal_app
+        .stand_in(Router::new().route(
+            "/v1/oauth2/token",
+            post(|| async {
+                (
+                    StatusCode::UNAUTHORIZED,
+                    Json(
+                        json!({"name": "AUTHENTICATION_FAILURE", "message": "Invalid credentials"}),
+                    ),
+                )
+            }),
+        ))
+        .await;
+    let refused = paypal_admin
+        .post(&format!("{PAY}/{paypal_bill}/pay"), json!({}))
+        .await;
+    assert_eq!(refused.status, 200, "{}", refused.json);
+    assert_eq!(refused.json["success"], false);
+    assert_eq!(refused.json["message"], "PayPal credentials not configured");
+    paypal_app
+        .stand_in(
+            Router::new()
+                .route(
+                    "/v1/oauth2/token",
+                    post(|| async {
+                        Json(json!({
+                            "access_token": "A21_example_token",
+                            "token_type": "Bearer",
+                            "expires_in": 32400
+                        }))
+                    }),
+                )
+                .route(
+                    "/v2/checkout/orders",
+                    post(|| async {
+                        (
+                            StatusCode::UNPROCESSABLE_ENTITY,
+                            Json(json!({
+                                "name": "UNPROCESSABLE_ENTITY",
+                                "message": "The requested action could not be performed.",
+                                "debug_id": "debug-example"
+                            })),
+                        )
+                    }),
+                ),
+        )
+        .await;
+    let invalid = paypal_admin
+        .post(&format!("{PAY}/{paypal_bill}/pay"), json!({}))
+        .await;
+    assert_eq!(invalid.status, 200, "{}", invalid.json);
+    assert_eq!(invalid.json["success"], false);
+    assert_eq!(invalid.json["message"], "Failed to create PayPal order");
+    paypal_app
+        .stand_in(
+            Router::new()
+                .route(
+                    "/v1/oauth2/token",
+                    post(|| async {
+                        Json(json!({
+                            "access_token": "A21_example_token",
+                            "token_type": "Bearer",
+                            "expires_in": 32400
+                        }))
+                    }),
+                )
+                .route(
+                    "/v1/notifications/verify-webhook-signature",
+                    post(|| async {
+                        (
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            Json(json!({"name": "INTERNAL_SERVER_ERROR", "message": "boom"})),
+                        )
+                    }),
+                ),
+        )
+        .await;
+    let event = json!({
+        "id": "WH-ERR-1",
+        "event_type": "PAYMENT.CAPTURE.COMPLETED",
+        "resource": {
+            "id": "CAPERR",
+            "custom_id": paypal_bill.to_string(),
+            "amount": {"currency_code": "EUR", "value": "100.00"}
+        }
+    });
+    let down = raw(
+        &paypal_app.anonymous(),
+        "/api/v1/payment-gateways/paypal/webhook",
+        "application/json",
+        paypal_headers("transmission-err", "SHA256withRSA"),
+        event.to_string().into_bytes(),
+    )
+    .await;
+    assert_eq!(down.status, 400, "{}", down.json);
+    assert_eq!(down.json["error"], "PayPal verify call failed (500)");
+
+    // Mollie: a 429 on create and a 500 on the webhook payment lookup.
+    let mollie_app = app().await;
+    let mollie_admin = mollie_app.admin().await;
+    set_base(&mollie_app).await;
+    let mollie_bill = bill(&mollie_admin, "100").await;
+    gateway(
+        &mollie_admin,
+        json!({
+            "name": "Mollie",
+            "provider": "mollie",
+            "is_test_mode": true,
+            "api_key": "test_mollie_key"
+        }),
+    )
+    .await;
+    mollie_app
+        .stand_in(
+            Router::new()
+                .route(
+                    "/v2/payments",
+                    post(|| async { (StatusCode::TOO_MANY_REQUESTS, "slow down") }),
+                )
+                .route(
+                    "/v2/payments/{id}",
+                    get(|| async {
+                        (
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            Json(json!({"status": 500, "title": "Internal Server Error"})),
+                        )
+                    }),
+                ),
+        )
+        .await;
+    let limited = mollie_admin
+        .post(&format!("{PAY}/{mollie_bill}/pay"), json!({}))
+        .await;
+    assert_eq!(limited.status, 200, "{}", limited.json);
+    assert_eq!(limited.json["success"], false);
+    assert_eq!(limited.json["message"], "Mollie error (429): slow down");
+    let failed = raw(
+        &mollie_app.anonymous(),
+        "/api/v1/payment-gateways/mollie/webhook",
+        "application/x-www-form-urlencoded",
+        vec![],
+        b"id=tr_test1".to_vec(),
+    )
+    .await;
+    assert_eq!(failed.status, 400, "{}", failed.json);
+    assert_eq!(failed.json["error"], "Mollie payment lookup failed (500)");
 }
