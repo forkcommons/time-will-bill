@@ -69,3 +69,25 @@ async fn the_cookie_is_secure_when_the_web_address_is_https() {
         .await;
     assert!(reply.headers["set-cookie"].to_str().unwrap().contains("; Secure"));
 }
+
+fn open_doors() -> Area {
+    async fn who(c: Ctx) -> Result<Json<twb_core::serde_json::Value>> {
+        Ok(Json(json!({"person": c.user().ok().map(|u| u.id)})))
+    }
+    Area::new("doors").routes(|r| {
+        r.get("/api/v1/open", Need::public("test"), who)
+            .get("/api/v1/open-for-keys", Need::public("test").token("read:x"), who)
+            .post("/api/v1/open", Need::public("test"), who)
+    })
+}
+
+#[tokio::test]
+async fn a_key_is_a_person_on_an_open_door_only_with_the_scope_of_the_door() {
+    let app = TestApp::new(vec![open_doors()]).await;
+    let member = app.member().await;
+    let key = app.api_key(&member, &["read:x"]).await;
+    let other = app.api_key(&member, &["read:y"]).await;
+    assert_eq!(key.get("/api/v1/open").await.json["person"], json!(null));
+    assert_eq!(other.get("/api/v1/open-for-keys").await.json["person"], json!(null));
+    assert_eq!(key.get("/api/v1/open-for-keys").await.json["person"], member.user_id);
+}
