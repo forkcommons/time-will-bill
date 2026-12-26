@@ -31,7 +31,14 @@ export default function PortalInvoiceDetail() {
   const pay = async () => {
     setPayError(null);
     try {
-      await api.post(`${portalApi}/invoices/${encodeURIComponent(id)}/checkout`, {});
+      const reply = await api.post<{ success: boolean; url: string | null; message: string | null }>(`${portalApi}/invoices/${encodeURIComponent(id)}/checkout`, {});
+      if (reply.success && reply.url) {
+        window.location.assign(reply.url);
+        return;
+      }
+      const text = reply.message ?? t("Payment could not be started.");
+      setPayError(text);
+      toast(text, { tone: "bad" });
     } catch (e) {
       setPayError((e as Error).message);
       toast((e as Error).message, { tone: "bad" });

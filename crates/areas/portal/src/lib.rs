@@ -346,6 +346,7 @@ twb_core::export_types!(
     api::InvoicesReply,
     api::InvoiceReply,
     api::PayInfo,
+    api::CheckoutReply,
     api::PaymentSuccess,
     api::TimeEntriesReply,
     api::ApprovalsReply,

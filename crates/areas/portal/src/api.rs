@@ -938,36 +938,55 @@ pub struct CheckoutInput {
     pub provider: Option<String>,
 }
 
+#[derive(Debug, serde::Serialize, ts_rs::TS)]
+pub struct CheckoutReply {
+    pub success: bool,
+    pub url: Option<String>,
+    pub session_id: Option<String>,
+    pub message: Option<String>,
+}
+
+/// Starts the online payment of a bill through the onlinepay area (old `CheckoutService`).
 pub async fn invoice_checkout(
     c: Ctx,
     Path(id): Path<i64>,
     Json(input): Json<CheckoutInput>,
-) -> Result<Json<Value>> {
+) -> Result<Json<CheckoutReply>> {
     let (_, client_id) = portal_client(&c).await?;
     let provider = input.provider.clone();
-    let state = c
+    let base = c
         .read(move |r| {
             let inv = twb_bills::store::find(r, id)?
                 .filter(|i| i.client_id == client_id)
                 .ok_or_else(|| Error::not_found("Invoice not found."))?;
             if inv.payment_status == "fully_paid" {
-                return Ok("paid");
+                return Err(Error::conflict("This invoice is already paid."));
             }
-            let gateway = twb_payments::gateway::get_active_gateway(r, provider.as_deref())?;
-            Ok(if gateway.is_some() { "gateway" } else { "none" })
+            let base: String = r.setting("app_base_url")?;
+            Ok(base.trim().trim_end_matches('/').to_owned())
         })
         .await?;
-    match state {
-        "paid" => Err(Error::conflict("This invoice is already paid.")),
-        "none" => Err(Error::invalid(
-            "Online payment is not currently available. Please contact us for payment instructions.",
-        )),
-        _ => Err(Error::new(
-            StatusCode::NOT_IMPLEMENTED,
-            "not_available",
-            "Starting an online payment is not available yet. Please contact us for payment instructions.",
-        )),
+    if base.is_empty() {
+        return Err(Error::invalid(
+            "Set the web address of the program in the settings first.",
+        ));
     }
+    let success_url = format!("{base}/client-portal/payment/success?invoice_id={id}");
+    let cancel_url = format!("{base}/client-portal/invoices/{id}");
+    let result = twb_onlinepay::checkout::start_checkout(
+        &c.app,
+        id,
+        provider.as_deref(),
+        &success_url,
+        &cancel_url,
+    )
+    .await?;
+    Ok(Json(CheckoutReply {
+        success: result.success,
+        url: result.url,
+        session_id: result.session_id,
+        message: result.message,
+    }))
 }
 
 #[derive(Debug, Deserialize)]
@@ -996,47 +1015,73 @@ pub async fn payment_success(
         .and_then(|s| s.trim().parse().ok())
         .ok_or_else(|| Error::invalid("Invalid payment return."))?;
     let token = q.token.clone().filter(|t| !t.trim().is_empty());
-    let ledger_written = match token {
-        Some(token) => {
-            c.write(move |tx| {
-                let inv = twb_bills::store::find(tx, invoice_id)?
-                    .filter(|i| i.client_id == client_id)
-                    .ok_or_else(|| Error::not_found("Invoice not found."))?;
-                let Some(transaction) = twb_payments::gateway::transaction_by_ref(tx, &token)?
-                else {
-                    return Ok(false);
-                };
-                if transaction.invoice_id != invoice_id || transaction.status != "completed" {
-                    return Ok(false);
-                }
-                let provider = transaction
-                    .payment_method
-                    .clone()
-                    .filter(|p| !p.trim().is_empty())
-                    .or_else(|| {
-                        twb_payments::gateway::get_gateway(tx, transaction.gateway_id)
-                            .ok()
-                            .flatten()
-                            .map(|g| g.provider)
-                    })
-                    .unwrap_or_else(|| "gateway".to_owned());
-                let Some(actor) = User::load(tx, inv.created_by)? else {
-                    return Ok(false);
-                };
-                let created = twb_payments::gateway::ensure_payment_ledger(
-                    tx,
-                    &actor,
-                    &token,
-                    invoice_id,
-                    transaction.amount,
-                    &transaction.currency,
-                    &provider,
-                )?;
-                Ok(created.is_some())
-            })
-            .await?
+    let paypal = c
+        .read(|r| twb_payments::gateway::active_gateway_with_config(r, "paypal"))
+        .await?;
+    let has_paypal = paypal.is_some();
+    let mut ledger_written = false;
+    if let (Some(token), Some((gateway, config))) = (token.clone(), paypal) {
+        let outcome = twb_onlinepay::checkout::capture_paypal_return(
+            &c.app, &gateway, &config, &token, invoice_id,
+        )
+        .await?;
+        if !outcome.success {
+            return Err(Error::new(
+                StatusCode::BAD_GATEWAY,
+                "payment_capture_failed",
+                outcome.message.unwrap_or_else(|| {
+                    "Payment capture failed. Please contact support.".to_owned()
+                }),
+            ));
         }
-        None => false,
+        ledger_written = true;
+    }
+    let use_ledger = token.is_some() && !ledger_written && !has_paypal;
+    let ledger_written = if use_ledger {
+        match token {
+            Some(token) => {
+                c.write(move |tx| {
+                    let inv = twb_bills::store::find(tx, invoice_id)?
+                        .filter(|i| i.client_id == client_id)
+                        .ok_or_else(|| Error::not_found("Invoice not found."))?;
+                    let Some(transaction) = twb_payments::gateway::transaction_by_ref(tx, &token)?
+                    else {
+                        return Ok(false);
+                    };
+                    if transaction.invoice_id != invoice_id || transaction.status != "completed" {
+                        return Ok(false);
+                    }
+                    let provider = transaction
+                        .payment_method
+                        .clone()
+                        .filter(|p| !p.trim().is_empty())
+                        .or_else(|| {
+                            twb_payments::gateway::get_gateway(tx, transaction.gateway_id)
+                                .ok()
+                                .flatten()
+                                .map(|g| g.provider)
+                        })
+                        .unwrap_or_else(|| "gateway".to_owned());
+                    let Some(actor) = User::load(tx, inv.created_by)? else {
+                        return Ok(false);
+                    };
+                    let created = twb_payments::gateway::ensure_payment_ledger(
+                        tx,
+                        &actor,
+                        &token,
+                        invoice_id,
+                        transaction.amount,
+                        &transaction.currency,
+                        &provider,
+                    )?;
+                    Ok(created.is_some())
+                })
+                .await?
+            }
+            None => false,
+        }
+    } else {
+        ledger_written
     };
     let status = c
         .read(move |r| {

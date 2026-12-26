@@ -4,6 +4,7 @@ export type { ApprovalEntry } from "./ApprovalEntry.ts";
 export type { ApprovalReply } from "./ApprovalReply.ts";
 export type { ApprovalView } from "./ApprovalView.ts";
 export type { ApprovalsReply } from "./ApprovalsReply.ts";
+export type { CheckoutReply } from "./CheckoutReply.ts";
 export type { ClientInfo } from "./ClientInfo.ts";
 export type { CommentView } from "./CommentView.ts";
 export type { Customization } from "./Customization.ts";

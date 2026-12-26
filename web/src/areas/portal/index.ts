@@ -5,8 +5,6 @@ const module = "client_portal";
 
 export const routes: Area["routes"] = [
   { path: "/client-portal", module, load: () => import("./Dashboard.tsx") },
-  { path: "/client-portal/login", module, load: () => import("./PortalLogin.tsx") },
-  { path: "/client-portal/set-password", module, load: () => import("./SetPassword.tsx") },
   { path: "/client-portal/error", module, load: () => import("./ErrorPage.tsx") },
   { path: "/client-portal/projects", module, load: () => import("./Projects.tsx") },
   { path: "/client-portal/projects/:id/comments", module, sample: "/client-portal/projects/1/comments", load: () => import("./ProjectComments.tsx") },
@@ -24,9 +22,14 @@ export const routes: Area["routes"] = [
   { path: "/client-portal/documents", module, load: () => import("./Documents.tsx") },
   { path: "/client-portal/activity", module, load: () => import("./Activity.tsx") },
   { path: "/client-portal/reports", module, load: () => import("./Reports.tsx") },
-  { path: "/client-portal/survey/:token", module, sample: "/client-portal/survey/demo-token", load: () => import("./Survey.tsx") },
   { path: "/clients/:id/portal-customization", module, permission: "admin", sample: "/clients/1/portal-customization", load: () => import("./Customization.tsx") },
   { path: "/admin/client-surveys", permission: "admin", load: () => import("./Surveys.tsx") },
+];
+
+export const publicRoutes: Area["publicRoutes"] = [
+  { path: "/client-portal/login", module, load: () => import("./PortalLogin.tsx") },
+  { path: "/client-portal/set-password", module, load: () => import("./SetPassword.tsx") },
+  { path: "/client-portal/survey/:token", module, sample: "/client-portal/survey/demo-token", load: () => import("./Survey.tsx") },
 ];
 
 export const menu: Area["menu"] = [

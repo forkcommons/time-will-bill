@@ -328,7 +328,7 @@ export function mock(): MockRoute[] {
       if (found.payment_status === "fully_paid") return ok({ invoice_id: id, payable: false, provider: null, message: "This invoice is already paid." });
       return ok({ invoice_id: id, payable: true, provider: "stripe", message: null });
     }],
-    ["POST", "/api/v1/client-portal/invoices/:id/checkout", () => problem(501, "Starting an online payment is not available yet. Please contact us for payment instructions.", { code: "not_available" })],
+    ["POST", "/api/v1/client-portal/invoices/:id/checkout", () => ok({ success: false, url: null, session_id: null, message: "No payment gateway configured" })],
     ["GET", "/api/v1/client-portal/payment/success", ({ query }) => {
       const id = Number(query.get("invoice_id") || "1");
       const found = invoices.find((i) => i.id === id);

@@ -1971,6 +1971,8 @@ async fn payment_return_writes_the_ledger_and_pay_reports_the_gateway() {
     let a = portal_user(&app, acme).await;
     let b = portal_user(&app, bolt).await;
     let admin = app.admin().await;
+    app.write(|tx| tx.set_setting("app_base_url", "http://office.test"))
+        .await;
     let invoice = make_invoice(&admin, acme, "sent").await;
     let second = make_invoice(&admin, acme, "sent").await;
 
@@ -1984,7 +1986,9 @@ async fn payment_return_writes_the_ledger_and_pay_reports_the_gateway() {
     let no_gateway = a
         .post(&format!("{BASE}/invoices/{invoice}/checkout"), json!({}))
         .await;
-    assert_eq!(no_gateway.status, 400, "{}", no_gateway.json);
+    assert_eq!(no_gateway.status, 200, "{}", no_gateway.json);
+    assert_eq!(no_gateway.json["success"], false);
+    assert_eq!(no_gateway.json["message"], "No payment gateway configured");
     let gateway = app
         .write(|tx| {
             let now = tx.now();
@@ -2002,8 +2006,9 @@ async fn payment_return_writes_the_ledger_and_pay_reports_the_gateway() {
     let checkout = a
         .post(&format!("{BASE}/invoices/{invoice}/checkout"), json!({}))
         .await;
-    assert_eq!(checkout.status, 501, "{}", checkout.json);
-    assert_eq!(checkout.json["code"], "not_available");
+    assert_eq!(checkout.status, 200, "{}", checkout.json);
+    assert_eq!(checkout.json["success"], false);
+    assert_eq!(checkout.json["message"], "Stripe API key not configured");
     assert_eq!(
         b.get(&format!("{BASE}/invoices/{invoice}/pay"))
             .await
