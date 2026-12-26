@@ -1,0 +1,307 @@
+//! Sign-in: passwords (argon2id), sessions in the database, the limit on wrong tries, API keys.
+//!
+//! Areas that add ways to sign in (two-step, LDAP, OIDC, SAML) check the person themselves and then call
+//! [`create_session`] and [`session_cookie`].
+
+use std::collections::HashMap;
+use std::net::IpAddr;
+use std::sync::Mutex;
+
+use argon2::Argon2;
+use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString, rand_core::OsRng};
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use rand::RngCore;
+use rusqlite::OptionalExtension;
+use sha2::{Digest, Sha256};
+
+use crate::db::{Reader, Tx};
+use crate::error::{Error, Result};
+use crate::seal::hex;
+use crate::time::Instant;
+use crate::user::User;
+
+pub const SESSION_COOKIE: &str = "twb_session";
+/// Every change made with the cookie needs this header: other sites cannot send it.
+pub const CSRF_HEADER: &str = "x-twb";
+pub const MIN_PASSWORD: usize = 8;
+
+const SESSION_SECONDS: i64 = 24 * 3600;
+const REMEMBER_SECONDS: i64 = 365 * 24 * 3600;
+const WINDOW_SECONDS: i64 = 60;
+const MAX_FAILURES: i64 = 5;
+
+/// Slow on purpose: call it outside `db.write` (hash first, then store).
+pub fn hash_password(password: &str) -> Result<String> {
+    if password.chars().count() < MIN_PASSWORD {
+        return Err(Error::field("password", "Use at least 8 characters."));
+    }
+    if password.len() > 1024 {
+        return Err(Error::field("password", "This password is too long."));
+    }
+    Argon2::default()
+        .hash_password(password.as_bytes(), &SaltString::generate(&mut OsRng))
+        .map(|h| h.to_string())
+        .map_err(Error::internal)
+}
+
+/// Also takes the same time when there is no hash, so that names cannot be tried out by the clock.
+pub fn verify_password(password: &str, hash: Option<&str>) -> bool {
+    match hash.and_then(|h| PasswordHash::new(h).ok()) {
+        Some(parsed) => Argon2::default().verify_password(password.as_bytes(), &parsed).is_ok(),
+        None => {
+            let _ = Argon2::default().hash_password(password.as_bytes(), &SaltString::generate(&mut OsRng));
+            false
+        }
+    }
+}
+
+/// A long random text for links, keys and sessions.
+pub fn random_token() -> String {
+    let mut bytes = [0u8; 32];
+    rand::thread_rng().fill_bytes(&mut bytes);
+    URL_SAFE_NO_PAD.encode(bytes)
+}
+
+fn sha256(text: &str) -> String {
+    hex(&Sha256::digest(text.as_bytes()))
+}
+
+fn password_mark(hash: Option<&str>) -> String {
+    sha256(hash.unwrap_or(""))[..20].to_owned()
+}
+
+/// Starts a session and returns the text for the cookie.
+pub fn create_session(tx: &Tx, user_id: i64, remember: bool) -> Result<String> {
+    let token = random_token();
+    let now = tx.now();
+    let hash: Option<String> = tx.query_row("SELECT password_hash FROM users WHERE id = ?1", [user_id], |r| r.get(0))?;
+    let life = if remember { REMEMBER_SECONDS } else { SESSION_SECONDS };
+    tx.execute(
+        "INSERT INTO core_sessions (token_hash, user_id, password_mark, created_at, last_seen_at, expires_at,
+             remember, ip_address, user_agent) VALUES (?1, ?2, ?3, ?4, ?4, ?5, ?6, ?7, ?8)",
+        rusqlite::params![
+            sha256(&token),
+            user_id,
+            password_mark(hash.as_deref()),
+            now,
+            now.add_seconds(life),
+            remember,
+            tx.actor().ip.map(|ip| ip.to_string()),
+            tx.actor().user_agent
+        ],
+    )?;
+    tx.execute("UPDATE users SET last_login = ?1, last_seen_at = ?1 WHERE id = ?2", (now, user_id))?;
+    Ok(token)
+}
+
+/// The value of the `Set-Cookie` header. An empty token removes the cookie.
+pub fn session_cookie(token: &str, remember: bool, https: bool) -> String {
+    let mut c = format!("{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax");
+    if token.is_empty() {
+        c.push_str("; Max-Age=0");
+    } else if remember {
+        c.push_str(&format!("; Max-Age={REMEMBER_SECONDS}"));
+    }
+    if https {
+        c.push_str("; Secure");
+    }
+    c
+}
+
+pub fn end_session(tx: &Tx, token: &str) -> Result<()> {
+    tx.execute("DELETE FROM core_sessions WHERE token_hash = ?1", [sha256(token)])?;
+    Ok(())
+}
+
+/// Signs the person out everywhere, except the session with this cookie value.
+pub fn end_sessions(tx: &Tx, user_id: i64, keep: Option<&str>) -> Result<()> {
+    tx.execute(
+        "DELETE FROM core_sessions WHERE user_id = ?1 AND token_hash <> ?2",
+        (user_id, keep.map(sha256).unwrap_or_default()),
+    )?;
+    Ok(())
+}
+
+/// The person of a session, and whether "last seen" is due to be written.
+pub(crate) fn session_user(r: &Reader, token: &str) -> Result<Option<(User, bool)>> {
+    let row: Option<(i64, String, Instant, Instant, Option<String>, bool, bool)> = r
+        .query_row(
+            "SELECT s.user_id, s.password_mark, s.last_seen_at, s.expires_at, u.password_hash, u.is_active, u.portal_only
+             FROM core_sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?1",
+            [sha256(token)],
+            |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?, x.get(3)?, x.get(4)?, x.get(5)?, x.get(6)?)),
+        )
+        .optional()?;
+    let Some((user_id, mark, seen, expires, hash, active, portal_only)) = row else { return Ok(None) };
+    let now = r.now();
+    if !active || portal_only || expires <= now || mark != password_mark(hash.as_deref()) {
+        return Ok(None);
+    }
+    Ok(User::load(r, user_id)?.map(|u| (u, now.seconds_since(seen) > 300)))
+}
+
+pub(crate) fn touch_session(tx: &Tx, token: &str, user_id: i64) -> Result<()> {
+    let now = tx.now();
+    tx.execute(
+        "UPDATE core_sessions SET last_seen_at = ?1,
+             expires_at = CASE WHEN remember = 1 THEN expires_at ELSE ?2 END WHERE token_hash = ?3",
+        (now, now.add_seconds(SESSION_SECONDS), sha256(token)),
+    )?;
+    tx.execute("UPDATE users SET last_seen_at = ?1 WHERE id = ?2", (now, user_id))?;
+    Ok(())
+}
+
+/// 429 after 5 wrong tries in a minute, from one address or for one name.
+pub fn check_attempts(r: &Reader, ip: Option<IpAddr>, username: &str) -> Result<()> {
+    let since = r.now().add_seconds(-WINDOW_SECONDS);
+    let count: i64 = r.query_row(
+        "SELECT max((SELECT count(*) FROM core_login_attempts WHERE created_at > ?1 AND ip_address = ?2),
+                    (SELECT count(*) FROM core_login_attempts WHERE created_at > ?1 AND username = ?3))",
+        (since, ip.map(|i| i.to_string()).unwrap_or_default(), username),
+        |x| x.get(0),
+    )?;
+    if count >= MAX_FAILURES { Err(Error::too_many(WINDOW_SECONDS as u64)) } else { Ok(()) }
+}
+
+pub fn record_failure(tx: &Tx, ip: Option<IpAddr>, username: &str) -> Result<()> {
+    tx.execute(
+        "INSERT INTO core_login_attempts (ip_address, username, created_at) VALUES (?1, ?2, ?3)",
+        (ip.map(|i| i.to_string()).unwrap_or_default(), username, tx.now()),
+    )?;
+    Ok(())
+}
+
+/// Makes an API key `tt_...`. Only its hash is stored: show the text once.
+pub fn create_api_token(tx: &Tx, user_id: i64, name: &str, scopes: &[&str], expires_at: Option<Instant>) -> Result<(i64, String)> {
+    let token = format!("tt_{}", &random_token()[..32]);
+    tx.execute(
+        "INSERT INTO api_tokens (name, token_hash, token_prefix, user_id, scopes, created_at, expires_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        rusqlite::params![name, token_hash(tx, &token), &token[..8], user_id, scopes.join(","), tx.now(), expires_at],
+    )?;
+    Ok((tx.last_insert_rowid(), token))
+}
+
+/// How API keys and OAuth access tokens are stored.
+pub fn token_hash(r: &Reader, token: &str) -> String {
+    r.shared.sealer.mac(token)
+}
+
+/// The scope rules of the old program: `admin:all`, `*`, the scope itself, or `read:*` for `read:x`.
+pub fn scope_allows(scopes: &str, wanted: &str) -> bool {
+    let resource = wanted.split_once(':').map(|(kind, _)| format!("{kind}:*"));
+    scopes.split(',').map(str::trim).any(|s| s == "admin:all" || s == "*" || s == wanted || Some(s) == resource.as_deref())
+}
+
+pub(crate) struct KeyUser {
+    pub user: User,
+    pub scopes: String,
+    /// `None` for an OAuth access token.
+    pub key_id: Option<i64>,
+}
+
+fn address_allowed(list: &str, ip: Option<IpAddr>) -> bool {
+    let entries: Vec<&str> = list.split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
+    if entries.is_empty() {
+        return true;
+    }
+    let Some(ip) = ip else { return false };
+    entries.iter().any(|e| {
+        e.parse::<IpAddr>().is_ok_and(|a| a == ip) || e.parse::<ipnet::IpNet>().is_ok_and(|n| n.contains(&ip))
+    })
+}
+
+/// `None`: unknown, switched off, past its end, from a wrong address, or of a person who may not sign in.
+/// Keys of the client portal (with a client) are not for the office API.
+pub(crate) fn key_user(r: &Reader, token: &str, ip: Option<IpAddr>) -> Result<Option<KeyUser>> {
+    let hashes = (token_hash(r, token), sha256(token));
+    let now = r.now();
+    let found: Option<(Option<i64>, i64, String)> = if token.starts_with("tto_") {
+        r.query_row(
+            "SELECT NULL, user_id, scopes FROM oauth_access_tokens
+             WHERE token_hash IN (?1, ?2) AND revoked_at IS NULL AND expires_at > ?3",
+            (&hashes.0, &hashes.1, now),
+            |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?)),
+        )
+        .optional()?
+    } else {
+        let row: Option<(i64, i64, Option<String>, Option<String>)> = r
+            .query_row(
+                "SELECT id, user_id, scopes, ip_whitelist FROM api_tokens
+                 WHERE token_hash IN (?1, ?2) AND is_active = 1 AND client_id IS NULL
+                   AND (expires_at IS NULL OR expires_at > ?3)",
+                (&hashes.0, &hashes.1, now),
+                |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?, x.get(3)?)),
+            )
+            .optional()?;
+        row.filter(|(_, _, _, list)| address_allowed(list.as_deref().unwrap_or(""), ip))
+            .map(|(id, user, scopes, _)| (Some(id), user, scopes.unwrap_or_default()))
+    };
+    let Some((key_id, user_id, scopes)) = found else { return Ok(None) };
+    let may: bool = r.query_row("SELECT is_active = 1 AND portal_only = 0 FROM users WHERE id = ?1", [user_id], |x| x.get(0))?;
+    if !may {
+        return Ok(None);
+    }
+    Ok(User::load(r, user_id)?.map(|user| KeyUser { user, scopes, key_id }))
+}
+
+/// 100 calls a minute and 1000 an hour for each key, as the old program.
+#[derive(Default)]
+pub(crate) struct RateLimit(Mutex<HashMap<i64, Vec<i64>>>);
+
+impl RateLimit {
+    pub fn take(&self, key: i64, now: Instant) -> Result<()> {
+        let now = now.unix();
+        let mut all = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let calls = all.entry(key).or_default();
+        calls.retain(|t| *t > now - 3600);
+        if calls.len() >= 1000 || calls.iter().filter(|t| **t > now - 60).count() >= 100 {
+            return Err(Error::too_many(60));
+        }
+        calls.push(now);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scopes_follow_the_old_rules() {
+        assert!(scope_allows("read:projects", "read:projects"));
+        assert!(scope_allows("write:x, read:*", "read:users"));
+        assert!(scope_allows("admin:all", "write:users"));
+        assert!(!scope_allows("read:projects", "write:projects"));
+        assert!(!scope_allows("", "read:users"));
+    }
+
+    #[test]
+    fn a_key_can_be_limited_to_addresses() {
+        let ip = "192.0.2.7".parse().ok();
+        assert!(address_allowed("", None));
+        assert!(address_allowed("192.0.2.7", ip));
+        assert!(address_allowed("198.51.100.1, 192.0.2.0/24", ip));
+        assert!(!address_allowed("198.51.100.1", ip));
+        assert!(!address_allowed("192.0.2.0/24", None));
+    }
+
+    #[test]
+    fn passwords_are_checked_against_their_hash() {
+        let hash = hash_password("a-test-password").unwrap();
+        assert!(hash.starts_with("$argon2id$"));
+        assert!(verify_password("a-test-password", Some(&hash)));
+        assert!(!verify_password("another-password", Some(&hash)));
+        assert!(!verify_password("a-test-password", None));
+        assert!(hash_password("short").is_err());
+    }
+
+    #[test]
+    fn the_cookie_has_the_safe_flags() {
+        let c = session_cookie("abc", false, true);
+        assert!(c.contains("HttpOnly") && c.contains("SameSite=Lax") && c.contains("Secure") && !c.contains("Max-Age"));
+        assert!(!session_cookie("abc", true, false).contains("Secure"));
+        assert!(session_cookie("", false, false).contains("Max-Age=0"));
+    }
+}

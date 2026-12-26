@@ -1,0 +1,307 @@
+//! The doors of the base itself: health, first setup, sign-in, who am I, live updates, API description;
+//! and the settings and jobs that the base needs.
+
+use std::convert::Infallible;
+
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
+use axum::response::{IntoResponse, Response};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::auth;
+use crate::db::{Change, Reader};
+use crate::error::{Error, Result};
+use crate::modules;
+use crate::registry::{Area, Job, Need};
+use crate::settings::Setting;
+use crate::time::zone;
+use crate::user::User;
+use crate::web::{Ctx, Json, cookie};
+
+const SETTINGS: &[Setting] = &[
+    Setting::text("company_name", "", "Office name").public(),
+    Setting::text("timezone", "Europe/Rome", "Time zone of the office").public(),
+    Setting::text("currency", "EUR", "Currency").public(),
+    Setting::text("date_format", "YYYY-MM-DD", "Date format").public(),
+    Setting::choice("time_format", &["24h", "12h"], "24h", "Time format").public(),
+    Setting::text("app_base_url", "", "Web address of the program"),
+    Setting::text("disabled_module_ids", "[]", "Switched off modules"),
+    Setting::text("trusted_proxies", "", "Addresses of proxies in front of the program"),
+    Setting::bool("allow_private_addresses", false, "Allow calls to addresses in your own network"),
+    Setting::bool("mail_enabled", false, "Send mail"),
+    Setting::text("mail_server", "", "Mail server"),
+    Setting::int("mail_port", "587", "Mail server port"),
+    Setting::bool("mail_use_tls", true, "Use STARTTLS"),
+    Setting::bool("mail_use_ssl", false, "Use TLS from the start"),
+    Setting::text("mail_username", "", "Mail user name"),
+    Setting::secret("mail_password", "Mail password"),
+    Setting::text("mail_default_sender", "", "Sender address"),
+];
+
+pub(crate) fn core_area() -> Area {
+    Area::new("core")
+        .settings(SETTINGS)
+        .routes(|r| {
+            r.get("/api/v1/health", Need::public("watching that the program runs").before_setup(), health)
+                .get("/api/v1/setup/state", Need::public("the screen must know if setup is needed").before_setup(), setup_state)
+                .post("/api/v1/setup", Need::public("makes the first admin; local or with the code").before_setup(), setup)
+                .post("/api/v1/auth/login", Need::public("sign-in"), login)
+                .post("/api/v1/auth/logout", Need::public("sign-out"), logout)
+                .get("/api/v1/me", Need::signed_in(), me)
+                .get("/api/v1/live", Need::signed_in(), live)
+                .get("/api/v1/openapi.json", Need::signed_in(), openapi)
+        })
+        .job(Job::every("core.mail", 30, |app| async move { crate::mail::send_queue(&app).await.map(|_| ()) }))
+        .job(Job::daily("core.cleanup", 3, 10, |app| async move {
+            let now = app.now();
+            app.write(move |tx| {
+                tx.execute("DELETE FROM core_sessions WHERE expires_at < ?1", [now])?;
+                tx.execute("DELETE FROM core_login_attempts WHERE created_at < ?1", [now.add_seconds(-86_400)])?;
+                tx.execute("DELETE FROM core_events WHERE done_at < ?1", [now.add_seconds(-30 * 86_400)])?;
+                Ok(())
+            })
+            .await
+        }))
+}
+
+async fn health(c: Ctx) -> Result<Json<Value>> {
+    c.read(|r| Ok(r.query_row("SELECT 1", [], |_| Ok(()))?)).await?;
+    Ok(Json(json!({"status": "ok", "version": env!("CARGO_PKG_VERSION")})))
+}
+
+async fn setup_state(c: Ctx) -> Result<Json<Value>> {
+    let needed = !c.app.has_user().await?;
+    Ok(Json(json!({"needed": needed, "code_required": needed && !c.local})))
+}
+
+fn need_header(headers: &HeaderMap) -> Result<()> {
+    if headers.contains_key(auth::CSRF_HEADER) {
+        Ok(())
+    } else {
+        Err(Error::new(StatusCode::FORBIDDEN, "missing_header", "Reload the page and try again."))
+    }
+}
+
+fn clean_username(text: &str) -> String {
+    text.trim().to_lowercase()
+}
+
+fn check_username(name: &str) -> Result<()> {
+    let fits = !name.is_empty() && name.len() <= 100 && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b));
+    if fits { Ok(()) } else { Err(Error::field("username", "Use letters, digits, dot, dash or underscore.")) }
+}
+
+fn me_value(r: &Reader, user: &User) -> Result<Value> {
+    let disabled: String = r.setting("disabled_module_ids")?;
+    let disabled = serde_json::from_str(&disabled).unwrap_or_default();
+    let who = modules::Who {
+        is_admin: user.is_admin,
+        is_super_admin: user.is_super_admin,
+        hidden_by_role: &user.hidden_modules_by_role,
+    };
+    let enabled: Vec<&str> = modules::MODULES.iter().map(|m| m.id).filter(|id| modules::is_enabled(id, &disabled, &who)).collect();
+    let mut settings = serde_json::Map::new();
+    for s in r.registry().settings.values().filter(|s| s.public && !s.person) {
+        settings.insert(s.key.to_owned(), Value::String(r.setting(s.key)?));
+    }
+    let change: bool = r.query_row("SELECT password_change_required FROM users WHERE id = ?1", [user.id], |x| x.get(0))?;
+    Ok(json!({
+        "user": {
+            "id": user.id,
+            "username": user.username,
+            "full_name": user.full_name,
+            "display_name": user.display_name(),
+            "email": user.email,
+            "role": user.role,
+            "roles": user.roles,
+            "is_admin": user.is_admin,
+            "timezone": r.zone_of(user)?.name(),
+            "week_start_day": user.week_start_day,
+            "language": user.language,
+            "theme": user.theme,
+            "password_change_required": change,
+        },
+        "permissions": user.permissions,
+        "modules": enabled,
+        "settings": settings,
+    }))
+}
+
+async fn me(c: Ctx) -> Result<Json<Value>> {
+    let user = c.user()?;
+    c.read(move |r| me_value(r, &user)).await.map(Json)
+}
+
+/// The reply after sign-in: the cookie and the same content as `GET /api/v1/me`.
+async fn signed_in(c: &Ctx, user_id: i64, token: String, remember: bool) -> Result<Response> {
+    let me = c
+        .read(move |r| me_value(r, &User::load(r, user_id)?.ok_or_else(Error::unauthorized)?))
+        .await?;
+    let cookie = auth::session_cookie(&token, remember, c.https);
+    Ok(([(header::SET_COOKIE, cookie)], Json(me)).into_response())
+}
+
+#[derive(Deserialize)]
+struct Setup {
+    company_name: String,
+    username: String,
+    password: String,
+    #[serde(default)]
+    currency: Option<String>,
+    #[serde(default)]
+    timezone: Option<String>,
+    #[serde(default)]
+    code: Option<String>,
+}
+
+async fn setup(c: Ctx, headers: HeaderMap, Json(input): Json<Setup>) -> Result<Response> {
+    need_header(&headers)?;
+    let done = || Error::conflict("The setup is done already.");
+    if c.app.has_user().await? {
+        return Err(done());
+    }
+    if !c.local && input.code.as_deref().map(str::trim) != Some(c.app.setup_code()) {
+        let ip = c.ip;
+        c.write(move |tx| {
+            auth::check_attempts(tx, ip, "setup")?;
+            auth::record_failure(tx, ip, "setup")
+        })
+        .await?;
+        return Err(Error::field("code", "Enter the code from the log file of the program."));
+    }
+    let username = clean_username(&input.username);
+    check_username(&username)?;
+    let company = input.company_name.trim().to_owned();
+    if company.is_empty() {
+        return Err(Error::field("company_name", "Enter the name of your office."));
+    }
+    let currency = input.currency.unwrap_or_else(|| "EUR".into()).trim().to_ascii_uppercase();
+    if currency.len() != 3 || !currency.bytes().all(|b| b.is_ascii_uppercase()) {
+        return Err(Error::field("currency", "Enter a currency code, like EUR or USD."));
+    }
+    let timezone = input.timezone.unwrap_or_else(|| "UTC".into());
+    zone(&timezone).map_err(|e| Error::field("timezone", e.message))?;
+    let password = input.password;
+    let hash = tokio::task::spawn_blocking(move || auth::hash_password(&password)).await.map_err(Error::internal)??;
+    let (id, token) = c
+        .write(move |tx| {
+            let users: i64 = tx.query_row("SELECT count(*) FROM users", [], |x| x.get(0))?;
+            if users > 0 {
+                return Err(done());
+            }
+            tx.execute(
+                "INSERT INTO users (username, role, password_hash, created_at) VALUES (?1, 'admin', ?2, ?3)",
+                (&username, hash, tx.now()),
+            )?;
+            let id = tx.last_insert_rowid();
+            tx.execute(
+                "INSERT INTO user_roles (user_id, role_id, assigned_at) SELECT ?1, id, ?2 FROM roles WHERE name = 'super_admin'",
+                (id, tx.now()),
+            )?;
+            tx.set_setting("company_name", &company)?;
+            tx.set_setting("currency", &currency)?;
+            tx.set_setting("timezone", &timezone)?;
+            let off: Vec<&str> = modules::MODULES.iter().filter(|m| !m.default_enabled).map(|m| m.id).collect();
+            tx.set_setting("disabled_module_ids", &serde_json::to_string(&off)?)?;
+            tx.log(Change::created("user", id, &username).describe("First administrator"))?;
+            Ok((id, auth::create_session(tx, id, false)?))
+        })
+        .await?;
+    let mut response = signed_in(&c, id, token, false).await?;
+    *response.status_mut() = StatusCode::CREATED;
+    Ok(response)
+}
+
+#[derive(Deserialize)]
+struct Login {
+    username: String,
+    password: String,
+    #[serde(default)]
+    remember: bool,
+}
+
+async fn login(c: Ctx, headers: HeaderMap, Json(input): Json<Login>) -> Result<Response> {
+    need_header(&headers)?;
+    let username: String = clean_username(&input.username).chars().take(100).collect();
+    let (name, ip) = (username.clone(), c.ip);
+    // The try is counted before the password is checked, so that many at once do not get past the limit.
+    let attempt = c
+        .write(move |tx| {
+            auth::check_attempts(tx, ip, &name)?;
+            auth::record_failure(tx, ip, &name)?;
+            Ok(tx.last_insert_rowid())
+        })
+        .await?;
+    let name = username.clone();
+    let found: Option<(i64, Option<String>, bool, bool)> = c
+        .read(move |r| {
+            let mut q = r.prepare("SELECT id, password_hash, is_active = 1 AND portal_only = 0, two_factor_enabled FROM users WHERE username = ?1")?;
+            let mut rows = q.query_map([name], |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?, x.get(3)?)))?;
+            Ok(rows.next().transpose()?)
+        })
+        .await?;
+    let hash = found.as_ref().and_then(|f| f.1.clone());
+    let password = input.password;
+    let right = tokio::task::spawn_blocking(move || auth::verify_password(&password, hash.as_deref()))
+        .await
+        .map_err(Error::internal)?;
+    let wrong = || Error::new(StatusCode::UNAUTHORIZED, "wrong_login", "Wrong user name or password.");
+    let Some((id, _, may, two_step)) = found.filter(|_| right) else { return Err(wrong()) };
+    if !may {
+        return Err(wrong());
+    }
+    if two_step {
+        // Never a session with the password alone. The second step is part of the area `users`.
+        return Err(Error::new(StatusCode::UNAUTHORIZED, "two_factor_required", "Enter the code of your second step."));
+    }
+    let remember = input.remember;
+    let actor = crate::db::Actor { user_id: Some(id), ..c.actor() };
+    let token = c
+        .app
+        .write_as(actor, move |tx| {
+            tx.execute("DELETE FROM core_login_attempts WHERE id = ?1", [attempt])?;
+            tx.log(Change::new("login", "user", id, username))?;
+            auth::create_session(tx, id, remember)
+        })
+        .await?;
+    signed_in(&c, id, token, remember).await
+}
+
+async fn logout(c: Ctx, headers: HeaderMap) -> Result<Response> {
+    need_header(&headers)?;
+    if let Some(token) = cookie(&headers, auth::SESSION_COOKIE) {
+        c.write(move |tx| auth::end_session(tx, &token)).await?;
+    }
+    let gone = auth::session_cookie("", false, c.https);
+    Ok(([(header::SET_COOKIE, gone)], StatusCode::NO_CONTENT).into_response())
+}
+
+/// Server-sent events: `data: {"name":"weekly_goal.created","id":7}`. The screen loads again what it shows.
+async fn live(c: Ctx) -> Response {
+    let (send, receive) = tokio::sync::mpsc::channel::<Result<SseEvent, Infallible>>(64);
+    let mut messages = c.app.live();
+    let mut stop = c.app.stopped();
+    tokio::spawn(async move {
+        loop {
+            let text = tokio::select! {
+                m = messages.recv() => match m {
+                    Ok(m) => serde_json::to_string(&m).unwrap_or_default(),
+                    // Some were missed: load everything again.
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => r#"{"name":"reload","id":null}"#.to_owned(),
+                    Err(_) => return,
+                },
+                _ = stop.wait_for(|s| *s) => return,
+                _ = send.closed() => return,
+            };
+            if send.send(Ok(SseEvent::default().data(text))).await.is_err() {
+                return;
+            }
+        }
+    });
+    Sse::new(tokio_stream::wrappers::ReceiverStream::new(receive)).keep_alive(KeepAlive::default()).into_response()
+}
+
+async fn openapi(c: Ctx) -> Json<Value> {
+    Json(crate::describe::openapi(c.app.registry()))
+}

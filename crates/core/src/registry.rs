@@ -1,0 +1,397 @@
+//! What each area brings: routes, permissions, settings, jobs, events, price keys, listeners.
+//!
+//! ```ignore
+//! pub fn area() -> Area {
+//!     Area::new("goals")
+//!         .module("weekly_goals")
+//!         .routes(|r| r.get("/api/v1/weekly-goals", Need::signed_in().token("read:users"), list))
+//!         .events(&["weekly_goal.created"])
+//! }
+//! ```
+
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+
+use axum::handler::Handler;
+use axum::routing::{MethodFilter, MethodRouter, on};
+use serde::Serialize;
+
+use crate::app::App;
+use crate::error::Result;
+use crate::events::Event;
+use crate::modules::module;
+use crate::settings::Setting;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Rule {
+    Public(&'static str),
+    SignedIn,
+    Admin,
+    Permission(&'static str),
+    AnyPermission(&'static [&'static str]),
+}
+
+/// Who may use a route. Every route has one.
+#[derive(Debug, Clone, Copy)]
+pub struct Need {
+    pub rule: Rule,
+    /// The scope an API key needs. Without one, API keys cannot use the route.
+    pub token: Option<&'static str>,
+    pub module: Option<&'static str>,
+    pub(crate) before_setup: bool,
+}
+
+impl Need {
+    const fn new(rule: Rule) -> Self {
+        Self { rule, token: None, module: None, before_setup: false }
+    }
+
+    /// No sign-in. Say why, for the list of open doors. The handler checks what it needs itself.
+    pub const fn public(reason: &'static str) -> Self {
+        Self::new(Rule::Public(reason))
+    }
+
+    pub const fn signed_in() -> Self {
+        Self::new(Rule::SignedIn)
+    }
+
+    pub const fn admin() -> Self {
+        Self::new(Rule::Admin)
+    }
+
+    pub const fn perm(permission: &'static str) -> Self {
+        Self::new(Rule::Permission(permission))
+    }
+
+    pub const fn any(permissions: &'static [&'static str]) -> Self {
+        Self::new(Rule::AnyPermission(permissions))
+    }
+
+    pub const fn token(mut self, scope: &'static str) -> Self {
+        self.token = Some(scope);
+        self
+    }
+
+    /// The module of this route, when it differs from the module of the area.
+    pub const fn module(mut self, id: &'static str) -> Self {
+        self.module = Some(id);
+        self
+    }
+
+    pub(crate) const fn before_setup(mut self) -> Self {
+        self.before_setup = true;
+        self
+    }
+}
+
+pub(crate) struct Route {
+    pub method: &'static str,
+    pub path: &'static str,
+    pub need: Need,
+    pub handler: MethodRouter<App>,
+}
+
+#[derive(Default)]
+pub struct Routes(Vec<Route>);
+
+macro_rules! method {
+    ($fn:ident, $name:literal, $filter:ident) => {
+        /// The path is the whole path; a variable part is written `{id}`.
+        pub fn $fn<H, T>(&mut self, path: &'static str, need: Need, handler: H) -> &mut Self
+        where
+            H: Handler<T, App>,
+            T: 'static,
+        {
+            self.0.push(Route { method: $name, path, need, handler: on(MethodFilter::$filter, handler) });
+            self
+        }
+    };
+}
+
+impl Routes {
+    method!(get, "GET", GET);
+    method!(post, "POST", POST);
+    method!(put, "PUT", PUT);
+    method!(patch, "PATCH", PATCH);
+    method!(delete, "DELETE", DELETE);
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct Permission {
+    pub name: &'static str,
+    pub description: &'static str,
+    pub category: &'static str,
+    /// The roles that get it: "admin", "manager", "user", "viewer", "subcontractor". `super_admin` has all.
+    pub roles: &'static [&'static str],
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+pub enum Schedule {
+    /// Every so many seconds.
+    Every(u32),
+    /// Once a day, from this time of the office clock.
+    Daily { hour: u32, minute: u32 },
+}
+
+pub(crate) type BoxFuture = Pin<Box<dyn Future<Output = Result<()>> + Send>>;
+
+/// A clock job. It must be safe to run twice.
+#[derive(Clone)]
+pub struct Job {
+    pub name: &'static str,
+    pub schedule: Schedule,
+    pub(crate) run: Arc<dyn Fn(App) -> BoxFuture + Send + Sync>,
+}
+
+impl Job {
+    fn new<F, Fut>(name: &'static str, schedule: Schedule, run: F) -> Job
+    where
+        F: Fn(App) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<()>> + Send + 'static,
+    {
+        Job { name, schedule, run: Arc::new(move |app| Box::pin(run(app))) }
+    }
+
+    pub fn every<F, Fut>(name: &'static str, seconds: u32, run: F) -> Job
+    where
+        F: Fn(App) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<()>> + Send + 'static,
+    {
+        Job::new(name, Schedule::Every(seconds), run)
+    }
+
+    pub fn daily<F, Fut>(name: &'static str, hour: u32, minute: u32, run: F) -> Job
+    where
+        F: Fn(App) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<()>> + Send + 'static,
+    {
+        Job::new(name, Schedule::Daily { hour, minute }, run)
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct Listener {
+    pub pattern: &'static str,
+    pub run: Arc<dyn Fn(App, Event) -> BoxFuture + Send + Sync>,
+}
+
+impl Listener {
+    pub fn matches(&self, name: &str) -> bool {
+        match self.pattern.strip_suffix('*') {
+            Some(start) => name.starts_with(start),
+            None => name == self.pattern,
+        }
+    }
+}
+
+/// Everything one area brings.
+pub struct Area {
+    pub name: &'static str,
+    module: Option<&'static str>,
+    routes: Routes,
+    permissions: Vec<Permission>,
+    settings: Vec<Setting>,
+    jobs: Vec<Job>,
+    events: Vec<&'static str>,
+    price_keys: Vec<&'static str>,
+    cost_keys: Vec<&'static str>,
+    listeners: Vec<Listener>,
+}
+
+impl Area {
+    pub fn new(name: &'static str) -> Area {
+        Area {
+            name,
+            module: None,
+            routes: Routes::default(),
+            permissions: Vec::new(),
+            settings: Vec::new(),
+            jobs: Vec::new(),
+            events: Vec::new(),
+            price_keys: Vec::new(),
+            cost_keys: Vec::new(),
+            listeners: Vec::new(),
+        }
+    }
+
+    /// The module that switches the routes of this area on and off (see `MODULES`).
+    pub fn module(mut self, id: &'static str) -> Area {
+        self.module = Some(id);
+        self
+    }
+
+    pub fn routes(mut self, f: impl FnOnce(&mut Routes) -> &mut Routes) -> Area {
+        f(&mut self.routes);
+        self
+    }
+
+    pub fn permission(mut self, permission: Permission) -> Area {
+        self.permissions.push(permission);
+        self
+    }
+
+    pub fn settings(mut self, list: &[Setting]) -> Area {
+        self.settings.extend_from_slice(list);
+        self
+    }
+
+    pub fn job(mut self, job: Job) -> Area {
+        self.jobs.push(job);
+        self
+    }
+
+    pub fn events(mut self, names: &[&'static str]) -> Area {
+        self.events.extend_from_slice(names);
+        self
+    }
+
+    /// JSON keys of this area that show a price or an amount. Hidden without `see_prices`.
+    pub fn price_keys(mut self, keys: &[&'static str]) -> Area {
+        self.price_keys.extend_from_slice(keys);
+        self
+    }
+
+    /// JSON keys of this area that show a cost or a profit. Hidden without `see_costs`.
+    pub fn cost_keys(mut self, keys: &[&'static str]) -> Area {
+        self.cost_keys.extend_from_slice(keys);
+        self
+    }
+
+    /// Runs after a commit, for events with this name (`"invoice.paid"`, `"invoice.*"`, `"*"`). It may run
+    /// more than once for one event.
+    pub fn listen<F, Fut>(mut self, pattern: &'static str, run: F) -> Area
+    where
+        F: Fn(App, Event) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<()>> + Send + 'static,
+    {
+        self.listeners.push(Listener { pattern, run: Arc::new(move |app, e| Box::pin(run(app, e))) });
+        self
+    }
+}
+
+/// Keys whose meaning is the same everywhere; hidden in the reply of every area.
+const ALWAYS_PRICE: [&str; 6] = ["hourly_rate", "billable_rate", "default_hourly_rate", "unit_price", "billable_amount", "budget_amount"];
+const ALWAYS_COST: [&str; 4] = ["cost_rate", "cost_amount", "labor_cost", "cost_per_hour"];
+
+/// The hidden keys of the routes of one area.
+pub(crate) struct Keys {
+    pub price: HashSet<&'static str>,
+    pub cost: HashSet<&'static str>,
+}
+
+/// All areas together.
+pub struct Registry {
+    pub(crate) routes: Vec<(Route, Arc<Keys>, &'static str)>,
+    pub permissions: BTreeMap<&'static str, Permission>,
+    pub settings: BTreeMap<&'static str, Setting>,
+    pub(crate) jobs: Vec<Job>,
+    pub events: BTreeSet<&'static str>,
+    pub(crate) listeners: Vec<Listener>,
+    pub(crate) all_price_keys: HashSet<&'static str>,
+    pub(crate) all_cost_keys: HashSet<&'static str>,
+    pub(crate) settings_columns: HashSet<String>,
+    pub(crate) user_columns: HashSet<String>,
+}
+
+impl Registry {
+    /// Puts the areas together. A mistake in a declaration is an error here, at the start and in every test.
+    pub(crate) fn build(areas: Vec<Area>) -> Result<Registry, String> {
+        let mut r = Registry {
+            routes: Vec::new(),
+            permissions: BTreeMap::new(),
+            settings: BTreeMap::new(),
+            jobs: Vec::new(),
+            events: BTreeSet::new(),
+            listeners: Vec::new(),
+            all_price_keys: ALWAYS_PRICE.into(),
+            all_cost_keys: ALWAYS_COST.into(),
+            settings_columns: HashSet::new(),
+            user_columns: HashSet::new(),
+        };
+        for (name, description, category) in crate::seed_data::PERMISSIONS.iter().copied() {
+            r.permissions.insert(name, Permission { name, description, category, roles: &[] });
+        }
+        let mut seen = HashSet::new();
+        let mut used = Vec::new();
+        for area in areas {
+            let name = area.name;
+            for p in area.permissions {
+                if r.permissions.insert(p.name, p).is_some() {
+                    return Err(format!("{name}: permission {} is declared twice", p.name));
+                }
+            }
+            for s in area.settings {
+                if r.settings.insert(s.key, s).is_some() {
+                    return Err(format!("{name}: setting {} is declared twice", s.key));
+                }
+                used.push((name, Rule::Permission(s.changed_by)));
+            }
+            for job in area.jobs {
+                if r.jobs.iter().any(|j| j.name == job.name) {
+                    return Err(format!("{name}: job {} is declared twice", job.name));
+                }
+                r.jobs.push(job);
+            }
+            for e in area.events {
+                if !r.events.insert(e) {
+                    return Err(format!("{name}: event {e} is declared twice"));
+                }
+            }
+            r.listeners.extend(area.listeners);
+            r.all_price_keys.extend(&area.price_keys);
+            r.all_cost_keys.extend(&area.cost_keys);
+            let mut keys = Keys { price: ALWAYS_PRICE.into(), cost: ALWAYS_COST.into() };
+            keys.price.extend(&area.price_keys);
+            keys.cost.extend(&area.cost_keys);
+            let keys = Arc::new(keys);
+            for mut route in area.routes.0 {
+                route.need.module = route.need.module.or(area.module);
+                if !seen.insert((route.method, route.path)) {
+                    return Err(format!("{name}: {} {} is declared twice", route.method, route.path));
+                }
+                if !route.path.starts_with('/') {
+                    return Err(format!("{name}: {} must start with /", route.path));
+                }
+                if let Some(id) = route.need.module
+                    && module(id).is_none()
+                {
+                    return Err(format!("{name}: there is no module {id}"));
+                }
+                used.push((name, route.need.rule));
+                r.routes.push((route, keys.clone(), name));
+            }
+        }
+        for (area, rule) in used {
+            let wanted: &[&str] = match &rule {
+                Rule::Permission(p) => std::slice::from_ref(p),
+                Rule::AnyPermission(list) => list,
+                _ => &[],
+            };
+            if let Some(p) = wanted.iter().find(|p| !r.permissions.contains_key(**p)) {
+                return Err(format!("{area}: there is no permission {p}"));
+            }
+        }
+        Ok(r)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn door() {}
+
+    fn fails(area: Area) -> String {
+        Registry::build(vec![area]).map(|_| ()).unwrap_err()
+    }
+
+    #[test]
+    fn a_wrong_declaration_stops_the_start() {
+        assert!(fails(Area::new("a").routes(|r| r.get("/x", Need::perm("no_such"), door))).contains("no_such"));
+        assert!(fails(Area::new("a").module("nope").routes(|r| r.get("/x", Need::signed_in(), door))).contains("nope"));
+        assert!(fails(Area::new("a").routes(|r| r.get("/x", Need::signed_in(), door).get("/x", Need::admin(), door))).contains("twice"));
+        assert!(Registry::build(vec![Area::new("a").routes(|r| r.get("/x", Need::perm("view_projects"), door))]).is_ok());
+    }
+}

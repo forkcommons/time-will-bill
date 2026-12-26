@@ -1,0 +1,38 @@
+[package]
+name = "twb-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# `testing::TestApp`, for the tests of the areas and the server.
+testing = []
+
+[dependencies]
+twb-schema.workspace = true
+argon2.workspace = true
+axum.workspace = true
+base64.workspace = true
+chacha20poly1305.workspace = true
+chrono.workspace = true
+chrono-tz.workspace = true
+hmac.workspace = true
+ipnet.workspace = true
+lettre.workspace = true
+rand.workspace = true
+reqwest.workspace = true
+rusqlite.workspace = true
+rust_xlsxwriter.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+tokio-stream.workspace = true
+tower.workspace = true
+tracing.workspace = true
+ts-rs.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+twb-core = { path = ".", features = ["testing"] }

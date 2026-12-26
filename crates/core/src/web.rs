@@ -1,0 +1,444 @@
+//! From the registry to HTTP: who may pass each route, hidden prices, and the extractors for handlers.
+
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::sync::Arc;
+
+use axum::Router;
+use axum::body::{Body, to_bytes};
+use axum::extract::{ConnectInfo, DefaultBodyLimit, FromRequest, FromRequestParts, Multipart, State};
+use axum::http::{HeaderMap, Method, StatusCode, header, request::Parts};
+use axum::middleware::{Next, from_fn_with_state};
+use axum::response::{IntoResponse, Response};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+
+use crate::app::App;
+use crate::auth;
+use crate::db::{Actor, Reader, Tx};
+use crate::error::{Error, Result};
+use crate::modules;
+use crate::registry::{Keys, Need, Rule};
+use crate::time::Date;
+use crate::user::User;
+
+const MAX_BODY: usize = 20 * 1024 * 1024;
+
+/// What a handler knows about the request. Take it as the first argument.
+#[derive(Clone)]
+pub struct Ctx {
+    pub app: App,
+    user: Option<Arc<User>>,
+    pub ip: Option<IpAddr>,
+    pub user_agent: Option<String>,
+    /// The browser runs on this computer (no proxy in between).
+    pub local: bool,
+    pub https: bool,
+    pub path: String,
+}
+
+impl Ctx {
+    /// The signed-in person; 401 on a public route without one.
+    pub fn user(&self) -> Result<Arc<User>> {
+        self.user.clone().ok_or_else(Error::unauthorized)
+    }
+
+    pub fn actor(&self) -> Actor {
+        Actor {
+            user_id: self.user.as_ref().map(|u| u.id),
+            ip: self.ip,
+            user_agent: self.user_agent.clone(),
+            path: Some(self.path.clone()),
+        }
+    }
+
+    pub async fn read<T, F>(&self, f: F) -> Result<T>
+    where
+        F: FnOnce(&Reader) -> Result<T> + Send + 'static,
+        T: Send + 'static,
+    {
+        self.app.read(f).await
+    }
+
+    /// One transaction for the whole action, logged under this person.
+    pub async fn write<T, F>(&self, f: F) -> Result<T>
+    where
+        F: FnOnce(&Tx) -> Result<T> + Send + 'static,
+        T: Send + 'static,
+    {
+        self.app.write_as(self.actor(), f).await
+    }
+
+    /// Today where this person is.
+    pub async fn today(&self) -> Result<Date> {
+        let user = self.user()?;
+        self.read(move |r| r.today_for(&user)).await
+    }
+}
+
+impl<S: Send + Sync> FromRequestParts<S> for Ctx {
+    type Rejection = Error;
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Ctx> {
+        parts.extensions.get::<Ctx>().cloned().ok_or_else(|| Error::internal("route outside the registry"))
+    }
+}
+
+/// The JSON body, or the reply; errors have the usual shape.
+pub struct Json<T>(pub T);
+
+impl<T: DeserializeOwned, S: Send + Sync> FromRequest<S> for Json<T> {
+    type Rejection = Error;
+    async fn from_request(req: axum::extract::Request, state: &S) -> Result<Self> {
+        match axum::Json::<T>::from_request(req, state).await {
+            Ok(axum::Json(v)) => Ok(Json(v)),
+            Err(e) if e.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+                Err(Error::new(StatusCode::PAYLOAD_TOO_LARGE, "too_large", "This is too large."))
+            }
+            Err(e) => Err(Error::invalid(e.body_text())),
+        }
+    }
+}
+
+impl<T: Serialize> IntoResponse for Json<T> {
+    fn into_response(self) -> Response {
+        axum::Json(self.0).into_response()
+    }
+}
+
+/// The query string.
+pub struct Query<T>(pub T);
+
+impl<T: DeserializeOwned, S: Send + Sync> FromRequestParts<S> for Query<T> {
+    type Rejection = Error;
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self> {
+        match axum::extract::Query::<T>::from_request_parts(parts, state).await {
+            Ok(q) => Ok(Query(q.0)),
+            Err(e) => Err(Error::invalid(e.body_text())),
+        }
+    }
+}
+
+/// The `{..}` parts of the path. A part that does not fit is "not found".
+pub struct Path<T>(pub T);
+
+impl<T: DeserializeOwned + Send, S: Send + Sync> FromRequestParts<S> for Path<T> {
+    type Rejection = Error;
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self> {
+        match axum::extract::Path::<T>::from_request_parts(parts, state).await {
+            Ok(p) => Ok(Path(p.0)),
+            Err(_) => Err(Error::not_found("Not found.")),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct UploadedFile {
+    pub field: String,
+    pub name: String,
+    pub bytes: Vec<u8>,
+}
+
+/// A form with files (`multipart/form-data`). Check and store the files with `app.files()`.
+#[derive(Debug, Default)]
+pub struct Upload {
+    pub fields: BTreeMap<String, String>,
+    pub files: Vec<UploadedFile>,
+}
+
+impl<S: Send + Sync> FromRequest<S> for Upload {
+    type Rejection = Error;
+    async fn from_request(req: axum::extract::Request, state: &S) -> Result<Self> {
+        let bad = |_| Error::invalid("The upload could not be read, or it is too large.");
+        let mut form = Multipart::from_request(req, state).await.map_err(|e| Error::invalid(e.body_text()))?;
+        let mut upload = Upload::default();
+        while let Some(field) = form.next_field().await.map_err(bad)? {
+            let name = field.name().unwrap_or_default().to_owned();
+            match field.file_name().map(str::to_owned) {
+                Some(file) => {
+                    let bytes = field.bytes().await.map_err(bad)?.to_vec();
+                    upload.files.push(UploadedFile { field: name, name: file, bytes });
+                }
+                None => {
+                    upload.fields.insert(name, field.text().await.map_err(bad)?);
+                }
+            }
+        }
+        Ok(upload)
+    }
+}
+
+pub(crate) fn hide_keys(
+    value: &mut Value,
+    price: &HashSet<&'static str>,
+    see_prices: bool,
+    cost: &HashSet<&'static str>,
+    see_costs: bool,
+) {
+    match value {
+        Value::Object(map) => {
+            for (key, v) in map.iter_mut() {
+                if (!see_prices && price.contains(key.as_str())) || (!see_costs && cost.contains(key.as_str())) {
+                    *v = Value::Null;
+                } else {
+                    hide_keys(v, price, see_prices, cost, see_costs);
+                }
+            }
+        }
+        Value::Array(list) => list.iter_mut().for_each(|v| hide_keys(v, price, see_prices, cost, see_costs)),
+        _ => {}
+    }
+}
+
+/// The price filter on a finished reply.
+async fn filtered(response: Response, keys: &Keys, user: &User) -> Response {
+    let json = response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.contains("json"));
+    let attachment = response.headers().contains_key(header::CONTENT_DISPOSITION);
+    if !json || attachment || (user.see_prices() && user.see_costs()) {
+        return response;
+    }
+    let (mut parts, body) = response.into_parts();
+    let result: Result<Vec<u8>> = async {
+        let bytes = to_bytes(body, usize::MAX).await.map_err(Error::internal)?;
+        let mut value: Value = serde_json::from_slice(&bytes)?;
+        hide_keys(&mut value, &keys.price, user.see_prices(), &keys.cost, user.see_costs());
+        Ok(serde_json::to_vec(&value)?)
+    }
+    .await;
+    match result {
+        Ok(bytes) => {
+            parts.headers.remove(header::CONTENT_LENGTH);
+            Response::from_parts(parts, Body::from(bytes))
+        }
+        Err(e) => e.into_response(),
+    }
+}
+
+fn header_text<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    headers.get(name).and_then(|v| v.to_str().ok())
+}
+
+fn api_key(headers: &HeaderMap) -> Option<String> {
+    let bearer = header_text(headers, "authorization").and_then(|v| {
+        let mut parts = v.split_whitespace();
+        match (parts.next(), parts.next(), parts.next()) {
+            (Some(scheme), Some(token), None) if scheme.eq_ignore_ascii_case("bearer") || scheme.eq_ignore_ascii_case("token") => {
+                Some(token.to_owned())
+            }
+            _ => None,
+        }
+    });
+    bearer.or_else(|| header_text(headers, "x-api-key").map(str::to_owned))
+}
+
+pub(crate) fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .filter_map(|p| p.trim().split_once('='))
+        .find(|(k, _)| *k == name)
+        .map(|(_, v)| v.to_owned())
+}
+
+/// Asked from this computer itself: the connection, the address in the browser, and no sign of a proxy.
+fn is_local(peer: IpAddr, headers: &HeaderMap) -> bool {
+    let forwarded = ["x-forwarded-for", "x-forwarded-host", "forwarded", "x-real-ip", "cf-connecting-ip", "via"]
+        .iter()
+        .any(|h| headers.contains_key(*h));
+    let host = header_text(headers, "host").unwrap_or("localhost");
+    let host = match host.rsplit_once(':') {
+        Some((h, port)) if port.bytes().all(|b| b.is_ascii_digit()) => h,
+        _ => host,
+    };
+    peer.is_loopback() && !forwarded && matches!(host, "localhost" | "127.0.0.1" | "[::1]")
+}
+
+struct Door {
+    app: App,
+    need: Need,
+    keys: Arc<Keys>,
+}
+
+enum Who {
+    Nobody,
+    BadKey,
+    Cookie(Box<User>, Option<String>),
+    Key(Box<auth::KeyUser>),
+}
+
+async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> Result<Response> {
+    let app = door.app.clone();
+    let need = door.need;
+    if !need.before_setup && !app.has_user().await? {
+        return Err(Error::new(StatusCode::CONFLICT, "setup_required", "The first setup is not done yet."));
+    }
+    let headers = request.headers();
+    let peer = request
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map_or(IpAddr::V4(Ipv4Addr::LOCALHOST), |c| c.0.ip().to_canonical());
+    let local = is_local(peer, headers);
+    let key = api_key(headers);
+    let session = cookie(headers, auth::SESSION_COOKIE);
+    let forwarded_for = header_text(headers, "x-forwarded-for").map(str::to_owned);
+    let forwarded_https = header_text(headers, "x-forwarded-proto").is_some_and(|v| v.trim() == "https");
+    let user_agent = header_text(headers, "user-agent").map(|v| v.chars().take(300).collect::<String>());
+    let has_csrf_header = headers.contains_key(auth::CSRF_HEADER);
+
+    let extra = app.extra_proxies().to_vec();
+    let public = matches!(need.rule, Rule::Public(_));
+    let (ip, https, who, disabled) = app
+        .read(move |r| {
+            let setting: String = r.setting("trusted_proxies")?;
+            let proxies: Vec<&str> = setting.split([',', ' ']).chain(extra.iter().map(String::as_str)).filter(|s| !s.is_empty()).collect();
+            let trusted = App::is_proxy(peer, &proxies);
+            let mut ip = peer;
+            if trusted {
+                // The address nearest to us that is not itself a proxy.
+                for hop in forwarded_for.as_deref().unwrap_or("").rsplit(',') {
+                    let Ok(address) = hop.trim().parse::<IpAddr>() else { break };
+                    ip = address;
+                    if !App::is_proxy(address, &proxies) {
+                        break;
+                    }
+                }
+            }
+            let who = match (&key, &session) {
+                (Some(k), _) => match auth::key_user(r, k, Some(ip))? {
+                    Some(u) => Who::Key(Box::new(u)),
+                    None => Who::BadKey,
+                },
+                (None, Some(token)) => match auth::session_user(r, token)? {
+                    Some((user, touch)) => Who::Cookie(Box::new(user), touch.then(|| token.clone())),
+                    None => Who::Nobody,
+                },
+                _ => Who::Nobody,
+            };
+            let disabled: String = r.setting("disabled_module_ids")?;
+            let disabled: BTreeSet<String> = serde_json::from_str(&disabled).unwrap_or_default();
+            Ok((ip, trusted && forwarded_https, who, disabled))
+        })
+        .await?;
+
+    let user: Option<Arc<User>> = match who {
+        Who::Nobody => None,
+        // A public route may have its own kind of key.
+        Who::BadKey if public => None,
+        Who::BadKey => return Err(Error::new(StatusCode::UNAUTHORIZED, "invalid_token", "This API key is not valid.")),
+        Who::Cookie(user, touch) => {
+            let change = !matches!(*request.method(), Method::GET | Method::HEAD | Method::OPTIONS);
+            if change && !public && !has_csrf_header {
+                return Err(Error::new(StatusCode::FORBIDDEN, "missing_header", "Reload the page and try again."));
+            }
+            if let Some(token) = touch {
+                let id = user.id;
+                app.write(move |tx| auth::touch_session(tx, &token, id)).await?;
+            }
+            Some(Arc::from(user))
+        }
+        Who::Key(key) if public => Some(Arc::new(key.user)),
+        Who::Key(key) => {
+            let Some(scope) = need.token else {
+                return Err(Error::new(StatusCode::FORBIDDEN, "forbidden", "API keys cannot be used here."));
+            };
+            if !auth::scope_allows(&key.scopes, scope) {
+                return Err(Error::new(StatusCode::FORBIDDEN, "forbidden", format!("This API key needs the scope {scope}.")));
+            }
+            let now = app.now();
+            if let Some(id) = key.key_id {
+                app.limit().take(id, now)?;
+                app.write(move |tx| {
+                    tx.execute(
+                        "UPDATE api_tokens SET last_used_at = ?1, usage_count = usage_count + 1 WHERE id = ?2",
+                        (now, id),
+                    )?;
+                    Ok(())
+                })
+                .await?;
+            }
+            Some(Arc::new(key.user))
+        }
+    };
+
+    if !public {
+        let user = user.as_ref().ok_or_else(Error::unauthorized)?;
+        match need.rule {
+            Rule::Public(_) | Rule::SignedIn => {}
+            Rule::Admin if user.is_admin => {}
+            Rule::Permission(p) if user.can(p) => {}
+            Rule::AnyPermission(list) if user.can_any(list) => {}
+            _ => return Err(Error::forbidden()),
+        }
+    }
+    if let (Some(id), Some(user)) = (need.module, user.as_ref()) {
+        let who = modules::Who {
+            is_admin: user.is_admin,
+            is_super_admin: user.is_super_admin,
+            hidden_by_role: &user.hidden_modules_by_role,
+        };
+        if !modules::is_enabled(id, &disabled, &who) {
+            let name = modules::module(id).map_or(id, |m| m.name);
+            return Err(Error::new(StatusCode::FORBIDDEN, "module_disabled", format!("Module '{name}' is disabled.")));
+        }
+    }
+
+    let ctx = Ctx {
+        app,
+        user: user.clone(),
+        ip: Some(ip),
+        user_agent,
+        local,
+        https,
+        path: request.uri().path().to_owned(),
+    };
+    request.extensions_mut().insert(ctx);
+    let response = next.run(request).await;
+    Ok(match user {
+        Some(user) => filtered(response, &door.keys, &user).await,
+        None => response,
+    })
+}
+
+async fn guard(State(door): State<Arc<Door>>, request: axum::extract::Request, next: Next) -> Response {
+    match pass(&door, request, next).await {
+        Ok(r) => r,
+        Err(e) => e.into_response(),
+    }
+}
+
+pub(crate) fn router(app: &App) -> Router {
+    let mut router: Router<App> = Router::new();
+    for (route, keys, _) in &app.registry().routes {
+        let door = Arc::new(Door { app: app.clone(), need: route.need, keys: keys.clone() });
+        router = router.route(route.path, route.handler.clone().route_layer(from_fn_with_state(door, guard)));
+    }
+    router
+        .route("/api/{*rest}", axum::routing::any(|| async { Error::not_found("There is nothing at this address.") }))
+        .layer(DefaultBodyLimit::max(MAX_BODY))
+        .with_state(app.clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_direct_browser_on_this_computer_is_local() {
+        let lo: IpAddr = "127.0.0.1".parse().unwrap();
+        let mut h = HeaderMap::new();
+        h.insert("host", "127.0.0.1:8088".parse().unwrap());
+        assert!(is_local(lo, &h));
+        assert!(!is_local("192.0.2.1".parse().unwrap(), &h));
+        h.insert("x-forwarded-for", "192.0.2.1".parse().unwrap());
+        assert!(!is_local(lo, &h));
+        let mut h = HeaderMap::new();
+        h.insert("host", "office.example.com".parse().unwrap());
+        assert!(!is_local(lo, &h));
+    }
+}

@@ -1,0 +1,251 @@
+//! The running program: database, registry, clock, files, events, mail, outside calls.
+
+use std::net::IpAddr;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+use tokio::sync::{Notify, broadcast, watch};
+
+use crate::auth::{RateLimit, random_token};
+use crate::db::{Actor, Db, Reader, Shared, Tx, open_writer};
+use crate::error::{Error, Result};
+use crate::events::LiveMessage;
+use crate::files::Files;
+use crate::mail::Mail;
+use crate::registry::{Area, Registry};
+use crate::seal::Sealer;
+use crate::time::{Clock, Instant};
+
+#[derive(Debug, Clone, Default)]
+pub struct Options {
+    pub data_dir: PathBuf,
+    /// Addresses or networks of proxies in front, besides the setting `trusted_proxies`.
+    pub trusted_proxies: Vec<String>,
+}
+
+pub(crate) type Sink = Arc<Mutex<Vec<Mail>>>;
+
+struct Inner {
+    db: Db,
+    shared: Arc<Shared>,
+    options: Options,
+    files: Files,
+    wake: Notify,
+    dispatch: tokio::sync::Mutex<()>,
+    live: broadcast::Sender<LiveMessage>,
+    stop: watch::Sender<bool>,
+    has_user: AtomicBool,
+    setup_code: String,
+    limit: RateLimit,
+    mail_sink: Mutex<Option<Sink>>,
+    stand_in: Mutex<Option<String>>,
+}
+
+/// Cheap to clone; all clones are the same program.
+#[derive(Clone)]
+pub struct App(Arc<Inner>);
+
+fn columns(c: &rusqlite::Connection, table: &str) -> Result<std::collections::HashSet<String>> {
+    let mut q = c.prepare("SELECT name FROM pragma_table_info(?1)")?;
+    Ok(q.query_map([table], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
+}
+
+impl App {
+    /// Opens the data folder (makes it when new), upgrades the database, puts permissions in place.
+    pub async fn open(options: Options, areas: Vec<Area>) -> Result<App> {
+        App::open_with_clock(options, areas, Clock::default()).await
+    }
+
+    pub(crate) async fn open_with_clock(options: Options, areas: Vec<Area>, clock: Clock) -> Result<App> {
+        let dir = options.data_dir.clone();
+        std::fs::create_dir_all(&dir)?;
+        let mut all = vec![crate::doors::core_area()];
+        all.extend(areas);
+        let mut registry = Registry::build(all).map_err(Error::internal)?;
+        let path = dir.join("twb.db");
+        let mut writer = open_writer(&path)?;
+        let report = twb_schema::migrate(&mut writer, Some(&path)).map_err(|e| {
+            let mut error = Error::internal(&e);
+            error.message = e.to_string();
+            error
+        })?;
+        if let Some(copy) = report.safety_copy {
+            tracing::info!("database upgraded; the copy from before is {}", copy.display());
+        }
+        registry.settings_columns = columns(&writer, "settings")?;
+        registry.user_columns = columns(&writer, "users")?;
+        let shared = Arc::new(Shared { registry: Arc::new(registry), clock, sealer: Sealer::load_or_create(&dir)? });
+        let app = App(Arc::new(Inner {
+            db: Db::new(path, writer, shared.clone())?,
+            shared,
+            files: Files::new(dir.join("files")),
+            options,
+            wake: Notify::new(),
+            dispatch: tokio::sync::Mutex::new(()),
+            live: broadcast::Sender::new(256),
+            stop: watch::Sender::new(false),
+            has_user: AtomicBool::new(false),
+            setup_code: random_token()[..10].to_owned(),
+            limit: RateLimit::default(),
+            mail_sink: Mutex::new(None),
+            stand_in: Mutex::new(None),
+        }));
+        app.write(crate::seed::seed).await?;
+        if !app.has_user().await? {
+            tracing::info!("first start: from another computer, the setup needs this code: {}", app.0.setup_code);
+        }
+        Ok(app)
+    }
+
+    pub async fn read<T, F>(&self, f: F) -> Result<T>
+    where
+        F: FnOnce(&Reader) -> Result<T> + Send + 'static,
+        T: Send + 'static,
+    {
+        self.0.db.read(f).await
+    }
+
+    /// A change by the program itself (jobs, listeners). Routes use `Ctx::write`, which records the person.
+    pub async fn write<T, F>(&self, f: F) -> Result<T>
+    where
+        F: FnOnce(&Tx) -> Result<T> + Send + 'static,
+        T: Send + 'static,
+    {
+        self.write_as(Actor::system(), f).await
+    }
+
+    pub async fn write_as<T, F>(&self, actor: Actor, f: F) -> Result<T>
+    where
+        F: FnOnce(&Tx) -> Result<T> + Send + 'static,
+        T: Send + 'static,
+    {
+        let (value, events) = self.0.db.write(actor, f).await?;
+        if events {
+            self.0.wake.notify_one();
+        }
+        Ok(value)
+    }
+
+    pub fn registry(&self) -> &Registry {
+        &self.0.shared.registry
+    }
+
+    pub fn clock(&self) -> &Clock {
+        &self.0.shared.clock
+    }
+
+    pub fn now(&self) -> Instant {
+        self.clock().now()
+    }
+
+    pub fn files(&self) -> &Files {
+        &self.0.files
+    }
+
+    pub fn data_dir(&self) -> &std::path::Path {
+        &self.0.options.data_dir
+    }
+
+    pub fn database_path(&self) -> &std::path::Path {
+        self.0.db.path()
+    }
+
+    /// A call to another program, with the address guard.
+    pub async fn send(&self, request: crate::http::Request) -> Result<crate::http::Reply> {
+        crate::http::send(self, request).await
+    }
+
+    /// Every route. The server adds the screens and the security headers around it.
+    pub fn router(&self) -> axum::Router {
+        crate::web::router(self)
+    }
+
+    /// Starts the clock jobs and the delivery of events.
+    pub fn start(&self) {
+        tokio::spawn(crate::jobs::runner(self.clone()));
+        let app = self.clone();
+        tokio::spawn(async move {
+            let mut stop = app.stopped();
+            loop {
+                if let Err(e) = crate::events::dispatch(&app).await {
+                    tracing::warn!("events: {e}");
+                }
+                tokio::select! {
+                    _ = app.0.wake.notified() => {}
+                    _ = tokio::time::sleep(std::time::Duration::from_secs(30)) => {}
+                    _ = stop.wait_for(|s| *s) => return,
+                }
+            }
+        });
+    }
+
+    /// Ends jobs and open live connections.
+    pub fn stop(&self) {
+        self.0.stop.send_replace(true);
+    }
+
+    pub(crate) fn stopped(&self) -> watch::Receiver<bool> {
+        self.0.stop.subscribe()
+    }
+
+    pub(crate) fn dispatch_lock(&self) -> &tokio::sync::Mutex<()> {
+        &self.0.dispatch
+    }
+
+    pub(crate) fn send_live(&self, message: LiveMessage) {
+        // Nobody listening is not an error.
+        let _ = self.0.live.send(message);
+    }
+
+    pub(crate) fn live(&self) -> broadcast::Receiver<LiveMessage> {
+        self.0.live.subscribe()
+    }
+
+    pub(crate) async fn has_user(&self) -> Result<bool> {
+        if self.0.has_user.load(Ordering::Relaxed) {
+            return Ok(true);
+        }
+        let found = self.read(|r| Ok(r.query_row("SELECT EXISTS (SELECT 1 FROM users)", [], |x| x.get(0))?)).await?;
+        self.0.has_user.store(found, Ordering::Relaxed);
+        Ok(found)
+    }
+
+    /// The one-time code for a setup from another computer.
+    pub(crate) fn setup_code(&self) -> &str {
+        &self.0.setup_code
+    }
+
+    pub(crate) fn limit(&self) -> &RateLimit {
+        &self.0.limit
+    }
+
+    pub(crate) fn extra_proxies(&self) -> &[String] {
+        &self.0.options.trusted_proxies
+    }
+
+    pub(crate) fn mail_sink(&self) -> Option<Sink> {
+        self.0.mail_sink.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn set_mail_sink(&self, sink: Sink) {
+        *self.0.mail_sink.lock().unwrap_or_else(|e| e.into_inner()) = Some(sink);
+    }
+
+    pub(crate) fn stand_in_url(&self) -> Option<String> {
+        self.0.stand_in.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn set_stand_in(&self, url: String) {
+        *self.0.stand_in.lock().unwrap_or_else(|e| e.into_inner()) = Some(url);
+    }
+
+    /// True when the peer is one of the proxies.
+    pub(crate) fn is_proxy(peer: IpAddr, list: &[&str]) -> bool {
+        list.iter().any(|e| {
+            e.parse::<IpAddr>().is_ok_and(|a| a == peer) || e.parse::<ipnet::IpNet>().is_ok_and(|n| n.contains(&peer))
+        })
+    }
+}
