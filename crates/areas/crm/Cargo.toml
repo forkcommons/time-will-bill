@@ -7,6 +7,10 @@ publish.workspace = true
 
 [dependencies]
 twb-core.workspace = true
+twb-calendar = { path = "../calendar" }
+twb-clients = { path = "../clients" }
+twb-time = { path = "../time" }
+chrono.workspace = true
 rusqlite.workspace = true
 serde.workspace = true
 serde_json.workspace = true

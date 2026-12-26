@@ -5404,12 +5404,16 @@ dependencies = [
 name = "twb-crm"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "rusqlite",
  "serde",
  "serde_json",
  "tokio",
  "ts-rs",
+ "twb-calendar",
+ "twb-clients",
  "twb-core",
+ "twb-time",
 ]
 
 [[package]]
