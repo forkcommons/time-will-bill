@@ -28,6 +28,7 @@ export default function ManualPage() {
   const duplicateId = Number(params.get("duplicate") ?? "") || null;
   const templateId = Number(params.get("template") ?? "") || null;
   const options = useQuery({ queryKey: ["time-entries", "options"], queryFn: () => api.get<FormOptions>(`${entriesApi}/options`) });
+  const tagSuggestions = useQuery({ queryKey: ["tags"], queryFn: () => api.get<{ tags: string[] }>("/api/v1/tags", { limit: 30 }) });
   const duplicate = useQuery({
     queryKey: ["time-entries", "one", duplicateId],
     queryFn: () => api.get<{ time_entry: Entry }>(`${entriesApi}/${duplicateId}`),
@@ -87,7 +88,7 @@ export default function ManualPage() {
     { name: "worked_time", label: t("Worked time"), type: "text", help: t("Enter 1:30, 1.5 or 90m. Use this with no end time to log a duration.") },
     { name: "break_time", label: t("Break"), type: "text", help: t("Enter 1:30, 1.5 or 90m.") },
     { name: "notes", label: t("Notes"), type: "textarea", maxLength: 5000 },
-    { name: "tags", label: t("Tags"), type: "tags" },
+    { name: "tags", label: t("Tags"), type: "tags", suggestions: tagSuggestions.data?.tags ?? [] },
     { name: "billable", label: t("Billable"), type: "switch" },
   ];
 

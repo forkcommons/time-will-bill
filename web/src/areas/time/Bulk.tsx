@@ -25,6 +25,7 @@ export default function BulkPage() {
   const me = useMe();
   const [params] = useSearchParams();
   const options = useQuery({ queryKey: ["time-entries", "options"], queryFn: () => api.get<FormOptions>(`${entriesApi}/options`) });
+  const tagSuggestions = useQuery({ queryKey: ["tags"], queryFn: () => api.get<{ tags: string[] }>("/api/v1/tags", { limit: 30 }) });
   const [projectId, setProjectId] = useState<string | null>(params.get("project_id"));
   const tasks = useQuery({
     queryKey: ["timesheet", "tasks", projectId],
@@ -67,7 +68,7 @@ export default function BulkPage() {
     { name: "end_time", label: t("End time"), type: "time", required: true },
     { name: "skip_weekends", label: t("Skip weekends"), type: "switch" },
     { name: "notes", label: t("Notes"), type: "textarea", maxLength: 5000 },
-    { name: "tags", label: t("Tags"), type: "tags" },
+    { name: "tags", label: t("Tags"), type: "tags", suggestions: tagSuggestions.data?.tags ?? [] },
     { name: "billable", label: t("Billable"), type: "switch" },
   ];
 

@@ -98,8 +98,9 @@ export function SearchChoice({ value, onChange, load, create, ...aria }: Aria & 
   );
 }
 
-export function TagsInput({ value, onChange, ...aria }: Aria & { value: string[]; onChange: (value: string[]) => void }) {
+export function TagsInput({ value, onChange, suggestions, ...aria }: Aria & { value: string[]; onChange: (value: string[]) => void; suggestions?: string[] }) {
   const [text, setText] = useState("");
+  const listId = useId();
   const add = () => {
     const tag = text.trim().replace(/,$/, "").trim();
     if (tag && !value.includes(tag)) onChange([...value, tag]);
@@ -113,8 +114,14 @@ export function TagsInput({ value, onChange, ...aria }: Aria & { value: string[]
           <button type="button" aria-label={t("Remove {name}", { name: tag })} onClick={() => onChange(value.filter((x) => x !== tag))}>✕</button>
         </span>
       ))}
+      {suggestions && suggestions.length > 0 && (
+        <datalist id={listId}>
+          {suggestions.map((suggestion) => <option key={suggestion} value={suggestion} />)}
+        </datalist>
+      )}
       <input
         {...aria}
+        list={suggestions && suggestions.length > 0 ? listId : undefined}
         required={aria.required && !value.length}
         value={text}
         onChange={(e) => (e.target.value.endsWith(",") ? add() : setText(e.target.value))}

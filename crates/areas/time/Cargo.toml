@@ -10,6 +10,7 @@ twb-core.workspace = true
 twb-prices = { path = "../prices" }
 twb-approvals = { path = "../approvals" }
 twb-projects = { path = "../projects" }
+twb-notes = { path = "../notes" }
 twb-pdf = { path = "../../pdf" }
 chrono.workspace = true
 rusqlite.workspace = true
