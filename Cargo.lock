@@ -5264,6 +5264,7 @@ dependencies = [
 name = "twb-backup"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "libc",
  "rusqlite",
  "serde",
@@ -5272,6 +5273,7 @@ dependencies = [
  "ts-rs",
  "twb-core",
  "twb-schema",
+ "twb-users",
  "zip",
 ]
 
@@ -6142,6 +6144,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "ts-rs",
+ "twb-apikeys",
  "twb-approvals",
  "twb-core",
  "twb-notes",

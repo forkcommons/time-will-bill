@@ -2,10 +2,11 @@ import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { mockFetch } from "../../../mock/handle.ts";
+import { mockFetch, problem } from "../../../mock/handle.ts";
 import Backups from "./Backups.tsx";
 import Restore from "./Restore.tsx";
 import { mock } from "./mock.ts";
+import { ToastProvider } from "../../kit/overlay.tsx";
 
 afterEach(() => {
   cleanup();
@@ -16,7 +17,9 @@ const show = (element: React.ReactNode) => {
   vi.stubGlobal("fetch", mockFetch(mock()));
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <RouterProvider router={createMemoryRouter([{ path: "*", element }])} />
+      <ToastProvider>
+        <RouterProvider router={createMemoryRouter([{ path: "*", element }])} />
+      </ToastProvider>
     </QueryClientProvider>,
   );
 };
@@ -48,4 +51,49 @@ it("asks for a file before restoring", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Restore Database" }));
   expect((await screen.findAllByText("Please fill in this field.")).length).toBeGreaterThan(0);
   expect(screen.getByText("Critical Warning")).toBeTruthy();
+});
+
+it("says the secret key must be kept too and downloads it after the password", async () => {
+  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  Object.defineProperty(URL, "createObjectURL", { value: () => "blob:mock", configurable: true });
+  Object.defineProperty(URL, "revokeObjectURL", { value: () => {}, configurable: true });
+  show(<Backups />);
+  expect(await screen.findByText("Keep the secret key")).toBeTruthy();
+  expect(screen.getByText(/A backup does not hold the secret.key file/)).toBeTruthy();
+  const password = screen.getByLabelText(/Your password/);
+  fireEvent.change(password, { target: { value: "a-test-password" } });
+  fireEvent.click(screen.getByRole("button", { name: "Download secret.key" }));
+  expect(await screen.findByText("secret.key downloaded. Keep it in another place.")).toBeTruthy();
+  expect(click).toHaveBeenCalled();
+  click.mockRestore();
+});
+
+it("offers the old key file or going on without it when the key is another one", async () => {
+  const base = mockFetch(mock());
+  const body = problem(409, "This backup was made with another secret key. The second step of sign-in and the stored keys of services will not work. Give the old secret.key file, or go on without it.", {
+    code: "secret_key_mismatch",
+    will_not_work: ["The second step of sign-in: authenticator app codes", "Stored keys of services: mail password, webhook secrets, calendar connections"],
+  });
+  vi.stubGlobal("fetch", async (path: string | URL, init?: RequestInit) => {
+    if (String(path) === "/api/v1/backups/restore") {
+      return new Response(JSON.stringify(body.body), { status: body.status, headers: { "content-type": "application/json" } });
+    }
+    return base(path, init);
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <RouterProvider router={createMemoryRouter([{ path: "*", element: <Restore /> }])} />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("Restore Backup")).toBeTruthy();
+  expect(screen.getByLabelText(/Old secret.key file/)).toBeTruthy();
+  expect(screen.getByLabelText(/Go on without the old secret.key file/)).toBeTruthy();
+  const fileInput = screen.getAllByLabelText(/Choose a file/)[0]!;
+  const archive = new File(["zip"], "backup.zip", { type: "application/zip" });
+  fireEvent.change(fileInput, { target: { files: [archive] } });
+  fireEvent.click(screen.getByLabelText(/I understand that this will permanently replace/));
+  fireEvent.click(screen.getByRole("button", { name: "Restore Database" }));
+  expect(await screen.findByText("This backup was made with another secret key")).toBeTruthy();
+  expect(screen.getByText(/The second step of sign-in and the stored keys of services will not work/)).toBeTruthy();
+  expect(screen.getByText(/The second step of sign-in: authenticator app codes/)).toBeTruthy();
 });

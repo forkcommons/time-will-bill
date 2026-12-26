@@ -53,7 +53,9 @@ pub fn area() -> Area {
             // Expense categories.
             r.get(
                 "/api/v1/expense-categories",
-                Need::signed_in().token("read:expenses"),
+                Need::signed_in()
+                    .shows(&["unit_price"])
+                    .token("read:expenses"),
                 api::category_list,
             )
             .post(
@@ -68,7 +70,9 @@ pub fn area() -> Area {
             )
             .get(
                 "/api/v1/expense-categories/{id}",
-                Need::signed_in().token("read:expenses"),
+                Need::signed_in()
+                    .shows(&["unit_price"])
+                    .token("read:expenses"),
                 api::category_get,
             )
             .put(
