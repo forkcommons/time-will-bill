@@ -22,6 +22,11 @@ pub fn area() -> Area {
                     Need::perm("manage_backups").streamed_body(),
                     api::restore_upload,
                 )
+                .post(
+                    "/api/v1/backups/secret-key",
+                    Need::perm("manage_backups"),
+                    api::secret_key,
+                )
                 .get(
                     "/api/v1/backups/{filename}/download",
                     Need::perm("manage_backups"),

@@ -141,10 +141,35 @@ pub type CorsPreflight = fn(
 ) -> Option<Vec<(String, String)>>;
 pub type CorsOriginAllowed =
     fn(Option<&str>, &[String], &str, &str, Option<&str>, Option<&str>) -> bool;
-pub type IdempotencyLookup =
-    fn(&crate::db::Reader, i64, &str, &str) -> Result<Option<(u16, String)>>;
-pub type IdempotencyStore =
+/// What a door does before its handler runs with an `Idempotency-Key`.
+#[derive(Debug, Clone)]
+pub enum IdempotencyStart {
+    /// No equal call before: the key is reserved and the handler runs.
+    Proceed,
+    /// An equal call before: its saved status and reply.
+    Replay(u16, serde_json::Value),
+    /// A request with the same key and another method, path or body.
+    Mismatch,
+    /// An equal call is still running.
+    Conflict,
+}
+
+/// Reserves the key for this request (method, path and a hash of the body). The reply is kept
+/// before the handler runs, so two equal calls at the same time cannot both run.
+pub type IdempotencyBegin = fn(
+    &crate::db::Tx,
+    i64,
+    &str,
+    &str,
+    &str,
+    &str,
+    &str,
+) -> Result<IdempotencyStart>;
+/// Keeps the reply of a reserved key for 24 hours.
+pub type IdempotencyFinish =
     fn(&crate::db::Tx, i64, &str, &str, u16, &serde_json::Value) -> Result<()>;
+/// Frees a reserved key when the handler failed.
+pub type IdempotencyAbort = fn(&crate::db::Tx, i64, &str, &str) -> Result<()>;
 
 /// The rules of the REST API that the area `apikeys` brings: CORS and idempotency keys.
 #[derive(Clone, Copy)]
@@ -156,10 +181,9 @@ pub struct ApiHooks {
     pub cors_origin_allowed: CorsOriginAllowed,
     /// The trimmed key of an `Idempotency-Key` header, when it can be used.
     pub idempotency_key: fn(Option<&str>) -> Option<String>,
-    /// The saved reply of an API key for this scope and key, younger than 24 hours.
-    pub idempotency_lookup: IdempotencyLookup,
-    /// Keeps the reply for 24 hours.
-    pub idempotency_store: IdempotencyStore,
+    pub idempotency_begin: IdempotencyBegin,
+    pub idempotency_finish: IdempotencyFinish,
+    pub idempotency_abort: IdempotencyAbort,
 }
 
 pub(crate) struct Route {

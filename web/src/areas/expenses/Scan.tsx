@@ -20,7 +20,7 @@ import {
   type Values,
 } from "../../kit";
 import { expenseFields } from "./fields.ts";
-import { expensesApi, scanLanguages, useChoices } from "./parts.tsx";
+import { expensesApi, scanLanguages, useCategoryDirectory, useChoices } from "./parts.tsx";
 import type { Expense, ReceiptData, Suggestions } from "./types/index.ts";
 
 interface ScanReply {
@@ -41,6 +41,7 @@ export default function ScanReceipt() {
   const toast = useToast();
   const settings = useSettings();
   const choices = useChoices();
+  const directory = useCategoryDirectory();
   const ocr = useQuery({
     queryKey: ["expenses", "ocr"],
     queryFn: () => api.get<{ available: boolean }>(`${expensesApi}/ocr-status`),
@@ -132,10 +133,10 @@ export default function ScanReceipt() {
               ]}
             />
           </Card>
-          {choices.data ? (
+          {choices.data && directory.data ? (
             <Card title={t("Create Expense from Scan")}>
               <Form
-                fields={expenseFields(choices.data)}
+                fields={expenseFields(choices.data, undefined, directory.data.expense_categories)}
                 values={{
                   title: s.title ?? "",
                   category: "",

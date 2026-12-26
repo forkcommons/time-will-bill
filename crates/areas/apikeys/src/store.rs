@@ -291,7 +291,9 @@ pub fn rotate(tx: &Tx, actor: &User, id: i64) -> Result<Rotated> {
         .collect();
     let name = format!("{} (rotated)", old.name);
     let description = Some(format!("Rotated from token {}...", old.token_prefix));
-    let (new_id, plain) = auth::create_api_token(tx, old.user_id, &name, &list, None)?;
+    // The new key ends when the old one ends.
+    let (new_id, plain) =
+        auth::create_api_token(tx, old.user_id, &name, &list, before.expires_at)?;
     tx.execute(
         "UPDATE api_tokens SET description = ?1, ip_whitelist = ?2 WHERE id = ?3",
         params![description, old.ip_whitelist, new_id],

@@ -551,7 +551,8 @@ fn resolve_unit_amount(
         category_price
     };
     // Editing another field of an old expense leaves its quantity and money as they were.
-    let needs = old.is_none() || !same || sent.contains_key("quantity");
+    // A sent empty quantity is not a new quantity.
+    let needs = old.is_none() || !same || !is_missing(sent.get("quantity"));
     if !needs {
         return Ok(());
     }
@@ -564,7 +565,7 @@ fn resolve_unit_amount(
             "Enter a quantity greater than zero.",
         ));
     }
-    values.amount = quantity.mul(price)?.round_currency(&values.currency_code)?;
+    values.amount = quantity.mul_round(price, twb_core::currency_decimals(&values.currency_code))?;
     values.unit = category.unit.clone();
     values.unit_price = Some(price);
     Ok(())
@@ -623,7 +624,7 @@ pub async fn update(c: Ctx, Path(id): Path<i64>, req: Request) -> Result<Json<Va
         .cloned()
         .ok_or_else(|| Error::invalid("The body must be a JSON object."))?;
     let old = c.read(move |r| store::get(r, id)).await?;
-    if !store::editable_by(&user, &old) {
+    if !store::editable_by(&user, &old) || !store::visible_to(&user, &old) {
         return Err(Error::not_found("Expense not found"));
     }
     if !user.is_admin && matches!(old.status, Status::Approved | Status::Reimbursed) {
@@ -785,9 +786,13 @@ pub async fn reject(c: Ctx, Path(id): Path<i64>, req: Request) -> Result<Json<Va
 
 /// `POST /api/v1/expenses/{id}/reimburse`.
 pub async fn reimburse(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
+    let user = c.user()?;
     let expense = c
         .write(move |tx| {
             let old = store::get(tx, id)?;
+            if !store::visible_to(&user, &old) {
+                return Err(Error::not_found("Expense not found"));
+            }
             store::reimburse(tx, &old)
         })
         .await?;

@@ -941,54 +941,141 @@ fn resolve_times(r: &Reader, owner_id: i64, input: &EntryCreateInput) -> Result<
     })
 }
 
-fn idempotency_lookup(r: &Reader, user_id: i64, key_hash: &str) -> Result<Option<(u16, Value)>> {
-    let row: Option<(i64, String)> = r
-        .query_row(
-            "SELECT response_status, response_body FROM time_idempotency_keys
-             WHERE user_id = ?1 AND scope = 'post_time_entry' AND key_hash = ?2",
-            params![user_id, key_hash],
-            |x| Ok((x.get(0)?, x.get(1)?)),
-        )
-        .optional()?;
-    Ok(row.map(|(status, body)| {
-        (
-            status as u16,
-            serde_json::from_str(&body).unwrap_or(Value::Null),
-        )
-    }))
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct TimeIdemEnvelope {
+    method: String,
+    path: String,
+    body: String,
+    reply: Value,
+}
+
+enum TimeIdemStart {
+    Proceed,
+    Replay(u16, Value),
+    Conflict,
+    Mismatch,
 }
 
 pub async fn entry_create(
     c: Ctx,
     headers: HeaderMap,
-    Json(input): Json<EntryCreateInput>,
+    bytes: Bytes,
 ) -> Result<(StatusCode, Json<Value>)> {
     let user = c.user()?;
+    let input: EntryCreateInput = body_or_default(&bytes)?;
     check_lengths(&input)?;
-    let idem_key = headers
-        .get("idempotency-key")
-        .and_then(|v| v.to_str().ok())
-        .map(str::trim)
-        .filter(|k| !k.is_empty() && k.len() <= 200)
-        .map(str::to_owned);
+    // An API key call is handled by the core guard of this route; a person's call has its own
+    // row here, tied to the person.
+    let idem_key = if c.key_id.is_none() {
+        headers
+            .get("idempotency-key")
+            .and_then(|v| v.to_str().ok())
+            .map(str::trim)
+            .filter(|k| !k.is_empty() && k.chars().count() <= 128)
+            .map(str::to_owned)
+    } else {
+        None
+    };
+    let body_hash = twb_core::seal::Sealer::fingerprint_of(&bytes);
+    let method = "POST".to_owned();
+    let path = c.path.clone();
     if let Some(key) = &idem_key {
-        let key_owned = key.clone();
+        let key = key.clone();
         let uid = user.id;
-        if let Some((status, body)) = c
-            .write(move |tx| {
-                let hash = twb_core::auth::token_hash(tx, &key_owned);
-                idempotency_lookup(tx, uid, &hash)
+        let method_c = method.clone();
+        let path_c = path.clone();
+        let body_hash_c = body_hash.clone();
+        let start = c
+            .write(move |tx| -> Result<TimeIdemStart> {
+                let now = tx.now();
+                let cutoff = now.add_seconds(-24 * 3600);
+                tx.execute(
+                    "DELETE FROM time_idempotency_keys WHERE created_at < ?1",
+                    [cutoff],
+                )?;
+                let key_hash = twb_core::auth::token_hash(tx, &key);
+                let row: Option<(i64, String, Instant)> = tx
+                    .query_row(
+                        "SELECT response_status, response_body, created_at FROM time_idempotency_keys
+                         WHERE user_id = ?1 AND scope = 'post_time_entry' AND key_hash = ?2",
+                        params![uid, &key_hash],
+                        |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?)),
+                    )
+                    .optional()?;
+                if let Some((status, text, created_at)) = row {
+                    if status == 0 {
+                        if created_at >= now.add_seconds(-300) {
+                            return Ok(TimeIdemStart::Conflict);
+                        }
+                        tx.execute(
+                            "DELETE FROM time_idempotency_keys
+                             WHERE user_id = ?1 AND scope = 'post_time_entry' AND key_hash = ?2",
+                            params![uid, &key_hash],
+                        )?;
+                    } else {
+                        match serde_json::from_str::<TimeIdemEnvelope>(&text) {
+                            Ok(envelope)
+                                if envelope.method == method_c
+                                    && envelope.path == path_c
+                                    && envelope.body == body_hash_c =>
+                            {
+                                return Ok(TimeIdemStart::Replay(
+                                    u16::try_from(status).unwrap_or(201),
+                                    envelope.reply,
+                                ));
+                            }
+                            Ok(_) => return Ok(TimeIdemStart::Mismatch),
+                            Err(_) => {
+                                tx.execute(
+                                    "DELETE FROM time_idempotency_keys
+                                     WHERE user_id = ?1 AND scope = 'post_time_entry' AND key_hash = ?2",
+                                    params![uid, &key_hash],
+                                )?;
+                            }
+                        }
+                    }
+                }
+                let placeholder = TimeIdemEnvelope {
+                    method: method_c,
+                    path: path_c,
+                    body: body_hash_c,
+                    reply: Value::Null,
+                };
+                tx.execute(
+                    "INSERT INTO time_idempotency_keys
+                         (user_id, scope, key_hash, response_status, response_body, created_at)
+                     VALUES (?1, 'post_time_entry', ?2, 0, ?3, ?4)",
+                    params![uid, &key_hash, serde_json::to_string(&placeholder)?, now],
+                )?;
+                Ok(TimeIdemStart::Proceed)
             })
-            .await?
-        {
-            return Ok((
-                StatusCode::from_u16(status).unwrap_or(StatusCode::CREATED),
-                Json(body),
-            ));
+            .await?;
+        match start {
+            TimeIdemStart::Replay(status, body) => {
+                return Ok((
+                    StatusCode::from_u16(status).unwrap_or(StatusCode::CREATED),
+                    Json(body),
+                ));
+            }
+            TimeIdemStart::Conflict => {
+                return Err(Error::new(
+                    StatusCode::CONFLICT,
+                    "idempotency_in_progress",
+                    "A request with this Idempotency-Key is still running. Try again in a moment.",
+                ));
+            }
+            TimeIdemStart::Mismatch => {
+                return Err(Error::new(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "idempotency_mismatch",
+                    "This Idempotency-Key was used with a different request.",
+                ));
+            }
+            TimeIdemStart::Proceed => {}
         }
     }
     let actor_id = user.id;
-    let entry = c
+    let entry_result = c
         .write(move |tx| {
             let owner_id = input.user_id.unwrap_or(actor_id);
             let times = resolve_times(tx, owner_id, &input)?;
@@ -1009,18 +1096,61 @@ pub async fn entry_create(
             new.custom_fields = input.custom_fields.clone();
             store::save_entry(tx, &user, new)
         })
-        .await?;
+        .await;
+    let entry = match entry_result {
+        Ok(entry) => entry,
+        Err(e) => {
+            if let Some(key) = &idem_key {
+                let key = key.clone();
+                let uid = actor_id;
+                let _ = c
+                    .write(move |tx| {
+                        let key_hash = twb_core::auth::token_hash(tx, &key);
+                        tx.execute(
+                            "DELETE FROM time_idempotency_keys
+                             WHERE user_id = ?1 AND scope = 'post_time_entry'
+                               AND key_hash = ?2 AND response_status = 0",
+                            params![uid, &key_hash],
+                        )?;
+                        Ok(())
+                    })
+                    .await;
+            }
+            return Err(e);
+        }
+    };
     let reply = json!({"message": "Time entry created successfully", "time_entry": entry});
     if let Some(key) = idem_key {
         let body = reply.clone();
         let uid = actor_id;
         c.write(move |tx| {
-            let hash = twb_core::auth::token_hash(tx, &key);
-            tx.execute(
-                "INSERT OR REPLACE INTO time_idempotency_keys (user_id, scope, key_hash, response_status, response_body, created_at)
-                 VALUES (?1, 'post_time_entry', ?2, 201, ?3, ?4)",
-                params![uid, hash, body.to_string(), tx.now()],
-            )?;
+            let key_hash = twb_core::auth::token_hash(tx, &key);
+            let current: Option<String> = tx
+                .query_row(
+                    "SELECT response_body FROM time_idempotency_keys
+                     WHERE user_id = ?1 AND scope = 'post_time_entry'
+                       AND key_hash = ?2 AND response_status = 0",
+                    params![uid, &key_hash],
+                    |x| x.get(0),
+                )
+                .optional()?;
+            if let Some(text) = current {
+                let mut envelope = serde_json::from_str::<TimeIdemEnvelope>(&text).unwrap_or(
+                    TimeIdemEnvelope {
+                        method: String::new(),
+                        path: String::new(),
+                        body: String::new(),
+                        reply: Value::Null,
+                    },
+                );
+                envelope.reply = body;
+                tx.execute(
+                    "UPDATE time_idempotency_keys SET response_status = 201, response_body = ?1
+                     WHERE user_id = ?2 AND scope = 'post_time_entry'
+                       AND key_hash = ?3 AND response_status = 0",
+                    params![serde_json::to_string(&envelope)?, uid, &key_hash],
+                )?;
+            }
             Ok(())
         })
         .await?;

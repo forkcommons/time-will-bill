@@ -32,7 +32,7 @@ const READERS: usize = 4;
 pub struct Shared {
     pub registry: Arc<Registry>,
     pub clock: Clock,
-    pub sealer: Sealer,
+    pub sealer: std::sync::RwLock<Sealer>,
     /// `app_base_url`, kept here so that `App::setup_link` can use it without a query.
     pub(crate) app_base_url: Mutex<String>,
 }
@@ -101,6 +101,85 @@ pub(crate) fn open_writer(path: &Path) -> rusqlite::Result<Connection> {
     Ok(c)
 }
 
+fn open_reader(path: &Path) -> rusqlite::Result<Connection> {
+    let c = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    configure(&c)?;
+    c.pragma_update(None, "query_only", true)?;
+    Ok(c)
+}
+
+fn open_pool(path: &Path) -> Result<(Connection, Vec<Connection>)> {
+    let writer = open_writer(path)?;
+    let mut readers = Vec::with_capacity(READERS);
+    for _ in 0..READERS {
+        readers.push(open_reader(path)?);
+    }
+    Ok((writer, readers))
+}
+
+fn remove_side_files(path: &Path) {
+    for suffix in ["-wal", "-shm"] {
+        let side = PathBuf::from(format!("{}{suffix}", path.display()));
+        let _ = std::fs::remove_file(side);
+    }
+}
+
+fn replace_file_blocking(inner: &Inner, staged: &Path) -> Result<()> {
+    let mut writer_guard = inner.writer.lock().unwrap_or_else(|e| e.into_inner());
+    let mut readers_guard = inner.readers.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(conn) = writer_guard.as_ref() {
+        let _ = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
+    }
+    drop(writer_guard.take());
+    readers_guard.clear();
+    let live = inner.path.clone();
+    let hold = live.with_file_name(format!(
+        ".twb-old-{}.db",
+        crate::auth::random_token()
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric())
+            .take(12)
+            .collect::<String>()
+    ));
+    remove_side_files(&live);
+    if live.is_file() && std::fs::rename(&live, &hold).is_err() {
+        // Nothing changed: open the old database again.
+        let (writer, readers) = open_pool(&live)?;
+        *writer_guard = Some(writer);
+        *readers_guard = readers;
+        return Err(Error::internal("the database file could not be moved"));
+    }
+    if std::fs::rename(staged, &live).is_err() {
+        let _ = std::fs::rename(&hold, &live);
+        let (writer, readers) = open_pool(&live)?;
+        *writer_guard = Some(writer);
+        *readers_guard = readers;
+        return Err(Error::internal("the restored database file could not be put in place"));
+    }
+    remove_side_files(&live);
+    match open_pool(&live) {
+        Ok((writer, readers)) => {
+            *writer_guard = Some(writer);
+            *readers_guard = readers;
+            let _ = std::fs::remove_file(&hold);
+            Ok(())
+        }
+        Err(e) => {
+            // Put the old database back.
+            let _ = std::fs::rename(&live, staged);
+            let _ = std::fs::rename(&hold, &live);
+            if let Ok((writer, readers)) = open_pool(&live) {
+                *writer_guard = Some(writer);
+                *readers_guard = readers;
+            }
+            Err(Error::internal(e))
+        }
+    }
+}
+
 struct Pooled<'a> {
     inner: &'a Inner,
     conn: Option<Connection>,
@@ -143,6 +222,26 @@ impl Db {
 
     pub fn path(&self) -> &Path {
         &self.0.path
+    }
+
+    /// Swaps the database file with a ready SQLite file. No read or write is in hand while the
+    /// files change. A failure puts the old file and its connections back.
+    pub async fn replace_file(&self, staged: &Path) -> Result<()> {
+        let permits = self
+            .0
+            .permits
+            .clone()
+            .acquire_many_owned(READERS as u32)
+            .await
+            .map_err(Error::internal)?;
+        let inner = self.0.clone();
+        let staged = staged.to_path_buf();
+        tokio::task::spawn_blocking(move || {
+            let _permits = permits;
+            replace_file_blocking(&inner, &staged)
+        })
+        .await
+        .map_err(Error::internal)?
     }
 
     /// Closes every connection now, so that Windows lets go of the database file.
@@ -285,11 +384,28 @@ impl Reader<'_> {
 
     /// Opens a value that was stored with `seal`.
     pub fn unseal(&self, stored: &str) -> Result<String> {
-        self.shared.sealer.open(stored)
+        self.shared
+            .sealer
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .open(stored)
     }
 
     pub fn seal(&self, text: &str) -> Result<String> {
-        self.shared.sealer.seal(text)
+        self.shared
+            .sealer
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .seal(text)
+    }
+
+    /// A hash of `secret.key`, not the key. A backup keeps it to compare at restore.
+    pub fn secret_key_fingerprint(&self) -> String {
+        self.shared
+            .sealer
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .fingerprint()
     }
 
     /// True when this key is a price or a cost that the person may not see.

@@ -9,7 +9,7 @@ use chacha20poly1305::aead::{Aead, AeadCore, OsRng};
 use chacha20poly1305::{KeyInit, XChaCha20Poly1305, XNonce};
 use hmac::{Hmac, Mac};
 use rand::RngCore;
-use sha2::Sha256;
+use sha2::{Digest, Sha256};
 
 use crate::error::{Error, Result};
 
@@ -23,6 +23,22 @@ pub(crate) fn hex(bytes: &[u8]) -> String {
 }
 
 impl Sealer {
+    /// The key as raw bytes, for the fingerprint and for a copy to keep elsewhere.
+    pub fn from_bytes(key: [u8; 32]) -> Sealer {
+        Sealer(key)
+    }
+
+    /// A short name for this key: a hash of the key, not the key. A backup keeps it, so that a
+    /// restore can tell whether the same key is here.
+    pub fn fingerprint(&self) -> String {
+        hex(&Sha256::digest(self.0))
+    }
+
+    /// The fingerprint of the bytes of a `secret.key` file.
+    pub fn fingerprint_of(bytes: &[u8]) -> String {
+        hex(&Sha256::digest(bytes))
+    }
+
     /// Reads `<dir>/secret.key`; makes it on the first start.
     pub fn load_or_create(dir: &Path) -> Result<Sealer> {
         let path = dir.join("secret.key");

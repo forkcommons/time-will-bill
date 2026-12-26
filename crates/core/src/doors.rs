@@ -210,16 +210,19 @@ fn me_value(r: &Reader, user: &User) -> Result<Value> {
     {
         settings.insert(s.key.to_owned(), Value::String(r.setting(s.key)?));
     }
-    let (change, date_format, time_format, has_password, auth_provider, two_factor_enabled): (
+    let (change, date_format, time_format, has_password, auth_provider, two_factor_enabled, two_factor_secret, two_factor_confirmed): (
         bool,
         Option<String>,
         Option<String>,
         bool,
         String,
         bool,
+        Option<String>,
+        Option<crate::Instant>,
     ) = r.query_row(
         "SELECT password_change_required, date_format, time_format,
-                password_hash IS NOT NULL AND password_hash <> '', auth_provider, two_factor_enabled
+                password_hash IS NOT NULL AND password_hash <> '', auth_provider, two_factor_enabled,
+                two_factor_secret, two_factor_confirmed_at
          FROM users WHERE id = ?1",
         [user.id],
         |x| {
@@ -230,13 +233,18 @@ fn me_value(r: &Reader, user: &User) -> Result<Value> {
                 x.get(3)?,
                 x.get(4)?,
                 x.get(5)?,
+                x.get(6)?,
+                x.get(7)?,
             ))
         },
     )?;
     let needs_two_factor = {
+        let reset_needed = two_factor_enabled
+            && (two_factor_confirmed.is_none()
+                || two_factor_secret.as_deref() == Some(crate::TWO_FACTOR_RESET_MARKER));
         let required = r.registry().settings.contains_key("require_2fa_for_admins")
-            && r.setting::<bool>("require_2fa_for_admins").unwrap_or(false);
-        required && user.is_admin && !two_factor_enabled
+            && r.setting::<bool>("require_2fa_for_admins")?;
+        reset_needed || (required && user.is_admin && !two_factor_enabled)
     };
     let zone = r.zone_of(user)?.name();
     let own = |key: &str, value: Option<String>| -> Result<String> {

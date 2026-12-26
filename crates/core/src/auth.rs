@@ -273,7 +273,11 @@ pub fn create_api_token(
 
 /// How API keys and OAuth access tokens are stored.
 pub fn token_hash(r: &Reader, token: &str) -> String {
-    r.shared.sealer.mac(token)
+    r.shared
+        .sealer
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .mac(token)
 }
 
 /// When a key made by an app sign-in ends. Days come from `api_token_default_expiry_days` (default

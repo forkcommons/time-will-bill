@@ -65,13 +65,21 @@ function usePrefsOfMe(
   useEffect(() => {
     applied.current = applyLook(document.documentElement, lookVars ?? [], applied.current);
   }, [lookVars]);
-  // The server value wins when it changes (Look page, profile settings).
+  // The server value wins only when it changes (Look page, profile settings). A new choice of
+  // this browser stays also while its save is on the way or fails offline.
+  const seenServerTheme = useRef<Theme | null>(null);
   useEffect(() => {
-    if (myTheme && myTheme !== chosenTheme) {
+    if (!myTheme) return;
+    if (seenServerTheme.current === null) {
+      seenServerTheme.current = myTheme;
+      return;
+    }
+    if (myTheme !== seenServerTheme.current) {
+      seenServerTheme.current = myTheme;
       store("twb.theme", myTheme);
       setChosenTheme(myTheme);
     }
-  }, [myTheme, chosenTheme]);
+  }, [myTheme]);
 
   useEffect(() => {
     applyTheme(theme);
