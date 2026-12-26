@@ -6,6 +6,7 @@ import {
   PageHead, Stack, t, useCan, useMe, useToast, type Values,
 } from "../../kit";
 import { RoleBadges, usersApi } from "./parts.tsx";
+import CostRates from "./CostRates.tsx";
 import type { ClientOption, RoleOption, UserDetail } from "./types/index.ts";
 
 export default function UserEdit() {
@@ -48,6 +49,8 @@ export default function UserEdit() {
       new_password: values.new_password || null,
       password_confirm: values.password_confirm || null,
       force_password_change: values.force_password_change,
+      notification_remind_to_log: Boolean(values.notification_remind_to_log),
+      reminder_to_log_time: values.reminder_to_log_time === "" || values.reminder_to_log_time === undefined ? null : values.reminder_to_log_time,
     };
     await api.put(`${usersApi}/${id}`, body);
     await refresh();
@@ -59,6 +62,8 @@ export default function UserEdit() {
   if (detail.error) return <ErrorBox error={detail.error} retry={() => void detail.refetch()} />;
   if (!detail.data) return null;
   const { user, assigned_client_ids, cost_rates } = detail.data;
+  const remind = detail.data.notification_remind_to_log;
+  const remindTime = detail.data.reminder_to_log_time ?? "";
   const primary = user.roles[0]?.name ?? user.role;
   const roleChoices = roles.data?.items ?? [];
   const options = roleChoices.some((r) => r.name === primary)
@@ -79,6 +84,8 @@ export default function UserEdit() {
     new_password: "",
     password_confirm: "",
     force_password_change: user.password_change_required,
+    notification_remind_to_log: remind,
+    reminder_to_log_time: remindTime,
   };
   return (
     <Stack gap="large">
@@ -128,6 +135,8 @@ export default function UserEdit() {
             { name: "new_password", label: t("New password"), type: "password", autoComplete: "new-password", placeholder: t("Leave blank to keep the current password"), help: t("At least 8 characters.") },
             { name: "password_confirm", label: t("Confirm new password"), type: "password", autoComplete: "new-password" },
             { name: "force_password_change", label: t("Require password change on next sign-in"), type: "switch" },
+            { name: "notification_remind_to_log", label: t("Remind me to log time"), type: "switch" },
+            { name: "reminder_to_log_time", label: t("Reminder time (your timezone)"), type: "time", showIf: (v) => Boolean(v.notification_remind_to_log) },
           ]}
           submitLabel={t("Save")}
           cancelLabel={t("Cancel")}
@@ -169,6 +178,7 @@ export default function UserEdit() {
           )}
         </Stack>
       </Card>
+      {me.user.is_admin && <CostRates userId={id} />}
       <Card title={t("Person facts")}>
         <Facts items={[
           [t("Member since"), <DateText value={user.created_at} />],

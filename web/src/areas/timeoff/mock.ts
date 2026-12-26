@@ -237,6 +237,14 @@ export function mock(): MockRoute[] {
       requests = requests.map((r) => (r.id === req.id ? next : r));
       return ok({ message: "Time-off request rejected", time_off_request: next });
     }],
+    ["POST", "/api/v1/time-off/requests/:id/cancel", ({ params }) => {
+      const req = findRequest(Number(params.id));
+      if (!req) return problem(404, "Time-off request not found");
+      if (req.status !== "draft" && req.status !== "submitted" && req.status !== "approved") return problem(400, "This request cannot be cancelled");
+      const next: TimeOffRequest = { ...req, status: "cancelled", updated_at: now };
+      requests = requests.map((r) => (r.id === req.id ? next : r));
+      return ok({ message: "Time-off request cancelled", time_off_request: next });
+    }],
     ["DELETE", "/api/v1/time-off/requests/:id", ({ params }) => {
       const req = findRequest(Number(params.id));
       if (!req) return problem(404, "Time-off request not found");

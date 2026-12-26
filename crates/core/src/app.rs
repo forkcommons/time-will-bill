@@ -219,6 +219,16 @@ impl App {
         &self.0.options.data_dir
     }
 
+    /// The office web address (`app_base_url`), kept where CORS can read it without a query.
+    pub(crate) fn base_url(&self) -> String {
+        self.0
+            .shared
+            .app_base_url
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
     pub fn database_path(&self) -> &std::path::Path {
         self.0.db.path()
     }

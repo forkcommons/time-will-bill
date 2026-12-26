@@ -53,11 +53,28 @@ export function mock(): MockRoute[] {
     const accents: Record<string, string> = { ocean: "#0ea5e9", forest: "#16a34a", sunset: "#ea580c", lavender: "#7c3aed", rose: "#e11d48", slate: "#475569", "high-contrast": "#000000" };
     const own = String(look.theme_accent_color ?? "");
     const accent = /^#[0-9a-fA-F]{6}$/.test(own) ? own : accents[String(look.theme_name ?? "default")] ?? "#1B4D89";
+    const rgb = [1, 3, 5].map((i) => parseInt(accent.slice(i, i + 2), 16));
+    const toward = (target: number, f: number) => rgb.map((c) => Math.round(c + (target - c) * f));
+    const hex = (c: number[]) => `#${c.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+    const lum = (c: number[]) => {
+      const lin = (v: number) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; };
+      return 0.2126 * lin(c[0]!) + 0.7152 * lin(c[1]!) + 0.0722 * lin(c[2]!);
+    };
+    let light = accent;
+    for (let i = 0; i <= 40; i += 1) { const c = toward(0, i / 40 * 0.9); if (lum(c) <= 0.13) { light = hex(c); break; } }
+    let dark = accent;
+    for (let i = 0; i <= 40; i += 1) { const c = toward(255, i / 40 * 0.9); if (lum(c) >= 0.30) { dark = hex(c); break; } }
+    const sidebar = String(look.theme_sidebar_style ?? "default");
     return [
-      { name: "--accent", value: accent },
+      { name: "--twb-accent-light", value: light },
+      { name: "--twb-accent-dark", value: dark },
+      { name: "--twb-accent-strong-light", value: hex(toward(0, 0.2)) },
+      { name: "--twb-accent-strong-dark", value: hex(toward(255, 0.2)) },
+      { name: "--twb-on-accent-light", value: "#ffffff" },
+      { name: "--twb-on-accent-dark", value: "#0b1626" },
       { name: "--radius", value: look.theme_border_radius === "none" ? "0px" : look.theme_border_radius === "full" ? "999px" : "8px" },
       { name: "--twb-font-size", value: look.theme_font_size === "sm" ? "14px" : look.theme_font_size === "lg" ? "18px" : "16px" },
-      { name: "--twb-sidebar-width", value: "15rem" },
+      { name: "--twb-sidebar-width", value: sidebar === "compact" ? "12rem" : sidebar === "minimal" ? "8rem" : "15rem" },
     ];
   };
   const lookReply = () => ({ ...pages.look, theme_vars: lookVars(pages.look ?? {}) });

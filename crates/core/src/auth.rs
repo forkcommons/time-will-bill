@@ -228,6 +228,32 @@ pub fn record_failure(tx: &Tx, ip: Option<IpAddr>, username: &str) -> Result<()>
     Ok(())
 }
 
+/// The name the forgotten-password tries are counted under (they are not sign-in tries).
+const FORGOT_NAME: &str = "__forgot__";
+const FORGOT_WINDOW_SECONDS: i64 = 60;
+const FORGOT_MAX: i64 = 5;
+
+/// 429 after 5 forgotten-password asks in a minute from one address.
+pub fn check_forgot_limit(r: &Reader, ip: Option<IpAddr>) -> Result<()> {
+    let since = r.now().add_seconds(-FORGOT_WINDOW_SECONDS);
+    let address = ip.map(|i| i.to_string()).unwrap_or_default();
+    let count: i64 = r.query_row(
+        "SELECT count(*) FROM core_login_attempts
+         WHERE created_at > ?1 AND ip_address = ?2 AND username = ?3",
+        (since, address, FORGOT_NAME),
+        |x| x.get(0),
+    )?;
+    if count >= FORGOT_MAX {
+        Err(Error::too_many(FORGOT_WINDOW_SECONDS as u64))
+    } else {
+        Ok(())
+    }
+}
+
+pub fn record_forgot_attempt(tx: &Tx, ip: Option<IpAddr>) -> Result<()> {
+    record_failure(tx, ip, FORGOT_NAME)
+}
+
 /// Makes an API key `tt_...`. Only its hash is stored: show the text once.
 pub fn create_api_token(
     tx: &Tx,
@@ -248,6 +274,26 @@ pub fn create_api_token(
 /// How API keys and OAuth access tokens are stored.
 pub fn token_hash(r: &Reader, token: &str) -> String {
     r.shared.sealer.mac(token)
+}
+
+/// When a key made by an app sign-in ends. Days come from `api_token_default_expiry_days` (default
+/// 90); 0 means no end.
+pub fn app_token_expiry(r: &Reader) -> Option<Instant> {
+    let days = if r
+        .registry()
+        .settings
+        .contains_key("api_token_default_expiry_days")
+    {
+        r.setting::<i64>("api_token_default_expiry_days")
+            .unwrap_or(90)
+    } else {
+        90
+    };
+    if days > 0 {
+        Some(r.now().add_seconds(days.saturating_mul(86_400)))
+    } else {
+        None
+    }
 }
 
 /// The scope rules of the old program: `admin:all`, `*`, the scope itself, or `read:*` for `read:x`.
@@ -326,17 +372,37 @@ pub(crate) fn key_user(r: &Reader, token: &str, ip: Option<IpAddr>) -> Result<Op
     }))
 }
 
-/// 100 calls a minute and 1000 an hour for each key, as the old program.
+/// Per-minute and per-hour limits of API calls for each key. The defaults are those of the old
+/// program; the settings `api_token_rate_limit_per_minute` and `api_token_rate_limit_per_hour` can
+/// change them when the area `apikeys` declares them.
+pub fn api_rate_limits(r: &crate::db::Reader) -> (usize, usize) {
+    let get = |key: &str, default: usize| -> usize {
+        if !r.registry().settings.contains_key(key) {
+            return default;
+        }
+        r.setting::<i64>(key)
+            .ok()
+            .map(|v| v.max(1) as usize)
+            .unwrap_or(default)
+    };
+    (
+        get("api_token_rate_limit_per_minute", 100),
+        get("api_token_rate_limit_per_hour", 1000),
+    )
+}
+
+/// 100 calls a minute and 1000 an hour for each key by default, as the old program.
 #[derive(Default)]
 pub(crate) struct RateLimit(Mutex<HashMap<i64, Vec<i64>>>);
 
 impl RateLimit {
-    pub fn take(&self, key: i64, now: Instant) -> Result<()> {
+    pub fn take(&self, key: i64, now: Instant, per_minute: usize, per_hour: usize) -> Result<()> {
         let now = now.unix();
         let mut all = self.0.lock().unwrap_or_else(|e| e.into_inner());
         let calls = all.entry(key).or_default();
         calls.retain(|t| *t > now - 3600);
-        if calls.len() >= 1000 || calls.iter().filter(|t| **t > now - 60).count() >= 100 {
+        if calls.len() >= per_hour || calls.iter().filter(|t| **t > now - 60).count() >= per_minute
+        {
             return Err(Error::too_many(60));
         }
         calls.push(now);

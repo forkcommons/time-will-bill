@@ -88,6 +88,13 @@ describe("menu switches", () => {
     expect(entryAllowed({ ...me, permissions: [], settings: {} }, entry)).toBe(false);
     expect(entryAllowed({ ...me, modules: [], settings: {} }, entry)).toBe(false);
   });
+  it("hides expenses too when its switch is off", () => {
+    const expenses = { id: "expenses", module: "expenses" };
+    const withExpenses: Me = { ...me, modules: ["expenses", "weekly_goals"], settings: { ui_show_expenses: true } };
+    expect(entryAllowed(withExpenses, expenses)).toBe(true);
+    expect(entryAllowed({ ...withExpenses, settings: { ui_show_expenses: false } }, expenses)).toBe(false);
+    expect(entryAllowed({ ...withExpenses, settings: { ui_show_weekly_goals: false } }, expenses)).toBe(true);
+  });
 });
 
 

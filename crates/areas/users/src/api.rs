@@ -46,10 +46,17 @@ pub struct ForgotInput {
     identifier: String,
 }
 
-/// Always says the same thing, so that names cannot be tried out.
+/// Always says the same thing, so that names cannot be tried out. Its own limit: 5 a minute from
+/// one address.
 pub async fn forgot(c: Ctx, Json(input): Json<ForgotInput>) -> Result<Json<Value>> {
-    c.write(move |tx| store::forgot_password(tx, &input.identifier))
-        .await?;
+    let ip = c.ip;
+    let identifier = input.identifier;
+    c.write(move |tx| {
+        auth::check_forgot_limit(tx, ip)?;
+        auth::record_forgot_attempt(tx, ip)?;
+        store::forgot_password(tx, &identifier)
+    })
+    .await?;
     Ok(Json(json!({
         "ok": true,
         "message": "If an account matches what you entered and email is configured, you'll receive a reset link shortly."
@@ -432,6 +439,10 @@ pub struct EditUserInput {
     password_confirm: Option<String>,
     #[serde(default)]
     force_password_change: Option<bool>,
+    #[serde(default)]
+    notification_remind_to_log: Option<bool>,
+    #[serde(default, deserialize_with = "sent")]
+    reminder_to_log_time: Option<Option<String>>,
 }
 
 pub async fn edit_user(
@@ -471,6 +482,8 @@ pub async fn edit_user(
         password_hash: hash,
         force_password_change: input.force_password_change,
         password_changed: changed,
+        notification_remind_to_log: input.notification_remind_to_log,
+        reminder_to_log_time: input.reminder_to_log_time,
     };
     let row = c
         .write(move |tx| store::update_user(tx, &actor, id, edit))

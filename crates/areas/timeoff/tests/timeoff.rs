@@ -1291,3 +1291,105 @@ async fn every_change_is_logged_and_announced() {
         ]
     );
 }
+
+#[tokio::test]
+async fn a_person_cancels_a_waiting_request_and_an_approver_a_waited_one() {
+    let app = fresh().await;
+    let admin = app.admin().await;
+    let ann = app.member().await;
+    let bob = app.member().await;
+    let mgr = app.manager().await;
+    make_approver(&app, &mgr).await;
+    let vacation = leave_type(
+        &admin,
+        json!({"name": "Vacation", "code": "vacation", "annual_allowance_hours": "16"}),
+    )
+    .await;
+
+    // The owner cancels a waiting request; another person cannot, and it cannot be approved after.
+    let waiting = request(
+        &ann,
+        json!({"leave_type_id": vacation, "start_date": "2026-03-09", "end_date": "2026-03-10"}),
+    )
+    .await;
+    assert_eq!(
+        bob.post(&format!("{BASE}/requests/{waiting}/cancel"), json!({}))
+            .await
+            .status,
+        404
+    );
+    let cancelled = ann
+        .post(&format!("{BASE}/requests/{waiting}/cancel"), json!({}))
+        .await;
+    assert_eq!(cancelled.status, 200, "{}", cancelled.json);
+    assert_eq!(cancelled.json["time_off_request"]["status"], "cancelled");
+    assert_eq!(
+        mgr.post(&format!("{BASE}/requests/{waiting}/approve"), json!({}))
+            .await
+            .status,
+        400
+    );
+
+    // An approved request holds its days and marks them absent; the owner cannot cancel it.
+    let approved = request(
+        &ann,
+        json!({"leave_type_id": vacation, "start_date": "2026-03-16", "end_date": "2026-03-17"}),
+    )
+    .await;
+    assert_eq!(
+        mgr.post(&format!("{BASE}/requests/{approved}/approve"), json!({}))
+            .await
+            .status,
+        200
+    );
+    let balances = ann.get(&format!("{BASE}/balances?as_of=2026-03-31")).await;
+    let used = &balances.json["balances"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["leave_type_id"] == json!(vacation))
+        .unwrap()["used_hours"];
+    assert_eq!(*used, json!(16));
+    let user = ann.user_id;
+    let absent: i64 = app.read(move |r| Ok(r.query_row("SELECT count(*) FROM daily_attendance_records WHERE user_id = ?1 AND status = 'absent'", [user], |x| x.get(0))?)).await;
+    assert_eq!(absent, 2);
+    assert_eq!(
+        ann.post(&format!("{BASE}/requests/{approved}/cancel"), json!({}))
+            .await
+            .status,
+        403
+    );
+    // An approver cancels it: the days go back and the absent days are removed.
+    let cancelled = mgr
+        .post(&format!("{BASE}/requests/{approved}/cancel"), json!({}))
+        .await;
+    assert_eq!(cancelled.status, 200, "{}", cancelled.json);
+    assert_eq!(cancelled.json["time_off_request"]["status"], "cancelled");
+    let balances = ann.get(&format!("{BASE}/balances?as_of=2026-03-31")).await;
+    let used = &balances.json["balances"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["leave_type_id"] == json!(vacation))
+        .unwrap()["used_hours"];
+    assert_eq!(*used, json!(0));
+    let user = ann.user_id;
+    let absent: i64 = app.read(move |r| Ok(r.query_row("SELECT count(*) FROM daily_attendance_records WHERE user_id = ?1 AND status = 'absent'", [user], |x| x.get(0))?)).await;
+    assert_eq!(absent, 0);
+
+    // A rejected request cannot be cancelled.
+    let rejected = request(
+        &ann,
+        json!({"leave_type_id": vacation, "start_date": "2026-03-23", "end_date": "2026-03-23"}),
+    )
+    .await;
+    mgr.post(
+        &format!("{BASE}/requests/{rejected}/reject"),
+        json!({"comment": "no"}),
+    )
+    .await;
+    let refused = ann
+        .post(&format!("{BASE}/requests/{rejected}/cancel"), json!({}))
+        .await;
+    assert_eq!(refused.status, 400, "{}", refused.json);
+}

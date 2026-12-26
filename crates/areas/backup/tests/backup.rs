@@ -500,58 +500,78 @@ async fn stored_paths_stay_in_the_folder_and_old_roles_still_work() {
 }
 
 #[tokio::test]
-async fn the_migration_wizard_stub_takes_a_source_and_needs_the_module() {
+async fn the_empty_migration_wizard_doors_are_gone() {
     let app = app().await;
-    let member = app.member().await;
-    let started = member
-        .post("/api/v1/migration/wizard/start", json!({"source": "toggl"}))
-        .await;
-    assert_eq!(started.status, 200, "{}", started.json);
-    assert_eq!(started.json["success"], true);
-    assert_eq!(started.json["next_step"], "credentials");
-    assert_eq!(
-        started.json["message"],
-        "Migration wizard started for toggl"
-    );
-    let id = started.json["wizard_id"].as_str().unwrap().to_owned();
-    assert!(id.starts_with("wizard_"));
+    let admin = app.admin().await;
+    // The old wizard was an empty shell. Its real work is the move-in from Harvest (area harvest).
+    for path in [
+        "/api/v1/migration/wizard/start",
+        "/api/v1/migration/wizard/wizard_1/preview",
+        "/api/v1/migration/wizard/wizard_1/execute",
+    ] {
+        assert_eq!(
+            admin.post(path, json!({"source": "toggl"})).await.status,
+            404
+        );
+    }
+}
 
-    let bad = member
-        .post("/api/v1/migration/wizard/start", json!({"source": "other"}))
+#[tokio::test]
+async fn a_restore_upload_larger_than_20_mb_is_streamed_to_disk() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let created = admin.post("/api/v1/backups", json!({})).await;
+    assert_eq!(created.status, 201, "{}", created.json);
+    let download = admin
+        .get(created.json["download_url"].as_str().unwrap())
         .await;
-    assert_eq!(bad.status, 400, "{}", bad.json);
-    assert_eq!(bad.json["error"], "Invalid source");
-    let empty = member
-        .post("/api/v1/migration/wizard/start", json!(null))
-        .await;
-    assert_eq!(empty.status, 400, "{}", empty.json);
-    assert_eq!(empty.json["error"], "No data provided");
+    assert_eq!(download.status, 200);
+    // A real backup with one more file of 21 MB, stored without compression.
+    let mut target = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let opts =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    {
+        let mut source = zip::ZipArchive::new(Cursor::new(&download.body)).expect("zip");
+        for i in 0..source.len() {
+            let mut entry = source.by_index(i).expect("entry");
+            if !entry.is_file() {
+                continue;
+            }
+            let name = entry.name().to_owned();
+            let mut data = Vec::new();
+            entry.read_to_end(&mut data).expect("read");
+            target.start_file(name, opts).expect("start");
+            target.write_all(&data).expect("write");
+        }
+    }
+    let mut big = vec![0u8; 21 * 1024 * 1024];
+    let mut x: u64 = 0x9E37_79B9_7F4A_7C15;
+    for chunk in big.chunks_mut(8) {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        let bytes = x.to_le_bytes();
+        chunk.copy_from_slice(&bytes[..chunk.len()]);
+    }
+    target
+        .start_file("files/big-test-file.bin", opts)
+        .expect("start");
+    target.write_all(&big).expect("write");
+    let huge = target.finish().unwrap().into_inner();
+    assert!(huge.len() > 20 * 1024 * 1024, "{}", huge.len());
 
-    let preview = member
-        .post(&format!("/api/v1/migration/wizard/{id}/preview"), json!({}))
-        .await;
-    assert_eq!(preview.status, 200, "{}", preview.json);
-    assert_eq!(preview.json["success"], true);
-    assert_eq!(preview.json["preview"]["sample_entries"], json!([]));
-    let execute = member
-        .post(&format!("/api/v1/migration/wizard/{id}/execute"), json!({}))
-        .await;
-    assert_eq!(execute.status, 200, "{}", execute.json);
-    assert_eq!(execute.json["success"], true);
-    assert_eq!(execute.json["message"], "Migration started");
-    assert_eq!(
-        app.anonymous()
-            .post("/api/v1/migration/wizard/start", json!({"source": "csv"}))
-            .await
-            .status,
-        401
-    );
-
-    app.write(|tx| tx.set_setting("disabled_module_ids", "[\"import_export\"]"))
-        .await;
-    let off = member
-        .post("/api/v1/migration/wizard/start", json!({"source": "csv"}))
-        .await;
-    assert_eq!(off.status, 403, "{}", off.json);
-    assert_eq!(off.json["code"], "module_disabled");
+    let reply = upload(&admin, "backup_file", "big-backup.zip", &huge).await;
+    assert_eq!(reply.status, 200, "{}", reply.json);
+    assert_eq!(reply.json["success"], true);
+    // The upload is streamed to disk and then removed; the big file is back in the data folder.
+    let files = app.app.data_dir().join("files");
+    assert!(files.join("big-test-file.bin").is_file());
+    let backups = app.app.data_dir().join("backups");
+    let left: Vec<_> = std::fs::read_dir(&backups)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.starts_with("restore_"))
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
 }

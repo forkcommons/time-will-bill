@@ -53,6 +53,9 @@ export default function RequestDetail() {
         query.data ? (
           <>
             <a className="btn" href={`${timeOffApi}/requests/${query.data.time_off_request.id}/pdf`} download>{t("PDF")}</a>
+            {canCancel(query.data, me.user.id) && (
+              <Button variant="danger" disabled={busy} onClick={() => void cancel()}>{t("Cancel request")}</Button>
+            )}
             {canDelete(query.data, me.user.id) && (
               <Button variant="danger" onClick={() => setAsking(true)}>{t("Delete")}</Button>
             )}
@@ -93,6 +96,20 @@ export default function RequestDetail() {
     toast(t("Time-off request deleted."));
     await client.invalidateQueries({ queryKey: ["time_off"] });
     await navigate("/time-off");
+  };
+
+  const cancel = async () => {
+    setBusy(true);
+    setActionError(null);
+    try {
+      await api.post(`${timeOffApi}/requests/${req.id}/cancel`, {});
+      toast(t("Time-off request cancelled."));
+      await client.invalidateQueries({ queryKey: ["time_off"] });
+    } catch (e) {
+      setActionError(e);
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -157,4 +174,11 @@ function canDelete(data: RequestDetailReply, meId: number): boolean {
   const req = data.time_off_request;
   const open = req.status === "draft" || req.status === "submitted" || req.status === "cancelled";
   return open && (req.user_id === meId || data.can_approve);
+}
+
+function canCancel(data: RequestDetailReply, meId: number): boolean {
+  const req = data.time_off_request;
+  if (req.status === "approved") return data.can_approve;
+  const waiting = req.status === "draft" || req.status === "submitted";
+  return waiting && (req.user_id === meId || data.can_approve);
 }

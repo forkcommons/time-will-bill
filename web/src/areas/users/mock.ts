@@ -125,6 +125,9 @@ const costRates: Record<number, { id: number; cost_rate: number; start_date: str
   2: [{ id: 2, cost_rate: 38, start_date: "2025-06-01", created_at: now }],
 };
 
+const remind: Record<number, boolean> = {};
+const remindTime: Record<number, string | null> = {};
+
 const findUser = (id: string | undefined) => users.find((u) => u.id === Number(id));
 const missingUser = () => problem(404, "User not found");
 const findRole = (id: string | undefined) => roleSeeds.find((r) => r.id === Number(id));
@@ -351,6 +354,8 @@ export function mock(): MockRoute[] {
       if (typeof input.email === "string") user.email = input.email;
       if (input.email === null) user.email = null;
       if (typeof input.is_active === "boolean") user.is_active = input.is_active;
+      if (typeof input.notification_remind_to_log === "boolean") remind[Number(params.id)] = input.notification_remind_to_log;
+      if ("reminder_to_log_time" in input) remindTime[Number(params.id)] = input.reminder_to_log_time === null ? null : String(input.reminder_to_log_time);
       if (typeof input.role === "string") {
         user.role = input.role;
         const seed = roleSeeds.find((r) => r.name === input.role);
@@ -373,7 +378,27 @@ export function mock(): MockRoute[] {
         cost_rates: costRates[user.id] ?? [],
         has_password: true,
         slack_user_id: null,
+        notification_remind_to_log: remind[user.id] ?? false,
+        reminder_to_log_time: remindTime[user.id] ?? null,
       });
+    }],
+    ["GET", "/api/v1/users/:id/cost-rates", ({ params }) => ok({ cost_rates: (costRates[Number(params.id)] ?? []).map((r) => ({ ...r, user_id: Number(params.id), updated_at: now })) })],
+    ["POST", "/api/v1/users/:id/cost-rates/preview", () => ok({ changed_entries: 1, changed_hours: 2 })],
+    ["POST", "/api/v1/users/:id/cost-rates/apply", ({ params, body }) => {
+      const id = Number(params.id);
+      const input = (body ?? {}) as Record<string, unknown>;
+      const rows = costRates[id] ?? [];
+      if (input.action === "delete") {
+        costRates[id] = rows.filter((r) => r.id !== Number(input.row_id));
+      } else {
+        const start = typeof input.start_date === "string" && input.start_date !== "" ? input.start_date : null;
+        const rate = Number(input.cost_rate);
+        const existing = rows.find((r) => r.start_date === start);
+        if (existing) existing.cost_rate = rate;
+        else rows.push({ id: Math.max(0, ...rows.map((r) => r.id)) + 1, cost_rate: rate, start_date: start, created_at: now });
+        costRates[id] = rows;
+      }
+      return ok({ changed_entries: 1, changed_hours: 1.5 });
     }],
     ["POST", "/api/v1/users", ({ body }) => {
       const input = body as Record<string, unknown>;

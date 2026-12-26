@@ -145,6 +145,18 @@ async function firstStart() {
   await password.nth(1).fill(process.env.TWB_PASSWORD);
   await press("Next");
   await press("Finish");
+  // The optional fourth page after the three steps may be done later.
+  const later = page.getByRole("button", { name: "Later", exact: true });
+  await Promise.race([
+    page.waitForURL((url) => url.pathname === "/"),
+    later.waitFor({ state: "visible", timeout: 20000 }),
+  ]);
+  if (await later.isVisible().catch(() => false)) {
+    // The optional page is there; its choices can be done later.
+    await page.getByRole("heading", { name: "A few more choices" }).waitFor({ timeout: 5000 });
+    if (shots) await page.screenshot({ path: `${shots}/first_start_optional.png`, fullPage: true });
+    await later.click();
+  }
   await page.waitForURL((url) => url.pathname === "/");
   await page.getByText("Walk Office").first().waitFor();
   await context.clearCookies();

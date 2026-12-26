@@ -14,6 +14,14 @@ use twb_core::{Area, Need, Permission, Setting};
 
 pub fn area() -> Area {
     Area::new("apikeys")
+        .api_hooks(twb_core::registry::ApiHooks {
+            cors_allowed_origins: cors::allowed_origins,
+            cors_preflight: cors::preflight,
+            cors_origin_allowed: cors::origin_allowed,
+            idempotency_key: idempotency::normalize_key,
+            idempotency_lookup: idempotency::lookup_raw,
+            idempotency_store: idempotency::store_json,
+        })
         .routes(|r| {
             r.get(
                 "/api/docs",

@@ -19,7 +19,7 @@ pub fn area() -> Area {
                 )
                 .post(
                     "/api/v1/backups/restore",
-                    Need::perm("manage_backups"),
+                    Need::perm("manage_backups").streamed_body(),
                     api::restore_upload,
                 )
                 .get(
@@ -36,21 +36,6 @@ pub fn area() -> Area {
                     "/api/v1/backups/{filename}/restore",
                     Need::perm("manage_backups"),
                     api::restore_existing,
-                )
-                .post(
-                    "/api/v1/migration/wizard/start",
-                    Need::signed_in().module("import_export"),
-                    api::wizard_start,
-                )
-                .post(
-                    "/api/v1/migration/wizard/{wizard_id}/preview",
-                    Need::signed_in().module("import_export"),
-                    api::wizard_preview,
-                )
-                .post(
-                    "/api/v1/migration/wizard/{wizard_id}/execute",
-                    Need::signed_in().module("import_export"),
-                    api::wizard_execute,
                 )
         })
         .settings(&[
@@ -80,5 +65,4 @@ twb_core::export_types!(
     store::DeleteReply,
     store::RestoreStatistics,
     store::RestoreReply,
-    store::WizardStartReply,
 );

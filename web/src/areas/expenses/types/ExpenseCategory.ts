@@ -4,4 +4,9 @@ import type { Utilization } from "./Utilization";
 /**
  * One row of `expense_categories`, with the utilizations of today when they were asked for.
  */
-export type ExpenseCategory = { id: number, name: string, description: string | null, code: string | null, color: string | null, icon: string | null, monthly_budget: number | null, quarterly_budget: number | null, yearly_budget: number | null, budget_threshold_percent: number, requires_receipt: boolean, requires_approval: boolean, default_tax_rate: number | null, is_active: boolean, created_at: string, updated_at: string, monthly_utilization: Utilization | null, quarterly_utilization: Utilization | null, yearly_utilization: Utilization | null, };
+export type ExpenseCategory = { id: number, name: string, description: string | null, code: string | null, color: string | null, icon: string | null, monthly_budget: number | null, quarterly_budget: number | null, yearly_budget: number | null, budget_threshold_percent: number, requires_receipt: boolean, requires_approval: boolean, default_tax_rate: number | null, is_active: boolean, 
+/**
+ * The unit of this category, such as "mile" or "night". With `unit_price` the person types a
+ * quantity and the program works out the amount.
+ */
+unit: string | null, unit_price: number | null, created_at: string, updated_at: string, monthly_utilization: Utilization | null, quarterly_utilization: Utilization | null, yearly_utilization: Utilization | null, };

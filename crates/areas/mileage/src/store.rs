@@ -242,9 +242,13 @@ pub fn get_mileage(r: &Reader, id: i64) -> Result<MileageEntry> {
     find_mileage(r, id)?.ok_or_else(|| Error::not_found("Mileage entry not found"))
 }
 
-/// Owner, approver and admin may see an entry.
+/// Owner, approver and an admin who sees prices may see an entry. A person without `see_prices`
+/// sees only their own rows and the rows they may approve.
 pub fn can_view_mileage(user: &User, entry: &MileageEntry) -> bool {
-    user.is_admin || entry.user_id == user.id || entry.approved_by == Some(user.id)
+    (user.is_admin && user.see_prices())
+        || entry.user_id == user.id
+        || entry.approved_by == Some(user.id)
+        || (entry.status == Status::Pending && user.is_admin)
 }
 
 /// Only the owner and an admin may change an entry.
@@ -287,15 +291,21 @@ pub struct MileageFilter {
 
 fn mileage_filter(r: &Reader, user: &User, f: &MileageFilter) -> Result<Filter> {
     let scope = user.scope(r)?;
+    let full_view = scope.is_admin && user.see_prices();
     let mut filter = Filter::new();
-    if !scope.is_admin {
+    if !full_view {
         if let Some(other) = f.user_id
             && other != scope.user_id
         {
             return Err(Error::forbidden());
         }
+        let pending = if scope.is_admin {
+            " OR m.status = 'pending'"
+        } else {
+            ""
+        };
         filter.and(format!(
-            "(m.user_id = {} OR m.approved_by = {})",
+            "(m.user_id = {} OR m.approved_by = {}{pending})",
             scope.user_id, scope.user_id
         ));
     } else if let Some(user_id) = f.user_id {
@@ -382,20 +392,34 @@ pub fn summary_mileage(
     query: &ListQuery,
 ) -> Result<MileageSummary> {
     let scope = user.scope(r)?;
-    let owner: Option<i64> = if scope.is_admin {
-        None
+    let full_view = scope.is_admin && user.see_prices();
+    let visible = if full_view {
+        "1=1".to_owned()
     } else {
-        Some(scope.user_id)
+        format!("(user_id = {0} OR approved_by = {0})", scope.user_id)
     };
     // Old get_total_distance: status approved or reimbursed, date range, one person.
-    let total_distance = total_distance_km(r, owner, f.start_date, f.end_date)?;
-    // Old total_amount: status approved or reimbursed, doubled for a round trip.
-    let mut q = r.prepare(
-        "SELECT COALESCE(SUM(calculated_amount * CASE WHEN is_round_trip = 1 THEN 2 ELSE 1 END), 0)
-         FROM mileage WHERE status IN ('approved', 'reimbursed') AND (?1 IS NULL OR user_id = ?1)",
+    let total_distance: Dec4 = r.query_row(
+        &format!(
+            "SELECT COALESCE(SUM(distance_km), 0) FROM mileage
+             WHERE status IN ('approved', 'reimbursed') AND {visible}
+               AND (?1 IS NULL OR trip_date >= ?1) AND (?2 IS NULL OR trip_date <= ?2)"
+        ),
+        params![
+            f.start_date.map(|d| d.to_string()),
+            f.end_date.map(|d| d.to_string())
+        ],
+        |x| x.get(0),
     )?;
-    let total_amount: Dec4 = q.query_row(params![owner], |x| x.get(0))?;
-    drop(q);
+    // Old total_amount: status approved or reimbursed, doubled for a round trip.
+    let total_amount: Dec4 = r.query_row(
+        &format!(
+            "SELECT COALESCE(SUM(calculated_amount * CASE WHEN is_round_trip = 1 THEN 2 ELSE 1 END), 0)
+             FROM mileage WHERE status IN ('approved', 'reimbursed') AND {visible}"
+        ),
+        [],
+        |x| x.get(0),
+    )?;
     let mut count_query = query.clone();
     count_query.page = Some(1);
     count_query.per_page = Some(1);
@@ -418,35 +442,37 @@ struct NewExpense<'a> {
     amount: Dec4,
     currency_code: &'a str,
     expense_date: Date,
-    status: Status,
     notes: Option<&'a str>,
 }
 
+/// Creates the expense through the expenses area, the one owner of `expenses`.
 fn insert_expense(tx: &Tx, new: NewExpense<'_>) -> Result<i64> {
-    let now = tx.now();
-    tx.execute(
-        "INSERT INTO expenses (user_id, project_id, client_id, title, description, category, amount,
-             currency_code, tax_amount, tax_rate, status, billable, reimbursable, invoiced,
-             reimbursed, expense_date, notes, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0, 0, ?9, 0, 1, 0, 0, ?10, ?11, ?12, ?12)",
-        params![
-            new.user_id,
-            new.project_id,
-            new.client_id,
-            new.title,
-            new.description,
-            new.category,
-            new.amount,
-            new.currency_code,
-            new.status.as_str(),
-            new.expense_date,
-            new.notes,
-            now
-        ],
-    )?;
-    let id = tx.last_insert_rowid();
-    tx.log(Change::created("expense", id, new.title).describe(format!("From {}", new.category)))?;
-    Ok(id)
+    let values = twb_expenses::store::ExpenseValues {
+        title: new.title.to_owned(),
+        description: Some(new.description.to_owned()),
+        category: new.category.to_owned(),
+        amount: new.amount,
+        currency_code: new.currency_code.to_owned(),
+        tax_amount: Dec4::ZERO,
+        tax_rate: Dec4::ZERO,
+        quantity: None,
+        unit: None,
+        unit_price: None,
+        payment_method: None,
+        payment_date: None,
+        billable: false,
+        reimbursable: true,
+        project_id: new.project_id,
+        client_id: new.client_id,
+        expense_date: new.expense_date,
+        receipt_path: None,
+        receipt_number: None,
+        vendor: None,
+        notes: new.notes.map(str::to_owned),
+        tags: Vec::new(),
+    };
+    let expense = twb_expenses::store::create(tx, new.user_id, &values, None)?;
+    Ok(expense.id)
 }
 
 pub struct NewMileage {
@@ -556,7 +582,6 @@ pub fn create_mileage(tx: &Tx, new: NewMileage) -> Result<MileageEntry> {
                 amount: total,
                 currency_code: &entry.currency_code,
                 expense_date: entry.trip_date,
-                status: entry.status,
                 notes: None,
             },
         )?;
@@ -1079,7 +1104,10 @@ pub fn get_per_diem(r: &Reader, id: i64) -> Result<PerDiem> {
 }
 
 pub fn can_view_per_diem(user: &User, claim: &PerDiem) -> bool {
-    user.is_admin || claim.user_id == user.id || claim.approved_by == Some(user.id)
+    (user.is_admin && user.see_prices())
+        || claim.user_id == user.id
+        || claim.approved_by == Some(user.id)
+        || (claim.status == Status::Pending && user.is_admin)
 }
 
 pub fn can_edit_per_diem(user: &User, claim: &PerDiem) -> bool {
@@ -1118,10 +1146,16 @@ pub struct PerDiemFilter {
 
 fn per_diem_filter(r: &Reader, user: &User, f: &PerDiemFilter) -> Result<Filter> {
     let scope = user.scope(r)?;
+    let full_view = scope.is_admin && user.see_prices();
     let mut filter = Filter::new();
-    if !scope.is_admin {
+    if !full_view {
+        let pending = if scope.is_admin {
+            " OR d.status = 'pending'"
+        } else {
+            ""
+        };
         filter.and(format!(
-            "(d.user_id = {} OR d.approved_by = {})",
+            "(d.user_id = {} OR d.approved_by = {}{pending})",
             scope.user_id, scope.user_id
         ));
     }
@@ -1189,15 +1223,18 @@ pub fn summary_per_diem(
     query: &ListQuery,
 ) -> Result<PerDiemSummary> {
     let scope = user.scope(r)?;
-    let owner: Option<i64> = if scope.is_admin {
-        None
+    let full_view = scope.is_admin && user.see_prices();
+    let visible = if full_view {
+        "1=1".to_owned()
     } else {
-        Some(scope.user_id)
+        format!("(user_id = {0} OR approved_by = {0})", scope.user_id)
     };
     let total_amount: Dec4 = r.query_row(
-        "SELECT COALESCE(SUM(calculated_amount), 0) FROM per_diems
-         WHERE status IN ('approved', 'reimbursed') AND (?1 IS NULL OR user_id = ?1)",
-        params![owner],
+        &format!(
+            "SELECT COALESCE(SUM(calculated_amount), 0) FROM per_diems
+             WHERE status IN ('approved', 'reimbursed') AND {visible}"
+        ),
+        [],
         |x| x.get(0),
     )?;
     let mut count_query = query.clone();
@@ -1404,7 +1441,6 @@ pub fn create_per_diem(tx: &Tx, new: NewPerDiem) -> Result<PerDiem> {
                 amount: claim.calculated_amount,
                 currency_code: &claim.currency_code,
                 expense_date: claim.start_date,
-                status: claim.status,
                 notes: None,
             },
         )?;
@@ -2353,7 +2389,6 @@ pub fn create_expense_from_track(
             amount,
             currency_code: "EUR",
             expense_date,
-            status: Status::Pending,
             notes: Some(&notes),
         },
     )?;
