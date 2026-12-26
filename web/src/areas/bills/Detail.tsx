@@ -3,15 +3,15 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router";
 import {
   api, ApiError, Button, Card, ConfirmDelete, DateText, Dialog, ErrorBox, Facts, Form, Grid, LinkButton, Loading, Menu, Money, PageHead,
-  Row, Stack, StatTile, t, toFormData, useLive, type Field, type Page, type Values,
+  Row, Stack, StatTile, t, tn, toFormData, useLive, type Field, type Page, type Values,
 } from "../../kit";
-import { invoicesApi, StatusBadge, vatCategories } from "./parts.tsx";
+import { hoursText, invoicesApi, StatusBadge, vatCategories } from "./parts.tsx";
 import { useAct } from "./act.ts";
 import { Lines } from "./Lines.tsx";
 import type { FormContext } from "./context.ts";
 import type { Detail, Image as BillImage } from "./types/index.ts";
 
-type Asked = "edit" | "send" | "pay" | "writeOff" | "cancel" | "reissue" | "approval" | "delete" | null;
+type Asked = "edit" | "send" | "pay" | "writeOff" | "cancel" | "reissue" | "approval" | "delete" | "stepOne" | null;
 
 const filled = (values: Values) => Object.fromEntries(Object.entries(values).filter(([, v]) => v !== null));
 
@@ -80,6 +80,13 @@ export default function InvoiceDetail() {
   const issued = ["issued", "sent", "overdue", "paid"].includes(bill.status);
   const money = (value: number) => <Money value={value} currency={bill.currency_code} />;
   const close = () => setAsked(null);
+  // What going back to step 1 does to the hours on this draft (old step 1 question).
+  const trackedHours = bill.items
+    .filter((line) => line.kind === "time")
+    .reduce((sum, line) => sum + line.entries.reduce((s, e) => s + e.duration_seconds, 0), 0) / 3600;
+  const editedLines = bill.items.filter(
+    (line) => line.kind === "time" && (line.description_edited || line.quantity_edited || line.price_edited),
+  );
 
   const then = async (change: () => Promise<unknown>, done: string) => {
     close();
@@ -152,9 +159,10 @@ export default function InvoiceDetail() {
             {draft && <Button onClick={() => void status("issued")}>{t("Mark as issued")}</Button>}
             {(draft || bill.status === "issued") && <Button onClick={() => void status("sent")}>{t("Mark sent")}</Button>}
             {bill.status !== "cancelled" && <Button variant="primary" onClick={() => setAsked("send")}>{t("Send by email")}</Button>}
-            {draft && <LinkButton to={`/invoices/${bill.id}/step-1`}>{t("Back to step 1")}</LinkButton>}
+            {draft && <Button onClick={() => setAsked("stepOne")}>{t("Back to step 1")}</Button>}
             <a className="btn" href={`${base}/pdf`} download>{t("PDF")}</a>
             <a className="btn" href={`${base}/export/csv`} download>{t("CSV")}</a>
+            <a className="btn" href={`${base}/export/csv?format=xlsx`} download>{t("Excel")}</a>
             <Button onClick={() => setAsked("edit")}>{t("Edit")}</Button>
             <Menu label={t("More actions")} items={menu} />
           </Row>
@@ -318,6 +326,39 @@ export default function InvoiceDetail() {
           </Dialog>
         );
       })}
+      <Dialog title={t("Back to step 1?")} open={asked === "stepOne"} onClose={close}>
+        {asked === "stepOne" && (
+          <Stack>
+            <p>{t("{hours} h on this draft go back to Unbilled and are collected again from the new period and projects.", { hours: hoursText(trackedHours) })}</p>
+            {editedLines.length > 0 ? (
+              <>
+                <p>
+                  {tn(
+                    "Hours lines are rebuilt: your edits to {num} line are lost:",
+                    "Hours lines are rebuilt: your edits to {num} lines are lost:",
+                    editedLines.length,
+                    { num: editedLines.length },
+                  )}
+                </p>
+                <ul>
+                  {editedLines.map((line) => (
+                    <li key={line.id}><span data-raw="">{line.description.length > 80 ? `${line.description.slice(0, 77)}...` : line.description}</span></li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <p>{t("Hours lines are rebuilt.")}</p>
+            )}
+            <p>{t("Lines you added by hand stay. Non-billable marks stay.")}</p>
+            <p>{t("Entries you took off with × are collected again if they fall in the new period.")}</p>
+            <p>{t("With another period or other projects, expenses and costs are collected again too; cost lines are rebuilt.")}</p>
+            <Row>
+              <Button onClick={close}>{t("Stay on the draft")}</Button>
+              <LinkButton to={`/invoices/${bill.id}/step-1`} variant="primary">{t("Back to step 1")}</LinkButton>
+            </Row>
+          </Stack>
+        )}
+      </Dialog>
       <Dialog title={t("Request approval")} open={asked === "approval"} onClose={close}>
         {asked === "approval" && <AskApproval close={close} ask={(approvers) => then(() => api.post(`${base}/request-approval`, { approvers }), t("Approval requested"))} />}
       </Dialog>

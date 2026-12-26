@@ -41,6 +41,9 @@ pub struct Setting {
     pub changed_by: &'static str,
     /// Sent to every signed-in screen in `GET /api/v1/me`.
     pub public: bool,
+    /// Only an administrator may change this setting. A settings page that holds only such
+    /// settings is for administrators only.
+    pub admin_only: bool,
     /// The smallest and largest value of a whole number.
     pub range: Option<(i64, i64)>,
 }
@@ -60,6 +63,7 @@ impl Setting {
             person: false,
             changed_by: "manage_settings",
             public: false,
+            admin_only: false,
             range: None,
         }
     }
@@ -124,6 +128,12 @@ impl Setting {
 
     pub const fn public(mut self) -> Self {
         self.public = true;
+        self
+    }
+
+    /// Only an administrator may see and change this setting.
+    pub const fn admin_only(mut self) -> Self {
+        self.admin_only = true;
         self
     }
 }
@@ -294,6 +304,22 @@ fn check(spec: &Setting, value: &str) -> Result<String> {
     })
 }
 
+/// Tells the hooks that an office setting changed (or, with an empty key, that the program
+/// opened and the settings are loaded). A hook that fails or panics changes nothing.
+pub(crate) fn notify_settings_changed(tx: &Tx, key: &str) {
+    if let Some(hook) = tx
+        .registry()
+        .hooks
+        .as_ref()
+        .and_then(|h| h.settings_changed)
+    {
+        let called = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| hook(tx, key)));
+        if called.is_err() {
+            tracing::warn!("settings hook failed");
+        }
+    }
+}
+
 impl Tx<'_> {
     fn store(&self, spec: &Setting, user_id: Option<i64>, value: &str) -> Result<()> {
         let r = &self.shared.registry;
@@ -355,6 +381,8 @@ impl Tx<'_> {
             new.clone()
         };
         self.store(&spec, None, &stored)?;
+        crate::perf::apply_setting(self.instance_id(), spec.key, &new);
+        notify_settings_changed(self, spec.key);
         if spec.key == "app_base_url" {
             *self
                 .shared

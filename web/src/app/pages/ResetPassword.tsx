@@ -4,7 +4,8 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "../../kit/api.ts";
 import { Form } from "../../kit/form.tsx";
 import { t } from "../../kit/t.ts";
-import { Card, ErrorBox, LinkButton } from "../../kit/ui.tsx";
+import { Card, ErrorBox, LinkButton, Loading } from "../../kit/ui.tsx";
+import { useOfficeLanguage } from "../officeLanguage.ts";
 import { Bare } from "./SignIn.tsx";
 
 /** The page that a reset or invitation link opens; it works before sign-in. */
@@ -16,6 +17,8 @@ export default function ResetPassword() {
     queryFn: () => api.get<{ valid: boolean; username: string }>(`/api/v1/auth/reset/${encodeURIComponent(token)}`),
     retry: false,
   });
+  const ready = useOfficeLanguage();
+  if (!ready) return <Loading />;
   return (
     <Bare title={t("Choose a new password")}>
       <ErrorBox error={check.error} />

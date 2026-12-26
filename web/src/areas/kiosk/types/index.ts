@@ -3,6 +3,8 @@ export type { AdjustReply } from "./AdjustReply.ts";
 export type { BarcodeReply } from "./BarcodeReply.ts";
 export type { EndWorkdayReply } from "./EndWorkdayReply.ts";
 export type { KioskItem } from "./KioskItem.ts";
+export type { KioskLoginPeople } from "./KioskLoginPeople.ts";
+export type { KioskPerson } from "./KioskPerson.ts";
 export type { KioskSettings } from "./KioskSettings.ts";
 export type { KioskStatus } from "./KioskStatus.ts";
 export type { ProjectChoice } from "./ProjectChoice.ts";

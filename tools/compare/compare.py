@@ -62,30 +62,32 @@ SETUP_PATH = "/api/v1/setup"
 
 MISSING = "<missing>"
 
-# Fields the new program cannot show through a door, or that depend on the day
-# the program runs instead of the scenario clock. They are counted, not compared.
-SKIP_PATTERNS = [
+# The scenario clock is given to the new program in `TWB_TEST_NOW` (a debug build reads it).
+# A release build ignores it: the new program then runs on this computer's day, and fields that
+# depend on the day cannot be compared for that scenario.
+DAY_SKIP_PATTERNS = [
     r"^clock$",
     r"^report\.today$",
-    r"^report\.billable_money$",
-    r"^report\.budget_money$",
-    r"^report\.labor_cost(\.|$)",
-    r"^report\.weekly(\[|$)",
-    r"^report\.prepaid(\[|$)",
-    r"^report\.prepaid_summaries(\[|$)",
-    r"^bills\[\d+\]\.payments(\[|$)",
-    r"^bills\[\d+\]\.credits(\[|$)",
-    r"^bills\[\d+\]\.prepaid_links(\[|$)",
     r"^bills\[\d+\]\.is_overdue$",
     r"^report\.milestones\[\d+\]\.is_overdue$",
     r"^report\.milestones\[\d+\]\.status$",
-    r"^hours\[\d+\]\.prepaid_hours$",
 ]
-SKIP_RE = [re.compile(p) for p in SKIP_PATTERNS]
+DAY_SKIP_RE = [re.compile(p) for p in DAY_SKIP_PATTERNS]
 
 
-def skipped_path(path: str) -> bool:
-    return any(rx.search(path) for rx in SKIP_RE)
+def prefix_matches(prefix: str, path: str) -> bool:
+    """`bills[*].payments` matches `bills[0].payments` and its fields; a plain prefix matches itself,
+    its fields and its list items."""
+    rx = "^" + re.escape(prefix).replace(r"\*", r"\d+") + r"(\.|\[|$)"
+    return re.match(rx, path) is not None
+
+
+def skipped_path(path: str, not_compared=(), clock_applied=True) -> bool:
+    if any(prefix_matches(prefix, path) for prefix in not_compared):
+        return True
+    if not clock_applied and any(rx.search(path) for rx in DAY_SKIP_RE):
+        return True
+    return False
 
 
 def find_twb():
@@ -227,15 +229,41 @@ def normalize_doc_number(value, old_clock: str, new_today: str):
     return out
 
 
+def scenario_test_now(scenario_path: str) -> str | None:
+    """The scenario's clock as a UTC instant (`TWB_TEST_NOW`)."""
+    try:
+        with open(scenario_path, encoding="utf-8") as handle:
+            sc = json.load(handle)
+    except OSError:
+        return None
+    clock = str(sc.get("clock") or "2026-01-15T10:00:00")
+    tz_name = (sc.get("office") or {}).get("timezone") or "UTC"
+    try:
+        from datetime import datetime, timezone
+        from zoneinfo import ZoneInfo
+
+        local = datetime.fromisoformat(clock)
+        utc = local.replace(tzinfo=ZoneInfo(tz_name)).astimezone(timezone.utc)
+        return utc.strftime("%Y-%m-%dT%H:%M:%SZ")
+    except Exception:
+        return None
+
+
 def diff_results(old: dict, new: dict):
+    not_compared = new.pop("not_compared", []) if isinstance(new, dict) else []
     old_flat = flatten(old)
     new_flat = flatten(new)
     diffs = []
     skipped = 0
     old_clock = old.get("clock") or ""
     new_today = (new.get("report") or {}).get("today") or ""
+    # A debug build honours TWB_TEST_NOW, so both programs stand on the same day. A release build
+    # ignores it; then the day-dependent fields are counted, not compared.
+    clock_applied = not old.get("report", {}).get("today") or old.get("report", {}).get(
+        "today"
+    ) == (new.get("report") or {}).get("today")
     for path in sorted(set(old_flat) | set(new_flat)):
-        if skipped_path(path):
+        if skipped_path(path, not_compared, clock_applied):
             skipped += 1
             continue
         a = old_flat.get(path, MISSING)
@@ -321,6 +349,12 @@ def run_new(twb: str, scenario_path: str, new_out: str, keep_new: bool = False):
     new_group = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     env = dict(os.environ)
     env["PYTHONDONTWRITEBYTECODE"] = "1"
+    clock = scenario_test_now(scenario_path)
+    if clock:
+        # A debug build keeps this clock for the whole run; a release build ignores it.
+        env["TWB_TEST_NOW"] = clock
+    else:
+        env.pop("TWB_TEST_NOW", None)
     proc = None
     try:
         with open(log_path, "wb") as log_handle:
@@ -345,7 +379,8 @@ def run_new(twb: str, scenario_path: str, new_out: str, keep_new: bool = False):
             new_env.setdefault("TWB_ADMIN_USERNAME", "owner")
             new_env.setdefault("TWB_ADMIN_PASSWORD", "compare-test-pass")
             result = subprocess.run(
-                [sys.executable, NEW_SCRIPT, scenario_path, "--url", base_url, "--out", new_out],
+                [sys.executable, NEW_SCRIPT, scenario_path, "--url", base_url,
+                 "--out", new_out, "--data", data_dir],
                 capture_output=True,
                 text=True,
                 env=new_env,

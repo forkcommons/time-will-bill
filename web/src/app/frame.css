@@ -40,8 +40,10 @@ main { flex: 1; inline-size: 100%; max-inline-size: 80rem; padding: clamp(1rem, 
   main { padding-block-end: 5rem; }
   .toasts { inset-block-end: 4.5rem; }
 }
+.search-icon { display: none; }
 @media (max-width: 40rem) {
-  .person-name, .searchbox kbd, .help-btn { display: none; }
+  .person-name, .searchbox kbd, .searchbox .search-label, .help-btn { display: none; }
+  .search-icon { display: inline; }
   .topbar { padding-inline: 0.5rem; }
 }
 @media print { .frame { display: block; } main { padding: 0; } }
@@ -64,13 +66,13 @@ main { flex: 1; inline-size: 100%; max-inline-size: 80rem; padding: clamp(1rem, 
 .shortcut-row kbd { display: inline-block; min-inline-size: 4.5rem; text-align: center; }
 
 @media (max-width: 40rem) {
-  .searchbox { inline-size: auto; min-inline-size: 2.5rem; min-block-size: 2.5rem; padding-inline: 0.55rem; }
-  .searchbox span { display: none; }
-  .topbar { gap: 0.2rem; }
-  /* The chat has its own menu entry; the top bar has no room for its button on a phone. */
-  .chat-widget-button { display: none; }
-  .timer-elapsed { font-size: 0.78rem; }
-  .timer-btn { min-inline-size: 1.9rem; min-block-size: 1.9rem; }
+  .searchbox { inline-size: auto; min-block-size: 2.25rem; min-inline-size: 2.25rem; justify-content: center; padding-inline: 0; }
+  .topbar { gap: 0.05rem; padding-inline: 0.35rem; }
+  .topbar .icon-btn { min-inline-size: 2.25rem; min-block-size: 2.25rem; padding-inline: 0.3rem; }
+  .topbar .person > button { padding-inline: 0.15rem; }
+  .timer-widget { gap: 0; }
+  .timer-elapsed { font-size: 0.75rem; }
+  .timer-btn { min-inline-size: 1.7rem; min-block-size: 1.7rem; }
 }
 @media print {
   .offline-bar, .shade, .skip { display: none !important; }

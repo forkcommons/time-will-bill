@@ -1,0 +1,427 @@
+//! The shared invoice checkout service (old `app/services/checkout_service.py`): start a
+//! provider checkout for a bill, apply a verified webhook, and finish a PayPal return.
+
+use twb_bills::store::Invoice;
+use twb_core::axum::http::HeaderMap;
+use twb_core::serde_json::Value;
+use twb_core::{App, Dec4, Error, Reader, Result, Tx, User};
+use twb_payments::gateway::PaymentGateway;
+
+use crate::rules::{COMPLETED_EVENTS, CheckoutResult, WebhookResult, provider_of};
+use crate::{mollie, paypal, store, stripe};
+
+/// Old `CheckoutService.get_checkout_gateway`: the first active gateway, of one provider when given.
+pub fn get_checkout_gateway(r: &Reader, provider: Option<&str>) -> Result<Option<PaymentGateway>> {
+    twb_payments::gateway::get_active_gateway(r, provider)
+}
+
+/// What `start_checkout` gives back: old `{"success", "url", "gateway", "session_id", "message"}`.
+#[derive(Debug, Clone, Default)]
+pub struct StartResult {
+    pub success: bool,
+    pub url: Option<String>,
+    pub gateway: Option<PaymentGateway>,
+    pub session_id: Option<String>,
+    pub message: Option<String>,
+}
+
+/// Old `CheckoutService.start_checkout`: the outstanding amount of the bill, a Checkout Session
+/// at the active provider, and the URL to send the payer to.
+pub async fn start_checkout(
+    app: &App,
+    invoice_id: i64,
+    provider: Option<&str>,
+    success_url: &str,
+    cancel_url: &str,
+) -> Result<StartResult> {
+    let provider_filter = provider.map(str::to_owned);
+    let read = app
+        .read(move |r| {
+            let invoice = twb_bills::store::get(r, invoice_id)?;
+            let outstanding = twb_bills::calc::open_amount(r, &invoice)?;
+            let gateway = get_checkout_gateway(r, provider_filter.as_deref())?;
+            let config = match &gateway {
+                Some(gateway) => twb_payments::gateway::gateway_config(r, gateway.id)?,
+                None => Value::Null,
+            };
+            Ok((invoice, outstanding, gateway, config))
+        })
+        .await?;
+    let (invoice, outstanding, gateway, config) = read;
+    let Some(gateway) = gateway else {
+        return Ok(StartResult {
+            success: false,
+            message: Some("No payment gateway configured".to_owned()),
+            ..StartResult::default()
+        });
+    };
+    if outstanding <= Dec4::ZERO {
+        return Ok(StartResult {
+            success: false,
+            message: Some("Invoice has no outstanding balance".to_owned()),
+            ..StartResult::default()
+        });
+    }
+    let name = provider_of(&gateway.provider)?;
+    let currency = if invoice.currency_code.trim().is_empty() {
+        "EUR".to_owned()
+    } else {
+        invoice.currency_code.clone()
+    };
+    let description = format!("Invoice {}", invoice.invoice_number);
+    let result: CheckoutResult = match name.as_str() {
+        "stripe" => {
+            let api_key = config
+                .get("api_key")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim();
+            if api_key.is_empty() {
+                CheckoutResult::failed("Stripe API key not configured")
+            } else {
+                stripe::create_checkout_session(
+                    app,
+                    api_key,
+                    invoice.id,
+                    outstanding,
+                    &currency,
+                    success_url,
+                    cancel_url,
+                    &description,
+                )
+                .await?
+            }
+        }
+        "paypal" => {
+            paypal::create_checkout_session(
+                app,
+                &config,
+                gateway.is_test_mode,
+                invoice.id,
+                outstanding,
+                &currency,
+                success_url,
+                cancel_url,
+                &description,
+            )
+            .await?
+        }
+        "mollie" => {
+            mollie::create_checkout_session(
+                app,
+                &config,
+                invoice.id,
+                outstanding,
+                &currency,
+                success_url,
+                cancel_url,
+                &description,
+            )
+            .await?
+        }
+        other => {
+            return Err(Error::invalid(format!(
+                "Unsupported payment provider: {other}"
+            )));
+        }
+    };
+    if result.success {
+        Ok(StartResult {
+            success: true,
+            url: result.url,
+            gateway: Some(gateway),
+            session_id: result.session_id,
+            message: None,
+        })
+    } else {
+        Ok(StartResult {
+            success: false,
+            gateway: Some(gateway),
+            message: Some(
+                result
+                    .message
+                    .unwrap_or_else(|| "Checkout failed".to_owned()),
+            ),
+            ..StartResult::default()
+        })
+    }
+}
+
+/// What `complete_webhook` and `capture_paypal_return` give back: old `success`, `message`,
+/// `status`.
+#[derive(Debug, Clone)]
+pub struct WebhookOutcome {
+    pub success: bool,
+    pub message: Option<String>,
+    pub status: u16,
+}
+
+impl WebhookOutcome {
+    fn ok() -> WebhookOutcome {
+        WebhookOutcome {
+            success: true,
+            message: None,
+            status: 200,
+        }
+    }
+
+    fn ignored() -> WebhookOutcome {
+        WebhookOutcome {
+            success: true,
+            message: Some("ignored".to_owned()),
+            status: 200,
+        }
+    }
+
+    fn failed(status: u16, message: impl Into<String>) -> WebhookOutcome {
+        WebhookOutcome {
+            success: false,
+            message: Some(message.into()),
+            status,
+        }
+    }
+}
+
+/// Old `CheckoutService.complete_webhook`: verify the webhook, then count a completed payment
+/// once. A wrong signature or body is a 400 failure; an event that is not a completed payment or
+/// has no invoice and transaction is ignored with 200.
+pub async fn complete_webhook(
+    app: &App,
+    gateway: &PaymentGateway,
+    config: &Value,
+    payload: &[u8],
+    headers: &HeaderMap,
+    now_unix: i64,
+) -> Result<WebhookOutcome> {
+    let provider = provider_of(&gateway.provider)?;
+    let webhook = match provider.as_str() {
+        "stripe" => {
+            let header = headers
+                .get("stripe-signature")
+                .and_then(|value| value.to_str().ok());
+            stripe::verify_webhook(config, payload, header, now_unix)
+        }
+        "paypal" => {
+            paypal::verify_webhook(app, config, gateway.is_test_mode, payload, headers).await?
+        }
+        "mollie" => mollie::verify_webhook(app, config, payload).await?,
+        other => {
+            return Err(Error::invalid(format!(
+                "Unsupported payment provider: {other}"
+            )));
+        }
+    };
+    if !webhook.valid {
+        return Ok(WebhookOutcome::failed(
+            400,
+            webhook
+                .message
+                .unwrap_or_else(|| "Invalid webhook".to_owned()),
+        ));
+    }
+    let completed = webhook
+        .event_type
+        .as_deref()
+        .is_some_and(|event| COMPLETED_EVENTS.contains(&event));
+    if !completed {
+        return Ok(WebhookOutcome::ignored());
+    }
+    let has_transaction = webhook
+        .transaction_id
+        .as_deref()
+        .is_some_and(|id| !id.trim().is_empty());
+    if !has_transaction || webhook.invoice_id.is_none() {
+        return Ok(WebhookOutcome::ignored());
+    }
+    let gateway = gateway.clone();
+    let provider_for_tx = provider.clone();
+    match app
+        .write(move |tx| apply_completed_webhook(tx, &gateway, &provider_for_tx, &webhook))
+        .await
+    {
+        Ok(()) => Ok(WebhookOutcome::ok()),
+        // A refusal of the payment checks is a webhook failure (400), not a server error.
+        Err(error) if matches!(error.code, "validation_error" | "conflict" | "not_found") => {
+            Ok(WebhookOutcome::failed(400, error.message))
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// Applies a completed payment: checks the invoice, currency and amount (a part payment is
+/// allowed, more than the outstanding balance or another currency is refused), makes the
+/// transaction row when it is missing, marks it completed and writes the payment ledger row.
+/// The event key and the ledger row keep a repeated delivery to one payment.
+pub fn apply_completed_webhook(
+    tx: &Tx,
+    gateway: &PaymentGateway,
+    provider: &str,
+    webhook: &WebhookResult,
+) -> Result<()> {
+    if store::event_seen(tx, &webhook.event_key)? {
+        return Ok(());
+    }
+    let invoice_id = webhook
+        .invoice_id
+        .ok_or_else(|| Error::invalid("The webhook has no invoice id."))?;
+    let invoice: Invoice = twb_bills::store::get(tx, invoice_id)?;
+    if invoice.status == "cancelled" {
+        return Err(Error::conflict(
+            "Invoice is cancelled; payments cannot be recorded on it.",
+        ));
+    }
+    let transaction_id = webhook.transaction_id.clone().unwrap_or_default();
+    let transaction_id = transaction_id.trim();
+    if transaction_id.is_empty() {
+        return Err(Error::invalid("The webhook has no transaction id."));
+    }
+    // A capture that is already recorded (a webhook after a PayPal return, or an event with
+    // another id for the same charge) counts once: the money is in already.
+    if let Some(existing) = twb_payments::gateway::transaction_by_ref(tx, transaction_id)?
+        && existing.status == "completed"
+    {
+        store::remember_event(
+            tx,
+            &webhook.event_key,
+            gateway.id,
+            provider,
+            webhook.event_type.as_deref(),
+        )?;
+        return Ok(());
+    }
+    let currency = webhook
+        .currency
+        .clone()
+        .unwrap_or_else(|| invoice.currency_code.clone());
+    if !currency.eq_ignore_ascii_case(&invoice.currency_code) {
+        return Err(Error::invalid(
+            "The payment currency does not match the invoice currency.",
+        ));
+    }
+    let amount = webhook.amount.unwrap_or(Dec4::ZERO);
+    if amount <= Dec4::ZERO {
+        return Err(Error::invalid("The payment amount is not valid."));
+    }
+    let outstanding = twb_bills::calc::open_amount(tx, &invoice)?;
+    if amount > outstanding {
+        return Err(Error::invalid(
+            "The payment amount is more than the invoice outstanding balance.",
+        ));
+    }
+    store::ensure_transaction(
+        tx,
+        gateway.id,
+        provider,
+        invoice.id,
+        transaction_id,
+        amount,
+        &currency,
+        &webhook.raw,
+    )?;
+    twb_payments::gateway::update_transaction_status(
+        tx,
+        transaction_id,
+        "completed",
+        Some(&webhook.raw),
+        None,
+        None,
+    )?;
+    let user = User::load(tx, invoice.created_by)?
+        .ok_or_else(|| Error::internal("the owner of the invoice is missing"))?;
+    twb_payments::gateway::ensure_payment_ledger(
+        tx,
+        &user,
+        transaction_id,
+        invoice.id,
+        amount,
+        &currency,
+        provider,
+    )?;
+    store::remember_event(
+        tx,
+        &webhook.event_key,
+        gateway.id,
+        provider,
+        webhook.event_type.as_deref(),
+    )?;
+    Ok(())
+}
+
+/// Old `CheckoutService.capture_paypal_return`: the payer came back from PayPal, so capture the
+/// order and record the capture as a completed payment of the bill.
+pub async fn capture_paypal_return(
+    app: &App,
+    gateway: &PaymentGateway,
+    config: &Value,
+    order_id: &str,
+    invoice_id: i64,
+) -> Result<WebhookOutcome> {
+    if !gateway.provider.trim().eq_ignore_ascii_case("paypal") {
+        return Ok(WebhookOutcome::failed(400, "Not a PayPal gateway"));
+    }
+    let capture = paypal::capture_order(app, config, gateway.is_test_mode, order_id).await?;
+    if !capture.ok {
+        return Ok(WebhookOutcome::failed(
+            502,
+            capture
+                .message
+                .unwrap_or_else(|| "PayPal capture failed".to_owned()),
+        ));
+    }
+    let data = capture.data;
+    let purchase_unit = data
+        .get("purchase_units")
+        .and_then(Value::as_array)
+        .and_then(|units| units.first())
+        .cloned()
+        .unwrap_or(Value::Null);
+    let capture_row = purchase_unit
+        .get("payments")
+        .and_then(|payments| payments.get("captures"))
+        .and_then(Value::as_array)
+        .and_then(|captures| captures.first())
+        .cloned()
+        .unwrap_or(Value::Null);
+    let amount_value = capture_row
+        .get("amount")
+        .and_then(|amount| amount.get("value"))
+        .and_then(Value::as_str)
+        .unwrap_or("0");
+    let currency = capture_row
+        .get("amount")
+        .and_then(|amount| amount.get("currency_code"))
+        .and_then(Value::as_str)
+        .unwrap_or("EUR")
+        .to_uppercase();
+    let transaction_id = capture_row
+        .get("id")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .unwrap_or(order_id)
+        .to_owned();
+    let amount = crate::rules::parse_major_units(amount_value);
+    let webhook = WebhookResult {
+        valid: true,
+        event_key: format!("paypal:capture:{transaction_id}"),
+        event_type: Some("PAYMENT.CAPTURE.COMPLETED".to_owned()),
+        transaction_id: Some(transaction_id),
+        invoice_id: Some(invoice_id),
+        amount: Some(amount),
+        currency: Some(currency),
+        raw: data,
+        message: None,
+    };
+    let gateway = gateway.clone();
+    let provider = "paypal".to_owned();
+    match app
+        .write(move |tx| apply_completed_webhook(tx, &gateway, &provider, &webhook))
+        .await
+    {
+        Ok(()) => Ok(WebhookOutcome::ok()),
+        Err(error) if matches!(error.code, "validation_error" | "conflict" | "not_found") => {
+            Ok(WebhookOutcome::failed(400, error.message))
+        }
+        Err(error) => Err(error),
+    }
+}

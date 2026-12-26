@@ -1420,3 +1420,268 @@ async fn a_line_taken_off_the_draft_frees_its_stock_reservation() {
         .await;
     assert_eq!(reserved, 0, "no reservation stays after the line is gone");
 }
+
+/// A line template over 255 characters is taken and cut to 255 (compare item 3).
+#[tokio::test]
+async fn a_long_line_template_is_cut_to_255_characters() {
+    let app = app().await;
+    let admin = app.admin().await;
+    entry(&app, admin.user_id, 1, "2026-02-10", 3600).await;
+    let long = "{project} - {task} - {person} - {date} - {note} - ".repeat(10);
+    assert!(long.chars().count() > 255);
+    let reply = admin
+        .post(
+            &format!("{BASE}/from-work"),
+            json!({
+                "client_id": 1,
+                "project_ids": [1],
+                "hours_layout": "task",
+                "line_template": long,
+                "tax_rate": "0"
+            }),
+        )
+        .await;
+    assert_eq!(reply.status, 201, "{}", reply.json);
+    let inv = &reply.json["invoice"];
+    let saved = inv["line_template"].as_str().expect("line_template");
+    assert_eq!(saved.chars().count(), 255);
+    let description = inv["items"][0]["description"]
+        .as_str()
+        .expect("description");
+    assert!(
+        description.starts_with("Web - admin1 - 2026-02-10 - work"),
+        "{description}"
+    );
+}
+
+/// Entries too short for a line get the old warning words (compare item 13).
+#[tokio::test]
+async fn too_short_entries_give_the_old_warning_text() {
+    let app = app().await;
+    let admin = app.admin().await;
+    entry(&app, admin.user_id, 1, "2026-02-10", 10).await;
+    entry(&app, admin.user_id, 1, "2026-02-11", 10).await;
+    let reply = admin
+        .post(
+            &format!("{BASE}/from-work"),
+            json!({
+                "client_id": 1,
+                "project_ids": [1],
+                "hours_layout": "detailed",
+                "tax_rate": "0"
+            }),
+        )
+        .await;
+    assert_eq!(reply.status, 201, "{}", reply.json);
+    let warnings = reply.json["warnings"].as_array().expect("warnings");
+    assert_eq!(
+        warnings[0], "2 very short entries (under a minute) were left out: they stay unbilled",
+        "{warnings:?}"
+    );
+}
+
+/// A mileage or daily allowance expense is billable and goes on a bill (compare item 4).
+#[tokio::test]
+async fn a_billable_mileage_expense_goes_on_a_bill() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let made = admin
+        .post(
+            "/api/v1/expenses",
+            json!({
+                "user_id": admin.user_id,
+                "title": "Mileage: Office to Site",
+                "category": "travel",
+                "amount": "6.30",
+                "expense_date": "2026-03-02",
+                "project_id": 1,
+                "billable": true
+            }),
+        )
+        .await;
+    assert_eq!(made.status, 201, "{}", made.json);
+    let eid = made.json["expense"]["id"].as_i64().expect("expense");
+    let bill = make(
+        &admin,
+        json!({ "client_id": 1, "project_id": 1, "tax_rate": "0" }),
+    )
+    .await;
+    let inv = id(&bill);
+    let added = admin
+        .post(
+            &format!("{BASE}/{inv}/add"),
+            json!({ "expense_ids": [eid] }),
+        )
+        .await;
+    assert_eq!(added.status, 200, "{}", added.json);
+    assert_eq!(money(&added.json["invoice"]["subtotal"]), 6.3);
+    assert_eq!(
+        added.json["invoice"]["expenses"][0]["title"],
+        "Mileage: Office to Site"
+    );
+}
+
+/// A cancelled bill owes nothing, shows none of the hours it gave back and prints tax rows that
+/// add up to its stored tax (compare item 8, DECISION-COMPARE 2).
+#[tokio::test]
+async fn a_cancelled_bill_owes_nothing_and_its_tax_rows_match_its_total() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let time = entry(&app, admin.user_id, 1, "2026-02-10", 7200).await;
+    let bill = make(
+        &admin,
+        json!({ "client_id": 1, "project_id": 1, "tax_rate": "21" }),
+    )
+    .await;
+    let inv = id(&bill);
+    let made = admin
+        .post(
+            "/api/v1/expenses",
+            json!({
+                "user_id": admin.user_id,
+                "title": "Hotel",
+                "category": "travel",
+                "amount": "130",
+                "expense_date": "2026-02-10",
+                "project_id": 1,
+                "billable": true
+            }),
+        )
+        .await;
+    assert_eq!(made.status, 201, "{}", made.json);
+    let eid = made.json["expense"]["id"].as_i64().expect("expense");
+    let added = admin
+        .post(
+            &format!("{BASE}/{inv}/add"),
+            json!({ "time_entry_ids": [time], "expense_ids": [eid] }),
+        )
+        .await;
+    assert_eq!(added.status, 200, "{}", added.json);
+    assert_eq!(money(&added.json["invoice"]["total_amount"]), 399.3);
+    let sent = status(&admin, inv, "sent").await;
+    assert_eq!(sent.0, 200, "{}", sent.1);
+    let cancelled = admin
+        .post(
+            &format!("{BASE}/{inv}/cancel"),
+            json!({ "reason": "wrong" }),
+        )
+        .await;
+    assert_eq!(cancelled.status, 200, "{}", cancelled.json);
+    let showed = &cancelled.json["invoice"];
+    assert_eq!(money(&showed["outstanding"]), 0.0, "{showed}");
+    assert_eq!(money(&showed["total_amount"]), 399.3);
+    assert_eq!(money(&showed["subtotal"]), 330.0);
+    assert_eq!(money(&showed["tax_amount"]), 69.3);
+    assert_eq!(
+        money(&showed["tax_lines"][0]["tax_amount"]),
+        69.3,
+        "{showed}"
+    );
+    assert_eq!(
+        showed["items"][0]["entries"].as_array().map(Vec::len),
+        Some(0),
+        "{showed}"
+    );
+}
+
+/// "Use next free": a typed number another bill has is refused with the taken bill and the next
+/// free number (F06249).
+#[tokio::test]
+async fn a_taken_number_offers_the_next_free_one() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let first = make(&admin, json!({ "client_id": 1, "invoice_number": "WEB-1" })).await;
+    assert_eq!(first["invoice_number"], "WEB-1");
+    let reply = admin
+        .post(BASE, json!({ "client_id": 1, "invoice_number": "WEB-1" }))
+        .await;
+    assert_eq!(reply.status, 409, "{}", reply.json);
+    assert_eq!(reply.json["code"], "number_taken");
+    assert_eq!(reply.json["taken"]["number"], "WEB-1");
+    assert_eq!(reply.json["next_free"], "WEB-1-2");
+    let second = admin
+        .post(
+            BASE,
+            json!({ "client_id": 1, "invoice_number": reply.json["next_free"] }),
+        )
+        .await;
+    assert_eq!(second.status, 201, "{}", second.json);
+    assert_eq!(second.json["invoice"]["invoice_number"], "WEB-1-2");
+}
+
+/// New entries of the draft's period join the matching line ("Add to matching lines"). The draft's
+/// own layout is used when the add door gets no layout (F06103, F06141, F06560).
+#[tokio::test]
+async fn new_entries_of_the_period_join_the_matching_line() {
+    let app = app().await;
+    let admin = app.admin().await;
+    entry(&app, admin.user_id, 1, "2026-02-10", 3600).await;
+    let reply = admin
+        .post(
+            &format!("{BASE}/from-work"),
+            json!({
+                "client_id": 1,
+                "project_ids": [1],
+                "hours_layout": "task",
+                "from": "2026-02-01",
+                "to": "2026-02-28",
+                "tax_rate": "0"
+            }),
+        )
+        .await;
+    assert_eq!(reply.status, 201, "{}", reply.json);
+    let inv = id(&reply.json["invoice"]);
+    let later = entry(&app, admin.user_id, 1, "2026-02-12", 7200).await;
+    // Logged after the draft was made.
+    app.write(move |tx| {
+        tx.execute(
+            "UPDATE time_entries SET created_at = '2026-03-05T09:00:00Z' WHERE id = ?1",
+            [later],
+        )?;
+        Ok(())
+    })
+    .await;
+    let addable = admin.get(&format!("{BASE}/{inv}/addable")).await;
+    assert_eq!(addable.status, 200, "{}", addable.json);
+    assert_eq!(addable.json["new_entry_ids"], json!([later]));
+    let added = admin
+        .post(
+            &format!("{BASE}/{inv}/add"),
+            json!({ "time_entry_ids": [later] }),
+        )
+        .await;
+    assert_eq!(added.status, 200, "{}", added.json);
+    let items = added.json["invoice"]["items"].as_array().expect("items");
+    assert_eq!(
+        items.len(),
+        1,
+        "the new hours joined the line: {}",
+        added.json
+    );
+    assert_eq!(money(&items[0]["quantity"]), 3.0);
+    assert_eq!(
+        items[0]["entries"].as_array().map(Vec::len),
+        Some(2),
+        "{}",
+        added.json
+    );
+}
+
+/// One bill as an Excel file (F06596, core::table).
+#[tokio::test]
+async fn one_bill_exports_as_an_excel_file() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let inv = id(&make(&admin, two_lines()).await);
+    let xlsx = admin
+        .get(&format!("{BASE}/{inv}/export/csv?format=xlsx"))
+        .await;
+    assert_eq!(xlsx.status, 200);
+    assert!(xlsx.body.starts_with(b"PK"), "an xlsx file is a zip");
+    let kind = xlsx
+        .headers
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default();
+    assert!(kind.contains("spreadsheetml"), "{kind}");
+}

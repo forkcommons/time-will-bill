@@ -167,6 +167,8 @@ pub struct InfoReply {
     pub authentication: String,
     pub endpoints: BTreeMap<String, String>,
     pub timezone: String,
+    /// The default language of the office, for the sign-in page and the other open screens.
+    pub default_locale: String,
 }
 
 // ---------- Health and info ----------
@@ -214,6 +216,17 @@ pub async fn info(c: Ctx) -> Result<Json<InfoReply>> {
             ] {
                 endpoints.insert(name.to_owned(), path.to_owned());
             }
+            let default_locale: String = if r.registry().settings.contains_key("default_locale") {
+                let code: String = r.setting("default_locale")?;
+                let code = code.trim();
+                if code.is_empty() {
+                    "en".to_owned()
+                } else {
+                    code.to_owned()
+                }
+            } else {
+                "en".to_owned()
+            };
             Ok(InfoReply {
                 api_version: "v1".to_owned(),
                 app_version: env!("CARGO_PKG_VERSION").to_owned(),
@@ -226,6 +239,7 @@ pub async fn info(c: Ctx) -> Result<Json<InfoReply>> {
                 authentication: "API Token (Bearer or X-API-Key header)".to_owned(),
                 endpoints,
                 timezone: r.setting("timezone")?,
+                default_locale,
             })
         })
         .await?;

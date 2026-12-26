@@ -90,6 +90,21 @@ async function visit(page, path, way, data) {
     for (const text of await page.evaluate(untranslated, [...data])) fail(`text without t(): ${text}`);
     const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     if (wide > 1) fail(`scrolls sideways by ${wide}px`);
+    // The top bar must fit at every width, with all its buttons.
+    const barWide = await page.evaluate(() => {
+      const bar = document.querySelector(".topbar");
+      if (!bar) return 0;
+      const limit = document.documentElement.clientWidth;
+      let worst = bar.scrollWidth - bar.clientWidth;
+      for (const el of bar.querySelectorAll("*")) {
+        if (!el.checkVisibility()) continue;
+        const r = el.getBoundingClientRect();
+        if (r.width === 0 && r.height === 0) continue;
+        worst = Math.max(worst, Math.ceil(r.right - limit), Math.ceil(-r.left));
+      }
+      return Math.max(0, worst);
+    });
+    if (barWide > 1) fail(`top bar is ${barWide}px too wide`);
     const axe = await new AxeBuilder({ page }).analyze();
     for (const v of axe.violations.filter((v) => v.impact === "serious" || v.impact === "critical")) {
       fail(`axe ${v.id}: ${v.help} — ${v.nodes.slice(0, 3).map((n) => n.target.join(" ")).join("; ")}`);

@@ -141,6 +141,151 @@ async fn insert_invoice(
 
 // ==================== Clients ====================
 
+/// A reset day over 28 is taken and limited to 28 (compare item 5).
+#[tokio::test]
+async fn a_prepaid_reset_day_over_28_is_taken_and_limited_to_28() {
+    let app = app().await;
+    let boss = app.manager().await;
+    let reply = boss
+        .post(
+            CLIENTS,
+            json!({"name": "Thirty One", "prepaid_reset_day": 31}),
+        )
+        .await;
+    assert_eq!(reply.status, 201, "{}", reply.json);
+    assert_eq!(reply.json["client"]["prepaid_reset_day"], 28);
+    let id = reply.json["client"]["id"].as_i64().unwrap();
+    let changed = boss
+        .put(&format!("{CLIENTS}/{id}"), json!({"prepaid_reset_day": 29}))
+        .await;
+    assert_eq!(changed.status, 200, "{}", changed.json);
+    assert_eq!(changed.json["client"]["prepaid_reset_day"], 28);
+    let zero = boss
+        .put(&format!("{CLIENTS}/{id}"), json!({"prepaid_reset_day": 0}))
+        .await;
+    assert_eq!(zero.status, 200, "{}", zero.json);
+    assert_eq!(zero.json["client"]["prepaid_reset_day"], 1);
+}
+
+/// A 0 rate is "not set": the reply is null, as the old client showed it (compare item 11).
+#[tokio::test]
+async fn a_zero_default_rate_is_shown_as_not_set() {
+    let app = app().await;
+    let boss = app.manager().await;
+    let reply = boss
+        .post(CLIENTS, json!({"name": "Free", "default_hourly_rate": 0}))
+        .await;
+    assert_eq!(reply.status, 201, "{}", reply.json);
+    assert_eq!(reply.json["client"]["default_hourly_rate"], Value::Null);
+    let id = reply.json["client"]["id"].as_i64().unwrap();
+    assert_eq!(
+        boss.get(&format!("{CLIENTS}/{id}")).await.json["client"]["default_hourly_rate"],
+        Value::Null
+    );
+    // The dropdown list of clients says the same.
+    let listed = boss.get("/api/v1/clients?per_page=100").await;
+    assert_eq!(listed.json["items"][0]["default_hourly_rate"], Value::Null);
+}
+
+/// The estimated total cost leaves out fixed-fee hours until they are on a bill that is not
+/// cancelled, and rounds each entry's hours to two decimals first (compare item 9).
+#[tokio::test]
+async fn the_estimated_total_cost_follows_old_billable_money() {
+    let app = app().await;
+    let boss = app.manager().await;
+    let user = boss.user_id;
+    let client = make_id(&boss, "Acme").await;
+    let hourly = insert_project(&app, client, "Hourly", true, "active").await;
+    let fixed = insert_project(&app, client, "Fixed", true, "active").await;
+    app.write(move |tx| {
+        tx.execute(
+            "UPDATE projects SET is_fixed_fee = 1, hourly_rate = 1000000 WHERE id = ?1",
+            [fixed],
+        )?;
+        Ok(())
+    })
+    .await;
+    // 18 s is 0.005 h: each entry rounds to 0.01 h (0.02 h together), at 100 an hour = 2.00.
+    insert_entry(
+        &app,
+        user,
+        client,
+        Some(hourly),
+        "2026-02-10",
+        18,
+        true,
+        Some(1_000_000),
+        None,
+    )
+    .await;
+    insert_entry(
+        &app,
+        user,
+        client,
+        Some(hourly),
+        "2026-02-11",
+        18,
+        true,
+        Some(1_000_000),
+        None,
+    )
+    .await;
+    // 3 h on the fixed-fee project: no money until they are on a bill that is not cancelled.
+    let fixed_entry = insert_entry(
+        &app,
+        user,
+        client,
+        Some(fixed),
+        "2026-02-10",
+        10800,
+        true,
+        Some(1_000_000),
+        None,
+    )
+    .await;
+    let invoice = insert_invoice(
+        &app,
+        "INV-1",
+        client,
+        "Acme",
+        "2026-02-28",
+        "2026-03-30",
+        None,
+        "draft",
+        user,
+        None,
+    )
+    .await;
+    let cost = |stage: &'static str| {
+        let boss = boss.clone();
+        async move {
+            let got = boss.get(&format!("{CLIENTS}/{client}")).await;
+            assert_eq!(got.status, 200, "{stage}: {}", got.json);
+            got.json["client"]["estimated_total_cost"].clone()
+        }
+    };
+    assert_eq!(cost("fixed fee off a bill").await, json!(2));
+    app.write(move |tx| {
+        tx.execute(
+            "INSERT INTO invoice_time_links (time_entry_id, invoice_id, hours, created_at)
+             VALUES (?1, ?2, 3000000, '2026-02-28T00:00:00Z')",
+            params![fixed_entry, invoice],
+        )?;
+        Ok(())
+    })
+    .await;
+    assert_eq!(cost("fixed fee on a bill").await, json!(302));
+    app.write(move |tx| {
+        tx.execute(
+            "UPDATE invoices SET status = 'cancelled' WHERE id = ?1",
+            [invoice],
+        )?;
+        Ok(())
+    })
+    .await;
+    assert_eq!(cost("fixed fee on a cancelled bill").await, json!(2));
+}
+
 #[tokio::test]
 async fn a_client_is_made_read_changed_and_deleted() {
     let app = app().await;
@@ -237,8 +382,6 @@ async fn a_bad_client_input_is_refused() {
         json!({"name": "   "}),
         json!({"name": "A", "email": "not-an-email"}),
         json!({"name": "A", "prepaid_hours_monthly": -1}),
-        json!({"name": "A", "prepaid_reset_day": 29}),
-        json!({"name": "A", "prepaid_reset_day": 0}),
     ] {
         let reply = boss.post(CLIENTS, body.clone()).await;
         assert_eq!(reply.status, 400, "{body}: {}", reply.json);

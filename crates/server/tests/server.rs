@@ -525,6 +525,11 @@ fn the_doors_that_show_money_without_see_prices_are_the_own_and_approve_doors() 
     // Every one of these gives the person's own rows or the rows they may approve. A new door
     // that names `shows` must be added here, with its scope test.
     let expected = [
+        "GET /api/v1/client-portal/quotes",
+        "GET /api/v1/client-portal/quotes/{id}",
+        "POST /api/v1/client-portal/quotes/{id}/accept",
+        "POST /api/v1/client-portal/quotes/{id}/reject",
+        "POST /api/v1/client-portal/quotes/{id}/sign",
         "GET /api/v1/expense-categories",
         "GET /api/v1/expense-categories/{id}",
         "GET /api/v1/expenses",
@@ -566,6 +571,8 @@ fn the_doors_that_show_money_without_see_prices_are_the_own_and_approve_doors() 
         "GET /api/v1/project-costs/{id}",
         "PUT /api/v1/project-costs/{id}",
         "PATCH /api/v1/project-costs/{id}",
+        // A client sees its own quotes only: twb-quotes,
+        // `a_client_never_reaches_the_quotes_of_another_client`.
     ];
     let mut expected: Vec<String> = expected.iter().map(|s| (*s).to_owned()).collect();
     expected.sort();

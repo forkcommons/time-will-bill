@@ -7,6 +7,10 @@ export const routes: Area["routes"] = [
   { path: "/kiosk", module, load: () => import("./Kiosk.tsx") },
 ];
 
+export const publicRoutes: Area["publicRoutes"] = [
+  { path: "/kiosk/login", module, load: () => import("./KioskLogin.tsx") },
+];
+
 export const menu: Area["menu"] = [
   { id: "kiosk", group: "team", label: msg("Kiosk Mode"), to: "/kiosk", module },
 ];
