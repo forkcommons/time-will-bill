@@ -754,6 +754,7 @@ async fn the_api_info_lists_the_version_modules_and_doors() {
     assert_eq!(info.json["app_version"], env!("CARGO_PKG_VERSION"));
     assert_eq!(info.json["setup_required"], false);
     assert_eq!(info.json["timezone"], "UTC");
+    assert_eq!(info.json["default_locale"], "en");
     let modules = info.json["enabled_modules"].as_array().unwrap();
     assert!(modules.iter().any(|m| m == "projects"));
     assert!(modules.iter().any(|m| m == "invoices"));

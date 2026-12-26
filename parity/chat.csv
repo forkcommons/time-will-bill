@@ -217,7 +217,7 @@ F15015,screen:/chat;kit:Dialog,Message form of the topbar chat widget (ChatWidge
 F15016,test:twb-chat::mentions_and_task_numbers_become_chips_and_html_is_safe,attribute escaping of chips
 F15017,route:POST /api/chat/heartbeat;test:twb-chat::typing_and_heartbeat_announce_to_channel_members,presence.update to the peers of a channel
 F15018,test:twb-chat::ai_chat_uses_settings_and_the_provider_reply,"provider presets, url, headers and error codes"
-F15019,"none:the new program has no web push sender, mention notices go by live event and comment mail",
+F15019,"route:GET /api/v1/push/config;test:twb-notes::a_named_person_in_a_comment_gets_a_browser_push_message;test:twb-chat::a_named_member_in_a_chat_message_gets_a_browser_push_message",core push sender (RFC 8030/8291/8292); notes and chat call it for @mentions
 F15020,test:twb-chat::a_direct_key_does_not_depend_on_the_order,sorted pair key
 F15021,test:twb-chat::direct_messages_are_found_once_and_hidden_from_admins,peer of a direct channel
 F15022,event:chat.channel.updated;test:twb-chat::channels_messages_and_access_follow_the_old_rules,to every member

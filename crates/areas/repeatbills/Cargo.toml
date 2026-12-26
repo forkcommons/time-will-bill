@@ -7,11 +7,22 @@ publish.workspace = true
 
 [dependencies]
 twb-core.workspace = true
+twb-bills = { path = "../bills" }
+twb-prices = { path = "../prices" }
 rusqlite.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 ts-rs.workspace = true
+tracing.workspace = true
 
 [dev-dependencies]
 twb-core = { workspace = true, features = ["testing"] }
 tokio.workspace = true
+twb-settings = { path = "../settings" }
+twb-users = { path = "../users" }
+twb-taxes = { path = "../taxes" }
+twb-entities = { path = "../entities" }
+twb-approvals = { path = "../approvals" }
+twb-clients = { path = "../clients" }
+twb-expenses = { path = "../expenses" }
+twb-stock = { path = "../stock" }

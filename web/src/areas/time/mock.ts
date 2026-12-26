@@ -300,6 +300,7 @@ export function mock(): MockRoute[] {
     templates,
     can_book_others: true,
     rule,
+    break_rule: { after_hours_1: 6, minutes_1: 30, after_hours_2: 9, minutes_2: 45 },
     client_custom_fields: [{ field_key: "region", label: "Region", description: "Where the client is" }],
   });
 

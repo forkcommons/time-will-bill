@@ -1576,6 +1576,33 @@ pub fn post_message(tx: &Tx, sender: &User, channel_id: i64, input: NewMessage) 
     Ok(Posted::Message(Box::new(message)))
 }
 
+/// Who to tell by browser push about a mention: the channel name and the members whose
+/// notification level lets a mention through (old `notify_mentions`).
+pub fn mention_push_recipients(
+    r: &Reader,
+    channel_id: i64,
+    sender_id: i64,
+    mentions: &[i64],
+) -> Result<(String, Vec<i64>)> {
+    let channel = require_channel(r, channel_id)?;
+    let now = r.now();
+    let mut out = Vec::new();
+    for uid in mentions {
+        if *uid == sender_id {
+            continue;
+        }
+        let Some(membership) = get_membership(r, channel_id, *uid)? else {
+            continue;
+        };
+        let level = NotificationLevel::parse(&membership.notification_level)
+            .unwrap_or(NotificationLevel::All);
+        if rules::should_notify(level, membership.muted_until, now, true) {
+            out.push(*uid);
+        }
+    }
+    Ok((channel.name, out))
+}
+
 /// The old `notify_mentions`: tell each mentioned member, by the level of their membership.
 fn notify_mentions(
     tx: &Tx,

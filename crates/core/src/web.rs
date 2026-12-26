@@ -7,7 +7,7 @@ use std::sync::Arc;
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::extract::{
-    ConnectInfo, DefaultBodyLimit, FromRequest, FromRequestParts, Multipart, State,
+    ConnectInfo, DefaultBodyLimit, FromRequest, FromRequestParts, MatchedPath, Multipart, State,
 };
 use axum::http::{HeaderMap, Method, StatusCode, header, request::Parts};
 use axum::middleware::{Next, from_fn_with_state};
@@ -890,6 +890,112 @@ fn append_vary(headers: &mut HeaderMap, value: &'static str) {
     }
 }
 
+/// Runs the hooks of the registry and the core slow-request log after every request. The hooks
+/// that work run in a task of their own, so a slow or failing hook never holds up or changes the
+/// reply. With no hook and no limit on slow requests, the cost is one check.
+pub async fn request_hooks(
+    State(app): State<App>,
+    request: axum::extract::Request,
+    next: Next,
+) -> Response {
+    let hooks = app.registry().hooks.as_ref();
+    let has_hooks = hooks.is_some_and(|h| {
+        h.after_request.is_some() || h.server_error.is_some() || h.reply_headers.is_some()
+    });
+    let instance = app.instance_id();
+    let limit = crate::perf::slow_request_ms(instance);
+    if !has_hooks && limit == 0 {
+        return next.run(request).await;
+    }
+    let started = std::time::Instant::now();
+    let method = request.method().as_str().to_owned();
+    // The pattern of the route, never the path that was asked for.
+    let route = request
+        .extensions()
+        .get::<MatchedPath>()
+        .map(|m| m.as_str().to_owned())
+        .unwrap_or_else(|| "unmatched".to_owned());
+    let (mut response, query_count) =
+        crate::perf::scoped(instance, limit > 0, next.run(request)).await;
+    let duration = started.elapsed().as_secs_f64();
+    let info = crate::hooks::RequestInfo {
+        method,
+        route,
+        status: response.status().as_u16(),
+        duration_seconds: duration,
+    };
+    if let Some(hooks) = hooks {
+        if let Some(headers_hook) = hooks.reply_headers {
+            let app_for_hook = app.clone();
+            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                headers_hook(&app_for_hook, &info)
+            })) {
+                Ok(headers) => {
+                    for (name, value) in headers {
+                        let parsed = (
+                            header::HeaderName::from_bytes(name.as_bytes()),
+                            header::HeaderValue::from_str(&value),
+                        );
+                        if let (Ok(name), Ok(value)) = parsed {
+                            response.headers_mut().insert(name, value);
+                        }
+                    }
+                }
+                Err(_) => tracing::warn!("reply headers hook failed"),
+            }
+        }
+        if let Some(hook) = hooks.after_request {
+            let app_for_hook = app.clone();
+            let info_for_hook = info.clone();
+            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                hook(&app_for_hook, info_for_hook)
+            })) {
+                Ok(fut) => app.spawn_hook("after request", fut),
+                Err(_) => tracing::warn!("after request hook failed"),
+            }
+        }
+        if info.status >= 500
+            && let Some(hook) = hooks.server_error
+        {
+            let error = response
+                .extensions()
+                .get::<crate::hooks::ServerError>()
+                .cloned()
+                .unwrap_or_else(|| crate::hooks::ServerError {
+                    status: info.status,
+                    code: "server_error".to_owned(),
+                    message: "An unhandled server error.".to_owned(),
+                });
+            let app_for_hook = app.clone();
+            let info_for_hook = info.clone();
+            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                hook(&app_for_hook, info_for_hook, error)
+            })) {
+                Ok(fut) => app.spawn_hook("server error", fut),
+                Err(_) => tracing::warn!("server error hook failed"),
+            }
+        }
+    }
+    let duration_ms = duration * 1000.0;
+    if limit > 0 && duration_ms >= limit as f64 {
+        match query_count {
+            Some(count) => tracing::warn!(
+                "slow_request method={} route={} duration_ms={duration_ms:.0} status={} query_count={count}",
+                info.method,
+                info.route,
+                info.status
+            ),
+            None => tracing::warn!(
+                "slow_request method={} route={} duration_ms={duration_ms:.0} status={}",
+                info.method,
+                info.route,
+                info.status
+            ),
+        }
+    }
+    response
+}
+
 pub(crate) fn router(app: &App) -> Router {
     let mut router: Router<App> = Router::new();
     for (route, _) in &app.registry().routes {
@@ -919,6 +1025,7 @@ pub(crate) fn router(app: &App) -> Router {
         )
         .layer(from_fn_with_state(app.clone(), cors))
         .with_state(app.clone())
+        .layer(from_fn_with_state(app.clone(), request_hooks))
 }
 
 #[cfg(test)]

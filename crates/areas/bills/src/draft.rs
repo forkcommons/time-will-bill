@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
-use twb_core::rusqlite::params;
+use twb_core::rusqlite::{OptionalExtension, params};
 use twb_core::{Change, Date, Dec4, Error, Reader, Result, Tx, User};
 use twb_prices::costlines;
 
@@ -480,7 +480,7 @@ fn set_line_stock(
             .query_row("SELECT id FROM warehouses WHERE id = ?1", [id], |x| {
                 x.get(0)
             })
-            .ok();
+            .optional()?;
         if found.is_none() {
             return Err(Error::field("warehouse_id", "unknown"));
         }

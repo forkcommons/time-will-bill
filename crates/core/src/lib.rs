@@ -12,13 +12,16 @@ mod doors;
 pub mod error;
 pub mod events;
 pub mod files;
+pub mod hooks;
 pub mod http;
 pub mod jobs;
 pub mod list;
 pub mod mail;
 mod module_data;
 pub mod modules;
+mod perf;
 mod private;
+pub mod push;
 pub mod registry;
 pub mod seal;
 mod seed;
@@ -41,11 +44,12 @@ pub use db::{Actor, Change, Db, Reader, Tx};
 pub use dec::{Dec4, Dec8, currency_decimals, is_currency};
 pub use error::{Error, Result};
 pub use events::{Audience, Event, FailedEvent, SystemStatus};
+pub use hooks::{HookFuture, Hooks, OutsideCall, ReplyHeaders, RequestInfo, ServerError};
 pub use list::{Filter, ListQuery, ListSpec, Page, list};
 pub use mail::Mail;
 pub use registry::{
-    Area, BillPrintHook, Job, JobSummary, Need, Permission, PrintedBill, Routes, Schedule,
-    SecondStep, SettingsPage,
+    Area, BillPrintHook, Job, JobSummary, LoginCheck, Need, Permission, PrintedBill, Routes,
+    Schedule, SecondStep, SettingsPage,
 };
 pub use settings::Setting;
 pub use time::{Clock, Date, Instant, Tz};

@@ -221,7 +221,7 @@ fn serialize(r: &Reader, row: &MessageRow, viewer_id: i64) -> Result<Value> {
         .avatar_filename
         .as_deref()
         .filter(|f| !f.is_empty())
-        .map(|f| format!("/uploads/avatars/{f}"));
+        .map(|f| format!("/api/v1/avatars/{}", f.rsplit('/').next().unwrap_or(f)));
     let reactions = {
         let from_table = reaction_summary(r, row.id, viewer_id)?;
         if from_table.as_object().is_some_and(|m| !m.is_empty()) {

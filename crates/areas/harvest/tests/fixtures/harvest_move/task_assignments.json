@@ -1,0 +1,20 @@
+[
+  {
+    "id": 601,
+    "project": {"id": 403, "name": "Task Billing"},
+    "task": {"id": 701, "name": "Design"},
+    "is_active": true,
+    "billable": true,
+    "hourly_rate": 150.00,
+    "budget": 10.00
+  },
+  {
+    "id": 602,
+    "project": {"id": 403, "name": "Task Billing"},
+    "task": {"id": 702, "name": "Review"},
+    "is_active": false,
+    "billable": true,
+    "hourly_rate": 180.00,
+    "budget": 5.00
+  }
+]

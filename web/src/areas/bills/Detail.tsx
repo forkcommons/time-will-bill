@@ -58,6 +58,7 @@ export default function InvoiceDetail() {
   const navigate = useNavigate();
   const { run, error } = useAct();
   const [asked, setAsked] = useState<Asked>(null);
+  const [unlinking, setUnlinking] = useState(false);
   // A printed number the client already has: the program asks before it goes out a second time.
   const [repeat, setRepeat] = useState<{ printed: string; other: string; again: () => Promise<unknown> } | null>(null);
   const query = useQuery({ queryKey: ["invoices", "one", id], queryFn: () => api.get<{ invoice: Detail }>(base) });
@@ -100,7 +101,7 @@ export default function InvoiceDetail() {
       return reply;
     });
   };
-  /** Posts; a refusal because of a repeated printed number becomes a question. */
+  /** Posts; a refusal because of a repeated printed number becomes a question (`false`: no toast). */
   const numbered = async (path: string, body: Record<string, unknown>, done: string) => {
     try {
       return await api.post(path, body);
@@ -109,6 +110,7 @@ export default function InvoiceDetail() {
       if (data?.reason !== "duplicate_printed_number" || !data.number_error) throw e;
       const printed = data.number_error.printed_number;
       setRepeat({ printed, other: data.number_error.duplicate_of.invoice_number, again: () => run(() => api.post(path, { ...body, confirm_duplicate_printed_number: printed }), done) });
+      return false;
     }
   };
   const status = (new_status: string) => run(() => numbered(`${base}/status`, { new_status }, t("Status updated")), t("Status updated"));
@@ -210,7 +212,7 @@ export default function InvoiceDetail() {
             <Row>
               {!bill.link && <Button onClick={() => void run(() => api.post(`${base}/link`), t("Link made"))}>{t("Make a link")}</Button>}
               {bill.link && <Button onClick={() => void navigator.clipboard?.writeText(`${location.origin}${bill.link!.path}`)}>{t("Copy link")}</Button>}
-              {bill.link && <Button variant="danger" onClick={() => void run(() => api.del(`${base}/link`), t("Link switched off"))}>{t("Switch off")}</Button>}
+              {bill.link && <Button variant="danger" onClick={() => setUnlinking(true)}>{t("Switch off")}</Button>}
             </Row>
           </Stack>
         </Card>
@@ -383,6 +385,18 @@ export default function InvoiceDetail() {
           await navigate("/invoices");
         }}
       />
+      <ConfirmDelete
+        open={unlinking}
+        title={t("Switch off the link")}
+        lost={t("Anyone with this link can no longer open the invoice.")}
+        label={t("Switch off")}
+        onClose={() => setUnlinking(false)}
+        onDelete={async () => {
+          await api.del(`${base}/link`);
+          setUnlinking(false);
+          await run(async () => undefined, t("Link switched off"));
+        }}
+      />
     </Stack>
   );
 }
@@ -393,6 +407,7 @@ function BillImages({ bill }: { bill: Detail }) {
   const base = `${invoicesApi}/${bill.id}`;
   const { run, error } = useAct();
   const [uploading, setUploading] = useState(false);
+  const [deletingPicture, setDeletingPicture] = useState<BillImage | null>(null);
   const images = useQuery({
     queryKey: ["invoices", "images", bill.id],
     queryFn: () => api.get<{ images: BillImage[] }>(`${base}/images`),
@@ -414,10 +429,22 @@ function BillImages({ bill }: { bill: Detail }) {
               {t("Place {x} × {y} mm", { x: picture.position_x, y: picture.position_y })}
               {picture.width !== null && <> · {t("Width {w} mm", { w: picture.width })}</>}
             </span>
-            <Button small variant="danger" onClick={() => void run(() => api.post(`${base}/images/${picture.id}/delete`), t("Picture removed"))}>{t("Delete")}</Button>
+            <Button small variant="danger" onClick={() => setDeletingPicture(picture)}>{t("Delete")}</Button>
           </Row>
         ))}
       </Stack>
+      <ConfirmDelete
+        open={deletingPicture !== null}
+        title={t("Delete picture")}
+        lost={t("The picture {name} is removed from this bill.", { name: deletingPicture?.original_filename ?? "" })}
+        onClose={() => setDeletingPicture(null)}
+        onDelete={async () => {
+          if (!deletingPicture) return;
+          await api.post(`${base}/images/${deletingPicture.id}/delete`);
+          setDeletingPicture(null);
+          await run(async () => undefined, t("Picture removed"));
+        }}
+      />
       <Dialog title={t("Add a picture")} open={uploading} onClose={() => setUploading(false)}>
         {uploading && (
           <Form

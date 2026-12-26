@@ -411,7 +411,12 @@ export default function Kiosk() {
     } catch {
       // Go to the sign-in page anyway.
     }
-    await navigate("/sign-in", { replace: true });
+    try {
+      localStorage.removeItem(recentKey);
+    } catch {
+      // Storage is only a convenience.
+    }
+    await navigate("/kiosk/login", { replace: true });
   };
 
   const toggleFullscreen = () => {

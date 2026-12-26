@@ -4,6 +4,7 @@
 //! address and token. `/metrics` gives the Prometheus text, with a key when the office sets one.
 
 pub mod api;
+pub mod hooks;
 pub mod jobs;
 pub mod metrics;
 pub mod otel;
@@ -85,6 +86,7 @@ pub fn area() -> Area {
         })
         .settings(SETTINGS)
         .settings_page("monitoring", PAGE_KEYS)
+        .hooks(hooks::hooks())
         .job(Job::every("monitoring.export", 10, jobs::export))
         .listen("*", jobs::on_event)
 }

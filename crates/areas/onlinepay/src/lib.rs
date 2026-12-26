@@ -1,10 +1,79 @@
-//! Area `onlinepay`. Not built yet: see crates/areas/README.md.
+//! Area `onlinepay`: online payment of bills through Stripe, PayPal and Mollie. Old:
+//! `app/routes/payment_gateways.py`, `app/services/payment_gateway_service.py`,
+//! `app/services/checkout_service.py`, `app/models/payment_gateway.py`,
+//! `app/utils/stripe_integration.py`, `app/payments/*`, `app/templates/payment_gateways/*`.
+//!
+//! Gateways, gateway transactions and Stripe PaymentIntents/refunds live in the `payments` area
+//! and are called from here; this area adds checkout sessions, the PayPal and Mollie providers,
+//! webhook checks and the online payment doors and screens.
 
-use twb_core::Area;
+pub mod api;
+pub mod checkout;
+pub mod mollie;
+pub mod paypal;
+pub mod rules;
+pub mod store;
+pub mod stripe;
+
+use twb_core::{Area, Need, Setting};
+
+const MODULE: &str = "payment_gateways";
 
 pub fn area() -> Area {
     Area::new("onlinepay")
+        .settings(&[
+            Setting::bool("ui_show_payment_gateways", true, "Show Payment Gateways").person(),
+        ])
+        .settings_page("onlinepay", &["ui_show_payment_gateways"])
+        .routes(|r| {
+            r.get(
+                "/api/v1/payment-gateways",
+                Need::admin_or("manage_payment_gateways").module(MODULE),
+                api::list_gateways,
+            )
+            .post(
+                "/api/v1/payment-gateways",
+                Need::admin_or("manage_payment_gateways").module(MODULE),
+                api::create_gateway,
+            )
+            .get(
+                "/api/v1/invoices/{id}/pay",
+                Need::signed_in().module(MODULE),
+                api::pay_page,
+            )
+            .post(
+                "/api/v1/invoices/{id}/pay",
+                Need::signed_in().module(MODULE),
+                api::pay_invoice,
+            )
+            .post(
+                "/api/v1/payment-gateways/stripe/webhook",
+                Need::public("receiving Stripe webhook events"),
+                api::stripe_webhook,
+            )
+            .post(
+                "/api/v1/payment-gateways/paypal/webhook",
+                Need::public("receiving PayPal webhook events"),
+                api::paypal_webhook,
+            )
+            .post(
+                "/api/v1/payment-gateways/mollie/webhook",
+                Need::public("receiving Mollie webhook events"),
+                api::mollie_webhook,
+            )
+        })
 }
+
+twb_core::export_types!(
+    "onlinepay",
+    twb_payments::gateway::PaymentGateway,
+    api::GatewayInput,
+    api::PayInvoice,
+    api::PayInfo,
+    api::StartCheckoutReply,
+    twb_core::Page<twb_payments::gateway::PaymentGateway>,
+    twb_core::ListQuery,
+);
 
 #[cfg(test)]
 mod tests {
