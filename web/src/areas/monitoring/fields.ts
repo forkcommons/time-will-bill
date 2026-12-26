@@ -14,7 +14,7 @@ export const monitoringFields = (): Field[] => [
     name: "otel_exporter_otlp_token",
     label: t("OpenTelemetry token"),
     type: "password",
-    help: t("Leave empty to keep the saved token."),
+    help: t("Leave empty to keep the saved token. Use Clear below to remove it."),
   },
   {
     name: "enable_tracing",
@@ -48,7 +48,7 @@ export const monitoringFields = (): Field[] => [
     name: "sentry_dsn",
     label: t("Error report address (Sentry DSN)"),
     type: "password",
-    help: t("Only your own Sentry server receives error reports. Leave empty to keep the saved address. If the server is on your own network, the office must allow calls to addresses in your own network."),
+    help: t("Only your own Sentry server receives error reports. Leave empty to keep the saved address. Use Clear below to remove it. If the server is on your own network, the office must allow calls to addresses in your own network."),
   },
   {
     name: "sentry_traces_rate",
@@ -60,6 +60,6 @@ export const monitoringFields = (): Field[] => [
     name: "metrics_token",
     label: t("Key for the metrics address"),
     type: "password",
-    help: t("Readers of the metrics address must send it in the X-Metrics-Token header or the token parameter. Leave empty to keep the saved key."),
+    help: t("Readers of the metrics address must send it in the X-Metrics-Token header or the token parameter. Leave empty to keep the saved key. Use Clear below to remove it."),
   },
 ];

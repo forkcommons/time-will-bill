@@ -151,6 +151,15 @@ async fn the_office_default_is_used_when_a_person_has_no_choice() {
     let list = member.get("/api/v1/languages").await;
     assert_eq!(list.json["default_locale"], "fr");
     assert_eq!(list.json["current_locale"], "fr");
+    // A person without a choice of their own sees the default of the office in /api/v1/me.
+    assert_eq!(
+        member.get("/api/v1/me").await.json["settings"]["language"],
+        "fr"
+    );
+    assert_eq!(
+        admin.get("/api/v1/me").await.json["settings"]["language"],
+        "fr"
+    );
     let french = list.json["languages"]
         .as_array()
         .expect("languages")
@@ -174,6 +183,14 @@ async fn the_office_default_is_used_when_a_person_has_no_choice() {
     assert_eq!(
         member.get("/api/v1/languages").await.json["current_locale"],
         "de"
+    );
+    assert_eq!(
+        member.get("/api/v1/me").await.json["settings"]["language"],
+        "de"
+    );
+    assert_eq!(
+        admin.get("/api/v1/me").await.json["settings"]["language"],
+        "fr"
     );
 }
 

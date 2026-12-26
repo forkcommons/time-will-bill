@@ -6,6 +6,7 @@ const found = import.meta.glob<Partial<Area>>("../areas/*/index.ts", { eager: tr
 const all = Object.values(found);
 
 export const routes = all.flatMap((a) => a.routes ?? []);
+export const publicRoutes = all.flatMap((a) => a.publicRoutes ?? []);
 export const menu = all.flatMap((a) => a.menu ?? []);
 export const commands = all.flatMap((a) => a.commands ?? []);
 export const widgets = all.flatMap((a) => a.widgets ?? []).map((w) => ({ ...w, component: lazy(w.load) }));

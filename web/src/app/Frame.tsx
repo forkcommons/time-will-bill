@@ -74,9 +74,14 @@ function PersonMenu() {
   const [page, setPage] = useState<"main" | "language">("main");
   const signOut = async () => {
     try {
-      await api.post("/api/v1/auth/logout");
+      const reply = await api.post<{ redirect?: string | null } | null>("/api/v1/auth/logout");
       closeLive();
       client.clear();
+      // The OIDC service ends its own session too, when one is configured.
+      if (reply && typeof reply === "object" && reply.redirect) {
+        location.assign(reply.redirect);
+        return;
+      }
       await navigate("/sign-in");
     } catch (e) {
       toast((e as Error).message, { tone: "bad" });
@@ -211,9 +216,16 @@ export function Frame() {
   const ownTimer = timers.find((w) => w.id === "frame.timer");
   const shownTimers = otherTimers.length ? otherTimers : ownTimer ? [ownTimer] : [];
 
+  const toast = useToast();
   // The server sends "reload" when this screen missed live messages: load what it shows again.
   useLive("reload", () => {
     void client.invalidateQueries();
+  });
+  // A newly earned badge is announced on every screen (old: "Badge earned: <name>").
+  useLive("badge.awarded", (event) => {
+    const badge = event.data as { name?: string | null } | null;
+    const name = badge?.name?.trim();
+    toast(name ? t("Badge earned: {name}", { name }) : t("Badge earned"), { tone: "good" });
   });
 
   useEffect(() => {
@@ -272,7 +284,8 @@ export function Frame() {
         <header className="topbar">
           <button type="button" className="icon-btn" aria-label={t("Show or hide the menu")} onClick={fold}>☰</button>
           <button type="button" className="searchbox" title={t("Search")} onClick={() => setPalette(true)}>
-            <span>{t("Search")}</span>
+            <span className="search-label">{t("Search")}</span>
+            <span className="search-icon" aria-hidden="true">🔍</span>
             <kbd>Ctrl+K</kbd>
           </button>
           <span className="grow" />

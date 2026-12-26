@@ -1,8 +1,11 @@
+import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   api,
   Badge,
+  Button,
   Card,
+  ConfirmDelete,
   Data,
   DateText,
   ErrorBox,
@@ -21,9 +24,26 @@ import type { MonitoringStatus } from "./types/index.ts";
 
 const SETTINGS_API = "/api/v1/settings/monitoring";
 
+interface Clearing {
+  key: string;
+  title: string;
+  lost: string;
+}
+
 export default function Monitoring() {
   const client = useQueryClient();
   const toast = useToast();
+  const [clearing, setClearing] = useState<Clearing | null>(null);
+  const clear = async () => {
+    if (!clearing) return;
+    await api.put(SETTINGS_API, { [clearing.key]: null });
+    await Promise.all([
+      client.invalidateQueries({ queryKey: ["settings", "monitoring"] }),
+      client.invalidateQueries({ queryKey: ["monitoring", "status"] }),
+      client.invalidateQueries({ queryKey: ["me"] }),
+    ]);
+    toast(t("Cleared"));
+  };
   const status = useQuery({
     queryKey: ["monitoring", "status"],
     queryFn: () => api.get<MonitoringStatus>("/api/v1/monitoring/status"),
@@ -120,7 +140,64 @@ export default function Monitoring() {
             }}
           />
         )}
+        {status.data && (status.data.otlp_token_set || status.data.sentry_dsn_set || status.data.metrics_token_set) && (
+          <div className="row">
+            {status.data.otlp_token_set && (
+              <Button
+                small
+                variant="danger"
+                onClick={() =>
+                  setClearing({
+                    key: "otel_exporter_otlp_token",
+                    title: t("Clear the OpenTelemetry token?"),
+                    lost: t("The saved token is removed. Traces and metrics stop going to your server until you enter a new token and save."),
+                  })
+                }
+              >
+                {t("Clear OpenTelemetry token")}
+              </Button>
+            )}
+            {status.data.sentry_dsn_set && (
+              <Button
+                small
+                variant="danger"
+                onClick={() =>
+                  setClearing({
+                    key: "sentry_dsn",
+                    title: t("Clear the error report address?"),
+                    lost: t("The saved Sentry address is removed. Error reports stop going to your Sentry server until you enter it again."),
+                  })
+                }
+              >
+                {t("Clear error report address")}
+              </Button>
+            )}
+            {status.data.metrics_token_set && (
+              <Button
+                small
+                variant="danger"
+                onClick={() =>
+                  setClearing({
+                    key: "metrics_token",
+                    title: t("Clear the metrics key?"),
+                    lost: t("The saved metrics key is removed. The metrics address is then open to anybody who can reach the program until you set a new key."),
+                  })
+                }
+              >
+                {t("Clear metrics key")}
+              </Button>
+            )}
+          </div>
+        )}
       </Card>
+      <ConfirmDelete
+        open={clearing !== null}
+        title={clearing?.title ?? ""}
+        lost={clearing?.lost ?? ""}
+        label={t("Clear")}
+        onClose={() => setClearing(null)}
+        onDelete={clear}
+      />
       <Card title={t("How it works")}>
         <ul>
           <li>{t("Prometheus reads the numbers at the metrics address.")}</li>

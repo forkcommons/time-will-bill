@@ -145,6 +145,7 @@ pub async fn comment_create(
     Json(input): Json<CommentInput>,
 ) -> Result<(StatusCode, Json<Value>)> {
     let user = c.user()?;
+    let actor_name = user.display_name().to_owned();
     let comment = c
         .write(move |tx| {
             comments::create(
@@ -161,6 +162,25 @@ pub async fn comment_create(
             )
         })
         .await?;
+    // Tell mentioned people by browser push (old notify_mentioned_users; best-effort).
+    let push_target = {
+        let comment_for_push = comment.clone();
+        c.read(move |r| comments::mention_push(r, &comment_for_push, &actor_name))
+            .await?
+    };
+    if let Some(target) = push_target {
+        let users: Vec<i64> = target
+            .get("users")
+            .and_then(Value::as_array)
+            .map(|list| list.iter().filter_map(Value::as_i64).collect())
+            .unwrap_or_default();
+        let note = target.get("note").cloned().unwrap_or(Value::Null);
+        for uid in users {
+            if let Err(error) = twb_core::push::send_to_user(&c.app, uid, &note).await {
+                tracing::warn!("mention push for user {uid} failed: {error}");
+            }
+        }
+    }
     Ok((
         StatusCode::CREATED,
         Json(json!({

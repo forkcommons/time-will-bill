@@ -7,7 +7,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use twb_core::{
-    Audience, Change, Dec4, Error, Instant, Reader, Result, Tx, User,
+    Change, Dec4, Error, Instant, Reader, Result, Tx, User,
     auth::{self, random_token},
 };
 use twb_saml::{OneUseStore, PendingAuthnRequest, PendingAuthnRequestSnapshot, StoreError};
@@ -656,319 +656,35 @@ pub struct Provisioned {
     pub error: Option<&'static str>,
 }
 
-fn normalize_provisioned_username(
-    username: Option<&str>,
-    email: Option<&str>,
-    subject: &str,
-) -> String {
-    if let Some(name) = username.map(str::trim).filter(|s| !s.is_empty()) {
-        return name.to_owned();
-    }
-    if let Some(mail) = email.filter(|m| m.contains('@'))
-        && let Some((local, _)) = mail.split_once('@')
-        && !local.is_empty()
-    {
-        return local.to_owned();
-    }
-    let tail: String = subject
-        .chars()
-        .rev()
-        .take(8)
-        .collect::<Vec<_>>()
-        .into_iter()
-        .rev()
-        .collect();
-    format!(
-        "user-{}",
-        if tail.is_empty() {
-            "unknown".into()
-        } else {
-            tail
-        }
-    )
-}
-
-fn username_reserved(r: &Reader, username: &str) -> Result<bool> {
-    Ok(r.query_row(
-        "SELECT EXISTS (SELECT 1 FROM deleted_usernames WHERE username = ?1)",
-        [username.trim().to_lowercase()],
-        |x| x.get(0),
-    )?)
-}
-
-fn is_event_declared(r: &Reader, name: &str) -> bool {
-    r.registry().events.contains(name)
-}
-
-fn emit_user_event(tx: &Tx, name: &str, payload: Value, user_id: i64) -> Result<()> {
-    if is_event_declared(tx, name) {
-        tx.event_for(
-            name,
-            payload,
-            &Audience::new().user(user_id).or_can("view_users"),
-        )?;
-    }
-    Ok(())
-}
-
 pub fn provision_external_user(tx: &Tx, input: &Provision) -> Result<Provisioned> {
-    let provider = input.provider.trim().to_lowercase();
-    let subject = input.subject.trim().to_owned();
-    let issuer = input.issuer.trim().to_owned();
-    let email = input
-        .email
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned);
-    let full_name = input
-        .full_name
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned);
-    if subject.is_empty() || issuer.is_empty() {
-        return Ok(Provisioned {
-            user_id: None,
-            created: false,
-            error: Some("invalid_identity"),
-        });
-    }
-    let username =
-        normalize_provisioned_username(input.username.as_deref(), email.as_deref(), &subject);
-
-    let find = |sql: &str, a: &str, b: &str| -> Result<Option<i64>> {
-        Ok(tx.query_row(sql, params![a, b], |r| r.get(0)).optional()?)
-    };
-    let mut user_id: Option<i64> = find(
-        "SELECT id FROM users WHERE external_issuer = ?1 AND external_subject = ?2",
-        &issuer,
-        &subject,
+    let out = twb_users::external::provision_external(
+        tx,
+        &twb_users::external::ExternalProvision {
+            provider: input.provider.clone(),
+            subject: input.subject.clone(),
+            issuer: input.issuer.clone(),
+            email: input.email.clone(),
+            full_name: input.full_name.clone(),
+            groups: input.groups.clone(),
+            admin_emails: input.admin_emails.clone(),
+            admin_groups: input.admin_groups.clone(),
+            username: input.username.clone(),
+        },
     )?;
-    if user_id.is_none() && provider == "oidc" {
-        user_id = find(
-            "SELECT id FROM users WHERE oidc_issuer = ?1 AND oidc_sub = ?2",
-            &issuer,
-            &subject,
-        )?;
-    }
-    if user_id.is_none()
-        && let Some(mail) = email.as_deref()
-    {
-        user_id = tx
-            .query_row("SELECT id FROM users WHERE email = ?1", [mail], |r| {
-                r.get(0)
-            })
-            .optional()?;
-    }
-    if user_id.is_none() {
-        user_id = tx
-            .query_row(
-                "SELECT id FROM users WHERE username = ?1",
-                [&username],
-                |r| r.get(0),
-            )
-            .optional()?;
-    }
-
-    let now = tx.now();
-    let mut created = false;
-    let user_id = match user_id {
-        Some(id) => {
-            let (provider_now, ext_issuer, ext_subject, oidc_issuer, oidc_sub, email_now, full_now): (
-                String,
-                Option<String>,
-                Option<String>,
-                Option<String>,
-                Option<String>,
-                Option<String>,
-                Option<String>,
-            ) = tx.query_row(
-                "SELECT auth_provider, external_issuer, external_subject, oidc_issuer, oidc_sub, email, full_name
-                 FROM users WHERE id = ?1",
-                [id],
-                |r| {
-                    Ok((
-                        r.get(0)?,
-                        r.get(1)?,
-                        r.get(2)?,
-                        r.get(3)?,
-                        r.get(4)?,
-                        r.get(5)?,
-                        r.get(6)?,
-                    ))
-                },
-            )?;
-            let mut changed = false;
-            let mut next_provider = provider_now.clone();
-            let mut next_ext_issuer = ext_issuer.clone();
-            let mut next_ext_subject = ext_subject.clone();
-            let mut next_oidc_issuer = oidc_issuer.clone();
-            let mut next_oidc_sub = oidc_sub.clone();
-            let mut next_email = email_now.clone();
-            let mut next_full = full_now.clone();
-            if provider_now != provider {
-                next_provider = provider.clone();
-                changed = true;
-            }
-            if ext_issuer.is_none() || ext_subject.is_none() {
-                next_ext_issuer = Some(issuer.clone());
-                next_ext_subject = Some(subject.clone());
-                changed = true;
-            }
-            if provider == "oidc" && (oidc_issuer.is_none() || oidc_sub.is_none()) {
-                next_oidc_issuer = Some(issuer.clone());
-                next_oidc_sub = Some(subject.clone());
-                changed = true;
-            }
-            if let Some(mail) = &email
-                && email_now.as_deref() != Some(mail.as_str())
-            {
-                next_email = Some(mail.clone());
-                changed = true;
-            }
-            if let Some(name) = &full_name
-                && full_now.as_deref() != Some(name.as_str())
-            {
-                next_full = Some(name.clone());
-                changed = true;
-            }
-            if changed {
-                tx.execute(
-                    "UPDATE users SET auth_provider = ?1, external_issuer = ?2, external_subject = ?3,
-                         oidc_issuer = ?4, oidc_sub = ?5, email = ?6, full_name = ?7 WHERE id = ?8",
-                    params![
-                        next_provider,
-                        next_ext_issuer,
-                        next_ext_subject,
-                        next_oidc_issuer,
-                        next_oidc_sub,
-                        next_email,
-                        next_full,
-                        id
-                    ],
-                )?;
-                tx.log(
-                    Change::updated("user", id, &username)
-                        .describe(format!("{provider} sign-in updated the linked account")),
-                )?;
-            }
-            id
-        }
-        None => {
-            let allow = settings::optional::<bool>(tx, "allow_self_register", false)?;
-            if !allow {
-                return Ok(Provisioned {
-                    user_id: None,
-                    created: false,
-                    error: Some("self_registration_disabled"),
-                });
-            }
-            if username_reserved(tx, &username)? {
-                return Ok(Provisioned {
-                    user_id: None,
-                    created: false,
-                    error: Some("deleted_username_reserved"),
-                });
-            }
-            let hours = settings::default_hours(tx);
-            let oidc_issuer = (provider == "oidc").then_some(issuer.clone());
-            let oidc_sub = (provider == "oidc").then_some(subject.clone());
-            tx.execute(
-                "INSERT INTO users (username, email, full_name, role, created_at, is_active, auth_provider,
-                     external_issuer, external_subject, oidc_issuer, oidc_sub, standard_hours_per_day)
-                 VALUES (?1, ?2, ?3, 'user', ?4, 1, ?5, ?6, ?7, ?8, ?9, ?10)",
-                params![
-                    username,
-                    email,
-                    full_name,
-                    now,
-                    provider,
-                    issuer,
-                    subject,
-                    oidc_issuer,
-                    oidc_sub,
-                    hours
-                ],
-            )?;
-            let id = tx.last_insert_rowid();
-            tx.execute(
-                "INSERT OR IGNORE INTO user_roles (user_id, role_id, assigned_at)
-                 SELECT ?1, id, ?2 FROM roles WHERE name = 'user'",
-                params![id, now],
-            )?;
-            created = true;
-            tx.log(
-                Change::created("user", id, &username)
-                    .describe(format!("{provider} sign-in created the account")),
-            )?;
-            emit_user_event(
-                tx,
-                "user.created",
-                json!({"id": id, "username": username, "role": "user"}),
-                id,
-            )?;
-            id
-        }
-    };
-
-    // Admin mapping: an admin group or an admin e-mail promotes the role.
-    let promote = input
-        .admin_groups
-        .iter()
-        .any(|group| !group.is_empty() && input.groups.iter().any(|g| g == group))
-        || email.as_ref().is_some_and(|mail| {
-            input
-                .admin_emails
-                .iter()
-                .any(|a| a.eq_ignore_ascii_case(mail))
-        });
-    if promote {
-        let role: String =
-            tx.query_row("SELECT role FROM users WHERE id = ?1", [user_id], |r| {
-                r.get(0)
-            })?;
-        if role != "admin" {
-            tx.execute("UPDATE users SET role = 'admin' WHERE id = ?1", [user_id])?;
-            tx.log(
-                Change::updated("user", user_id, &username)
-                    .describe(format!("{provider} sign-in granted administrator")),
-            )?;
-            emit_user_event(
-                tx,
-                "user.updated",
-                json!({"id": user_id, "username": username, "role": "admin"}),
-                user_id,
-            )?;
-        }
-    }
-
     Ok(Provisioned {
-        user_id: Some(user_id),
-        created,
-        error: None,
+        user_id: out.user_id,
+        created: out.created,
+        error: out.error,
     })
 }
 
 /// The number of active administrators, optionally not counting one person.
 pub fn active_admin_count(r: &Reader, exclude: Option<i64>) -> Result<i64> {
-    Ok(r.query_row(
-        "SELECT count(*) FROM users u WHERE u.is_active = 1 AND u.id <> ?1 AND (u.role = 'admin' OR EXISTS (
-             SELECT 1 FROM user_roles ur JOIN roles roles ON roles.id = ur.role_id
-             WHERE ur.user_id = u.id AND roles.name IN ('admin', 'super_admin')))",
-        [exclude.unwrap_or(-1)],
-        |x| x.get(0),
-    )?)
+    twb_users::external::active_admin_count(r, exclude)
 }
 
 pub fn user_is_effective_admin(r: &Reader, user_id: i64) -> Result<bool> {
-    Ok(r.query_row(
-        "SELECT EXISTS (SELECT 1 FROM users u WHERE u.id = ?1 AND (u.role = 'admin' OR EXISTS (
-             SELECT 1 FROM user_roles ur JOIN roles roles ON roles.id = ur.role_id
-             WHERE ur.user_id = u.id AND roles.name IN ('admin', 'super_admin'))))",
-        [user_id],
-        |x| x.get(0),
-    )?)
+    twb_users::external::user_is_effective_admin(r, user_id)
 }
 
 /// True when taking admin or activity from this person leaves the program without an active admin.
@@ -978,17 +694,7 @@ pub fn would_lock_out_last_admin(
     remain_active: bool,
     remain_admin: bool,
 ) -> Result<bool> {
-    let is_active_admin: bool = r.query_row(
-        "SELECT is_active = 1 AND (role = 'admin' OR EXISTS (
-             SELECT 1 FROM user_roles ur JOIN roles roles ON roles.id = ur.role_id
-             WHERE ur.user_id = users.id AND roles.name IN ('admin', 'super_admin'))) FROM users WHERE id = ?1",
-        [user_id],
-        |x| x.get(0),
-    )?;
-    if !is_active_admin || (remain_active && remain_admin) {
-        return Ok(false);
-    }
-    Ok(active_admin_count(r, Some(user_id))? == 0)
+    twb_users::external::would_lock_out_last_admin(r, user_id, remain_active, remain_admin)
 }
 
 pub fn parse_admin_emails(text: &str) -> Vec<String> {
@@ -1031,150 +737,37 @@ pub fn sync_oidc_roles(
     if role_map.is_empty() {
         return Ok(false);
     }
-    let mut target_names: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    let mut target: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     for group in groups {
         if let Some(role) = role_map.get(group) {
-            target_names.insert(role.clone());
+            target.insert(role.clone());
         }
     }
-    let mapped_names: std::collections::BTreeSet<String> = role_map.values().cloned().collect();
-    let mut q = tx.prepare(
-        "SELECT roles.name FROM user_roles ur JOIN roles roles ON roles.id = ur.role_id WHERE ur.user_id = ?1",
-    )?;
-    let current: Vec<String> = q
-        .query_map([user_id], |r| r.get(0))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    let current_set: std::collections::BTreeSet<String> = current.iter().cloned().collect();
-    let mut changed = false;
-    let now = tx.now();
-    for name in target_names.difference(&current_set) {
-        let added = tx.execute(
-            "INSERT OR IGNORE INTO user_roles (user_id, role_id, assigned_at)
-             SELECT ?1, id, ?3 FROM roles WHERE name = ?2",
-            params![user_id, name, now],
-        )?;
-        if added > 0 {
-            changed = true;
-        }
-    }
-    let never_revoke = parse_id_set(never_revoke_text);
-    if sync_mode.trim().eq_ignore_ascii_case("sync") && !never_revoke.contains(&user_id) {
-        let removing_admin = current_set.contains("admin") || current_set.contains("super_admin");
-        let keeps_admin = target_names.contains("admin") || target_names.contains("super_admin");
-        let legacy_admin: String =
-            tx.query_row("SELECT role FROM users WHERE id = ?1", [user_id], |r| {
-                r.get(0)
-            })?;
-        let stays_admin = keeps_admin || legacy_admin == "admin";
-        let blocked =
-            removing_admin && !stays_admin && would_lock_out_last_admin(tx, user_id, true, false)?;
-        for name in current_set.difference(&target_names) {
-            if !mapped_names.contains(name) {
-                continue;
-            }
-            if blocked && (name == "admin" || name == "super_admin") {
-                continue;
-            }
-            let removed = tx.execute(
-                "DELETE FROM user_roles WHERE user_id = ?1 AND role_id = (SELECT id FROM roles WHERE name = ?2)",
-                params![user_id, name],
-            )?;
-            if removed > 0 {
-                changed = true;
-            }
-        }
-    }
-    if changed {
-        let username: String =
-            tx.query_row("SELECT username FROM users WHERE id = ?1", [user_id], |r| {
-                r.get(0)
-            })?;
-        tx.log(Change::updated("user", user_id, &username).describe("OIDC group roles synced"))?;
-        emit_user_event(
-            tx,
-            "user.updated",
-            json!({"id": user_id, "username": username}),
-            user_id,
-        )?;
-    }
-    Ok(changed)
+    let mapped: std::collections::BTreeSet<String> = role_map.values().cloned().collect();
+    let target_names: Vec<String> = target.into_iter().collect();
+    let mapped_names: Vec<String> = mapped.into_iter().collect();
+    let never_revoke = parse_id_set(never_revoke_text).contains(&user_id);
+    twb_users::external::sync_group_roles(
+        tx,
+        user_id,
+        &target_names,
+        &mapped_names,
+        sync_mode.trim().eq_ignore_ascii_case("sync"),
+        never_revoke,
+        "OIDC group roles synced",
+    )
 }
 
 // ---------------------------------------------------------------- user helpers for SCIM
 
-pub struct ScimUser {
-    pub id: i64,
-    pub username: String,
-    pub email: Option<String>,
-    pub full_name: Option<String>,
-    pub is_active: bool,
-    pub scim_external_id: Option<String>,
-    pub created_at: Instant,
-    pub last_login: Option<Instant>,
-}
-
-pub fn load_scim_user(r: &Reader, id: i64) -> Result<Option<ScimUser>> {
-    Ok(r.query_row(
-        "SELECT id, username, email, full_name, is_active, scim_external_id, created_at, last_login
-         FROM users WHERE id = ?1",
-        [id],
-        |r| {
-            Ok(ScimUser {
-                id: r.get(0)?,
-                username: r.get(1)?,
-                email: r.get(2)?,
-                full_name: r.get(3)?,
-                is_active: r.get(4)?,
-                scim_external_id: r.get(5)?,
-                created_at: r.get(6)?,
-                last_login: r.get(7)?,
-            })
-        },
-    )
-    .optional()?)
-}
+pub use twb_users::external::{ScimUser, load_scim_user};
 
 pub fn configured_admin_usernames(r: &Reader) -> Vec<String> {
-    settings::optional::<String>(r, "admin_usernames", String::new())
-        .unwrap_or_default()
-        .split(',')
-        .map(|name| name.trim().to_lowercase())
-        .filter(|name| !name.is_empty())
-        .collect()
+    twb_users::rules::admin_usernames(r)
 }
 
 pub fn is_configured_admin_username(r: &Reader, username: &str) -> bool {
-    let normalized = username.trim().to_lowercase();
-    !normalized.is_empty() && configured_admin_usernames(r).contains(&normalized)
-}
-
-pub fn log_user_change(tx: &Tx, created: bool, user: &ScimUser, description: &str) -> Result<()> {
-    if created {
-        tx.log(
-            Change::created("user", user.id, &user.username)
-                .describe(description)
-                .after(&json!({"username": user.username, "is_active": user.is_active})),
-        )?;
-        emit_user_event(
-            tx,
-            "user.created",
-            json!({"id": user.id, "username": user.username, "role": "user"}),
-            user.id,
-        )?;
-    } else {
-        tx.log(
-            Change::updated("user", user.id, &user.username)
-                .describe(description)
-                .after(&json!({"username": user.username, "is_active": user.is_active})),
-        )?;
-        emit_user_event(
-            tx,
-            "user.updated",
-            json!({"id": user.id, "username": user.username}),
-            user.id,
-        )?;
-    }
-    Ok(())
+    twb_users::rules::is_configured_admin_username(r, username)
 }
 
 /// A pending SAML login snapshot saved as JSON, parsed back.

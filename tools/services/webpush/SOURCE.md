@@ -34,10 +34,16 @@ Read on 2026-12-26. Public documents only; no account, no request to a push serv
   base64url without padding.
 
 ## What we use from it
-- `crates/areas/reminders/src/push.rs`: `encrypt_web_push`, `vapid_header` and the job
-  `smart_reminder_push`. The office's VAPID keys and contact are settings
-  (`vapid_public_key`, `vapid_private_key` sealed, `vapid_contact_email`). Without both
-  keys the job does nothing, as the old program without VAPID settings.
+- `crates/core/src/push.rs`: the one sender of the program (`send_to_user`, `encrypt_with`,
+  `vapid_authorization`, `ensure_keys`). The office's VAPID keys and contact are settings
+  declared by core (`vapid_public_key`, `vapid_private_key` sealed, `vapid_contact_email`);
+  `GET /api/v1/push/config` makes and seals the key pair at first use for the browser
+  subscription on the person's settings page (`/service-worker.js` shows the messages).
+- Used by the browser push messages for names in chat and comments (`chat`, `notes`) and by
+  the job `smart_reminder_push` of the reminders area (old `send_smart_reminder_push`).
+  Without both keys nothing is sent, as the old program without its VAPID settings.
+- `crates/areas/reminders/src/push.rs` keeps `encrypt_web_push` and `vapid_header` as small
+  wrappers around the core sender for the reminders tests.
 
 ## Limits and error replies (RFC 8030)
 - A successful delivery is `201 Created`; `202 Accepted` is also a success (delivery to

@@ -363,46 +363,13 @@ pub async fn list_users(
     let external_filter = filter_value(&filter, "externalId");
     let (total, users) = c
         .read(move |r| {
-            let mut sql = String::from(
-                "SELECT id, username, email, full_name, is_active, scim_external_id, created_at, last_login
-                 FROM users WHERE 1=1",
-            );
-            let mut params_vec: Vec<rusqlite::types::Value> = Vec::new();
-            if let Some(username) = &username_filter {
-                sql.push_str(" AND username = ?");
-                params_vec.push(rusqlite::types::Value::Text(username.clone()));
-            }
-            if let Some(external) = &external_filter {
-                sql.push_str(&format!(
-                    " AND scim_external_id = ?{}",
-                    if username_filter.is_some() { 2 } else { 1 }
-                ));
-                params_vec.push(rusqlite::types::Value::Text(external.clone()));
-            }
-            let total: i64 = r.query_row(
-                &format!("SELECT count(*) FROM ({sql})"),
-                rusqlite::params_from_iter(params_vec.iter()),
-                |x| x.get(0),
-            )?;
-            let mut rows = Vec::new();
-            if count > 0 {
-                sql.push_str(&format!(" ORDER BY id ASC LIMIT {count} OFFSET {}", start_index - 1));
-                let mut q = r.prepare(&sql)?;
-                let mapped = q.query_map(rusqlite::params_from_iter(params_vec.iter()), |row| {
-                    Ok(ScimUser {
-                        id: row.get(0)?,
-                        username: row.get(1)?,
-                        email: row.get(2)?,
-                        full_name: row.get(3)?,
-                        is_active: row.get(4)?,
-                        scim_external_id: row.get(5)?,
-                        created_at: row.get(6)?,
-                        last_login: row.get(7)?,
-                    })
-                })?;
-                rows = mapped.collect::<rusqlite::Result<Vec<_>>>()?;
-            }
-            Ok((total, rows))
+            twb_users::external::list_scim_users(
+                r,
+                username_filter.as_deref(),
+                external_filter.as_deref(),
+                start_index,
+                count,
+            )
         })
         .await?;
     Ok(scim_json_response(
@@ -463,7 +430,7 @@ pub async fn create_user(c: Ctx, headers: HeaderMap, bytes: Bytes) -> Result<Res
     let reserved = c
         .read({
             let username = username.clone();
-            move |r| Ok(store::is_configured_admin_username(r, &username))
+            move |r| Ok(twb_users::rules::is_configured_admin_username(r, &username))
         })
         .await?;
     if reserved {
@@ -472,13 +439,7 @@ pub async fn create_user(c: Ctx, headers: HeaderMap, bytes: Bytes) -> Result<Res
     let taken = c
         .read({
             let username = username.clone();
-            move |r| {
-                Ok(r.query_row(
-                    "SELECT EXISTS (SELECT 1 FROM users WHERE username = ?1)",
-                    [&username],
-                    |x| x.get::<_, bool>(0),
-                )?)
-            }
+            move |r| twb_users::external::is_username_taken(r, &username, None)
         })
         .await?;
     if taken {
@@ -488,24 +449,16 @@ pub async fn create_user(c: Ctx, headers: HeaderMap, bytes: Bytes) -> Result<Res
         .write({
             let username = username.clone();
             move |tx| {
-                let now = tx.now();
-                let hours = settings::default_hours(tx);
-                tx.execute(
-                    "INSERT INTO users (username, email, full_name, role, created_at, is_active,
-                         auth_provider, scim_external_id, standard_hours_per_day)
-                     VALUES (?1, ?2, ?3, 'user', ?4, ?5, 'scim', ?6, ?7)",
-                    rusqlite::params![&username, email, full_name, now, active, external_id, hours],
-                )?;
-                let id = tx.last_insert_rowid();
-                tx.execute(
-                    "INSERT OR IGNORE INTO user_roles (user_id, role_id, assigned_at)
-                     SELECT ?1, id, ?2 FROM roles WHERE name = 'user'",
-                    rusqlite::params![id, now],
-                )?;
-                let user = store::load_scim_user(tx, id)?
-                    .ok_or_else(|| Error::internal("new SCIM user is missing"))?;
-                store::log_user_change(tx, true, &user, "SCIM user created")?;
-                Ok(user)
+                twb_users::external::create_scim_user(
+                    tx,
+                    &twb_users::external::NewScimUser {
+                        username,
+                        email,
+                        full_name,
+                        external_id,
+                        is_active: active,
+                    },
+                )
             }
         })
         .await;
@@ -559,18 +512,13 @@ fn apply_user_fields(
         && truthy(Some(value))
     {
         let new_username = value_text(Some(value)).trim().to_lowercase();
-        if store::is_configured_admin_username(tx, &new_username)
+        if twb_users::rules::is_configured_admin_username(tx, &new_username)
             && new_username != current_username
         {
             return Err(FieldError::Reserved);
         }
         if new_username != current_username {
-            let taken: bool = tx
-                .query_row(
-                    "SELECT EXISTS (SELECT 1 FROM users WHERE username = ?1 AND id <> ?2)",
-                    rusqlite::params![&new_username, user_id],
-                    |x| x.get(0),
-                )
+            let taken = twb_users::external::is_username_taken(tx, &new_username, Some(user_id))
                 .map_err(|_| FieldError::Invalid)?;
             if taken {
                 return Err(FieldError::UsernameTaken);
@@ -604,25 +552,18 @@ fn save_fields(
     fields: &AppliedFields,
     description: &str,
 ) -> Result<ScimUser> {
-    tx.execute(
-        "UPDATE users SET username = ?1, email = ?2, full_name = ?3, scim_external_id = ?4, is_active = ?5
-         WHERE id = ?6",
-        rusqlite::params![
-            &fields.username,
-            &fields.email,
-            &fields.full_name,
-            &fields.external_id,
-            fields.is_active,
-            user_id
-        ],
-    )?;
-    if !fields.is_active {
-        tx.execute("DELETE FROM core_sessions WHERE user_id = ?1", [user_id])?;
-    }
-    let user =
-        store::load_scim_user(tx, user_id)?.ok_or_else(|| Error::not_found("User not found"))?;
-    store::log_user_change(tx, false, &user, description)?;
-    Ok(user)
+    twb_users::external::save_scim_user(
+        tx,
+        user_id,
+        &twb_users::external::ScimFields {
+            username: fields.username.clone(),
+            email: fields.email.clone(),
+            full_name: fields.full_name.clone(),
+            external_id: fields.external_id.clone(),
+            is_active: fields.is_active,
+        },
+        description,
+    )
 }
 
 pub async fn replace_user(
@@ -663,7 +604,7 @@ pub async fn replace_user(
                     )));
                 }
             }
-            if store::would_lock_out_last_admin(tx, uid, fields.is_active, true)? {
+            if twb_users::external::would_lock_out_last_admin(tx, uid, fields.is_active, true)? {
                 return Ok(Err((
                     StatusCode::CONFLICT,
                     "Cannot deactivate the last administrator",
@@ -850,7 +791,7 @@ pub async fn patch_user(
                     )));
                 }
             }
-            if store::would_lock_out_last_admin(tx, uid, fields.is_active, true)? {
+            if twb_users::external::would_lock_out_last_admin(tx, uid, fields.is_active, true)? {
                 return Ok(Err((
                     StatusCode::CONFLICT,
                     "Cannot deactivate the last administrator",
@@ -899,7 +840,7 @@ pub async fn delete_user(c: Ctx, Path(id): Path<String>, headers: HeaderMap) -> 
             let Some(current) = store::load_scim_user(tx, uid)? else {
                 return Ok(Err(StatusCode::NOT_FOUND));
             };
-            if store::would_lock_out_last_admin(tx, uid, false, true)? {
+            if twb_users::external::would_lock_out_last_admin(tx, uid, false, true)? {
                 return Ok(Err(StatusCode::CONFLICT));
             }
             let mut fields = AppliedFields::from_user(&current);

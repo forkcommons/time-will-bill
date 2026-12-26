@@ -36,7 +36,6 @@ pub async fn prometheus(
     headers: HeaderMap,
     Query(query): Query<MetricsQuery>,
 ) -> Result<Response> {
-    let started = std::time::Instant::now();
     let expected = c.read(|r| r.secret_setting("metrics_token")).await?;
     let expected = expected.trim();
     if !expected.is_empty() {
@@ -52,8 +51,6 @@ pub async fn prometheus(
             from_query
         };
         if !same_secret(provided, expected) {
-            let elapsed = started.elapsed().as_secs_f64();
-            metrics::record_http_request(&c.app, "GET", "/metrics", 401, elapsed).await?;
             return Err(Error::new(
                 StatusCode::UNAUTHORIZED,
                 "unauthorized",
@@ -61,8 +58,6 @@ pub async fn prometheus(
             ));
         }
     }
-    let elapsed = started.elapsed().as_secs_f64();
-    metrics::record_http_request(&c.app, "GET", "/metrics", 200, elapsed).await?;
     let text = metrics::prometheus(&c.app).await?;
     Response::builder()
         .status(StatusCode::OK)

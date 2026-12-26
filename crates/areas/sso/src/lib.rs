@@ -255,6 +255,8 @@ pub fn area() -> Area {
                 scim::summary,
             )
         })
+        .login_check(admin::login_check)
+        .logout_target(oidc::logout_target)
         .job(Job::every("oidc_metadata_refresh", 60, |app| {
             oidc::refresh_job(app)
         }))

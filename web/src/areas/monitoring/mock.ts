@@ -66,7 +66,16 @@ export function mock(): MockRoute[] {
       }
       for (const [key, value] of Object.entries(input)) {
         if (!(key in DEFAULTS)) continue;
-        if (SECRET_KEYS.has(key) && String(value ?? "") === "") continue;
+        if (SECRET_KEYS.has(key)) {
+          // null clears the saved secret; an empty text keeps it.
+          if (value === null) {
+            saved[key] = "";
+            continue;
+          }
+          if (String(value ?? "") === "") continue;
+          saved[key] = String(value);
+          continue;
+        }
         if (key === "otel_metrics_export_interval_ms" || key === "sentry_traces_rate") saved[key] = Number(value);
         else if (typeof value === "boolean") saved[key] = value;
         else saved[key] = value === null || value === undefined ? "" : String(value);

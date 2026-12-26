@@ -213,3 +213,11 @@ li.dragging { opacity: 0.5; border-style: dashed; border-color: var(--accent); }
   body { background: #fff; color: #000; }
   .card { border: 0; padding: 0; }
 }
+
+/* The @ name list under a text box. */
+.mention-box { position: relative; inline-size: 100%; }
+.mention-list { position: absolute; z-index: 20; inset-inline-start: 0; inset-block-start: calc(100% + 0.2rem); min-inline-size: min(18rem, 100%); max-inline-size: 100%; max-block-size: 15rem; overflow: auto; margin: 0; padding: 0.25rem; list-style: none; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
+.mention-list li { display: flex; align-items: center; gap: 0.5rem; padding: 0.4rem 0.55rem; border-radius: 6px; cursor: pointer; }
+.mention-list li[aria-selected="true"] { background: var(--info-bg); color: var(--info); }
+.mention-pick { display: flex; flex-direction: column; min-inline-size: 0; }
+.mention-pick .muted { font-size: 0.8rem; }
