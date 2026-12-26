@@ -2,16 +2,16 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router";
 import {
-  api, ApiError, Button, Card, ConfirmDelete, DateText, Dialog, ErrorBox, Facts, Form, Grid, Loading, Menu, Money, PageHead,
-  Row, Stack, StatTile, t, useLive, type Field, type Values,
+  api, ApiError, Button, Card, ConfirmDelete, DateText, Dialog, ErrorBox, Facts, Form, Grid, LinkButton, Loading, Menu, Money, PageHead,
+  Row, Stack, StatTile, t, tn, toFormData, useLive, type Field, type Page, type Values,
 } from "../../kit";
-import { invoicesApi, StatusBadge, vatCategories } from "./parts.tsx";
+import { hoursText, invoicesApi, StatusBadge, vatCategories } from "./parts.tsx";
 import { useAct } from "./act.ts";
 import { Lines } from "./Lines.tsx";
 import type { FormContext } from "./context.ts";
-import type { Detail } from "./types/index.ts";
+import type { Detail, Image as BillImage } from "./types/index.ts";
 
-type Asked = "edit" | "send" | "pay" | "writeOff" | "cancel" | "reissue" | "approval" | "delete" | null;
+type Asked = "edit" | "send" | "pay" | "writeOff" | "cancel" | "reissue" | "approval" | "delete" | "stepOne" | null;
 
 const filled = (values: Values) => Object.fromEntries(Object.entries(values).filter(([, v]) => v !== null));
 
@@ -68,6 +68,11 @@ export default function InvoiceDetail() {
     queryFn: () => api.get<FormContext>(`${invoicesApi}/form-context`, { invoice_id: id }),
     enabled: asked === "edit" && query.data?.invoice.status === "draft",
   });
+  const templates = useQuery({
+    queryKey: ["invoices", "email-templates"],
+    queryFn: () => api.get<Page<{ id: number; name: string }>>("/api/v1/email-templates", { per_page: 100 }),
+    enabled: asked === "send",
+  });
   if (!query.data) return query.error ? <ErrorBox error={query.error} /> : <Loading />;
   const bill = query.data.invoice;
   const number = bill.printed_number || bill.invoice_number;
@@ -75,6 +80,13 @@ export default function InvoiceDetail() {
   const issued = ["issued", "sent", "overdue", "paid"].includes(bill.status);
   const money = (value: number) => <Money value={value} currency={bill.currency_code} />;
   const close = () => setAsked(null);
+  // What going back to step 1 does to the hours on this draft (old step 1 question).
+  const trackedHours = bill.items
+    .filter((line) => line.kind === "time")
+    .reduce((sum, line) => sum + line.entries.reduce((s, e) => s + e.duration_seconds, 0), 0) / 3600;
+  const editedLines = bill.items.filter(
+    (line) => line.kind === "time" && (line.description_edited || line.quantity_edited || line.price_edited),
+  );
 
   const then = async (change: () => Promise<unknown>, done: string) => {
     close();
@@ -147,8 +159,10 @@ export default function InvoiceDetail() {
             {draft && <Button onClick={() => void status("issued")}>{t("Mark as issued")}</Button>}
             {(draft || bill.status === "issued") && <Button onClick={() => void status("sent")}>{t("Mark sent")}</Button>}
             {bill.status !== "cancelled" && <Button variant="primary" onClick={() => setAsked("send")}>{t("Send by email")}</Button>}
+            {draft && <Button onClick={() => setAsked("stepOne")}>{t("Back to step 1")}</Button>}
             <a className="btn" href={`${base}/pdf`} download>{t("PDF")}</a>
             <a className="btn" href={`${base}/export/csv`} download>{t("CSV")}</a>
+            <a className="btn" href={`${base}/export/csv?format=xlsx`} download>{t("Excel")}</a>
             <Button onClick={() => setAsked("edit")}>{t("Edit")}</Button>
             <Menu label={t("More actions")} items={menu} />
           </Row>
@@ -174,6 +188,7 @@ export default function InvoiceDetail() {
         ]} />
       </Card>
       <Lines bill={bill} />
+      <BillImages bill={bill} />
       <Card title={t("Totals")}>
         <Facts items={[
           [t("Subtotal"), money(bill.subtotal)],
@@ -247,6 +262,7 @@ export default function InvoiceDetail() {
           <Form
             fields={[
               { name: "recipient_email", label: t("To"), type: "text", required: true },
+              { name: "email_template_id", label: t("E-mail template"), type: "choice", options: (templates.data?.items ?? []).map((x) => ({ value: String(x.id), label: x.name })), help: t("Empty: the usual text.") },
               { name: "subject", label: t("Subject"), type: "text", help: t("Empty: the usual subject.") },
               { name: "custom_message", label: t("Message"), type: "textarea" },
             ]}
@@ -255,7 +271,9 @@ export default function InvoiceDetail() {
             onCancel={close}
             noGuard
             onSubmit={async (values) => {
-              const sent = await numbered(`${base}/send-email`, filled(values), t("Email sent"));
+              const body = filled(values);
+              if (body.email_template_id !== undefined) body.email_template_id = Number(body.email_template_id);
+              const sent = await numbered(`${base}/send-email`, body, t("Email sent"));
               close();
               if (sent) await run(async () => sent, t("Email sent"));
             }}
@@ -308,6 +326,39 @@ export default function InvoiceDetail() {
           </Dialog>
         );
       })}
+      <Dialog title={t("Back to step 1?")} open={asked === "stepOne"} onClose={close}>
+        {asked === "stepOne" && (
+          <Stack>
+            <p>{t("{hours} h on this draft go back to Unbilled and are collected again from the new period and projects.", { hours: hoursText(trackedHours) })}</p>
+            {editedLines.length > 0 ? (
+              <>
+                <p>
+                  {tn(
+                    "Hours lines are rebuilt: your edits to {num} line are lost:",
+                    "Hours lines are rebuilt: your edits to {num} lines are lost:",
+                    editedLines.length,
+                    { num: editedLines.length },
+                  )}
+                </p>
+                <ul>
+                  {editedLines.map((line) => (
+                    <li key={line.id}><span data-raw="">{line.description.length > 80 ? `${line.description.slice(0, 77)}...` : line.description}</span></li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <p>{t("Hours lines are rebuilt.")}</p>
+            )}
+            <p>{t("Lines you added by hand stay. Non-billable marks stay.")}</p>
+            <p>{t("Entries you took off with × are collected again if they fall in the new period.")}</p>
+            <p>{t("With another period or other projects, expenses and costs are collected again too; cost lines are rebuilt.")}</p>
+            <Row>
+              <Button onClick={close}>{t("Stay on the draft")}</Button>
+              <LinkButton to={`/invoices/${bill.id}/step-1`} variant="primary">{t("Back to step 1")}</LinkButton>
+            </Row>
+          </Stack>
+        )}
+      </Dialog>
       <Dialog title={t("Request approval")} open={asked === "approval"} onClose={close}>
         {asked === "approval" && <AskApproval close={close} ask={(approvers) => then(() => api.post(`${base}/request-approval`, { approvers }), t("Approval requested"))} />}
       </Dialog>
@@ -333,5 +384,64 @@ export default function InvoiceDetail() {
         }}
       />
     </Stack>
+  );
+}
+
+
+/** Decorative pictures placed on the bill's pages (positions in millimetres). */
+function BillImages({ bill }: { bill: Detail }) {
+  const base = `${invoicesApi}/${bill.id}`;
+  const { run, error } = useAct();
+  const [uploading, setUploading] = useState(false);
+  const images = useQuery({
+    queryKey: ["invoices", "images", bill.id],
+    queryFn: () => api.get<{ images: BillImage[] }>(`${base}/images`),
+  });
+  const rows = images.data?.images ?? [];
+  return (
+    <Card
+      title={t("Pictures on the bill")}
+      actions={<Button small onClick={() => setUploading(true)}>{t("Add a picture")}</Button>}
+    >
+      <Stack>
+        {Boolean(error) && <ErrorBox error={error} />}
+        {!rows.length && <p className="muted">{t("No pictures yet. They print on the bill at the place you set, in millimetres from the top left.")}</p>}
+        {rows.map((picture) => (
+          <Row key={picture.id} between>
+            <span>
+              <a href={`${base}/images/${picture.id}/base64`} target="_blank" rel="noreferrer" data-raw="">{picture.original_filename}</a>
+              {" · "}
+              {t("Place {x} × {y} mm", { x: picture.position_x, y: picture.position_y })}
+              {picture.width !== null && <> · {t("Width {w} mm", { w: picture.width })}</>}
+            </span>
+            <Button small variant="danger" onClick={() => void run(() => api.post(`${base}/images/${picture.id}/delete`), t("Picture removed"))}>{t("Delete")}</Button>
+          </Row>
+        ))}
+      </Stack>
+      <Dialog title={t("Add a picture")} open={uploading} onClose={() => setUploading(false)}>
+        {uploading && (
+          <Form
+            fields={[
+              { name: "file", label: t("Picture"), type: "file", required: true, accept: ".png,.jpg,.jpeg,.gif,.webp" },
+              { name: "position_x", label: t("From the left (mm)"), type: "number" },
+              { name: "position_y", label: t("From the top (mm)"), type: "number" },
+              { name: "width", label: t("Width (mm)"), type: "number", help: t("Empty: the picture keeps its own size.") },
+              { name: "height", label: t("Height (mm)"), type: "number", help: t("Empty: the picture keeps its own size.") },
+              { name: "opacity", label: t("Opacity"), type: "number", help: t("1 is solid, 0.5 is half see-through.") },
+              { name: "z_index", label: t("Layer"), type: "number", help: t("A higher layer is drawn on top.") },
+            ]}
+            values={{ position_x: 0, position_y: 0, opacity: 1, z_index: 0 }}
+            submitLabel={t("Add")}
+            onCancel={() => setUploading(false)}
+            noGuard
+            onSubmit={async (values) => {
+              await api.post(`${base}/images`, toFormData(values));
+              setUploading(false);
+              await run(async () => undefined, t("Picture added"));
+            }}
+          />
+        )}
+      </Dialog>
+    </Card>
   );
 }

@@ -281,8 +281,8 @@ pub fn line(r: &Reader, list: List, id: i64) -> Result<Line> {
 }
 
 /// Adds a line. On the person and client lists, a line without an end that began earlier ends the
-/// day before the new one begins ("this price from then on"). A project's lines must not overlap,
-/// as in the old program.
+/// day before the new one begins ("this price from then on"). On a project's list the lines may
+/// overlap: the line that starts latest wins on a day (as the old program resolved them).
 pub fn add(tx: &Tx, list: List, owner: Option<i64>, input: &LineInput) -> Result<Line> {
     let new = check(list, input)?;
     match (list, owner) {
@@ -309,7 +309,9 @@ pub fn add(tx: &Tx, list: List, owner: Option<i64>, input: &LineInput) -> Result
             params![owner, new.user_id, from.add_days(-1), from, tx.now()],
         )?;
     }
-    refuse_overlap(tx, list, owner, &new, None)?;
+    if list != List::Project {
+        refuse_overlap(tx, list, owner, &new, None)?;
+    }
     match list.owner() {
         None => tx.execute(
             "INSERT INTO person_rates (user_id, hourly_rate, effective_from, effective_to, created_at, updated_at)
@@ -380,7 +382,9 @@ pub fn update(tx: &Tx, list: List, id: i64, input: &LineInput) -> Result<Line> {
         List::Client => old.client_id,
         List::Person => None,
     };
-    refuse_overlap(tx, list, owner, &new, Some(id))?;
+    if list != List::Project {
+        refuse_overlap(tx, list, owner, &new, Some(id))?;
+    }
     tx.execute(
         &format!(
             "UPDATE {} SET user_id = ?1, hourly_rate = ?2, effective_from = ?3, effective_to = ?4, updated_at = ?5

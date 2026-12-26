@@ -102,7 +102,8 @@ async fn mileage_calculates_amount_miles_and_round_trip() {
     let entry = &reply.json["mileage"];
     assert_eq!(entry["calculated_amount"], json!(4.38));
     assert_eq!(entry["total_amount"], json!(8.76));
-    assert_eq!(entry["total_distance_km"], json!(24.69));
+    // The old column kept distance to two decimals: 12.35 km each way.
+    assert_eq!(entry["total_distance_km"], json!(24.7));
     assert_eq!(entry["distance_miles"], json!(7.67));
     assert_eq!(entry["status"], "pending");
     assert_eq!(entry["notes"], "first trip");
@@ -175,12 +176,21 @@ async fn mileage_can_make_an_expense_on_creation() {
     assert_eq!(entry["expense_amount"], json!(6.3));
     assert_eq!(entry["expense_total"], json!(6.3));
     let expense_id = entry["expense_id"].as_i64().unwrap();
-    let stored: (i64, String, String, Dec4, String) = app
+    let stored: (i64, String, String, Dec4, String, bool) = app
         .read(move |r| {
             Ok(r.query_row(
-                "SELECT user_id, title, category, amount, status FROM expenses WHERE id = ?1",
+                "SELECT user_id, title, category, amount, status, billable FROM expenses WHERE id = ?1",
                 [expense_id],
-                |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?, x.get(3)?, x.get(4)?)),
+                |x| {
+                    Ok((
+                        x.get(0)?,
+                        x.get(1)?,
+                        x.get(2)?,
+                        x.get(3)?,
+                        x.get(4)?,
+                        x.get(5)?,
+                    ))
+                },
             )?)
         })
         .await;
@@ -189,6 +199,8 @@ async fn mileage_can_make_an_expense_on_creation() {
     assert_eq!(stored.2, "travel");
     assert_eq!(stored.3, Dec4::parse("6.30").unwrap());
     assert_eq!(stored.4, "pending");
+    // A mileage expense is meant to go on a bill (compare item 4).
+    assert!(stored.5, "the mileage expense must be billable");
     // The expense was made through the expenses area: its own event and log entry are there.
     let events = app.events().await;
     assert!(
@@ -706,6 +718,16 @@ async fn per_diem_claim_amounts_days_and_expense() {
     assert_eq!(claim["expense_amount"], json!(109.5));
     assert_eq!(claim["status"], "pending");
     let expense_id = claim["expense_id"].as_i64().unwrap();
+    let billable: bool = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT billable FROM expenses WHERE id = ?1",
+                [expense_id],
+                |x| x.get(0),
+            )?)
+        })
+        .await;
+    assert!(billable, "the per diem expense must be billable");
     let events = app.events().await;
     assert!(
         events
@@ -1259,4 +1281,241 @@ async fn pending_lists_and_total_distance_cover_the_old_helpers() {
     assert_eq!(summary.json["total_entries"], 2);
     let all = app.read(twb_mileage::store::export_all_per_diem).await;
     assert_eq!(all.len(), 1);
+}
+
+async fn limited_admin(app: &TestApp) -> Client {
+    let (id, token) = app
+        .write(|tx| {
+            let now = tx.now();
+            tx.execute(
+                "INSERT INTO users (username, email, role, created_at)
+                 VALUES ('editedadmin', 'edited@example.test', 'admin', ?1)",
+                [now],
+            )?;
+            let id = tx.last_insert_rowid();
+            tx.execute(
+                "INSERT OR IGNORE INTO roles (name, created_at, updated_at) VALUES ('limitedadmin', ?1, ?1)",
+                [now],
+            )?;
+            tx.execute(
+                "INSERT OR IGNORE INTO role_permissions (role_id, permission_id, created_at)
+                 SELECT r.id, p.id, ?1 FROM roles r, permissions p
+                 WHERE r.name = 'limitedadmin' AND p.name = 'view_own_projects'",
+                [now],
+            )?;
+            tx.execute(
+                "INSERT INTO user_roles (user_id, role_id, assigned_at)
+                 SELECT ?1, id, ?2 FROM roles WHERE name = 'limitedadmin'",
+                (id, now),
+            )?;
+            let token = twb_core::auth::create_session(tx, id, true)?;
+            Ok((id, token))
+        })
+        .await;
+    let mut client = app
+        .anonymous()
+        .with_header(
+            "cookie",
+            format!("{}={token}", twb_core::auth::SESSION_COOKIE),
+        )
+        .with_header("x-twb", "1");
+    client.user_id = id;
+    client.username = "editedadmin".to_owned();
+    client
+}
+
+#[tokio::test]
+async fn only_an_approved_per_diem_claim_is_marked_reimbursed() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let ann = app.manager().await;
+    let _rate = create_rate(&admin, brussels_rate()).await;
+    let id = create_per_diem(
+        &ann,
+        json!({
+            "trip_purpose": "Brussels trip",
+            "start_date": "2026-06-01",
+            "end_date": "2026-06-03",
+            "country": "BE",
+            "city": "Brussels",
+            "full_days": 2,
+            "half_days": 1
+        }),
+    )
+    .await;
+    let rejected = admin
+        .post(&format!("{PER_DIEM}/{id}/reimburse"), json!({}))
+        .await;
+    assert_eq!(rejected.status, 409, "{}", rejected.json);
+    let still = ann.get(&format!("{PER_DIEM}/{id}")).await;
+    assert_eq!(still.json["per_diem"]["status"], "pending");
+    assert_eq!(still.json["per_diem"]["reimbursed"], false);
+
+    let approved = admin
+        .post(&format!("{PER_DIEM}/{id}/approve"), json!({}))
+        .await;
+    assert_eq!(approved.status, 200, "{}", approved.json);
+    let paid = admin
+        .post(&format!("{PER_DIEM}/{id}/reimburse"), json!({}))
+        .await;
+    assert_eq!(paid.status, 200, "{}", paid.json);
+    assert_eq!(paid.json["per_diem"]["status"], "reimbursed");
+    let at = paid.json["per_diem"]["reimbursed_at"].clone();
+    assert!(at.is_string());
+    app.set_now("2026-03-04T11:00:00Z");
+    let again = admin
+        .post(&format!("{PER_DIEM}/{id}/reimburse"), json!({}))
+        .await;
+    assert_eq!(again.status, 409, "{}", again.json);
+    let after = ann.get(&format!("{PER_DIEM}/{id}")).await;
+    assert_eq!(after.json["per_diem"]["reimbursed_at"], at);
+}
+
+#[tokio::test]
+async fn an_edited_admin_without_see_prices_cannot_touch_another_persons_money() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let ann = app.member().await;
+    let edited = limited_admin(&app).await;
+    let _rate = create_rate(&admin, brussels_rate()).await;
+
+    let mileage_id = create_mileage(&ann, mileage_body()).await;
+    let approved = admin
+        .post(&format!("{MILEAGE}/{mileage_id}/approve"), json!({}))
+        .await;
+    assert_eq!(approved.status, 200, "{}", approved.json);
+    let refused = edited
+        .post(&format!("{MILEAGE}/{mileage_id}/reimburse"), json!({}))
+        .await;
+    assert_eq!(refused.status, 404, "{}", refused.json);
+    let kept = admin.get(&format!("{MILEAGE}/{mileage_id}")).await;
+    assert_eq!(kept.json["mileage"]["status"], "approved");
+
+    let claim_id = create_per_diem(
+        &ann,
+        json!({
+            "trip_purpose": "Brussels trip",
+            "start_date": "2026-06-01",
+            "end_date": "2026-06-03",
+            "country": "BE",
+            "city": "Brussels",
+            "full_days": 2,
+            "half_days": 1
+        }),
+    )
+    .await;
+    let approved = admin
+        .post(&format!("{PER_DIEM}/{claim_id}/approve"), json!({}))
+        .await;
+    assert_eq!(approved.status, 200, "{}", approved.json);
+    let refused = edited
+        .post(&format!("{PER_DIEM}/{claim_id}/reimburse"), json!({}))
+        .await;
+    assert_eq!(refused.status, 404, "{}", refused.json);
+    let kept = admin.get(&format!("{PER_DIEM}/{claim_id}")).await;
+    assert_eq!(kept.json["per_diem"]["status"], "approved");
+
+    // A GPS track of another person cannot make an expense here.
+    let started = ann
+        .post(
+            "/api/v1/mileage/gps/start",
+            json!({"latitude": 50.85, "longitude": 4.35, "location": "Office"}),
+        )
+        .await;
+    assert_eq!(started.status, 201, "{}", started.json);
+    let track_id = started.json["track_id"].as_i64().unwrap();
+    ann.post(
+        &format!("/api/v1/mileage/gps/{track_id}/point"),
+        json!({"latitude": 50.90, "longitude": 4.40}),
+    )
+    .await;
+    let stopped = ann
+        .post(
+            &format!("/api/v1/mileage/gps/{track_id}/stop"),
+            json!({"latitude": 50.95, "longitude": 4.45, "location": "Site"}),
+        )
+        .await;
+    assert_eq!(stopped.status, 200, "{}", stopped.json);
+    let refused = edited
+        .post(
+            &format!("/api/v1/mileage/gps/{track_id}/expense"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(refused.status, 404, "{}", refused.json);
+}
+
+#[tokio::test]
+async fn long_places_and_a_zero_amount_do_not_fail_mileage_or_per_diem() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let ann = app.manager().await;
+    let _rate = create_rate(&admin, brussels_rate()).await;
+    let long = "x".repeat(260);
+    let reply = ann
+        .post(
+            MILEAGE,
+            json!({
+                "trip_date": "2026-03-02",
+                "purpose": "Long places",
+                "start_location": long,
+                "end_location": long,
+                "distance_km": "10",
+                "rate_per_km": "0.30",
+                "create_expense": true
+            }),
+        )
+        .await;
+    assert_eq!(reply.status, 201, "{}", reply.json);
+    let expense_id = reply.json["mileage"]["expense_id"].as_i64().unwrap();
+    let title_len: i64 = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT length(title) FROM expenses WHERE id = ?1",
+                [expense_id],
+                |x| x.get(0),
+            )?)
+        })
+        .await;
+    assert_eq!(title_len, 200);
+
+    // Zero amount: the entry stays, without an expense.
+    let reply = ann
+        .post(
+            MILEAGE,
+            json!({
+                "trip_date": "2026-03-03",
+                "purpose": "Zero trip",
+                "start_location": "Office",
+                "end_location": "Site",
+                "distance_km": "0",
+                "rate_per_km": "0.30",
+                "create_expense": true
+            }),
+        )
+        .await;
+    assert_eq!(reply.status, 201, "{}", reply.json);
+    assert!(reply.json["mileage"]["expense_id"].is_null());
+
+    let reply = ann
+        .post(
+            PER_DIEM,
+            json!({
+                "trip_purpose": "Zero claim",
+                "start_date": "2026-06-04",
+                "end_date": "2026-06-05",
+                "country": "BE",
+                "city": "Brussels",
+                "full_days": 0,
+                "half_days": 1,
+                "dinner_provided": 1,
+                "dinner_deduction": "30",
+                "full_day_rate": "50",
+                "half_day_rate": "25",
+                "create_expense": true
+            }),
+        )
+        .await;
+    assert_eq!(reply.status, 201, "{}", reply.json);
+    assert!(reply.json["per_diem"]["expense_id"].is_null());
 }

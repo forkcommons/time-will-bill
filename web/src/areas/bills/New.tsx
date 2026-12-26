@@ -2,10 +2,10 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router";
 import {
-  api, Card, DateText, Form, Hours, Loading, Money, PageHead, Stack, t, useToast,
+  api, ApiError, Button, Card, DateText, Form, Hours, Loading, Money, PageHead, Stack, t, useToast,
   type Field, type Option, type Page, type Values,
 } from "../../kit";
-import { invoicesApi, layouts } from "./parts.tsx";
+import { invoicesApi, layouts, lineTemplates } from "./parts.tsx";
 import type { FormContext } from "./context.ts";
 import type { WorkOptions } from "./types/index.ts";
 
@@ -36,6 +36,13 @@ export default function NewInvoice() {
   const toast = useToast();
   const [values, setValues] = useState<Values>({ bill_work: true, client_id: null, project_ids: [], from: "", to: "" });
   const [left, setLeft] = useState<Set<string>>(new Set());
+  // A typed number another bill has: what the server says, and how to send it again with the next free one.
+  const [taken, setTaken] = useState<{
+    text: string;
+    nextFree: string;
+    path: string;
+    body: Record<string, unknown>;
+  } | null>(null);
   const client = values.client_id as Option | number | null;
   const chosen = client && typeof client === "object" ? Number(client.value) : Number(client);
   const clientId = chosen || Number(address.get("client_id")) || 0;
@@ -77,7 +84,8 @@ export default function NewInvoice() {
     { name: "project_ids", label: t("Projects"), type: "multi", options: context.data.projects.map((p) => ({ value: p.id, label: p.name })), help: t("None chosen: every project of the client."), showIf: (v) => Boolean(v.bill_work) },
     { name: "no_project", label: t("Only hours logged on the client, without a project"), type: "switch", showIf: (v) => Boolean(v.bill_work) },
     { name: "hours_layout", label: t("Group hours"), type: "choice", options: layouts(), showIf: (v) => Boolean(v.bill_work) },
-    { name: "line_template", label: t("Text of the lines"), type: "text", help: t("Placeholders: date, project, task, person, note, each in braces."), showIf: (v) => Boolean(v.bill_work) },
+    { name: "line_template", label: t("Text of the lines"), type: "text", help: t("Placeholders: date, project, task, person, note, each in braces."), showIf: (v) => Boolean(v.bill_work),
+      presets: [{ label: t("Reset"), value: lineTemplates()[String(values.hours_layout || "task")] ?? "" }] },
     { name: "from", label: t("Work from"), type: "date", showIf: (v) => Boolean(v.bill_work) },
     { name: "to", label: t("Work to"), type: "date", showIf: (v) => Boolean(v.bill_work) },
     { name: "issue_date", label: t("Issue date"), type: "date" },
@@ -91,6 +99,7 @@ export default function NewInvoice() {
     ...(bill_to.client_entities_enabled && buyers.length
       ? ([{ name: "client_entity_id", label: t("Bill to"), type: "choice", options: buyers.map((e) => ({ value: e.id, label: e.legal_name })) }] as Field[])
       : []),
+    { name: "number_set_now", label: t("Set the number now"), type: "switch", showIf: (v) => Boolean(v.billing_entity_id), help: t("Off: the series numbers the bill when it is issued.") },
     { name: "invoice_number", label: t("Invoice number"), type: "text", help: t("Empty: the next one.") },
     { name: "currency_code", label: t("Currency"), type: "text", maxLength: 3, help: t("Empty: the currency of the project or client.") },
     { name: "tax_rate", label: t("Tax rate (%)"), type: "number" },
@@ -102,7 +111,9 @@ export default function NewInvoice() {
   ];
 
   const create = async (sent: Values) => {
-    const { bill_work, from, to, project_ids, client_id: _client, ...rest } = sent;
+    setTaken(null);
+    const { bill_work, from, to, project_ids, client_id: _client, number_set_now, ...rest } = sent;
+    if (number_set_now) rest.number_set_now = true;
     const header = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== "" && v !== null && v !== undefined));
     for (const name of ["billing_entity_id", "payment_account_id", "client_entity_id"]) if (header[name]) header[name] = Number(header[name]);
     if (!header.tax2_compound) delete header.tax2_compound;
@@ -114,9 +125,39 @@ export default function NewInvoice() {
       body = { ...body, tax2_compound: Boolean(header.tax2_compound), no_project: Boolean(header.no_project), project_ids: ((project_ids as (string | number)[]) ?? []).map(Number), from: from || null, to: to || null };
       for (const kind of kinds) body[kind] = (groups?.[kind] ?? []).filter((c) => !left.has(c.key)).map((c) => c.id);
     }
+    try {
+      await send(path, body);
+    } catch (e) {
+      if (e instanceof ApiError && e.code === "number_taken") {
+        const data = e.data as { taken?: { number?: string; client?: string; date?: string } | null; next_free?: string } | null;
+        const reference = [data?.taken?.number, data?.taken?.client, data?.taken?.date].filter(Boolean).join(" · ");
+        setTaken({
+          text: t("Number already taken by {invoice}", { invoice: reference }),
+          nextFree: data?.next_free ?? "",
+          path,
+          body,
+        });
+        return;
+      }
+      throw e;
+    }
+  };
+
+  const send = async (path: string, body: Record<string, unknown>) => {
     const reply = await api.post<{ invoice: { id: number }; warnings?: string[] }>(path, body);
     for (const warning of reply.warnings ?? []) toast(warning);
     await navigate(`/invoices/${reply.invoice.id}`);
+  };
+
+  const sendNextFree = async () => {
+    if (!taken) return;
+    const next = taken;
+    setTaken(null);
+    try {
+      await send(next.path, { ...next.body, invoice_number: next.nextFree });
+    } catch (e) {
+      setTaken({ ...next, text: e instanceof Error ? e.message : String(e) });
+    }
   };
 
   const headings = { time_entry_ids: t("Time"), cost_ids: t("Costs"), fee_ids: t("Fees"), expense_ids: t("Expenses"), good_ids: t("Goods") };
@@ -136,6 +177,24 @@ export default function NewInvoice() {
             <p>
               {t("Numbered by the series when issued:")} <strong data-raw="">{number.data.printed || number.data.number}</strong>
             </p>
+          )}
+          {taken && (
+            <div role="alert" className="row">
+              <span>{taken.text}</span>
+              {taken.nextFree && (
+                <Button onClick={() => void sendNextFree()}>
+                  {t("Use next free: {number}", { number: taken.nextFree })}
+                </Button>
+              )}
+            </div>
+          )}
+          {work.data && work.data.warnings.length > 0 && (
+            <Stack>
+              <h3>{t("Before you create")}</h3>
+              {work.data.warnings.map((w) => (
+                <p key={`${w.kind}-${w.text}`} className="muted" data-raw="">{w.text}</p>
+              ))}
+            </Stack>
           )}
           {Boolean(values.bill_work) && clientId > 0 && groups && (
             <Stack>

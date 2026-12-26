@@ -173,15 +173,15 @@ F06273,screen:/invoices/{id},
 F06274,route:PUT /api/v1/invoices/{id}/lines/{line},
 F06275,test:twb-bills::a_reissue_keeps_prepaid_hours_and_costs_on_the_new_draft,
 F06276,test:twb-bills::a_reissue_keeps_prepaid_hours_and_costs_on_the_new_draft,
-F06277,test:twb-bills::hours_become_lines_and_are_free_again_when_the_draft_goes,
+F06277,route:PATCH /api/v1/invoices/{id},
 F06279,test:twb-bills::a_series_numbers_at_issue_without_gap_and_a_reissue_gets_a_suffix,
 F06282,test:twb-bills::the_client_page_bills_all_unbilled_hours,
 F06283,test:twb-bills::the_client_page_bills_all_unbilled_hours,
 F06284,route:GET /api/v1/invoices/{id}/addable,
 F06285,test:twb-bills::a_series_numbers_at_issue_without_gap_and_a_reissue_gets_a_suffix,
-F06286,test:twb-bills::hours_become_lines_and_are_free_again_when_the_draft_goes,
+F06286,route:GET /api/v1/invoices/{id},
 F06287,test:twb-bills::every_old_bill_adds_up_the_same,
-F06290,test:twb-bills::a_reissue_keeps_prepaid_hours_and_costs_on_the_new_draft,
+F06290,route:PATCH /api/v1/invoices/{id},
 F06291,test:twb-bills::entries_are_grouped_by_layout_and_split_by_rate,
 F06292,test:twb-bills::entries_are_grouped_by_layout_and_split_by_rate,
 F06293,route:GET /api/v1/invoices,
@@ -194,16 +194,16 @@ F06304,route:POST /api/v1/invoices/{id}/send-email,
 F06305,route:POST /api/v1/invoices/{id}/send-email,
 F06306,route:PUT /api/v1/invoices/{id}/items,
 F06307,route:PUT /api/v1/invoices/{id}/items,
-F06309,test:twb-bills::hours_become_lines_and_are_free_again_when_the_draft_goes,
+F06309,route:PUT /api/v1/invoices/{id}/items,
 F06310,route:POST /api/v1/invoices/from-work,
-F06311,test:twb-bills::a_reissue_keeps_prepaid_hours_and_costs_on_the_new_draft,
+F06311,route:POST /api/v1/invoices/{id}/step-1,
 F06313,route:POST /api/v1/invoices/{id}/status,
 F06314,route:POST /api/v1/invoices/{id}/status,
 F06315,route:POST /api/v1/invoices/{id}/status,
 F06316,route:POST /api/v1/invoices/{id}/status,
 F06318,route:PATCH /api/v1/invoices/{id},
 F06319,route:PATCH /api/v1/invoices/{id},
-F06322,test:twb-bills::hours_become_lines_and_are_free_again_when_the_draft_goes,
+F06322,route:PUT /api/v1/invoices/{id}/lines/{line},
 F06323,test:twb-bills::a_status_changes_only_along_the_allowed_ways,
 F06324,route:POST /api/v1/invoices/{id}/add,
 F06327,test:twb-bills::a_status_changes_only_along_the_allowed_ways,
@@ -360,10 +360,10 @@ F06483,test:twb-bills::a_series_numbers_at_issue_without_gap_and_a_reissue_gets_
 F06484,test:twb-bills::a_series_numbers_at_issue_without_gap_and_a_reissue_gets_a_suffix,
 F06485,test:twb-bills::a_series_numbers_at_issue_without_gap_and_a_reissue_gets_a_suffix,
 F06486,test:twb-bills::a_series_numbers_at_issue_without_gap_and_a_reissue_gets_a_suffix,
-F06487,test:twb-bills::a_reissue_takes_the_work_to_a_new_draft,
-F06488,test:twb-bills::a_reissue_takes_the_work_to_a_new_draft,
-F06489,test:twb-bills::a_reissue_takes_the_work_to_a_new_draft,
-F06490,test:twb-bills::a_reissue_takes_the_work_to_a_new_draft,
+F06487,route:GET /api/v1/invoices/{id}/addable,
+F06488,route:DELETE /api/v1/invoices/{id}/expenses/{expense},
+F06489,route:POST /api/v1/invoices/{id}/expenses;test:twb-bills::a_cost_and_an_expense_are_logged_and_approved_on_the_draft,
+F06490,route:DELETE /api/v1/invoices/{id}/expenses/{expense},
 F06491,test:twb-bills::every_old_bill_adds_up_the_same,
 F06492,test:twb-bills::every_old_bill_adds_up_the_same,
 F06493,test:twb-bills::every_old_bill_adds_up_the_same,
@@ -378,59 +378,59 @@ F06501,test:twb-bills::every_old_bill_adds_up_the_same,
 F06502,test:twb-bills::every_old_bill_adds_up_the_same,
 F06503,test:twb-bills::every_old_bill_adds_up_the_same,
 F06504,test:twb-bills::every_old_bill_adds_up_the_same,
-F06505,test:twb-bills::every_old_bill_adds_up_the_same,
-F06506,test:twb-bills::every_old_bill_adds_up_the_same,
+F06505,test:twb-bills::issuing_marks_the_hours_and_cancelling_frees_them,
+F06506,route:POST /api/v1/invoices/{id}/status,
 F06507,test:twb-bills::every_old_bill_adds_up_the_same,
 F06508,test:twb-bills::every_old_bill_adds_up_the_same,
 F06509,test:twb-bills::every_old_bill_adds_up_the_same,
 F06510,test:twb-bills::a_bill_waiting_for_approval_cannot_be_sent,
 F06511,test:twb-bills::a_bill_waiting_for_approval_cannot_be_sent,
 F06512,test:twb-bills::a_bill_waiting_for_approval_cannot_be_sent,
-F06513,route:GET /api/v1/invoices/{id}/email-history,
-F06514,route:GET /api/v1/invoices/{id}/email-history,
-F06515,route:GET /api/v1/invoices/{id}/email-history,
-F06516,route:GET /api/v1/invoices/{id}/email-history,
+F06513,column:invoice_emails.status,
+F06514,column:invoice_emails.error_message,
+F06515,column:invoice_emails.opened_count,
+F06516,column:invoice_emails.paid_at,
 F06530,test:twb-bills::every_old_bill_adds_up_the_same,
 F06531,test:twb-bills::every_old_bill_adds_up_the_same,
 F06532,test:twb-bills::every_old_bill_adds_up_the_same,
 F06533,test:twb-bills::every_old_bill_adds_up_the_same,
 F06534,test:twb-bills::every_old_bill_adds_up_the_same,
 F06547,test:twb-bills::issuing_marks_the_hours_and_cancelling_frees_them,
-F06552,test:twb-bills::an_email_goes_out_with_the_pdf_and_the_bill_is_sent,
-F06553,test:twb-bills::an_email_goes_out_with_the_pdf_and_the_bill_is_sent,
-F06554,test:twb-bills::an_email_goes_out_with_the_pdf_and_the_bill_is_sent,
+F06552,route:POST /api/v1/invoices/{id}/send-email,
+F06553,route:POST /api/v1/invoices/{id}/send-email;test:twb-bills::an_email_goes_out_with_the_pdf_and_the_bill_is_sent,
+F06554,route:POST /api/v1/invoices/{id}/send-email,
 F06555,test:twb-bills::hours_become_lines_and_are_free_again_when_the_draft_goes,
-F06556,test:twb-bills::hours_become_lines_and_are_free_again_when_the_draft_goes,
+F06556,route:POST /api/v1/invoices/{id}/generate-from-time;test:twb-bills::hours_become_lines_and_are_free_again_when_the_draft_goes,
 F06557,route:POST /api/v1/invoices/{id}/add,
 F06558,route:POST /api/v1/invoices/from-work,
-F06559,test:twb-bills::hours_become_lines_and_are_free_again_when_the_draft_goes,
-F06560,test:twb-bills::hours_become_lines_and_are_free_again_when_the_draft_goes,
+F06559,route:POST /api/v1/invoices/{id}/lines,
+F06560,route:POST /api/v1/invoices/{id}/add,
 F06561,route:POST /api/v1/invoices/{id}/generate-from-time,
-F06562,test:twb-bills::a_reissue_keeps_prepaid_hours_and_costs_on_the_new_draft,
+F06562,route:POST /api/v1/invoices/{id}/add,
 F06564,test:twb-bills::a_series_numbers_at_issue_without_gap_and_a_reissue_gets_a_suffix,
-F06565,test:twb-bills::a_new_bill_has_its_number_sums_and_due_date,
-F06566,test:twb-bills::a_new_bill_has_its_number_sums_and_due_date,
+F06565,route:POST /api/v1/invoices,
+F06566,route:POST /api/v1/invoices,
 F06567,route:GET /api/v1/invoices/{id}/pdf,
-F06568,test:twb-bills::hours_become_lines_and_are_free_again_when_the_draft_goes,
+F06568,route:POST /api/v1/invoices/{id}/apply-template,
 F06569,test:twb-bills::a_series_numbers_at_issue_without_gap_and_a_reissue_gets_a_suffix,
 F06571,route:GET /api/v1/invoices/{id}/pdf,
 F06573,route:POST /api/v1/invoices/from-work,
-F06574,test:twb-bills::hours_become_lines_and_are_free_again_when_the_draft_goes,
-F06575,test:twb-bills::hours_become_lines_and_are_free_again_when_the_draft_goes,
-F06576,test:twb-bills::hours_become_lines_and_are_free_again_when_the_draft_goes,
-F06577,test:twb-bills::hours_become_lines_and_are_free_again_when_the_draft_goes,
-F06578,test:twb-bills::hours_become_lines_and_are_free_again_when_the_draft_goes,
-F06579,test:twb-bills::hours_become_lines_and_are_free_again_when_the_draft_goes,
-F06580,test:twb-bills::a_reissue_keeps_prepaid_hours_and_costs_on_the_new_draft,
-F06581,test:twb-bills::hours_become_lines_and_are_free_again_when_the_draft_goes,
-F06582,test:twb-bills::hours_become_lines_and_are_free_again_when_the_draft_goes,
-F06583,test:twb-bills::a_reissue_keeps_prepaid_hours_and_costs_on_the_new_draft,
+F06574,route:GET /api/v1/invoices/{id}/addable,
+F06575,route:GET /api/v1/invoices/{id}/addable,
+F06576,route:GET /api/v1/invoices/{id}/addable,
+F06577,route:GET /api/v1/invoices/{id}/addable,
+F06578,route:GET /api/v1/invoices/{id}/addable,
+F06579,route:PUT /api/v1/invoices/{id}/items,
+F06580,route:POST /api/v1/invoices/{id}/costs/not-logged,
+F06581,route:PUT /api/v1/invoices/{id}/lines/{line},
+F06582,route:POST /api/v1/invoices/{id}/apply-template,
+F06583,route:POST /api/v1/invoices/{id}/step-1,
 F06585,route:POST /api/v1/invoices/from-work,
-F06587,test:twb-bills::a_reissue_keeps_prepaid_hours_and_costs_on_the_new_draft,
-F06588,test:twb-bills::a_reissue_keeps_prepaid_hours_and_costs_on_the_new_draft,
-F06590,test:twb-bills::a_reissue_keeps_prepaid_hours_and_costs_on_the_new_draft,
-F06592,test:twb-bills::a_reissue_keeps_prepaid_hours_and_costs_on_the_new_draft,
-F06593,test:twb-bills::a_reissue_keeps_prepaid_hours_and_costs_on_the_new_draft,
+F06587,route:POST /api/v1/invoices/{id}/costs,
+F06588,route:POST /api/v1/invoices/{id}/costs,
+F06590,route:POST /api/v1/invoices/{id}/costs,
+F06592,route:GET /api/v1/invoices/{id},
+F06593,route:GET /api/v1/invoices/{id}/addable,
 F06594,test:twb-bills::the_client_page_bills_all_unbilled_hours,
 F06595,route:POST /api/v1/invoices,
 F06597,route:POST /api/v1/invoices/from-time-entries,
@@ -440,7 +440,7 @@ F06600,test:twb-bills::the_next_number_is_one_above_the_highest_of_the_same_shap
 F06601,test:twb-bills::entries_are_grouped_by_layout_and_split_by_rate,
 F06602,route:POST /api/v1/invoices/{id}/delete,
 F06603,test:twb-bills::hours_become_lines_and_are_free_again_when_the_draft_goes,
-F06604,test:twb-bills::a_reissue_keeps_prepaid_hours_and_costs_on_the_new_draft,
+F06604,route:POST /api/v1/invoices/{id}/step-1,
 F06605,test:twb-bills::entries_are_grouped_by_layout_and_split_by_rate,
 F06606,test:twb-bills::hours_become_lines_and_are_free_again_when_the_draft_goes,
 F06607,test:twb-bills::a_new_bill_has_its_number_sums_and_due_date,
@@ -448,7 +448,7 @@ F06608,route:POST /api/v1/invoices/from-work,
 F06609,test:twb-bills::hours_become_lines_and_are_free_again_when_the_draft_goes,
 F06611,route:POST /api/v1/invoices,
 F06612,route:POST /api/v1/invoices,
-F06613,test:twb-bills::a_reissue_keeps_prepaid_hours_and_costs_on_the_new_draft,
+F06613,route:PATCH /api/v1/invoices/{id},
 F06614,test:twb-bills::hours_become_lines_and_are_free_again_when_the_draft_goes,
 F06616,route:POST /api/v1/invoices/from-work,
 F06617,test:twb-bills::hours_become_lines_and_are_free_again_when_the_draft_goes,
@@ -457,10 +457,10 @@ F06619,route:GET /api/v1/invoices,
 F06620,test:twb-bills::hours_become_lines_and_are_free_again_when_the_draft_goes,
 F06621,test:twb-bills::a_new_bill_has_its_number_sums_and_due_date,
 F06622,test:twb-bills::entries_are_grouped_by_layout_and_split_by_rate,
-F06624,test:twb-bills::a_new_bill_has_its_number_sums_and_due_date,
+F06624,route:POST /api/v1/invoices,
 F06625,test:twb-bills::the_next_number_is_one_above_the_highest_of_the_same_shape,
-F06626,test:twb-bills::a_new_bill_has_its_number_sums_and_due_date,
-F06627,test:twb-bills::a_new_bill_has_its_number_sums_and_due_date,
+F06626,route:POST /api/v1/invoices,
+F06627,route:POST /api/v1/invoices,
 F06629,route:GET /api/v1/invoices,
 F06630,test:twb-bills::the_client_page_bills_all_unbilled_hours,
 F06632,route:GET /api/v1/invoices/{id},
@@ -471,7 +471,7 @@ F06640,test:twb-bills::entries_are_grouped_by_layout_and_split_by_rate,
 F06641,test:twb-bills::entries_are_grouped_by_layout_and_split_by_rate,
 F06643,test:twb-bills::a_series_numbers_at_issue_without_gap_and_a_reissue_gets_a_suffix,
 F06645,test:twb-bills::hours_become_lines_and_are_free_again_when_the_draft_goes,
-F06647,test:twb-bills::a_reissue_keeps_prepaid_hours_and_costs_on_the_new_draft,
+F06647,route:GET /api/v1/invoices/{id},
 F06648,test:twb-bills::entries_are_grouped_by_layout_and_split_by_rate,
 F06649,test:twb-bills::hours_become_lines_and_are_free_again_when_the_draft_goes,
 F06650,route:GET /api/v1/invoices/{id}/pdf,
@@ -806,3 +806,301 @@ F09314,route:GET /api/v1/invoice-approvals/{id},
 F09315,route:POST /api/v1/invoices/{id}/request-approval,
 F09316,setting:ui_show_invoice_approvals,
 F09317,column:invoice_approvals.id,
+F06017,merged:F10543,GET /api/v1/invoices/<int:invoice_id>/fatturapa
+F06020,merged:F10546,GET /api/v1/invoices/<int:invoice_id>/xrechnung
+F06028,merged:F10583,POST /api/v1/invoices/<int:invoice_id>/send-peppol
+F06029,merged:F10584,POST /api/v1/invoices/<int:invoice_id>/send-sdi
+F06033,route:POST /api/v1/invoices/{id}/status,_confirmed_repeat_from_request
+F06041,route:POST /api/v1/invoices/expenses/{expense}/approve;test:twb-bills::a_cost_and_an_expense_are_logged_and_approved_on_the_draft,approve_invoice_expense
+F06043,route:GET /api/v1/invoices/bulk-assign-series/preview,bulk_assign_series_preview
+F06047,merged:F07097,create_from_invoice
+F06058,route:POST /api/v1/invoices/{id}/step-1;test:twb-bills::a_draft_goes_back_to_step_one_and_hours_are_collected_again,edit_step_one
+F06061,route:POST /api/v1/invoices/{id}/generate-from-time,generate_invoice_from_time
+F06062,route:GET /api/v1/invoices/{id}/images/{image}/base64,get_invoice_image_base64
+F06063,merged:F12783,invoices
+F06066,route:POST /api/v1/invoices;test:twb-bills::a_new_bill_has_its_number_sums_and_due_date,new_invoice
+F06067,route:GET /api/v1/invoices/number-preview,number_preview
+F06068,route:POST /api/v1/invoices/{id}/resend-email/{mail},resend_invoice_email
+F06069,route:POST /api/v1/invoices/{id}/send-email;test:twb-bills::an_email_sent_with_a_template_carries_its_html,send_invoice_email_api
+F06070,route:POST /api/v1/invoices/{id}/send-email;test:twb-bills::an_email_goes_out_with_the_pdf_and_the_bill_is_sent,send_invoice_email_route
+F06072,route:POST /api/v1/invoices/step-1/summary,step_one_summary
+F06074,route:POST /api/v1/invoices/{id}/images,upload_invoice_image
+F06075,route:GET /api/v1/invoices/{id};screen:/invoices/{id},view_invoice
+F06079,route:POST /api/v1/invoices/{id}/costs;test:twb-bills::a_cost_and_an_expense_are_logged_and_approved_on_the_draft,POST /invoices/<int:invoice_id>/costs
+F06081,route:POST /api/v1/invoices/{id}/costs/link,POST /invoices/<int:invoice_id>/costs/link
+F06082,route:POST /api/v1/invoices/{id}/costs/not-logged,POST /invoices/<int:invoice_id>/costs/not-logged
+F06083,route:POST /api/v1/invoices/{id}/costs/not-logged/recurring,POST /invoices/<int:invoice_id>/costs/not-logged/recurring
+F06087,route:POST /api/v1/invoices/{id}/expenses;test:twb-bills::a_cost_and_an_expense_are_logged_and_approved_on_the_draft,POST /invoices/<int:invoice_id>/expenses
+F06091,route:POST /api/v1/invoices/{id}/goods/{good};test:twb-bills::a_good_on_the_draft_is_edited,POST /invoices/<int:invoice_id>/goods/<int:good_id>
+F06095,route:POST /api/v1/invoices/{id}/images/{image}/delete,POST /invoices/<int:invoice_id>/images/<int:image_id>/delete
+F06096,route:POST /api/v1/invoices/{id}/images/{image},POST /invoices/<int:invoice_id>/images/<int:image_id>/position
+F06097,route:POST /api/v1/invoices/{id}/images,POST /invoices/<int:invoice_id>/images/upload
+F06106,route:POST /api/v1/invoices/{id}/resend-email/{mail},POST /invoices/<int:invoice_id>/resend-email/<int:email_id>
+F06109,merged:F10583,POST /invoices/<int:invoice_id>/send-peppol
+F06110,merged:F10584,POST /invoices/<int:invoice_id>/send-sdi
+F06115,route:POST /api/v1/invoices/expenses/{expense}/approve;test:twb-bills::a_cost_and_an_expense_are_logged_and_approved_on_the_draft,POST /invoices/expenses/<int:expense_id>/approve
+F06116,merged:F10561,POST /invoices/peppol-inbox/poll
+F06117,merged:F10564,POST /invoices/sdi/<int:tx_id>/refresh
+F06118,route:POST /api/v1/invoices/step-1/summary,POST /invoices/step-1/summary
+F06119,event:invoice.sent,_notify_issued_invoices
+F06120,event:invoice.sent,_notify_issued_invoices_outside_requests
+F06122,merged:F05738,invoice.due_date
+F06124,merged:F05738,invoice.issue_date
+F06125,merged:F05738,invoice.status
+F06128,screen:/invoices/{id},+ Log a cost
+F06129,screen:/invoices/{id},+ Log an expense
+F06135,merged:F07563,Add Payment
+F06144,screen:/invoices/{id},Approve
+F06145,screen:/invoices/{id},Approve
+F06146,screen:/invoices/{id},Approve
+F06152,screen:/invoices/{id};screen:/invoices/{id}/step-1,Back to step 1
+F06153,screen:/invoices/{id}/step-1,Back to the invoice
+F06174,merged:F07097,Create credit note
+F06175,merged:F07097,Credit note Credit all or part of the amount
+F06183,merged:F10543,Download FatturaPA
+F06186,merged:F10546,Download XRechnung
+F06190,screen:/invoices/{id};screen:/invoices/{id}/step-1,Edit in step 1
+F06197,merged:F01483,Learn More
+F06198,screen:/invoices/{id};route:POST /api/v1/invoices/{id}/costs/link,Link
+F06199,screen:/invoices/{id},Log and add to the invoice
+F06200,screen:/invoices/{id},Log and add to the invoice
+F06201,screen:/invoices/{id};route:POST /api/v1/invoices/{id}/costs,Log it as a project cost
+F06202,screen:/invoices/{id},Log it on the last day of the period and add it to the invoice
+F06203,screen:/invoices/{id},Make it recurring
+F06213,merged:F07547,Pay Online
+F06216,merged:F07563,Record First Payment
+F06217,merged:F07563,Record Payment
+F06218,merged:F08442,Recurring
+F06219,merged:F10564,Refresh
+F06222,screen:/invoices/{id}/step-1,Remove
+F06228,route:POST /api/v1/invoices/{id}/goods/{good};screen:/invoices/{id},Save
+F06235,screen:/invoices/{id}/step-1,Save step 1..
+F06237,merged:F10583,Send via Peppol
+F06238,merged:F10584,Send via SDI
+F06240,screen:/invoices/new;screen:/invoices/{id}/step-1,Set number now
+F06247,screen:/invoices/{id}/step-1,Undo
+F06252,merged:F08929,_different_invoice_rows: table
+F06253,merged:F08929,_empty_invoice_totals: table
+F06254,route:GET /api/v1/invoices/work-options,_hour_warnings: table
+F06255,merged:F15313,_invoice_payload: table
+F06256,merged:F08823,_invoice_to_dict: table
+F06257,merged:F08929,_load_invoices: raw_state
+F06258,merged:F08929,_map_invoice_status: raw_state
+F06259,route:PATCH /api/v1/invoices/{id},_parse_bool: text
+F06260,merged:F08929,_report_invoice_state: state
+F06261,route:GET /api/v1/invoices/work-options;route:POST /api/v1/invoices/step-1/summary,_step_one_warning_texts: kind
+F06262,merged:F08926,_write_index: table
+F06263,route:GET /api/v1/invoices/{id}/addable,add: table
+F06266,merged:F10564,apply_notification: ntype
+F06278,merged:F02832,edit_project: billing_type
+F06280,route:PATCH /api/v1/invoices/{id},"flag: str(self.get(name, '')).strip().lower()"
+F06281,route:POST /api/v1/invoices/{id}/generate-from-time,generate_invoice_from_time: result.get('error')
+F06288,merged:F12783,invoices: status_filter
+F06289,route:POST /api/v1/invoices/{id}/images,is_image: self.file_extension
+F06295,merged:F11051,manifest_row_for_invoice: table
+F06298,route:POST /api/v1/clients/{id}/invoice-unbilled;test:twb-bills::the_client_page_bills_all_unbilled_hours,post_client_invoice_unbilled: err
+F06299,merged:F08927,record_missing_files: table
+F06300,merged:F10583,send_invoice: invoice.status or 'draft'
+F06301,merged:F10584,send_invoice: invoice.status or 'draft'
+F06308,merged:F11057,should_sync_invoices: sync_type
+F06312,route:POST /api/v1/invoices/{id}/step-1,sync_fees: table
+F06317,merged:F11057,trigger_invoice_sync: invoice.status
+F06320,route:POST /api/v1/invoices/{id}/status,update_invoice_status: new_status
+F06321,route:POST /api/v1/invoices/{id}/status,update_invoice_status: previous_status
+F06325,route:PUT /api/v1/invoices/{id}/lines/{line},DRAFT_LINE_FIELDS
+F06326,merged:F08929,INVOICE_DIFFERENCE_FIELDS
+F06331,screen:/invoices/new,_COMMON
+F06335,merged:F07097,mode
+F06336,screen:/invoices,payment_status
+F06337,merged:F05743,pdf-size-selector
+F06338,screen:/invoices/new,tax2_compound
+F06339,screen:/invoices/new,vat_category
+F06524,route:GET /api/v1/invoices/{id}/images,InvoiceImage.file_extension
+F06525,route:GET /api/v1/invoices/{id}/images,InvoiceImage.file_size_display
+F06526,route:GET /api/v1/invoices/{id}/images,InvoiceImage.file_size_kb
+F06527,route:GET /api/v1/invoices/{id}/images,InvoiceImage.file_size_mb
+F06528,route:GET /api/v1/invoices/{id}/images,InvoiceImage.get_invoice_images
+F06529,route:GET /api/v1/invoices/{id}/images,InvoiceImage.is_image
+F06535,merged:F05834,InvoicePDFTemplate.ensure_default_templates
+F06536,merged:F05834,InvoicePDFTemplate.ensure_template_json
+F06537,merged:F05638,InvoicePDFTemplate.get_all_templates
+F06538,merged:F05834,InvoicePDFTemplate.get_default_template
+F06539,merged:F05836,InvoicePDFTemplate.get_page_dimensions_mm
+F06540,merged:F05836,InvoicePDFTemplate.get_page_dimensions_px
+F06541,merged:F05639,InvoicePDFTemplate.get_template
+F06542,merged:F05834,InvoicePDFTemplate.get_template_json
+F06543,merged:F05649,InvoicePDFTemplate.set_template_json
+F06544,merged:F10564,InvoiceSdiTransmission.apply_notification
+F06545,merged:F10530,InvoiceSdiTransmission.mark_failed
+F06546,merged:F10531,InvoiceSdiTransmission.mark_sent
+F06548,merged:F05468,ProjectCost.get_uninvoiced_costs
+F06549,route:DELETE /api/v1/invoices/{id}/costs/{cost},ProjectCost.is_invoiced
+F06550,route:POST /api/v1/invoices/{id}/costs,ProjectCost.mark_as_invoiced
+F06551,route:DELETE /api/v1/invoices/{id}/costs/{cost},ProjectCost.unmark_as_invoiced
+F06563,route:POST /api/v1/invoices/{id}/costs/not-logged,advance_past
+F06570,route:PATCH /api/v1/invoices/{id},apply_to_invoice
+F06584,merged:F11051,client_vat_for_invoice
+F06586,route:POST /api/v1/invoices/{id}/step-1,collects_hours
+F06589,route:POST /api/v1/invoices/{id}/costs/not-logged,cost_keys
+F06591,screen:/invoices/{id},cost_statuses
+F06610,route:GET /api/v1/invoices/{id}/step-1,draft_selection
+F06615,event:invoice.created;event:invoice.sent;event:invoice.paid;event:invoice.updated,emit_invoice_event
+F06623,merged:F08514,generate_invoice
+F06628,merged:F07570,get_by_invoice
+F06631,merged:F07088,get_credits_for_invoice
+F06633,screen:/invoices,get_invoice_status_display
+F06634,screen:/invoices,get_invoice_statuses
+F06635,merged:F07516,get_invoice_transactions
+F06637,merged:F07570,get_total_for_invoice
+F06642,merged:F15313,handle_invoice_created
+F06644,route:POST /api/v1/invoices/{id}/step-1;test:twb-bills::a_draft_goes_back_to_step_one_and_hours_are_collected_again,hours_changed
+F06646,merged:F11051,invoice_base_filename
+F06668,merged:F10986,manifest_row_for_invoice
+F06680,merged:F12675,notify_invoice_created
+F06681,merged:F12675,notify_invoice_paid
+F06682,merged:F12499,on_invoice_paid
+F06688,none:The new program has no support prompts.,queue_first_invoice_prompt
+F06690,merged:F07088,recalculate_invoice_outstanding
+F06692,route:POST /api/v1/invoices/{id}/step-1;test:twb-bills::a_draft_goes_back_to_step_one_and_hours_are_collected_again,recollect
+F06697,route:POST /api/v1/invoices/{id}/step-1,remove_manual_lines
+F06698,route:GET /api/v1/invoices/{id}/pdf,render_invoice_html
+F06699,route:GET /api/v1/invoices/{id}/pdf,render_invoice_pdf
+F06708,route:POST /api/v1/invoices/{id}/costs/not-logged,same_kind
+F06711,route:POST /api/v1/invoices/{id}/step-1,scope_changed
+F06714,merged:F10583,send_invoice
+F06715,merged:F10584,send_invoice
+F06725,route:POST /api/v1/invoices/{id}/step-1,sync_fees
+F06726,route:PUT /api/v1/invoices/{id}/lines/{line};test:twb-bills::stock_is_reserved_on_a_draft_line_and_reduced_when_sent,sync_invoice_line_reservation
+F06730,none:Usage statistics are not in the new program.,track_invoice_generated
+F06731,none:Usage statistics are not in the new program.,track_invoice_page_viewed
+F06732,none:Usage statistics are not in the new program.,track_invoice_previewed
+F06733,none:Usage statistics are not in the new program.,track_invoice_project_selected
+F06734,none:Usage statistics are not in the new program.,track_project_setup_billing_configured
+F06737,merged:F11057,trigger_invoice_sync
+F06744,merged:F06009,validate_pdfa_verapdf
+F06747,screen:/invoices/new;screen:/invoices/{id},invoice_currency
+F06749,event:invoice.created;event:invoice.sent;event:invoice.paid;event:invoice.updated,invoice_events
+F06751,route:POST /api/v1/invoices/{id}/costs/{cost}/bill;route:POST /api/v1/invoices/{id}/expenses/{expense}/receipt;test:twb-bills::receipts_go_into_the_pdf,invoice_receipts
+F06752,route:GET /api/v1/invoices/{id},invoice_repository
+F06753,route:GET /api/v1/invoices;route:POST /api/v1/invoices,invoice_service
+F06757,merged:F06009,invoice_validators
+F06758,merged:F01081,safe_template_render
+F06759,none:The new program has no support prompts.,support_invoice_sent
+F06760,screen:/invoices/{id},action
+F06761,route:POST /api/v1/invoices/{id}/costs;screen:/invoices/{id},amount
+F06762,route:POST /api/v1/invoices/{id}/expenses;screen:/invoices/{id},amount
+F06763,merged:F07567,amount
+F06765,route:POST /api/v1/invoices/{id}/expenses;screen:/invoices/{id},category
+F06766,route:POST /api/v1/invoices/{id}/goods/{good},category
+F06767,route:POST /api/v1/invoices/{id}/costs,category_id
+F06771,route:POST /api/v1/invoices/{id}/step-1;screen:/invoices/{id}/step-1,client_entries
+F06774,route:POST /api/v1/invoices/{id}/costs,cost_date
+F06791,route:POST /api/v1/invoices/{id}/send-email;screen:/invoices/{id},email_template_id
+F06792,route:POST /api/v1/invoices/{id}/expenses,expense_date
+F06803,route:POST /api/v1/invoices/{id}/costs/link,line_for_{{ cost.id }}
+F06806,merged:F07097,mode
+F06815,route:GET /api/v1/invoices/work-options;screen:/invoices/new,period
+F06818,route:PUT /api/v1/invoices/{id}/lines/{line},position
+F06827,route:POST /api/v1/invoices/{id}/costs/{cost}/bill,receipt_file
+F06828,route:POST /api/v1/invoices/{id}/costs,receipt_file
+F06829,route:POST /api/v1/invoices/{id}/expenses,receipt_file
+F06831,route:POST /api/v1/invoices/{id}/expenses;screen:/invoices/{id},reimbursable
+F06832,route:POST /api/v1/invoices/{id}/costs;screen:/invoices/{id},repeat
+F06835,route:PUT /api/v1/invoices/{id}/lines/{line};screen:/invoices/{id},stock_item_id
+F06844,route:POST /api/v1/invoices/{id}/expenses,title
+F06848,route:POST /api/v1/invoices/{id}/expenses,user_id
+F06849,route:POST /api/v1/invoices/{id}/costs,value
+F06850,route:POST /api/v1/invoices/{id}/expenses,value
+F06855,route:PUT /api/v1/invoices/{id}/lines/{line},warehouse_id
+F06856,screen:/invoices;route:GET /api/v1/invoices,GET (same page)
+F06857,screen:/invoices/{id},GET (same page)
+F06858,screen:/invoices/{id},POST (same page)
+F06859,screen:/invoices,POST (same page)
+F06860,route:POST /api/v1/invoices;screen:/invoices/new,POST (same page)
+F06861,screen:/invoices/{id};route:POST /api/v1/invoices/{id}/status,POST (same page)
+F06862,merged:F07097,"POST {{ url_for('credit_notes.create_from_invoice', invoice_id=invoice"
+F06863,route:POST /api/v1/invoices/expenses/{expense}/approve;screen:/invoices/{id},"POST {{ url_for('invoices.approve_invoice_expense', expense_id=e.id) }"
+F06875,route:POST /api/v1/invoices/{id}/costs/link,"POST {{ url_for('invoices.draft_link_costs', invoice_id=invoice.id) }}"
+F06876,route:POST /api/v1/invoices/{id}/costs,"POST {{ url_for('invoices.draft_log_cost', invoice_id=invoice.id) }}"
+F06877,route:POST /api/v1/invoices/{id}/expenses,"POST {{ url_for('invoices.draft_log_expense', invoice_id=invoice.id) }"
+F06878,route:POST /api/v1/invoices/{id}/costs/not-logged,"POST {{ url_for('invoices.draft_log_missing_cost', invoice_id=invoice."
+F06888,route:POST /api/v1/invoices/{id}/goods/{good},"POST {{ url_for('invoices.draft_update_good', invoice_id=invoice.id, g"
+F06891,route:POST /api/v1/invoices/{id}/costs/{cost}/bill,"POST {{ url_for('invoices.invoice_cost_bill', invoice_id=invoice.id, c"
+F06892,route:POST /api/v1/invoices/{id}/expenses/{expense}/receipt,"POST {{ url_for('invoices.invoice_expense_receipt', invoice_id=invoice"
+F06893,route:GET /api/v1/invoices/{id},_active_invoice_entry_ids
+F06895,merged:F08929,_add_invoice_totals
+F06896,route:POST /api/v1/invoices/{id}/generate-from-time,_already_invoiced_result
+F06897,route:POST /api/v1/invoices,_announce_new_invoice
+F06900,screen:/invoices/{id},_billing_texts
+F06902,merged:F09077,_build_invoice_report
+F06904,route:POST /api/v1/invoices/bulk-assign-series,_bulk_series_drafts
+F06905,route:POST /api/v1/invoices/expenses/{expense}/approve,_can_approve_invoice_expenses
+F06906,merged:F07547,_can_pay_online
+F06907,merged:F08929,_choose_invoice_number
+F06910,route:POST /api/v1/invoices/{id}/status,_confirmed_repeat_from_request
+F06912,merged:F08929,_credits_by_invoice
+F06915,merged:F08929,_different_invoice_rows
+F06930,merged:F08929,_empty_invoice_totals
+F06931,merged:F08823,_export_user_invoices
+F06934,merged:F08929,_finalize_invoices
+F06935,test:twb-bills::stock_is_reserved_on_a_draft_line_and_reduced_when_sent,_find_invoice_reservation
+F06938,route:PUT /api/v1/invoices/{id}/lines/{line},_form_template
+F06939,route:POST /api/v1/invoices/{id}/status,_freeze_template_when_leaving_draft
+F06941,route:GET /api/v1/invoices/work-options;route:POST /api/v1/invoices/step-1/summary,_hour_warnings
+F06947,merged:F08929,_invoice_dates
+F06948,merged:F08927,_invoice_labels
+F06950,merged:F08929,_invoice_notes
+F06951,merged:F08929,_invoice_number_warning
+F06952,merged:F15313,_invoice_payload
+F06953,merged:F08929,_invoice_project
+F06954,merged:F08927,_invoice_rows
+F06957,route:POST /api/v1/invoices/{id}/generate-from-time,_invoice_time_error_payload
+F06958,merged:F08823,_invoice_to_dict
+F06959,merged:F10546,_invoice_with_buyer_reference
+F06961,screen:/invoices/{id},_issued_edit_context
+F06962,route:POST /api/v1/invoices/{id}/send-email,_issued_not_sent_response
+F06968,route:POST /api/v1/invoices/{id}/status,_listen_to_invoice_status
+F06970,merged:F08929,_load_invoices
+F06971,merged:F08929,_map_invoice_status
+F06979,"none:The old picker address is gone, the new bill page is /invoices/new.",_old_picker_redirect
+F06982,route:POST /api/v1/invoices/{id}/step-1,_override
+F06984,route:PATCH /api/v1/invoices/{id},_parse_bool
+F06987,route:GET /api/v1/invoices/number-preview,_parse_iso_day
+F06989,merged:F05644,_preview_invoice
+F06990,merged:F08928,_print_invoice_groups
+F06991,merged:F08382,_process_invoice
+F06993,screen:/invoices/{id}/step-1;route:GET /api/v1/invoices/{id}/step-1,_render_step_one
+F06994,screen:/invoices/{id};route:POST /api/v1/invoices/{id}/status,_repeat_dialog
+F06995,merged:F08929,_report_invoice_state
+F06997,route:POST /api/v1/invoices/{id}/step-1,_reset_invoice_allocations
+F07000,screen:/invoices/{id}/step-1,_series_label
+F07001,route:POST /api/v1/invoices/{id}/add,_shift_after
+F07003,merged:F08929,_sorted_invoice_groups
+F07006,route:GET /api/v1/invoices/number-preview,_step_one_numbers
+F07010,route:POST /api/v1/invoices/{id}/step-1,_step_one_series_after_bill_to
+F07011,screen:/invoices/{id}/step-1,_step_one_url
+F07012,route:GET /api/v1/invoices/{id}/step-1,_step_one_values
+F07013,route:GET /api/v1/invoices/work-options;route:POST /api/v1/invoices/step-1/summary,_step_one_warning_texts
+F07015,route:POST /api/v1/invoices/{id}/costs,_uploaded
+F07017,route:POST /api/v1/invoices/{id}/status,_wants_json
+F07018,merged:F08929,_warn_missing_invoices_named_by_items
+F07020,merged:F07560,get_user_invoices
+F07021,merged:F05644,sample_invoice
+F07033,setting:invoices_validate_export,invoices_validate_export
+F07039,merged:F10543,GET /invoices/<int:invoice_id>/export/fatturapa
+F07042,merged:F10546,GET /invoices/<int:invoice_id>/export/xrechnung
+F07043,route:GET /api/v1/invoices/{id}/images/{image}/base64,GET /invoices/<int:invoice_id>/images/<int:image_id>/base64
+F07044,route:GET /api/v1/invoices/bulk-assign-series/preview,GET /invoices/bulk-assign-series/preview
+F07047,merged:F10554,GET /invoices/peppol-inbox
+F07048,merged:F10438,GET /invoices/peppol-inbox/<int:doc_id>
+F07049,merged:F10443,GET /invoices/peppol-inbox/<int:doc_id>/ubl
+F07053,route:GET /api/v1/invoices/{id}/costs/{cost}/bill;route:POST /api/v1/invoices/{id}/costs/{cost}/bill,GET/POST /invoices/<int:invoice_id>/costs/<int:cost_id>/bill
+F07055,route:GET /api/v1/invoices/{id}/expenses/{expense}/receipt;route:POST /api/v1/invoices/{id}/expenses/{expense}/receipt,GET/POST /invoices/<int:invoice_id>/expenses/<int:expense_id>/receipt
+F07057,route:GET /api/v1/invoices/{id}/step-1;route:POST /api/v1/invoices/{id}/step-1,GET/POST /invoices/<int:invoice_id>/step-1
+F07073,screen:/invoices/{id};merged:F10564,view.html
+F07074,merged:F02038,INVOICE_SRGB_ICC_PATH
+F06227,screen:/invoices/new,
+F06242,screen:/invoices/:id,
+F06249,screen:/invoices/new,
+F06572,test:twb-prices::the_invoice_total_is_converted_into_every_active_currency,
+F06596,route:GET /api/v1/invoices/{id}/export/csv;test:twb-bills::one_bill_exports_as_an_excel_file,

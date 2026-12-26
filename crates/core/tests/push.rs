@@ -240,6 +240,7 @@ async fn setup(mode: Mode) -> (TestApp, Arc<Mutex<StateData>>, i64, Value) {
         refused: 0,
     }));
     app.stand_in(router(state.clone())).await;
+    app.write(twb_core::push::ensure_keys).await;
     let endpoint = "https://push.example.test/push/sub-1".to_owned();
     let keys = json!({
         "p256dh": b64(&client.public_key().to_sec1_bytes()),

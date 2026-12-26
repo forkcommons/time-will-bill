@@ -25,7 +25,7 @@ pub const PUBLIC_KEY_SETTING: &str = "vapid_public_key";
 pub const PRIVATE_KEY_SETTING: &str = "vapid_private_key";
 pub const CONTACT_SETTING: &str = "vapid_contact_email";
 /// How long a push message may wait at the push service (RFC 8030 §5.2).
-pub const TTL_SECONDS: u32 = 60;
+pub const TTL_SECONDS: u32 = 2_419_200;
 /// Record size of the single aes128gcm record (RFC 8291 §4).
 pub const RECORD_SIZE: u32 = 4096;
 /// RFC 8030 §7.2: a push service is not required to accept more than 4096 octets.
@@ -63,24 +63,34 @@ pub struct Vapid {
     pub contact: String,
 }
 
-/// Reads the VAPID key pair, making and storing one when there is none yet.
+/// Reads the VAPID key pair that was made at first use, or `None` when there is none yet.
+pub fn load_keys(r: &crate::db::Reader) -> Result<Option<Vapid>> {
+    let public: String = r.setting::<String>(PUBLIC_KEY_SETTING).unwrap_or_default();
+    let private_text: String = r.secret_setting(PRIVATE_KEY_SETTING).unwrap_or_default();
+    let contact: String = r.setting::<String>(CONTACT_SETTING).unwrap_or_default();
+    if public.trim().is_empty() || private_text.trim().is_empty() {
+        return Ok(None);
+    }
+    let private = unb64(&private_text)?;
+    if private.len() != 32 {
+        return Ok(None);
+    }
+    Ok(Some(Vapid {
+        public: public.trim().to_owned(),
+        private,
+        contact,
+    }))
+}
+
+/// Reads the VAPID key pair; makes one and seals it when there is none yet (first use).
 pub fn ensure_keys(tx: &Tx) -> Result<Vapid> {
-    let public: String = tx.setting::<String>(PUBLIC_KEY_SETTING).unwrap_or_default();
-    let private_text: String = tx.secret_setting(PRIVATE_KEY_SETTING).unwrap_or_default();
-    let contact: String = tx.setting::<String>(CONTACT_SETTING).unwrap_or_default();
-    if !public.trim().is_empty() && !private_text.trim().is_empty() {
-        let private = unb64(&private_text)?;
-        if private.len() == 32 {
-            return Ok(Vapid {
-                public: public.trim().to_owned(),
-                private,
-                contact,
-            });
-        }
+    if let Some(keys) = load_keys(tx)? {
+        return Ok(keys);
     }
     let secret = SecretKey::generate();
     let private = secret.to_bytes().to_vec();
     let public = b64(&secret.public_key().to_sec1_bytes());
+    let contact: String = tx.setting::<String>(CONTACT_SETTING).unwrap_or_default();
     tx.set_setting(PUBLIC_KEY_SETTING, &public)?;
     tx.set_setting(PRIVATE_KEY_SETTING, &b64(&private))?;
     Ok(Vapid {
@@ -243,7 +253,10 @@ pub async fn send_to_user(app: &App, user_id: i64, payload: &Value) -> Result<us
     }
     let body_text = payload_bytes(payload)?;
     let now = app.read(|r| Ok(r.now())).await?;
-    let keys = app.write(ensure_keys).await?;
+    // Without the office's VAPID keys nothing is sent (the settings page makes them at first use).
+    let Some(keys) = app.read(load_keys).await? else {
+        return Ok(0);
+    };
     let mut sent = 0usize;
     for sub in subs {
         let ua_public = match unb64(&sub.p256dh) {

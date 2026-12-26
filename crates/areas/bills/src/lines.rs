@@ -30,7 +30,8 @@ pub fn normalize_template(value: Option<&str>) -> Option<String> {
     (!text.is_empty()).then(|| text.chars().take(TEMPLATE_MAX).collect())
 }
 
-/// What keeps a typed template from being used.
+/// What keeps a typed template from being used: an unknown placeholder. A template over 255
+/// characters is taken and cut to 255 by [`normalize_template`], as the old program did.
 pub fn template_problem(value: Option<&str>) -> Option<&'static str> {
     let text = newlines(value.unwrap_or(""));
     let text = text.trim();
@@ -47,7 +48,16 @@ pub fn template_problem(value: Option<&str>) -> Option<&'static str> {
             return Some("unknown_placeholder");
         }
     }
-    (text.chars().count() > TEMPLATE_MAX).then_some("too_long")
+    None
+}
+
+/// What is said about entries too short for a line (old `short_entries_message`).
+pub fn short_entries_message(count: usize) -> String {
+    if count == 1 {
+        "1 very short entry (under a minute) was left out: it stays unbilled".to_owned()
+    } else {
+        format!("{count} very short entries (under a minute) were left out: they stay unbilled")
+    }
 }
 
 /// What the lines of a template read of one time entry.

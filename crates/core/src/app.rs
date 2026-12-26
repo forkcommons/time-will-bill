@@ -96,7 +96,11 @@ fn columns(c: &rusqlite::Connection, table: &str) -> Result<std::collections::Ha
 impl App {
     /// Opens the data folder (makes it when new), upgrades the database, puts permissions in place.
     pub async fn open(options: Options, areas: Vec<Area>) -> Result<App> {
-        App::open_with_clock(options, areas, Clock::default()).await
+        let clock = Clock::default();
+        if let Some(at) = crate::time::test_now_from_env() {
+            clock.set(at);
+        }
+        App::open_with_clock(options, areas, clock).await
     }
 
     pub(crate) async fn open_with_clock(
@@ -142,7 +146,7 @@ impl App {
         let shared = Arc::new(Shared {
             registry: Arc::new(registry),
             clock,
-            sealer: Sealer::load_or_create(&dir)?,
+            sealer: std::sync::RwLock::new(Sealer::load_or_create(&dir)?),
             app_base_url: Mutex::new(app_base_url),
         });
         let app = App(Arc::new(Inner {
@@ -231,6 +235,39 @@ impl App {
 
     pub fn database_path(&self) -> &std::path::Path {
         self.0.db.path()
+    }
+
+    /// A hash of `secret.key`, not the key.
+    pub fn secret_key_fingerprint(&self) -> String {
+        self.0
+            .shared
+            .sealer
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .fingerprint()
+    }
+
+    /// Swaps the database file with a checked SQLite file; a failure keeps the old database.
+    pub async fn replace_database(&self, staged: &std::path::Path) -> Result<()> {
+        self.0.db.replace_file(staged).await
+    }
+
+    /// Puts a `secret.key` file into the data folder and uses its key at once.
+    pub fn replace_secret_key(&self, bytes: &[u8]) -> Result<()> {
+        let key: [u8; 32] = bytes
+            .try_into()
+            .map_err(|_| Error::invalid("The secret key file must have 32 bytes."))?;
+        let path = self.data_dir().join("secret.key");
+        let mut file = private::new_file().truncate(true).open(&path)?;
+        std::io::Write::write_all(&mut file, &key)?;
+        file.sync_all()?;
+        *self
+            .0
+            .shared
+            .sealer
+            .write()
+            .unwrap_or_else(|e| e.into_inner()) = Sealer::from_bytes(key);
+        Ok(())
     }
 
     /// A call to another program, with the address guard.

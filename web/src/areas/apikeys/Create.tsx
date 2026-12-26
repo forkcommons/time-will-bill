@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
 import {
-  api, Button, Card, ErrorBox, Form, LinkButton, Loading, PageHead, Stack, t, useToast, type Values,
+  api, Button, Card, ErrorBox, Form, LinkButton, Loading, PageHead, Stack, t, useSettings, useToast, type Values,
 } from "../../kit";
 import { apiTokensApi } from "./parts.tsx";
 import type { ApiTokenCreated, ScopesReply } from "./types/index.ts";
@@ -17,6 +17,11 @@ export default function ApiTokenCreate() {
   const navigate = useNavigate();
   const client = useQueryClient();
   const toast = useToast();
+  const settings = useSettings();
+  const defaultDays = Number(settings.api_token_default_expiry_days ?? "90");
+  const defaultHelp = defaultDays > 0
+    ? t("Leave empty to use the office default of {days} days.", { days: defaultDays })
+    : t("Leave empty: the office default lets the key never expire.");
   const tokenInput = useRef<HTMLInputElement>(null);
   const [created, setCreated] = useState<ApiTokenCreated | null>(null);
   const scopes = useQuery({
@@ -29,13 +34,17 @@ export default function ApiTokenCreate() {
   });
 
   const create = async (values: Values) => {
-    const expires = values.expires_days === null || values.expires_days === "" ? null : Number(values.expires_days);
+    const never = Boolean(values.never_expires);
+    const typed = values.expires_days === null || values.expires_days === "" || values.expires_days === undefined
+      ? null
+      : Number(values.expires_days);
+    const expires = never ? 0 : typed !== null && Number.isFinite(typed) ? typed : null;
     const reply = await api.post<ApiTokenCreated>(apiTokensApi, {
       name: String(values.name ?? "").trim(),
       description: values.description ? String(values.description).trim() : null,
       user_id: Number(values.user_id),
       scopes: (values.scopes as string[] | undefined) ?? [],
-      expires_days: expires !== null && Number.isFinite(expires) ? expires : null,
+      expires_days: expires,
     });
     setCreated(reply);
     await client.invalidateQueries({ queryKey: ["api-tokens"] });
@@ -104,7 +113,7 @@ export default function ApiTokenCreate() {
         {!ready && !scopes.error && !users.error && <Loading />}
         {ready && (
           <Form
-            values={{ user_id: String(users.data.items[0]?.id ?? ""), scopes: [] }}
+            values={{ user_id: String(users.data.items[0]?.id ?? ""), scopes: [], never_expires: false }}
             fields={[
               {
                 name: "name",
@@ -139,7 +148,13 @@ export default function ApiTokenCreate() {
                 name: "expires_days",
                 label: t("Expires In (days)"),
                 type: "number",
-                help: t("Leave empty for tokens that never expire"),
+                help: defaultHelp,
+              },
+              {
+                name: "never_expires",
+                label: t("Never expires"),
+                type: "switch",
+                help: t("The key does not end."),
               },
             ]}
             submitLabel={t("Create Token")}

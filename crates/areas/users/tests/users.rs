@@ -1501,16 +1501,25 @@ async fn require_2fa_for_admins_lets_an_admin_only_set_it_up() {
 #[tokio::test]
 async fn forgot_password_has_its_own_limit_and_always_the_same_answer() {
     let app = app().await;
-    let _admin = app.admin().await;
+    let admin = app.admin().await;
+    app.write(|tx| tx.set_setting("app_base_url", "http://office.test"))
+        .await;
+    create_user(
+        &admin,
+        json!({"username": "known", "password": "a-test-password", "role": "user", "email": "known@example.test"}),
+    )
+    .await;
     let nobody = app.anonymous();
     let known = nobody
         .post(
             "/api/v1/auth/forgot",
-            json!({"identifier": "nobody@example.test"}),
+            json!({"identifier": "known@example.test"}),
         )
         .await;
     assert_eq!(known.status, 200, "{}", known.json);
     let message = known.json["message"].clone();
+    // The known account got a mail; the unknown one did not get another.
+    assert_eq!(app.mails().await.len(), 1);
     let unknown = nobody
         .post(
             "/api/v1/auth/forgot",
@@ -1520,6 +1529,7 @@ async fn forgot_password_has_its_own_limit_and_always_the_same_answer() {
     assert_eq!(unknown.status, 200);
     assert_eq!(unknown.json["message"], message);
     assert_eq!(unknown.json["ok"], true);
+    assert_eq!(app.mails().await.len(), 1);
     for _ in 0..3 {
         assert_eq!(
             nobody
@@ -1586,6 +1596,112 @@ async fn the_person_page_has_the_reminder_time() {
 }
 
 #[tokio::test]
+async fn an_admin_who_must_change_the_password_first_does_that_then_sets_up_the_second_step() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let id = admin.user_id;
+    let name = admin.username.clone();
+    set_password(&app, id, "a-test-password").await;
+    app.write(move |tx| {
+        tx.execute(
+            "UPDATE users SET password_change_required = 1 WHERE id = ?1",
+            [id],
+        )?;
+        tx.set_setting("require_2fa_for_admins", "true")
+    })
+    .await;
+    let reply = app
+        .anonymous()
+        .post(
+            "/api/v1/auth/login",
+            json!({"username": name, "password": "a-test-password"}),
+        )
+        .await;
+    assert_eq!(reply.status, 200, "{}", reply.json);
+    let mut client = app.anonymous().with_header("cookie", cookie_of(&reply));
+    client.user_id = id;
+    let me = client.get("/api/v1/me").await;
+    assert_eq!(me.status, 200, "{}", me.json);
+    assert_eq!(me.json["user"]["password_change_required"], true);
+    assert_eq!(me.json["user"]["two_factor_setup_required"], true);
+
+    // The 2FA gate does not block the password change: the new password comes first.
+    let changed = client
+        .post(
+            "/api/v1/auth/change-password",
+            json!({
+                "current_password": "a-test-password",
+                "new_password": "new-password-1",
+                "confirm_password": "new-password-1"
+            }),
+        )
+        .await;
+    assert_eq!(changed.status, 200, "{}", changed.json);
+    let fresh = app.anonymous().with_header("cookie", cookie_of(&changed));
+    let me = fresh.get("/api/v1/me").await;
+    assert_eq!(me.json["user"]["password_change_required"], false);
+    assert_eq!(me.json["user"]["two_factor_setup_required"], true);
+
+    // Other doors and the live stream wait for the second step.
+    let blocked = fresh.get(USERS).await;
+    assert_eq!(blocked.status, 403, "{}", blocked.json);
+    assert_eq!(blocked.json["code"], "two_factor_setup_required");
+    let live = twb_core::tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        fresh.get("/api/v1/live"),
+    )
+    .await
+    .expect("the live door must not stay open");
+    assert_eq!(live.status, 403, "{}", live.json);
+    assert_eq!(live.json["code"], "two_factor_setup_required");
+
+    // Then the second step is set up.
+    let status = fresh.get("/api/v1/profile/2fa").await;
+    assert_eq!(status.status, 200, "{}", status.json);
+    let secret = status.json["secret"].as_str().unwrap().to_owned();
+    let code = code_at(&secret, now_unix());
+    let enabled = fresh
+        .post(
+            "/api/v1/profile/2fa",
+            json!({"action": "enable", "code": code}),
+        )
+        .await;
+    assert_eq!(enabled.status, 200, "{}", enabled.json);
+    let me = fresh.get("/api/v1/me").await;
+    assert_eq!(me.json["user"]["two_factor_setup_required"], false);
+    assert_eq!(fresh.get(USERS).await.status, 200);
+    // Signing in again asks for the code.
+    let again = app
+        .anonymous()
+        .post(
+            "/api/v1/auth/login",
+            json!({"username": name, "password": "new-password-1"}),
+        )
+        .await;
+    assert_eq!(again.status, 200);
+    assert_eq!(again.json, json!({"second_step": true}));
+}
+
+#[tokio::test]
+async fn an_unreadable_two_step_setting_stops_the_action() {
+    let app = app().await;
+    let admin = app.admin().await;
+    app.write(|tx| {
+        tx.execute(
+            "INSERT INTO core_settings (key, value) VALUES ('require_2fa_for_admins', 'not-a-bool')
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            [],
+        )?;
+        Ok(())
+    })
+    .await;
+    let me = admin.get("/api/v1/me").await;
+    assert_eq!(me.status, 500, "{}", me.json);
+    let list = admin.get(USERS).await;
+    assert_eq!(list.status, 500, "{}", list.json);
+}
+
+#[tokio::test]
 async fn the_person_page_keeps_the_three_attendance_compliance_fields() {
     let app = app().await;
     let member = app.member().await;
@@ -1604,7 +1720,6 @@ async fn the_person_page_keeps_the_three_attendance_compliance_fields() {
     assert_eq!(got.json["compliance_jurisdiction_preset"], "belgium");
     assert_eq!(got.json["compliance_standard_daily_hours"], 7.5);
     assert_eq!(got.json["compliance_standard_weekly_hours"], 37.5);
-    // Out of range is refused; empty clears the override.
     let bad = member
         .put(
             "/api/v1/settings/profile",

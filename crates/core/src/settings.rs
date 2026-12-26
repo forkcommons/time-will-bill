@@ -225,14 +225,13 @@ impl Reader<'_> {
 
     fn typed<T: FromSetting>(spec: &Setting, stored: Option<String>) -> Result<T> {
         let text = stored.unwrap_or_else(|| spec.default.to_owned());
-        T::from_setting(&text)
-            .or_else(|| T::from_setting(spec.default))
-            .ok_or_else(|| {
-                Error::internal(format!(
-                    "setting {} has a value of the wrong type",
-                    spec.key
-                ))
-            })
+        // A value of the wrong type stops the action; it does not fall back to the default.
+        T::from_setting(&text).ok_or_else(|| {
+            Error::internal(format!(
+                "setting {} has a value of the wrong type",
+                spec.key
+            ))
+        })
     }
 
     /// An office setting as `String`, `bool`, `i64` or `Dec4`.

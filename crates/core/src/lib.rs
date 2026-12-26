@@ -34,6 +34,10 @@ pub mod user;
 pub mod web;
 
 pub use app::{App, Options, SETUP_LINK_FILE, setup_link_command};
+
+/// The value of `users.two_factor_secret` after a restore without the old secret key: this person
+/// still needs the second step and sets it up again after signing in.
+pub const TWO_FACTOR_RESET_MARKER: &str = "twb:set-up-two-step-again";
 pub use db::{Actor, Change, Db, Reader, Tx};
 pub use dec::{Dec4, Dec8, currency_decimals, is_currency};
 pub use error::{Error, Result};

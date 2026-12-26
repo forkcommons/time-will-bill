@@ -575,3 +575,479 @@ async fn a_restore_upload_larger_than_20_mb_is_streamed_to_disk() {
         .collect();
     assert!(left.is_empty(), "{left:?}");
 }
+
+fn multipart_with_key(backup_bytes: &[u8], secret_key: &[u8]) -> (String, Vec<u8>) {
+    let boundary = "----twbtestkeyboundary";
+    let mut body = Vec::new();
+    write!(
+        &mut body,
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"backup_file\"; filename=\"backup.zip\"\r\nContent-Type: application/zip\r\n\r\n"
+    )
+    .unwrap();
+    body.extend_from_slice(backup_bytes);
+    write!(
+        &mut body,
+        "\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"secret_key\"; filename=\"secret.key\"\r\nContent-Type: application/octet-stream\r\n\r\n"
+    )
+    .unwrap();
+    body.extend_from_slice(secret_key);
+    write!(&mut body, "\r\n--{boundary}--\r\n").unwrap();
+    (format!("multipart/form-data; boundary={boundary}"), body)
+}
+
+fn multipart_flag(backup_bytes: &[u8], without_key: bool) -> (String, Vec<u8>) {
+    let boundary = "----twbtestflagboundary";
+    let mut body = Vec::new();
+    write!(
+        &mut body,
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"backup_file\"; filename=\"backup.zip\"\r\nContent-Type: application/zip\r\n\r\n"
+    )
+    .unwrap();
+    body.extend_from_slice(backup_bytes);
+    if without_key {
+        write!(
+            &mut body,
+            "\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"without_key\"\r\n\r\n1"
+        )
+        .unwrap();
+    }
+    write!(&mut body, "\r\n--{boundary}--\r\n").unwrap();
+    (format!("multipart/form-data; boundary={boundary}"), body)
+}
+
+async fn users_app() -> TestApp {
+    TestApp::new(vec![twb_backup::area(), twb_users::area()]).await
+}
+
+#[tokio::test]
+async fn a_backup_keeps_the_key_fingerprint_and_stops_on_another_key() {
+    let app = users_app().await;
+    let admin = app.admin().await;
+    set_setting(&app, "company_name", "Old Office").await;
+    let old_key = std::fs::read(app.app.data_dir().join("secret.key")).unwrap();
+    assert_eq!(old_key.len(), 32);
+    let sealed = app.read(|r| r.seal("open me")).await;
+    let created = admin.post("/api/v1/backups", json!({})).await;
+    assert_eq!(created.status, 201, "{}", created.json);
+    let archive_path = std::path::PathBuf::from(created.json["backup_path"].as_str().unwrap());
+    let archive = std::fs::read(&archive_path).unwrap();
+    // The archive has the fingerprint, not the key itself.
+    let names = zip_names(&archive);
+    assert!(
+        !names.iter().any(|n| n.ends_with("secret.key")),
+        "{names:?}"
+    );
+    let manifest: Value = serde_json::from_str(&zip_text(&archive, "manifest.json")).unwrap();
+    let fingerprint = manifest["secret_key_fingerprint"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(fingerprint.len(), 64);
+    assert_eq!(fingerprint, app.app.secret_key_fingerprint());
+
+    // This computer now has another key.
+    app.app.replace_secret_key(&[7u8; 32]).unwrap();
+    set_setting(&app, "company_name", "New Office").await;
+    let stopped = upload(&admin, "backup_file", "backup.zip", &archive).await;
+    assert_eq!(stopped.status, 409, "{}", stopped.json);
+    assert_eq!(stopped.json["code"], "secret_key_mismatch");
+    let text = stopped.json.to_string().to_lowercase();
+    assert!(text.contains("second step of sign-in"), "{text}");
+    assert!(text.contains("stored keys of services"), "{text}");
+    assert_eq!(setting(&app, "company_name").await, "New Office");
+
+    // With the old secret.key file the restore goes on and the old key works again.
+    let (content_type, body) = multipart_with_key(&archive, &old_key);
+    let restored = admin
+        .send(Method::POST, "/api/v1/backups/restore", &content_type, body)
+        .await;
+    assert_eq!(restored.status, 200, "{}", restored.json);
+    assert_eq!(restored.json["success"], true);
+    assert_eq!(restored.json["restore_code"], Value::Null);
+    assert_eq!(app.app.secret_key_fingerprint(), fingerprint);
+    assert_eq!(setting(&app, "company_name").await, "Old Office");
+    assert_eq!(app.read(move |r| r.unseal(&sealed)).await, "open me");
+
+    // A wrong key file is refused.
+    app.app.replace_secret_key(&[9u8; 32]).unwrap();
+    let before_key = app.app.secret_key_fingerprint();
+    let (content_type, body) = multipart_with_key(&archive, &[1u8; 32]);
+    let wrong = admin
+        .send(Method::POST, "/api/v1/backups/restore", &content_type, body)
+        .await;
+    assert_eq!(wrong.status, 400, "{}", wrong.json);
+    assert_eq!(app.app.secret_key_fingerprint(), before_key);
+}
+
+#[tokio::test]
+async fn going_on_without_the_key_keeps_the_second_step_and_gives_a_one_time_code() {
+    let app = users_app().await;
+    let admin = app.admin().await;
+    set_setting(&app, "company_name", "Before Backup").await;
+    // A person with the second step, a service key (mail password) and an API key.
+    let id = admin
+        .post(
+            "/api/v1/users",
+            json!({"username": "two", "password": "a-test-password", "role": "user"}),
+        )
+        .await;
+    assert_eq!(id.status, 201, "{}", id.json);
+    let two_id = id.json["user"]["id"].as_i64().unwrap();
+    let two = app
+        .anonymous()
+        .post(
+            "/api/v1/auth/login",
+            json!({"username": "two", "password": "a-test-password"}),
+        )
+        .await;
+    assert_eq!(two.status, 200, "{}", two.json);
+    let cookie = two.headers["set-cookie"]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_owned();
+    let two_client = app.anonymous().with_header("cookie", cookie);
+    let status = two_client.get("/api/v1/profile/2fa").await;
+    assert_eq!(status.status, 200, "{}", status.json);
+    let secret = status.json["secret"].as_str().unwrap().to_owned();
+    let code = twb_users::totp::code_at(
+        &twb_users::totp::base32_decode(&secret).unwrap(),
+        (twb_core::Instant::parse("2026-03-04T10:00:00Z")
+            .unwrap()
+            .unix()
+            / 30) as u64,
+    )
+    .unwrap();
+    let enabled = two_client
+        .post(
+            "/api/v1/profile/2fa",
+            json!({"action": "enable", "code": code}),
+        )
+        .await;
+    assert_eq!(enabled.status, 200, "{}", enabled.json);
+    let admin_id = admin.user_id;
+    app.write(move |tx| {
+        tx.set_setting("mail_password", "smtp-secret")?;
+        twb_core::auth::create_api_token(tx, admin_id, "service key", &["read:projects"], None)?;
+        Ok(())
+    })
+    .await;
+    let created = admin.post("/api/v1/backups", json!({})).await;
+    assert_eq!(created.status, 201, "{}", created.json);
+    let archive = std::fs::read(created.json["backup_path"].as_str().unwrap()).unwrap();
+
+    // Restore on a computer with another key, going on without the old key.
+    app.app.replace_secret_key(&[5u8; 32]).unwrap();
+    let (content_type, body) = multipart_flag(&archive, true);
+    let restored = admin
+        .send(Method::POST, "/api/v1/backups/restore", &content_type, body)
+        .await;
+    assert_eq!(restored.status, 200, "{}", restored.json);
+    let restore_code = restored.json["restore_code"]
+        .as_str()
+        .expect("a one-time code")
+        .to_owned();
+    assert_eq!(restore_code.len(), 14, "{restore_code}");
+    let enter: Vec<String> = restored.json["enter_again"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap().to_owned())
+        .collect();
+    assert!(enter.iter().any(|s| s == "Mail password"), "{enter:?}");
+    assert!(enter.iter().any(|s| s == "API keys"), "{enter:?}");
+    // The service key is empty now, and the API key is off.
+    assert_eq!(app.read(|r| r.secret_setting("mail_password")).await, "");
+    let active_tokens: i64 = app
+        .read(|r| {
+            Ok(r.query_row(
+                "SELECT count(*) FROM api_tokens WHERE is_active = 1",
+                [],
+                |x| x.get(0),
+            )?)
+        })
+        .await;
+    assert_eq!(active_tokens, 0);
+    // The second step stays on: the password alone is not enough.
+    let alone = app
+        .anonymous()
+        .post(
+            "/api/v1/auth/login",
+            json!({"username": "two", "password": "a-test-password"}),
+        )
+        .await;
+    assert_eq!(alone.status, 200);
+    assert_eq!(alone.json, json!({"second_step": true}));
+    // The administrator's one-time code signs the person in.
+    let signed_in = app
+        .anonymous()
+        .post(
+            "/api/v1/auth/login",
+            json!({"username": "two", "password": "a-test-password", "code": restore_code}),
+        )
+        .await;
+    assert_eq!(signed_in.status, 200, "{}", signed_in.json);
+    assert!(signed_in.headers.contains_key("set-cookie"));
+    let cookie = signed_in.headers["set-cookie"]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_owned();
+    let person = app.anonymous().with_header("cookie", cookie);
+    let me = person.get("/api/v1/me").await;
+    assert_eq!(me.json["user"]["two_factor_setup_required"], true);
+    let blocked = person.get("/api/v1/profile").await;
+    assert_eq!(blocked.status, 403, "{}", blocked.json);
+    assert_eq!(blocked.json["code"], "two_factor_setup_required");
+    // They set up the second step again.
+    let status = person.get("/api/v1/profile/2fa").await;
+    assert_eq!(status.status, 200, "{}", status.json);
+    assert_eq!(status.json["enabled"], false);
+    let new_secret = status.json["secret"].as_str().unwrap().to_owned();
+    let new_code = twb_users::totp::code_at(
+        &twb_users::totp::base32_decode(&new_secret).unwrap(),
+        (twb_core::Instant::parse("2026-03-04T10:00:00Z")
+            .unwrap()
+            .unix()
+            / 30) as u64,
+    )
+    .unwrap();
+    let enabled = person
+        .post(
+            "/api/v1/profile/2fa",
+            json!({"action": "enable", "code": new_code}),
+        )
+        .await;
+    assert_eq!(enabled.status, 200, "{}", enabled.json);
+    let me = person.get("/api/v1/me").await;
+    assert_eq!(me.json["user"]["two_factor_setup_required"], false);
+    assert_eq!(person.get("/api/v1/profile").await.status, 200);
+    let _ = two_id;
+}
+
+#[tokio::test]
+async fn an_administrator_downloads_the_secret_key_only_with_the_password() {
+    let app = users_app().await;
+    let admin = app.admin().await;
+    let id = admin.user_id;
+    let hash = twb_core::auth::hash_password("a-test-password").unwrap();
+    app.write(move |tx| {
+        tx.execute(
+            "UPDATE users SET password_hash = ?1 WHERE id = ?2",
+            (hash, id),
+        )?;
+        Ok(())
+    })
+    .await;
+    let signed = app
+        .anonymous()
+        .post(
+            "/api/v1/auth/login",
+            json!({"username": admin.username, "password": "a-test-password"}),
+        )
+        .await;
+    assert_eq!(signed.status, 200, "{}", signed.json);
+    let cookie = signed.headers["set-cookie"]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_owned();
+    let admin = app.anonymous().with_header("cookie", cookie);
+    let wrong = admin
+        .post("/api/v1/backups/secret-key", json!({"password": "not-it"}))
+        .await;
+    assert_eq!(wrong.status, 400, "{}", wrong.json);
+    assert!(wrong.json["fields"]["password"].is_string());
+    let member = app.member().await;
+    assert_eq!(
+        member
+            .post(
+                "/api/v1/backups/secret-key",
+                json!({"password": "a-test-password"})
+            )
+            .await
+            .status,
+        403
+    );
+    let ok = admin
+        .post(
+            "/api/v1/backups/secret-key",
+            json!({"password": "a-test-password"}),
+        )
+        .await;
+    assert_eq!(ok.status, 200, "{}", ok.json);
+    assert_eq!(ok.json["filename"], "secret.key");
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(ok.json["content_base64"].as_str().unwrap())
+        .unwrap();
+    let on_disk = std::fs::read(app.app.data_dir().join("secret.key")).unwrap();
+    assert_eq!(bytes, on_disk);
+    assert_eq!(bytes.len(), 32);
+}
+
+#[tokio::test]
+async fn restore_files_left_by_a_crash_are_swept() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let dir = twb_backup::store::backup_dir(&app.app).await.unwrap();
+    let orphan = dir.join("restore_orphan.zip");
+    std::fs::write(&orphan, b"left over").unwrap();
+    let staging = app.app.data_dir().join(".restore-orphan");
+    std::fs::create_dir_all(&staging).unwrap();
+    let removed = twb_backup::store::sweep_restore_leftovers(&app.app, None, None)
+        .await
+        .unwrap();
+    assert!(removed >= 2, "{removed}");
+    assert!(!orphan.exists());
+    assert!(!staging.exists());
+
+    // A failed upload leaves neither a restore_*.zip nor a side folder behind.
+    let bad = upload(&admin, "backup_file", "broken.zip", b"not a zip").await;
+    assert_eq!(bad.status, 400, "{}", bad.json);
+    let left: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.to_lowercase().starts_with("restore_"))
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+    let stages: Vec<String> = std::fs::read_dir(app.app.data_dir())
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.starts_with(".restore-"))
+        .collect();
+    assert!(stages.is_empty(), "{stages:?}");
+}
+
+#[tokio::test]
+async fn a_failure_at_any_step_of_a_restore_keeps_the_old_data_working() {
+    let app = app().await;
+    let admin = app.admin().await;
+    set_setting(&app, "company_name", "Backup State").await;
+    let kept_file = app
+        .app
+        .files()
+        .save("notes", "in-backup.txt", b"backup file", Rules::DOCUMENTS)
+        .await
+        .unwrap();
+    let created = admin.post("/api/v1/backups", json!({})).await;
+    assert_eq!(created.status, 201, "{}", created.json);
+    let archive_path = std::path::PathBuf::from(created.json["backup_path"].as_str().unwrap());
+    let archive = std::fs::read(&archive_path).unwrap();
+    let old_key = std::fs::read(app.app.data_dir().join("secret.key")).unwrap();
+
+    // The live state is now different from the backup.
+    set_setting(&app, "company_name", "Live State").await;
+    let live_file = app
+        .app
+        .files()
+        .save("notes", "live.txt", b"live file", Rules::DOCUMENTS)
+        .await
+        .unwrap();
+
+    let live_path = live_file.path.clone();
+    async fn check_live(app: &TestApp, path: &str) {
+        assert_eq!(setting(app, "company_name").await, "Live State");
+        assert_eq!(app.app.files().read(path).await.unwrap(), b"live file");
+    }
+
+    for step in [
+        twb_backup::store::RestoreStep::Prepare,
+        twb_backup::store::RestoreStep::ExtractFiles,
+        twb_backup::store::RestoreStep::SwapFiles,
+        twb_backup::store::RestoreStep::SwapDatabase,
+    ] {
+        let result = twb_backup::store::restore_from_file_with(
+            &app.app,
+            "backup.zip",
+            &archive_path,
+            twb_backup::store::RestoreOptions::default(),
+            Some(step),
+        )
+        .await;
+        assert!(result.is_err(), "{step:?} must fail");
+        check_live(&app, &live_path).await;
+        let left: Vec<String> = std::fs::read_dir(app.app.data_dir())
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.starts_with(".restore-") || n.starts_with(".files-old-"))
+            .collect();
+        assert!(left.is_empty(), "{step:?} left {left:?}");
+    }
+
+    // With another key: a failure at the key swap keeps the old data too.
+    app.app.replace_secret_key(&[6u8; 32]).unwrap();
+    let new_fp = app.app.secret_key_fingerprint();
+    let options = twb_backup::store::RestoreOptions {
+        secret_key: Some(old_key.clone()),
+        without_key: false,
+    };
+    let result = twb_backup::store::restore_from_file_with(
+        &app.app,
+        "backup.zip",
+        &archive_path,
+        options.clone(),
+        Some(twb_backup::store::RestoreStep::SwapKey),
+    )
+    .await;
+    assert!(result.is_err());
+    check_live(&app, &live_path).await;
+    assert_eq!(app.app.secret_key_fingerprint(), new_fp);
+
+    // Going on without the key: a failure before the service keys are marked keeps old data.
+    let options = twb_backup::store::RestoreOptions {
+        secret_key: None,
+        without_key: true,
+    };
+    let result = twb_backup::store::restore_from_file_with(
+        &app.app,
+        "backup.zip",
+        &archive_path,
+        options,
+        Some(twb_backup::store::RestoreStep::MarkServices),
+    )
+    .await;
+    assert!(result.is_err());
+    check_live(&app, &live_path).await;
+    assert_eq!(app.app.secret_key_fingerprint(), new_fp);
+
+    // A normal restore with the backup's key still works and brings the backup state back.
+    app.app.replace_secret_key(&old_key).unwrap();
+    let done = twb_backup::store::restore_from_file(&app.app, "backup.zip", &archive_path).await;
+    assert!(done.is_ok(), "{:?}", done.err().map(|e| e.message));
+    assert_eq!(setting(&app, "company_name").await, "Backup State");
+    assert_eq!(
+        app.app.files().read(&kept_file.path).await.unwrap(),
+        b"backup file"
+    );
+    // Files of the live state that the archive did not have stay.
+    assert_eq!(
+        app.app.files().read(&live_file.path).await.unwrap(),
+        b"live file"
+    );
+    let _ = archive;
+}
+
+#[tokio::test]
+async fn an_unreadable_free_space_stops_the_action() {
+    let err = twb_backup::store::free_bytes(std::path::Path::new(
+        "Z:\\definitely-not-a-real-drive\\and\\folder",
+    ));
+    if cfg!(windows) {
+        assert!(err.is_err(), "a missing drive has no free space to read");
+    }
+    // A folder that does not exist is an error on every system.
+    let err = twb_backup::store::free_bytes(std::path::Path::new(
+        "/definitely/not/a/real/folder/for/twb",
+    ));
+    assert!(err.is_err());
+}

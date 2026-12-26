@@ -213,6 +213,28 @@ macro_rules! text_type {
 text_type!(Instant, |t| t.0.to_rfc3339_opts(SecondsFormat::Secs, true));
 text_type!(Date, |d| d.0.format("%Y-%m-%d").to_string());
 
+/// The moment `TWB_TEST_NOW` names (RFC 3339), when the program is a debug build. A release build
+/// ignores the variable: a test clock can never move the money day of a real office.
+pub fn test_now_from_value(text: Option<&str>) -> Option<Instant> {
+    #[cfg(debug_assertions)]
+    {
+        let text = text?.trim();
+        (!text.is_empty())
+            .then(|| Instant::parse(text).ok())
+            .flatten()
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        let _ = text;
+        None
+    }
+}
+
+/// [`test_now_from_value`] with the value of `TWB_TEST_NOW`.
+pub fn test_now_from_env() -> Option<Instant> {
+    test_now_from_value(std::env::var("TWB_TEST_NOW").ok().as_deref())
+}
+
 /// The time of the program. Tests set it; the program leaves it at the real time.
 #[derive(Clone, Default)]
 pub struct Clock(Arc<Mutex<Option<Instant>>>);
@@ -245,6 +267,20 @@ mod tests {
         assert!(Date::parse("2026-2-28").is_err());
         assert!(Date::parse("2026-02-30").is_err());
         assert!(Instant::parse("2026-03-04").is_err());
+    }
+
+    #[test]
+    fn the_test_clock_variable_works_only_in_a_debug_build() {
+        let text = Some("2026-06-15T08:00:00Z");
+        #[cfg(debug_assertions)]
+        assert_eq!(
+            test_now_from_value(text).map(|t| t.to_string()),
+            Some("2026-06-15T08:00:00Z".to_owned())
+        );
+        #[cfg(not(debug_assertions))]
+        assert!(test_now_from_value(text).is_none());
+        assert!(test_now_from_value(None).is_none());
+        assert!(test_now_from_value(Some("  ")).is_none());
     }
 
     #[test]

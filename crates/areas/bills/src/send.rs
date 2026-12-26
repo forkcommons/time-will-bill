@@ -14,9 +14,13 @@ use crate::store::{self, Invoice};
 #[serde(default)]
 pub struct SendRequest {
     /// Empty: the client's address on the bill.
+    #[serde(alias = "recipient")]
     pub recipient_email: Option<String>,
     pub subject: Option<String>,
+    #[serde(alias = "message")]
     pub custom_message: Option<String>,
+    /// A saved mail text from the settings (its HTML is the body of the mail).
+    pub email_template_id: Option<i64>,
     pub expected_number: Option<String>,
     pub confirm_duplicate_printed_number: Option<String>,
 }
@@ -130,8 +134,10 @@ pub async fn send(c: &Ctx, id: i64, request: SendRequest) -> Result<SendResult> 
     let rendered = crate::pdf::render(&c.app, id, true).await?;
     let message = request
         .custom_message
+        .clone()
         .map(|m| m.trim().to_owned())
         .filter(|m| !m.is_empty());
+    let template_id = request.email_template_id;
     let not_attached = rendered.not_attached.clone();
     let mail_id = c
         .write(move |tx| {
@@ -153,10 +159,45 @@ pub async fn send(c: &Ctx, id: i64, request: SendRequest) -> Result<SendResult> 
             if let Some(message) = &message {
                 text = format!("{text}\n{message}\n");
             }
+            let mut html = None;
+            if let Some(template_id) = template_id
+                && let Ok(template) = twb_settings::store::template_get(tx, template_id)
+                && let Some(template_html) = template
+                    .html
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|h| !h.is_empty())
+            {
+                let company: String = tx.setting("company_name")?;
+                let total = inv.total_amount.format(inv.decimals())?;
+                let rendered_html = twb_settings::rules::render_template(
+                    template_html,
+                    &[
+                        ("invoice.display_number", inv.display_number()),
+                        ("invoice.invoice_number", &inv.invoice_number),
+                        ("invoice.issue_date", &inv.issue_date.to_string()),
+                        ("invoice.due_date", &inv.due_date.to_string()),
+                        ("invoice.total_amount", &total),
+                        ("invoice.currency_code", &inv.currency_code),
+                        ("invoice.client_name", &inv.client_name),
+                        ("company_name", &company),
+                        ("custom_message", message.as_deref().unwrap_or("")),
+                    ],
+                );
+                html = Some(twb_settings::rules::with_css(
+                    rendered_html,
+                    template.css.as_deref(),
+                ));
+                text = format!(
+                    "Invoice {} - Please see attached PDF for details.",
+                    inv.display_number()
+                );
+            }
             tx.mail(&Mail {
                 to: vec![to.clone()],
                 subject: subject.clone(),
                 text,
+                html,
                 attachments: vec![Attachment {
                     filename: format!("{}.pdf", rendered.number),
                     mime: "application/pdf".into(),

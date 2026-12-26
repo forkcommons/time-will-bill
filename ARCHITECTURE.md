@@ -80,8 +80,12 @@ An area may READ tables of any area with SQL. It may WRITE only its own tables. 
 An area may call only areas on a lower line (add the crate in its own Cargo.toml). This keeps circles out. For anything upward: read with SQL, or write an event that the upper area listens to.
 1. settings, users, taxes, prices, approvals (`is_locked`), entities, filters, notes, languages
 2. clients, projects (`may_track`), tasks, webhooks, apikeys, timeoff
-3. time (`save_entry`, `release_billed`), expenses, mileage, budgets, stock, workday, hourtemplates, projecttemplates, repeattasks, kanban, gantt, issues, planning
-4. timerules, calendar, bills (`math`, `create_bill`), design
+3. time (`save_entry`, `release_billed`), expenses, budgets, stock, workday, hourtemplates, projecttemplates, repeattasks, kanban, gantt, issues, planning
+4. mileage, timerules, calendar, bills (`math`, `create_bill`), design
 5. quotes, credits, payments, repeatbills, einvoice, bank, crm, goals, belgium
 6. onlinepay, reminders, reports, portal, exchange, harvest, calsync, links, chat, kiosk, sso
 7. dashboard, ownreports, timedreports, salesreports, leaderboard, ai, workflows, mcp, search, activity, backup, monitoring
+
+Mileage is on line 4 and expenses on line 3 on purpose: a mileage entry or a per diem claim can
+make an expense (`create_expense`), and expenses never calls mileage. The call goes one way only,
+so there is no circle.

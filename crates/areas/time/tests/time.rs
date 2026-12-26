@@ -1594,6 +1594,136 @@ async fn the_work_day_follows_the_office_timezone() {
 }
 
 #[tokio::test]
+async fn a_person_idempotency_key_replays_only_the_same_request_and_hides_money_again() {
+    let app = app().await;
+    let w = seed(&app, Some(100_0000)).await;
+    let admin = app.admin().await;
+    let body = json!({
+        "project_id": w.project,
+        "start_time": "2026-03-04T17:00:00Z",
+        "end_time": "2026-03-04T18:00:00Z"
+    });
+    let first = admin
+        .clone()
+        .with_header("idempotency-key", "p-1")
+        .post("/api/v1/time-entries", body.clone())
+        .await;
+    assert_eq!(first.status, 201, "{}", first.json);
+    assert_eq!(first.json["time_entry"]["billable_rate"], json!(100));
+    let id = first.json["time_entry"]["id"].clone();
+    let again = admin
+        .clone()
+        .with_header("idempotency-key", "p-1")
+        .post("/api/v1/time-entries", body.clone())
+        .await;
+    assert_eq!(again.status, 201, "{}", again.json);
+    assert_eq!(again.json["time_entry"]["id"], id);
+    // Another body with the same key is refused with 422.
+    let other = json!({
+        "project_id": w.project,
+        "start_time": "2026-03-04T18:00:00Z",
+        "end_time": "2026-03-04T19:00:00Z"
+    });
+    let mismatch = admin
+        .clone()
+        .with_header("idempotency-key", "p-1")
+        .post("/api/v1/time-entries", other)
+        .await;
+    assert_eq!(mismatch.status, 422, "{}", mismatch.json);
+    assert_eq!(mismatch.json["code"], "idempotency_mismatch");
+    // When the right to see prices is gone, the replay hides the money too.
+    app.write(|tx| {
+        tx.execute(
+            "DELETE FROM role_permissions
+             WHERE role_id = (SELECT id FROM roles WHERE name = 'admin')
+               AND permission_id = (SELECT id FROM permissions WHERE name = 'see_prices')",
+            [],
+        )?;
+        Ok(())
+    })
+    .await;
+    let replay = admin
+        .clone()
+        .with_header("idempotency-key", "p-1")
+        .post("/api/v1/time-entries", body)
+        .await;
+    assert_eq!(replay.status, 201, "{}", replay.json);
+    assert_eq!(replay.json["time_entry"]["id"], id);
+    assert!(replay.json["time_entry"]["billable_rate"].is_null());
+    // An error is not kept.
+    let bad = json!({
+        "project_id": 99999,
+        "start_time": "2026-03-04T20:00:00Z",
+        "end_time": "2026-03-04T21:00:00Z"
+    });
+    let failed = admin
+        .clone()
+        .with_header("idempotency-key", "p-bad")
+        .post("/api/v1/time-entries", bad)
+        .await;
+    assert!(failed.status >= 400, "{}", failed.json);
+    let rows: i64 = app
+        .read(|r| {
+            Ok(
+                r.query_row("SELECT count(*) FROM time_idempotency_keys", [], |x| {
+                    x.get(0)
+                })?,
+            )
+        })
+        .await;
+    assert_eq!(rows, 1);
+}
+
+#[tokio::test]
+async fn an_api_key_idempotency_key_on_time_entries_replays_the_entry() {
+    let app = TestApp::new(vec![
+        twb_time::area(),
+        twb_approvals::area(),
+        twb_settings::area(),
+        twb_apikeys::area(),
+    ])
+    .await;
+    let w = seed(&app, Some(100_0000)).await;
+    let ann = app.member().await;
+    let key = app.api_key(&ann, &["write:time_entries"]).await;
+    let body = json!({
+        "project_id": w.project,
+        "start_time": "2026-03-04T09:00:00Z",
+        "end_time": "2026-03-04T10:00:00Z"
+    });
+    let first = key
+        .clone()
+        .with_header("idempotency-key", "api-1")
+        .post("/api/v1/time-entries", body.clone())
+        .await;
+    assert_eq!(first.status, 201, "{}", first.json);
+    let id = first.json["time_entry"]["id"].clone();
+    let again = key
+        .clone()
+        .with_header("idempotency-key", "api-1")
+        .post("/api/v1/time-entries", body)
+        .await;
+    assert_eq!(again.status, 201, "{}", again.json);
+    assert_eq!(again.json["time_entry"]["id"], id);
+    let other = json!({
+        "project_id": w.project,
+        "start_time": "2026-03-04T10:00:00Z",
+        "end_time": "2026-03-04T11:00:00Z"
+    });
+    let mismatch = key
+        .clone()
+        .with_header("idempotency-key", "api-1")
+        .post("/api/v1/time-entries", other)
+        .await;
+    assert_eq!(mismatch.status, 422, "{}", mismatch.json);
+    assert_eq!(mismatch.json["code"], "idempotency_mismatch");
+    let count: i64 = app
+        .read(|r| Ok(r.query_row("SELECT count(*) FROM time_entries", [], |x| x.get(0))?))
+        .await;
+    assert_eq!(count, 1);
+}
+
+#[tokio::test]
 async fn the_form_options_carry_the_office_break_rule_and_saves_return_the_overwork_note() {
     use twb_core::{Area, Setting};
     fn breaks() -> Area {

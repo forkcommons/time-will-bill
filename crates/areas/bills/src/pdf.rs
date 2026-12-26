@@ -4,8 +4,8 @@ use twb_core::rusqlite::OptionalExtension;
 use twb_core::{App, Dec4, Reader, Result};
 use twb_entities::store::{BuyerSnapshot, SellerSnapshot};
 use twb_pdf::{
-    AmountLine, BillDoc, BillLine, BillStatus, ImageData, Look, Party, ProjectInfo, Receipt,
-    TaxLine,
+    AmountLine, BillDoc, BillLine, BillStatus, ImageData, Look, Party, PlacedImage, ProjectInfo,
+    Receipt, TaxLine,
 };
 
 use crate::math::Status;
@@ -19,6 +19,8 @@ pub struct Collected {
     /// Files to put behind the bill, `(name, stored path)`.
     pub attachments: Vec<(String, Option<String>)>,
     pub page_footer: bool,
+    /// Decorative pictures placed on the pages.
+    pub pictures: Vec<crate::images::Image>,
 }
 
 fn some(text: String) -> Option<String> {
@@ -234,6 +236,7 @@ pub fn collect(r: &Reader, id: i64, as_sent: bool) -> Result<Collected> {
         logo,
         attachments: attachments(r, &inv)?,
         page_footer: r.setting("pdf_credit_line")?,
+        pictures: crate::images::list(r, id)?,
     })
 }
 
@@ -297,6 +300,34 @@ pub async fn render_on(app: &App, id: i64, as_sent: bool, size: &str) -> Result<
             Some(r) => receipts.push((label.clone(), r)),
             None => not_attached.push(label.clone()),
         }
+    }
+    for pic in &found.pictures {
+        let lower = pic.file_path.to_ascii_lowercase();
+        let Some(image) = app.files().read(&pic.file_path).await.ok().and_then(|b| {
+            if lower.ends_with(".png") {
+                Some(ImageData::png(b))
+            } else if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
+                Some(ImageData::jpg(b))
+            } else if lower.ends_with(".svg") {
+                Some(ImageData::svg(b))
+            } else {
+                None
+            }
+        }) else {
+            continue;
+        };
+        let mm = |v: Dec4| (v.raw() as f64 / 10_000.0) as f32;
+        let opacity = (pic.opacity.raw() as f64 / 10_000.0).clamp(0.0, 1.0) as f32;
+        found.doc.pictures.push(PlacedImage {
+            name: pic.original_filename.clone(),
+            image,
+            x_mm: mm(pic.position_x),
+            y_mm: mm(pic.position_y),
+            width_mm: pic.width.map(mm),
+            height_mm: pic.height.map(mm),
+            opacity,
+            on_every_page: false,
+        });
     }
     let footer = found.page_footer;
     let doc = found.doc;

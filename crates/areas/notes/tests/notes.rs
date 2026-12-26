@@ -1218,6 +1218,7 @@ async fn a_named_person_in_a_comment_gets_a_browser_push_message() {
         .route("/push/{id}", post(push))
         .with_state(calls.clone());
     app.stand_in(router).await;
+    app.write(twb_core::push::ensure_keys).await;
     let bob_id = bob.user_id;
     app.write(move |tx| {
         tx.execute(

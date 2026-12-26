@@ -96,13 +96,84 @@ DOORS = {
     "create_monthly_fees": ("POST", "/api/v1/projects/{id}/fees/monthly", "prices"),
     "update_fee": ("PATCH", "/api/v1/projects/{id}/fees/{fee_id}", "prices"),
     "delete_fee": ("DELETE", "/api/v1/projects/{id}/fees/{fee_id}", "prices"),
-    # payments, credit notes, repeating bills (areas not built on Dec 26 2026)
-    "create_payment": ("POST", "/api/v1/payments", "MISSING AREA: payments"),
-    "create_credit_note": ("POST", "/api/v1/credit-notes", "MISSING AREA: credits"),
-    "create_recurring_invoice": ("POST", "/api/v1/recurring-invoices", "MISSING AREA: repeatbills"),
-    "get_recurring_invoice": ("GET", "/api/v1/recurring-invoices/{id}", "MISSING AREA: repeatbills"),
-    "generate_recurring_invoice": ("POST", "/api/v1/recurring-invoices/{id}/generate", "MISSING AREA: repeatbills"),
+    # payments, credit notes, repeating bills (areas still empty on Dec 26 2026)
+    "list_payments": ("GET", "/api/v1/payments", "payments"),
+    "create_payment": ("POST", "/api/v1/payments", "payments"),
+    "list_credit_notes": ("GET", "/api/v1/credit-notes", "credits"),
+    "create_credit_note": ("POST", "/api/v1/credit-notes", "credits"),
+    "create_recurring_invoice": ("POST", "/api/v1/recurring-invoices", "repeatbills"),
+    "get_recurring_invoice": ("GET", "/api/v1/recurring-invoices/{id}", "repeatbills"),
+    "generate_recurring_invoice": ("POST", "/api/v1/recurring-invoices/{id}/generate", "repeatbills"),
 }
+
+
+class DirectDb:
+    """Writes into the new program's own temporary database what the old program had no door for
+    either: a saved price or cost on an hour, and hours that overlap (DECISION-COMPARE 3)."""
+
+    def __init__(self, path: str | None):
+        self.path = path
+
+    def _conn(self):
+        import sqlite3
+
+        conn = sqlite3.connect(self.path, timeout=15.0)
+        conn.execute("PRAGMA busy_timeout = 15000")
+        return conn
+
+    @staticmethod
+    def dec4(value) -> int:
+        return int((D(value) * Decimal(10000)).to_integral_value(rounding=ROUND_HALF_UP))
+
+    def set_rates(self, entry_id, saved_rate, cost_rate):
+        sets, values = [], []
+        if saved_rate is not None:
+            sets.append("billable_rate = ?")
+            values.append(self.dec4(saved_rate))
+        if cost_rate is not None:
+            sets.append("cost_rate = ?")
+            values.append(self.dec4(cost_rate))
+        if not sets:
+            return
+        values.append(entry_id)
+        conn = self._conn()
+        try:
+            conn.execute(f"UPDATE time_entries SET {', '.join(sets)} WHERE id = ?", values)
+            conn.commit()
+        finally:
+            conn.close()
+
+    def hide_finished_entries(self, user_id):
+        """Sets end_time of the person's finished hours to NULL for one insert; returns them."""
+        conn = self._conn()
+        try:
+            rows = conn.execute(
+                "SELECT id, end_time FROM time_entries WHERE user_id = ? AND end_time IS NOT NULL",
+                (user_id,),
+            ).fetchall()
+            if rows:
+                marks = ",".join("?" for _ in rows)
+                conn.execute(
+                    f"UPDATE time_entries SET end_time = NULL WHERE id IN ({marks})",
+                    [row[0] for row in rows],
+                )
+                conn.commit()
+            return rows
+        finally:
+            conn.close()
+
+    def restore_end_times(self, rows):
+        if not rows:
+            return
+        conn = self._conn()
+        try:
+            for entry_id, end_time in rows:
+                conn.execute(
+                    "UPDATE time_entries SET end_time = ? WHERE id = ?", (end_time, entry_id)
+                )
+            conn.commit()
+        finally:
+            conn.close()
 
 
 class TwbError(RuntimeError):
@@ -172,6 +243,12 @@ class TwbClient:
             for method in ops:
                 routes.add((method.upper(), norm_path(path)))
         self.available = routes
+
+    def has(self, method: str, path: str) -> bool:
+        """True when the running program has this door (checked in its OpenAPI description)."""
+        if self.available is None:
+            return True
+        return (method.upper(), norm_path(path)) in self.available
 
     def request(self, action: str, *, body=None, query=None, **placeholders):
         method, path_tpl, source = DOORS[action]
@@ -666,9 +743,11 @@ def compute_taxes(items, others, inv, decimals: int):
 # ---------------------------------------------------------------------------
 # Scenario runner
 # ---------------------------------------------------------------------------
-def run_scenario(client: TwbClient, sc: dict, admin_username: str) -> dict:
+def run_scenario(client: TwbClient, sc: dict, admin_username: str, db_path: str | None = None) -> dict:
     """Do the same steps as old.py, in the same order, through the new doors."""
     events = []
+    direct = DirectDb(db_path)
+    not_compared: list[str] = []
     password = os.environ.get("TWB_TEST_PASSWORD", "compare-test-pass")
     office = sc.get("office") or {}
     tz = ZoneInfo(office.get("timezone") or "UTC")
@@ -840,7 +919,7 @@ def run_scenario(client: TwbClient, sc: dict, admin_username: str) -> dict:
         tags = spec.get("tags")
         if isinstance(tags, list):
             tags = ",".join(str(t) for t in tags)
-        created = client.create_time_entry(
+        args = (
             users[spec["user"]], spec["start"], spec["end"],
             projects[spec["project"]] if spec.get("project") else None,
             clients[spec["client"]] if spec.get("client") else None,
@@ -849,10 +928,29 @@ def run_scenario(client: TwbClient, sc: dict, admin_username: str) -> dict:
             tags, bool(spec.get("billable", True)), bool(spec.get("paid", False)),
             spec.get("invoice_number"),
         )
+        hidden = []
+        try:
+            created = client.create_time_entry(*args)
+        except TwbError as exc:
+            if exc.code != "overlapping_entry" or direct.path is None:
+                raise
+            # The old program refused overlapping hours at its door too; its reference results
+            # were made by direct input. Let the door make this row with its rounding and prices
+            # while the person's finished hours are hidden from the overlap check, then put them
+            # back exactly as they were (DECISION-COMPARE 3).
+            hidden = direct.hide_finished_entries(users[spec["user"]])
+            try:
+                created = client.create_time_entry(*args)
+            finally:
+                direct.restore_end_times(hidden)
         entry_id = _id(created, "id", "entry_id")
         entries[spec["key"]] = entry_id
-        # saved_rate / cost_rate are not fields of the new entry doors: the new
-        # program pins prices from its price rules. The difference is reported.
+        # Saved price and cost per hour: the entry doors have no such field (the old door had none
+        # either, its results were made by direct input), so they are written to the database.
+        if direct.path is not None and (
+            spec.get("saved_rate") is not None or spec.get("cost_rate") is not None
+        ):
+            direct.set_rates(entry_id, spec.get("saved_rate"), spec.get("cost_rate"))
 
     # ---- expenses, mileage, per diem, project costs ----------------------
     expenses = {}
@@ -1243,11 +1341,6 @@ def run_scenario(client: TwbClient, sc: dict, admin_username: str) -> dict:
             entry_keys = []
             for entry in item.get("entries") or []:
                 entry_keys.append(entry_key_by_id.get(entry.get("id"), f"?{entry.get('id')}"))
-            if not entry_keys and item.get("time_entry_ids"):
-                for raw in str(item["time_entry_ids"]).split(","):
-                    if raw.strip().isdigit():
-                        eid = int(raw.strip())
-                        entry_keys.append(entry_key_by_id.get(eid, f"?{eid}"))
             lines.append({
                 "position": int(item.get("position") or 0),
                 "kind": item.get("kind", "manual"),
@@ -1265,6 +1358,50 @@ def run_scenario(client: TwbClient, sc: dict, admin_username: str) -> dict:
             })
         other_lines = inv.get("other_lines") or []
         computed_tax = compute_taxes(items, other_lines, inv, dec)
+        door_tax_rows = inv.get("tax_lines") or []
+        tax_rows = [
+            {"kind": t.get("kind"), "rate": exact(t.get("tax_rate")),
+             "compound": bool(t.get("compound")), "amount": new_money(t.get("tax_amount"), dec)}
+            for t in door_tax_rows
+        ]
+        # As the old `tax_lines()`/`tax_breakdown()`: the taxables come from the lines, the amounts
+        # from the printed rows, which add up to the tax stored on the bill (also for a bill that
+        # gave its expenses back when it was cancelled). The difference goes to the largest group.
+        first_rows = [r for r in tax_rows if r["kind"] == "first"]
+        first_target = sum((D(r["amount"], Decimal(0)) for r in first_rows), Decimal(0))
+        firsts = [t for t in computed_tax if t["kind"] == "first"]
+        if firsts:
+            total = sum((t["amount"] for t in firsts), Decimal(0))
+            difference = first_target - total
+            if difference != 0:
+                largest = max(
+                    range(len(firsts)),
+                    key=lambda i: abs(firsts[i]["taxable"] * firsts[i]["rate"]),
+                )
+                firsts[largest]["amount"] += difference
+        elif first_target != 0:
+            created_line = {
+                "kind": "first",
+                "category": (inv.get("vat_category") or "S").upper(),
+                "rate": D(inv.get("tax_rate"), Decimal(0)),
+                "compound": False,
+                "taxable": Decimal(0),
+                "amount": first_target,
+            }
+            computed_tax.insert(0, created_line)
+        second = next((t for t in computed_tax if t["kind"] == "second"), None)
+        second_row = next((r for r in tax_rows if r["kind"] == "second"), None)
+        if second is not None and second_row is not None:
+            second["amount"] = D(second_row["amount"], Decimal(0))
+        elif second is None and second_row is not None:
+            computed_tax.append({
+                "kind": "second",
+                "category": "",
+                "rate": D(second_row["rate"], Decimal(0)),
+                "compound": bool(second_row["compound"]),
+                "taxable": Decimal(0),
+                "amount": D(second_row["amount"], Decimal(0)),
+            })
         tax_lines = [
             {"kind": t["kind"], "rate": exact(t["rate"]), "compound": bool(t["compound"]),
              "taxable": new_money(t["taxable"], dec), "amount": new_money(t["amount"], dec)}
@@ -1275,12 +1412,67 @@ def run_scenario(client: TwbClient, sc: dict, admin_username: str) -> dict:
              "taxable": new_money(t["taxable"], dec), "tax": new_money(t["amount"], dec)}
             for t in computed_tax if t["kind"] == "first"
         ]
-        door_tax_rows = inv.get("tax_lines") or []
-        tax_rows = [
-            {"kind": t.get("kind"), "rate": exact(t.get("tax_rate")),
-             "compound": bool(t.get("compound")), "amount": new_money(t.get("tax_amount"), dec)}
-            for t in door_tax_rows
-        ]
+        payments = []
+        if client.has("GET", "/api/v1/payments"):
+            listed = client.request("list_payments", query={"invoice_id": invoice_id, "per_page": 100})
+            rows = listed.get("payments") or listed.get("items") or []
+            for p in sorted(rows, key=lambda x: x.get("id") or 0):
+                payments.append({
+                    "amount": new_money(p.get("amount"), dec),
+                    "date": _iso(p.get("payment_date") or p.get("date")),
+                    "method": p.get("method"),
+                    "status": p.get("status"),
+                })
+        else:
+            not_compared.append("bills[*].payments")
+        credits = []
+        if client.has("GET", "/api/v1/credit-notes"):
+            listed = client.request("list_credit_notes", query={"invoice_id": invoice_id, "per_page": 100})
+            rows = listed.get("credit_notes") or listed.get("items") or []
+            for cn in sorted(rows, key=lambda x: x.get("id") or 0):
+                cn_items = sorted(
+                    cn.get("items") or [],
+                    key=lambda i: (i.get("position") or 0, i.get("id") or 0),
+                )
+                credits.append({
+                    "credit_number": cn.get("credit_number"),
+                    "status": cn.get("status"),
+                    "issue_date": _iso(cn.get("issue_date")),
+                    "subtotal": new_money(cn.get("subtotal") or 0, dec),
+                    "tax_rate": exact(cn.get("tax_rate")) if cn.get("tax_rate") is not None else None,
+                    "tax_amount": new_money(cn.get("tax_amount") or 0, dec),
+                    "tax2_rate": exact(cn.get("tax2_rate")) if cn.get("tax2_rate") is not None else None,
+                    "tax2_compound": bool(cn.get("tax2_compound")),
+                    "tax2_amount": new_money(cn.get("tax2_amount") or 0, dec),
+                    "total_amount": new_money(cn.get("total_amount") or 0, dec),
+                    "amount": new_money(cn.get("amount") or 0, dec),
+                    "lines": [
+                        {
+                            "position": int(i.get("position") or 0),
+                            "description": i.get("description"),
+                            "quantity": money(i.get("quantity")),
+                            "unit_price": money(i.get("unit_price")),
+                            "total_amount": money(i.get("total_amount")),
+                            "tax_rate": exact(i.get("tax_rate")) if i.get("tax_rate") is not None else None,
+                            "tax2_applies": bool(i.get("tax2_applies", True)),
+                            "discount_amount": money(i.get("discount_amount") or 0),
+                        }
+                        for i in cn_items
+                    ],
+                    "tax_lines": [
+                        {
+                            "kind": row.get("kind"),
+                            "rate": exact(row.get("rate")),
+                            "compound": bool(row.get("compound")),
+                            "taxable": new_money(row.get("taxable"), dec),
+                            "amount": new_money(row.get("amount"), dec),
+                        }
+                        for row in cn.get("tax_lines") or []
+                    ],
+                })
+        else:
+            not_compared.append("bills[*].credits")
+        not_compared.append("bills[*].prepaid_links")
         billed_expenses = []
         for e in sorted(all_expenses, key=lambda x: x.get("id") or 0):
             if e.get("invoice_id") == invoice_id:
@@ -1323,8 +1515,8 @@ def run_scenario(client: TwbClient, sc: dict, admin_username: str) -> dict:
             "tax_lines": tax_lines,
             "tax_breakdown": tax_breakdown,
             "tax_rows": tax_rows,
-            "payments": [],
-            "credits": [],
+            "payments": payments,
+            "credits": credits,
             "expenses": billed_expenses,
         }
 
@@ -1349,10 +1541,12 @@ def run_scenario(client: TwbClient, sc: dict, admin_username: str) -> dict:
         if saved is not None:
             rate_val = rate2(saved)
             rate_text = exact(rate_val)
+            saved_text = exact(saved)
             rate_found = True
         else:
             rate_val = Decimal(0)
             rate_text = "0"
+            saved_text = None
             rate_found = False
         cost = row.get("cost_rate")
         cost_val = D(cost) if cost is not None else None
@@ -1370,7 +1564,7 @@ def run_scenario(client: TwbClient, sc: dict, admin_username: str) -> dict:
             "billable": bool(row.get("billable")),
             "paid": bool(row.get("paid")),
             "invoice_number": row.get("invoice_number"),
-            "saved_rate": exact(rate_val) if saved is not None else None,
+            "saved_rate": saved_text,
             "rate": rate_text,
             "rate_found": rate_found,
             "amount": money(hours_dec * rate_val),
@@ -1534,9 +1728,20 @@ def run_scenario(client: TwbClient, sc: dict, admin_username: str) -> dict:
     except Exception:
         today = date.today().isoformat()
 
+    # Fields whose doors do not exist yet (reports area empty, prepaid ledger has no door).
+    not_compared.extend([
+        "report.billable_money",
+        "report.budget_money",
+        "report.labor_cost",
+        "report.weekly",
+        "report.prepaid",
+        "report.prepaid_summaries",
+        "hours[*].prepaid_hours",
+    ])
     return {
         "scenario": sc["name"],
         "clock": sc.get("clock"),
+        "not_compared": sorted(set(not_compared)),
         "events": events,
         "hours": hours_out,
         "bills": bills_out,
@@ -1570,6 +1775,7 @@ def main(argv=None) -> int:
     parser.add_argument("scenario", nargs="?", help="path to a scenario json")
     parser.add_argument("--url", help="base URL of the running twb program")
     parser.add_argument("--out", help="where to write the new results json")
+    parser.add_argument("--data", help="the program's data folder (its twb.db is written directly)")
     parser.add_argument("--print-doors", action="store_true", help="print the doors table and exit")
     args = parser.parse_args(argv)
     if args.print_doors:
@@ -1591,8 +1797,9 @@ def main(argv=None) -> int:
         sys.stderr.write(f"new.py: sign-in failed: {exc}\n")
         return 3
     client.load_openapi()
+    db_path = os.path.join(args.data, "twb.db") if args.data else None
     try:
-        results = run_scenario(client, sc, username)
+        results = run_scenario(client, sc, username, db_path)
     except MissingDoor as exc:
         sys.stderr.write(f"new.py: missing door: {exc}\n")
         return 4

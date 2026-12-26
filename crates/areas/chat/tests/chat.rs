@@ -1300,6 +1300,7 @@ async fn a_named_member_in_a_chat_message_gets_a_browser_push_message() {
         .route("/push/{id}", post(push))
         .with_state(calls.clone());
     app.stand_in(router).await;
+    app.write(twb_core::push::ensure_keys).await;
     let bob_id = bob.user_id;
     app.write(move |tx| {
         tx.execute(

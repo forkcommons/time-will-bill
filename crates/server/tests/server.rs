@@ -525,6 +525,8 @@ fn the_doors_that_show_money_without_see_prices_are_the_own_and_approve_doors() 
     // Every one of these gives the person's own rows or the rows they may approve. A new door
     // that names `shows` must be added here, with its scope test.
     let expected = [
+        "GET /api/v1/expense-categories",
+        "GET /api/v1/expense-categories/{id}",
         "GET /api/v1/expenses",
         "POST /api/v1/expenses",
         "GET /api/v1/expenses/approvals",
@@ -564,6 +566,13 @@ fn the_doors_that_show_money_without_see_prices_are_the_own_and_approve_doors() 
         "GET /api/v1/project-costs/{id}",
         "PUT /api/v1/project-costs/{id}",
         "PATCH /api/v1/project-costs/{id}",
+        // A client sees its own quotes only: twb-quotes,
+        // `a_client_never_reaches_the_quotes_of_another_client`.
+        "GET /api/v1/client-portal/quotes",
+        "GET /api/v1/client-portal/quotes/{id}",
+        "POST /api/v1/client-portal/quotes/{id}/accept",
+        "POST /api/v1/client-portal/quotes/{id}/sign",
+        "POST /api/v1/client-portal/quotes/{id}/reject",
     ];
     let mut expected: Vec<String> = expected.iter().map(|s| (*s).to_owned()).collect();
     expected.sort();
@@ -670,6 +679,17 @@ fn the_command_line_makes_and_restores_a_backup() {
     let _ = std::fs::remove_dir_all(&base);
     let data = base.join("data");
     let archive = base.join("my-backup.zip");
+    make_office(&data);
+    // A mark inside the office, to prove that restore brings the data back.
+    {
+        let conn = twb_core::rusqlite::Connection::open(data.join("twb.db")).unwrap();
+        conn.execute(
+            "INSERT INTO core_settings (key, value) VALUES ('cli_marker', 'from-office')
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            [],
+        )
+        .unwrap();
+    }
     let made = Command::new(env!("CARGO_BIN_EXE_twb"))
         .args(["backup", "--data"])
         .arg(&data)
@@ -688,10 +708,15 @@ fn the_command_line_makes_and_restores_a_backup() {
         archive.display().to_string()
     );
     let restored = base.join("restored");
+    // A new data folder makes a new secret.key, so the old one goes with the restore.
+    let old_key = base.join("old-secret.key");
+    std::fs::copy(data.join("secret.key"), &old_key).unwrap();
     let done = Command::new(env!("CARGO_BIN_EXE_twb"))
         .args(["restore", "--data"])
         .arg(&restored)
         .arg(&archive)
+        .arg("--secret-key")
+        .arg(&old_key)
         .output()
         .unwrap();
     assert!(
@@ -705,5 +730,130 @@ fn the_command_line_makes_and_restores_a_backup() {
         String::from_utf8_lossy(&done.stdout)
     );
     assert!(restored.join("twb.db").is_file());
+    // The mark of the old office is in the restored office.
+    {
+        let conn = twb_core::rusqlite::Connection::open(restored.join("twb.db")).unwrap();
+        let marker: String = conn
+            .query_row(
+                "SELECT value FROM core_settings WHERE key = 'cli_marker'",
+                [],
+                |x| x.get(0),
+            )
+            .unwrap();
+        assert_eq!(marker, "from-office");
+    }
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// Starts the program once on this folder and stops it, so that a real office exists there.
+fn make_office(data: &std::path::Path) {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_twb"))
+        .args(["--port", "0", "--no-browser", "--data"])
+        .arg(data)
+        .env_remove("TWB_LISTEN")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    assert!(line.contains("Time Will Bill runs at"), "{line}");
+    child.kill().unwrap();
+    let _ = child.wait();
+    assert!(data.join("twb.db").is_file());
+}
+
+#[test]
+fn the_backup_refuses_a_folder_without_an_office_and_makes_nothing() {
+    let base = std::env::temp_dir().join(format!("twb-cli-nooffice-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let empty = base.join("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    for folder in [&empty, &base.join("missing")] {
+        let made = Command::new(env!("CARGO_BIN_EXE_twb"))
+            .args(["backup", "--data"])
+            .arg(folder)
+            .arg("--to")
+            .arg(base.join("out.zip"))
+            .output()
+            .unwrap();
+        assert!(!made.status.success(), "backup must fail without an office");
+        let text = String::from_utf8_lossy(&made.stderr);
+        assert!(
+            text.contains("No Time Will Bill office was found"),
+            "{text}"
+        );
+    }
+    assert!(!base.join("missing").exists());
+    assert!(!empty.join("twb.db").exists());
+    assert!(!empty.join("secret.key").exists());
+    assert!(!empty.join("backups").exists());
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn restore_refuses_while_a_server_uses_the_folder() {
+    let base = std::env::temp_dir().join(format!("twb-cli-lock-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let data = base.join("data");
+    make_office(&data);
+    let archive = base.join("office.zip");
+    let made = Command::new(env!("CARGO_BIN_EXE_twb"))
+        .args(["backup", "--data"])
+        .arg(&data)
+        .arg("--to")
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(
+        made.status.success(),
+        "{}",
+        String::from_utf8_lossy(&made.stderr)
+    );
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_twb"))
+        .args(["--port", "0", "--no-browser", "--data"])
+        .arg(&data)
+        .env_remove("TWB_LISTEN")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    assert!(line.contains("Time Will Bill runs at"), "{line}");
+    let busy = Command::new(env!("CARGO_BIN_EXE_twb"))
+        .args(["restore", "--data"])
+        .arg(&data)
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(
+        !busy.status.success(),
+        "restore must refuse a folder in use"
+    );
+    let text = String::from_utf8_lossy(&busy.stderr);
+    assert!(
+        text.contains("Time Will Bill is using this data folder now"),
+        "{text}"
+    );
+    // A kill (like a crash) lets the system release the lock.
+    child.kill().unwrap();
+    let _ = child.wait();
+    let done = Command::new(env!("CARGO_BIN_EXE_twb"))
+        .args(["restore", "--data"])
+        .arg(&data)
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(
+        done.status.success(),
+        "{}",
+        String::from_utf8_lossy(&done.stderr)
+    );
     let _ = std::fs::remove_dir_all(&base);
 }
