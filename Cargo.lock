@@ -5419,6 +5419,7 @@ dependencies = [
  "tokio",
  "ts-rs",
  "twb-core",
+ "twb-prices",
 ]
 
 [[package]]
@@ -5525,12 +5526,30 @@ dependencies = [
 name = "twb-einvoice"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "flate2",
+ "lopdf",
+ "roxmltree",
  "rusqlite",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tokio",
  "ts-rs",
+ "twb-approvals",
+ "twb-bills",
+ "twb-clients",
  "twb-core",
+ "twb-entities",
+ "twb-expenses",
+ "twb-pdf",
+ "twb-prices",
+ "twb-settings",
+ "twb-stock",
+ "twb-taxes",
+ "twb-users",
+ "url",
 ]
 
 [[package]]
@@ -5963,12 +5982,32 @@ dependencies = [
 name = "twb-reminders"
 version = "0.1.0"
 dependencies = [
+ "aes-gcm",
+ "base64 0.22.1",
+ "getrandom 0.3.4",
+ "hkdf",
+ "p256",
  "rusqlite",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
  "tokio",
+ "tracing",
  "ts-rs",
+ "twb-approvals",
+ "twb-bills",
+ "twb-clients",
  "twb-core",
+ "twb-entities",
+ "twb-expenses",
+ "twb-frame",
+ "twb-prices",
+ "twb-settings",
+ "twb-stock",
+ "twb-tasks",
+ "twb-taxes",
+ "twb-users",
+ "twb-workday",
 ]
 
 [[package]]
@@ -5979,8 +6018,19 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "tracing",
  "ts-rs",
+ "twb-approvals",
+ "twb-bills",
+ "twb-clients",
  "twb-core",
+ "twb-entities",
+ "twb-expenses",
+ "twb-prices",
+ "twb-settings",
+ "twb-stock",
+ "twb-taxes",
+ "twb-users",
 ]
 
 [[package]]

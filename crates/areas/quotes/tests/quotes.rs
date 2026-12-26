@@ -1701,6 +1701,49 @@ async fn the_client_portal_shows_signs_and_rejects_visible_quotes() {
 }
 
 #[tokio::test]
+async fn a_client_never_reaches_the_quotes_of_another_client() {
+    let (app, client) = app().await;
+    let admin = app.admin().await;
+    let second = make_client(&app, "Second Client").await;
+    let portal = app.member().await;
+    let portal_id = portal.user_id;
+    app.write(move |tx| {
+        tx.execute(
+            "UPDATE users SET client_id = ?1, client_portal_enabled = 1 WHERE id = ?2",
+            params![second, portal_id],
+        )?;
+        Ok(())
+    })
+    .await;
+    let quote = new_quote(&admin, simple_quote(client, "For the first client")).await;
+    let id = quote["id"].as_i64().unwrap();
+    let reply = admin
+        .put(&format!("{BASE}/{id}"), json!({"visible_to_client": true}))
+        .await;
+    assert_eq!(reply.status, 200, "{}", reply.json);
+    let status = admin.get(&format!("{BASE}/{id}")).await.json["quote"]["status"].clone();
+
+    let list = portal.get("/api/v1/client-portal/quotes").await;
+    assert_eq!(list.status, 200, "{}", list.json);
+    assert_eq!(list.json["quotes"], json!([]));
+    let door = format!("/api/v1/client-portal/quotes/{id}");
+    assert_eq!(portal.get(&door).await.status, 404);
+    for (action, body) in [
+        ("accept", json!({})),
+        ("reject", json!({"reason": "no"})),
+        (
+            "sign",
+            json!({"signature_data": "data:image/png;base64,iVBORw0KGgo=", "signed_by_name": "X"}),
+        ),
+    ] {
+        let reply = portal.post(&format!("{door}/{action}"), body).await;
+        assert_eq!(reply.status, 404, "{action}: {}", reply.json);
+    }
+    let after = admin.get(&format!("{BASE}/{id}")).await.json["quote"]["status"].clone();
+    assert_eq!(after, status);
+}
+
+#[tokio::test]
 async fn settings_and_the_module_switch_work() {
     let (app, client) = app().await;
     let admin = app.admin().await;

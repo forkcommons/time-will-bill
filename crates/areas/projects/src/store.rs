@@ -362,7 +362,8 @@ pub fn project_view(r: &Reader, raw: RawProject, viewer: &User) -> Result<Projec
         billable: raw.billable,
         is_fixed_fee: raw.is_fixed_fee,
         billing_type: raw.billing_type(),
-        hourly_rate: raw.hourly_rate,
+        // A 0 on a project is "not set", as the old program showed it.
+        hourly_rate: raw.hourly_rate.filter(|r| !r.is_zero()),
         billing_ref: raw.billing_ref.clone(),
         status: raw.status,
         estimated_hours: raw.estimated_hours,

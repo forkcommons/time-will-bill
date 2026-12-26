@@ -894,7 +894,20 @@ pub fn update(
                 params![typed, id],
             )?;
         } else {
-            crate::create::check_free(tx, &typed, Some(id))?;
+            let entity = match inv.billing_entity_id {
+                Some(entity_id) => twb_entities::store::find_entity(tx, entity_id)?,
+                None => None,
+            };
+            if let Err(taken) = twb_entities::numbering::check_number(
+                tx,
+                entity.as_ref(),
+                &typed,
+                Some(inv.issue_date),
+                Some(id),
+                inv.period_end,
+            )? {
+                return Err(taken.into_error());
+            }
             if let Some(entity) = inv.billing_entity_id {
                 twb_entities::numbering::claim_number(
                     tx,
