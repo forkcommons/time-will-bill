@@ -1,4 +1,6 @@
 -- Written off: when and why, and the status to go back to.
+ALTER TABLE invoices ADD COLUMN cancel_reason TEXT;
+ALTER TABLE invoices ADD COLUMN reissue_of_id INTEGER REFERENCES invoices(id) ON DELETE SET NULL;
 ALTER TABLE invoices ADD COLUMN written_off_date TEXT; -- date
 ALTER TABLE invoices ADD COLUMN written_off_reason TEXT;
 ALTER TABLE invoices ADD COLUMN written_off_from TEXT;

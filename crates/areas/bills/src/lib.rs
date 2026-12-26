@@ -4,8 +4,10 @@
 pub mod approve;
 pub mod calc;
 pub mod create;
+pub mod draft;
 pub mod hours;
 pub mod lines;
+pub mod manage;
 pub mod math;
 pub mod numbering;
 pub mod pdf;

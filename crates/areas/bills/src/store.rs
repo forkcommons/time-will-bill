@@ -67,6 +67,9 @@ pub struct Invoice {
     pub written_off_date: Option<Date>,
     pub written_off_reason: Option<String>,
     pub written_off_from: Option<String>,
+    pub cancel_reason: Option<String>,
+    /// The cancelled bill this one replaces.
+    pub reissue_of_id: Option<i64>,
     pub created_by: i64,
     pub created_at: Instant,
     pub updated_at: Instant,
@@ -161,7 +164,7 @@ const INVOICE_COLUMNS: &str = "id, invoice_number, printed_number, printed_numbe
   pdf_template_ref, reminder_policy_id, billing_entity_id, payment_account_id, payment_details_text,
   number_series_id, period_start, period_end, hours_layout, line_template, costs_layout,
   attach_receipts, attach_bills, written_off_date, written_off_reason, written_off_from, created_by,
-  created_at, updated_at, seller_snapshot, buyer_snapshot";
+  created_at, updated_at, seller_snapshot, buyer_snapshot, cancel_reason, reissue_of_id";
 
 fn read_invoice(r: &Row) -> twb_core::rusqlite::Result<Invoice> {
     let zero = |v: Option<Dec4>| v.unwrap_or(Dec4::ZERO);
@@ -228,6 +231,8 @@ fn read_invoice(r: &Row) -> twb_core::rusqlite::Result<Invoice> {
         updated_at: r.get(59)?,
         seller_snapshot: r.get(60)?,
         buyer_snapshot: r.get(61)?,
+        cancel_reason: r.get(62)?,
+        reissue_of_id: r.get(63)?,
     })
 }
 
