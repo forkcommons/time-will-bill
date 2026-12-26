@@ -5794,12 +5794,31 @@ dependencies = [
 name = "twb-mcp"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "rusqlite",
  "serde",
  "serde_json",
  "tokio",
+ "tower",
  "ts-rs",
+ "twb-apikeys",
+ "twb-approvals",
+ "twb-bills",
+ "twb-budgets",
+ "twb-clients",
  "twb-core",
+ "twb-entities",
+ "twb-expenses",
+ "twb-prices",
+ "twb-projects",
+ "twb-quotes",
+ "twb-reports",
+ "twb-settings",
+ "twb-tasks",
+ "twb-taxes",
+ "twb-time",
+ "twb-users",
+ "url",
 ]
 
 [[package]]
