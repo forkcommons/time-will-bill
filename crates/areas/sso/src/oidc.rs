@@ -1459,34 +1459,6 @@ pub async fn refresh_job(app: App) -> Result<()> {
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn safe_next_keeps_only_program_addresses() {
-        assert_eq!(
-            safe_next(Some("/projects/2?x=1")).as_deref(),
-            Some("/projects/2?x=1")
-        );
-        assert!(safe_next(Some("//evil.test")).is_none());
-        assert!(safe_next(Some("/\\evil.test")).is_none());
-        assert!(safe_next(Some("https://evil.test")).is_none());
-        assert!(safe_next(Some("/%0a/x")).is_none());
-        assert!(safe_next(Some("")).is_none());
-        assert!(safe_next(None).is_none());
-    }
-
-    #[test]
-    fn pkce_challenge_matches_the_old_example() {
-        assert_eq!(
-            pkce_s256_challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"),
-            "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
-        );
-    }
-}
-
-
 /// The hook of `POST /api/v1/auth/logout`: when OIDC is on and a post-logout address is set,
 /// the browser is sent to the provider's `end_session_endpoint` after the local sign-out.
 pub fn logout_target(app: App) -> twb_core::registry::LogoutFuture {
@@ -1526,4 +1498,31 @@ pub fn logout_target(app: App) -> twb_core::registry::LogoutFuture {
             .append_pair("post_logout_redirect_uri", &post_logout);
         Ok(Some(url.to_string()))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn safe_next_keeps_only_program_addresses() {
+        assert_eq!(
+            safe_next(Some("/projects/2?x=1")).as_deref(),
+            Some("/projects/2?x=1")
+        );
+        assert!(safe_next(Some("//evil.test")).is_none());
+        assert!(safe_next(Some("/\\evil.test")).is_none());
+        assert!(safe_next(Some("https://evil.test")).is_none());
+        assert!(safe_next(Some("/%0a/x")).is_none());
+        assert!(safe_next(Some("")).is_none());
+        assert!(safe_next(None).is_none());
+    }
+
+    #[test]
+    fn pkce_challenge_matches_the_old_example() {
+        assert_eq!(
+            pkce_s256_challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"),
+            "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+        );
+    }
 }

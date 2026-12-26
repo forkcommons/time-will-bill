@@ -774,7 +774,6 @@ async fn oidc_admin_doors_show_debug_test_wizard_user_details_and_refresh_job() 
     let _: Option<Client> = None;
 }
 
-
 #[tokio::test]
 async fn sign_out_also_ends_the_session_at_the_oidc_provider() {
     let app = app().await;
@@ -790,7 +789,10 @@ async fn sign_out_also_ends_the_session_at_the_oidc_provider() {
     app.stand_in(stand_in_router(state.clone())).await;
     let reply = admin.post("/api/v1/auth/logout", json!(null)).await;
     assert_eq!(reply.status, 200, "{}", reply.text());
-    let redirect = reply.json["redirect"].as_str().expect("redirect").to_owned();
+    let redirect = reply.json["redirect"]
+        .as_str()
+        .expect("redirect")
+        .to_owned();
     assert!(
         redirect.starts_with("https://localhost/end-session?"),
         "{redirect}"

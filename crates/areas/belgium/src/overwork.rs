@@ -8,9 +8,9 @@ use std::sync::{Mutex, OnceLock};
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
+use twb_core::Tx as TwbTx;
 use twb_core::rusqlite::OptionalExtension;
 use twb_core::{Ctx, Date, Dec4, Json, Query, Reader, Result};
-use twb_core::Tx as TwbTx;
 
 /// Old `STRONG_HOURS`.
 pub const STRONG_HOURS: Dec4 = Dec4::from_raw(120_000);
@@ -193,7 +193,6 @@ pub async fn api_note(
         .await?;
     Ok(Json(serde_json::json!({"note": note})))
 }
-
 
 /// The hook of the time area: the note to return after hours were saved.
 pub fn save_note(tx: &TwbTx, user_id: i64, day: Date) -> Result<Option<serde_json::Value>> {

@@ -3,8 +3,8 @@
 
 use std::sync::{Arc, Mutex};
 
-use aes_gcm::aead::{Aead, KeyInit, Nonce};
 use aes_gcm::Aes128Gcm;
+use aes_gcm::aead::{Aead, KeyInit, Nonce};
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
@@ -14,11 +14,11 @@ use axum::{Json, Router};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use hmac::{Hmac, Mac};
+use p256::SecretKey;
+use p256::ecdh::diffie_hellman;
 use p256::ecdsa::signature::Verifier;
 use p256::ecdsa::{Signature, VerifyingKey};
 use p256::elliptic_curve::Generate;
-use p256::ecdh::diffie_hellman;
-use p256::SecretKey;
 use serde_json::{Value, json};
 use sha2::Sha256;
 use twb_core::http::{Method, Request};
@@ -55,7 +55,9 @@ fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {
 }
 
 fn unb64(text: &str) -> Option<Vec<u8>> {
-    URL_SAFE_NO_PAD.decode(text.trim().trim_end_matches('=')).ok()
+    URL_SAFE_NO_PAD
+        .decode(text.trim().trim_end_matches('='))
+        .ok()
 }
 
 fn b64(bytes: &[u8]) -> String {
@@ -119,7 +121,8 @@ async fn push_endpoint(
     body: Bytes,
 ) -> Response {
     // The RFCs: POST, TTL, Content-Encoding: aes128gcm, octet-stream body, VAPID header.
-    let ttl_ok = header(&headers, "ttl").is_some_and(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()));
+    let ttl_ok = header(&headers, "ttl")
+        .is_some_and(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()));
     let encoding_ok = header(&headers, "content-encoding") == Some("aes128gcm");
     let type_ok = header(&headers, "content-type") == Some("application/octet-stream");
     let auth = header(&headers, "authorization").unwrap_or("");
@@ -164,7 +167,10 @@ async fn push_endpoint(
         return StatusCode::BAD_REQUEST.into_response();
     };
     let signing_input = format!("{}.{}", parts[0], parts[1]);
-    if verifying.verify(signing_input.as_bytes(), &signature).is_err() {
+    if verifying
+        .verify(signing_input.as_bytes(), &signature)
+        .is_err()
+    {
         state.lock().unwrap().refused += 1;
         return StatusCode::BAD_REQUEST.into_response();
     }
@@ -192,7 +198,10 @@ async fn push_endpoint(
         Mode::Normal => {
             let mut reply = Json(json!({"ok": true})).into_response();
             *reply.status_mut() = StatusCode::CREATED;
-            reply.headers_mut().insert("location", "https://push.example.test/message/m-1".parse().unwrap());
+            reply.headers_mut().insert(
+                "location",
+                "https://push.example.test/message/m-1".parse().unwrap(),
+            );
             reply
         }
         Mode::Gone410 => StatusCode::GONE.into_response(),
@@ -200,7 +209,9 @@ async fn push_endpoint(
         Mode::TooLarge => StatusCode::PAYLOAD_TOO_LARGE.into_response(),
         Mode::RateLimited => {
             let mut reply = StatusCode::TOO_MANY_REQUESTS.into_response();
-            reply.headers_mut().insert("retry-after", "120".parse().unwrap());
+            reply
+                .headers_mut()
+                .insert("retry-after", "120".parse().unwrap());
             reply
         }
         Mode::Unavailable => StatusCode::SERVICE_UNAVAILABLE.into_response(),
@@ -261,14 +272,15 @@ async fn a_push_message_goes_out_as_aes128gcm_with_vapid_and_is_understood() {
     });
     let sent = push::send_to_user(&app.app, uid, &payload).await.unwrap();
     assert_eq!(sent, 1);
-    let guard = state.lock().unwrap();
-    assert_eq!(guard.refused, 0);
-    assert_eq!(guard.calls.len(), 1);
-    assert_eq!(
-        serde_json::from_slice::<Value>(guard.last_plain.as_ref().unwrap()).unwrap(),
-        payload
-    );
-    drop(guard);
+    {
+        let guard = state.lock().unwrap();
+        assert_eq!(guard.refused, 0);
+        assert_eq!(guard.calls.len(), 1);
+        assert_eq!(
+            serde_json::from_slice::<Value>(guard.last_plain.as_ref().unwrap()).unwrap(),
+            payload
+        );
+    }
     // The row stays and remembers the last use.
     let last_used: Option<twb_core::Instant> = app
         .read(move |r| {
@@ -293,9 +305,10 @@ async fn a_gone_subscription_is_deleted_and_a_temporary_failure_keeps_it() {
         (Mode::TooLarge, false, 0),
     ] {
         let (app, _state, uid, _keys) = setup(mode).await;
-        let sent_now = push::send_to_user(&app.app, uid, &json!({"kind": "note", "message": "Hello"}))
-            .await
-            .unwrap();
+        let sent_now =
+            push::send_to_user(&app.app, uid, &json!({"kind": "note", "message": "Hello"}))
+                .await
+                .unwrap();
         assert_eq!(sent_now, sent);
         let count: i64 = app
             .read(move |r| {
@@ -325,7 +338,11 @@ async fn the_push_service_refuses_a_request_that_breaks_the_rfcs() {
         .send(Request::get("https://push.example.test/push/sub-1"))
         .await
         .unwrap();
-    assert!(reply.status == 405 || reply.status == 404, "{}", reply.status);
+    assert!(
+        reply.status == 405 || reply.status == 404,
+        "{}",
+        reply.status
+    );
     assert!(state.lock().unwrap().calls.is_empty());
 }
 
@@ -355,7 +372,9 @@ async fn the_vapid_keys_are_made_once_and_the_private_key_is_sealed() {
     assert!(stored.starts_with("sealed:v1:"), "{stored}");
     // A push to a person without subscriptions sends nothing and makes no call.
     assert_eq!(
-        push::send_to_user(&app.app, 999, &json!({"title": "x"})).await.unwrap(),
+        push::send_to_user(&app.app, 999, &json!({"title": "x"}))
+            .await
+            .unwrap(),
         0
     );
 }

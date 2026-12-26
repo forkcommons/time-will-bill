@@ -731,7 +731,6 @@ fn notify_mentions(tx: &Tx, comment: &Comment, actor: &User) -> Result<()> {
     Ok(())
 }
 
-
 /// The people to tell by browser push about an `@name` mention, and the note to send.
 /// (Old `notify_mentioned_users`: every active named person, never the author.)
 pub fn mention_push(

@@ -1613,9 +1613,14 @@ async fn the_form_options_carry_the_office_break_rule_and_saves_return_the_overw
             })))
         })
     }
-    let app =
-        TestApp::new(vec![twb_time::area(), twb_approvals::area(), twb_settings::area(), breaks(), notes()])
-            .await;
+    let app = TestApp::new(vec![
+        twb_time::area(),
+        twb_approvals::area(),
+        twb_settings::area(),
+        breaks(),
+        notes(),
+    ])
+    .await;
     let w = seed(&app, Some(100_0000)).await;
     let ann = app.member().await;
 
@@ -1643,7 +1648,10 @@ async fn the_form_options_carry_the_office_break_rule_and_saves_return_the_overw
     assert_eq!(reply.json["notice"]["text"], "Saved. A long day.");
     let id = reply.json["time_entry"]["id"].as_i64().unwrap();
     let updated = ann
-        .patch(&format!("/api/v1/time-entries/{id}"), json!({"notes": "Changed"}))
+        .patch(
+            &format!("/api/v1/time-entries/{id}"),
+            json!({"notes": "Changed"}),
+        )
         .await;
     assert_eq!(updated.status, 200, "{}", updated.json);
     assert_eq!(updated.json["notice"]["level"], "overtime");

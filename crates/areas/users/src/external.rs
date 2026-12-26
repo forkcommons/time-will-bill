@@ -48,6 +48,16 @@ pub struct ExternalProvision {
     pub username: Option<String>,
 }
 
+type IdentityRow = (
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+);
+
 pub struct Provisioned {
     pub user_id: Option<i64>,
     pub created: bool,
@@ -169,15 +179,8 @@ pub fn provision_external(tx: &Tx, input: &ExternalProvision) -> Result<Provisio
     let mut created = false;
     let user_id = match user_id {
         Some(id) => {
-            let (provider_now, ext_issuer, ext_subject, oidc_issuer, oidc_sub, email_now, full_now): (
-                String,
-                Option<String>,
-                Option<String>,
-                Option<String>,
-                Option<String>,
-                Option<String>,
-                Option<String>,
-            ) = tx.query_row(
+            let (provider_now, ext_issuer, ext_subject, oidc_issuer, oidc_sub, email_now, full_now): IdentityRow =
+                tx.query_row(
                 "SELECT auth_provider, external_issuer, external_subject, oidc_issuer, oidc_sub, email, full_name
                  FROM users WHERE id = ?1",
                 [id],
@@ -390,9 +393,11 @@ pub fn would_lock_out_last_admin(
 
 /// The old `role` column of one account.
 pub fn legacy_role(r: &Reader, user_id: i64) -> Result<String> {
-    Ok(r.query_row("SELECT role FROM users WHERE id = ?1", [user_id], |x| {
-        x.get(0)
-    })?)
+    Ok(
+        r.query_row("SELECT role FROM users WHERE id = ?1", [user_id], |x| {
+            x.get(0)
+        })?,
+    )
 }
 
 pub fn set_legacy_role(tx: &Tx, user_id: i64, role: &str) -> Result<()> {
@@ -459,9 +464,8 @@ pub fn sync_group_roles(
         let removing_admin = current_set.contains("admin") || current_set.contains("super_admin");
         let keeps_admin = target_set.contains("admin") || target_set.contains("super_admin");
         let stays_admin = keeps_admin || legacy_role(tx, user_id)? == "admin";
-        let blocked = removing_admin
-            && !stays_admin
-            && would_lock_out_last_admin(tx, user_id, true, false)?;
+        let blocked =
+            removing_admin && !stays_admin && would_lock_out_last_admin(tx, user_id, true, false)?;
         for name in current_set.difference(&target_set) {
             if !mapped_set.contains(*name) {
                 continue;
@@ -490,9 +494,11 @@ pub fn sync_group_roles(
 // ---------------------------------------------------------------- simple reads of an account
 
 pub fn is_user_active(r: &Reader, id: i64) -> Result<bool> {
-    Ok(r.query_row("SELECT is_active FROM users WHERE id = ?1", [id], |x| {
-        x.get(0)
-    })?)
+    Ok(
+        r.query_row("SELECT is_active FROM users WHERE id = ?1", [id], |x| {
+            x.get(0)
+        })?,
+    )
 }
 
 /// Is the account active, and does it need the second step?
@@ -505,9 +511,11 @@ pub fn login_state(r: &Reader, id: i64) -> Result<(bool, bool)> {
 }
 
 pub fn username_of(r: &Reader, id: i64) -> Result<String> {
-    Ok(r.query_row("SELECT username FROM users WHERE id = ?1", [id], |x| {
-        x.get(0)
-    })?)
+    Ok(
+        r.query_row("SELECT username FROM users WHERE id = ?1", [id], |x| {
+            x.get(0)
+        })?,
+    )
 }
 
 pub fn first_active_admin_id(r: &Reader) -> Result<Option<i64>> {
@@ -573,7 +581,9 @@ pub fn sync_ldap_user(tx: &Tx, auth: &LdapAccount) -> Result<Option<i64>> {
              SELECT ?1, id, ?2 FROM roles WHERE name = ?3",
             params![id, now, role],
         )?;
-        tx.log(Change::created("user", id, &username).describe("LDAP sign-in created the account"))?;
+        tx.log(
+            Change::created("user", id, &username).describe("LDAP sign-in created the account"),
+        )?;
         if is_event_declared(tx, "user.created") {
             tx.event_for(
                 "user.created",
@@ -678,7 +688,8 @@ pub struct ScimUser {
     pub last_login: Option<Instant>,
 }
 
-const SCIM_COLUMNS: &str = "id, username, email, full_name, is_active, scim_external_id, created_at, last_login";
+const SCIM_COLUMNS: &str =
+    "id, username, email, full_name, is_active, scim_external_id, created_at, last_login";
 
 fn read_scim(row: &rusqlite::Row) -> rusqlite::Result<ScimUser> {
     Ok(ScimUser {

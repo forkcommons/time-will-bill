@@ -1274,12 +1274,12 @@ async fn admin_can_change_member_admin_and_archived_channel_refuses_posts() {
 #[tokio::test]
 async fn a_named_member_in_a_chat_message_gets_a_browser_push_message() {
     use std::sync::{Arc, Mutex};
+    use twb_core::axum::Router;
     use twb_core::axum::body::Bytes;
     use twb_core::axum::extract::State;
     use twb_core::axum::http::{HeaderMap, StatusCode};
     use twb_core::axum::response::{IntoResponse, Response};
     use twb_core::axum::routing::post;
-    use twb_core::axum::Router;
 
     async fn push(
         State(calls): State<Arc<Mutex<usize>>>,

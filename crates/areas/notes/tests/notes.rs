@@ -1193,12 +1193,12 @@ async fn comment_events_go_only_to_people_who_may_see_the_project() {
 #[tokio::test]
 async fn a_named_person_in_a_comment_gets_a_browser_push_message() {
     use std::sync::{Arc, Mutex};
+    use twb_core::axum::Router;
     use twb_core::axum::body::Bytes;
     use twb_core::axum::extract::State;
     use twb_core::axum::http::{HeaderMap, StatusCode};
     use twb_core::axum::response::{IntoResponse, Response};
     use twb_core::axum::routing::post;
-    use twb_core::axum::Router;
 
     async fn push(
         State(calls): State<Arc<Mutex<Vec<HeaderMap>>>>,
@@ -1242,12 +1242,27 @@ async fn a_named_person_in_a_comment_gets_a_browser_push_message() {
         let guard = calls.lock().unwrap();
         assert_eq!(guard.len(), 1);
         let headers = &guard[0];
-        assert!(headers["ttl"].to_str().unwrap().bytes().all(|b| b.is_ascii_digit()));
+        assert!(
+            headers["ttl"]
+                .to_str()
+                .unwrap()
+                .bytes()
+                .all(|b| b.is_ascii_digit())
+        );
         assert_eq!(headers["content-encoding"], "aes128gcm");
-        assert!(headers["authorization"].to_str().unwrap().starts_with("vapid "));
+        assert!(
+            headers["authorization"]
+                .to_str()
+                .unwrap()
+                .starts_with("vapid ")
+        );
     }
     // A comment without a name, and one naming the author, send nothing.
-    post_comment(&ann, json!({"project_id": seeded.project, "content": "No name here"})).await;
+    post_comment(
+        &ann,
+        json!({"project_id": seeded.project, "content": "No name here"}),
+    )
+    .await;
     post_comment(
         &ann,
         json!({"project_id": seeded.project, "content": format!("Note to @{} only", ann.username)}),

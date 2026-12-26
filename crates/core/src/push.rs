@@ -1,25 +1,25 @@
 //! Browser push messages: RFC 8030 delivery, RFC 8291/8188 aes128gcm encryption and RFC 8292 VAPID.
 //! The documents and the examples are in `tools/services/webpush/`. One sender for every area.
 
-use aes_gcm::aead::{Aead, KeyInit, Nonce};
 use aes_gcm::Aes128Gcm;
+use aes_gcm::aead::{Aead, KeyInit, Nonce};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use hmac::{Hmac, Mac};
-use p256::ecdsa::{Signature, SigningKey, signature::Signer};
-use p256::ecdh::diffie_hellman;
-use p256::elliptic_curve::Generate;
 use p256::SecretKey;
+use p256::ecdh::diffie_hellman;
+use p256::ecdsa::{Signature, SigningKey, signature::Signer};
+use p256::elliptic_curve::Generate;
 use rand::RngCore;
 use rusqlite::OptionalExtension;
 use serde_json::Value;
 use sha2::Sha256;
 
+use crate::Instant;
 use crate::app::App;
 use crate::db::Tx;
 use crate::error::{Error, Result};
 use crate::http::{Method, Request};
-use crate::Instant;
 
 pub const PUBLIC_KEY_SETTING: &str = "vapid_public_key";
 pub const PRIVATE_KEY_SETTING: &str = "vapid_private_key";
@@ -45,8 +45,7 @@ fn unb64(text: &str) -> Result<Vec<u8>> {
 }
 
 fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {
-    let mut mac =
-        <Hmac<Sha256> as Mac>::new_from_slice(key).expect("HMAC takes any key length");
+    let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(key).expect("HMAC takes any key length");
     mac.update(data);
     let out = mac.finalize().into_bytes();
     let mut arr = [0u8; 32];
@@ -66,15 +65,9 @@ pub struct Vapid {
 
 /// Reads the VAPID key pair, making and storing one when there is none yet.
 pub fn ensure_keys(tx: &Tx) -> Result<Vapid> {
-    let public: String = tx
-        .setting::<String>(PUBLIC_KEY_SETTING)
-        .unwrap_or_default();
-    let private_text: String = tx
-        .secret_setting(PRIVATE_KEY_SETTING)
-        .unwrap_or_default();
-    let contact: String = tx
-        .setting::<String>(CONTACT_SETTING)
-        .unwrap_or_default();
+    let public: String = tx.setting::<String>(PUBLIC_KEY_SETTING).unwrap_or_default();
+    let private_text: String = tx.secret_setting(PRIVATE_KEY_SETTING).unwrap_or_default();
+    let contact: String = tx.setting::<String>(CONTACT_SETTING).unwrap_or_default();
     if !public.trim().is_empty() && !private_text.trim().is_empty() {
         let private = unb64(&private_text)?;
         if private.len() == 32 {
@@ -149,16 +142,14 @@ pub fn encrypt_with(
 }
 
 /// The `Authorization: vapid t=..., k=...` header value (RFC 8292 §3).
-pub fn vapid_authorization(
-    keys: &Vapid,
-    endpoint: &str,
-    now: Instant,
-) -> Result<String> {
-    let url = url::Url::parse(endpoint).map_err(|_| Error::internal("push endpoint is not a URL"))?;
+pub fn vapid_authorization(keys: &Vapid, endpoint: &str, now: Instant) -> Result<String> {
+    let url =
+        url::Url::parse(endpoint).map_err(|_| Error::internal("push endpoint is not a URL"))?;
     let mut origin = format!(
         "{}://{}",
         url.scheme(),
-        url.host_str().ok_or_else(|| Error::internal("push endpoint has no host"))?
+        url.host_str()
+            .ok_or_else(|| Error::internal("push endpoint has no host"))?
     );
     if let Some(port) = url.port() {
         origin.push_str(&format!(":{port}"));
@@ -202,9 +193,8 @@ async fn subscriptions(app: &App, user_id: i64) -> Result<Vec<Subscription>> {
             let mut q = r.prepare(
                 "SELECT id, endpoint, keys FROM push_subscriptions WHERE user_id = ?1 ORDER BY id",
             )?;
-            let mapped = q.query_map([user_id], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
-            })?;
+            let mapped =
+                q.query_map([user_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
             Ok(mapped.collect::<rusqlite::Result<Vec<_>>>()?)
         })
         .await?;
@@ -253,7 +243,7 @@ pub async fn send_to_user(app: &App, user_id: i64, payload: &Value) -> Result<us
     }
     let body_text = payload_bytes(payload)?;
     let now = app.read(|r| Ok(r.now())).await?;
-    let keys = app.write(|tx| ensure_keys(tx)).await?;
+    let keys = app.write(ensure_keys).await?;
     let mut sent = 0usize;
     for sub in subs {
         let ua_public = match unb64(&sub.p256dh) {
@@ -300,7 +290,11 @@ pub async fn send_to_user(app: &App, user_id: i64, payload: &Value) -> Result<us
                 let endpoint = sub.endpoint.clone();
                 app.write(move |tx| {
                     tx.execute("DELETE FROM push_subscriptions WHERE id = ?1", [id])?;
-                    tx.log(crate::db::Change::deleted("push_subscription", id, &endpoint))?;
+                    tx.log(crate::db::Change::deleted(
+                        "push_subscription",
+                        id,
+                        &endpoint,
+                    ))?;
                     Ok(())
                 })
                 .await?;

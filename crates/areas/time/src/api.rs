@@ -11,7 +11,9 @@ use twb_core::axum::body::{Bytes, to_bytes};
 use twb_core::axum::extract::{FromRequest, Request};
 use twb_core::axum::http::{HeaderMap, StatusCode};
 use twb_core::rusqlite::{OptionalExtension, params};
-use twb_core::{Ctx, Date, Dec4, Error, Instant, Json, Path, Query, Reader, Result, Tx, Upload, User};
+use twb_core::{
+    Ctx, Date, Dec4, Error, Instant, Json, Path, Query, Reader, Result, Tx, Upload, User,
+};
 
 use crate::extras;
 use crate::rules;

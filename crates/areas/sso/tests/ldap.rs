@@ -948,7 +948,6 @@ async fn ldap_uses_tls_for_ldaps_and_starttls_and_checks_the_certificate() {
     assert_eq!(reply.status, 200, "{}", reply.text());
 }
 
-
 #[tokio::test]
 async fn the_login_door_asks_ldap_and_gives_an_api_token() {
     let app = app().await;

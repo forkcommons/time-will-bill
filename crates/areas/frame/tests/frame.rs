@@ -819,12 +819,12 @@ fn the_base_date_helpers_follow_the_old_calendar() {
 #[tokio::test]
 async fn the_reminder_job_sends_browser_push_for_the_people_who_asked() {
     use std::sync::{Arc, Mutex};
+    use twb_core::axum::Router;
     use twb_core::axum::body::Bytes;
     use twb_core::axum::extract::State;
     use twb_core::axum::http::{HeaderMap, StatusCode};
     use twb_core::axum::response::{IntoResponse, Response};
     use twb_core::axum::routing::post;
-    use twb_core::axum::Router;
 
     async fn push(
         State(calls): State<Arc<Mutex<usize>>>,

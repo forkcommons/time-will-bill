@@ -1142,7 +1142,6 @@ pub async fn gps_tracks_handler(c: Ctx, q: Query<ReportQuery>) -> Result<Json<Va
     gps_tracks_api(c, q).await
 }
 
-
 /// After a settings page is saved: choosing the Belgium rule set applies all of its rules.
 pub fn settings_saved(
     tx: &Tx,

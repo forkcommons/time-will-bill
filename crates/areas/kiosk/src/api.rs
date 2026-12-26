@@ -3,10 +3,10 @@
 
 use std::collections::BTreeSet;
 
+use serde::Deserialize;
 use serde::Serialize;
 use serde_json::{Value, json};
 use ts_rs::TS;
-use serde::Deserialize;
 use twb_core::axum::http::StatusCode;
 use twb_core::axum::response::{IntoResponse, Response};
 use twb_core::rusqlite::{OptionalExtension, params};
@@ -769,7 +769,9 @@ pub struct KioskLoginInput {
 
 /// `POST /api/v1/kiosk/login`: quick sign-in for the kiosk (never "remember").
 pub async fn kiosk_login(c: Ctx, Json(input): Json<KioskLoginInput>) -> Result<Response> {
-    let bad = |code: &'static str, message: &'static str| Error::new(StatusCode::FORBIDDEN, code, message);
+    let bad = |code: &'static str, message: &'static str| {
+        Error::new(StatusCode::FORBIDDEN, code, message)
+    };
     let enabled = c
         .read(|r| Ok(r.setting::<bool>("kiosk_mode_enabled").unwrap_or(false)))
         .await?;
@@ -790,7 +792,13 @@ pub async fn kiosk_login(c: Ctx, Json(input): Json<KioskLoginInput>) -> Result<R
     if username.is_empty() {
         return Err(Error::field("username", "Username is required"));
     }
-    let wrong = || Error::new(StatusCode::UNAUTHORIZED, "wrong_login", "Invalid username or password");
+    let wrong = || {
+        Error::new(
+            StatusCode::UNAUTHORIZED,
+            "wrong_login",
+            "Invalid username or password",
+        )
+    };
     let ip = c.ip;
     let (attempt, delay) = c
         .write({
@@ -831,10 +839,11 @@ pub async fn kiosk_login(c: Ctx, Json(input): Json<KioskLoginInput>) -> Result<R
             ));
         };
         let password = input.password.clone();
-        let right =
-            twb_core::tokio::task::spawn_blocking(move || twb_core::auth::verify_password(&password, Some(&hash)))
-                .await
-                .map_err(Error::internal)?;
+        let right = twb_core::tokio::task::spawn_blocking(move || {
+            twb_core::auth::verify_password(&password, Some(&hash))
+        })
+        .await
+        .map_err(Error::internal)?;
         if !right || input.password.is_empty() {
             return Err(wrong());
         }
@@ -849,7 +858,10 @@ pub async fn kiosk_login(c: Ctx, Json(input): Json<KioskLoginInput>) -> Result<R
     let (user, token) = c
         .write(move |tx| {
             tx.execute("DELETE FROM core_login_attempts WHERE id = ?1", [attempt])?;
-            tx.log(twb_core::Change::new("login", "user", id, &username_for_log).describe("Kiosk sign-in"))?;
+            tx.log(
+                twb_core::Change::new("login", "user", id, &username_for_log)
+                    .describe("Kiosk sign-in"),
+            )?;
             let token = twb_core::auth::create_session(tx, id, false)?;
             let user = User::load(tx, id)?.ok_or_else(wrong)?;
             Ok((user, token))

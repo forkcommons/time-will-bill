@@ -505,7 +505,6 @@ pub async fn auth_providers(c: Ctx) -> Result<Json<Value>> {
     })))
 }
 
-
 /// The hook of `POST /api/v1/auth/login`: LDAP checks the name and password when `auth_method`
 /// includes LDAP. When a sign-in service is lost, the last active administrator may still sign in
 /// with a local password (the base checks it).
