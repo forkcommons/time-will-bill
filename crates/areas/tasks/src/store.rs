@@ -385,7 +385,8 @@ pub fn save_task(tx: &Tx, user: Option<&User>, input: TaskSave) -> Result<Task> 
                 default_billable: input.default_billable,
                 custom_fields: None,
             },
-        ),
+        )
+        .map(|(task, _)| task),
     }
 }
 
@@ -1689,7 +1690,12 @@ fn create(tx: &Tx, user: Option<&User>, new: NewTask) -> Result<Task> {
     Ok(task)
 }
 
-fn update(tx: &Tx, user: Option<&User>, id: i64, edit: TaskEdit) -> Result<Task> {
+fn update(
+    tx: &Tx,
+    user: Option<&User>,
+    id: i64,
+    edit: TaskEdit,
+) -> Result<(Task, twb_time::store::MovedHours)> {
     let old = require_raw(tx, id)?;
     if let Some(user) = user {
         let access = access_for(tx, user, &old)?;
@@ -1711,6 +1717,7 @@ fn update(tx: &Tx, user: Option<&User>, id: i64, edit: TaskEdit) -> Result<Task>
     };
     let mut project_id = old.project_id;
     let mut project_changed = false;
+    let mut moved_hours = twb_time::store::MovedHours::default();
     if let Some(pid) = edit.project_id
         && pid != old.project_id
     {
@@ -1842,6 +1849,9 @@ fn update(tx: &Tx, user: Option<&User>, id: i64, edit: TaskEdit) -> Result<Task>
             id,
         ],
     )?;
+    if project_changed {
+        moved_hours = twb_time::store::move_task_hours(tx, id, project_id)?;
+    }
     let diff = match &assignee_change {
         Some(ids) => Some(apply_assignees(tx, id, ids, now)?),
         None => None,
@@ -1892,14 +1902,19 @@ fn update(tx: &Tx, user: Option<&User>, id: i64, edit: TaskEdit) -> Result<Task>
             notify_assigned(tx, &task, actor, &diff.added)?;
         }
     }
-    Ok(task)
+    Ok((task, moved_hours))
 }
 
 pub fn create_task(tx: &Tx, user: &User, new: NewTask) -> Result<Task> {
     create(tx, Some(user), new)
 }
 
-pub fn update_task(tx: &Tx, user: &User, id: i64, edit: TaskEdit) -> Result<Task> {
+pub fn update_task(
+    tx: &Tx,
+    user: &User,
+    id: i64,
+    edit: TaskEdit,
+) -> Result<(Task, twb_time::store::MovedHours)> {
     update(tx, Some(user), id, edit)
 }
 
@@ -1948,6 +1963,24 @@ pub fn assign(tx: &Tx, user: &User, id: i64, ids: &[i64]) -> Result<Task> {
     Ok(task)
 }
 
+/// Rows that may lose their link to a task lose it when the task is deleted. Rows that cannot
+/// exist without the task (its activity history) go with it.
+fn detach_task_links(tx: &Tx, id: i64) -> Result<()> {
+    for statement in [
+        "UPDATE activitywatch_rules SET task_id = NULL WHERE task_id = ?1",
+        "UPDATE pending_activities SET suggested_task_id = NULL WHERE suggested_task_id = ?1",
+        "UPDATE calendar_events SET task_id = NULL WHERE task_id = ?1",
+        "UPDATE time_entry_templates SET task_id = NULL WHERE task_id = ?1",
+        "UPDATE issues SET task_id = NULL WHERE task_id = ?1",
+        "UPDATE focus_sessions SET task_id = NULL WHERE task_id = ?1",
+        "UPDATE recurring_blocks SET task_id = NULL WHERE task_id = ?1",
+        "DELETE FROM task_activities WHERE task_id = ?1",
+    ] {
+        tx.execute(statement, [id])?;
+    }
+    Ok(())
+}
+
 pub fn delete(tx: &Tx, user: &User, id: i64) -> Result<()> {
     let old = require_raw(tx, id)?;
     let access = access_for(tx, user, &old)?;
@@ -1965,9 +1998,9 @@ pub fn delete(tx: &Tx, user: &User, id: i64) -> Result<()> {
         |x| x.get(0),
     )?;
     if entries > 0 {
-        return Err(Error::conflict(
-            "Cannot delete task with existing time entries",
-        ));
+        return Err(Error::conflict(format!(
+            "This task has {entries} time entries. Move or delete the hours before deleting the task."
+        )));
     }
     let comments: i64 = tx.query_row(
         "SELECT count(*) FROM comments WHERE task_id = ?1",
@@ -1975,10 +2008,11 @@ pub fn delete(tx: &Tx, user: &User, id: i64) -> Result<()> {
         |x| x.get(0),
     )?;
     if comments > 0 {
-        return Err(Error::conflict(
-            "Cannot delete task with existing comments. Delete its comments first.",
-        ));
+        return Err(Error::conflict(format!(
+            "This task has {comments} comments. Delete its comments before deleting the task."
+        )));
     }
+    detach_task_links(tx, id)?;
     tx.execute("DELETE FROM tasks WHERE id = ?1", [id])?;
     tx.log(
         Change::deleted("task", id, &old_task.name)
@@ -3196,6 +3230,10 @@ pub struct BulkResult {
     pub message: String,
     #[ts(optional)]
     pub entries_left: Option<i64>,
+    #[ts(optional)]
+    pub entries_moved: Option<i64>,
+    #[ts(optional)]
+    pub entries_stayed: Option<i64>,
 }
 
 pub struct BulkOutcome {
@@ -3203,6 +3241,8 @@ pub struct BulkOutcome {
     pub skipped: i64,
     pub errors: Vec<String>,
     pub entries_left: Option<i64>,
+    pub entries_moved: Option<i64>,
+    pub entries_stayed: Option<i64>,
 }
 
 impl BulkOutcome {
@@ -3221,6 +3261,8 @@ impl BulkOutcome {
             errors: self.errors,
             message: parts.join(" "),
             entries_left: self.entries_left,
+            entries_moved: self.entries_moved,
+            entries_stayed: self.entries_stayed,
         }
     }
 }
@@ -3246,6 +3288,8 @@ pub fn bulk_delete(tx: &Tx, user: &User, ids: &[i64]) -> Result<BulkOutcome> {
         skipped: 0,
         errors: Vec::new(),
         entries_left: None,
+        entries_moved: None,
+        entries_stayed: None,
     };
     for (id, raw, access) in bulk_targets(tx, user, ids)? {
         if !access.delete {
@@ -3264,7 +3308,7 @@ pub fn bulk_delete(tx: &Tx, user: &User, ids: &[i64]) -> Result<BulkOutcome> {
             outcome.skipped += 1;
             outcome
                 .errors
-                .push(format!("'{}': Has time entries", raw.name));
+                .push(format!("'{}': Has {entries} time entries", raw.name));
             continue;
         }
         let comments: i64 = tx.query_row(
@@ -3274,10 +3318,13 @@ pub fn bulk_delete(tx: &Tx, user: &User, ids: &[i64]) -> Result<BulkOutcome> {
         )?;
         if comments > 0 {
             outcome.skipped += 1;
-            outcome.errors.push(format!("'{}': Has comments", raw.name));
+            outcome
+                .errors
+                .push(format!("'{}': Has {comments} comments", raw.name));
             continue;
         }
         let old_task = get(tx, id, today)?;
+        detach_task_links(tx, id)?;
         match tx.execute("DELETE FROM tasks WHERE id = ?1", [id]) {
             Ok(_) => {}
             Err(rusqlite::Error::SqliteFailure(f, _))
@@ -3319,6 +3366,8 @@ pub fn bulk_status(tx: &Tx, user: &User, ids: &[i64], status: &str) -> Result<Bu
         skipped: 0,
         errors: Vec::new(),
         entries_left: None,
+        entries_moved: None,
+        entries_stayed: None,
     };
     for (id, raw, access) in bulk_targets(tx, user, ids)? {
         let valid = rules::valid_statuses(&columns, raw.project_id);
@@ -3358,6 +3407,8 @@ pub fn bulk_priority(tx: &Tx, user: &User, ids: &[i64], priority: Priority) -> R
         skipped: 0,
         errors: Vec::new(),
         entries_left: None,
+        entries_moved: None,
+        entries_stayed: None,
     };
     for (id, raw, access) in bulk_targets(tx, user, ids)? {
         if !access.edit {
@@ -3398,6 +3449,8 @@ pub fn bulk_due_date(tx: &Tx, user: &User, ids: &[i64], due_date: Date) -> Resul
         skipped: 0,
         errors: Vec::new(),
         entries_left: None,
+        entries_moved: None,
+        entries_stayed: None,
     };
     for (id, _raw, access) in bulk_targets(tx, user, ids)? {
         if !access.edit {
@@ -3442,6 +3495,8 @@ pub fn bulk_assign(tx: &Tx, user: &User, ids: &[i64], assignee_ids: &[i64]) -> R
         skipped: 0,
         errors: Vec::new(),
         entries_left: None,
+        entries_moved: None,
+        entries_stayed: None,
     };
     for (id, _raw, access) in bulk_targets(tx, user, ids)? {
         if !access.assign {
@@ -3505,8 +3560,11 @@ pub fn bulk_move_project(
         skipped: 0,
         errors: Vec::new(),
         entries_left: None,
+        entries_moved: None,
+        entries_stayed: None,
     };
     let mut left = 0i64;
+    let mut moved_hours = 0i64;
     for (id, raw, access) in bulk_targets(tx, user, ids)? {
         if !access.edit {
             outcome.skipped += 1;
@@ -3529,12 +3587,9 @@ pub fn bulk_move_project(
             "UPDATE tasks SET project_id = ?1, milestone_id = ?2, updated_at = ?3 WHERE id = ?4",
             params![project_id, milestone_id, now, id],
         )?;
-        let entries: i64 = tx.query_row(
-            "SELECT count(*) FROM time_entries WHERE task_id = ?1",
-            [id],
-            |x| x.get(0),
-        )?;
-        left += entries;
+        let moved = twb_time::store::move_task_hours(tx, id, project_id)?;
+        moved_hours += moved.moved;
+        left += moved.stayed;
         let task = get(tx, id, today)?;
         tx.log(
             Change::updated("task", id, &task.name)
@@ -3562,6 +3617,8 @@ pub fn bulk_move_project(
     }
     let _ = new_project;
     outcome.entries_left = Some(left);
+    outcome.entries_moved = Some(moved_hours);
+    outcome.entries_stayed = Some(left);
     Ok(outcome)
 }
 

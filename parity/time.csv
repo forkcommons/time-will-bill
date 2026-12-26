@@ -42,9 +42,9 @@ F03990,route:POST /api/v1/timer/start,
 F03991,route:POST /api/v1/timer/stop,
 F03992,route:POST /api/v1/timer/idle-response,
 F03993,route:POST /api/v1/timer/review,
-F03994,route:POST /api/v1/time-entry-approvals/{id}/approve,
-F03995,route:POST /api/v1/time-entry-approvals/{id}/approve,
-F03996,route:POST /api/v1/time-entry-approvals/{id}/approve,client portal approvals use the same approval doors
+F03994,route:POST /api/v1/time-entry-approvals/{approval_id}/approve,one owner: the approvals area
+F03995,route:POST /api/v1/time-entry-approvals/{approval_id}/approve,one owner: the approvals area
+F03996,route:POST /api/v1/time-entry-approvals/{approval_id}/approve,client portal approvals use the same approval doors
 F03997,route:POST /api/v1/time-entry-approvals/bulk-approve,
 F03998,route:POST /api/v1/time-entries/bulk,
 F03999,route:POST /api/v1/time-entries/bulk,
@@ -65,9 +65,9 @@ F04013,route:GET /api/v1/time-entries,
 F04014,route:POST /api/v1/time-entries,
 F04015,screen:/timer/manual,
 F04016,route:GET /api/v1/time-entries,date filters on the overview
-F04017,route:POST /api/v1/time-entry-approvals/{id}/reject,
-F04018,route:POST /api/v1/time-entry-approvals/{id}/reject,
-F04019,route:POST /api/v1/time-entry-approvals/{id}/reject,client portal approvals use the same approval doors
+F04017,route:POST /api/v1/time-entry-approvals/{approval_id}/reject,one owner: the approvals area
+F04018,route:POST /api/v1/time-entry-approvals/{approval_id}/reject,one owner: the approvals area
+F04019,route:POST /api/v1/time-entry-approvals/{approval_id}/reject,client portal approvals use the same approval doors
 F04020,route:POST /api/v1/timer/resume/{entry_id},
 F04021,route:POST /api/v1/timer/set-start,
 F04022,route:POST /api/v1/timer/start,
@@ -276,9 +276,9 @@ F04224,route:POST /api/v1/timer/stop,
 F04225,route:GET /api/v1/time-entries/{id},
 F04226,route:PATCH /api/v1/time-entries/{id},
 F04227,route:PATCH /api/v1/time-entries/{id},
-F04228,route:POST /api/v1/time-entry-approvals/{id}/approve,
-F04229,route:POST /api/v1/time-entry-approvals/{id}/cancel,
-F04230,route:POST /api/v1/time-entry-approvals/{id}/reject,
+F04228,route:POST /api/v1/time-entry-approvals/{approval_id}/approve,one owner: the approvals area
+F04229,route:POST /api/v1/time-entry-approvals/{approval_id}/cancel,one owner: the approvals area
+F04230,route:POST /api/v1/time-entry-approvals/{approval_id}/reject,one owner: the approvals area
 F04231,route:POST /api/v1/timer/start,
 F04232,route:POST /api/v1/timer/start,
 F04233,route:GET /api/v1/timer/status,
@@ -369,7 +369,7 @@ F04317,screen:/timer/manual,
 F04318,route:GET /api/v1/time-entries,
 F04319,screen:/time-entries/:id/edit,
 F04320,screen:/timer/manual,
-F04321,screen:/time-entries,client custom field filter is not carried: custom fields belong to their own area
+F04321,route:GET /api/v1/time-entries;screen:/time-entries;test:twb-time::the_time_list_filters_by_client_custom_fields,client custom field filter on the time entries screen
 F04322,route:GET /api/v1/time-entries,
 F04323,screen:/timer/bulk;route:POST /api/v1/time-entries/bulk-create,
 F04324,screen:/time-entries/:id/edit,
@@ -470,8 +470,8 @@ F04418,merged:F06030,prepaid hours are the bills area
 F04419,merged:F08928,Harvest move-in is the harvest area
 F04420,route:GET /api/v1/time-entries/export/pdf,
 F04421,merged:F01151,dev seed data is the settings area
-F04422,route:POST /api/v1/time-entry-approvals/{id}/approve,
-F04423,none:moving a task's hours belongs to the tasks area,
+F04422,route:POST /api/v1/time-entry-approvals/{approval_id}/approve,one owner: the approvals area
+F04423,route:PUT /api/v1/tasks/{id};test:twb-time::moving_a_task_moves_only_open_hours_and_reprices_them,moving a task's hours; the tasks area calls twb_time::store::move_task_hours
 F04424,merged:F08929,Harvest move-in is the harvest area
 F04425,merged:F08929,Harvest move-in is the harvest area
 F04426,setting:rounding_method,
@@ -602,8 +602,8 @@ F04550,route:POST /api/v1/timesheet/week/remove-row,
 F04551,route:GET /api/v1/timesheet/day,
 F04552,route:POST /api/v1/timesheet/week/remove-row,
 F04553,route:GET /api/v1/timesheet/week,
-F04554,screen:/timesheet,inline new task opens the shared task dialog; the tasks area owns it (not built here)
-F04555,screen:/timesheet/week,inline new task opens the shared task dialog; the tasks area owns it (not built here)
+F04554,screen:/timesheet,+ New task in the day entry opens the task dialog
+F04555,screen:/timesheet/week,+ New task in the week add-row opens the task dialog
 F04556,screen:/timesheet/week,
 F04557,screen:/timesheet,
 F04558,screen:/timesheet/week,

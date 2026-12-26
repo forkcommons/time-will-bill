@@ -117,25 +117,6 @@ pub async fn completion_estimate(
     Ok(Json(serde_json::to_value(result)?))
 }
 
-pub async fn resource_allocation(
-    c: Ctx,
-    Path(project_id): Path<i64>,
-    Query(params): Query<HashMap<String, String>>,
-) -> Result<Json<Value>> {
-    let user = c.user()?;
-    let days = query_days(&params, 30);
-    let result = c
-        .read(move |r| {
-            if !store::can_open_budget(r, &user, project_id)? {
-                return Err(Error::not_found("Project not found"));
-            }
-            store::analyze_resource_allocation(r, &user, project_id, days)?
-                .ok_or_else(|| Error::not_found("Project not found"))
-        })
-        .await?;
-    Ok(Json(serde_json::to_value(result)?))
-}
-
 pub async fn cost_trends(
     c: Ctx,
     Path(project_id): Path<i64>,

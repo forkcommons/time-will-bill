@@ -19,7 +19,7 @@ import {
   t,
   useToast,
 } from "../../kit";
-import { addDays, dayName, hm, overworkLabel, timesheetApi, todayIn, useNow, useTimeZone, weekdayName } from "./parts.tsx";
+import { addDays, dayName, hm, NewTaskDialog, overworkLabel, timesheetApi, todayIn, useNow, useTimeZone, weekdayName } from "./parts.tsx";
 import type { Entry, TaskOption, TimesheetDay as DayView } from "./types/index.ts";
 
 function hmTicking(seconds: number): string {
@@ -54,6 +54,7 @@ export default function TimesheetDayPage() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [newTaskOpen, setNewTaskOpen] = useState(false);
   const tasks = useQuery({
     queryKey: ["timesheet", "tasks", projectId],
     queryFn: () => api.get<{ tasks: TaskOption[] }>(`${timesheetApi}/projects/${projectId}/tasks`),
@@ -320,6 +321,9 @@ export default function TimesheetDayPage() {
               {(tasks.data?.tasks ?? []).map((task) => <option key={task.id} value={task.id}>{task.name}</option>)}
             </select>
           </label>
+          <div>
+            <Button small disabled={!projectId} onClick={() => setNewTaskOpen(true)}>{t("+ New task")}</Button>
+          </div>
           <label className="field">
             <span>{t("Notes")}</span>
             <textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} />
@@ -345,6 +349,16 @@ export default function TimesheetDayPage() {
           </label>
         </Stack>
       </Dialog>
+
+      <NewTaskDialog
+        open={newTaskOpen}
+        projectId={projectId ? Number(projectId) : null}
+        onClose={() => setNewTaskOpen(false)}
+        onCreated={(task) => {
+          setTaskId(String(task.id));
+          void client.invalidateQueries({ queryKey: ["timesheet", "tasks", projectId] });
+        }}
+      />
 
       <ConfirmDelete
         open={deleteOpen}

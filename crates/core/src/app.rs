@@ -376,6 +376,7 @@ impl App {
     }
 
     /// Closes the database connections now (tests remove their folder after this).
+    #[cfg(feature = "testing")]
     pub(crate) fn close_database(&self) {
         self.0.db.close();
     }
