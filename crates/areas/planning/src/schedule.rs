@@ -439,6 +439,7 @@ pub fn board(
     };
     let start = days[0];
     let end = days[days.len() - 1];
+    let scope = user.scope(r)?;
 
     // All active people, plus people that still have an assignment in the range.
     let mut people: Vec<LanePerson> = if can_edit {
@@ -537,11 +538,12 @@ pub fn board(
     // Assignments of the range; a person without "see all" sees only their own.
     let assignments: Vec<RawAssignment> = {
         let mut values: Vec<Sql> = vec![Sql::Text(start.to_string()), Sql::Text(end.to_string())];
-        let mut filter = String::new();
-        if !can_edit {
+        let filter = if !can_edit {
             values.push(Sql::Integer(user.id));
-            filter = " AND a.user_id = ?3".to_owned();
-        }
+            " AND a.user_id = ?3".to_owned()
+        } else {
+            format!(" AND {}", scope.projects("a.project_id"))
+        };
         let mut q = r.prepare(&format!(
             "{ASSIGNMENT_SELECT} WHERE a.start_date <= ?2 AND a.end_date >= ?1{filter}
              ORDER BY a.start_date, a.id"
@@ -562,13 +564,18 @@ pub fn board(
         let mut values: Vec<Sql> = lane_ids.iter().map(|id| Sql::Integer(*id)).collect();
         values.push(Sql::Text(start.to_string()));
         values.push(Sql::Text(end.to_string()));
+        let project_filter = if can_edit {
+            format!(" AND {}", scope.projects("t.project_id"))
+        } else {
+            String::new()
+        };
         let mut q = r.prepare(&format!(
             "SELECT t.id, t.project_id, p.name, p.color, t.name, t.status, t.estimated_hours, t.due_date, ta.user_id
              FROM tasks t JOIN task_assignees ta ON ta.task_id = t.id
              JOIN projects p ON p.id = t.project_id
-             WHERE ta.user_id IN ({}) AND t.due_date >= ? AND t.due_date <= ?
+             WHERE ta.user_id IN ({}) AND t.due_date >= ? AND t.due_date <= ?{project_filter}
              ORDER BY t.due_date, t.id, ta.user_id",
-            vec!["?"; lane_ids.len()].join(",")
+            vec!["?"; lane_ids.len()].join(","),
         ))?;
         let rows = q
             .query_map(params_from_iter(values.iter()), |row| {
@@ -596,12 +603,13 @@ pub fn board(
     }
 
     let milestones: Vec<BoardMilestone> = {
-        let mut q = r.prepare(
+        let mut q = r.prepare(&format!(
             "SELECT m.id, m.project_id, p.name, m.name, m.due_date, m.status
              FROM milestones m JOIN projects p ON p.id = m.project_id
-             WHERE m.due_date IS NOT NULL AND m.due_date >= ?1 AND m.due_date <= ?2
+             WHERE m.due_date IS NOT NULL AND m.due_date >= ?1 AND m.due_date <= ?2 AND {}
              ORDER BY m.due_date, m.id",
-        )?;
+            scope.projects("m.project_id")
+        ))?;
         q.query_map([start, end], |row| {
             Ok(BoardMilestone {
                 id: row.get(0)?,

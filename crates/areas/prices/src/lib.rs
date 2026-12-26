@@ -39,7 +39,7 @@ pub fn area() -> Area {
             )
             .post(
                 "/api/v1/projects/{id}/costs",
-                WRITE.shows(OWN_COST_MONEY),
+                WRITE.shows(OWN_COST_MONEY).takes(OWN_COST_MONEY),
                 api::create_cost,
             )
             .get(
@@ -49,12 +49,12 @@ pub fn area() -> Area {
             )
             .put(
                 "/api/v1/project-costs/{id}",
-                WRITE.shows(OWN_COST_MONEY),
+                WRITE.shows(OWN_COST_MONEY).takes(OWN_COST_MONEY),
                 api::update_cost,
             )
             .patch(
                 "/api/v1/project-costs/{id}",
-                WRITE.shows(OWN_COST_MONEY),
+                WRITE.shows(OWN_COST_MONEY).takes(OWN_COST_MONEY),
                 api::update_cost,
             )
             .delete("/api/v1/project-costs/{id}", WRITE, api::delete_cost)

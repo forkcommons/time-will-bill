@@ -156,16 +156,16 @@ pub fn alerts(
         clauses.push("a.project_id = ?".to_owned());
         values.push(Value::Integer(id));
     } else if !user.is_admin {
-        let ids = if old_scope {
-            own_budget_project_ids(r, user)?
+        if old_scope {
+            let ids = own_budget_project_ids(r, user)?;
+            if ids.is_empty() {
+                return Ok(Vec::new());
+            }
+            let list = ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
+            clauses.push(format!("a.project_id IN ({list})"));
         } else {
-            user.scope(r)?.projects.unwrap_or_default()
-        };
-        if ids.is_empty() {
-            return Ok(Vec::new());
+            clauses.push(user.scope(r)?.projects("a.project_id"));
         }
-        let list = ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
-        clauses.push(format!("a.project_id IN ({list})"));
     }
     alert_rows(r, &clauses.join(" AND "), &values)
 }
@@ -198,17 +198,7 @@ pub fn alert_page(
         clauses.push("a.project_id = ?".to_owned());
         values.push(Value::Integer(id));
     } else if !user.is_admin {
-        let ids = user.scope(r)?.projects.unwrap_or_default();
-        if ids.is_empty() {
-            return Ok(AlertPage {
-                items: Vec::new(),
-                total: 0,
-                page,
-                per_page,
-            });
-        }
-        let list = ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
-        clauses.push(format!("a.project_id IN ({list})"));
+        clauses.push(user.scope(r)?.projects("a.project_id"));
     }
     let condition = clauses.join(" AND ");
     let total: i64 = r.query_row(
@@ -2024,19 +2014,8 @@ pub struct EstimateActuals {
 /// Compare the estimated hours of projects and tasks with the logged hours.
 /// A person without the right to see all projects only gets the projects they may open.
 pub fn estimate_actuals(r: &Reader, user: &User) -> Result<EstimateActuals> {
-    let allowed: Option<Vec<i64>> = if user.is_admin {
-        None
-    } else {
-        Some(user.scope(r)?.projects.unwrap_or_default())
-    };
-    let project_allowed = match &allowed {
-        None => "1=1".to_owned(),
-        Some(ids) if ids.is_empty() => "0=1".to_owned(),
-        Some(ids) => format!(
-            "p.id IN ({})",
-            ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",")
-        ),
-    };
+    let scope = user.scope(r)?;
+    let project_allowed = scope.projects("p.id");
     let mut project_query = r.prepare(&format!(
         "SELECT p.id, p.name, p.estimated_hours FROM projects p
          WHERE p.status <> 'cancelled' AND {project_allowed}
@@ -2045,14 +2024,7 @@ pub fn estimate_actuals(r: &Reader, user: &User) -> Result<EstimateActuals> {
     let projects: Vec<(i64, String, Option<Dec4>)> = project_query
         .query_map([], |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?)))?
         .collect::<twb_core::rusqlite::Result<_>>()?;
-    let task_allowed = match &allowed {
-        None => "1=1".to_owned(),
-        Some(ids) if ids.is_empty() => "0=1".to_owned(),
-        Some(ids) => format!(
-            "t.project_id IN ({})",
-            ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",")
-        ),
-    };
+    let task_allowed = scope.projects("t.project_id");
     let mut task_query = r.prepare(&format!(
         "SELECT t.id, t.name, t.project_id, t.estimated_hours,
                 coalesce((SELECT sum(coalesce(e.duration_seconds, 0)) FROM time_entries e

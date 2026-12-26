@@ -267,21 +267,9 @@ pub fn hours_of(seconds: i64) -> Result<Dec4> {
 }
 
 /// Billable money of a project, as old billable_money. `budget` values fixed fee hours too.
+/// The one rule lives in `twb_prices::money`.
 pub fn billable_money(r: &Reader, raw: &RawProject, budget: bool) -> Result<Dec4> {
-    let mut total = Dec4::ZERO;
-    for e in entry_rows(r, raw.id, budget)? {
-        let (rate, _) = match e.billable_rate {
-            Some(rate) => (rate.round_to(2)?, true),
-            None => configured_rate(r, raw, &e)?,
-        };
-        let hours = if e.billable {
-            hours_of(e.duration_seconds)?
-        } else {
-            Dec4::ZERO
-        };
-        total = total.add(hours.mul(rate)?)?;
-    }
-    Ok(total)
+    twb_prices::money::project_billable_money(r, raw.id, budget)
 }
 
 fn costs_total(r: &Reader, project_id: i64) -> Result<(Dec4, Dec4)> {
@@ -870,6 +858,12 @@ pub fn update(tx: &Tx, user: &User, id: i64, edit: Edit) -> Result<Project> {
     check_mandatory_fields(tx, &custom_fields)?;
     let now = tx.now();
     let status = edit.status.unwrap_or(old_raw.status);
+    if status == Status::Archived
+        && old_raw.status != Status::Archived
+        && !(can_archive(user) || old_raw.created_by == Some(user.id))
+    {
+        return Err(Error::forbidden());
+    }
     let (archived_at, archived_by, archived_reason) = if status == Status::Archived {
         if old_raw.status == Status::Archived {
             (
