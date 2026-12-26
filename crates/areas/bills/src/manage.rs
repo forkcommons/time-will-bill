@@ -364,6 +364,8 @@ pub fn duplicate(tx: &Tx, user: &User, id: i64) -> Result<Invoice> {
                 unit_price: Some(good.unit_price),
                 sku: good.sku,
                 billable: Some(good.billable),
+                currency_code: Some(copy.currency_code.clone()),
+                stock_item_id: None,
             },
             &twb_prices::goods::Place {
                 project_id: None,
