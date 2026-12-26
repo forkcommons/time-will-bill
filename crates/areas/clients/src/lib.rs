@@ -1,15 +1,297 @@
-//! Area `clients`. Not built yet: see crates/areas/README.md.
+//! Clients and contacts: clients, their contacts, notes, files, messages and communication templates.
 
-use twb_core::Area;
+pub mod api;
+pub mod helpers;
+pub mod rules;
+pub mod store;
+
+use twb_core::{Area, Need, Setting};
 
 pub fn area() -> Area {
     Area::new("clients")
+        .module("clients")
+        .routes(|r| {
+            r.get(
+                "/api/v1/clients",
+                Need::signed_in().token("read:clients"),
+                api::list,
+            )
+            .post(
+                "/api/v1/clients",
+                Need::signed_in().token("write:clients"),
+                api::create,
+            )
+            .get("/api/v1/clients/options", Need::signed_in(), api::options)
+            .get(
+                "/api/v1/clients/custom-fields",
+                Need::signed_in(),
+                api::custom_fields,
+            )
+            .get(
+                "/api/v1/clients/reminder-policies",
+                Need::signed_in(),
+                api::reminder_policies,
+            )
+            .get("/api/v1/clients/export.csv", Need::signed_in(), api::export)
+            .post(
+                "/api/v1/clients/bulk-delete",
+                Need::any(&["delete_clients", "delete_all_clients", "delete_own_clients"]),
+                api::bulk_delete,
+            )
+            .post(
+                "/api/v1/clients/bulk-status-change",
+                Need::any(&["edit_clients", "edit_all_clients", "edit_own_clients"]),
+                api::bulk_status,
+            )
+            .get(
+                "/api/v1/clients/attachments/{attachment_id}/download",
+                Need::signed_in(),
+                api::download_attachment,
+            )
+            .delete(
+                "/api/v1/clients/attachments/{attachment_id}",
+                Need::signed_in(),
+                api::delete_attachment,
+            )
+            .get(
+                "/api/v1/clients/{id}",
+                Need::signed_in().token("read:clients"),
+                api::get,
+            )
+            .put(
+                "/api/v1/clients/{id}",
+                Need::signed_in().token("write:clients"),
+                api::update,
+            )
+            .patch(
+                "/api/v1/clients/{id}",
+                Need::signed_in().token("write:clients"),
+                api::update,
+            )
+            .delete(
+                "/api/v1/clients/{id}",
+                Need::signed_in().token("write:clients"),
+                api::delete,
+            )
+            .post(
+                "/api/v1/clients/{id}/archive",
+                Need::signed_in(),
+                api::archive,
+            )
+            .post(
+                "/api/v1/clients/{id}/activate",
+                Need::signed_in(),
+                api::activate,
+            )
+            .post(
+                "/api/v1/clients/{id}/send-portal-password-email",
+                Need::signed_in(),
+                api::send_portal_password_email,
+            )
+            .post(
+                "/api/v1/clients/{id}/invoice-unbilled",
+                Need::signed_in().token("write:invoices"),
+                api::invoice_unbilled,
+            )
+            .get(
+                "/api/v1/clients/{id}/attachments",
+                Need::signed_in(),
+                api::list_attachments,
+            )
+            .post(
+                "/api/v1/clients/{id}/attachments",
+                Need::signed_in(),
+                api::upload_attachment,
+            )
+            .get(
+                "/api/v1/clients/{id}/messages",
+                Need::signed_in(),
+                api::list_messages,
+            )
+            .post(
+                "/api/v1/clients/{id}/messages",
+                Need::signed_in(),
+                api::send_message,
+            )
+            .get(
+                "/api/v1/clients/{id}/messages/poll",
+                Need::signed_in(),
+                api::poll_messages,
+            )
+            .get(
+                "/api/v1/clients/{id}/notes",
+                Need::signed_in().token("read:clients"),
+                api::list_notes,
+            )
+            .post(
+                "/api/v1/clients/{id}/notes",
+                Need::signed_in().token("write:clients"),
+                api::create_note,
+            )
+            .post(
+                "/api/v1/clients/{id}/notes/{note_id}/toggle-important",
+                Need::signed_in(),
+                api::toggle_important,
+            )
+            .get(
+                "/api/v1/client-notes/important",
+                Need::signed_in(),
+                api::important_notes,
+            )
+            .get(
+                "/api/v1/client-notes/recent",
+                Need::signed_in(),
+                api::recent_notes,
+            )
+            .get(
+                "/api/v1/client-notes/user/{user_id}",
+                Need::signed_in(),
+                api::user_notes,
+            )
+            .get(
+                "/api/v1/client-notes/{note_id}",
+                Need::signed_in().token("read:clients"),
+                api::get_note,
+            )
+            .put(
+                "/api/v1/client-notes/{note_id}",
+                Need::signed_in().token("write:clients"),
+                api::update_note,
+            )
+            .patch(
+                "/api/v1/client-notes/{note_id}",
+                Need::signed_in().token("write:clients"),
+                api::update_note,
+            )
+            .delete(
+                "/api/v1/client-notes/{note_id}",
+                Need::signed_in().token("write:clients"),
+                api::delete_note,
+            )
+            // Contacts (module "contacts")
+            .get(
+                "/api/v1/clients/{client_id}/contacts",
+                Need::signed_in().token("read:contacts").module("contacts"),
+                api::list_contacts,
+            )
+            .post(
+                "/api/v1/clients/{client_id}/contacts",
+                Need::signed_in().token("write:contacts").module("contacts"),
+                api::create_contact,
+            )
+            .get(
+                "/api/v1/contacts/{contact_id}",
+                Need::signed_in().token("read:contacts").module("contacts"),
+                api::get_contact,
+            )
+            .put(
+                "/api/v1/contacts/{contact_id}",
+                Need::signed_in().token("write:contacts").module("contacts"),
+                api::update_contact,
+            )
+            .patch(
+                "/api/v1/contacts/{contact_id}",
+                Need::signed_in().token("write:contacts").module("contacts"),
+                api::update_contact,
+            )
+            .delete(
+                "/api/v1/contacts/{contact_id}",
+                Need::signed_in().token("write:contacts").module("contacts"),
+                api::delete_contact,
+            )
+            .post(
+                "/api/v1/contacts/{contact_id}/set-primary",
+                Need::signed_in().module("contacts"),
+                api::set_primary_contact,
+            )
+            .get(
+                "/api/v1/contacts/{contact_id}/communications",
+                Need::signed_in().token("read:contacts").module("contacts"),
+                api::list_communications,
+            )
+            .post(
+                "/api/v1/contacts/{contact_id}/communications",
+                Need::signed_in().token("write:contacts").module("contacts"),
+                api::create_communication,
+            )
+            .get(
+                "/api/v1/communication-templates",
+                Need::signed_in().module("contacts"),
+                api::list_templates,
+            )
+            .post(
+                "/api/v1/communication-templates",
+                Need::signed_in().module("contacts"),
+                api::create_template,
+            )
+            .get(
+                "/api/v1/communication-templates/{id}",
+                Need::signed_in().module("contacts"),
+                api::get_template,
+            )
+            .put(
+                "/api/v1/communication-templates/{id}",
+                Need::signed_in().module("contacts"),
+                api::update_template,
+            )
+        })
+        .settings(&[
+            Setting::int("locked_client_id", "0", "Locked client"),
+            Setting::bool("ui_show_contacts", true, "Show Contacts in the menu").person(),
+        ])
+        .settings_page("contacts", &["ui_show_contacts"])
+        .price_keys(&["default_rate", "estimated_total_cost"])
+        .events(&[
+            "client.created",
+            "client.updated",
+            "client.deleted",
+            "client.archived",
+            "client.activated",
+            "client.attachment.uploaded",
+            "client.attachment.deleted",
+            "client_note.created",
+            "client_note.updated",
+            "client_note.deleted",
+            "client_note.importance_toggled",
+            "contact.created",
+            "contact.updated",
+            "contact.deleted",
+            "client_message.sent",
+        ])
 }
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn the_area_has_its_name() {
-        assert_eq!(super::area().name, "clients");
-    }
-}
+twb_core::export_types!(
+    "clients",
+    store::Client,
+    api::ClientInput,
+    api::ClientChange,
+    store::ClientChoice,
+    store::CustomFieldDef,
+    api::CustomFieldsReply,
+    api::ReminderPoliciesReply,
+    store::ReminderPolicy,
+    store::Attachment,
+    store::ClientProject,
+    store::ClientEntry,
+    store::PrepaidOverview,
+    store::UnbilledPreview,
+    store::ClientDetail,
+    helpers::RenderedLink,
+    store::ClientNote,
+    api::NoteInput,
+    api::NoteChange,
+    store::Contact,
+    api::ContactInput,
+    api::ContactChange,
+    store::Communication,
+    api::CommunicationInput,
+    store::CommunicationTemplate,
+    api::TemplateInput,
+    store::ClientMessage,
+    api::MessageInput,
+    store::BulkResult,
+    api::BulkIds,
+    api::BulkStatusInput,
+    twb_core::Page<store::Client>,
+    twb_core::ListQuery,
+);
