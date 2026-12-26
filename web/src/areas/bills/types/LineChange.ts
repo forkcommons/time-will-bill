@@ -11,4 +11,12 @@ bill_tax_rate: boolean, tax2_applies: boolean | null, vat_category: string | nul
 /**
  * New place in the list, from 0.
  */
-position: number | null, };
+position: number | null, 
+/**
+ * `Some(None)` takes the stock item off the line; left out: unchanged.
+ */
+stock_item_id: number | null, 
+/**
+ * `Some(None)` takes the warehouse off the line; left out: unchanged.
+ */
+warehouse_id: number | null, };

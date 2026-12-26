@@ -3,10 +3,13 @@
 
 pub mod api;
 pub mod approve;
+pub mod body;
 pub mod calc;
 pub mod create;
 pub mod draft;
+pub mod extras;
 pub mod hours;
+pub mod images;
 pub mod lines;
 pub mod manage;
 pub mod math;
@@ -16,6 +19,7 @@ pub mod public_page;
 pub mod send;
 pub mod sent;
 pub mod status;
+pub mod step_one;
 pub mod store;
 pub mod view;
 
@@ -135,6 +139,22 @@ pub fn area() -> Area {
                     write(),
                     api::apply_template,
                 )
+                .get("/api/v1/invoices/{id}/step-1", read(), api::step_one_get)
+                .post(
+                    "/api/v1/invoices/{id}/step-1",
+                    write(),
+                    api::step_one_update,
+                )
+                .put(
+                    "/api/v1/invoices/{id}/step-1",
+                    write(),
+                    api::step_one_update,
+                )
+                .post(
+                    "/api/v1/invoices/step-1/summary",
+                    Need::signed_in().token("read:invoices"),
+                    api::step_one_summary,
+                )
                 .get("/api/v1/invoices/{id}/addable", read(), api::addable)
                 .post("/api/v1/invoices/{id}/add", write(), api::add)
                 .post("/api/v1/invoices/{id}/goods", write(), api::new_good)
@@ -147,6 +167,76 @@ pub fn area() -> Area {
                     "/api/v1/invoices/{id}/costs/{cost}",
                     write(),
                     api::remove_cost,
+                )
+                .get(
+                    "/api/v1/invoices/{id}/costs/not-logged",
+                    read(),
+                    api::not_logged,
+                )
+                .post("/api/v1/invoices/{id}/costs", write(), api::log_cost)
+                .post(
+                    "/api/v1/invoices/{id}/costs/not-logged",
+                    write(),
+                    api::log_missing_cost,
+                )
+                .post(
+                    "/api/v1/invoices/{id}/costs/not-logged/recurring",
+                    write(),
+                    api::make_missing_recurring,
+                )
+                .post("/api/v1/invoices/{id}/costs/link", write(), api::link_costs)
+                .post("/api/v1/invoices/{id}/expenses", write(), api::log_expense)
+                .post(
+                    "/api/v1/invoices/expenses/{expense}/approve",
+                    Need::signed_in().token("write:invoices"),
+                    api::approve_expense,
+                )
+                .get(
+                    "/api/v1/invoices/{id}/costs/{cost}/bill",
+                    read(),
+                    api::cost_bill,
+                )
+                .post(
+                    "/api/v1/invoices/{id}/costs/{cost}/bill",
+                    write(),
+                    api::cost_bill,
+                )
+                .get(
+                    "/api/v1/invoices/{id}/expenses/{expense}/receipt",
+                    read(),
+                    api::expense_receipt,
+                )
+                .post(
+                    "/api/v1/invoices/{id}/expenses/{expense}/receipt",
+                    write(),
+                    api::expense_receipt,
+                )
+                .get("/api/v1/invoices/{id}/images", read(), api::list_images)
+                .post("/api/v1/invoices/{id}/images", write(), api::upload_image)
+                .post(
+                    "/api/v1/invoices/{id}/images/{image}",
+                    write(),
+                    api::update_image,
+                )
+                .post(
+                    "/api/v1/invoices/{id}/images/{image}/delete",
+                    write(),
+                    api::delete_image,
+                )
+                .delete(
+                    "/api/v1/invoices/{id}/images/{image}",
+                    write(),
+                    api::delete_image,
+                )
+                .get(
+                    "/api/v1/invoices/{id}/images/{image}/base64",
+                    read(),
+                    api::image_base64,
+                )
+                .post(
+                    "/api/v1/invoices/{id}/goods/{good}",
+                    write(),
+                    api::update_good,
                 )
                 .delete(
                     "/api/v1/invoices/{id}/expenses/{expense}",
@@ -268,6 +358,13 @@ twb_core::export_types!(
     view::ListFilter,
     hours::BillEntry,
     hours::AddedHours,
+    extras::NotLoggedRow,
+    images::Image,
+    step_one::Warning,
+    step_one::ManualLine,
+    step_one::ProjectChoice,
+    step_one::StepOneView,
+    step_one::StepOneInput,
     approve::Approval,
     approve::Stage,
     send::Link,

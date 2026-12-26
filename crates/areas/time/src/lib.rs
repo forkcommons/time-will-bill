@@ -2,6 +2,7 @@
 //! projects, time entry approvals and focus (Pomodoro) sessions.
 
 pub mod api;
+pub mod billing;
 pub mod extras;
 pub mod idle;
 pub mod rules;

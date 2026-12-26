@@ -4,8 +4,13 @@ import type { Expense } from "./Expense";
 import type { Fee } from "./Fee";
 import type { Good } from "./Good";
 import type { ProjectCost } from "./ProjectCost";
+import type { Warning } from "./Warning";
 
 /**
  * What the first step offers.
  */
-export type WorkOptions = { entries: Array<BillEntry>, costs: Array<ProjectCost>, fees: Array<Fee>, expenses: Array<Expense>, goods: Array<Good>, };
+export type WorkOptions = { entries: Array<BillEntry>, costs: Array<ProjectCost>, fees: Array<Fee>, expenses: Array<Expense>, goods: Array<Good>, 
+/**
+ * What to tell the person before the bill is made.
+ */
+warnings: Array<Warning>, };

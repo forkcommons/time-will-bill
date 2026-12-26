@@ -5267,6 +5267,7 @@ dependencies = [
 name = "twb-bills"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "rusqlite",
  "serde",
  "serde_json",
@@ -5280,7 +5281,9 @@ dependencies = [
  "twb-pdf",
  "twb-prices",
  "twb-settings",
+ "twb-stock",
  "twb-taxes",
+ "twb-time",
  "twb-users",
 ]
 

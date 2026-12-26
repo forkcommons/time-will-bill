@@ -4,7 +4,11 @@ import type { BillEntry } from "./BillEntry";
 /**
  * A line as shown, with what hangs on it.
  */
-export type LineView = { entries: Array<BillEntry>, cost_ids: Array<number>, id: number, invoice_id: number, description: string, quantity: number, unit_price: number, total_amount: number, tax_rate: number | null, tax2_applies: boolean, vat_category: string | null, discount_percent: number, discount_amount: number, position: number, 
+export type LineView = { entries: Array<BillEntry>, cost_ids: Array<number>, 
+/**
+ * What the warehouse of the line has of its stock item, on hand less reserved.
+ */
+stock_left: number | null, id: number, invoice_id: number, description: string, quantity: number, unit_price: number, total_amount: number, tax_rate: number | null, tax2_applies: boolean, vat_category: string | null, discount_percent: number, discount_amount: number, position: number, 
 /**
  * Comma separated ids of the time entries this line bills.
  */
