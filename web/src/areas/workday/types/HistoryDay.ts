@@ -3,4 +3,4 @@ import type { AttendanceBreak } from "./AttendanceBreak";
 import type { Warning } from "./Warning";
 import type { WorkPeriod } from "./WorkPeriod";
 
-export type HistoryDay = { work_date: string, status: string, leave_type_name: string | null, is_locked: boolean, locked_at: string | null, total_work_seconds: number, total_work_hours: number, total_break_seconds: number, total_break_hours: number, compliance_notes: string | null, work_periods: Array<WorkPeriod>, breaks: Array<AttendanceBreak>, warnings: Array<Warning>, };
+export type HistoryDay = { id: number, work_date: string, status: string, leave_type_name: string | null, is_locked: boolean, locked_at: string | null, total_work_seconds: number, total_work_hours: number, total_break_seconds: number, total_break_hours: number, compliance_notes: string | null, work_periods: Array<WorkPeriod>, breaks: Array<AttendanceBreak>, warnings: Array<Warning>, };
