@@ -5774,6 +5774,7 @@ dependencies = [
  "twb-bills",
  "twb-clients",
  "twb-core",
+ "twb-einvoice",
  "twb-projects",
  "twb-settings",
  "twb-tasks",

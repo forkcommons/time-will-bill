@@ -37,15 +37,6 @@ fn safe_filename(input: &str, fallback: &str) -> String {
     }
 }
 
-fn xml_escape(value: &str) -> String {
-    value
-        .replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-        .replace('\'', "&apos;")
-}
-
 fn manifest_row(
     invoice: &sync::InvoiceRow,
     client_vat: &str,
@@ -137,83 +128,75 @@ fn build_zip(entries: &[(String, Vec<u8>)], manifest: &str) -> Result<Vec<u8>> {
 
 fn invoice_ubl(
     invoice: &sync::InvoiceRow,
-    client_vat: &str,
-    client_address: &str,
-    tax_rate: Dec4,
+    vat: &str,
+    address: &str,
+    rate: Dec4,
     currency: &str,
+    tax_amount: Dec4,
     company: &Company,
-) -> String {
-    let lines: String = invoice
+) -> Result<String> {
+    use twb_einvoice::model::{EInvoice, EItem, Party};
+    use twb_einvoice::ubl::{UblOptions, build_invoice};
+    let supplier = Party {
+        name: company.name.clone(),
+        tax_id: (!company.tax_id.is_empty()).then(|| company.tax_id.clone()),
+        street: (!company.street.is_empty()).then(|| company.street.clone()),
+        city: (!company.city.is_empty()).then(|| company.city.clone()),
+        country_code: (!company.country.is_empty()).then(|| company.country.clone()),
+        ..Party::default()
+    };
+    let customer = Party {
+        name: invoice.client_name.clone(),
+        tax_id: (!vat.is_empty()).then(|| vat.to_owned()),
+        address_line: (!address.is_empty()).then(|| address.to_owned()),
+        country_code: Some("BE".to_owned()),
+        ..Party::default()
+    };
+    let items = invoice
         .items
         .iter()
-        .enumerate()
-        .map(|(index, item)| {
-            let line_total = item
+        .map(|item| EItem {
+            description: item.description.clone(),
+            quantity: item.quantity,
+            unit_price: item.unit_price,
+            line_total: item
                 .quantity
                 .mul_round(item.unit_price, 4)
-                .unwrap_or(Dec4::ZERO);
-            format!(
-                "<cac:InvoiceLine><cbc:ID>{}</cbc:ID><cbc:InvoicedQuantity>{}</cbc:InvoicedQuantity><cbc:LineExtensionAmount currencyID=\"{}\">{}</cbc:LineExtensionAmount><cac:Item><cbc:Name>{}</cbc:Name></cac:Item><cac:Price><cbc:PriceAmount currencyID=\"{}\">{}</cbc:PriceAmount></cac:Price></cac:InvoiceLine>",
-                index + 1,
-                item.quantity,
-                currency,
-                money(line_total),
-                xml_escape(&item.description),
-                currency,
-                money(item.unit_price),
-            )
+                .unwrap_or(Dec4::ZERO),
+            tax_rate: Some(rate),
+            ..EItem::default()
         })
         .collect();
-    format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Invoice xmlns=\"urn:oasis:names:specification:ubl:schema:xsd:Invoice-2\" xmlns:cac=\"urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2\" xmlns:cbc=\"urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2\"><cbc:ID>{}</cbc:ID><cbc:IssueDate>{}</cbc:IssueDate><cbc:DueDate>{}</cbc:DueDate><cbc:DocumentCurrencyCode>{}</cbc:DocumentCurrencyCode><cac:AccountingSupplierParty><cac:Party><cac:PartyName><cbc:Name>{}</cbc:Name></cac:PartyName><cac:PostalAddress><cbc:StreetName>{}</cbc:StreetName><cbc:CityName>{}</cbc:CityName><cbc:CountrySubentity>{}</cbc:CountrySubentity><cac:Country><cbc:IdentificationCode>{}</cbc:IdentificationCode></cac:Country></cac:PostalAddress><cac:PartyTaxScheme><cbc:CompanyID>{}</cbc:CompanyID></cac:PartyTaxScheme></cac:Party></cac:AccountingSupplierParty><cac:AccountingCustomerParty><cac:Party><cac:PartyName><cbc:Name>{}</cbc:Name></cac:PartyName><cac:PostalAddress><cbc:StreetName>{}</cbc:StreetName><cac:Country><cbc:IdentificationCode>{}</cbc:IdentificationCode></cac:Country></cac:PostalAddress><cac:PartyTaxScheme><cbc:CompanyID>{}</cbc:CompanyID></cac:PartyTaxScheme></cac:Party></cac:AccountingCustomerParty><cac:TaxTotal><cbc:TaxAmount currencyID=\"{}\">{}</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxableAmount currencyID=\"{}\">{}</cbc:TaxableAmount><cbc:TaxAmount currencyID=\"{}\">{}</cbc:TaxAmount><cac:TaxCategory><cbc:Percent>{}</cbc:Percent></cac:TaxCategory></cac:TaxSubtotal></cac:TaxTotal><cac:LegalMonetaryTotal><cbc:LineExtensionAmount currencyID=\"{}\">{}</cbc:LineExtensionAmount><cbc:TaxExclusiveAmount currencyID=\"{}\">{}</cbc:TaxExclusiveAmount><cbc:TaxInclusiveAmount currencyID=\"{}\">{}</cbc:TaxInclusiveAmount><cbc:PayableAmount currencyID=\"{}\">{}</cbc:PayableAmount></cac:LegalMonetaryTotal>{}</Invoice>\n",
-        xml_escape(&invoice.invoice_number),
-        invoice.issue_date,
-        invoice.due_date,
-        xml_escape(currency),
-        xml_escape(&company.name),
-        xml_escape(&company.street),
-        xml_escape(&company.city),
-        xml_escape(&company.province),
-        xml_escape(&company.country),
-        xml_escape(&company.tax_id),
-        xml_escape(&invoice.client_name),
-        xml_escape(client_address),
-        "BE",
-        xml_escape(client_vat),
-        currency,
-        money(
-            invoice
-                .total_amount
-                .sub(invoice.subtotal)
-                .unwrap_or(Dec4::ZERO)
-        ),
-        currency,
-        money(invoice.subtotal),
-        currency,
-        money(
-            invoice
-                .total_amount
-                .sub(invoice.subtotal)
-                .unwrap_or(Dec4::ZERO)
-        ),
-        tax_rate,
-        currency,
-        money(invoice.subtotal),
-        currency,
-        money(invoice.subtotal),
-        currency,
-        money(invoice.total_amount),
-        currency,
-        money(invoice.total_amount),
-        lines,
-    )
+    let xml_invoice = EInvoice {
+        id: invoice.id,
+        number: invoice.invoice_number.clone(),
+        issue_date: Some(invoice.issue_date),
+        due_date: Some(invoice.due_date),
+        currency_code: currency.to_owned(),
+        subtotal: invoice.subtotal,
+        tax_rate: rate,
+        tax_amount,
+        total_amount: invoice.total_amount,
+        notes: invoice.notes.clone(),
+        client_id: Some(invoice.client_id),
+        client_name: invoice.client_name.clone(),
+        items,
+        ..EInvoice::default()
+    };
+    let (xml, _hash) = build_invoice(
+        &xml_invoice,
+        &supplier,
+        &customer,
+        &[],
+        &UblOptions::default(),
+    )?;
+    Ok(xml)
 }
 
 struct Company {
     name: String,
     street: String,
     city: String,
-    province: String,
     country: String,
     tax_id: String,
 }
@@ -226,7 +209,6 @@ async fn load_company(app: &App) -> Company {
                 get("company_name"),
                 get("company_street"),
                 get("company_city"),
-                get("company_provincia"),
                 get("company_country"),
                 get("company_tax_id"),
             ))
@@ -239,10 +221,9 @@ async fn load_company(app: &App) -> Company {
                 String::new(),
                 String::new(),
                 String::new(),
-                String::new(),
             )
         });
-    let (name, street, city, province, country, tax_id) = values;
+    let (name, street, city, country, tax_id) = values;
     Company {
         name: if name.is_empty() {
             "Company".to_owned()
@@ -251,7 +232,6 @@ async fn load_company(app: &App) -> Company {
         },
         street,
         city,
-        province,
         country: if country.is_empty() {
             "BE".to_owned()
         } else {
@@ -414,8 +394,12 @@ pub async fn dexxter_sync(app: &App, integration: &Integration) -> SyncResult {
         manifest_rows.push(manifest_row(invoice, &vat, rate, tax_amount, &currency));
         entries.push((pdf_name.clone(), rendered.bytes));
         if include_ubl {
-            let xml = invoice_ubl(invoice, &vat, &address, rate, &currency, &company);
-            entries.push((format!("{base}.xml"), xml.into_bytes()));
+            match invoice_ubl(
+                invoice, &vat, &address, rate, &currency, tax_amount, &company,
+            ) {
+                Ok(xml) => entries.push((format!("{base}.xml"), xml.into_bytes())),
+                Err(e) => errors.push(format!("{base}: UBL failed ({})", e.message)),
+            }
         }
         exported_ids.push(invoice.id);
     }
@@ -508,66 +492,17 @@ pub async fn dexxter_sync(app: &App, integration: &Integration) -> SyncResult {
     }
 }
 
-fn datev_money(value: Dec4) -> String {
-    value
-        .format(2)
-        .unwrap_or_else(|_| "0.00".to_owned())
-        .replace('.', ",")
-}
-
-fn datev_safe(value: &str, max_len: usize) -> String {
-    value
-        .replace(';', ",")
-        .replace(['\n', '\r'], " ")
-        .trim()
-        .chars()
-        .take(max_len)
+fn datev_invoices(invoices: &[sync::InvoiceRow]) -> Vec<twb_einvoice::datev::DatevInvoice> {
+    invoices
+        .iter()
+        .map(|inv| twb_einvoice::datev::DatevInvoice {
+            total_amount: inv.total_amount,
+            issue_date: Some(inv.issue_date),
+            invoice_number: inv.invoice_number.clone(),
+            id: inv.id,
+            client_name: Some(inv.client_name.clone()),
+        })
         .collect()
-}
-
-fn build_datev_buchungsstapel(
-    invoices: &[sync::InvoiceRow],
-    consultant_number: &str,
-    client_number: &str,
-    account_revenue: &str,
-    account_receivable: &str,
-) -> String {
-    let now = chrono::Utc::now();
-    let fy_start = chrono::NaiveDate::from_ymd_opt(
-        now.format("%Y").to_string().parse::<i32>().unwrap_or(2026),
-        1,
-        1,
-    )
-    .unwrap_or_else(|| chrono::NaiveDate::from_ymd_opt(2026, 1, 1).expect("date"));
-    let header = format!(
-        "\"EXTF\";700;21;\"Buchungsstapel\";7;{};{};4;\"{}\";\"{}\";\"\";\"\";\"Time Will Bill\";1;0\n",
-        now.format("%Y%m%d%H%M%S"),
-        fy_start.format("%Y%m%d"),
-        datev_safe(consultant_number, 7),
-        datev_safe(client_number, 5),
-    );
-    let columns = "Umsatz (ohne Soll/Haben-Kz);Soll/Haben-Kennzeichen;WKZ Umsatz;Kurs;Basis-Umsatz;WKZ Basis-Umsatz;Konto;Gegenkonto (ohne BU-Schlüssel);BU-Schlüssel;Belegdatum;Belegfeld 1;Belegfeld 2;Skonto;Buchungstext;Postensperre;Diverse Adressnummer;Geschäftspartnerbank;Sachverhalt;Zinssperre;Beleglink\n";
-    let mut out = String::new();
-    out.push_str(&header);
-    out.push_str(columns);
-    for invoice in invoices {
-        let belegdatum = format!(
-            "{:02}{:02}",
-            invoice.issue_date.month(),
-            invoice.issue_date.day()
-        );
-        let text = datev_safe(&invoice.client_name, 60);
-        out.push_str(&format!(
-            "{};H;EUR;;;;{};{};;{};{};;;{};;;;;;\n",
-            datev_money(invoice.total_amount),
-            account_revenue,
-            account_receivable,
-            belegdatum,
-            datev_safe(&invoice.invoice_number, 36),
-            text,
-        ));
-    }
-    out
 }
 
 pub async fn datev_sync(app: &App, integration: &Integration) -> SyncResult {
@@ -615,12 +550,13 @@ pub async fn datev_sync(app: &App, integration: &Integration) -> SyncResult {
             invoices.push(inv);
         }
     }
-    let content = build_datev_buchungsstapel(
-        &invoices,
+    let content = twb_einvoice::datev::build_datev_buchungsstapel(
+        &datev_invoices(&invoices),
         &consultant,
         &client,
         &account_revenue,
         &account_receivable,
+        None,
     );
     let now = app.now();
     let filename = format!(

@@ -34,14 +34,14 @@ pub fn string_list(config: &Value, key: &str) -> Vec<String> {
             .collect(),
         Some(Value::String(s)) => {
             let trimmed = s.trim();
-            if trimmed.starts_with('[') {
-                if let Ok(Value::Array(list)) = serde_json::from_str::<Value>(trimmed) {
-                    return list
-                        .iter()
-                        .filter_map(|v| v.as_str().map(|x| x.trim().to_owned()))
-                        .filter(|x| !x.is_empty())
-                        .collect();
-                }
+            if trimmed.starts_with('[')
+                && let Ok(Value::Array(list)) = serde_json::from_str::<Value>(trimmed)
+            {
+                return list
+                    .iter()
+                    .filter_map(|v| v.as_str().map(|x| x.trim().to_owned()))
+                    .filter(|x| !x.is_empty())
+                    .collect();
             }
             s.split(',')
                 .map(|p| p.trim().to_owned())

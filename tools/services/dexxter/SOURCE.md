@@ -20,4 +20,4 @@ No outside request is made; there is no rate limit or error reply. Missing invoi
 
 ## Where the docs leave a doubt
 
-Dexxter upload steps are described on its public site; there is no API contract to verify. The old program used a richer Peppol UBL through the einvoice area; that area is empty in this build, so the XML here is a basic UBL 2.1 invoice with the same totals and lines.
+Dexxter upload steps are described on its public site; there is no API contract to verify. After the rebuild merge the einvoice area is present; the export calls `twb_einvoice::ubl::build_invoice` (Peppol BIS 3 shape) and `twb_einvoice::datev::build_datev_buchungsstapel` instead of local copies.

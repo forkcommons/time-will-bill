@@ -9,6 +9,7 @@ publish.workspace = true
 twb-core.workspace = true
 twb-bills = { path = "../bills" }
 twb-clients = { path = "../clients" }
+twb-einvoice = { path = "../einvoice" }
 twb-projects = { path = "../projects" }
 twb-tasks = { path = "../tasks" }
 twb-time = { path = "../time" }
@@ -29,6 +30,7 @@ zip = { version = "4.6", default-features = false, features = ["deflate-flate2-z
 [dev-dependencies]
 twb-core = { workspace = true, features = ["testing"] }
 twb-clients = { path = "../clients" }
+twb-einvoice = { path = "../einvoice" }
 twb-projects = { path = "../projects" }
 twb-settings = { path = "../settings" }
 twb-tasks = { path = "../tasks" }
