@@ -579,6 +579,78 @@ fn the_doors_that_show_money_without_see_prices_are_the_own_and_approve_doors() 
     assert_eq!(doors, expected);
 }
 
+#[test]
+fn the_doors_that_take_prices_without_see_prices_are_the_own_row_doors() {
+    let out = Command::new(env!("CARGO_BIN_EXE_twb"))
+        .arg("--describe")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let known: Vec<String> = ["price_keys", "cost_keys"]
+        .iter()
+        .flat_map(|part| {
+            v[part]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|k| k.as_str().unwrap().to_owned())
+        })
+        .collect();
+    let mut doors: Vec<String> = Vec::new();
+    for route in v["routes"].as_array().unwrap() {
+        let method = route["method"].as_str().unwrap();
+        let path = route["path"].as_str().unwrap();
+        let takes = route["takes"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+        // A price or cost key is taken out of every write body unless the door names it in `takes`
+        // or `shows`.
+        for key in takes {
+            let key = key.as_str().unwrap();
+            assert!(
+                known.iter().any(|x| x == key),
+                "{method} {path} takes {key}, which is not a price or cost key"
+            );
+        }
+        if takes.iter().any(|k| known.iter().any(|x| x == k)) {
+            assert!(
+                matches!(method, "POST" | "PUT" | "PATCH"),
+                "{method} {path} takes a price key on a reading door"
+            );
+            doors.push(format!("{method} {path}"));
+        }
+    }
+    doors.sort();
+    println!(
+        "Doors that take price or cost keys without see_prices ({}):\n{}",
+        doors.len(),
+        doors.join("\n")
+    );
+    // Only doors that set prices on the person's own rows, or on a row they may approve. A new door
+    // that names `takes` must be added here with its scope test.
+    let expected = [
+        "POST /api/v1/expenses",
+        "PUT /api/v1/expenses/{id}",
+        "PATCH /api/v1/expenses/{id}",
+        "POST /api/v1/mileage",
+        "PUT /api/v1/mileage/{id}",
+        "PATCH /api/v1/mileage/{id}",
+        "POST /api/v1/mileage/gps/{track_id}/expense",
+        "POST /api/v1/per-diems",
+        "PUT /api/v1/per-diems/{id}",
+        "PATCH /api/v1/per-diems/{id}",
+        "POST /api/v1/projects/{id}/costs",
+        "PUT /api/v1/project-costs/{id}",
+        "PATCH /api/v1/project-costs/{id}",
+    ];
+    let mut expected: Vec<String> = expected.iter().map(|s| (*s).to_owned()).collect();
+    expected.sort();
+    assert_eq!(doors, expected);
+}
+
 #[twb_core::tokio::test]
 async fn the_menu_switches_of_expenses_and_goals_hide_in_me_for_the_person_alone() {
     let app = TestApp::new(twb_server::areas()).await;

@@ -513,7 +513,7 @@ fn build_where(r: &Reader, user: &User, filters: &TaskFilters, query: &ListQuery
     if !filters.tags.is_empty() {
         let mut parts = Vec::new();
         for tag in &filters.tags {
-            parts.push("t.tags LIKE ? ESCAPE '\\'".to_owned());
+            parts.push("twb_lower(t.tags) LIKE twb_lower(?) ESCAPE '\\'".to_owned());
             w.values.push(SqlValue::Text(like(tag)));
         }
         w.push(&parts.join(" OR "));
@@ -551,8 +551,10 @@ fn build_where(r: &Reader, user: &User, filters: &TaskFilters, query: &ListQuery
         });
     if let Some(search) = search {
         let pattern = like(search);
-        w.clauses
-            .push("t.name LIKE ? ESCAPE '\\' OR t.description LIKE ? ESCAPE '\\'".to_owned());
+        w.clauses.push(
+            "twb_lower(t.name) LIKE twb_lower(?) ESCAPE '\\' OR twb_lower(t.description) LIKE twb_lower(?) ESCAPE '\\'"
+                .to_owned(),
+        );
         w.values.push(SqlValue::Text(pattern.clone()));
         w.values.push(SqlValue::Text(pattern));
     }
@@ -716,7 +718,7 @@ fn to_task(
         .and_then(|text| serde_json::from_str::<Value>(text).ok())
         .filter(Value::is_object)
         .unwrap_or_else(|| json!({}));
-    let closed = rules::is_closed(&row.status);
+    let closed = rules::is_closed_with(columns, row.project_id, &row.status);
     let is_overdue = row.due_date.is_some_and(|d| today > d) && !closed;
     let assignee_ids: Vec<i64> = assignees.iter().map(|a| a.id).collect();
     let assigned_to = assignee_ids.first().copied();
@@ -1388,46 +1390,43 @@ fn plan_status_change(
     }
     let mut started_at = old.started_at;
     let mut completed_at = old.completed_at;
-    match new_status {
-        "in_progress" => {
-            if old.status == "done" {
-                completed_at = None;
-                if started_at.is_none() {
-                    started_at = Some(now);
-                }
-            } else {
-                let mut q = r.prepare(
-                    "SELECT b.name FROM task_dependencies d JOIN tasks b ON b.id = d.depends_on_id
-                     WHERE d.task_id = ?1 AND b.status NOT IN ('done', 'cancelled') ORDER BY d.id",
-                )?;
-                let names: Vec<String> = q
-                    .query_map([old.id], |x| x.get(0))?
-                    .collect::<rusqlite::Result<_>>()?;
-                if !names.is_empty() {
-                    return Err(Error::invalid(format!(
-                        "Cannot start a blocked task. Waiting on: {}",
-                        names.join(", ")
-                    )));
-                }
+    let old_complete = rules::is_complete(columns, project_id, &old.status);
+    let new_complete = rules::is_complete(columns, project_id, new_status);
+    if new_status == "in_progress" {
+        if old_complete {
+            completed_at = None;
+            if started_at.is_none() {
                 started_at = Some(now);
             }
-        }
-        "done" => {
-            if old.status == "cancelled" {
-                return Err(Error::invalid("Cannot complete a cancelled task"));
+        } else {
+            let mut q = r.prepare(
+                "SELECT b.name FROM task_dependencies d JOIN tasks b ON b.id = d.depends_on_id
+                 WHERE d.task_id = ?1 AND b.status NOT IN ('done', 'cancelled') ORDER BY d.id",
+            )?;
+            let names: Vec<String> = q
+                .query_map([old.id], |x| x.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            if !names.is_empty() {
+                return Err(Error::invalid(format!(
+                    "Cannot start a blocked task. Waiting on: {}",
+                    names.join(", ")
+                )));
             }
+            started_at = Some(now);
+        }
+    } else if new_complete {
+        if old.status == "cancelled" {
+            return Err(Error::invalid("Cannot complete a cancelled task"));
+        }
+        if !old_complete {
             completed_at = Some(now);
         }
-        "cancelled" => {
-            if old.status == "done" {
-                return Err(Error::invalid("Cannot cancel a completed task"));
-            }
+    } else if new_status == "cancelled" {
+        if old_complete {
+            return Err(Error::invalid("Cannot cancel a completed task"));
         }
-        other => {
-            if old.status == "done" && (other == "todo" || other == "review") {
-                completed_at = None;
-            }
-        }
+    } else if old_complete {
+        completed_at = None;
     }
     Ok(StatusPlan {
         status: new_status.to_owned(),
@@ -1437,7 +1436,13 @@ fn plan_status_change(
     })
 }
 
-fn emit_status_events(tx: &Tx, task: &Task, old_status: &str, actor_id: i64) -> Result<()> {
+fn emit_status_events(
+    tx: &Tx,
+    columns: &[StatusColumn],
+    task: &Task,
+    old_status: &str,
+    actor_id: i64,
+) -> Result<()> {
     let payload = json!({
         "id": task.id,
         "task_id": task.id,
@@ -1452,7 +1457,7 @@ fn emit_status_events(tx: &Tx, task: &Task, old_status: &str, actor_id: i64) -> 
         payload.clone(),
         &Audience::new().project(task.project_id),
     )?;
-    if task.status == "done" {
+    if rules::is_complete(columns, task.project_id, &task.status) {
         tx.event_for(
             "task.completed",
             payload,
@@ -1490,7 +1495,7 @@ pub fn change_status(tx: &Tx, user: &User, id: i64, new_status: &str) -> Result<
             .before(&old_task)
             .after(&task),
     )?;
-    emit_status_events(tx, &task, &old.status, user.id)?;
+    emit_status_events(tx, &columns, &task, &old.status, user.id)?;
     Ok(task)
 }
 
@@ -1881,7 +1886,7 @@ fn update(
     )?;
     if status_changed {
         let actor_id = user.map(|u| u.id).unwrap_or(0);
-        emit_status_events(tx, &task, &old.status, actor_id)?;
+        emit_status_events(tx, &columns, &task, &old.status, actor_id)?;
     }
     if let Some(diff) = diff
         && diff.changed
@@ -3376,15 +3381,23 @@ pub fn bulk_status(tx: &Tx, user: &User, ids: &[i64], status: &str) -> Result<Bu
             continue;
         }
         let old_task = get(tx, id, today)?;
-        let completed_at =
-            if raw.status == "done" && matches!(status, "todo" | "review" | "in_progress") {
-                None
-            } else {
-                raw.completed_at
-            };
+        let plan = match plan_status_change(tx, &raw, raw.project_id, status, &columns, now) {
+            Ok(plan) => plan,
+            Err(e) => {
+                outcome.skipped += 1;
+                outcome
+                    .errors
+                    .push(format!("'{}': {}", old_task.name, e.message));
+                continue;
+            }
+        };
+        if !plan.changed {
+            outcome.updated += 1;
+            continue;
+        }
         tx.execute(
-            "UPDATE tasks SET status = ?1, completed_at = ?2, updated_at = ?3 WHERE id = ?4",
-            params![status, completed_at, now, id],
+            "UPDATE tasks SET status = ?1, started_at = ?2, completed_at = ?3, updated_at = ?4 WHERE id = ?5",
+            params![plan.status, plan.started_at, plan.completed_at, now, id],
         )?;
         let task = get(tx, id, today)?;
         tx.log(
@@ -3393,7 +3406,7 @@ pub fn bulk_status(tx: &Tx, user: &User, ids: &[i64], status: &str) -> Result<Bu
                 .before(&old_task)
                 .after(&task),
         )?;
-        emit_status_events(tx, &task, &raw.status, user.id)?;
+        emit_status_events(tx, &columns, &task, &raw.status, user.id)?;
         outcome.updated += 1;
     }
     Ok(outcome)

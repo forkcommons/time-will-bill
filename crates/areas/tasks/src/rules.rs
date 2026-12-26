@@ -257,6 +257,17 @@ pub fn is_closed(status: &str) -> bool {
     status == "done" || status == "cancelled"
 }
 
+/// A status that marks a task as completed: `done`, or a column marked complete.
+pub fn is_complete(columns: &[StatusColumn], project_id: i64, status: &str) -> bool {
+    status == "done"
+        || column_for_status(columns, project_id, status).is_some_and(|c| c.is_complete_state)
+}
+
+/// A status that has finished for this project: completed or cancelled.
+pub fn is_closed_with(columns: &[StatusColumn], project_id: i64, status: &str) -> bool {
+    status == "cancelled" || is_complete(columns, project_id, status)
+}
+
 /// Hours with two decimals, as `Task.total_hours` rounded them.
 pub fn hours(seconds: i64) -> Result<Dec4> {
     Dec4::hours_from_seconds(seconds)?.round_to(2)
