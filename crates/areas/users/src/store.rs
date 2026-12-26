@@ -226,6 +226,7 @@ pub struct SeeAs {
     pub roles: Vec<RoleBrief>,
     pub permissions: Vec<String>,
     pub modules: Vec<String>,
+    pub module_names: Vec<String>,
     pub see_prices: bool,
     pub see_costs: bool,
     pub is_admin: bool,
@@ -270,6 +271,22 @@ pub struct RoleStats {
     pub system_roles: i64,
     pub custom_roles: i64,
     pub assigned_users: i64,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+pub struct RoleOption {
+    pub id: i64,
+    pub name: String,
+    pub description: Option<String>,
+    pub is_system_role: bool,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+pub struct ModuleOption {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub category: String,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -425,6 +442,49 @@ pub fn role_stats(r: &Reader) -> Result<RoleStats> {
         custom_roles: total - system,
         assigned_users,
     })
+}
+
+/// The roles that the actor may give to somebody, for the pickers of the user screens.
+pub fn role_options(r: &Reader, actor: &User) -> Result<Vec<RoleOption>> {
+    let assignable = rules::assignable_role_names(
+        actor,
+        &role_rows(r)?.into_iter().map(|x| x.name).collect::<Vec<_>>(),
+    );
+    let mut q = r.prepare("SELECT id, name, description, is_system_role FROM roles ORDER BY name")?;
+    let rows = q.query_map([], |x| {
+        Ok((
+            x.get::<_, i64>(0)?,
+            x.get::<_, String>(1)?,
+            x.get::<_, Option<String>>(2)?,
+            x.get::<_, bool>(3)?,
+        ))
+    })?;
+    let mut out = Vec::new();
+    for row in rows {
+        let (id, name, description, is_system_role) = row?;
+        if assignable.contains(&name) {
+            out.push(RoleOption {
+                id,
+                name,
+                description,
+                is_system_role,
+            });
+        }
+    }
+    Ok(out)
+}
+
+pub fn module_options() -> Vec<ModuleOption> {
+    modules::MODULES
+        .iter()
+        .filter(|m| m.category != "core")
+        .map(|m| ModuleOption {
+            id: m.id.to_owned(),
+            name: m.name.to_owned(),
+            description: m.description.to_owned(),
+            category: m.category.to_owned(),
+        })
+        .collect()
 }
 
 pub fn role_detail(r: &Reader, id: i64) -> Result<RoleDetailView> {
@@ -1083,7 +1143,9 @@ pub fn update_user(tx: &Tx, actor: &User, id: i64, edit: UserEdit) -> Result<Use
     }
     let roles = if changing_roles {
         for name in &names {
-            rules::user_can_assign_role(actor, name)?;
+            if !target.roles.iter().any(|r| r == name) {
+                rules::user_can_assign_role(actor, name)?;
+            }
         }
         let roles = role_ids_for_names(tx, &names)?;
         if roles.is_empty() {
@@ -1243,7 +1305,9 @@ pub fn set_user_roles(tx: &Tx, actor: &User, target_id: i64, names: &[String]) -
     let old = get_user(tx, target_id)?;
     let roles = role_ids_for_names(tx, names)?;
     for (_, name) in &roles {
-        rules::user_can_assign_role(actor, name)?;
+        if !target.roles.iter().any(|r| r == name) {
+            rules::user_can_assign_role(actor, name)?;
+        }
     }
     let current_has_admin = target.roles.iter().any(|r| r == "admin");
     let new_has_admin = roles.iter().any(|(_, name)| name == "admin");
@@ -2915,6 +2979,10 @@ pub fn see_as(r: &Reader, target_id: i64) -> Result<SeeAs> {
         .filter(|id| modules::is_enabled(id, &disabled, &who))
         .map(str::to_owned)
         .collect();
+    let module_names: Vec<String> = enabled
+        .iter()
+        .filter_map(|id| modules::module(id).map(|m| m.name.to_owned()))
+        .collect();
     Ok(SeeAs {
         user_id: user.id,
         username: user.username.clone(),
@@ -2923,6 +2991,7 @@ pub fn see_as(r: &Reader, target_id: i64) -> Result<SeeAs> {
         roles: role_briefs(r, target_id)?,
         permissions: user.permissions.iter().cloned().collect(),
         modules: enabled,
+        module_names,
         see_prices: user.see_prices(),
         see_costs: user.see_costs(),
         is_admin: user.is_admin,

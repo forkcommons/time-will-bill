@@ -642,6 +642,17 @@ pub async fn role_permissions(
         .map(Json)
 }
 
+pub async fn role_options(c: Ctx) -> Result<Json<Value>> {
+    let actor = c.user()?;
+    let items = c.read(move |r| store::role_options(r, &actor)).await?;
+    Ok(Json(json!({"items": items})))
+}
+
+pub async fn module_options(c: Ctx) -> Result<Json<Value>> {
+    let _ = c.user()?;
+    Ok(Json(json!({"items": store::module_options()})))
+}
+
 pub async fn permissions_list(c: Ctx) -> Result<Json<Value>> {
     let items = c.read(store::permission_rows).await?;
     Ok(Json(json!({"items": items, "total": items.len()})))

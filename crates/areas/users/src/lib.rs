@@ -140,6 +140,16 @@ pub fn area() -> Area {
                 api::create_role,
             )
             .get(
+                "/api/v1/roles/options",
+                Need::signed_in().token("read:users"),
+                api::role_options,
+            )
+            .get(
+                "/api/v1/modules/options",
+                Need::signed_in(),
+                api::module_options,
+            )
+            .get(
                 "/api/v1/roles/{id}",
                 Need::admin_or("view_permissions").token("admin:all"),
                 api::role_detail,
@@ -270,6 +280,8 @@ twb_core::export_types!(
     store::RoleUser,
     store::RoleStats,
     store::ManageRolesView,
+    store::RoleOption,
+    store::ModuleOption,
     store::AnonymizeResult,
     store::ThemeView,
     store::CurrentTheme,
