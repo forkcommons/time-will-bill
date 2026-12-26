@@ -334,7 +334,7 @@ pub async fn reorder_columns(c: Ctx, Json(input): Json<ReorderInput>) -> Result<
 }
 
 pub async fn list_templates(c: Ctx) -> Result<Json<Value>> {
-    let templates = c.read(|r| store::list_templates(r)).await?;
+    let templates = c.read(store::list_templates).await?;
     Ok(Json(json!({ "templates": templates })))
 }
 
