@@ -39,7 +39,7 @@ pub fn office(r: &Reader) -> Result<Office> {
         peppol_transport_mode: text("peppol_transport_mode")?,
         peppol_sml_url: text("peppol_sml_url")?,
         peppol_native_cert_path: text("peppol_native_cert_path")?,
-        peppol_native_key_path: text("peppol_native_key_path")?,
+        peppol_native_key_path: secret("peppol_native_key_path")?,
         peppol_access_point_url: text("peppol_access_point_url")?,
         peppol_access_point_timeout: int("peppol_access_point_timeout")?,
         peppol_access_point_token: secret("peppol_access_point_token")?,

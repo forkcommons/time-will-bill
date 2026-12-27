@@ -34,7 +34,6 @@ export const settingsPages: Area["settingsPages"] = [
       { name: "ai_timeout_seconds", label: t("AI timeout in seconds"), type: "number" },
       { name: "ai_context_limit", label: t("Context limit"), type: "number" },
       { name: "ai_system_prompt", label: t("System prompt"), type: "textarea" },
-      { name: "allow_private_addresses", label: t("Allow addresses in your own network"), type: "switch" },
     ],
   },
 ];

@@ -35,6 +35,11 @@ export function SettingsPage({ page }: { page: SettingsPageDef }) {
           <Form
             fields={page.fields()}
             values={values.data}
+            onClearSecret={async (name) => {
+              await api.put(page.path, { [name]: null });
+              await Promise.all([client.invalidateQueries({ queryKey: ["settings", page.id] }), client.invalidateQueries({ queryKey: ["me"] })]);
+              toast(t("Cleared"));
+            }}
             onSubmit={async (next) => {
               await api.put(page.path, next);
               await Promise.all([client.invalidateQueries({ queryKey: ["settings", page.id] }), client.invalidateQueries({ queryKey: ["me"] })]);

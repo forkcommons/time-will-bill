@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 
 use serde_json::{Map, Value, json};
-use twb_core::rusqlite::{OptionalExtension, params};
+use twb_core::rusqlite::OptionalExtension;
 use twb_core::{Date, Dec4, Error, Instant, Result, Tx};
 use twb_expenses::harvest::{self as eh, CopiedReceipt, ExpenseCheck};
 use twb_prices::fees::FeeInput;
@@ -19,8 +19,6 @@ use crate::report::{
     FeeSide, FeesSide, InvoiceGroups, InvoiceSide, InvoiceTotals, KindCounts, RetainersSide,
     UninvoicedExpenses,
 };
-
-const NO_REMINDER_POLICY_NAME: &str = "Harvest bills: no reminders";
 
 #[derive(Debug, Clone)]
 pub struct FeeCandidate {
@@ -637,32 +635,6 @@ fn invoice_notes(
     }
 }
 
-fn no_reminder_policy_id(tx: &Tx) -> Result<i64> {
-    let found: Option<(i64, bool, bool)> = tx
-        .query_row(
-            "SELECT id, active, is_default FROM reminder_policies WHERE name = ?1",
-            [NO_REMINDER_POLICY_NAME],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-        )
-        .optional()?;
-    if let Some((id, active, is_default)) = found {
-        if !active || is_default {
-            tx.execute(
-                "UPDATE reminder_policies SET active = 1, is_default = 0, updated_at = ?1 WHERE id = ?2",
-                params![tx.now(), id],
-            )?;
-        }
-        return Ok(id);
-    }
-    let now = tx.now();
-    tx.execute(
-        "INSERT INTO reminder_policies (name, active, is_default, created_at, updated_at)
-         VALUES (?1, 1, 0, ?2, ?2)",
-        params![NO_REMINDER_POLICY_NAME, now],
-    )?;
-    Ok(tx.last_insert_rowid())
-}
-
 fn invoice_pdf_data(ctx: &mut Context, harvest_id: &str) -> Option<Value> {
     let entry = ctx
         .files_index
@@ -710,7 +682,6 @@ fn load_invoices(tx: &Tx, ctx: &mut Context) -> Result<Vec<(String, Value, Strin
     let mut policy_id: Option<i64> = None;
     let today = ctx.today;
     let tz = tx.office_zone()?;
-    let now = tx.now();
     let invoices: Vec<Value> = ctx
         .money_raw
         .get("invoices")
@@ -911,44 +882,7 @@ fn load_invoices(tx: &Tx, ctx: &mut Context) -> Result<Vec<(String, Value, Strin
             chrono::NaiveTime::from_hms_opt(0, 0, 0).unwrap(),
             tz,
         )?;
-        tx.execute(
-            "INSERT INTO invoices (invoice_number, project_id, client_name, due_date, created_by, client_id,
-                 client_address, buyer_reference, issue_date, notes, tax_rate, tax2_rate, tax2_compound,
-                 tax2_amount, currency_code, discount_percent, discount_amount, subtotal, tax_amount,
-                 total_amount, amount_paid, payment_status, status, period_start, period_end, printed_number,
-                 created_at, updated_at, integration_metadata)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19,
-                 ?20, 0, 'unpaid', ?21, ?22, ?23, ?24, ?25, ?25, ?26)",
-            params![
-                invoice_number,
-                project_id,
-                client_name,
-                due_date,
-                creator_id,
-                client_id,
-                client_address,
-                buyer_reference,
-                issue_date,
-                notes,
-                tax1,
-                tax2,
-                tax2_compound,
-                tax2_amount,
-                currency,
-                discount_percent,
-                discount_amount,
-                subtotal,
-                tax_amount,
-                total_amount,
-                status,
-                period_start,
-                period_end,
-                printed_number,
-                created_at,
-                metadata
-            ],
-        )?;
-        let invoice_id = tx.last_insert_rowid();
+        let mut import_lines: Vec<twb_bills::import::ImportLine> = Vec::new();
         for (position, line) in lines.iter().enumerate() {
             let quantity_value = line.get("quantity");
             let quantity = if quantity_value.is_none()
@@ -972,34 +906,59 @@ fn load_invoices(tx: &Tx, ctx: &mut Context) -> Result<Vec<(String, Value, Strin
                     position + 1
                 ));
             }
-            tx.execute(
-                "INSERT INTO invoice_items (invoice_id, description, quantity, unit_price, total_amount,
-                     tax_rate, tax2_applies, position, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-                params![
-                    invoice_id,
-                    description,
-                    quantity,
-                    unit_price,
-                    line_amount,
-                    line_tax_rate,
-                    taxed2,
-                    position as i64,
-                    now
-                ],
-            )?;
+            import_lines.push(twb_bills::import::ImportLine {
+                description,
+                quantity,
+                unit_price,
+                total_amount: line_amount,
+                tax_rate: Some(line_tax_rate),
+                tax2_applies: taxed2,
+                position: position as i64,
+            });
         }
-        if status != "draft" {
+        let reminder_policy_id = if status != "draft" {
             if policy_id.is_none() {
-                policy_id = Some(no_reminder_policy_id(tx)?);
+                policy_id = Some(twb_reminders::outside::no_reminder_policy(tx)?);
             }
-            if let Some(policy) = policy_id {
-                tx.execute(
-                    "UPDATE invoices SET reminder_policy_id = ?1 WHERE id = ?2",
-                    params![policy, invoice_id],
-                )?;
-            }
-        }
+            policy_id
+        } else {
+            None
+        };
+        let invoice_id = twb_bills::import::import_invoice(
+            tx,
+            &twb_bills::import::ImportInvoice {
+                invoice_number,
+                printed_number,
+                project_id,
+                client_name,
+                due_date,
+                created_by: creator_id,
+                client_id,
+                client_address,
+                buyer_reference,
+                issue_date,
+                notes,
+                tax_rate: tax1,
+                tax2_rate: tax2,
+                tax2_compound,
+                tax2_amount,
+                currency_code: currency,
+                discount_percent,
+                discount_amount,
+                subtotal,
+                tax_amount,
+                total_amount,
+                status: status.to_owned(),
+                period_start,
+                period_end,
+                reminder_policy_id,
+                integration_metadata: Some(metadata),
+                created_at: Some(created_at),
+                description: Some("Loaded from Harvest".to_owned()),
+                lines: import_lines,
+            },
+        )?
+        .id;
         let mut map_data = invoice_pdf_data(ctx, &harvest_id).unwrap_or_else(|| json!({}));
         if buyer_ref_cut {
             map_data["buyer_reference"] = Value::String(raw_buyer_ref.unwrap_or_default());
@@ -1010,13 +969,6 @@ fn load_invoices(tx: &Tx, ctx: &mut Context) -> Result<Vec<(String, Value, Strin
         };
         ctx.add_map(tx, "invoice", &harvest_id, invoice_id, map_data_opt)?;
         ctx.created.bump("invoices");
-        crate::load::log_created(
-            tx,
-            "invoice",
-            invoice_id,
-            &invoice_number,
-            json!({"harvest_id": harvest_id.clone()}),
-        )?;
         loaded.push((harvest_id, row.clone(), raw_state, invoice_id));
     }
     Ok(loaded)
@@ -1157,24 +1109,26 @@ fn load_payments(tx: &Tx, ctx: &mut Context) -> Result<PaymentsByInvoice> {
             )
         };
         let notes = row.get("notes").and_then(|v| text_value(Some(v), true));
-        tx.execute(
-            "INSERT INTO payments (invoice_id, amount, currency, payment_date, method, reference, notes,
-                 status, received_by, gateway_transaction_id, net_amount, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'completed', NULL, ?8, ?9, ?10, ?10)",
-            params![
+        let payment = twb_payments::import::import_payment(
+            tx,
+            &twb_payments::import::ImportPayment {
                 invoice_id,
                 amount,
-                currency,
+                currency: Some(currency),
                 payment_date,
-                method.unwrap_or_else(|| "other".to_owned()),
+                method: Some(method.unwrap_or_else(|| "other".to_owned())),
                 reference,
                 notes,
+                status: Some("completed".to_owned()),
+                received_by: None,
                 gateway_transaction_id,
-                amount,
-                now
-            ],
+                gateway_fee: None,
+                net_amount: Some(amount),
+                created_at: Some(now),
+                description: Some("Loaded from Harvest".to_owned()),
+            },
         )?;
-        let id = tx.last_insert_rowid();
+        let id = payment.id;
         payments_by_invoice
             .entry(invoice_id)
             .or_default()
@@ -1182,13 +1136,6 @@ fn load_payments(tx: &Tx, ctx: &mut Context) -> Result<PaymentsByInvoice> {
         let map_data = (!payment_data.is_empty()).then_some(Value::Object(payment_data));
         ctx.add_map(tx, "invoice_payment", &harvest_id, id, map_data)?;
         ctx.created.bump("payments");
-        crate::load::log_created(
-            tx,
-            "payment",
-            id,
-            &harvest_id,
-            json!({"invoice_id": invoice_id}),
-        )?;
     }
     Ok(payments_by_invoice)
 }
@@ -1242,14 +1189,22 @@ fn finalize_invoices(
             })
             .or_else(|| payments.iter().filter_map(|(_, d)| *d).max());
         if let Some(date) = paid_date {
-            tx.execute(
-                "UPDATE invoices SET amount_paid = ?1, payment_status = ?2, payment_date = ?3, updated_at = ?4 WHERE id = ?5",
-                params![paid_total, payment_status, date, tx.now(), invoice_id],
+            twb_bills::import::set_payment_state(
+                tx,
+                invoice_id,
+                paid_total,
+                payment_status,
+                Some(date),
+                Some("Payment state loaded from Harvest"),
             )?;
         } else {
-            tx.execute(
-                "UPDATE invoices SET amount_paid = ?1, payment_status = ?2, updated_at = ?3 WHERE id = ?4",
-                params![paid_total, payment_status, tx.now(), invoice_id],
+            twb_bills::import::set_payment_state(
+                tx,
+                invoice_id,
+                paid_total,
+                payment_status,
+                None,
+                Some("Payment state loaded from Harvest"),
             )?;
             let _ = issue_date;
         }
@@ -1377,19 +1332,8 @@ fn run_expenses(tx: &Tx, ctx: &mut Context, copied: &[CopiedReceipt]) -> Result<
     ctx.receipt_missing_ids
         .append(&mut load.receipt_missing_ids);
     // Attach the receipts copied before this transaction.
-    for receipt in copied {
-        if let Some(local_id) = load
-            .map
-            .get(&("expense".to_owned(), receipt.harvest_id.clone()))
-            .copied()
-        {
-            tx.execute(
-                "UPDATE expenses SET receipt_path = ?1, updated_at = ?2 WHERE id = ?3",
-                params![receipt.stored_path, tx.now(), local_id],
-            )?;
-        }
-    }
     let snapshot = load;
+    eh::set_copied_receipts(tx, &snapshot, copied)?;
     apply_counts(&snapshot, ctx);
     for (kind, hid, local_id, data) in additions {
         ctx.add_map(tx, &kind, &hid, local_id, data)?;

@@ -512,6 +512,7 @@ fn base_state() -> LdapState {
 
 async fn configure_ldap(app: &twb_core::testing::TestApp, port: u16) {
     set(app, "auth_method", "ldap").await;
+    set(app, "allow_private_addresses", "true").await;
     set(app, "ldap_host", "127.0.0.1").await;
     set(app, "ldap_port", &port.to_string()).await;
     set(app, "ldap_bind_dn", "cn=reader,dc=example,dc=com").await;

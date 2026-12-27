@@ -12,8 +12,43 @@ pub const NS_RAM: &str =
     "urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100";
 pub const NS_UDT: &str = "urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100";
 pub const NS_QDT: &str = "urn:un:unece:uncefact:data:standard:QualifiedDataType:100";
-pub const FACTURX_GUIDELINE_EN16931: &str =
-    "urn:cen.eu:en16931:2017#compliant#urn:factur-x.eu:1p0:en16931";
+/// The guideline id (BT-24) of the Factur-X EN 16931 profile, as the Factur-X 1.0 specification
+/// lists it. The official EN 16931 check (FX-SCH-A-000556) accepts this value only.
+pub const FACTURX_GUIDELINE_EN16931: &str = "urn:cen.eu:en16931:2017";
+
+/// The Factur-X profile name of a guideline id (BT-24), as the XMP `fx:ConformanceLevel` field
+/// needs it (Factur-X 1.0 specification, "Factur-X profiles").
+pub fn profile_name(guideline_id: &str) -> Option<&'static str> {
+    match guideline_id.trim() {
+        "urn:factur-x.eu:1p0:minimum" => Some("MINIMUM"),
+        "urn:factur-x.eu:1p0:basicwl" => Some("BASIC WL"),
+        "urn:cen.eu:en16931:2017#compliant#urn:factur-x.eu:1p0:basic" => Some("BASIC"),
+        "urn:cen.eu:en16931:2017" => Some("EN 16931"),
+        // The old program wrote this EN 16931 id; still name the profile when reading one.
+        "urn:cen.eu:en16931:2017#compliant#urn:factur-x.eu:1p0:en16931" => Some("EN 16931"),
+        "urn:cen.eu:en16931:2017#conformant#urn:factur-x.eu:1p0:extended" => Some("EXTENDED"),
+        "urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0" => {
+            Some("XRECHNUNG")
+        }
+        _ => None,
+    }
+}
+
+/// The Factur-X profile name decided from the CII document itself: its
+/// `GuidelineSpecifiedDocumentContextParameter/ID` (BT-24).
+pub fn profile_name_of_document(xml: &str) -> Option<&'static str> {
+    let doc = roxmltree::Document::parse(xml).ok()?;
+    let guideline = doc
+        .descendants()
+        .find(|n| {
+            n.is_element() && n.tag_name().name() == "GuidelineSpecifiedDocumentContextParameter"
+        })?
+        .children()
+        .find(|n| n.is_element() && n.tag_name().name() == "ID")?
+        .text()
+        .map(str::trim)?;
+    profile_name(guideline)
+}
 
 fn is_exemption(category: &str) -> bool {
     matches!(category, "E" | "AE" | "K" | "G" | "O")

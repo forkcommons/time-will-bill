@@ -16,6 +16,12 @@ export function PageSettingsForm({ pageId, fields, onSaved }: { pageId: string; 
       key={pageId}
       fields={fields}
       values={q.data}
+      onClearSecret={async (name) => {
+        await api.put(`/api/v1/settings/${pageId}`, { [name]: null });
+        await Promise.all([client.invalidateQueries({ queryKey: ["settings", pageId] }), client.invalidateQueries({ queryKey: ["me"] })]);
+        onSaved?.();
+        toast(t("Cleared"));
+      }}
       onSubmit={async (next) => {
         await api.put(`/api/v1/settings/${pageId}`, next);
         await Promise.all([client.invalidateQueries({ queryKey: ["settings", pageId] }), client.invalidateQueries({ queryKey: ["me"] })]);

@@ -7,6 +7,7 @@ import {
   Data,
   ErrorBox,
   Form,
+  LinkButton,
   Loading,
   PageHead,
   Stack,
@@ -70,6 +71,14 @@ export default function AiSettings() {
           fields={aiFields()}
           values={current}
           submitLabel={t("Save AI Settings")}
+          onClearSecret={async (name) => {
+            await api.put(settingsApi, { [name]: null });
+            await Promise.all([
+              client.invalidateQueries({ queryKey: ["settings", "ai"] }),
+              client.invalidateQueries({ queryKey: ["me"] }),
+            ]);
+            toast(t("Cleared"));
+          }}
           onSubmit={async (next) => {
             await api.put(settingsApi, next);
             await Promise.all([
@@ -79,6 +88,14 @@ export default function AiSettings() {
             toast(t("Saved"));
           }}
         />
+      </Card>
+      <Card title={t("Addresses in your own network")}>
+        <Stack gap="small">
+          <p>{t("The switch for addresses in your own computer or office network is on the Network access page, with the other administrator settings.")}</p>
+          <div>
+            <LinkButton to="/settings/network">{t("Network access")}</LinkButton>
+          </div>
+        </Stack>
       </Card>
       <Card title={t("Test the connection")}>
         <Stack>

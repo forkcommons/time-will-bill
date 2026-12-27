@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use serde_json::{Map, Value, json};
 use twb_core::App;
-use twb_core::http::{Request, Url};
+use twb_core::http::{Redirects, Request, Url};
 
 use crate::fetch::{FetchError, atomic_write_json, real_now_unix};
 
@@ -15,6 +15,7 @@ pub const RETRY_DELAYS: [f64; 2] = [1.0, 2.0];
 pub const DEFAULT_RETRY_AFTER: f64 = 15.0;
 pub const MAX_RETRY_AFTER: f64 = 60.0;
 pub const MAX_FILE_BYTES: usize = 25 * 1024 * 1024;
+pub const MAX_REDIRECTS: u32 = 3;
 pub const BATCH_SIZE: usize = 25;
 pub const PREFIX_BYTES: usize = 512;
 pub const ALLOWED_RECEIPT_EXTENSIONS: [&str; 6] =
@@ -343,7 +344,10 @@ async fn send_with_retries(
         if app.stopping() {
             return Err("Interrupted while waiting to retry file download".to_owned());
         }
-        let request = Request::get(url).header("User-Agent", USER_AGENT);
+        let request = Request::get(url)
+            .header("User-Agent", USER_AGENT)
+            .redirects(Redirects::AtMost(MAX_REDIRECTS))
+            .max_reply(MAX_FILE_BYTES);
         let reply = match app.send(request).await {
             Ok(reply) => reply,
             Err(e) => {
@@ -375,8 +379,15 @@ async fn send_with_retries(
             continue;
         }
         if (300..400).contains(&status) {
-            // Core follows redirects itself; a reply still here is a redirect it did not take.
-            return Err("Invalid redirect URL".to_owned());
+            // Core follows three redirects; a reply still here is a redirect it did not take.
+            let has_location = reply.headers.iter().any(|(name, value)| {
+                name.eq_ignore_ascii_case("location") && !value.trim().is_empty()
+            });
+            return Err(if has_location {
+                "Too many redirects".to_owned()
+            } else {
+                "Invalid redirect URL".to_owned()
+            });
         }
         if !(200..300).contains(&status) {
             if looks_like_html(&reply.body) {

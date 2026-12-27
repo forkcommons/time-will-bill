@@ -238,7 +238,7 @@ pub const OFFICE: &[Setting] = &[
         "",
         "Certificate file for native Peppol",
     ),
-    Setting::text("peppol_native_key_path", "", "Key file for native Peppol"),
+    Setting::secret("peppol_native_key_path", "Key file for native Peppol"),
     Setting::text("peppol_access_point_url", "", "Peppol access point address"),
     Setting::int(
         "peppol_access_point_timeout",
