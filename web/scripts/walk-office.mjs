@@ -16,12 +16,13 @@ function reason(body) {
 export async function makeOffice(call) {
   const failures = [];
   const ids = {};
+  const samples = new Map();
+  let office = null;
   const post = (path, body) => call("POST", path, body);
-  const put = (path, body) => call("PUT", path, body);
   const get = (path) => call("GET", path);
 
   function fail(message) {
-    failures.push(`seed: ${message}`);
+    failures.push(`seed: ${office?.area ? `${office.area}: ` : ""}${message}`);
   }
 
   async function need(reply, what, allowed = [200, 201]) {
@@ -52,7 +53,10 @@ export async function makeOffice(call) {
   async function create(what, path, body, keys, allowed = [200, 201]) {
     const reply = await post(path, body);
     const data = await need(reply, what, allowed);
-    return data ? pick(data, ...keys) : null;
+    if (!data || !keys.length) return data ? 0 : null;
+    const id = pick(data, ...keys);
+    if (id === null) fail(`${what}: the reply has no number at ${keys.join(".")} (it has: ${Object.keys(data).join(", ")})`);
+    return id;
   }
   /** Makes a row only when its parent id is there; otherwise records that it was skipped. */
   async function child(what, dep, depName, path, make, keys, allowed) {
@@ -375,5 +379,34 @@ export async function makeOffice(call) {
     ["recurring_invoice", "id"],
   );
 
-  return { ids, failures };
+  // Read the bills back: each one must be in the state it was made for.
+  for (const [key, want] of [["bill", "draft"], ["billSent", "sent"], ["billForPayment", null], ["billOverdue", "overdue"], ["billCancelled", "cancelled"]]) {
+    if (!ids[key] || !want) continue;
+    const data = await need(await get(`/api/v1/invoices/${ids[key]}`), `bills: reading ${key} back`);
+    const got = data?.invoice?.status ?? data?.status;
+    if (data && got !== want) fail(`bills: ${key} should be ${want}, it is ${got}`);
+  }
+
+  office = {
+    ids,
+    failures,
+    area: "",
+    /** Sample address of a route (as in index.ts) to the address of a real row. */
+    samples,
+    fail,
+    need,
+    pick,
+    post,
+    get,
+    put: (path, body) => call("PUT", path, body),
+    patch: (path, body) => call("PATCH", path, body),
+    del: (path) => call("DELETE", path),
+    make: (what, path, body, ...keys) => create(what, path, body, keys),
+    sample(sample, ...parts) {
+      if (parts.some((p) => p === null || p === undefined)) return;
+      let i = 0;
+      samples.set(sample, sample.replace(/(?<=\/)(\d+|demo-token)(?=\/|$)/g, (m) => String(parts[i++] ?? m)));
+    },
+  };
+  return office;
 }

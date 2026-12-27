@@ -98,6 +98,9 @@ async function settle(page) {
   await waitLoaded(page);
 }
 
+/** The pseudo language wraps every text of the screens in marks; compare without them. */
+const plain = (text) => (text ?? "").replace(/[⟦⟧]/g, "").trim();
+
 /** Internal page links of the page (no API files, no anchors outside the office). */
 async function linksOf(page) {
   return page.evaluate(() => {
@@ -134,7 +137,7 @@ function linkChecker(context) {
       await page.goto(base + target);
       await settle(page);
       await page.evaluate(() => document.fonts.ready);
-      const h1 = ((await page.locator("h1").first().innerText()) ?? "").trim();
+      const h1 = plain(await page.locator("h1").first().innerText());
       const broken = await page.locator(".error-box[role=alert]").count();
       ok = !/^Page not found$/i.test(h1) && !/^Something went wrong$/i.test(h1) && broken === 0;
     } catch {
@@ -153,87 +156,94 @@ function linkChecker(context) {
   };
 }
 
+// Buttons that delete, send, save or end the session are listed, not clicked.
 const SKIP_BUTTON =
-  /\b(delete|remove|send|submit|save|create|add|update|apply|approve|reject|pay|cancel|archive|restore|erase|invite|upload|import|export|download|generate|sync|start|stop|reset|confirm|duplicate|reissue|write|void|accept|convert|acknowledge|assign|deactivate|activate|sign out|log out|sign in|refresh|reload|try again|copy|paste|undo|redo|clear|mark|run|test|connect|disconnect|recalculate|resend|print|preview|close)\b/i;
+  /\b(delete|remove|erase|clear|purge|send|resend|email|submit|save|approve|reject|accept|decline|void|archive|deactivate|revoke|reset|restore|pay|reissue|write off|sign out|log out|see as|stop seeing)\b|\bcancel\b \S/i;
 
-/** Reads what a click changed: a dialog, a menu, another address, or other visible content. */
+/** Reads what a click could change: the address, the document and the look. */
 const snapshot = (page) =>
-  page.evaluate(() => {
-    const visible = (el) => !!el.checkVisibility();
-    const opened = [...document.querySelectorAll("[role=dialog], dialog[open], [role=menu], [role=listbox], .overlay, .popover, .modal, .dialog")].filter(visible).length;
-    return { href: location.href, opened, text: document.body.innerText.length, expanded: document.querySelectorAll("[aria-expanded=true]").length };
-  });
+  page.evaluate(() => ({
+    href: location.href,
+    dom: document.documentElement.getAttribute("data-theme") + document.body.innerHTML,
+    dialogs: [...document.querySelectorAll("[role=dialog], dialog[open], .overlay")].filter((el) => el.checkVisibility()).length,
+    printed: window.twbPrinted ?? 0,
+  }));
 
-/** Clicks the safe buttons of the page: each must open something; the others are listed. */
-async function checkButtons(page, path, way, mode) {
+/** Clicks the safe buttons of the page: each must do something; the others are listed. */
+async function checkButtons(page, path, way) {
   const done = new Set();
-  for (let round = 0; round < 40; round += 1) {
-    const buttons = await page.evaluate(() =>
-      [...document.querySelectorAll("button")].map((b, i) => ({
-        i,
-        text: (b.innerText || "").trim().replace(/\s+/g, " "),
-        name: (b.getAttribute("aria-label") || b.getAttribute("title") || "").trim(),
-        disabled: b.disabled || b.getAttribute("aria-disabled") === "true",
-        title: (b.getAttribute("title") || "").trim(),
-        described: (() => {
-          const ids = (b.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean);
-          return ids.map((id) => document.getElementById(id)?.textContent?.trim() || "").join(" ").trim();
-        })(),
-        visible: !!b.checkVisibility(),
-      })),
-    );
-    const next = buttons.find((b) => b.visible && !done.has(`${b.i}:${b.text}:${b.name}`));
+  let rounds = 0;
+  for (; rounds < 120; rounds += 1) {
+    const buttons = await page.evaluate(() => {
+      const seen = new Map();
+      return [...document.querySelectorAll("button")].map((b, i) => {
+        const text = (b.innerText || "").replace(/[⟦⟧]/g, "").trim().replace(/\s+/g, " ");
+        const name = (b.getAttribute("aria-label") || b.getAttribute("title") || "").replace(/[⟦⟧]/g, "").trim();
+        const nth = seen.get(`${text}|${name}`) ?? 0;
+        seen.set(`${text}|${name}`, nth + 1);
+        const ids = (b.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean);
+        return {
+          i,
+          key: `${text}|${name}|${nth}`,
+          text,
+          name,
+          disabled: b.disabled || b.getAttribute("aria-disabled") === "true",
+          reason: (b.getAttribute("title") || ids.map((id) => document.getElementById(id)?.textContent ?? "").join(" ")).trim(),
+          chosen: ["aria-pressed", "aria-selected"].some((a) => b.getAttribute(a) === "true") || b.hasAttribute("aria-current"),
+          visible: !!b.checkVisibility(),
+        };
+      });
+    });
+    const next = buttons.find((b) => b.visible && !done.has(b.key));
     if (!next) break;
-    const key = `${next.i}:${next.text}:${next.name}`;
-    done.add(key);
+    done.add(next.key);
     const label = next.text || next.name || `button ${next.i}`;
     if (next.disabled) {
-      const reason = next.title || next.described || "";
-      if (!reason) failures.push(`${way} ${path}: button "${label}" is switched off without a reason`);
+      // A pager arrow at its end is its own reason.
+      if (!next.reason && !/^(previous|next|‹|›|←|→|↑|↓|<|>)/i.test(label)) failures.push(`${way} ${path}: button "${label}" is switched off without a reason`);
       continue;
     }
-    if (SKIP_BUTTON.test(label)) {
-      skippedButtons.push(`${way} ${path}: ${label}`);
+    if (SKIP_BUTTON.test(`${label} ${next.name}`)) {
+      skippedButtons.push(`${path}: ${label}`);
       continue;
     }
     const before = await snapshot(page);
+    let effect = false;
+    const mark = () => (effect = true);
+    const events = ["request", "download", "popup", "filechooser"];
+    for (const event of events) page.on(event, mark);
+    const native = (dialog) => {
+      effect = true;
+      void dialog.dismiss().catch(() => {});
+    };
+    page.on("dialog", native);
     try {
       await page.locator("button").nth(next.i).click({ timeout: 2500 });
-    } catch {
-      // A covered or detached button is a fault of the page, not a pass.
-      const now = await snapshot(page);
-      if (now.href === before.href && now.opened === before.opened && now.text === before.text && now.expanded === before.expanded) {
-        failures.push(`${way} ${path}: button "${label}" could not be clicked`);
+      await page.waitForTimeout(250);
+      const after = await snapshot(page);
+      const changed = effect || after.href !== before.href || after.dom !== before.dom || after.printed !== before.printed;
+      if (!changed && !next.chosen) failures.push(`${way} ${path}: button "${label}" opens nothing`);
+      if (after.href !== before.href) {
+        await page.goto(base + path);
+        await settle(page);
+      } else if (after.dialogs > before.dialogs) {
+        await page.keyboard.press("Escape");
+        await page.waitForTimeout(80);
+        if ((await snapshot(page)).dialogs > before.dialogs) {
+          await page.goto(base + path);
+          await settle(page);
+        }
       }
-      continue;
-    }
-    await page.waitForTimeout(200);
-    const after = await snapshot(page);
-    const opened = after.href !== before.href || after.opened !== before.opened || after.expanded !== before.expanded || after.text !== before.text;
-    if (!opened) {
-      failures.push(`${way} ${path}: button "${label}" opens nothing`);
-    }
-    if (after.href !== before.href) {
-      // It went somewhere: the rest of the buttons belong to the old page.
+    } catch (e) {
+      failures.push(`${way} ${path}: button "${label}" could not be clicked (${String(e.message).split("\n")[0]})`);
       await page.goto(base + path);
       await settle(page);
-      break;
+    } finally {
+      for (const event of events) page.off(event, mark);
+      page.off("dialog", native);
     }
-    // Close what the button opened.
-    await page.keyboard.press("Escape").catch(() => {});
-    await page.waitForTimeout(80);
-    const open = await page.locator("[role=dialog], dialog[open], .overlay").filter({ visible: true }).count().catch(() => 0);
-    if (open > before.opened) {
-      const close = page
-        .locator("[role=dialog] button, dialog button, .overlay button")
-        .filter({ hasText: /^(Close|Cancel|Done|×|✕)$/i })
-        .first();
-      if (await close.count().catch(() => 0)) await close.click({ timeout: 1500 }).catch(() => {});
-      await page.keyboard.press("Escape").catch(() => {});
-      await page.waitForTimeout(80);
-    }
-    void mode;
   }
+  if (rounds === 120) failures.push(`${way} ${path}: more than 120 buttons; the rest were not clicked`);
 }
 
 async function visit(page, path, way, data, opts = {}) {
@@ -241,12 +251,16 @@ async function visit(page, path, way, data, opts = {}) {
   const fail = (text) => problems.push(text);
   const mode = opts.mode ?? "admin";
   const expected = opts.expected ?? (() => false);
-  const onConsole = (m) => m.type() === "error" && fail(`console: ${m.text()}`);
+  // A refused or failed request is judged by onResponse below; the browser's line about it says no more.
+  const onConsole = (m) => m.type() === "error" && !/^Failed to load resource:/.test(m.text()) && fail(`console: ${m.text()}`);
+  // The member may meet 403 only on a page that then says in a friendly way that it is not allowed.
+  const refused = [];
   const onError = (e) => fail(`page error: ${e.message}`);
   // Leaving a page cuts what is still open (live updates); that is not a failure.
   const onFailed = (r) => !/ERR_ABORTED/.test(r.failure()?.errorText ?? "") && fail(`request failed: ${r.url()}`);
   const onResponse = async (r) => {
     if (r.status() >= 400) {
+      if (mode === "member" && r.status() === 403) return refused.push(new URL(r.url()).pathname);
       if (!expected(r.status(), new URL(r.url()).pathname)) return fail(`reply ${r.status()}: ${new URL(r.url()).pathname}`);
       return;
     }
@@ -264,6 +278,10 @@ async function visit(page, path, way, data, opts = {}) {
         heading: document.querySelector("h1")?.textContent?.trim() ?? "",
         error: document.querySelector(".error-box[role=alert]")?.textContent?.trim() ?? "",
       }));
+      state.heading = plain(state.heading);
+      if (mode === "member" && state.heading !== "No permission") {
+        for (const url of refused) fail(`member: refused with 403 but the page does not say so: ${url}`);
+      }
       if (!state.heading) fail(`${mode}: the page has no heading`);
       if (state.error) fail(`${mode}: the page says: ${state.error.split("\n")[0]}`);
       if (/^Page not found$/i.test(state.heading)) fail(`${mode}: page not found`);
@@ -291,13 +309,13 @@ async function visit(page, path, way, data, opts = {}) {
       fail(`axe ${v.id}: ${v.help} — ${v.nodes.slice(0, 3).map((n) => n.target.join(" ")).join("; ")}`);
     }
     links = await linksOf(page);
-    if (opts.buttons) await checkButtons(page, path, way, mode);
+    if (opts.buttons) await checkButtons(page, path, way.name);
     if (shots) await page.screenshot({ path: `${shots}/${way.name}${path.replace(/\W+/g, "_") || "_"}.png`, fullPage: true });
   } catch (e) {
     fail(String(e.message ?? e).split("\n")[0]);
   }
   page.removeAllListeners();
-  for (const problem of new Set(problems)) failures.push(`${way} ${path}: ${problem}`);
+  for (const problem of new Set(problems)) failures.push(`${way.name} ${mode} ${path}: ${problem}`);
   return links;
 }
 
@@ -414,6 +432,7 @@ async function contextFor(way, mode) {
   await context.addInitScript((theme) => {
     localStorage.setItem("twb.pseudo", "1");
     localStorage.setItem("twb.theme", theme);
+    window.print = () => (window.twbPrinted = (window.twbPrinted ?? 0) + 1);
   }, way.theme);
   if (mode === "admin") await signIn(context);
   else if (mode === "member") await signIn(context, MEMBER.username, MEMBER.password);
@@ -423,7 +442,13 @@ async function contextFor(way, mode) {
 
 /** Walks a list of paths in one way for one person. */
 async function walkPaths(paths, way, mode, expected, buttons) {
-  const context = await contextFor(way, mode);
+  let context;
+  try {
+    context = await contextFor(way, mode);
+  } catch (e) {
+    failures.push(`${way.name} ${mode}: not walked: ${e.message}`);
+    return;
+  }
   const checker = linkChecker(context);
   const left = [...paths];
   const seen = new Map();
@@ -469,6 +494,15 @@ try {
       }
       for (const path of paths.filter((path) => path.includes(":"))) failures.push(`${path}: the route needs a "sample" address`);
       paths = paths.filter((path) => !path.includes(":"));
+      // In the real program the sample address of a route is exchanged for that of a row the walk made.
+      if (!server) {
+        paths = paths.map((path) => {
+          if (!/\/(\d+|demo-token)(\/|$)/.test(path)) return path;
+          const real = office.samples.get(path);
+          if (!real) failures.push(`seed: no row was made for the page ${path}`);
+          return real ?? path;
+        });
+      }
       await page.close();
     }
     const left = [...paths];

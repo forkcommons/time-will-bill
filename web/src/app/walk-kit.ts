@@ -21,6 +21,13 @@ export interface WalkOffice {
   need(reply: WalkReply, what: string, allowed?: number[]): Promise<WalkJson | null>;
   /** Gives the number at the path through the reply object, or null. */
   pick(body: WalkJson | null, ...keys: string[]): number | null;
+  /** Posts a new row and gives the number at `keys` in the reply, or null (recorded as a failure). */
+  make(what: string, path: string, body: unknown, ...keys: string[]): Promise<number | null>;
+  /**
+   * The real row behind a sample address of a route: each number (or "demo-token") of `sample`
+   * is replaced by the next of `parts`. Nothing is set when a part is missing.
+   */
+  sample(sample: string, ...parts: (number | string | null | undefined)[]): void;
   /** Records a seeding failure (the walk goes on and counts it). */
   fail(message: string): void;
 }

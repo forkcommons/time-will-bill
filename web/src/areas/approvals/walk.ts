@@ -1,24 +1,20 @@
-// For `npm run walk` against a running program: the approval behind the sample address /approvals/1.
-// The time area makes the time entry; this area asks for its approval.
-export async function seed(
-  post: (path: string, body: unknown) => Promise<{ status(): number; json(): Promise<unknown> }>,
-) {
-  const entry = await post("/api/v1/time-entries", {
-    work_date: "2026-03-04",
-    start_time: "2026-03-04T09:00:00Z",
-    end_time: "2026-03-04T10:00:00Z",
-    notes: "Made by the walk.",
-  });
-  if (![200, 201].includes(entry.status())) {
-    throw new Error(`approvals: seeding a time entry failed with ${entry.status()}`);
-  }
-  const reply = (await entry.json()) as { time_entry?: { id?: number }; id?: number };
-  const entryId = reply.time_entry?.id ?? reply.id;
-  if (!entryId) throw new Error("approvals: the time entry reply has no id");
-  const asked = await post(`/api/v1/time-entries/${entryId}/request-approval`, {
+// The time entry of the office that waits for approval.
+import type { WalkOffice } from "../../app/walk-kit.ts";
+
+export async function seed(o: WalkOffice) {
+  if (!o.ids.timeEntry2) return o.fail("the approval: skipped (no time entry)");
+  await o.need(await o.post(`/api/v1/time-entries/${o.ids.timeEntry2}/request-approval`, {
     comment: "Made by the walk.",
-  });
-  if (![200, 201].includes(asked.status())) {
-    throw new Error(`approvals: seeding an approval failed with ${asked.status()}`);
+    ...(o.ids.approver ? { approver_ids: [o.ids.approver] } : {}),
+  }), "asking for approval");
+  const body = await o.need(await o.get("/api/v1/approvals/pending"), "reading the approvals");
+  const list = body && typeof body === "object" && !Array.isArray(body) ? (body.approvals ?? body.items) : body;
+  let id = Array.isArray(list) ? o.pick(list[0] ?? null, "id") : null;
+  if (id === null) {
+    const mine = await o.need(await o.get("/api/v1/approvals/mine"), "reading my approvals");
+    const rows = mine && typeof mine === "object" && !Array.isArray(mine) ? (mine.approvals ?? mine.items) : mine;
+    id = Array.isArray(rows) ? o.pick(rows[0] ?? null, "id") : null;
   }
+  if (id === null) o.fail("the approval is not in the lists");
+  o.sample("/approvals/1", id);
 }
