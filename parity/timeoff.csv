@@ -68,9 +68,9 @@ F10133,test:twb-timeoff::calendar_overlays_and_work_day_checks_use_approved_time
 F10134,route:GET /api/v1/time-off/leave-types;test:twb-timeoff::leave_types_are_made_listed_edited_and_deleted_only_when_free,store::list_leave_types
 F10135,route:POST /api/v1/time-off/requests/{id}/approve;route:POST /api/v1/time-off/requests/{id}/reject;test:twb-timeoff::an_approver_approves_and_rejects_and_other_people_do_not_see_the_request,store::review_request
 F10136,test:twb-timeoff::attendance_sync_helpers_and_the_suggested_leave_time,store::suggested_leave_datetime_local
-F10137,test:twb-timeoff::attendance_sync_helpers_and_the_suggested_leave_time,attendance::sync_all_approved_time_off
-F10138,test:twb-timeoff::attendance_sync_helpers_and_the_suggested_leave_time,attendance::sync_company_holidays
-F10139,test:twb-timeoff::an_approver_approves_and_rejects_and_other_people_do_not_see_the_request;test:twb-timeoff::attendance_sync_helpers_and_the_suggested_leave_time,attendance::sync_time_off_request
+F10137,test:twb-timeoff::attendance_sync_helpers_and_the_suggested_leave_time,twb_workday::store::apply_time_off_attendance (AllApproved)
+F10138,test:twb-timeoff::attendance_sync_helpers_and_the_suggested_leave_time,twb_workday::store::apply_time_off_attendance (Holidays)
+F10139,test:twb-timeoff::an_approver_approves_and_rejects_and_other_people_do_not_see_the_request;test:twb-timeoff::attendance_sync_helpers_and_the_suggested_leave_time,twb_workday::store::apply_time_off_attendance (Request, through the approved event)
 F10140,route:GET /api/v1/time-off/requests/{id}/pdf;screen:/time-off/:id;test:twb-timeoff::the_pdf_form_is_a_pdf_for_the_owner_and_the_approver_only,crate::pdf
 F10141,route:GET /api/v1/time-off/requests/{id};route:GET /api/v1/time-off/requests/{id}/pdf;test:twb-timeoff::an_approver_approves_and_rejects_and_other_people_do_not_see_the_request,"owner, admin or approver sees the row; another person gets 404"
 F10142,route:GET /api/v1/time-off/requests/{id}/pdf;test:twb-timeoff::the_pdf_form_is_a_pdf_for_the_owner_and_the_approver_only,Text sections of the report PDF

@@ -1919,3 +1919,177 @@ pub fn has_overnight_open_workday(r: &Reader, user_id: i64, today: Date) -> Resu
     }
     Ok(false)
 }
+
+// ---------------------------------------------------------------------------
+// Time-off attendance (FIXLIST 118): timeoff asks through events; the attendance
+// tables belong to this area. One public function applies every request.
+
+/// What timeoff asks of the attendance days.
+#[derive(Debug, Clone, Copy)]
+pub enum TimeOffAttendance {
+    /// One approved request marks each of its days absent.
+    Request(i64),
+    /// A cancelled request gives its absent days back.
+    Remove(i64),
+    /// Every approved request, of one person or of all.
+    AllApproved(Option<i64>),
+    /// Enabled company holidays in a date range mark those days holiday.
+    Holidays { start: Date, end: Date },
+}
+
+/// Applies an attendance change asked for by timeoff. Safe to run twice.
+pub fn apply_time_off_attendance(tx: &Tx, work: TimeOffAttendance) -> Result<usize> {
+    match work {
+        TimeOffAttendance::Request(id) => sync_request_attendance(tx, id),
+        TimeOffAttendance::Remove(id) => remove_request_attendance(tx, id),
+        TimeOffAttendance::AllApproved(user_id) => {
+            let ids: Vec<i64> = if let Some(uid) = user_id {
+                let mut q = tx.prepare(
+                    "SELECT id FROM time_off_requests WHERE status = 'approved' AND user_id = ?1 ORDER BY id",
+                )?;
+                q.query_map([uid], |row| row.get(0))?
+                    .collect::<rusqlite::Result<_>>()?
+            } else {
+                let mut q = tx
+                    .prepare("SELECT id FROM time_off_requests WHERE status = 'approved' ORDER BY id")?;
+                q.query_map([], |row| row.get(0))?
+                    .collect::<rusqlite::Result<_>>()?
+            };
+            let mut total = 0usize;
+            for id in ids {
+                total += sync_request_attendance(tx, id)?;
+            }
+            Ok(total)
+        }
+        TimeOffAttendance::Holidays { start, end } => sync_holiday_attendance(tx, start, end),
+    }
+}
+
+fn sync_request_attendance(tx: &Tx, request_id: i64) -> Result<usize> {
+    type Found = (i64, Date, Date, i64, String);
+    let found: Option<Found> = tx
+        .query_row(
+            "SELECT user_id, start_date, end_date, leave_type_id, status FROM time_off_requests WHERE id = ?1",
+            [request_id],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
+            },
+        )
+        .optional()?;
+    let Some((user_id, start, end, leave_type_id, status)) = found else {
+        return Ok(0);
+    };
+    if status != "approved" {
+        return Ok(0);
+    }
+    let now = tx.now();
+    let mut count = 0usize;
+    let span = end.days_since(start).max(0);
+    for i in 0..=span {
+        let day = start.add_days(i);
+        tx.execute(
+            "INSERT INTO daily_attendance_records
+                 (user_id, work_date, status, time_off_request_id, leave_type_id, created_at, updated_at)
+             VALUES (?1, ?2, 'absent', ?3, ?4, ?5, ?5)
+             ON CONFLICT(user_id, work_date) DO UPDATE SET
+                 status = 'absent', time_off_request_id = excluded.time_off_request_id,
+                 leave_type_id = excluded.leave_type_id, updated_at = excluded.updated_at",
+            params![user_id, day, request_id, leave_type_id, now],
+        )?;
+        count += 1;
+    }
+    Ok(count)
+}
+
+fn remove_request_attendance(tx: &Tx, request_id: i64) -> Result<usize> {
+    Ok(tx.execute(
+        "DELETE FROM daily_attendance_records WHERE time_off_request_id = ?1 AND status = 'absent'",
+        [request_id],
+    )?)
+}
+
+fn sync_holiday_attendance(tx: &Tx, start: Date, end: Date) -> Result<usize> {
+    let holidays: Vec<(String, Date, Date)> = {
+        let mut q = tx.prepare(
+            "SELECT name, start_date, end_date FROM company_holidays
+             WHERE enabled = 1 AND end_date >= ?1 AND start_date <= ?2 ORDER BY start_date, id",
+        )?;
+        let rows = q.query_map(params![start, end], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        })?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    let users: Vec<i64> = {
+        let mut q =
+            tx.prepare("SELECT id FROM users WHERE is_active = 1 AND portal_only = 0 ORDER BY id")?;
+        let rows = q.query_map([], |row| row.get(0))?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    let now = tx.now();
+    let mut count = 0usize;
+    for (name, holiday_start, holiday_end) in holidays {
+        let first = if holiday_start < start {
+            start
+        } else {
+            holiday_start
+        };
+        let last = if holiday_end > end { end } else { holiday_end };
+        let span = last.days_since(first).max(0);
+        for i in 0..=span {
+            let day = first.add_days(i);
+            for user_id in &users {
+                let current: Option<String> = tx
+                    .query_row(
+                        "SELECT status FROM daily_attendance_records WHERE user_id = ?1 AND work_date = ?2",
+                        params![user_id, day],
+                        |row| row.get(0),
+                    )
+                    .optional()?;
+                match current.as_deref() {
+                    Some("absent") => continue,
+                    Some(_) => {
+                        tx.execute(
+                            "UPDATE daily_attendance_records
+                             SET status = 'holiday', compliance_notes = ?1, updated_at = ?2
+                             WHERE user_id = ?3 AND work_date = ?4",
+                            params![name, now, user_id, day],
+                        )?;
+                        count += 1;
+                    }
+                    None => {
+                        tx.execute(
+                            "INSERT INTO daily_attendance_records
+                                 (user_id, work_date, status, compliance_notes, created_at, updated_at)
+                             VALUES (?1, ?2, 'holiday', ?3, ?4, ?4)",
+                            params![user_id, day, name, now],
+                        )?;
+                        count += 1;
+                    }
+                }
+            }
+        }
+    }
+    Ok(count)
+}
+
+/// Listener of an approved or cancelled time-off request: keeps the attendance days in step.
+pub(crate) async fn on_time_off_request_changed(app: App, event: Event) -> Result<()> {
+    let Some(id) = event.payload.get("id").and_then(Value::as_i64) else {
+        return Ok(());
+    };
+    let work = if event.name == "time_off.request.approved" {
+        TimeOffAttendance::Request(id)
+    } else if event.name == "time_off.request.cancelled" {
+        TimeOffAttendance::Remove(id)
+    } else {
+        return Ok(());
+    };
+    app.write(move |tx| apply_time_off_attendance(tx, work).map(|_| ()))
+        .await
+}

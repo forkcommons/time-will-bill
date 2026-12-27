@@ -7604,6 +7604,7 @@ dependencies = [
  "ts-rs",
  "twb-core",
  "twb-pdf",
+ "twb-workday",
 ]
 
 [[package]]

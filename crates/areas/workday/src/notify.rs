@@ -267,6 +267,20 @@ pub async fn check_working_time_limits(app: App) -> Result<()> {
         }
         let limits_enabled: bool = tx.setting("hour_limits_enabled").unwrap_or(true);
         store::auto_close_stale_sessions(tx, 18)?;
+        // Old check_working_time_limits: with compliance on, keep the attendance days of approved
+        // time off and company holidays in step (FIXLIST 118: timeoff asks through events).
+        let compliance_enabled: bool = tx.setting("compliance_enabled").unwrap_or(false);
+        if compliance_enabled {
+            let today = tx.today()?;
+            store::apply_time_off_attendance(tx, store::TimeOffAttendance::AllApproved(None))?;
+            store::apply_time_off_attendance(
+                tx,
+                store::TimeOffAttendance::Holidays {
+                    start: today.add_days(-7),
+                    end: today.add_days(365),
+                },
+            )?;
+        }
         if !limits_enabled {
             return Ok(());
         }

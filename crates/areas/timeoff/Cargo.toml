@@ -16,4 +16,5 @@ ts-rs.workspace = true
 
 [dev-dependencies]
 twb-core = { workspace = true, features = ["testing"] }
+twb-workday = { path = "../workday" }
 tokio.workspace = true
