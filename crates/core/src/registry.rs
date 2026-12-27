@@ -376,6 +376,34 @@ impl Listener {
     }
 }
 
+/// A finished bill PDF made by the design area's hook.
+#[derive(Clone, Debug)]
+pub struct PrintedBill {
+    pub bytes: Vec<u8>,
+    pub number: String,
+    pub not_attached: Vec<String>,
+}
+
+/// Future of [`BillPrintHook::render`].
+pub type PrintedFuture = Pin<Box<dyn Future<Output = Result<PrintedBill>> + Send>>;
+
+/// Freezes a bill's design when it leaves draft: `(reference, version_id)`, or `None` when frozen.
+pub type BillFreeze =
+    Arc<dyn Fn(&crate::db::Reader, i64) -> Result<Option<(String, Option<i64>)>> + Send + Sync>;
+/// Prints a bill: program, bill id, page size, whether it goes out now.
+pub type BillRender = Arc<dyn Fn(App, i64, String, bool) -> PrintedFuture + Send + Sync>;
+
+/// What the `design` area adds to `bills`: printing a bill with its chosen template and
+/// freezing that template when the bill leaves draft. `bills` calls it through the registry
+/// so the two areas keep their own layer.
+#[derive(Clone)]
+pub struct BillPrintHook {
+    /// `(reference, version_id)` to freeze on a bill leaving draft, or `None` when frozen.
+    pub freeze: BillFreeze,
+    /// Print the bill with the template it resolves to now.
+    pub render: BillRender,
+}
+
 /// Everything one area brings.
 pub struct Area {
     pub name: &'static str,
@@ -391,6 +419,7 @@ pub struct Area {
     pages: Vec<(&'static str, &'static [&'static str])>,
     second_step: Option<SecondStep>,
     api_hooks: Option<ApiHooks>,
+    bill_print: Option<BillPrintHook>,
     hooks: Option<Hooks>,
     login_check: Option<LoginCheckHook>,
     logout_target: Option<LogoutTarget>,
@@ -414,6 +443,7 @@ impl Area {
             pages: Vec::new(),
             second_step: None,
             api_hooks: None,
+            bill_print: None,
             hooks: None,
             login_check: None,
             logout_target: None,
@@ -425,6 +455,12 @@ impl Area {
     /// The CORS and idempotency rules of the REST API. One area only (`apikeys`).
     pub fn api_hooks(mut self, hooks: ApiHooks) -> Area {
         self.api_hooks = Some(hooks);
+        self
+    }
+
+    /// Printing a bill and freezing its design when it leaves draft. One area only (`design`).
+    pub fn bill_print(mut self, hook: BillPrintHook) -> Area {
+        self.bill_print = Some(hook);
         self
     }
 
@@ -590,10 +626,16 @@ pub struct Registry {
     pub(crate) settings_columns: HashSet<String>,
     pub(crate) user_columns: HashSet<String>,
     pub(crate) api_hooks: Option<ApiHooks>,
+    pub(crate) bill_print: Option<BillPrintHook>,
     pub(crate) hooks: Option<Hooks>,
 }
 
 impl Registry {
+    /// The bill printing hook of the design area, when that area is part of the program.
+    pub fn bill_print(&self) -> Option<&BillPrintHook> {
+        self.bill_print.as_ref()
+    }
+
     /// Every job of every area, in the order they were declared.
     pub fn job_list(&self) -> Vec<JobSummary> {
         self.jobs
@@ -651,6 +693,7 @@ impl Registry {
             settings_columns: HashSet::new(),
             user_columns: HashSet::new(),
             api_hooks: None,
+            bill_print: None,
             hooks: None,
         };
         for (name, description, category) in crate::seed_data::PERMISSIONS.iter().copied() {
@@ -742,6 +785,11 @@ impl Registry {
                 && r.api_hooks.replace(hooks).is_some()
             {
                 errors.push(format!("{name}: the API hooks are declared twice"));
+            }
+            if let Some(hook) = area.bill_print
+                && r.bill_print.replace(hook).is_some()
+            {
+                errors.push(format!("{name}: the bill printing hook is declared twice"));
             }
             if let Some(hooks) = area.hooks {
                 if hooks.is_empty() {

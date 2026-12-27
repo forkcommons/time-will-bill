@@ -167,7 +167,7 @@ export default function TemplateEdit() {
             </p>
             {template.html.trim() && (
               <p className="muted">
-                {t("This template has an uploaded HTML file. Bills made with it print with the look above; the HTML itself is not used by the new PDF maker.")}
+                {t("This template prints from its HTML and CSS. The look above is used only when it has no HTML.")}
               </p>
             )}
             <div className="row">

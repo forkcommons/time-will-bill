@@ -87,6 +87,11 @@ An area may call only areas on a lower line (add the crate in its own Cargo.toml
 6. onlinepay, reminders, reports, portal, exchange, harvest, calsync, links, chat, kiosk, sso
 7. dashboard, ownreports, timedreports, salesreports, leaderboard, ai, workflows, mcp, search, activity, backup, monitoring
 
+`bills` does not depend on `design` (both are on line 4). `design` gives `bills` its printing
+hook through the registry (`BillPrintHook`): print a bill with its chosen design, and freeze that
+design when the bill leaves draft. Without the design area (small test programs), `bills` prints
+with its own built-in layout.
+
 Mileage is on line 4 and expenses on line 3 on purpose: a mileage entry or a per diem claim can
 make an expense (`create_expense`), and expenses never calls mileage. The call goes one way only,
 so there is no circle.

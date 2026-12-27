@@ -767,3 +767,449 @@ async fn the_default_design_follows_the_old_schema() {
         .is_ok()
     );
 }
+
+async fn add_rich_bill(app: &TestApp) -> i64 {
+    app.write(|tx| {
+        let now = tx.now();
+        tx.execute(
+            "INSERT INTO clients (name, email, address, vat_id, codice_fiscale, country, phone, contact_person, custom_fields, created_at, updated_at)
+             VALUES ('Example Client', 'client@example.test', '1 Example Street', 'DE123', NULL, 'DE', '+49 30 555 0100', 'Ms Buyer',
+                     '{\"bank_details\":\"Client Bank\\nIBAN DE00\"}', ?1, ?1)",
+            [now],
+        )?;
+        let client_id = tx.last_insert_rowid();
+        tx.execute(
+            "INSERT INTO projects (name, code, description, billing_ref, client_id, created_at, updated_at)
+             VALUES ('Web', 'WEB', 'Site', 'PO-1', ?1, ?2, ?2)",
+            params![client_id, now],
+        )?;
+        let project_id = tx.last_insert_rowid();
+        tx.execute(
+            "INSERT INTO invoices (invoice_number, project_id, client_id, client_name, client_email, client_address,
+                 issue_date, due_date, status, subtotal, tax_rate, tax_amount, tax2_rate, tax2_compound, tax2_amount,
+                 total_amount, amount_paid, payment_status, payment_date, payment_method, payment_reference, payment_notes,
+                 currency_code, notes, terms, payment_details_text, created_by, created_at, updated_at)
+             VALUES ('INV-2001', ?1, ?2, 'Example Client', 'client@example.test', '1 Example Street',
+                 '2026-03-01', '2026-03-31', 'draft', 2000000, 200000, 400000, 50000, 1, 100000,
+                 2500000, 500000, 'partially_paid', '2026-03-02', 'Card', 'REF-9', 'Part paid',
+                 'EUR', 'Work done', 'Payment within 30 days', 'Pay to account X', 1, ?3, ?3)",
+            params![project_id, client_id, now],
+        )?;
+        let invoice_id = tx.last_insert_rowid();
+        tx.execute(
+            "INSERT INTO invoice_items (invoice_id, description, quantity, unit_price, total_amount, tax_rate, tax2_applies, kind, position, created_at)
+             VALUES (?1, 'Design work', 10000, 1000000, 1000000, 200000, 1, 'time', 0, ?2)",
+            params![invoice_id, now],
+        )?;
+        tx.execute(
+            "INSERT INTO invoice_items (invoice_id, description, quantity, unit_price, total_amount, tax_rate, tax2_applies, kind, position, created_at)
+             VALUES (?1, 'Hosting', 20000, 500000, 1000000, 200000, 1, 'manual', 1, ?2)",
+            params![invoice_id, now],
+        )?;
+        Ok(invoice_id)
+    })
+    .await
+}
+
+const ALL_NAMES: &str = r#"<html><body>
+{{ buyer.tax_id }}|{{ buyer.vat_number }}|{{ buyer.registration_number }}|{{ buyer.name }}|{{ buyer.country }}|{{ buyer.address }}|{{ buyer.email }}|{{ buyer.bank_info }}
+|{{ seller.tax_id }}|{{ seller.vat_number }}|{{ seller.registration_number }}|{{ seller.name }}|{{ seller.country }}|{{ seller.address }}|{{ seller.email }}|{{ seller.phone }}|{{ seller.website }}|{{ seller.logo }}
+|{{ format_tax_rate(tax_rate) }}|{{ has_second_tax }}|{{ tax_amount }}|{{ tax2_amount }}|{{ tax2_rate }}|{{ tax_lines|length }}|{{ tax_rows|length }}
+|{{ money(subtotal) }}|{{ money(discount) }}|{{ money(total) }}|{{ currency }}|{{ tax_word }}|{{ page_size }}|{{ show_hours }}|{{ show_breakdown }}
+|{{ payment_purpose }}|{{ terms }}|{{ payment_details }}|{{ doc_date(invoice.issue_date) }}|{{ doc_date(invoice.due_date, '%d.%m.%Y') }}|{{ qty(rows[0].quantity) }}|{{ money(rows[0].total) }}|{{ lines('a
+b') }}|{{ paragraphs('x
+
+y') }}
+|{{ invoice.payment_date }}|{{ invoice.payment_method }}|{{ invoice.payment_status }}|{{ invoice.payment_reference }}|{{ invoice.payment_notes }}|{{ invoice.amount_paid }}|{{ invoice.outstanding_amount }}|{{ doc_date(invoice.payment_date) }}|{{ doc_date(now) }}|{{ invoice.client.contact_person }}|{{ invoice.client.phone }}|{{ invoice.project.name }}|{{ invoice.created_at }}|{{ invoice.updated_at }}
+</body></html>"#;
+
+#[tokio::test]
+async fn html_templates_print_the_old_names_filters_and_helpers() {
+    let app = app().await;
+    let admin = app.admin().await;
+    app.write(|tx| {
+        tx.set_setting("company_name", "Northwind LLC")?;
+        tx.set_setting("company_tax_id", "400")?;
+        tx.set_setting("company_address", "2 Example Road")?;
+        tx.set_setting("company_country", "GB")?;
+        tx.set_setting("company_email", "billing@seller.example")?;
+        tx.set_setting("company_phone", "+44 20 555 0100")?;
+        tx.set_setting("company_website", "seller.example")?;
+        tx.set_setting("currency", "EUR")
+    })
+    .await;
+    let invoice_id = add_rich_bill(&app).await;
+
+    let created = admin
+        .post(
+            "/api/v1/invoice-look-templates",
+            json!({"name": "All names", "html": ALL_NAMES, "description": "Old names"}),
+        )
+        .await;
+    assert_eq!(created.status, 201, "{}", created.json);
+    let template_id = created.json["template"]["id"].as_i64().unwrap();
+    assert_eq!(created.json["template"]["version_number"], 1);
+
+    let preview = admin
+        .post(
+            "/api/v1/invoice-look-templates/preview-html",
+            json!({"html": ALL_NAMES, "invoice_id": invoice_id}),
+        )
+        .await;
+    assert_eq!(preview.status, 200, "{}", preview.json);
+    let html = preview.json["html"].as_str().unwrap();
+    assert!(
+        html.contains(
+            "DE123|DE123||Example Client|DE|1 Example Street|client@example.test|Client Bank"
+        ),
+        "{html}"
+    );
+    assert!(html.contains("|400|400|400|Northwind LLC|GB|2 Example Road|billing@seller.example|+44 20 555 0100|seller.example|"), "{html}");
+    assert!(html.contains("|20|True|50.0|12.0|5.0|2|2"), "{html}");
+    assert!(
+        html.contains("|200.00|0.00|250.00|EUR|VAT|A4|True|True"),
+        "{html}"
+    );
+    assert!(html.contains("|Work done|Payment within 30 days|Pay to account X|01/03/2026|31.03.2026|1|100.00|a<br>b|<p>x</p><p>y</p>"), "{html}");
+    assert!(html.contains("|2026-03-02|Card|partially_paid|REF-9|Part paid|50.0|200.0|02/03/2026|04/03/2026|Ms Buyer|+49 30 555 0100|Web|2026-03-04|2026-03-04"), "{html}");
+
+    // The PDF prints from the template.
+    app.write(move |tx| tx.set_setting("invoice_pdf_template", &format!("html:{template_id}")))
+        .await;
+    let printed = twb_design::render::render_invoice(&app.app, invoice_id, "A4", false)
+        .await
+        .expect("html pdf");
+    assert_eq!(&printed.bytes[..5], b"%PDF-");
+    assert_eq!(printed.reference, format!("html:{template_id}"));
+
+    // The free-placement designer sees the payment fields, contact person, phone, project and dates.
+    let design = twb_pdf::Design::from_json(
+        &json!({
+            "page": {"size": "A4", "margin": {"top": 20, "right": 20, "bottom": 20, "left": 20}},
+            "elements": [{
+                "type": "text", "x": 20, "y": 20, "width": 500,
+                "text": "{{ invoice.payment_date }}|{{ invoice.payment_method }}|{{ invoice.payment_status }}|{{ invoice.payment_reference }}|{{ invoice.payment_notes }}|{{ invoice.amount_paid }}|{{ invoice.outstanding_amount }}|{{ invoice.client.contact_person }}|{{ invoice.client.phone }}|{{ invoice.project.name }}|{{ invoice.created_at }}|{{ format_date(now) }}",
+                "style": {"font": "Helvetica", "size": 10, "color": "#000000"}
+            }]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let doc = app
+        .read(move |r| {
+            let format = twb_design::doc::date_pattern(r, None)?;
+            Ok(twb_design::doc::collect(r, invoice_id, &format, false)?.doc)
+        })
+        .await;
+    let data = twb_pdf::test_support::design_data_for_test(&design, &doc).unwrap();
+    let lines: Vec<String> = data["elements"][0]["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap_or("").to_owned())
+        .collect();
+    let text = lines.join("\n").replace('\u{200b}', "");
+    assert_eq!(
+        text,
+        "2026-03-02|Card|partially_paid|REF-9|Part paid|50.00|200.00|Ms Buyer|+49 30 555 0100|Web|2026-03-04|2026-03-04",
+        "{text}"
+    );
+}
+
+fn multipart_upload(field: &str, filename: &str, bytes: &[u8]) -> (String, Vec<u8>) {
+    multipart(field, filename, "text/html", bytes)
+}
+
+#[tokio::test]
+async fn saved_builtin_copied_uploaded_and_checked_templates() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let base = "/api/v1/invoice-look-templates";
+
+    // Copy a built-in template.
+    let copied = admin
+        .post(&format!("{base}/builtin/simple/duplicate"), json!({}))
+        .await;
+    assert_eq!(copied.status, 201, "{}", copied.json);
+    assert_eq!(copied.json["template"]["name"], "simple copy");
+    assert_eq!(copied.json["template"]["source"], "duplicated");
+    assert_eq!(
+        copied.json["template"]["html"].as_str().unwrap(),
+        twb_pdf::builtin_html("simple").unwrap()
+    );
+    let copied_id = copied.json["template"]["id"].as_i64().unwrap();
+    let builtin = admin.get(&format!("{base}/builtin/simple")).await;
+    assert_eq!(builtin.status, 200, "{}", builtin.json);
+    assert_eq!(builtin.json["name"], "simple");
+    let download = admin.get(&format!("{base}/builtin/simple/download")).await;
+    assert_eq!(download.status, 200);
+    assert!(download.text().contains("Built-in invoice template"));
+    assert_eq!(admin.get(&format!("{base}/builtin/nope")).await.status, 404);
+
+    // Upload: valid file, then the same name again gets a number.
+    let (kind, body) = multipart_upload(
+        "file",
+        "My Layout.html",
+        b"<html><body>Hi {{ buyer.name }}</body></html>",
+    );
+    let uploaded = admin
+        .send(Method::POST, &format!("{base}/upload"), &kind, body)
+        .await;
+    assert_eq!(uploaded.status, 201, "{}", uploaded.text());
+    assert_eq!(uploaded.json["template"]["name"], "My Layout");
+    let (kind, body) = multipart_upload(
+        "file",
+        "My Layout.html",
+        b"<html><body>Hi again</body></html>",
+    );
+    let uploaded2 = admin
+        .send(Method::POST, &format!("{base}/upload"), &kind, body)
+        .await;
+    assert_eq!(uploaded2.status, 201, "{}", uploaded2.text());
+    assert_eq!(uploaded2.json["template"]["name"], "My Layout (2)");
+
+    // A broken template is refused with its line and hint.
+    let (kind, body) = multipart_upload(
+        "file",
+        "broken.html",
+        b"<p>{{ buyer.name }}</p>\n<p>{{ buyer.vat }}</p>",
+    );
+    let bad = admin
+        .send(Method::POST, &format!("{base}/upload"), &kind, body)
+        .await;
+    assert_eq!(bad.status, 400, "{}", bad.text());
+    assert_eq!(bad.json["line"], 2);
+    assert_eq!(bad.json["hint"], "buyer.tax_id");
+    assert_eq!(admin.get(base).await.json["total"], 3);
+
+    let (kind, body) = multipart_upload("file", "syntax.html", b"<p>\n{% if x %}");
+    let bad = admin
+        .send(Method::POST, &format!("{base}/upload"), &kind, body)
+        .await;
+    assert_eq!(bad.status, 400, "{}", bad.text());
+    assert!(bad.json["line"].is_number());
+
+    // Versions only grow when the HTML changes.
+    let id = uploaded.json["template"]["id"].as_i64().unwrap();
+    let same = admin
+        .put(
+            &format!("{base}/{id}"),
+            json!({"name": "My Layout", "html": "<html><body>Hi {{ buyer.name }}</body></html>"}),
+        )
+        .await;
+    assert_eq!(same.status, 200, "{}", same.json);
+    assert_eq!(same.json["template"]["version_number"], 1);
+    let changed = admin
+        .put(
+            &format!("{base}/{id}"),
+            json!({"name": "My Layout", "html": "<html><body>Changed</body></html>"}),
+        )
+        .await;
+    assert_eq!(changed.status, 200, "{}", changed.json);
+    assert_eq!(changed.json["template"]["version_number"], 2);
+
+    // Names: free_name numbers a taken name; deleted templates are hidden.
+    let free = app
+        .read(|r| twb_design::store::free_name(r, "My Layout"))
+        .await;
+    assert_eq!(free, "My Layout (3)");
+    assert_eq!(
+        admin.delete(&format!("{base}/{copied_id}")).await.status,
+        204
+    );
+    assert_eq!(admin.get(&format!("{base}/{copied_id}")).await.status, 404);
+    let listed = admin.get(base).await;
+    assert_eq!(listed.json["total"], 2);
+
+    // The editor preview endpoints.
+    let preview = admin
+        .post(
+            &format!("{base}/preview-html"),
+            json!({"html": "<p>{{ money(16666.66) }}</p>"}),
+        )
+        .await;
+    assert_eq!(preview.status, 200, "{}", preview.json);
+    assert!(
+        preview.json["html"]
+            .as_str()
+            .unwrap()
+            .contains("<p>16\u{00a0}666.66</p>")
+    );
+    let pdf = admin
+        .post(
+            &format!("{base}/preview-pdf"),
+            json!({"html": "<p>Preview</p>", "size": "A4"}),
+        )
+        .await;
+    assert_eq!(pdf.status, 200, "{}", pdf.text());
+    assert_eq!(&pdf.body[..5], b"%PDF-");
+    let help = admin.get(&format!("{base}/html-help")).await;
+    assert_eq!(help.status, 200, "{}", help.json);
+    assert!(
+        help.json["fonts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f == "LiberationSans-Regular.ttf")
+    );
+    assert!(
+        help.json["variables"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v["code"] == "buyer.bank_info")
+    );
+    let font = admin
+        .get(&format!(
+            "{base}/html-assets/fonts/LiberationSans-Regular.ttf"
+        ))
+        .await;
+    assert_eq!(font.status, 200);
+    assert_eq!(&font.body[..4], b"\x00\x01\x00\x00");
+
+    // The code editor page is closed by default and opens on the Bill design page.
+    let settings = admin.get("/api/v1/settings/bill_design").await;
+    assert_eq!(settings.json["bill_design_code_editor"], false);
+    let saved = admin
+        .put(
+            "/api/v1/settings/bill_design",
+            json!({"bill_design_code_editor": true}),
+        )
+        .await;
+    assert_eq!(saved.status, 200, "{}", saved.json);
+    assert_eq!(saved.json["bill_design_code_editor"], true);
+}
+
+async fn billing_app() -> TestApp {
+    TestApp::new(vec![
+        twb_settings::area(),
+        twb_users::area(),
+        twb_taxes::area(),
+        twb_entities::area(),
+        twb_approvals::area(),
+        twb_clients::area(),
+        twb_prices::area(),
+        twb_expenses::area(),
+        twb_stock::area(),
+        twb_bills::area(),
+        twb_design::area(),
+    ])
+    .await
+}
+
+async fn add_simple_draft(app: &TestApp, number: &str) -> i64 {
+    let number = number.to_owned();
+    app.write(move |tx| {
+        let now = tx.now();
+        tx.execute(
+            "INSERT OR IGNORE INTO clients (id, name, email, created_at, updated_at)
+             VALUES (1, 'Acme', 'pay@acme.test', ?1, ?1)",
+            [now],
+        )?;
+        tx.execute(
+            "INSERT INTO invoices (invoice_number, client_id, client_name, client_email, issue_date, due_date,
+                 status, subtotal, tax_rate, tax_amount, total_amount, currency_code, created_by, created_at, updated_at)
+             VALUES (?3, 1, 'Acme', 'pay@acme.test', '2026-03-01', '2026-03-31',
+                 'draft', 1000000, 0, 0, 1000000, 'EUR', 1, ?1, ?1)",
+            params![now, now, number],
+        )?;
+        let id = tx.last_insert_rowid();
+        tx.execute(
+            "INSERT INTO invoice_items (invoice_id, description, quantity, unit_price, total_amount, kind, position, created_at)
+             VALUES (?1, 'Work', 10000, 1000000, 1000000, 'manual', 0, ?2)",
+            params![id, now],
+        )?;
+        Ok(id)
+    })
+    .await
+}
+
+#[tokio::test]
+async fn a_bill_leaving_draft_freezes_its_design_and_prints_with_it() {
+    let app = billing_app().await;
+    assert!(app.app.registry().bill_print().is_some());
+    let admin = app.admin().await;
+    let source = "<html><body>FIRST {{ invoice.display_number }} {{ money(total) }}</body></html>";
+    let created = admin
+        .post(
+            "/api/v1/invoice-look-templates",
+            json!({"name": "Mine", "html": source}),
+        )
+        .await;
+    assert_eq!(created.status, 201, "{}", created.json);
+    let template_id = created.json["template"]["id"].as_i64().unwrap();
+    let reference = format!("html:{template_id}");
+    let setting_ref = reference.clone();
+    app.write(move |tx| tx.set_setting("invoice_pdf_template", &setting_ref))
+        .await;
+    let invoice_id = add_simple_draft(&app, "INV-3001").await;
+
+    let sent = admin
+        .post(
+            &format!("/api/v1/invoices/{invoice_id}/status"),
+            json!({"new_status": "sent"}),
+        )
+        .await;
+    assert_eq!(sent.status, 200, "{}", sent.text());
+    let (frozen_ref, version_id): (Option<String>, Option<i64>) = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT pdf_template_ref, pdf_template_version_id FROM invoices WHERE id = ?1",
+                [invoice_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?)
+        })
+        .await;
+    assert_eq!(frozen_ref.as_deref(), Some(reference.as_str()));
+    let version_id = version_id.expect("version frozen");
+    assert!(version_id > 0);
+
+    // The bill's PDF goes through the design area with the frozen template.
+    let pdf = admin
+        .get(&format!("/api/v1/invoices/{invoice_id}/pdf"))
+        .await;
+    assert_eq!(pdf.status, 200, "{}", pdf.text());
+    assert_eq!(&pdf.body[..5], b"%PDF-");
+    let printed = twb_design::render::render_invoice(&app.app, invoice_id, "A4", false)
+        .await
+        .unwrap();
+    assert_eq!(printed.reference, reference);
+
+    // Changing the template later does not change the sent bill.
+    let changed = admin
+        .put(
+            &format!("/api/v1/invoice-look-templates/{template_id}"),
+            json!({"name": "Mine", "html": "<html><body>SECOND {{ invoice.display_number }}</body></html>"}),
+        )
+        .await;
+    assert_eq!(changed.status, 200, "{}", changed.json);
+    let resolved = app
+        .read(move |r| templates::resolve_invoice_template(r, invoice_id))
+        .await;
+    assert_eq!(resolved.version_id, Some(version_id));
+    assert!(resolved.html.as_deref().unwrap().contains("FIRST"));
+
+    // Paying a draft in full also freezes its design.
+    let draft2 = add_simple_draft(&app, "INV-3002").await;
+    app.write(move |tx| {
+        twb_bills::status::settle(
+            tx,
+            draft2,
+            Some(twb_core::Dec4::from_int(100).unwrap()),
+            None,
+        )
+        .map(|_| ())
+    })
+    .await;
+    let (frozen2, version2): (Option<String>, Option<i64>) = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT pdf_template_ref, pdf_template_version_id FROM invoices WHERE id = ?1",
+                [draft2],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?)
+        })
+        .await;
+    assert_eq!(frozen2.as_deref(), Some(reference.as_str()));
+    assert!(version2.is_some());
+}

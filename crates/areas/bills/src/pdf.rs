@@ -271,8 +271,28 @@ pub async fn render(app: &App, id: i64, as_sent: bool) -> Result<Rendered> {
     render_on(app, id, as_sent, "a4").await
 }
 
+fn canonical_size(size: &str) -> &'static str {
+    match size.trim().to_ascii_lowercase().as_str() {
+        "a5" => "A5",
+        "a3" => "A3",
+        "letter" => "Letter",
+        "legal" => "Legal",
+        "tabloid" => "Tabloid",
+        _ => "A4",
+    }
+}
+
 /// `size`: the paper (`a4`, `a5`, `a3`, `letter`, `legal`, `tabloid`; anything else is A4).
 pub async fn render_on(app: &App, id: i64, as_sent: bool, size: &str) -> Result<Rendered> {
+    // The chosen design prints the bill through the design area's hook when it is in the program.
+    if let Some(hook) = app.registry().bill_print().cloned() {
+        let out = (hook.render)(app.clone(), id, canonical_size(size).to_owned(), as_sent).await?;
+        return Ok(Rendered {
+            bytes: out.bytes,
+            number: out.number,
+            not_attached: out.not_attached,
+        });
+    }
     let size = twb_pdf::PageSize::from_name(size);
     let mut found = app.read(move |r| collect(r, id, as_sent)).await?;
     if let Some(name) = found.logo.take() {

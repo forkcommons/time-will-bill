@@ -1299,12 +1299,12 @@ async fn preview_pdf_needs_an_invoice_and_prints_the_visual_layout() {
             .contains("application/pdf")
     );
 
-    // An HTML template is printed by the design area (not built yet): the door says so.
+    // An HTML template prints its own HTML and CSS.
     app.write(move |tx| {
         let now = tx.now();
         tx.execute(
             "INSERT INTO invoice_html_templates (name, html, created_at, updated_at)
-             VALUES ('My template', '<p>Hi</p>', ?1, ?1)",
+             VALUES ('My template', '<p>Hi {{ buyer.name }}</p>', ?1, ?1)",
             [now],
         )?;
         Ok(())
@@ -1323,13 +1323,31 @@ async fn preview_pdf_needs_an_invoice_and_prints_the_visual_layout() {
             "/api/v1/legal-entities/{entity_id}/preview-pdf?template=html:1"
         ))
         .await;
-    assert_eq!(reply.status, 501);
-    assert_eq!(reply.json["code"], "template_not_built");
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    assert_eq!(&reply.body[..5], b"%PDF-");
+
+    // A broken HTML template names the line and the hint.
+    app.write(move |tx| {
+        let now = tx.now();
+        tx.execute(
+            "INSERT INTO invoice_html_templates (name, html, created_at, updated_at)
+             VALUES ('Broken', '<p>{% if x %}</p>', ?1, ?1)",
+            [now],
+        )?;
+        Ok(())
+    })
+    .await;
+    let bad = admin
+        .get(&format!(
+            "/api/v1/legal-entities/{entity_id}/preview-pdf?template=html:2"
+        ))
+        .await;
+    assert_eq!(bad.status, 400, "{}", bad.text());
+    assert_eq!(bad.json["code"], "validation_error");
 }
 
-/// Not built yet: the design area prints HTML invoice templates (`html:<id>` and `builtin:<name>`).
+/// HTML (`html:<id>`) and built-in (`builtin:<name>`) templates print without any invoice.
 #[tokio::test]
-#[ignore = "needs design"]
 async fn html_template_preview_prints_the_chosen_template() {
     let app = app().await;
     let admin = app.admin().await;
@@ -1343,7 +1361,7 @@ async fn html_template_preview_prints_the_chosen_template() {
         let now = tx.now();
         tx.execute(
             "INSERT INTO invoice_html_templates (name, html, created_at, updated_at)
-             VALUES ('My template', '<p>Hi</p>', ?1, ?1)",
+             VALUES ('My template', '<p>Hi {{ buyer.name }}</p>', ?1, ?1)",
             [now],
         )?;
         Ok(())
@@ -1354,6 +1372,14 @@ async fn html_template_preview_prints_the_chosen_template() {
             "/api/v1/legal-entities/{entity_id}/preview-pdf?template=html:1"
         ))
         .await;
-    assert_eq!(reply.status, 200);
+    assert_eq!(reply.status, 200, "{}", reply.text());
     assert_eq!(&reply.body[..5], b"%PDF-");
+
+    let builtin = admin
+        .get(&format!(
+            "/api/v1/legal-entities/{entity_id}/preview-pdf?template=builtin:simple"
+        ))
+        .await;
+    assert_eq!(builtin.status, 200, "{}", builtin.text());
+    assert_eq!(&builtin.body[..5], b"%PDF-");
 }

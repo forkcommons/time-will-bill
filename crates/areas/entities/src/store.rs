@@ -1639,6 +1639,9 @@ pub fn template_choices(r: &Reader) -> Result<Vec<(String, String)>> {
         let (id, name) = row?;
         out.push((format!("html:{id}"), name));
     }
+    for name in twb_pdf::builtin_names() {
+        out.push((format!("builtin:{name}"), format!("{name} (built-in)")));
+    }
     out.push(("visual".to_owned(), "Visual layout".to_owned()));
     Ok(out)
 }
@@ -1676,7 +1679,11 @@ pub fn template_label(r: &Reader, reference: &str) -> Result<Option<String>> {
             .optional()?;
         return Ok(name);
     }
-    // Built-in HTML templates lived with the old Flask application; the new program has none yet.
+    if let Some(name) = reference.strip_prefix("builtin:")
+        && twb_pdf::builtin_html(name).is_some()
+    {
+        return Ok(Some(format!("{name} (built-in)")));
+    }
     Ok(None)
 }
 
