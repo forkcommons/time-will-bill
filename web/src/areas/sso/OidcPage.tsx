@@ -19,7 +19,7 @@ import {
   type Values,
 } from "../../kit";
 import type { OidcDebugUser, OidcDebugView, OidcTestResult } from "./types/index.ts";
-import { MetadataBlock, oidcFields, ssoApi, TestMessages , Wrap } from "./parts.tsx";
+import { MetadataBlock, oidcFields, ssoApi, TestMessages , useNoneConfirm, Wrap } from "./parts.tsx";
 
 function UserCard({ user }: { user: OidcDebugUser }) {
   return (
@@ -44,6 +44,7 @@ function UserCard({ user }: { user: OidcDebugUser }) {
 export default function OidcPage() {
   const client = useQueryClient();
   const toast = useToast();
+  const none = useNoneConfirm();
   const [tested, setTested] = useState<OidcTestResult | null>(null);
   const [testing, setTesting] = useState(false);
   const debug = useQuery({ queryKey: ["sso", "oidc", "debug"], queryFn: () => api.get<OidcDebugView>(`${ssoApi}/oidc/debug`) });
@@ -100,6 +101,7 @@ export default function OidcPage() {
           values={values.data}
           submitLabel={t("Save")}
           onSubmit={async (input) => {
+            if (!(await none.ask(values.data?.auth_method, input.auth_method))) return;
             await api.put("/api/v1/settings/sso_oidc", input);
             await Promise.all([
               client.invalidateQueries({ queryKey: ["sso"] }),
@@ -109,6 +111,7 @@ export default function OidcPage() {
           }}
         />
       </Card>
+      {none.dialog}
       <Card title={t("Provider metadata")}>
         {data.metadata ? (
           <Stack>

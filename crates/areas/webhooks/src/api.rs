@@ -200,9 +200,18 @@ fn check_numbers(
     Ok(())
 }
 
+/// A browser session needs `manage_webhooks`; an API key or OAuth token is checked by its scope.
+fn need_manage(c: &Ctx, user: &User) -> Result<()> {
+    if !c.via_key {
+        user.require("manage_webhooks")?;
+    }
+    Ok(())
+}
+
 /// `GET /api/v1/webhooks`: one page, `?is_active=` and only the own rows for non-admins.
 pub async fn list(c: Ctx, Query(query): Query<WebhookQuery>) -> Result<Json<Value>> {
     let user = c.user()?;
+    need_manage(&c, &user)?;
     let only_user = (!user.is_admin).then_some(user.id);
     let active = query.is_active.as_deref().map(rules::parse_is_active);
     let page = query.page.unwrap_or(1);
@@ -223,18 +232,21 @@ pub async fn list(c: Ctx, Query(query): Query<WebhookQuery>) -> Result<Json<Valu
 }
 
 /// `GET /api/v1/webhooks/events`: the event list of the old form.
-pub async fn events() -> Json<EventsReply> {
-    Json(EventsReply {
+pub async fn events(c: Ctx) -> Result<Json<EventsReply>> {
+    let user = c.user()?;
+    need_manage(&c, &user)?;
+    Ok(Json(EventsReply {
         events: rules::available_events()
             .iter()
             .map(|e| (*e).to_owned())
             .collect(),
-    })
+    }))
 }
 
 /// `GET /api/v1/webhooks/{id}`.
 pub async fn get(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
     let user = c.user()?;
+    need_manage(&c, &user)?;
     let stored = c.read(move |r| store::get(r, id)).await?;
     if !can_see(&user, &stored.webhook) {
         return Err(Error::not_found("Webhook not found"));
@@ -248,6 +260,7 @@ pub async fn create(
     Json(input): Json<WebhookInput>,
 ) -> Result<(StatusCode, Json<WebhookCreated>)> {
     let actor = c.user()?;
+    need_manage(&c, &actor)?;
     let created = c
         .write(move |tx| {
             let name =
@@ -312,6 +325,7 @@ pub async fn update(
     Json(input): Json<WebhookUpdateInput>,
 ) -> Result<Json<Value>> {
     let actor = c.user()?;
+    need_manage(&c, &actor)?;
     let updated = c
         .write(move |tx| {
             let old = store::get(tx, id)?;
@@ -387,6 +401,7 @@ pub async fn update(
 /// `DELETE /api/v1/webhooks/{id}`.
 pub async fn delete(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
     let actor = c.user()?;
+    need_manage(&c, &actor)?;
     c.write(move |tx| {
         let old = store::get(tx, id)?;
         if !can_see(&actor, &old.webhook) {
@@ -408,6 +423,7 @@ pub async fn deliveries(
     Query(query): Query<DeliveryQuery>,
 ) -> Result<Json<Value>> {
     let user = c.user()?;
+    need_manage(&c, &user)?;
     let stored = c.read(move |r| store::get(r, id)).await?;
     if !can_see(&user, &stored.webhook) {
         return Err(Error::not_found("Webhook not found"));
@@ -433,6 +449,7 @@ pub async fn deliveries(
 /// `POST /api/v1/webhooks/{id}/test`: sends the old `webhook.test` event.
 pub async fn test(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
     let actor = c.user()?;
+    need_manage(&c, &actor)?;
     let stored = c.read(move |r| store::get(r, id)).await?;
     if !can_see(&actor, &stored.webhook) {
         return Err(Error::not_found("Webhook not found"));

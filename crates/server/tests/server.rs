@@ -523,7 +523,8 @@ fn the_doors_that_show_money_without_see_prices_are_the_own_and_approve_doors() 
         doors.join("\n")
     );
     // Every one of these gives the person's own rows or the rows they may approve. A new door
-    // that names `shows` must be added here, with its scope test.
+    // that names `shows` must be added here, with its scope test. The client-portal doors give a
+    // client the rows of that client only (scope tests: crates/areas/portal/tests/portal.rs).
     let expected = [
         "GET /api/v1/client-portal/activity",
         "GET /api/v1/client-portal/approvals",
@@ -559,52 +560,59 @@ fn the_doors_that_show_money_without_see_prices_are_the_own_and_approve_doors() 
         "POST /api/v1/client-portal/projects/{id}/comments",
         "GET /api/v1/client-portal/quotes",
         "GET /api/v1/client-portal/quotes/{id}",
-        "POST /api/v1/client-portal/quotes/{id}/accept",
-        "POST /api/v1/client-portal/quotes/{id}/reject",
-        "POST /api/v1/client-portal/quotes/{id}/sign",
         "GET /api/v1/expense-categories",
         "GET /api/v1/expense-categories/{id}",
         "GET /api/v1/expenses",
-        "POST /api/v1/expenses",
         "GET /api/v1/expenses/approvals",
         "GET /api/v1/expenses/dashboard",
         "GET /api/v1/expenses/export",
         "GET /api/v1/expenses/{id}",
-        "PUT /api/v1/expenses/{id}",
-        "PATCH /api/v1/expenses/{id}",
-        "POST /api/v1/expenses/{id}/approve",
-        "POST /api/v1/expenses/{id}/reject",
-        "POST /api/v1/expenses/{id}/reimburse",
         "GET /api/v1/mileage",
-        "GET /api/v1/mileage/summary",
         "GET /api/v1/mileage/export/csv",
         "GET /api/v1/mileage/export/pdf",
+        "GET /api/v1/mileage/summary",
         "GET /api/v1/mileage/{id}",
-        "POST /api/v1/mileage",
-        "PUT /api/v1/mileage/{id}",
-        "PATCH /api/v1/mileage/{id}",
-        "POST /api/v1/mileage/{id}/approve",
-        "POST /api/v1/mileage/{id}/reject",
-        "POST /api/v1/mileage/{id}/reimburse",
-        "POST /api/v1/mileage/gps/{track_id}/expense",
         "GET /api/v1/per-diems",
-        "GET /api/v1/per-diems/summary",
         "GET /api/v1/per-diems/export/csv",
         "GET /api/v1/per-diems/export/pdf",
+        "GET /api/v1/per-diems/summary",
         "GET /api/v1/per-diems/{id}",
-        "POST /api/v1/per-diems",
-        "PUT /api/v1/per-diems/{id}",
-        "PATCH /api/v1/per-diems/{id}",
-        "POST /api/v1/per-diems/{id}/approve",
-        "POST /api/v1/per-diems/{id}/reject",
-        "POST /api/v1/per-diems/{id}/reimburse",
-        "GET /api/v1/projects/{id}/costs",
-        "POST /api/v1/projects/{id}/costs",
         "GET /api/v1/project-costs/{id}",
-        "PUT /api/v1/project-costs/{id}",
+        "GET /api/v1/projects/{id}/costs",
+        "PATCH /api/v1/expenses/{id}",
+        "PATCH /api/v1/mileage/{id}",
+        "PATCH /api/v1/per-diems/{id}",
         "PATCH /api/v1/project-costs/{id}",
-        // A client sees its own quotes only: twb-quotes,
-        // `a_client_never_reaches_the_quotes_of_another_client`.
+        "POST /api/v1/client-portal/approvals/{id}/approve",
+        "POST /api/v1/client-portal/approvals/{id}/reject",
+        "POST /api/v1/client-portal/dashboard/preferences",
+        "POST /api/v1/client-portal/invoices/{id}/checkout",
+        "POST /api/v1/client-portal/issues",
+        "POST /api/v1/client-portal/messages",
+        "POST /api/v1/client-portal/notifications/mark-all-read",
+        "POST /api/v1/client-portal/notifications/{id}/read",
+        "POST /api/v1/client-portal/projects/{id}/comments",
+        "POST /api/v1/client-portal/quotes/{id}/accept",
+        "POST /api/v1/client-portal/quotes/{id}/reject",
+        "POST /api/v1/client-portal/quotes/{id}/sign",
+        "POST /api/v1/expenses",
+        "POST /api/v1/expenses/{id}/approve",
+        "POST /api/v1/expenses/{id}/reimburse",
+        "POST /api/v1/expenses/{id}/reject",
+        "POST /api/v1/mileage",
+        "POST /api/v1/mileage/gps/{track_id}/expense",
+        "POST /api/v1/mileage/{id}/approve",
+        "POST /api/v1/mileage/{id}/reimburse",
+        "POST /api/v1/mileage/{id}/reject",
+        "POST /api/v1/per-diems",
+        "POST /api/v1/per-diems/{id}/approve",
+        "POST /api/v1/per-diems/{id}/reimburse",
+        "POST /api/v1/per-diems/{id}/reject",
+        "POST /api/v1/projects/{id}/costs",
+        "PUT /api/v1/expenses/{id}",
+        "PUT /api/v1/mileage/{id}",
+        "PUT /api/v1/per-diems/{id}",
+        "PUT /api/v1/project-costs/{id}",
     ];
     let mut expected: Vec<String> = expected.iter().map(|s| (*s).to_owned()).collect();
     expected.sort();
@@ -1101,4 +1109,52 @@ async fn a_client_session_gets_403_on_every_door_that_does_not_open_to_clients()
         checked += 1;
     }
     assert!(checked > 100, "only {checked} doors checked");
+}
+
+#[twb_core::tokio::test]
+async fn setup_link_makes_a_one_time_admin_link_after_setup() {
+    let app = TestApp::new(twb_server::areas()).await;
+    let admin = app.admin().await;
+    let admin_name = admin.username.clone();
+    let out = Command::new(env!("CARGO_BIN_EXE_twb"))
+        .args(["setup-link", "--data"])
+        .arg(app.app.data_dir())
+        .args(["--user", &admin_name, "--base", "http://office.test"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let link = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+    assert!(
+        link.starts_with("http://office.test/sign-in#recovery="),
+        "{link}"
+    );
+    let code = link.split_once("#recovery=").unwrap().1.to_owned();
+    let reply = app
+        .anonymous()
+        .post("/api/v1/auth/recovery", serde_json::json!({"code": code}))
+        .await;
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    let token = reply.headers["set-cookie"]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_owned();
+    let me = app
+        .anonymous()
+        .with_header("cookie", token)
+        .get("/api/v1/me")
+        .await;
+    assert_eq!(me.status, 200, "{}", me.text());
+    assert_eq!(me.json["user"]["username"], admin_name);
+    let again = app
+        .anonymous()
+        .post("/api/v1/auth/recovery", serde_json::json!({"code": code}))
+        .await;
+    assert_eq!(again.status, 401, "the link works once");
 }

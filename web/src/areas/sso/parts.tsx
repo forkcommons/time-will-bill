@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import { Badge, Button, Card, Data, Facts, Stack, t, useToast, type Field } from "../../kit";
+import { useState, type ReactNode } from "react";
+import { Badge, Button, Card, Data, Dialog, Facts, Stack, t, useToast, type Field } from "../../kit";
 import type { EnvConfigOutput, OidcMetadataView, OidcTestMessage, WizardError } from "./types/index.ts";
 
 export const ssoApi = "/api/v1/sso";
@@ -16,7 +16,7 @@ export const authMethodOptions = () => [
   { value: "saml", label: t("SAML only") },
   { value: "both", label: t("OpenID Connect and password") },
   { value: "all", label: t("Every sign-in method") },
-  { value: "none", label: t("No password (trusted device)") },
+  { value: "none", label: t("No password (trusted network)") },
 ];
 
 export const authMethodField = (): Field => ({
@@ -25,8 +25,38 @@ export const authMethodField = (): Field => ({
   type: "choice",
   required: true,
   options: authMethodOptions(),
-  help: t("Choose which ways people may sign in. Every method keeps the local administrator account for emergencies."),
+  help: t("Choose which ways people may sign in. With OpenID Connect, SAML or LDAP only, a local password does not sign in. No password lets anyone on this network in with only a user name; an administrator never signs in without a password. If the sign-in service fails, an administrator can get a one-time sign-in link on the computer that runs Time Will Bill with the setup-link command."),
 });
+
+/** Asks before "No password (trusted network)" is switched on, and before any save that sets it. */
+export function useNoneConfirm() {
+  const [pending, setPending] = useState<((ok: boolean) => void) | null>(null);
+  const ask = (current: unknown, next: unknown) => {
+    if (String(next ?? "") !== "none" || String(current ?? "") === "none") return Promise.resolve(true);
+    return new Promise<boolean>((resolve) => setPending(() => resolve));
+  };
+  const close = (ok: boolean) => {
+    const resolve = pending;
+    setPending(null);
+    resolve?.(ok);
+  };
+  const dialog = (
+    <Dialog
+      open={pending !== null}
+      title={t("Sign in without a password?")}
+      onClose={() => close(false)}
+      actions={
+        <>
+          <Button onClick={() => close(false)}>{t("Cancel")}</Button>
+          <Button variant="danger" onClick={() => close(true)}>{t("Turn it on")}</Button>
+        </>
+      }
+    >
+      <p>{t("On a trusted network, anyone who types the user name of an active person signs in without a password. An administrator never signs in without a password. Turn this on only when you trust everyone on the network.")}</p>
+    </Dialog>
+  );
+  return { ask, dialog };
+}
 
 export const oidcFields = (): Field[] => [
   authMethodField(),

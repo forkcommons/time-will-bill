@@ -703,7 +703,10 @@ fn generate_block(tx: &Tx, block_id: i64, today: Date, end: Date) -> Result<usiz
         return Ok(0);
     }
     let weekdays = rules::weekday_numbers(block.weekdays.as_deref());
-    let tz = tx.office_zone()?;
+    let Some(owner) = User::load(tx, block.user_id)? else {
+        return Ok(0);
+    };
+    let tz = twb_time::store::zone_of(tx, block.user_id)?;
     let now = tx.now();
     let mut created = 0usize;
     let mut cur = start_date;
@@ -722,44 +725,20 @@ fn generate_block(tx: &Tx, block_id: i64, today: Date, end: Date) -> Result<usiz
             cur = cur.add_days(1);
             continue;
         }
-        let exists: i64 = tx.query_row(
-            "SELECT EXISTS (SELECT 1 FROM time_entries
-             WHERE user_id = ?1 AND project_id = ?2 AND start_time = ?3 AND end_time = ?4)",
-            params![block.user_id, block.project_id, start, finish],
-            |x| x.get(0),
-        )?;
-        if exists == 0 {
-            let seconds = finish.seconds_since(start);
-            tx.execute(
-                "INSERT INTO time_entries (user_id, project_id, task_id, work_date, start_time, end_time,
-                     duration_seconds, notes, tags, source, billable, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'manual', ?10, ?11, ?11)",
-                params![
-                    block.user_id,
-                    block.project_id,
-                    block.task_id,
-                    cur,
-                    start,
-                    finish,
-                    seconds,
-                    block.notes,
-                    block.tags,
-                    block.billable,
-                    now
-                ],
-            )?;
-            let entry_id = tx.last_insert_rowid();
-            // The time area owns time_entries; while it is not built, the price and cost are saved here.
-            twb_prices::snapshot::pin_new(tx, entry_id)?;
-            tx.log(Change::created("time_entry", entry_id, &block.name).after(
-                &serde_json::json!({
-                    "user_id": block.user_id,
-                    "project_id": block.project_id,
-                    "work_date": cur.to_string(),
-                    "duration_seconds": seconds,
-                }),
-            ))?;
-            created += 1;
+        let mut new = twb_time::store::NewEntry::new(start);
+        new.user_id = Some(block.user_id);
+        new.project_id = Some(block.project_id);
+        new.task_id = block.task_id;
+        new.end_time = Some(finish);
+        new.notes = block.notes.clone();
+        new.tags = block.tags.clone();
+        new.source = "manual".to_owned();
+        new.billable = Some(block.billable);
+        // The one door checks the closed week, overlap, rounding, prices and sends the event.
+        match twb_time::store::save_entry(tx, &owner, new) {
+            Ok(_) => created += 1,
+            Err(e) if e.code == "overlapping_entry" || e.code == "timesheet_period_locked" => {}
+            Err(e) => return Err(e),
         }
         cur = cur.add_days(1);
     }

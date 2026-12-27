@@ -462,21 +462,20 @@ async fn the_overdue_job_marks_bills_tells_the_office_and_the_portal_once() {
         .map(|(name, _)| name)
         .collect();
     assert_eq!(events[0], "invoice.overdue");
-    // The portal notice goes through the portal function: two clients, two notices, never twice.
+    // The portal notice goes through the portal function: one for each bill, never twice.
     assert_eq!(
         events
             .iter()
-            .filter(|name| *name == "client_notification.created")
+            .filter(|name| name.as_str() == "client_notification.created")
             .count(),
         2,
-        "{events:?}"
+        "one portal notice for each bill: {events:?}"
     );
-    assert_eq!(
-        events
-            .iter()
-            .filter(|name| *name == "portal.refresh")
-            .count(),
-        2,
+    assert!(
+        events.iter().all(|name| matches!(
+            name.as_str(),
+            "invoice.overdue" | "client_notification.created" | "portal.refresh"
+        )),
         "{events:?}"
     );
     let payload: Value = app

@@ -4,6 +4,7 @@
 //! `GET /api/v1/mileage/gps` list.
 
 use std::collections::{BTreeMap, HashSet};
+use std::sync::{Mutex, OnceLock};
 
 use chrono::Datelike;
 use serde::{Deserialize, Serialize};
@@ -52,6 +53,20 @@ pub fn merged_belgium_config(r: &Reader) -> Result<Value> {
         }
     }
     Ok(merged)
+}
+
+/// Column keys must be `&'static str`. Extra export column names come from settings and can repeat
+/// on every export, so each different name is kept once instead of being leaked again on every call.
+fn intern_key(name: &str) -> &'static str {
+    static KEYS: OnceLock<Mutex<HashSet<&'static str>>> = OnceLock::new();
+    let keys = KEYS.get_or_init(|| Mutex::new(HashSet::new()));
+    let mut guard = keys.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(found) = guard.get(name) {
+        return found;
+    }
+    let leaked: &'static str = Box::leak(name.to_owned().into_boxed_str());
+    guard.insert(leaked);
+    leaked
 }
 
 fn extra_export_columns(decree: &Value) -> Vec<String> {
@@ -615,14 +630,11 @@ fn belgium_table(rows: &[BelgiumRow], decree: &Value) -> Table {
     let known = base_column_set();
     let mut columns: Vec<Column> = BELGIUM_COLUMNS
         .iter()
-        .map(|key| Column::new(Box::leak(key.to_string().into_boxed_str()), *key))
+        .map(|key| Column::new(key, *key))
         .collect();
     for col in &extras {
         if !known.contains(col.as_str()) {
-            columns.push(Column::new(
-                Box::leak(col.clone().into_boxed_str()),
-                col.clone(),
-            ));
+            columns.push(Column::new(intern_key(col), col.clone()));
         }
     }
     let mut table = Table::new("Belgium attendance", columns);
@@ -1080,15 +1092,8 @@ fn rows_table(rows: &[Value]) -> Table {
         table.row(vec!["No records in range".into()]);
         return table;
     };
-    let keys: Vec<(&'static str, String)> = first
-        .keys()
-        .map(|k| {
-            (
-                Box::leak(k.clone().into_boxed_str()) as &'static str,
-                k.clone(),
-            )
-        })
-        .collect();
+    let keys: Vec<(&'static str, String)> =
+        first.keys().map(|k| (intern_key(k), k.clone())).collect();
     let columns: Vec<Column> = keys
         .iter()
         .map(|(key, label)| Column::new(key, label.clone()))

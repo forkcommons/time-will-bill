@@ -1,5 +1,10 @@
-//! Calls to other programs: time limits, size limit, and no private addresses unless the office allows it
-//! (setting `allow_private_addresses`). Tests point all calls to a stand-in server.
+//! Calls to other programs: time limits, size limit, redirects per call, and no private addresses
+//! unless the office allows it (setting `allow_private_addresses`). Tests point all calls to a
+//! stand-in server.
+//!
+//! Redirects are followed here, one step at a time, so that every step goes through the same
+//! address guard and a step to another host, another port or to `http` loses the sign-in headers,
+//! the cookies and the body.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::OnceLock;
@@ -15,6 +20,8 @@ use crate::app::App;
 use crate::error::{Error, Result};
 
 const MAX_REPLY: usize = 20 * 1024 * 1024;
+/// Redirects followed when the caller does not choose.
+const DEFAULT_REDIRECTS: u32 = 5;
 
 fn private_v4(a: Ipv4Addr) -> bool {
     let [x, y, z, _] = a.octets();
@@ -56,6 +63,8 @@ pub fn is_private(ip: IpAddr) -> bool {
     }
 }
 
+/// Resolves a name at connect time and keeps only public addresses. A name that changes its
+/// address between the check and the call is resolved again here for every step.
 struct PublicOnly;
 
 impl Resolve for PublicOnly {
@@ -109,28 +118,119 @@ fn private_error() -> Error {
     )
 }
 
-fn client(guarded: bool) -> Result<reqwest::Client> {
+fn bad_redirect() -> Error {
+    Error::new(
+        StatusCode::BAD_GATEWAY,
+        "outside_bad_redirect",
+        "The other server sent a redirect to an address that is not allowed.",
+    )
+}
+
+/// What a call does when the other server answers with a redirect.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Redirects {
+    /// Do not follow: the 3xx reply comes back to the caller.
+    None,
+    /// Follow at most this many redirects. A further redirect comes back as a 3xx reply.
+    AtMost(u32),
+}
+
+impl Default for Redirects {
+    fn default() -> Self {
+        Redirects::AtMost(DEFAULT_REDIRECTS)
+    }
+}
+
+/// A client certificate for a call (mutual TLS): the PEM certificate and the PEM private key.
+/// The key file or value is kept sealed in the settings; it is only opened for the call.
+#[derive(Clone)]
+pub struct ClientCertificate {
+    cert_pem: Vec<u8>,
+    key_pem: Vec<u8>,
+}
+
+impl std::fmt::Debug for ClientCertificate {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ClientCertificate(<hidden>)")
+    }
+}
+
+impl ClientCertificate {
+    pub fn from_pem(cert_pem: impl Into<Vec<u8>>, key_pem: impl Into<Vec<u8>>) -> Self {
+        ClientCertificate {
+            cert_pem: cert_pem.into(),
+            key_pem: key_pem.into(),
+        }
+    }
+
+    /// Reads the certificate and key files. `None` when either path is empty or is not a file, as
+    /// the old program then sent without a client certificate.
+    pub fn from_files(cert_path: &str, key_path: &str) -> Result<Option<ClientCertificate>> {
+        let (cert_path, key_path) = (cert_path.trim(), key_path.trim());
+        if cert_path.is_empty() || key_path.is_empty() {
+            return Ok(None);
+        }
+        let cert = std::path::Path::new(cert_path);
+        let key = std::path::Path::new(key_path);
+        if !cert.is_file() || !key.is_file() {
+            return Ok(None);
+        }
+        let cert_pem = std::fs::read(cert).map_err(|_| {
+            Error::field(
+                "peppol_native_cert_path",
+                "The certificate file cannot be read.",
+            )
+        })?;
+        let key_pem = std::fs::read(key)
+            .map_err(|_| Error::field("peppol_native_key_path", "The key file cannot be read."))?;
+        Ok(Some(ClientCertificate { cert_pem, key_pem }))
+    }
+
+    fn identity(&self) -> Result<reqwest::Identity> {
+        let mut pem = self.cert_pem.clone();
+        if !pem.ends_with(b"\n") {
+            pem.push(b'\n');
+        }
+        pem.extend_from_slice(&self.key_pem);
+        reqwest::Identity::from_pem(&pem).map_err(|_| {
+            Error::new(
+                StatusCode::BAD_REQUEST,
+                "bad_certificate",
+                "The client certificate and its key cannot be used together.",
+            )
+        })
+    }
+}
+
+fn client_builder(guarded: bool) -> reqwest::ClientBuilder {
+    let b = reqwest::Client::builder()
+        .user_agent("TimeWillBill")
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(30))
+        // Redirects are followed by `send_once`, one checked step at a time.
+        .redirect(Policy::none());
+    if guarded {
+        // A proxy from the environment would get around the address check. The resolver checks
+        // again at every connect, so a name that changes its address cannot get in.
+        b.dns_resolver(std::sync::Arc::new(PublicOnly)).no_proxy()
+    } else {
+        b
+    }
+}
+
+fn client(guarded: bool, cert: Option<&ClientCertificate>) -> Result<reqwest::Client> {
+    if let Some(cert) = cert {
+        return client_builder(guarded)
+            .identity(cert.identity()?)
+            .build()
+            .map_err(Error::internal);
+    }
     static CLIENTS: [OnceLock<reqwest::Client>; 2] = [OnceLock::new(), OnceLock::new()];
     let slot = &CLIENTS[guarded as usize];
     if let Some(c) = slot.get() {
         return Ok(c.clone());
     }
-    let mut b = reqwest::Client::builder()
-        .user_agent("TimeWillBill")
-        .connect_timeout(Duration::from_secs(10))
-        .timeout(Duration::from_secs(30))
-        .redirect(Policy::custom(move |a| {
-            if a.previous().len() > 5 || (guarded && literal_private(a.url())) {
-                a.error("redirect refused")
-            } else {
-                a.follow()
-            }
-        }));
-    if guarded {
-        // A proxy from the environment would get around the address check.
-        b = b.dns_resolver(std::sync::Arc::new(PublicOnly)).no_proxy();
-    }
-    let built = b.build().map_err(Error::internal)?;
+    let built = client_builder(guarded).build().map_err(Error::internal)?;
     Ok(slot.get_or_init(|| built).clone())
 }
 
@@ -141,6 +241,11 @@ pub struct Request {
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
     pub timeout: Option<Duration>,
+    pub redirects: Redirects,
+    /// Largest reply accepted, in bytes. `None`: 20 MB.
+    pub max_reply: Option<usize>,
+    /// A client certificate for this call.
+    pub client_certificate: Option<ClientCertificate>,
 }
 
 impl Request {
@@ -151,6 +256,9 @@ impl Request {
             headers: Vec::new(),
             body: Vec::new(),
             timeout: None,
+            redirects: Redirects::default(),
+            max_reply: None,
+            client_certificate: None,
         }
     }
 
@@ -175,6 +283,24 @@ impl Request {
     pub fn json(self, value: &impl Serialize) -> Result<Request> {
         let body = serde_json::to_vec(value)?;
         Ok(self.body("application/json", body))
+    }
+
+    /// Choose how many redirects this call follows.
+    pub fn redirects(mut self, redirects: Redirects) -> Request {
+        self.redirects = redirects;
+        self
+    }
+
+    /// Largest reply accepted for this call, in bytes.
+    pub fn max_reply(mut self, bytes: usize) -> Request {
+        self.max_reply = Some(bytes);
+        self
+    }
+
+    /// Use a client certificate for this call.
+    pub fn client_certificate(mut self, certificate: ClientCertificate) -> Request {
+        self.client_certificate = Some(certificate);
+        self
     }
 }
 
@@ -247,62 +373,195 @@ pub(crate) async fn send(app: &App, request: Request) -> Result<Reply> {
     result
 }
 
+/// Which part of an address decides "another server": its scheme, its host or its port.
+fn origin(url: &Url) -> (String, String, u16) {
+    let scheme = url.scheme().to_ascii_lowercase();
+    let host = url.host_str().unwrap_or("").to_ascii_lowercase();
+    let port = url
+        .port_or_known_default()
+        .unwrap_or(if scheme == "https" { 443 } else { 80 });
+    (scheme, host, port)
+}
+
+/// Headers that carry a sign-in or a cookie. They never go on to another server or over plain http.
+fn is_sign_in_header(name: &str) -> bool {
+    matches!(
+        name.trim().to_ascii_lowercase().as_str(),
+        "authorization"
+            | "proxy-authorization"
+            | "cookie"
+            | "x-api-key"
+            | "api-key"
+            | "x-sentry-auth"
+    )
+}
+
+fn is_body_header(name: &str) -> bool {
+    matches!(
+        name.trim().to_ascii_lowercase().as_str(),
+        "content-type" | "content-length"
+    )
+}
+
+/// Changes the method, the headers and the body for the next step of a redirect. After a step to
+/// another host, another port or to http, the sign-in headers, the cookies and the body do not go.
+fn prepare_redirect(
+    status: u16,
+    from: &Url,
+    to: &Url,
+    method: &mut Method,
+    headers: &mut Vec<(String, String)>,
+    body: &mut Vec<u8>,
+) {
+    let same = origin(from) == origin(to);
+    if !same {
+        headers.retain(|(name, _)| !is_sign_in_header(name));
+    }
+    let drop_body =
+        !same || status == 303 || (matches!(status, 301 | 302) && *method == Method::POST);
+    if drop_body {
+        body.clear();
+        headers.retain(|(name, _)| !is_body_header(name));
+        if *method != Method::GET && *method != Method::HEAD {
+            *method = Method::GET;
+        }
+    }
+}
+
+/// The next address of a redirect, after the whole address guard. Relative addresses follow the
+/// current one.
+fn redirect_target(current: &Url, location: &str, allow_private: bool) -> Result<Url> {
+    let joined = current.join(location.trim()).map_err(|_| bad_redirect())?;
+    if !matches!(joined.scheme(), "http" | "https") {
+        return Err(bad_redirect());
+    }
+    check_url(joined.as_str(), allow_private).map_err(|e| {
+        if e.code == "private_address" {
+            private_error()
+        } else {
+            bad_redirect()
+        }
+    })
+}
+
+/// A stand-in server in tests plays every other program: the address keeps its path and query but
+/// goes to the stand-in host and port.
+fn stand_in_target(url: &Url, base: Option<&str>) -> Result<Url> {
+    let Some(base) = base else {
+        return Ok(url.clone());
+    };
+    let base = Url::parse(base).map_err(Error::internal)?;
+    let mut out = url.clone();
+    let _ = out.set_scheme(base.scheme());
+    out.set_host(base.host_str()).map_err(Error::internal)?;
+    let _ = out.set_port(base.port());
+    Ok(out)
+}
+
+fn error_chain(e: &reqwest::Error) -> String {
+    let mut text = e.to_string();
+    let mut source = std::error::Error::source(e);
+    while let Some(cause) = source {
+        text.push_str(": ");
+        text.push_str(&cause.to_string());
+        source = cause.source();
+    }
+    text
+}
+
 async fn send_once(app: &App, request: Request) -> Result<Reply> {
     let stand_in = app.stand_in_url();
     let allow_private =
         stand_in.is_some() || app.read(|r| r.setting("allow_private_addresses")).await?;
-    let mut url = check_url(&request.url, allow_private)?;
-    if let Some(base) = stand_in {
-        let base = Url::parse(&base).map_err(Error::internal)?;
-        let _ = url.set_scheme(base.scheme());
-        url.set_host(base.host_str()).map_err(Error::internal)?;
-        let _ = url.set_port(base.port());
-    }
+    let guarded = !allow_private;
+    let limit = request.max_reply.unwrap_or(MAX_REPLY);
     let unreachable = |e: reqwest::Error| {
-        tracing::info!("outside call failed: {}", e.without_url());
+        let detail = error_chain(&e);
+        if detail.contains("this address is private") {
+            return private_error();
+        }
+        tracing::info!("outside call failed: {}", detail);
         Error::new(
             StatusCode::BAD_GATEWAY,
             "outside_unreachable",
             "The other server could not be reached.",
         )
     };
-    let mut b = client(!allow_private)?
-        .request(request.method, url)
-        .body(request.body);
-    for (name, value) in &request.headers {
-        b = b.header(name, value);
-    }
-    if let Some(t) = request.timeout {
-        b = b.timeout(t);
-    }
-    let mut response = b.send().await.map_err(unreachable)?;
-    let status = response.status().as_u16();
-    let headers = response
-        .headers()
-        .iter()
-        .map(|(k, v)| {
-            (
-                k.to_string(),
-                String::from_utf8_lossy(v.as_bytes()).into_owned(),
-            )
-        })
-        .collect();
-    let mut body = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(unreachable)? {
-        if body.len() + chunk.len() > MAX_REPLY {
-            return Err(Error::new(
-                StatusCode::BAD_GATEWAY,
-                "outside_too_large",
-                "The answer of the other server is too large.",
-            ));
+    let too_large = || {
+        Error::new(
+            StatusCode::BAD_GATEWAY,
+            "outside_too_large",
+            "The answer of the other server is too large.",
+        )
+    };
+    let mut current = check_url(&request.url, allow_private)?;
+    let mut method = request.method.clone();
+    let mut headers = request.headers.clone();
+    let mut body = request.body.clone();
+    let (follow, mut hops_left) = match request.redirects {
+        Redirects::None => (false, 0),
+        Redirects::AtMost(n) => (true, n),
+    };
+    loop {
+        let target = stand_in_target(&current, stand_in.as_deref())?;
+        let client = client(guarded, request.client_certificate.as_ref())?;
+        let mut b = client.request(method.clone(), target).body(body.clone());
+        for (name, value) in &headers {
+            b = b.header(name, value);
         }
-        body.extend_from_slice(&chunk);
+        if let Some(t) = request.timeout {
+            b = b.timeout(t);
+        }
+        let mut response = b.send().await.map_err(&unreachable)?;
+        let status = response.status().as_u16();
+        let reply_headers: Vec<(String, String)> = response
+            .headers()
+            .iter()
+            .map(|(k, v)| {
+                (
+                    k.to_string(),
+                    String::from_utf8_lossy(v.as_bytes()).into_owned(),
+                )
+            })
+            .collect();
+        let location = response
+            .headers()
+            .get(reqwest::header::LOCATION)
+            .and_then(|v| v.to_str().ok())
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(str::to_owned);
+        if follow
+            && hops_left > 0
+            && matches!(status, 301 | 302 | 303 | 307 | 308)
+            && let Some(location) = location
+        {
+            let next = redirect_target(&current, &location, allow_private)?;
+            prepare_redirect(
+                status,
+                &current,
+                &next,
+                &mut method,
+                &mut headers,
+                &mut body,
+            );
+            hops_left -= 1;
+            current = next;
+            continue;
+        }
+        let mut out = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(&unreachable)? {
+            if out.len().saturating_add(chunk.len()) > limit {
+                return Err(too_large());
+            }
+            out.extend_from_slice(&chunk);
+        }
+        return Ok(Reply {
+            status,
+            headers: reply_headers,
+            body: out,
+        });
     }
-    Ok(Reply {
-        status,
-        headers,
-        body,
-    })
 }
 
 #[cfg(test)]
@@ -332,5 +591,79 @@ mod tests {
         assert!(check_url("file:///etc/passwd", true).is_err());
         assert!(check_url("example.com", true).is_err());
         assert!(!is_private("93.184.216.34".parse().unwrap()));
+    }
+
+    #[test]
+    fn a_redirect_to_another_host_port_or_http_drops_sign_in_headers_cookies_and_body() {
+        let https = |host: &str, port: u16| {
+            Url::parse(&format!("https://{host}:{port}/start")).expect("url")
+        };
+        let start = https("a.example.test", 8443);
+        let cases = [
+            ("another host", https("b.example.test", 8443)),
+            ("another port", https("a.example.test", 9443)),
+            (
+                "http",
+                Url::parse("http://a.example.test:8443/start").expect("url"),
+            ),
+        ];
+        for (name, next) in cases {
+            let mut method = Method::POST;
+            let mut headers = vec![
+                ("Authorization".to_owned(), "Bearer secret".to_owned()),
+                ("Cookie".to_owned(), "session=abc".to_owned()),
+                ("Content-Type".to_owned(), "text/plain".to_owned()),
+                ("Accept".to_owned(), "application/json".to_owned()),
+            ];
+            let mut body = b"private text".to_vec();
+            prepare_redirect(307, &start, &next, &mut method, &mut headers, &mut body);
+            assert_eq!(method, Method::GET, "{name}");
+            assert!(body.is_empty(), "{name}");
+            assert!(
+                headers
+                    .iter()
+                    .all(|(h, _)| !is_sign_in_header(h) && !is_body_header(h)),
+                "{name}: {headers:?}"
+            );
+            assert!(
+                headers.iter().any(|(h, _)| h == "Accept"),
+                "{name}: other headers stay"
+            );
+        }
+        // Same server, same scheme and port: the body and the sign-in stay on a 307.
+        let same = Url::parse("https://a.example.test:8443/other").expect("url");
+        let mut method = Method::POST;
+        let mut headers = vec![
+            ("Authorization".to_owned(), "Bearer secret".to_owned()),
+            ("Cookie".to_owned(), "session=abc".to_owned()),
+            ("Content-Type".to_owned(), "text/plain".to_owned()),
+        ];
+        let mut body = b"private text".to_vec();
+        prepare_redirect(307, &start, &same, &mut method, &mut headers, &mut body);
+        assert_eq!(method, Method::POST);
+        assert_eq!(body, b"private text");
+        assert_eq!(headers.len(), 3);
+    }
+
+    #[test]
+    fn each_redirect_step_goes_through_the_address_guard() {
+        let from = Url::parse("https://example.test/a").expect("url");
+        assert_eq!(
+            redirect_target(&from, "/next", false)
+                .expect("same server")
+                .as_str(),
+            "https://example.test/next"
+        );
+        let refused = redirect_target(&from, "http://127.0.0.1/x", false).unwrap_err();
+        assert_eq!(refused.code, "private_address");
+        assert!(redirect_target(&from, "http://10.0.0.5/x", false).is_err());
+        assert!(redirect_target(&from, "http://127.0.0.1/x", true).is_ok());
+        assert!(redirect_target(&from, "ftp://example.test/x", false).is_err());
+    }
+
+    #[tokio::test]
+    async fn the_address_guard_refuses_a_name_that_resolves_to_a_private_address() {
+        let name: Name = "localhost".parse().expect("name");
+        assert!(PublicOnly.resolve(name).await.is_err());
     }
 }

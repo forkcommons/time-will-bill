@@ -81,6 +81,12 @@ function fields(templates: LookTemplateList | undefined): Field[] {
       type: "switch",
       help: t("Prints the small line of the program at the bottom of exported PDFs."),
     },
+    {
+      name: "bill_design_code_editor",
+      label: t("HTML template editor for administrators"),
+      type: "switch",
+      help: t("This page is for administrators who made a bill template in HTML and CSS in the old program. Keep it closed for normal use."),
+    },
   ];
 }
 

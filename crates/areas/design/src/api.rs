@@ -2,7 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
-use twb_core::axum::http::StatusCode;
+use twb_core::axum::http::{StatusCode, header};
+use twb_core::axum::response::{IntoResponse, Response};
 use twb_core::serde_json::Value;
 use twb_core::{Ctx, Error, Json, Path, Result, Upload, files};
 
@@ -31,6 +32,63 @@ pub struct LookTemplateList {
 #[derive(Debug, Serialize, TS)]
 pub struct LookTemplateReply {
     pub template: LookTemplate,
+}
+
+#[derive(Debug, Serialize, TS)]
+pub struct HtmlVariable {
+    pub code: String,
+    pub hint: String,
+}
+
+#[derive(Debug, Serialize, TS)]
+pub struct BuiltinTemplateView {
+    pub name: String,
+    pub description: String,
+    pub html: String,
+}
+
+#[derive(Debug, Serialize, TS)]
+pub struct HtmlHelp {
+    pub variables: Vec<HtmlVariable>,
+    pub fonts: Vec<String>,
+    pub builtin: Vec<BuiltinTemplateView>,
+}
+
+#[derive(Debug, Serialize, TS)]
+pub struct HtmlPreviewReply {
+    pub html: String,
+}
+
+#[derive(Debug, Default, Deserialize, TS)]
+#[serde(default)]
+pub struct HtmlSourceInput {
+    #[serde(default)]
+    #[ts(optional)]
+    pub html: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub invoice_id: Option<i64>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub size: Option<String>,
+}
+
+async fn validate_html(c: &Ctx, source: &str, invoice_id: Option<i64>) -> Result<()> {
+    if source.trim().is_empty() {
+        return Ok(());
+    }
+    render::validate_source(&c.app, source, invoice_id).await
+}
+
+fn with_asset_base(html: &str) -> String {
+    let base = "<base href=\"/api/v1/invoice-look-templates/html-assets/\">";
+    let lower = html.to_ascii_lowercase();
+    if let Some(i) = lower.find("<head>") {
+        let at = i + "<head>".len();
+        format!("{}{base}{}", &html[..at], &html[at..])
+    } else {
+        format!("{base}{html}")
+    }
 }
 
 fn design_text(value: Option<&Value>) -> String {
@@ -268,6 +326,9 @@ pub async fn create_look_template(
     Json(input): Json<LookTemplateInput>,
 ) -> Result<(StatusCode, Json<LookTemplateReply>)> {
     let user = c.user()?;
+    if let Some(html) = input.html.as_deref() {
+        validate_html(&c, html, None).await?;
+    }
     let template = c
         .write(move |tx| store::create_look_template(tx, Some(user.id), input, "created"))
         .await?;
@@ -280,6 +341,12 @@ pub async fn update_look_template(
     Json(input): Json<LookTemplateInput>,
 ) -> Result<Json<LookTemplateReply>> {
     let user = c.user()?;
+    let existing = c.read(move |r| store::get_look_template(r, id)).await?;
+    let source = match input.html.as_deref() {
+        Some(html) => html.to_owned(),
+        None => existing.html.clone(),
+    };
+    validate_html(&c, &source, None).await?;
     let template = c
         .write(move |tx| store::update_look_template(tx, Some(user.id), id, input))
         .await?;
@@ -317,10 +384,157 @@ pub async fn upload_look_template(
         .ok_or_else(|| Error::field("file", "Choose an .html file"))?;
     let filename = file.name.clone();
     let bytes = file.bytes.clone();
+    if !filename.to_ascii_lowercase().ends_with(".html")
+        && !filename.to_ascii_lowercase().ends_with(".htm")
+    {
+        return Err(Error::field("file", "Upload an .html file"));
+    }
+    if bytes.is_empty() {
+        return Err(Error::field("file", "Choose an .html file"));
+    }
+    if bytes.len() > twb_pdf::MAX_TEMPLATE_BYTES {
+        return Err(Error::field("file", "Template is larger than 512 KB"));
+    }
+    let text = std::str::from_utf8(&bytes)
+        .map_err(|_| Error::field("file", "The file is not UTF-8 text"))?
+        .trim_start_matches('\u{feff}')
+        .to_owned();
+    validate_html(&c, &text, None).await?;
     let template = c
         .write(move |tx| store::upload_look_template(tx, Some(user.id), &filename, &bytes))
         .await?;
     Ok((StatusCode::CREATED, Json(LookTemplateReply { template })))
+}
+
+/// Copy a built-in template so it can be changed (`simple copy`, ...).
+pub async fn duplicate_builtin_template(
+    c: Ctx,
+    Path(name): Path<String>,
+) -> Result<(StatusCode, Json<LookTemplateReply>)> {
+    let user = c.user()?;
+    let source = twb_pdf::builtin_html(&name)
+        .ok_or_else(|| Error::not_found("Template not found"))?
+        .to_owned();
+    let template = c
+        .write(move |tx| {
+            let free = store::free_name(tx, &format!("{name} copy"))?;
+            store::create_look_template(
+                tx,
+                Some(user.id),
+                LookTemplateInput {
+                    name: Some(free),
+                    description: Some(crate::templates::BUILTIN_DESCRIPTION.to_owned()),
+                    html: Some(source),
+                    look: None,
+                },
+                "duplicated",
+            )
+        })
+        .await?;
+    Ok((StatusCode::CREATED, Json(LookTemplateReply { template })))
+}
+
+pub async fn download_builtin_template(Path(name): Path<String>) -> Result<Response> {
+    let source =
+        twb_pdf::builtin_html(&name).ok_or_else(|| Error::not_found("Template not found"))?;
+    files::download(source.as_bytes().to_vec(), &format!("{name}.html"))
+}
+
+pub async fn view_builtin_template(Path(name): Path<String>) -> Result<Json<BuiltinTemplateView>> {
+    let source =
+        twb_pdf::builtin_html(&name).ok_or_else(|| Error::not_found("Template not found"))?;
+    Ok(Json(BuiltinTemplateView {
+        name: name.clone(),
+        description: crate::templates::BUILTIN_DESCRIPTION.to_owned(),
+        html: source.to_owned(),
+    }))
+}
+
+/// Variables, fonts and built-in templates for the administrators' HTML editor page.
+pub async fn html_help() -> Result<Json<HtmlHelp>> {
+    Ok(Json(HtmlHelp {
+        variables: twb_pdf::TEMPLATE_VARIABLES
+            .iter()
+            .map(|(code, hint)| HtmlVariable {
+                code: (*code).to_owned(),
+                hint: (*hint).to_owned(),
+            })
+            .collect(),
+        fonts: twb_pdf::available_fonts()
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+        builtin: twb_pdf::builtin_names()
+            .into_iter()
+            .map(|name| BuiltinTemplateView {
+                name: name.to_owned(),
+                description: crate::templates::BUILTIN_DESCRIPTION.to_owned(),
+                html: twb_pdf::builtin_html(name).unwrap_or("").to_owned(),
+            })
+            .collect(),
+    }))
+}
+
+/// Render a template source to HTML in strict mode (old preview).
+pub async fn preview_html_source(
+    c: Ctx,
+    Json(input): Json<HtmlSourceInput>,
+) -> Result<Json<HtmlPreviewReply>> {
+    let html = render::preview_source_html(
+        &c.app,
+        input.html.as_deref().unwrap_or(""),
+        input.invoice_id,
+    )
+    .await?;
+    Ok(Json(HtmlPreviewReply {
+        html: with_asset_base(&html),
+    }))
+}
+
+/// Build the PDF of a template source in strict mode (old preview.pdf).
+pub async fn preview_html_pdf(c: Ctx, Json(input): Json<HtmlSourceInput>) -> Result<Response> {
+    let size = input.size.unwrap_or_else(|| "A4".to_owned());
+    let bytes = render::preview_source_pdf(
+        &c.app,
+        input.html.as_deref().unwrap_or(""),
+        input.invoice_id,
+        &size,
+    )
+    .await?;
+    files::download(bytes, "preview.pdf")
+}
+
+/// Fonts and the logo for the editor's browser preview (never any other file).
+pub async fn html_asset(c: Ctx, Path(path): Path<String>) -> Result<Response> {
+    let path = path.trim_start_matches('/').to_owned();
+    if path == "logo" {
+        let name: String = c
+            .read(|r| r.setting::<String>("company_logo_filename"))
+            .await?;
+        if name.trim().is_empty() {
+            return Err(Error::not_found("Not found"));
+        }
+        let mut bytes = c.app.files().read(&name).await;
+        if bytes.is_err() {
+            bytes = c.app.files().read(&format!("logos/{name}")).await;
+        }
+        let bytes = bytes.map_err(|_| Error::not_found("Not found"))?;
+        let lower = name.to_ascii_lowercase();
+        let kind = if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
+            "image/jpeg"
+        } else if lower.ends_with(".svg") {
+            "image/svg+xml"
+        } else {
+            "image/png"
+        };
+        return Ok(([(header::CONTENT_TYPE, kind)], bytes).into_response());
+    }
+    if let Some(font) = path.strip_prefix("fonts/")
+        && let Some(bytes) = twb_pdf::html_font_bytes(font)
+    {
+        return Ok(([(header::CONTENT_TYPE, "font/ttf")], bytes.to_vec()).into_response());
+    }
+    Err(Error::not_found("Not found"))
 }
 
 pub async fn download_look_template(

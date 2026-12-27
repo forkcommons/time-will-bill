@@ -43,8 +43,16 @@ export default function Email() {
       <ErrorBox error={config.error ?? status.error} retry={() => { void config.refetch(); void status.refetch(); }} />
       {config.isPending && <Loading />}
       {config.data && (
-        <Card title={t("Your e-mail provider")}>
+        <Card
+          title={t("Your e-mail provider")}
+          actions={
+            <Button small onClick={() => { void config.refetch(); void status.refetch(); }}>
+              {t("Reset")}
+            </Button>
+          }
+        >
           <Form
+            key={config.dataUpdatedAt}
             fields={fields(config.data.password_set)}
             values={configValues(config.data)}
             submitLabel={t("Save Configuration")}

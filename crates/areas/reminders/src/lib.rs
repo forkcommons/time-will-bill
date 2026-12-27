@@ -3,6 +3,7 @@
 
 pub mod api;
 pub mod jobs;
+pub mod outside;
 pub mod push;
 pub mod rules;
 pub mod store;

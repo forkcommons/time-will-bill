@@ -10,7 +10,9 @@
 use serde_json::{Value, json};
 use twb_core::axum::http::StatusCode;
 use twb_core::rusqlite::{OptionalExtension, params};
-use twb_core::{Audience, Change, Date, Dec4, Error, Instant, Reader, Result, Tx, Tz, User};
+use twb_core::{
+    App, Audience, Change, Date, Dec4, Error, Event, Instant, Reader, Result, Tx, Tz, User,
+};
 
 use crate::model::{
     AttendanceBreak, BREAK_COLUMNS, CORRECTION_COLUMNS, ComplianceSettings, Correction,
@@ -333,6 +335,50 @@ pub fn is_day_locked(tx: &Tx, user_id: i64, work_date: Date) -> Result<bool> {
         return Ok(true);
     }
     Ok(twb_approvals::is_locked(tx, user_id, work_date)?.is_some())
+}
+
+/// Old `AttendanceComplianceService.lock_days_for_period`: lock the attendance days of one person
+/// in `period_start..=period_end` that are not locked yet. Safe to run twice.
+pub fn lock_days_for_period(
+    tx: &Tx,
+    user_id: i64,
+    period_start: Date,
+    period_end: Date,
+    period_id: i64,
+    locker_id: Option<i64>,
+) -> Result<usize> {
+    let now = tx.now();
+    Ok(tx.execute(
+        "UPDATE daily_attendance_records
+         SET locked_at = ?1, locked_by = ?2, timesheet_period_id = ?3, updated_at = ?1
+         WHERE user_id = ?4 AND work_date >= ?5 AND work_date <= ?6 AND locked_at IS NULL",
+        params![now, locker_id, period_id, user_id, period_start, period_end],
+    )?)
+}
+
+/// Listener of `timesheet_period.closed`: locks the attendance days of the closed period.
+pub async fn on_timesheet_period_closed(app: App, event: Event) -> Result<()> {
+    if event.name != "timesheet_period.closed" {
+        return Ok(());
+    }
+    let id = event.payload.get("id").and_then(Value::as_i64);
+    let user_id = event.payload.get("user_id").and_then(Value::as_i64);
+    let start = event
+        .payload
+        .get("period_start")
+        .and_then(Value::as_str)
+        .and_then(|s| Date::parse(s).ok());
+    let end = event
+        .payload
+        .get("period_end")
+        .and_then(Value::as_str)
+        .and_then(|s| Date::parse(s).ok());
+    let locker_id = event.payload.get("closed_by").and_then(Value::as_i64);
+    let (Some(id), Some(user_id), Some(start), Some(end)) = (id, user_id, start, end) else {
+        return Ok(());
+    };
+    app.write(move |tx| lock_days_for_period(tx, user_id, start, end, id, locker_id).map(|_| ()))
+        .await
 }
 
 /// Old `can_start_work`.

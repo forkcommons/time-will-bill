@@ -26,7 +26,6 @@ pub fn area() -> Area {
                 "ai_timeout_seconds",
                 "ai_context_limit",
                 "ai_system_prompt",
-                "allow_private_addresses",
             ],
         )
         .routes(|r| {

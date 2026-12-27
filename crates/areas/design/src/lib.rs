@@ -34,6 +34,11 @@ pub fn area() -> Area {
             Setting::text("invoice_pdf_template_html", "", "Legacy A4 bill HTML"),
             Setting::text("invoice_pdf_template_css", "", "Legacy A4 bill CSS"),
             Setting::text("invoice_pdf_design_json", "", "Legacy A4 designer state"),
+            Setting::bool(
+                "bill_design_code_editor",
+                false,
+                "HTML template editor for administrators",
+            ),
         ])
         .settings_page(
             "bill_design",
@@ -45,6 +50,7 @@ pub fn area() -> Area {
                 "invoice_notes",
                 "invoice_terms",
                 "pdf_credit_line",
+                "bill_design_code_editor",
             ],
         )
         .routes(|r| {
@@ -129,6 +135,54 @@ pub fn area() -> Area {
                 manage(),
                 api::download_look_template,
             )
+            .get(
+                "/api/v1/invoice-look-templates/html-help",
+                manage(),
+                api::html_help,
+            )
+            .post(
+                "/api/v1/invoice-look-templates/preview-html",
+                manage(),
+                api::preview_html_source,
+            )
+            .post(
+                "/api/v1/invoice-look-templates/preview-pdf",
+                manage(),
+                api::preview_html_pdf,
+            )
+            .get(
+                "/api/v1/invoice-look-templates/html-assets/{*path}",
+                manage(),
+                api::html_asset,
+            )
+            .post(
+                "/api/v1/invoice-look-templates/builtin/{name}/duplicate",
+                manage(),
+                api::duplicate_builtin_template,
+            )
+            .get(
+                "/api/v1/invoice-look-templates/builtin/{name}/download",
+                manage(),
+                api::download_builtin_template,
+            )
+            .get(
+                "/api/v1/invoice-look-templates/builtin/{name}",
+                manage(),
+                api::view_builtin_template,
+            )
+        })
+        .bill_print(twb_core::BillPrintHook {
+            freeze: std::sync::Arc::new(templates::freeze_value),
+            render: std::sync::Arc::new(|app, id, size, as_sent| {
+                Box::pin(async move {
+                    let out = render::render_invoice(&app, id, &size, as_sent).await?;
+                    Ok(twb_core::PrintedBill {
+                        bytes: out.bytes,
+                        number: out.number,
+                        not_attached: out.not_attached,
+                    })
+                })
+            }),
         })
 }
 
@@ -145,6 +199,11 @@ twb_core::export_types!(
     api::LookTemplateReply,
     api::DesignPreviewInput,
     api::LookPreviewInput,
+    api::HtmlVariable,
+    api::BuiltinTemplateView,
+    api::HtmlHelp,
+    api::HtmlPreviewReply,
+    api::HtmlSourceInput,
 );
 
 #[cfg(test)]

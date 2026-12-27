@@ -847,6 +847,13 @@ pub fn config_schema(provider: &str) -> ConfigSchema {
                 "X-Gusto-API-Version header",
                 "Leave empty to use the current version.",
             );
+            b.json(
+                "employee_mapping",
+                "Employee mapping",
+                "JSON map from Time Will Bill user id to Gusto employee_uuid and job_uuid",
+                "{\"1\":{\"employee_uuid\":\"employee-uuid\",\"job_uuid\":\"job-uuid\"}}",
+                "{\"1\":{\"employee_uuid\":\"uuid\",\"job_uuid\":\"uuid\"}}",
+            );
             json!({"enabled": true, "auto_sync": false, "sync_interval": "manual", "sync_direction": "timetracker_to_gusto", "sync_items": ["time_entries"]})
         }
         "adp" => {
@@ -856,6 +863,19 @@ pub fn config_schema(provider: &str) -> ConfigSchema {
                 "Payroll group code",
                 "ADP payroll group code",
                 "Default: DEFAULT",
+            );
+            b.text(
+                "payroll_processing_job_id",
+                "Payroll processing job ID",
+                "ADP payrollProcessingJobID of the open pay data batch",
+                "e.g. SID220",
+            );
+            b.json(
+                "employee_mapping",
+                "Employee mapping",
+                "JSON map from Time Will Bill user id to ADP associate_oid and payroll_file_number",
+                "{\"1\":{\"associate_oid\":\"OID\",\"payroll_file_number\":\"003001\"}}",
+                "{\"1\":{\"associate_oid\":\"OID\",\"payroll_file_number\":\"003001\"}}",
             );
             json!({"enabled": true, "auto_sync": false, "sync_interval": "manual", "sync_direction": "timetracker_to_adp", "sync_items": ["time_entries"]})
         }
@@ -3205,7 +3225,7 @@ pub async fn test_connection(
             let version = {
                 let v = cfg_str(integration, "api_version");
                 if v.is_empty() {
-                    "2026-06-15".to_owned()
+                    "2026-12-01".to_owned()
                 } else {
                     v
                 }

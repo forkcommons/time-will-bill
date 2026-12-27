@@ -4,6 +4,7 @@
 //! `app/routes/api_v1.py` and `app/routes/credit_notes.py`.
 
 pub mod api;
+pub mod import;
 pub mod pdf;
 pub mod rules;
 pub mod store;

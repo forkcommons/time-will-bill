@@ -18,7 +18,7 @@ import {
   type Values,
 } from "../../kit";
 import type { EnvConfigOutput, LdapWizardConfig, LdapTestResult, WizardValidation } from "./types/index.ts";
-import { ConfigOutput, FieldErrors, ldapFields, ssoApi , Wrap } from "./parts.tsx";
+import { ConfigOutput, FieldErrors, ldapFields, ssoApi , useNoneConfirm, Wrap } from "./parts.tsx";
 
 const STEPS = ["Server and TLS", "Bind account", "People and attributes", "Groups and sign-in method", "Test and generate"];
 
@@ -95,6 +95,7 @@ function payload(values: Values, includeAuth: boolean): Record<string, unknown> 
 export default function LdapWizard() {
   const client = useQueryClient();
   const toast = useToast();
+  const none = useNoneConfirm();
   const [step, setStep] = useState(0);
   const [values, setValues] = useState<Values>({});
   const [result, setResult] = useState<LdapTestResult | null>(null);
@@ -107,6 +108,7 @@ export default function LdapWizard() {
   const allFields = ldapFields();
   const stepFields = (names: string[]): Field[] => allFields.filter((field) => names.includes(field.name));
   const save = async (input: Values) => {
+    if (input.auth_method !== undefined && !(await none.ask(current.auth_method, input.auth_method))) return false;
     await api.put("/api/v1/settings/sso_ldap", input);
     setValues({ ...current, ...input });
     await Promise.all([
@@ -114,6 +116,7 @@ export default function LdapWizard() {
       client.invalidateQueries({ queryKey: ["me"] }),
     ]);
     toast(t("Saved"));
+    return true;
   };
   const validate = async (input: Values) => {
     try {
@@ -155,7 +158,7 @@ export default function LdapWizard() {
             values={current}
             submitLabel={t("Next")}
             onSubmit={async (input) => {
-              await save(input);
+              if (!(await save(input))) return;
               setStep(1);
             }}
           >
@@ -169,7 +172,7 @@ export default function LdapWizard() {
             submitLabel={t("Next")}
             onSubmit={async (input) => {
               await validate(input);
-              await save(input);
+              if (!(await save(input))) return;
               setStep(2);
             }}
             onCancel={() => setStep(0)}
@@ -186,7 +189,7 @@ export default function LdapWizard() {
             values={current}
             submitLabel={t("Next")}
             onSubmit={async (input) => {
-              await save(input);
+              if (!(await save(input))) return;
               setStep(3);
             }}
             onCancel={() => setStep(1)}
@@ -202,7 +205,7 @@ export default function LdapWizard() {
             submitLabel={t("Next")}
             onSubmit={async (input) => {
               await validate(input);
-              await save(input);
+              if (!(await save(input))) return;
               setStep(4);
             }}
             onCancel={() => setStep(2)}
@@ -247,6 +250,7 @@ export default function LdapWizard() {
           </Stack>
         )}
       </Card>
+      {none.dialog}
     </Stack>
   );
 }

@@ -702,11 +702,16 @@ pub fn apply_level(
             });
         }
         tx.mail(&mail)?;
-        tx.execute(
-            "INSERT INTO invoice_emails (invoice_id, recipient_email, subject, sent_at, sent_by,
-                 status, opened_count, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, 'sent', 0, ?4, ?4)",
-            params![bill.id, to, subject, now, bill.created_by],
+        twb_bills::import::record_mail(
+            tx,
+            &twb_bills::import::MailRecord {
+                invoice_id: bill.id,
+                recipient_email: to.to_owned(),
+                subject: subject.clone(),
+                sent_at: Some(now),
+                sent_by: bill.created_by,
+                status: Some("sent".to_owned()),
+            },
         )?;
     }
     match existing {
@@ -733,15 +738,11 @@ pub fn apply_level(
     )?;
     if fee > Dec4::ZERO {
         let new_fee = bill.late_fee_amount.add(fee)?;
-        tx.execute(
-            "UPDATE invoices SET late_fee_amount = ?1, updated_at = ?2 WHERE id = ?3",
-            params![new_fee, now, bill.id],
-        )?;
-        tx.log(
-            Change::updated("invoice", bill.id, &bill.invoice_number).describe(format!(
-                "Late fee added by reminder level {}",
-                level.days_offset
-            )),
+        twb_bills::import::set_late_fee(
+            tx,
+            bill.id,
+            new_fee,
+            format!("Late fee added by reminder level {}", level.days_offset),
         )?;
     }
     Ok(true)
@@ -944,9 +945,9 @@ pub fn send_overdue_notification(
     Ok(())
 }
 
-/// The in-app notice of the client portal (old `notify_invoice_overdue`). The notice goes through
-/// the portal's function, and the same check keeps the portal's `invoice.overdue` listener from
-/// making a second one.
+/// The in-app notice of the client portal (old `notify_invoice_overdue`). The portal area owns
+/// `client_notifications`; its public function writes the row, and its listener for
+/// `invoice.overdue` may already have done so (checked once per bill).
 pub fn notify_invoice_overdue(tx: &Tx, bill: &Bill, days_overdue: i64) -> Result<()> {
     if twb_portal::store::already_notified(
         tx,
@@ -960,16 +961,18 @@ pub fn notify_invoice_overdue(tx: &Tx, bill: &Bill, days_overdue: i64) -> Result
     }
     let amount = outstanding(tx, bill)?;
     let amount_text = money_text(amount, &bill.currency_code)?;
+    let title = format!("Overdue Invoice: {}", bill.display_number);
+    let message = format!(
+        "Invoice {} is {days_overdue} days overdue. Amount: {amount_text} {}.",
+        bill.display_number, bill.currency_code
+    );
     twb_portal::store::notify(
         tx,
         twb_portal::store::NewNotification {
             client_id: bill.client_id,
             kind: "invoice_overdue".to_owned(),
-            title: format!("Overdue Invoice: {}", bill.display_number),
-            message: format!(
-                "Invoice {} is {days_overdue} days overdue. Amount: {amount_text} {}.",
-                bill.display_number, bill.currency_code
-            ),
+            title,
+            message,
             link_url: Some(format!("/client-portal/invoices/{}", bill.id)),
             link_text: Some("View Invoice".to_owned()),
             metadata: json!({ "invoice_id": bill.id, "days_overdue": days_overdue }),

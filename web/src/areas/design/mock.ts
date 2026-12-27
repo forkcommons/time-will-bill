@@ -123,6 +123,7 @@ export function mock(): MockRoute[] {
     invoice_notes: "Thank you for your business!",
     invoice_terms: "Payment is due within 30 days of invoice date.",
     pdf_credit_line: false,
+    bill_design_code_editor: false,
   };
   let logo: { has_logo: boolean; logo_url: string | null } = { has_logo: false, logo_url: null };
   const templates: MockTemplate[] = [];
@@ -286,5 +287,35 @@ export function mock(): MockRoute[] {
       const found = findLook(params.id);
       return found ? ok(found.look) : problem(404, "Template not found");
     }],
+    ["GET", "/api/v1/invoice-look-templates/html-help", () => ok({
+      variables: [
+        { code: "invoice.display_number", hint: "Invoice number as the client sees it" },
+        { code: "money(x)", hint: "16666.66 -> 16 666.66" },
+      ],
+      fonts: ["LiberationSans-Regular.ttf", "Montserrat-Regular.ttf"],
+      builtin: [{ name: "simple", description: "Logo, seller and client, line table with hours and rate, totals with VAT, bank details", html: "<p>Built-in</p>" }],
+    })],
+    ["POST", "/api/v1/invoice-look-templates/preview-html", () => ok({ html: "<p>Preview</p>" })],
+    ["POST", "/api/v1/invoice-look-templates/preview-pdf", () => ok({ ok: true })],
+    ["POST", "/api/v1/invoice-look-templates/builtin/:name/duplicate", ({ params }) => {
+      const base = params.name ?? "simple";
+      const copy: MockLookTemplate = {
+        id: nextLook++,
+        name: `${base} copy`,
+        description: "Logo, seller and client, line table with hours and rate, totals with VAT, bank details",
+        html: "<html><body>Built-in {{ invoice.display_number }}</body></html>",
+        look: {},
+        source: "duplicated",
+        version_number: 1,
+        reference: `html:${nextLook - 1}`,
+        used_by: [],
+        created_at: now,
+        updated_at: now,
+      };
+      looks = [...looks, copy];
+      return ok({ template: copy }, 201);
+    }],
+    ["GET", "/api/v1/invoice-look-templates/builtin/:name", ({ params }) => ok({ name: params.name ?? "simple", description: "Built-in", html: "<p>Built-in</p>" })],
+    ["GET", "/api/v1/invoice-look-templates/builtin/:name/download", () => ok({ ok: true })],
   ];
 }

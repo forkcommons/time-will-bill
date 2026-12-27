@@ -53,6 +53,8 @@ pub struct Ctx {
     pub path: String,
     /// The number of the API key of this request, when an API key called it.
     pub key_id: Option<i64>,
+    /// True when an API key or an OAuth access token called this route (not a browser session).
+    pub via_key: bool,
     /// The reply keys that this door keeps visible to a person without `see_prices`.
     pub shows: &'static [&'static str],
     /// The price and cost keys that this door still takes from a person without `see_prices` or `see_costs`.
@@ -649,57 +651,98 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
         })
         .await?;
 
-    let (user, key_id, client_id): (Option<Arc<User>>, Option<i64>, Option<i64>) = match who {
-        Who::Nobody => (None, None, None),
-        // A public route may have its own kind of key.
-        Who::BadKey if public => (None, None, None),
-        Who::BadKey => {
-            return Err(Error::new(
-                StatusCode::UNAUTHORIZED,
-                "invalid_token",
-                "This API key is not valid.",
-            ));
-        }
-        Who::ClientSession { client_id, touch } => {
-            let change = !matches!(
-                *request.method(),
-                Method::GET | Method::HEAD | Method::OPTIONS
-            );
-            if change && !has_csrf_header {
+    let (user, key_id, client_id, via_key): (Option<Arc<User>>, Option<i64>, Option<i64>, bool) =
+        match who {
+            Who::Nobody => (None, None, None, false),
+            // A public route may have its own kind of key.
+            Who::BadKey if public => (None, None, None, false),
+            Who::BadKey => {
                 return Err(Error::new(
-                    StatusCode::FORBIDDEN,
-                    "missing_header",
-                    "Reload the page and try again.",
+                    StatusCode::UNAUTHORIZED,
+                    "invalid_token",
+                    "This API key is not valid.",
                 ));
             }
-            if let Some(token) = touch {
-                app.write(move |tx| auth::touch_session(tx, &token, None))
-                    .await?;
+            Who::ClientSession { client_id, touch } => {
+                let change = !matches!(
+                    *request.method(),
+                    Method::GET | Method::HEAD | Method::OPTIONS
+                );
+                if change && !has_csrf_header {
+                    return Err(Error::new(
+                        StatusCode::FORBIDDEN,
+                        "missing_header",
+                        "Reload the page and try again.",
+                    ));
+                }
+                if let Some(token) = touch {
+                    app.write(move |tx| auth::touch_session(tx, &token, None))
+                        .await?;
+                }
+                (None, None, Some(client_id), false)
             }
-            (None, None, Some(client_id))
-        }
-        Who::Cookie(user, touch) => {
-            let change = !matches!(
-                *request.method(),
-                Method::GET | Method::HEAD | Method::OPTIONS
-            );
-            if change && !has_csrf_header {
-                return Err(Error::new(
-                    StatusCode::FORBIDDEN,
-                    "missing_header",
-                    "Reload the page and try again.",
-                ));
+            Who::Cookie(user, touch) => {
+                let change = !matches!(
+                    *request.method(),
+                    Method::GET | Method::HEAD | Method::OPTIONS
+                );
+                if change && !has_csrf_header {
+                    return Err(Error::new(
+                        StatusCode::FORBIDDEN,
+                        "missing_header",
+                        "Reload the page and try again.",
+                    ));
+                }
+                if let Some(token) = touch {
+                    let id = user.id;
+                    app.write(move |tx| auth::touch_session(tx, &token, Some(id)))
+                        .await?;
+                }
+                (Some(Arc::from(user)), None, None, false)
             }
-            if let Some(token) = touch {
-                let id = user.id;
-                app.write(move |tx| auth::touch_session(tx, &token, Some(id)))
-                    .await?;
+            // A key of the client portal is a client identity, the same as a client session.
+            Who::Key(key) if key.client_id.is_some() => {
+                if !public && need.client {
+                    let Some(scope) = need.token else {
+                        return Err(Error::new(
+                            StatusCode::FORBIDDEN,
+                            "forbidden",
+                            "API keys cannot be used here.",
+                        ));
+                    };
+                    if !auth::scope_allows(&key.scopes, scope) {
+                        return Err(Error::new(
+                            StatusCode::FORBIDDEN,
+                            "forbidden",
+                            format!("This API key needs the scope {scope}."),
+                        ));
+                    }
+                    if let Some(id) = key.key_id {
+                        let now = app.now();
+                        let (per_minute, per_hour) = limits;
+                        app.limit().take(id, now, per_minute, per_hour)?;
+                        app.write(move |tx| {
+                            tx.execute(
+                                "UPDATE api_tokens SET last_used_at = ?1, usage_count = usage_count + 1 WHERE id = ?2",
+                                (now, id),
+                            )?;
+                            Ok(())
+                        })
+                        .await?;
+                    }
+                }
+                (None, key.key_id, key.client_id, true)
             }
-            (Some(Arc::from(user)), None, None)
-        }
-        // A key of the client portal is a client identity, the same as a client session.
-        Who::Key(key) if key.client_id.is_some() => {
-            if !public && need.client {
+            // On an open door a key is a person only when the door takes keys and this one has the scope.
+            Who::Key(key)
+                if public
+                    && !need
+                        .token
+                        .is_some_and(|s| auth::scope_allows(&key.scopes, s)) =>
+            {
+                (None, None, None, false)
+            }
+            Who::Key(key) => {
                 let Some(scope) = need.token else {
                     return Err(Error::new(
                         StatusCode::FORBIDDEN,
@@ -714,8 +757,8 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
                         format!("This API key needs the scope {scope}."),
                     ));
                 }
+                let now = app.now();
                 if let Some(id) = key.key_id {
-                    let now = app.now();
                     let (per_minute, per_hour) = limits;
                     app.limit().take(id, now, per_minute, per_hour)?;
                     app.write(move |tx| {
@@ -727,50 +770,10 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
                     })
                     .await?;
                 }
+                let user = key.user.ok_or_else(Error::unauthorized)?;
+                (Some(Arc::new(user)), key.key_id, None, true)
             }
-            (None, key.key_id, key.client_id)
-        }
-        // On an open door a key is a person only when the door takes keys and this one has the scope.
-        Who::Key(key)
-            if public
-                && !need
-                    .token
-                    .is_some_and(|s| auth::scope_allows(&key.scopes, s)) =>
-        {
-            (None, None, None)
-        }
-        Who::Key(key) => {
-            let Some(scope) = need.token else {
-                return Err(Error::new(
-                    StatusCode::FORBIDDEN,
-                    "forbidden",
-                    "API keys cannot be used here.",
-                ));
-            };
-            if !auth::scope_allows(&key.scopes, scope) {
-                return Err(Error::new(
-                    StatusCode::FORBIDDEN,
-                    "forbidden",
-                    format!("This API key needs the scope {scope}."),
-                ));
-            }
-            let now = app.now();
-            if let Some(id) = key.key_id {
-                let (per_minute, per_hour) = limits;
-                app.limit().take(id, now, per_minute, per_hour)?;
-                app.write(move |tx| {
-                    tx.execute(
-                        "UPDATE api_tokens SET last_used_at = ?1, usage_count = usage_count + 1 WHERE id = ?2",
-                        (now, id),
-                    )?;
-                    Ok(())
-                })
-                .await?;
-            }
-            let user = key.user.ok_or_else(Error::unauthorized)?;
-            (Some(Arc::new(user)), key.key_id, None)
-        }
-    };
+        };
 
     // Closed unless opened: a client session or a client key gets 403 on every door that does not
     // say `Need::client()` (or mark itself open to clients, as sign-out does). One place for all.
@@ -961,6 +964,7 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
         https,
         path: request.uri().path().to_owned(),
         key_id,
+        via_key,
         shows: need.shows,
         takes: need.takes,
     };
