@@ -39,9 +39,7 @@ fn provider() -> Arc<rustls::crypto::CryptoProvider> {
 fn roots() -> rustls::RootCertStore {
     let mut roots = rustls::RootCertStore::empty();
     let ca = pem_der(&read_pem("ca.pem"), "CERTIFICATE");
-    roots
-        .add(CertificateDer::from(ca))
-        .expect("add test CA");
+    roots.add(CertificateDer::from(ca)).expect("add test CA");
     roots
 }
 
@@ -52,12 +50,10 @@ fn key_der(name: &str) -> PrivateKeyDer<'static> {
 
 fn server_config() -> rustls::ServerConfig {
     let cert = CertificateDer::from(pem_der(&read_pem("server.pem"), "CERTIFICATE"));
-    let verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(
-        Arc::new(roots()),
-        provider(),
-    )
-    .build()
-    .expect("client verifier");
+    let verifier =
+        rustls::server::WebPkiClientVerifier::builder_with_provider(Arc::new(roots()), provider())
+            .build()
+            .expect("client verifier");
     rustls::ServerConfig::builder_with_provider(provider())
         .with_safe_default_protocol_versions()
         .expect("versions")
@@ -189,7 +185,10 @@ async fn the_as4_message_travels_over_two_sided_tls() {
         .await
         .expect("connect");
     let server_name = rustls::pki_types::ServerName::try_from("localhost").expect("name");
-    let mut tls = connector.connect(server_name, tcp).await.expect("client tls");
+    let mut tls = connector
+        .connect(server_name, tcp)
+        .await
+        .expect("client tls");
     let head = format!(
         "POST /as4 HTTP/1.1\r\nHost: localhost:{port}\r\nContent-Type: multipart/related; boundary=as4boundary; type=application/soap+xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         message.len()
@@ -231,21 +230,21 @@ async fn the_stand_in_refuses_a_client_without_a_certificate() {
         .expect("connect");
     let server_name = rustls::pki_types::ServerName::try_from("localhost").expect("name");
     let client = connector.connect(server_name, tcp).await;
-    match client {
-        Ok(mut tls) => {
-            // The server may answer with a TLS alert on the first write or read.
-            let head = b"POST /as4 HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n\r\n";
-            let result = async {
-                tls.write_all(head).await?;
-                tls.flush().await?;
-                let mut buffer = [0u8; 64];
-                let _ = tls.read(&mut buffer).await?;
-                Ok::<(), std::io::Error>(())
-            }
-            .await;
-            assert!(result.is_err(), "a client without a certificate must be refused");
+    if let Ok(mut tls) = client {
+        // The server may answer with a TLS alert on the first write or read.
+        let head = b"POST /as4 HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n\r\n";
+        let result = async {
+            tls.write_all(head).await?;
+            tls.flush().await?;
+            let mut buffer = [0u8; 64];
+            let _ = tls.read(&mut buffer).await?;
+            Ok::<(), std::io::Error>(())
         }
-        Err(_) => {}
+        .await;
+        assert!(
+            result.is_err(),
+            "a client without a certificate must be refused"
+        );
     }
     let server_result = server.await.expect("server task");
     assert!(

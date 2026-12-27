@@ -96,7 +96,14 @@ async fn a_draft_bill_for_email_has_no_draft_status_in_the_design_area() {
     // As a draft (not as sent) it keeps its DRAFT status.
     let id2 = add_bill(&app, false).await;
     let plain = app
-        .read(move |r| Ok(format!("{:?}", twb_design::doc::collect(r, id2, "%d.%m.%Y", false)?.doc.status)))
+        .read(move |r| {
+            Ok(format!(
+                "{:?}",
+                twb_design::doc::collect(r, id2, "%d.%m.%Y", false)?
+                    .doc
+                    .status
+            ))
+        })
         .await;
     assert_eq!(plain, "Some(Draft)");
 }
@@ -142,9 +149,12 @@ async fn two_first_tax_rates_stay_first_tax_rows_in_the_html_context() {
         .read(move |r| Ok(twb_design::doc::collect(r, id, "%d.%m.%Y", false)?.doc))
         .await;
     let template = "{{ invoice.has_second_tax }}|{{ invoice.tax2_rate }}|{{ invoice.tax_lines[0].kind }}|{{ invoice.tax_lines[1].kind }}|{{ invoice.tax_lines[0].taxable }}|{{ invoice.tax_lines[1].taxable }}|{{ invoice.tax_lines[1].rate }}";
-    let text = twb_pdf::render_html_preview(&doc, template, "A4", "%d.%m.%Y", None)
-        .expect("html preview");
-    assert_eq!(text, "False|None|first|first|200.0|100.0|20.0", "got {text}");
+    let text =
+        twb_pdf::render_html_preview(&doc, template, "A4", "%d.%m.%Y", None).expect("html preview");
+    assert_eq!(
+        text, "False|None|first|first|200.0|100.0|20.0",
+        "got {text}"
+    );
     let rows: Vec<(Option<String>, String)> = app
         .read(move |r| {
             let c = twb_design::doc::collect(r, id, "%d.%m.%Y", false)?;
@@ -212,7 +222,11 @@ async fn a_frozen_html_template_keeps_the_look_it_was_frozen_with() {
     let deleted = admin
         .delete(&format!("/api/v1/invoice-look-templates/{template_id}"))
         .await;
-    assert!(deleted.status == 200 || deleted.status == 204, "{}", deleted.status);
+    assert!(
+        deleted.status == 200 || deleted.status == 204,
+        "{}",
+        deleted.status
+    );
     let resolved = app
         .read(move |r| twb_design::templates::resolve_invoice_template(r, id))
         .await;
@@ -250,7 +264,11 @@ async fn the_office_date_style_is_used_when_the_template_has_the_factory_default
     assert_eq!(office, "%d/%m/%Y");
     assert_eq!(custom, "%Y-%m-%d");
     let rendered = app
-        .read(move |r| Ok(twb_design::doc::collect(r, id, &office, false)?.doc.issue_date))
+        .read(move |r| {
+            Ok(twb_design::doc::collect(r, id, &office, false)?
+                .doc
+                .issue_date)
+        })
         .await;
     assert_eq!(rendered, "01/03/2026");
     let _ = stored;
@@ -272,9 +290,14 @@ async fn a_cancelled_or_sent_bill_keeps_its_status_text_in_the_html_context() {
             .read(move |r| {
                 let c = twb_design::doc::collect(r, id, "%d.%m.%Y", false)?;
                 let status = format!("{:?}", c.doc.status);
-                let text =
-                    twb_pdf::render_html_preview(&c.doc, "{{ invoice.status }}", "A4", "%d.%m.%Y", None)
-                        .map_err(twb_core::Error::internal)?;
+                let text = twb_pdf::render_html_preview(
+                    &c.doc,
+                    "{{ invoice.status }}",
+                    "A4",
+                    "%d.%m.%Y",
+                    None,
+                )
+                .map_err(twb_core::Error::internal)?;
                 Ok((status, text))
             })
             .await;
@@ -310,7 +333,10 @@ async fn a_design_preview_needs_see_prices() {
         let reply = setter.post(&path, body).await;
         assert_eq!(reply.status, 403, "{path}: {}", reply.json);
         assert!(
-            reply.json["error"].as_str().unwrap_or("").contains("prices"),
+            reply.json["error"]
+                .as_str()
+                .unwrap_or("")
+                .contains("prices"),
             "{path}: {}",
             reply.json
         );

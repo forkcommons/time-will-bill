@@ -270,10 +270,8 @@ fn checked_due_days(days: i64) -> Result<i64> {
     if (0..=3650).contains(&days) {
         Ok(days)
     } else {
-        Err(
-            Error::invalid("Invalid due_date_days")
-                .and_field("due_date_days", "Use 0 to 3650 days."),
-        )
+        Err(Error::invalid("Invalid due_date_days")
+            .and_field("due_date_days", "Use 0 to 3650 days."))
     }
 }
 

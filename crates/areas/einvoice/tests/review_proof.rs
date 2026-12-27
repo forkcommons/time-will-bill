@@ -70,7 +70,10 @@ async fn make_bill(
     let id = reply.json["invoice"]["id"].as_i64().unwrap();
     if let Some(printed) = printed {
         let changed = admin
-            .put(&format!("/api/v1/invoices/{id}"), json!({"printed_number": printed}))
+            .put(
+                &format!("/api/v1/invoices/{id}"),
+                json!({"printed_number": printed}),
+            )
             .await;
         assert_eq!(changed.status, 200, "{}", changed.json);
     }
@@ -110,7 +113,12 @@ async fn inbox_detail_and_ubl_file_need_see_prices_for_amounts() {
     assert!(file.json["error"].as_str().unwrap_or("").contains("prices"));
     // A person who sees prices gets the document and the XML.
     let seen = admin.get(&format!("/api/v1/peppol-inbox/{id}")).await;
-    assert!(seen.json["document"]["ubl_xml"].as_str().unwrap_or("").contains("121.00"));
+    assert!(
+        seen.json["document"]["ubl_xml"]
+            .as_str()
+            .unwrap_or("")
+            .contains("121.00")
+    );
     let allowed = admin.get(&format!("/api/v1/peppol-inbox/{id}/ubl")).await;
     assert_eq!(allowed.status, 200);
     assert!(allowed.text().contains("121.00"));
@@ -185,7 +193,10 @@ async fn invoice_xml_downloads_and_datev_need_see_prices() {
             .await;
         assert_eq!(reply.status, 403, "{suffix}: {}", reply.json);
         assert!(
-            reply.json["error"].as_str().unwrap_or("").contains("prices"),
+            reply.json["error"]
+                .as_str()
+                .unwrap_or("")
+                .contains("prices"),
             "{suffix}: {}",
             reply.json
         );
@@ -194,14 +205,21 @@ async fn invoice_xml_downloads_and_datev_need_see_prices() {
     let setter = app.with_permissions(&["manage_settings"]).await;
     let denied = setter.get("/api/v1/datev/export.csv").await;
     assert_eq!(denied.status, 403, "{}", denied.json);
-    assert!(denied.json["error"].as_str().unwrap_or("").contains("prices"));
+    assert!(
+        denied.json["error"]
+            .as_str()
+            .unwrap_or("")
+            .contains("prices")
+    );
     // A bad fiscal year start is a field error, not silently ignored.
     let bad = admin
         .get("/api/v1/datev/export.csv?fiscal_year_start=not-a-date")
         .await;
     assert_eq!(bad.status, 400, "{}", bad.json);
     assert!(bad.json["fields"]["fiscal_year_start"].is_string());
-    let ok = admin.get("/api/v1/datev/export.csv?fiscal_year_start=2026-01-01").await;
+    let ok = admin
+        .get("/api/v1/datev/export.csv?fiscal_year_start=2026-01-01")
+        .await;
     assert_eq!(ok.status, 200, "{}", ok.json);
 }
 
@@ -242,7 +260,10 @@ async fn a_duplicate_printed_number_can_be_confirmed_through_the_send_door() {
             ("peppol_enabled", "true"),
             ("peppol_sender_endpoint_id", "9915:987654321"),
             ("peppol_sender_scheme_id", "9915"),
-            ("peppol_access_point_url", "https://access-point.example.test/send"),
+            (
+                "peppol_access_point_url",
+                "https://access-point.example.test/send",
+            ),
             ("peppol_embed_invoice_pdf", "false"),
             ("peppol_verify_after_send", "false"),
         ],
@@ -266,17 +287,17 @@ async fn a_duplicate_printed_number_can_be_confirmed_through_the_send_door() {
 
     let first = make_bill(&app, &admin, 1, Some(entity_id), None).await;
     let sent = admin
-        .post(&format!("/api/v1/invoices/{first}/status"), json!({"new_status": "sent"}))
+        .post(
+            &format!("/api/v1/invoices/{first}/status"),
+            json!({"new_status": "sent"}),
+        )
         .await;
     assert_eq!(sent.status, 200, "{}", sent.json);
     assert_eq!(sent.json["invoice"]["printed_number"], "20");
 
     let second = make_bill(&app, &admin, 1, Some(entity_id), Some("20")).await;
     let refused = admin
-        .post(
-            &format!("/api/v1/invoices/{second}/send-peppol"),
-            json!({}),
-        )
+        .post(&format!("/api/v1/invoices/{second}/send-peppol"), json!({}))
         .await;
     assert_eq!(refused.status, 409, "{}", refused.json);
     assert_eq!(refused.json["reason"], "duplicate_printed_number");
@@ -294,7 +315,10 @@ async fn a_duplicate_printed_number_can_be_confirmed_through_the_send_door() {
     let third = make_bill(&app, &admin, 1, Some(entity_id), Some("21")).await;
     // Number 21 is free? It is the next sequence; make it a duplicate of the first bill's 20.
     let changed = admin
-        .put(&format!("/api/v1/invoices/{third}"), json!({"printed_number": "20"}))
+        .put(
+            &format!("/api/v1/invoices/{third}"),
+            json!({"printed_number": "20"}),
+        )
         .await;
     assert_eq!(changed.status, 200, "{}", changed.json);
     let via_query = admin
@@ -324,7 +348,7 @@ fn the_getpeppr_fingerprint_keeps_multibyte_text() {
 #[test]
 fn a_plain_peppol_address_prints_the_street_once_and_xrechnung_keeps_its_address_line() {
     use twb_einvoice::model::{EInvoice, Party};
-    use twb_einvoice::ubl::{build_invoice, UblOptions};
+    use twb_einvoice::ubl::{UblOptions, build_invoice};
     let supplier = Party {
         endpoint_id: "9915:1".into(),
         endpoint_scheme_id: "9915".into(),
@@ -345,7 +369,8 @@ fn a_plain_peppol_address_prints_the_street_once_and_xrechnung_keeps_its_address
         ..Party::default()
     };
     let invoice = EInvoice::default();
-    let (plain, _) = build_invoice(&invoice, &supplier, &buyer, &[], &UblOptions::default()).expect("ubl");
+    let (plain, _) =
+        build_invoice(&invoice, &supplier, &buyer, &[], &UblOptions::default()).expect("ubl");
     assert!(plain.contains("Main Street 1"));
     assert!(!plain.contains("<cac:AddressLine>"), "{plain}");
     let structured = UblOptions {
@@ -365,13 +390,21 @@ async fn the_inbox_poll_job_reports_its_failure() {
             ("peppol_enabled", "true"),
             ("peppol_inbox_enabled", "true"),
             ("peppol_provider", "letspeppol"),
-            ("peppol_access_point_url", "https://bridge.example.test/send"),
+            (
+                "peppol_access_point_url",
+                "https://bridge.example.test/send",
+            ),
         ],
     )
     .await;
     let router = Router::new().route(
         "/inbox",
-        post(|| async { (twb_core::axum::http::StatusCode::INTERNAL_SERVER_ERROR, "down") }),
+        post(|| async {
+            (
+                twb_core::axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                "down",
+            )
+        }),
     );
     app.stand_in(router).await;
     let outcome = twb_core::jobs::run_job(&app.app, "poll_peppol_inbox").await;

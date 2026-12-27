@@ -1246,12 +1246,8 @@ pub fn html_context(doc: &BillDoc, page_size: &str, has_logo: bool) -> Json {
         .and_then(|(_, t)| t.rate.as_deref())
         .map(parse_number)
         .unwrap_or(0.0);
-    let tax2_rate = second_tax
-        .and_then(|t| t.rate.as_deref())
-        .map(parse_number);
-    let tax2_amount = second_tax
-        .map(|t| num(Some(&t.amount)))
-        .unwrap_or(0.0);
+    let tax2_rate = second_tax.and_then(|t| t.rate.as_deref()).map(parse_number);
+    let tax2_amount = second_tax.map(|t| num(Some(&t.amount))).unwrap_or(0.0);
     let tax_amount = doc
         .tax_total
         .as_deref()

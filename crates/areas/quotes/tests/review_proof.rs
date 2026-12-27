@@ -82,7 +82,10 @@ async fn a_portal_quote_reply_has_only_the_client_fields() {
     assert!(list.json["quotes"][0].get("created_by").is_none());
     // Accepting returns the small type too.
     let accepted = portal
-        .post(&format!("/api/v1/client-portal/quotes/{id}/accept"), json!({}))
+        .post(
+            &format!("/api/v1/client-portal/quotes/{id}/accept"),
+            json!({}),
+        )
         .await;
     assert_eq!(accepted.status, 200, "{}", accepted.json);
     assert_eq!(accepted.json["quote"]["status"], "accepted");
@@ -193,8 +196,8 @@ async fn a_quote_image_reply_hides_the_server_file_path() {
     let id = quote["id"].as_i64().unwrap();
     let png: &[u8] = &[
         137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6,
-        0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 13, 73, 68, 65, 84, 120, 156, 99, 248, 255, 255, 63,
-        0, 5, 254, 2, 254, 167, 53, 129, 132, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+        0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 13, 73, 68, 65, 84, 120, 156, 99, 248, 255, 255, 63, 0,
+        5, 254, 2, 254, 167, 53, 129, 132, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
     ];
     let boundary = "----twbreviewproofimg";
     let mut body: Vec<u8> = Vec::new();
@@ -249,13 +252,17 @@ async fn a_non_creator_with_edit_quotes_cannot_download_a_private_attachment() {
 
     let other = app.with_permissions(&["edit_quotes"]).await;
     let reply = other
-        .get(&format!("/api/v1/quotes/attachments/{attachment_id}/download"))
+        .get(&format!(
+            "/api/v1/quotes/attachments/{attachment_id}/download"
+        ))
         .await;
     assert_eq!(reply.status, 404);
     assert_ne!(reply.text(), "top secret");
     // The creator and an admin can still download it.
     let owner = admin
-        .get(&format!("/api/v1/quotes/attachments/{attachment_id}/download"))
+        .get(&format!(
+            "/api/v1/quotes/attachments/{attachment_id}/download"
+        ))
         .await;
     assert_eq!(owner.status, 200);
     assert_eq!(owner.text(), "top secret");
@@ -315,8 +322,7 @@ async fn a_user_without_see_prices_cannot_download_the_quote_pdf() {
     let reply = member.get(&format!("{BASE}/{id}/pdf")).await;
     assert_eq!(reply.status, 403, "{}", reply.json);
     assert!(
-        reply
-            .json["error"]
+        reply.json["error"]
             .as_str()
             .unwrap_or("")
             .contains("prices")

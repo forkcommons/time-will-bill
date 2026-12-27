@@ -79,11 +79,7 @@ pub fn whole_of(value: &Value) -> Result<i64> {
             .as_i64()
             .or_else(|| {
                 n.as_f64()
-                    .filter(|f| {
-                        f.fract() == 0.0
-                            && *f >= i64::MIN as f64
-                            && *f <= i64::MAX as f64
-                    })
+                    .filter(|f| f.fract() == 0.0 && *f >= i64::MIN as f64 && *f <= i64::MAX as f64)
                     .map(|f| f as i64)
             })
             .ok_or_else(|| Error::invalid("Invalid value.")),

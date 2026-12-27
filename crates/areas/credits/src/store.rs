@@ -717,9 +717,7 @@ pub struct Edit {
 pub fn update(tx: &Tx, user: &User, id: i64, edit: Edit) -> Result<CreditNoteView> {
     let (before, inv) = visible(tx, user, id)?;
     if before.status != "draft" {
-        return Err(Error::conflict(
-            "An issued credit note cannot be changed.",
-        ));
+        return Err(Error::conflict("An issued credit note cannot be changed."));
     }
     let d = inv.decimals();
     let mut note = before.clone();
@@ -803,9 +801,7 @@ pub fn update(tx: &Tx, user: &User, id: i64, edit: Edit) -> Result<CreditNoteVie
 pub fn delete(tx: &Tx, user: &User, id: i64) -> Result<()> {
     let (note, _inv) = visible(tx, user, id)?;
     if note.status != "draft" {
-        return Err(Error::conflict(
-            "An issued credit note cannot be deleted.",
-        ));
+        return Err(Error::conflict("An issued credit note cannot be deleted."));
     }
     tx.execute(
         "DELETE FROM credit_note_items WHERE credit_note_id = ?1",

@@ -92,7 +92,10 @@ async fn a_failed_auto_send_leaves_the_bill_issued_not_sent() {
             )?)
         })
         .await;
-    assert_eq!(status, "issued", "the bill must not be sent without its mail");
+    assert_eq!(
+        status, "issued",
+        "the bill must not be sent without its mail"
+    );
     let mails = count(&app, "SELECT count(*) FROM invoice_emails").await;
     assert_eq!(mails, 0);
     assert!(app.mails().await.is_empty());

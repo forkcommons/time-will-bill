@@ -199,8 +199,7 @@ fn parse_send_input(body: &twb_core::axum::body::Bytes) -> Result<SendInput> {
     if body.iter().all(|b| b.is_ascii_whitespace()) {
         return Ok(SendInput::default());
     }
-    twb_core::serde_json::from_slice(body)
-        .map_err(|_| Error::invalid("Invalid JSON"))
+    twb_core::serde_json::from_slice(body).map_err(|_| Error::invalid("Invalid JSON"))
 }
 
 pub async fn send_peppol(
@@ -219,7 +218,11 @@ pub async fn send_peppol(
         Ok(outcome) => outcome,
         Err(e) if e.code == "conflict" && e.status == StatusCode::CONFLICT => return Err(e),
         Err(e) => {
-            return Err(Error::new(StatusCode::BAD_GATEWAY, "send_failed", e.message));
+            return Err(Error::new(
+                StatusCode::BAD_GATEWAY,
+                "send_failed",
+                e.message,
+            ));
         }
     };
     let ok = outcome.success;
@@ -261,7 +264,11 @@ pub async fn send_sdi(
         Ok(outcome) => outcome,
         Err(e) if e.code == "conflict" && e.status == StatusCode::CONFLICT => return Err(e),
         Err(e) => {
-            return Err(Error::new(StatusCode::BAD_GATEWAY, "send_failed", e.message));
+            return Err(Error::new(
+                StatusCode::BAD_GATEWAY,
+                "send_failed",
+                e.message,
+            ));
         }
     };
     let ok = outcome.success;
@@ -675,7 +682,9 @@ pub async fn wizard_send_test(
         )),
         Err(e) => Ok((
             StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"ok": false, "error": "Failed to send invoice via Peppol", "detail": e.message})),
+            Json(
+                json!({"ok": false, "error": "Failed to send invoice via Peppol", "detail": e.message}),
+            ),
         )),
     }
 }

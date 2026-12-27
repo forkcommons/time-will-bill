@@ -1286,9 +1286,6 @@ mod tests {
         assert_eq!(render_template(&long, &ctx), long);
         assert!(eval_to_value(&deep, &ctx).is_none());
         // A normal nested expression still works.
-        assert_eq!(
-            render_template("{{ (1 + 2) + ((3 + 4)) }}", &ctx),
-            "10"
-        );
+        assert_eq!(render_template("{{ (1 + 2) + ((3 + 4)) }}", &ctx), "10");
     }
 }

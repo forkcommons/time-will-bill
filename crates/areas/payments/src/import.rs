@@ -48,7 +48,10 @@ pub fn import_payment(tx: &Tx, new: &ImportPayment) -> Result<Payment> {
             .unwrap_or(inv.currency_code.as_str()),
     );
     let amount = new.amount.round_to(decimals)?;
-    let gateway_fee = new.gateway_fee.map(|fee| fee.round_to(decimals)).transpose()?;
+    let gateway_fee = new
+        .gateway_fee
+        .map(|fee| fee.round_to(decimals))
+        .transpose()?;
     let net_amount = new
         .net_amount
         .map(|net| net.round_to(decimals))

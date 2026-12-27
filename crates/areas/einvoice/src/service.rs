@@ -492,7 +492,10 @@ pub async fn send_peppol(
             })
             .await
             {
-                tracing::warn!("could not mark Peppol transmission {tx_id} failed: {}", mark.message);
+                tracing::warn!(
+                    "could not mark Peppol transmission {tx_id} failed: {}",
+                    mark.message
+                );
             }
             outcome.message = message;
             return Ok(outcome);
@@ -543,7 +546,10 @@ pub async fn send_peppol(
             })
             .await
             {
-                tracing::warn!("could not mark Peppol transmission {tx_id} failed: {}", mark.message);
+                tracing::warn!(
+                    "could not mark Peppol transmission {tx_id} failed: {}",
+                    mark.message
+                );
             }
             outcome.message = format!("Peppol send FAILED at access point: {reasons}");
             outcome.success = false;
@@ -619,7 +625,10 @@ pub async fn send_sdi(
                 })
                 .await
                 {
-                    tracing::warn!("could not mark SDI transmission {tx_id} failed: {}", mark.message);
+                    tracing::warn!(
+                        "could not mark SDI transmission {tx_id} failed: {}",
+                        mark.message
+                    );
                 }
                 return Ok(SdiOutcome {
                     success: false,
@@ -657,7 +666,10 @@ pub async fn send_sdi(
             })
             .await
             {
-                tracing::warn!("could not mark SDI transmission {tx_id} failed: {}", mark.message);
+                tracing::warn!(
+                    "could not mark SDI transmission {tx_id} failed: {}",
+                    mark.message
+                );
             }
             return Ok(SdiOutcome {
                 success: false,
@@ -688,7 +700,10 @@ pub async fn send_sdi(
             })
             .await
             {
-                tracing::warn!("could not mark SDI transmission {tx_id} failed: {}", mark.message);
+                tracing::warn!(
+                    "could not mark SDI transmission {tx_id} failed: {}",
+                    mark.message
+                );
             }
             return Ok(SdiOutcome {
                 success: false,

@@ -69,11 +69,7 @@ async fn a_payment_with_more_decimals_is_rounded_to_the_currency() {
         .await;
     assert_eq!(paid.status, 201, "{}", paid.json);
     assert_eq!(paid.json["payment"]["amount"], 10.56);
-    let after = admin
-        .get(&format!("/api/v1/invoices/{invoice}"))
-        .await
-        .json["invoice"]
-        .clone();
+    let after = admin.get(&format!("/api/v1/invoices/{invoice}")).await.json["invoice"].clone();
     assert_eq!(after["payment_status"], "fully_paid");
     assert_eq!(after["amount_paid"], 10.56);
     let stored: i64 = app
@@ -92,7 +88,8 @@ async fn a_payment_with_more_decimals_is_rounded_to_the_currency() {
 fn xpf_has_no_decimals_in_the_card_amounts() {
     assert_eq!(twb_payments::rules::minor_unit_factor("XPF"), 1);
     assert_eq!(
-        twb_payments::rules::to_stripe_amount(twb_core::Dec4::parse("12.4").unwrap(), "XPF").unwrap(),
+        twb_payments::rules::to_stripe_amount(twb_core::Dec4::parse("12.4").unwrap(), "XPF")
+            .unwrap(),
         12
     );
 }
@@ -152,7 +149,11 @@ async fn the_invoice_owner_without_see_prices_can_record_a_payment_but_sees_no_m
     assert_eq!(patched.status, 200, "{}", patched.json);
     let stored: i64 = app
         .read(move |r| {
-            Ok(r.query_row("SELECT amount FROM payments WHERE id = ?1", [payment_id], |x| x.get(0))?)
+            Ok(r.query_row(
+                "SELECT amount FROM payments WHERE id = ?1",
+                [payment_id],
+                |x| x.get(0),
+            )?)
         })
         .await;
     assert_eq!(stored, 250_000);
@@ -279,7 +280,10 @@ async fn the_receipt_mail_escapes_the_client_name() {
         .find(|h| h.contains("Payment Received"))
         .unwrap_or_default();
     assert!(!html.is_empty());
-    assert!(!html.contains("<img src=x onerror=alert(1)>"), "raw html in {html}");
+    assert!(
+        !html.contains("<img src=x onerror=alert(1)>"),
+        "raw html in {html}"
+    );
     assert!(html.contains("&lt;img src=x onerror=alert(1)&gt;"));
 }
 

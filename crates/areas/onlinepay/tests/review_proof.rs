@@ -47,7 +47,10 @@ async fn bill(who: &Client, total: &str) -> i64 {
     assert_eq!(reply.status, 201, "{}", reply.json);
     let id = reply.json["invoice"]["id"].as_i64().unwrap();
     let sent = who
-        .post(&format!("/api/v1/invoices/{id}/status"), json!({"new_status": "sent"}))
+        .post(
+            &format!("/api/v1/invoices/{id}/status"),
+            json!({"new_status": "sent"}),
+        )
         .await;
     assert_eq!(sent.status, 200, "{}", sent.json);
     id
@@ -80,8 +83,10 @@ async fn a_paypal_capture_pays_only_the_invoice_the_order_was_made_for() {
     paypal_gateway(&app, &admin).await;
     let (gw, config) = app
         .read(|r| {
-            Ok(twb_payments::gateway::active_gateway_with_config(r, "paypal")?
-                .expect("paypal gateway"))
+            Ok(
+                twb_payments::gateway::active_gateway_with_config(r, "paypal")?
+                    .expect("paypal gateway"),
+            )
         })
         .await;
     // Stand-in PayPal: the capture was created for invoice `own`.
@@ -121,40 +126,23 @@ async fn a_paypal_capture_pays_only_the_invoice_the_order_was_made_for() {
     let _url = app.stand_in(router).await;
 
     // An address id of another bill is refused; nothing is paid on it.
-    let wrong = twb_onlinepay::checkout::capture_paypal_return(
-        &app.app,
-        &gw,
-        &config,
-        "ORDER_OWN",
-        victim,
-    )
-    .await
-    .expect("capture call");
+    let wrong =
+        twb_onlinepay::checkout::capture_paypal_return(&app.app, &gw, &config, "ORDER_OWN", victim)
+            .await
+            .expect("capture call");
     assert!(!wrong.success, "{:?}", wrong.message);
-    let victim_after = admin
-        .get(&format!("/api/v1/invoices/{victim}"))
-        .await
-        .json["invoice"]
-        .clone();
+    let victim_after =
+        admin.get(&format!("/api/v1/invoices/{victim}")).await.json["invoice"].clone();
     assert_eq!(victim_after["amount_paid"], 0);
     assert_eq!(victim_after["payment_status"], "unpaid");
 
     // The order's own bill is paid.
-    let right = twb_onlinepay::checkout::capture_paypal_return(
-        &app.app,
-        &gw,
-        &config,
-        "ORDER_OWN",
-        own,
-    )
-    .await
-    .expect("capture call");
+    let right =
+        twb_onlinepay::checkout::capture_paypal_return(&app.app, &gw, &config, "ORDER_OWN", own)
+            .await
+            .expect("capture call");
     assert!(right.success, "{:?}", right.message);
-    let own_after = admin
-        .get(&format!("/api/v1/invoices/{own}"))
-        .await
-        .json["invoice"]
-        .clone();
+    let own_after = admin.get(&format!("/api/v1/invoices/{own}")).await.json["invoice"].clone();
     assert_eq!(own_after["amount_paid"], 10);
     assert_eq!(own_after["payment_status"], "fully_paid");
 }

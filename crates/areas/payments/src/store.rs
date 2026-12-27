@@ -363,11 +363,8 @@ pub fn update(tx: &Tx, _user: &User, id: i64, change: PaymentChange) -> Result<P
         Some(text) => text_opt(Some(&text)),
         None => before.currency.clone(),
     };
-    let decimals = twb_core::currency_decimals(
-        currency
-            .as_deref()
-            .unwrap_or(inv.currency_code.as_str()),
-    );
+    let decimals =
+        twb_core::currency_decimals(currency.as_deref().unwrap_or(inv.currency_code.as_str()));
     let amount = change.amount.unwrap_or(before.amount).round_to(decimals)?;
     if amount <= Dec4::ZERO {
         return Err(Error::field("amount", "Amount must be greater than zero"));

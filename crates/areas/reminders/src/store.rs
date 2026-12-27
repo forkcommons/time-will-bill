@@ -214,9 +214,7 @@ fn whole_value(value: &Value) -> Option<i64> {
     match value {
         Value::Number(n) => n.as_i64().or_else(|| {
             n.as_f64()
-                .filter(|f| {
-                    f.fract() == 0.0 && *f >= i64::MIN as f64 && *f <= i64::MAX as f64
-                })
+                .filter(|f| f.fract() == 0.0 && *f >= i64::MIN as f64 && *f <= i64::MAX as f64)
                 .map(|f| f as i64)
         }),
         Value::String(text) => text.trim().parse::<i64>().ok(),

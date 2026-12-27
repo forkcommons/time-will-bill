@@ -713,7 +713,9 @@ pub fn fatturapa_credit_note(
     let exemption_code = {
         let own = trim_opt(inv.vat_exemption_code.as_deref());
         if own.is_empty() {
-            setting("invoices_default_vat_exemption_code")?.trim().to_owned()
+            setting("invoices_default_vat_exemption_code")?
+                .trim()
+                .to_owned()
         } else {
             own
         }
@@ -721,7 +723,9 @@ pub fn fatturapa_credit_note(
     let exemption = {
         let own = trim_opt(inv.vat_exemption_reason.as_deref());
         if own.is_empty() {
-            setting("invoices_default_vat_exemption_reason")?.trim().to_owned()
+            setting("invoices_default_vat_exemption_reason")?
+                .trim()
+                .to_owned()
         } else {
             own
         }

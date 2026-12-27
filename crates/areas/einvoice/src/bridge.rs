@@ -958,7 +958,8 @@ impl LetsPeppolProvider {
     }
 
     async fn access_token(&self, app: &App) -> std::result::Result<String, ProviderError> {
-        if let Some((token, expires_at)) = self.token.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        if let Some((token, expires_at)) =
+            self.token.lock().unwrap_or_else(|e| e.into_inner()).clone()
             && Instant::now() < expires_at
         {
             return Ok(token);

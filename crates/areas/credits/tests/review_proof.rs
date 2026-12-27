@@ -100,7 +100,11 @@ async fn an_amount_credit_by_the_invoice_owner_without_see_prices_works_and_hide
     assert_eq!(patched.status, 200, "{}", patched.json);
     let stored: i64 = app
         .read(move |r| {
-            Ok(r.query_row("SELECT amount FROM credit_notes WHERE id = ?1", [id], |x| x.get(0))?)
+            Ok(
+                r.query_row("SELECT amount FROM credit_notes WHERE id = ?1", [id], |x| {
+                    x.get(0)
+                })?,
+            )
         })
         .await;
     assert_eq!(stored, 205_000);
@@ -123,22 +127,34 @@ async fn all_credits_of_a_bill_together_never_go_over_its_total() {
     assert_eq!(first.status, 201, "{}", first.json);
     // A full credit after 30 would credit 130 of a 100 bill.
     let second = admin
-        .post(BASE, json!({"invoice_id": invoice, "kind": "full", "reason": "rest"}))
+        .post(
+            BASE,
+            json!({"invoice_id": invoice, "kind": "full", "reason": "rest"}),
+        )
         .await;
     assert_eq!(second.status, 409, "{}", second.json);
     assert_eq!(second.json["reason"], "over_amount");
     // An amount credit that would go over the rest is refused too.
     let over = admin
-        .post(BASE, json!({"invoice_id": invoice, "kind": "amount", "amount": 71}))
+        .post(
+            BASE,
+            json!({"invoice_id": invoice, "kind": "amount", "amount": 71}),
+        )
         .await;
     assert_eq!(over.status, 409, "{}", over.json);
     // The rest is fine, and then nothing more.
     let rest = admin
-        .post(BASE, json!({"invoice_id": invoice, "kind": "amount", "amount": 70}))
+        .post(
+            BASE,
+            json!({"invoice_id": invoice, "kind": "amount", "amount": 70}),
+        )
         .await;
     assert_eq!(rest.status, 201, "{}", rest.json);
     let more = admin
-        .post(BASE, json!({"invoice_id": invoice, "kind": "amount", "amount": 1}))
+        .post(
+            BASE,
+            json!({"invoice_id": invoice, "kind": "amount", "amount": 1}),
+        )
         .await;
     assert_eq!(more.status, 409, "{}", more.json);
     let credited: i64 = app
@@ -171,18 +187,21 @@ async fn the_fatturapa_credit_line_has_its_discount_and_two_decimals() {
     assert_eq!(bill.status, 201, "{}", bill.json);
     let invoice = bill.json["invoice"]["id"].as_i64().unwrap();
     let sent = admin
-        .post(&format!("{INVOICES}/{invoice}/status"), json!({"new_status": "sent"}))
+        .post(
+            &format!("{INVOICES}/{invoice}/status"),
+            json!({"new_status": "sent"}),
+        )
         .await;
     assert_eq!(sent.status, 200, "{}", sent.json);
     let full = admin
-        .post(BASE, json!({"invoice_id": invoice, "kind": "full", "reason": "cancel"}))
+        .post(
+            BASE,
+            json!({"invoice_id": invoice, "kind": "full", "reason": "cancel"}),
+        )
         .await;
     assert_eq!(full.status, 201, "{}", full.json);
     let cn_id = note_id(&full);
-    let xml = admin
-        .get(&format!("{BASE}/{cn_id}/fatturapa"))
-        .await
-        .text();
+    let xml = admin.get(&format!("{BASE}/{cn_id}/fatturapa")).await.text();
     let line = xml
         .split("<DettaglioLinee>")
         .nth(1)
@@ -191,8 +210,16 @@ async fn the_fatturapa_credit_line_has_its_discount_and_two_decimals() {
         .next()
         .unwrap_or("")
         .to_owned();
-    assert!(line.contains("<ScontoMaggiorazione><Tipo>SC</Tipo><Importo>20.00</Importo></ScontoMaggiorazione>"), "got {line}");
-    assert!(line.contains("<PrezzoTotale>180.00</PrezzoTotale>"), "got {line}");
+    assert!(
+        line.contains(
+            "<ScontoMaggiorazione><Tipo>SC</Tipo><Importo>20.00</Importo></ScontoMaggiorazione>"
+        ),
+        "got {line}"
+    );
+    assert!(
+        line.contains("<PrezzoTotale>180.00</PrezzoTotale>"),
+        "got {line}"
+    );
     assert!(!line.contains("180.0000"), "got {line}");
 }
 
@@ -222,11 +249,17 @@ async fn a_multibyte_vat_id_does_not_panic_the_fatturapa_download() {
     assert_eq!(bill.status, 201, "{}", bill.json);
     let invoice = bill.json["invoice"]["id"].as_i64().unwrap();
     let sent = admin
-        .post(&format!("{INVOICES}/{invoice}/status"), json!({"new_status": "sent"}))
+        .post(
+            &format!("{INVOICES}/{invoice}/status"),
+            json!({"new_status": "sent"}),
+        )
         .await;
     assert_eq!(sent.status, 200, "{}", sent.json);
     let created = admin
-        .post(BASE, json!({"invoice_id": invoice, "kind": "amount", "amount": 10}))
+        .post(
+            BASE,
+            json!({"invoice_id": invoice, "kind": "amount", "amount": 10}),
+        )
         .await;
     assert_eq!(created.status, 201, "{}", created.json);
     let cn_id = note_id(&created);
@@ -275,11 +308,17 @@ async fn the_fatturapa_header_follows_the_old_precedence() {
     assert_eq!(bill.status, 201, "{}", bill.json);
     let invoice = bill.json["invoice"]["id"].as_i64().unwrap();
     let sent = admin
-        .post(&format!("{INVOICES}/{invoice}/status"), json!({"new_status": "sent"}))
+        .post(
+            &format!("{INVOICES}/{invoice}/status"),
+            json!({"new_status": "sent"}),
+        )
         .await;
     assert_eq!(sent.status, 200, "{}", sent.json);
     let created = admin
-        .post(BASE, json!({"invoice_id": invoice, "kind": "amount", "amount": 10}))
+        .post(
+            BASE,
+            json!({"invoice_id": invoice, "kind": "amount", "amount": 10}),
+        )
         .await;
     assert_eq!(created.status, 201, "{}", created.json);
     let xml = admin
@@ -287,15 +326,31 @@ async fn the_fatturapa_header_follows_the_old_precedence() {
         .await
         .text();
     // The separate transmitter id wins over the company tax id.
-    assert!(xml.contains("<IdTrasmittente><IdPaese>IT</IdPaese><IdCodice>99999999999</IdCodice></IdTrasmittente>"), "got {xml}");
+    assert!(
+        xml.contains(
+            "<IdTrasmittente><IdPaese>IT</IdPaese><IdCodice>99999999999</IdCodice></IdTrasmittente>"
+        ),
+        "got {xml}"
+    );
     // An individual codice fiscale keeps its letters in the seller block.
-    assert!(xml.contains("<CodiceFiscale>RSSMRA80A01H501U</CodiceFiscale>"), "got {xml}");
+    assert!(
+        xml.contains("<CodiceFiscale>RSSMRA80A01H501U</CodiceFiscale>"),
+        "got {xml}"
+    );
     // The buyer country follows the VAT prefix when the client has none.
-    assert!(xml.contains("<IdFiscaleIVA><IdPaese>FR</IdPaese><IdCodice>12345678901</IdCodice></IdFiscaleIVA>"), "got {xml}");
+    assert!(
+        xml.contains(
+            "<IdFiscaleIVA><IdPaese>FR</IdPaese><IdCodice>12345678901</IdCodice></IdFiscaleIVA>"
+        ),
+        "got {xml}"
+    );
     assert!(xml.contains("<Nazione>FR</Nazione>"), "got {xml}");
     // The default exemption code and reason are used.
     assert!(xml.contains("<Natura>N4</Natura>"), "got {xml}");
-    assert!(xml.contains("<RiferimentoNormativo>Art. 10 esente</RiferimentoNormativo>"), "got {xml}");
+    assert!(
+        xml.contains("<RiferimentoNormativo>Art. 10 esente</RiferimentoNormativo>"),
+        "got {xml}"
+    );
 }
 
 #[tokio::test]
@@ -329,19 +384,31 @@ async fn the_fatturapa_names_fall_back_to_company_and_customer() {
     assert_eq!(bill.status, 201, "{}", bill.json);
     let invoice = bill.json["invoice"]["id"].as_i64().unwrap();
     let sent = admin
-        .post(&format!("{INVOICES}/{invoice}/status"), json!({"new_status": "sent"}))
+        .post(
+            &format!("{INVOICES}/{invoice}/status"),
+            json!({"new_status": "sent"}),
+        )
         .await;
     assert_eq!(sent.status, 200, "{}", sent.json);
     let created = admin
-        .post(BASE, json!({"invoice_id": invoice, "kind": "amount", "amount": 10}))
+        .post(
+            BASE,
+            json!({"invoice_id": invoice, "kind": "amount", "amount": 10}),
+        )
         .await;
     assert_eq!(created.status, 201, "{}", created.json);
     let xml = admin
         .get(&format!("{BASE}/{}/fatturapa", note_id(&created)))
         .await
         .text();
-    assert!(xml.contains("<Denominazione>Company</Denominazione>"), "got {xml}");
-    assert!(xml.contains("<Denominazione>Customer</Denominazione>"), "got {xml}");
+    assert!(
+        xml.contains("<Denominazione>Company</Denominazione>"),
+        "got {xml}"
+    );
+    assert!(
+        xml.contains("<Denominazione>Customer</Denominazione>"),
+        "got {xml}"
+    );
 }
 
 #[tokio::test]
@@ -360,7 +427,10 @@ async fn credit_note_documents_need_see_prices() {
     })
     .await;
     let created = member
-        .post(BASE, json!({"invoice_id": invoice, "kind": "amount", "amount": 10}))
+        .post(
+            BASE,
+            json!({"invoice_id": invoice, "kind": "amount", "amount": 10}),
+        )
         .await;
     assert_eq!(created.status, 201, "{}", created.json);
     let id = note_id(&created);
@@ -368,7 +438,10 @@ async fn credit_note_documents_need_see_prices() {
         let reply = member.get(&format!("{BASE}/{id}/{suffix}")).await;
         assert_eq!(reply.status, 403, "{suffix}: {}", reply.json);
         assert!(
-            reply.json["error"].as_str().unwrap_or("").contains("prices"),
+            reply.json["error"]
+                .as_str()
+                .unwrap_or("")
+                .contains("prices"),
             "{suffix}: {}",
             reply.json
         );

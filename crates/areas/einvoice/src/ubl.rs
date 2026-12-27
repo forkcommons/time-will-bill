@@ -44,13 +44,7 @@ pub struct PaymentMeans {
     pub payment_id: Option<String>,
 }
 
-fn party(
-    x: &mut Xml,
-    kind: &str,
-    party: &Party,
-    options: &UblOptions,
-    contact_name: Option<&str>,
-) {
+fn party(x: &mut Xml, kind: &str, party: &Party, options: &UblOptions, contact_name: Option<&str>) {
     x.open(&format!("cac:{kind}"), &[]);
     x.open("cac:Party", &[]);
     x.leaf(

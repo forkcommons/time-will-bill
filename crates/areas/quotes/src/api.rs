@@ -581,7 +581,10 @@ pub async fn upload_attachment(
         )),
         Err(e) => {
             if let Err(cleanup) = c.app.files().delete(&stored.path).await {
-                tracing::warn!("could not delete the unsaved quote attachment: {}", cleanup.message);
+                tracing::warn!(
+                    "could not delete the unsaved quote attachment: {}",
+                    cleanup.message
+                );
             }
             Err(e)
         }
@@ -673,7 +676,10 @@ pub async fn upload_image(
         )),
         Err(e) => {
             if let Err(cleanup) = c.app.files().delete(&stored.path).await {
-                tracing::warn!("could not delete the unsaved quote image: {}", cleanup.message);
+                tracing::warn!(
+                    "could not delete the unsaved quote image: {}",
+                    cleanup.message
+                );
             }
             Err(e)
         }
@@ -706,7 +712,10 @@ pub async fn delete_image(c: Ctx, Path((id, image_id)): Path<(i64, i64)>) -> Res
         })
         .await?;
     if let Err(error) = c.app.files().delete(&path).await {
-        tracing::warn!("could not delete quote image file {path}: {}", error.message);
+        tracing::warn!(
+            "could not delete quote image file {path}: {}",
+            error.message
+        );
     }
     Ok(Json(json!({"success": true})))
 }

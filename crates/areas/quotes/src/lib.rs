@@ -108,11 +108,7 @@ pub fn area() -> Area {
                 .post("/api/v1/quotes/bulk-action", write(), api::bulk_action)
                 .get("/api/v1/quotes/{id}", read(), api::get)
                 .put("/api/v1/quotes/{id}", write().takes(TYPED), api::update)
-                .patch(
-                    "/api/v1/quotes/{id}",
-                    write().takes(TYPED),
-                    api::update,
-                )
+                .patch("/api/v1/quotes/{id}", write().takes(TYPED), api::update)
                 .delete("/api/v1/quotes/{id}", write(), api::delete_api)
                 .post(
                     "/api/v1/quotes/{id}/edit",
