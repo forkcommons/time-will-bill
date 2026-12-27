@@ -308,6 +308,17 @@ export function mock(): MockRoute[] {
       const found = detail(Number(params.id));
       return found ? ok(found) : clientNotFound();
     }],
+    ["GET", "/api/v1/clients/:id/legal-entities", ({ params }) => {
+      const c = clients.find((x) => x.id === Number(params.id));
+      if (!c) return problem(404, "Client not found");
+      return ok({
+        client: { id: c.id, name: c.name, email: c.email, address: c.address },
+        can_edit: true,
+        entities: c.id === 1
+          ? [{ id: 1, client_id: 1, legal_name: "Acme Ltd", registration_number: "123", vat_number: null, country: "AT", address: null, email: null, status: "active", created_at: now, updated_at: now, label: "Acme Ltd · AT", is_active: true, is_used: false }]
+          : [],
+      });
+    }],
     ["PUT", "/api/v1/clients/:id", ({ params, body }) => updateClient(params.id, body as Record<string, unknown>)],
     ["PATCH", "/api/v1/clients/:id", ({ params, body }) => updateClient(params.id, body as Record<string, unknown>)],
     ["DELETE", "/api/v1/clients/:id", ({ params }) => {
