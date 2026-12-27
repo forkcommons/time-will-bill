@@ -14,7 +14,7 @@ use crate::error::Error;
 use crate::login::{delivery_of, Delivery, RequestBinding};
 use crate::settings::Settings;
 use crate::store::{OneUseStore, StoreAdapter, StoreError};
-use crate::{build_context, check_encrypted_content, profile_for, Context};
+use crate::{build_context, profile_for, Context};
 
 /// Fallback maximum age for an inbound LogoutRequest without `NotOnOrAfter`.
 const LOGOUT_REQUEST_MAX_AGE_SECONDS: u64 = 300;
@@ -289,8 +289,7 @@ pub fn check_logout_response(
 ) -> Result<LogoutResult, Error> {
     settings.check_idp_certs()?;
     let xml = message_xml(input, &["SAMLResponse", "SAMLRequest"]);
-    let profile = profile_for(xml.as_deref())?;
-    check_encrypted_content(settings, xml.as_deref())?;
+    let profile = profile_for(settings, xml.as_deref())?;
     let context = build_context(settings, false, now, profile)?;
     let sp_slo = require_slo_settings(settings, &context)?;
     let completed = {
@@ -344,8 +343,7 @@ pub fn check_logout_request(
 ) -> Result<InboundLogout, Error> {
     settings.check_idp_certs()?;
     let xml = message_xml(input, &["SAMLRequest"]);
-    let profile = profile_for(xml.as_deref())?;
-    check_encrypted_content(settings, xml.as_deref())?;
+    let profile = profile_for(settings, xml.as_deref())?;
     let context = build_context(settings, false, now, profile)?;
     let sp_slo = require_slo_settings(settings, &context)?;
     let mut adapter = StoreAdapter::new(store, now);

@@ -112,10 +112,10 @@ export default function ReportsPage() {
           <div>
             <h3>{t("Comparison View")}</h3>
             <Row>
-              <Button variant={period === "month" ? "primary" : "plain"} onClick={() => setPeriod("month")}>
+              <Button aria-pressed={period === "month"} variant={period === "month" ? "primary" : "plain"} onClick={() => setPeriod("month")}>
                 {t("This Month vs Last Month")}
               </Button>
-              <Button variant={period === "year" ? "primary" : "plain"} onClick={() => setPeriod("year")}>
+              <Button aria-pressed={period === "year"} variant={period === "year" ? "primary" : "plain"} onClick={() => setPeriod("year")}>
                 {t("This Year vs Last Year")}
               </Button>
             </Row>

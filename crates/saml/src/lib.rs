@@ -160,9 +160,12 @@ fn scan_document(doc: &roxmltree::Document<'_>) -> Result<bool, Error> {
 /// ECDSA-SHA2 signature uses the provider's wider profile, but only after this
 /// scan has found every signature, digest, canonicalization and transform
 /// algorithm inside the allowed SHA-2 and exclusive-canonicalization set. The
-/// decrypted content of an encrypted assertion is scanned in the same way by
-/// [`check_encrypted_content`].
-pub(crate) fn profile_for(xml: Option<&str>) -> Result<XmlSignatureProfile, Error> {
+/// decrypted content of an encrypted assertion is scanned in the same way, so
+/// a weak algorithm inside the encrypted part never reaches the provider.
+pub(crate) fn profile_for(
+    settings: &Settings,
+    xml: Option<&str>,
+) -> Result<XmlSignatureProfile, Error> {
     let Some(xml) = xml else {
         return Ok(XmlSignatureProfile::StrictRsaSha2);
     };
@@ -171,7 +174,10 @@ pub(crate) fn profile_for(xml: Option<&str>) -> Result<XmlSignatureProfile, Erro
     let Ok(doc) = roxmltree::Document::parse(xml) else {
         return Ok(XmlSignatureProfile::StrictRsaSha2);
     };
-    if scan_document(&doc)? {
+    let outer_ecdsa = scan_document(&doc)?;
+    let encrypted_ecdsa = scan_encrypted_content(settings, xml)?;
+    let ecdsa = outer_ecdsa || encrypted_ecdsa;
+    if ecdsa {
         Ok(XmlSignatureProfile::ExcludeWeakAlgorithms)
     } else {
         Ok(XmlSignatureProfile::StrictRsaSha2)
@@ -195,25 +201,24 @@ fn has_encrypted_assertion(xml: &str) -> bool {
     })
 }
 
-/// Checks the algorithms inside an assertion that arrived encrypted.
+/// Scans the algorithms inside an assertion that arrived encrypted, and says
+/// whether its signatures use ECDSA-SHA2. Returns false when there is no
+/// encrypted assertion.
 ///
-/// The scan in [`profile_for`] reads only the bytes before decryption, so the
-/// provider's wider ECDSA profile would also allow a SHA-1 or other weak
-/// signature on the assertion that saml-rs decrypts and verifies itself. This
-/// opens the encrypted assertion with the service provider's own key and
-/// applies the same algorithm allow-list to the decrypted XML: every
-/// signature, digest, canonicalization and transform there must be RSA-SHA2
-/// or ECDSA-SHA2 (with SHA-2 digests and exclusive canonicalization).
+/// The outer scan reads only the bytes before decryption, so the provider's
+/// wider ECDSA profile would also allow a SHA-1 or other weak signature on the
+/// assertion that saml-rs decrypts and verifies itself. This opens the
+/// encrypted assertion with the service provider's own key and applies the
+/// same algorithm allow-list to the decrypted XML: every signature, digest,
+/// canonicalization and transform there must be RSA-SHA2 or ECDSA-SHA2 (with
+/// SHA-2 digests and exclusive canonicalization).
 ///
 /// Without the service provider's certificate and private key, saml-rs cannot
 /// decrypt the assertion and refuses the message itself, so there is nothing
 /// to scan here. A part that cannot be read is refused.
-pub(crate) fn check_encrypted_content(settings: &Settings, xml: Option<&str>) -> Result<(), Error> {
-    let Some(xml) = xml else {
-        return Ok(());
-    };
+fn scan_encrypted_content(settings: &Settings, xml: &str) -> Result<bool, Error> {
     if !has_encrypted_assertion(xml) {
-        return Ok(());
+        return Ok(false);
     }
     let cert = settings
         .sp_x509_cert
@@ -226,7 +231,7 @@ pub(crate) fn check_encrypted_content(settings: &Settings, xml: Option<&str>) ->
         .map(str::trim)
         .filter(|value| !value.is_empty());
     let (Some(_cert), Some(key_pem)) = (cert, key_pem) else {
-        return Ok(());
+        return Ok(false);
     };
     saml_rs::initialize_crypto_provider().map_err(Error::Saml)?;
     let key = bergshamra::keys::loader::load_pem_auto(key_pem.as_bytes(), None)
@@ -247,8 +252,7 @@ pub(crate) fn check_encrypted_content(settings: &Settings, xml: Option<&str>) ->
         return Err(unreadable_encrypted());
     }
     let doc = roxmltree::Document::parse(&current).map_err(|_| unreadable_encrypted())?;
-    scan_document(&doc)?;
-    Ok(())
+    scan_document(&doc)
 }
 
 /// Build the SP configuration, optionally with a signed-AuthnRequest policy

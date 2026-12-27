@@ -12,7 +12,7 @@ use saml_rs::{
 use crate::error::Error;
 use crate::settings::Settings;
 use crate::store::{OneUseStore, StoreAdapter, StoreError};
-use crate::{build_context, build_sp, check_encrypted_content, profile_for};
+use crate::{build_context, build_sp, profile_for};
 
 /// How an AuthnRequest or LogoutRequest goes to the identity provider.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -203,8 +203,7 @@ pub fn check_response(
 ) -> Result<LoginResult, Error> {
     settings.check_idp_certs()?;
     let xml = response_xml(fields);
-    let profile = profile_for(xml.as_deref())?;
-    check_encrypted_content(settings, xml.as_deref())?;
+    let profile = profile_for(settings, xml.as_deref())?;
     let context = build_context(settings, false, now, profile)?;
     let mut adapter = StoreAdapter::new(store, now);
     let peer = context.sp.identity_provider(&context.idp);

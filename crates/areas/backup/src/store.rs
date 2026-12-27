@@ -1015,30 +1015,29 @@ fn apply_without_key_repairs(tx: &Tx) -> Result<(Option<String>, Vec<String>)> {
         .map(|s| (s.key, s.label))
         .collect();
     for (key, label) in secret_settings {
-        let changed = if column_names.contains(key) {
-            tx.execute(
+        if column_names.contains(key) {
+            let changed = tx.execute(
                 &format!("UPDATE settings SET \"{key}\" = '' WHERE \"{key}\" LIKE 'sealed:v1:%'"),
                 [],
-            )?
+            )?;
+            if changed > 0 {
+                enter_again.push(label.to_owned());
+            }
         } else {
-            tx.execute(
-                "DELETE FROM core_settings WHERE key = ?1 AND value LIKE 'sealed:v1:%'",
+            let has: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM core_settings WHERE key = ?1 AND value LIKE 'sealed:v1:%')",
                 [key],
-            )?
-        };
-        if changed > 0 {
-            enter_again.push(label.to_owned());
+                |x| x.get(0),
+            )?;
+            if has {
+                enter_again.push(label.to_owned());
+            }
         }
     }
-    // Every other value sealed with the old key goes too, also one that is not a declared
-    // setting: the one-time recovery link (`core_recovery_link`) cannot be opened with the new
-    // key and must not stay behind.
+    // Every value sealed with the old key goes, declared or not: the one-time recovery link
+    // (`core_recovery_link`) cannot be opened with the new key and must not stay behind.
     tx.execute(
         "DELETE FROM core_settings WHERE value LIKE 'sealed:v1:%'",
-        [],
-    )?;
-    tx.execute(
-        "DELETE FROM core_person_settings WHERE value LIKE 'sealed:v1:%'",
         [],
     )?;
     if tx.execute(
