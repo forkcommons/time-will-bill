@@ -195,7 +195,7 @@ async function checkButtons(page, path, way) {
           key: `${text}|${name}|${nth}`,
           text,
           name,
-          frame: !!b.closest(".sidebar, .topbar"),
+          frame: !!b.closest(".rail, .topbar, .bottom-bar"),
           disabled: b.disabled || b.getAttribute("aria-disabled") === "true",
           reason: (b.getAttribute("title") || ids.map((id) => document.getElementById(id)?.textContent ?? "").join(" ")).trim(),
           chosen: ["aria-pressed", "aria-selected"].some((a) => b.getAttribute(a) === "true") || b.hasAttribute("aria-current"),
