@@ -6,7 +6,12 @@ use twb_core::{Instant, auth};
 const USERS: &str = "/api/v1/users";
 
 async fn app() -> TestApp {
-    TestApp::new(vec![twb_users::area()]).await
+    TestApp::new(vec![
+        twb_users::area(),
+        twb_apikeys::area(),
+        twb_prices::area(),
+    ])
+    .await
 }
 
 fn cookie_of(reply: &Reply) -> String {

@@ -6,7 +6,12 @@ use twb_core::testing::TestApp;
 const USERS: &str = "/api/v1/users";
 
 async fn test_app() -> TestApp {
-    TestApp::new(vec![twb_users::area()]).await
+    TestApp::new(vec![
+        twb_users::area(),
+        twb_apikeys::area(),
+        twb_prices::area(),
+    ])
+    .await
 }
 
 async fn active_admins(app: &TestApp) -> i64 {

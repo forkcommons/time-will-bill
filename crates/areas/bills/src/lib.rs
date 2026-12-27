@@ -382,7 +382,7 @@ pub fn area() -> Area {
             "invoice.rejected",
         ])
         // Inside the project delete transaction: clear `invoices.project_id` first.
-        .project_delete(store::detach_project)
+        .project_delete("project.delete.bills", store::detach_project)
 }
 
 twb_core::export_types!(

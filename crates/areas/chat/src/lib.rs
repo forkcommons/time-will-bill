@@ -206,7 +206,7 @@ pub fn area() -> Area {
         .listen("task.updated", integration::on_task_event)
         .listen("task.deleted", integration::on_task_event)
         // Inside the project delete transaction: clear the project of its channels first.
-        .project_delete(integration::clear_project_channel)
+        .project_delete("project.delete.chat", integration::clear_project_channel)
 }
 
 twb_core::export_types!(

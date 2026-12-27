@@ -117,7 +117,7 @@ pub fn area() -> Area {
             "comment.deleted",
             "custom_field_definition.deleted",
         ])
-        .project_delete(comments::delete_for_project)
+        .project_delete("project.delete.comments", comments::delete_for_project)
 }
 
 twb_core::export_types!(

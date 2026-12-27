@@ -390,3 +390,66 @@ async fn the_person_setting_shows_and_saves() {
     let anon = app.anonymous().get("/api/v1/project-templates").await;
     assert_eq!(anon.status, 401);
 }
+
+#[tokio::test]
+async fn a_project_from_a_template_needs_no_tasks_area_and_writes_no_task_log_or_event() {
+    let app = TestApp::new(vec![twb_projects::area(), twb_projecttemplates::area()]).await;
+    let manager = app.manager().await;
+    let client_id = add_client(&app, "Harbour").await;
+    let long_name = "K".repeat(250);
+    let long_description = "D".repeat(5001);
+    let template = new_template(
+        &manager,
+        json!({
+            "name": "Plain",
+            "tasks": [{
+                "name": long_name,
+                "description": long_description,
+                "priority": "high",
+                "estimated_hours": 2,
+            }],
+        }),
+    )
+    .await;
+    let reply = manager
+        .post(
+            &format!("/api/v1/project-templates/{template}/create-project"),
+            json!({"client_id": client_id}),
+        )
+        .await;
+    assert_eq!(reply.status, 201, "{}", reply.json);
+    let project_id = reply.json["project"]["id"].as_i64().unwrap();
+    let (name, description, status, priority): (String, String, String, String) = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT name, description, status, priority FROM tasks WHERE project_id = ?1",
+                [project_id],
+                |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?, x.get(3)?)),
+            )?)
+        })
+        .await;
+    assert_eq!(name.len(), 250, "the old insert has no length limit");
+    assert_eq!(
+        description.len(),
+        5001,
+        "the old insert keeps the description"
+    );
+    assert_eq!((status.as_str(), priority.as_str()), ("todo", "high"));
+    let task_logs: i64 = app
+        .read(|r| {
+            Ok(r.query_row(
+                "SELECT count(*) FROM audit_logs WHERE entity_type = 'task'",
+                [],
+                |x| x.get(0),
+            )?)
+        })
+        .await;
+    assert_eq!(task_logs, 0, "the old insert wrote no task log");
+    let task_events = app
+        .events()
+        .await
+        .into_iter()
+        .filter(|(name, _)| name == "task.created")
+        .count();
+    assert_eq!(task_events, 0, "the old insert wrote no task event");
+}

@@ -546,7 +546,16 @@ async fn only_a_permitted_person_edits_or_deletes() {
 
 #[tokio::test]
 async fn delete_refuses_a_project_with_time_or_a_billed_fee() {
-    let app = TestApp::new(vec![twb_projects::area(), twb_prices::area()]).await;
+    let app = TestApp::new(vec![
+        twb_projects::area(),
+        twb_prices::area(),
+        twb_tasks::area(),
+        twb_bills::area(),
+        twb_chat::area(),
+        twb_notes::area(),
+        twb_stock::area(),
+    ])
+    .await;
     let admin = app.admin().await;
     let client_id = add_client(&app, "Harbour", true).await;
     let id = new_project(&admin, json!({"name": "Delete Me", "client_id": client_id})).await;
@@ -623,7 +632,16 @@ async fn delete_refuses_a_project_with_time_or_a_billed_fee() {
 
 #[tokio::test]
 async fn bulk_status_delete_and_favorites_work() {
-    let app = TestApp::new(vec![twb_projects::area(), twb_prices::area()]).await;
+    let app = TestApp::new(vec![
+        twb_projects::area(),
+        twb_prices::area(),
+        twb_tasks::area(),
+        twb_bills::area(),
+        twb_chat::area(),
+        twb_notes::area(),
+        twb_stock::area(),
+    ])
+    .await;
     let admin = app.admin().await;
     let client_id = add_client(&app, "Harbour", true).await;
     let a = new_project(&admin, json!({"name": "A", "client_id": client_id})).await;

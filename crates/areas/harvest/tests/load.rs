@@ -662,3 +662,113 @@ async fn an_hour_that_the_program_prices_differently_is_counted() {
     assert_eq!(report.rate_differences.count, 1);
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+#[tokio::test]
+async fn a_fresh_import_logs_and_announces_cost_rates_like_set_cost_rate() {
+    use twb_core::rusqlite::params;
+    let app = app().await;
+    let admin = app.admin().await;
+    let admin_id = admin.user_id;
+    app.write(move |tx| {
+        tx.execute(
+            "UPDATE users SET email = 'admin@example.com' WHERE id = ?1",
+            params![admin_id],
+        )?;
+        Ok(())
+    })
+    .await;
+    let folder = fixture();
+    let (report, _) = app
+        .write(move |tx| twb_harvest::load::execute(tx, &folder, admin_id, false, &[]))
+        .await;
+    assert!(report.ok, "warnings: {:#?}", report.warnings);
+    assert!(report.saved);
+    assert_eq!(report.created.rates, 3);
+
+    let rows: Vec<(Option<String>, String)> = app
+        .read(|r| {
+            let mut q = r.prepare(
+                "SELECT change_description, full_new_state FROM audit_logs
+                 WHERE entity_type = 'user_cost_rate' ORDER BY id",
+            )?;
+            let rows = q.query_map([], |x| Ok((x.get(0)?, x.get(1)?)))?;
+            Ok(rows.collect::<twb_core::rusqlite::Result<Vec<_>>>()?)
+        })
+        .await;
+    assert_eq!(rows.len(), 3);
+    for (description, after) in &rows {
+        assert_eq!(
+            description.as_deref(),
+            None,
+            "set_cost_rate logs no description"
+        );
+        let value: Value = serde_json::from_str(after).unwrap();
+        assert!(
+            value.is_number(),
+            "set_cost_rate logs the numeric rate, not a row: {after}"
+        );
+    }
+    let cost_events = app
+        .events()
+        .await
+        .into_iter()
+        .filter(|(name, _)| name == "cost.changed")
+        .count();
+    assert_eq!(cost_events, 3, "set_cost_rate announces each cost rate");
+}
+
+#[tokio::test]
+async fn an_import_with_hours_logs_cost_rates_as_loaded_from_harvest() {
+    use twb_core::rusqlite::params;
+    let app = app().await;
+    let admin = app.admin().await;
+    let admin_id = admin.user_id;
+    app.write(move |tx| {
+        tx.execute(
+            "UPDATE users SET email = 'admin@example.com' WHERE id = ?1",
+            params![admin_id],
+        )?;
+        let now = tx.now();
+        tx.execute(
+            "INSERT INTO time_entries (user_id, work_date, start_time, end_time, duration_seconds, created_at, updated_at)
+             VALUES (?1, '2026-03-02', '2026-03-02T08:00:00Z', '2026-03-02T09:00:00Z', 3600, ?2, ?2)",
+            params![admin_id, now],
+        )?;
+        Ok(())
+    })
+    .await;
+    let folder = fixture();
+    let (report, _) = app
+        .write(move |tx| twb_harvest::load::execute(tx, &folder, admin_id, false, &[]))
+        .await;
+    assert!(report.ok, "warnings: {:#?}", report.warnings);
+    assert!(report.saved);
+    assert_eq!(report.created.rates, 3);
+
+    let rows: Vec<(Option<String>, String)> = app
+        .read(|r| {
+            let mut q = r.prepare(
+                "SELECT change_description, full_new_state FROM audit_logs
+                 WHERE entity_type = 'user_cost_rate' ORDER BY id",
+            )?;
+            let rows = q.query_map([], |x| Ok((x.get(0)?, x.get(1)?)))?;
+            Ok(rows.collect::<twb_core::rusqlite::Result<Vec<_>>>()?)
+        })
+        .await;
+    assert_eq!(rows.len(), 3);
+    for (description, after) in &rows {
+        assert_eq!(description.as_deref(), Some("Loaded from Harvest"));
+        let value: Value = serde_json::from_str(after).unwrap();
+        assert!(value["user_id"].is_i64(), "{after}");
+    }
+    let cost_events = app
+        .events()
+        .await
+        .into_iter()
+        .filter(|(name, _)| name == "cost.changed")
+        .count();
+    assert_eq!(
+        cost_events, 0,
+        "import_cost_rate does not announce cost.changed"
+    );
+}

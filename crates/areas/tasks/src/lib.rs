@@ -203,7 +203,7 @@ pub fn area() -> Area {
             store::deadline_check,
         ))
         // Inside the project delete and copy transactions of the projects area.
-        .project_delete(store::delete_for_project)
+        .project_delete("project.delete.tasks", store::delete_for_project)
         .project_copy(store::copy_for_project)
 }
 

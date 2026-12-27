@@ -678,26 +678,15 @@ pub fn create_project_from_template(
         if task.name.trim().is_empty() {
             continue;
         }
-        twb_tasks::store::save_task(
+        twb_tasks::store::create_from_template(
             tx,
-            None,
-            twb_tasks::store::TaskSave {
-                id: None,
-                name: Some(task.name.trim().to_owned()),
-                project_id: Some(project.id),
+            twb_tasks::store::TemplateTask {
+                project_id: project.id,
+                name: task.name.trim().to_owned(),
                 description: task.description.clone(),
-                status: Some("todo".to_owned()),
-                priority: Some(
-                    twb_tasks::rules::Priority::parse(&task.priority)
-                        .unwrap_or(twb_tasks::rules::Priority::Medium),
-                ),
+                priority: twb_tasks::rules::Priority::parse(&task.priority)
+                    .unwrap_or(twb_tasks::rules::Priority::Medium),
                 estimated_hours: task.estimated_hours,
-                due_date: None,
-                assignee_ids: None,
-                tags: None,
-                milestone_id: None,
-                color: None,
-                default_billable: None,
                 created_by: Some(user.id),
             },
         )?;
