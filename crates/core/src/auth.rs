@@ -164,8 +164,17 @@ pub fn portal_client_of(r: &Reader, who: PortalWho) -> Result<Option<i64>> {
     Ok(r.query_row(sql, [id], |x| x.get(0)).optional()?)
 }
 
-/// Ends every client session of this client: after a new password, when the portal is switched off,
-/// and when the client is archived or deleted.
+/// Ends the sessions of the client's own login, after a new client password or when the portal is
+/// switched off. Persons with portal access only keep theirs: they follow the person's rights.
+pub fn end_own_client_sessions(tx: &Tx, client_id: i64) -> Result<()> {
+    tx.execute(
+        "DELETE FROM core_sessions WHERE kind = 'client' AND client_id = ?1 AND user_id IS NULL",
+        [client_id],
+    )?;
+    Ok(())
+}
+
+/// Ends every client session of this client, when the client is archived or deleted.
 pub fn end_client_sessions(tx: &Tx, client_id: i64) -> Result<()> {
     tx.execute(
         "DELETE FROM core_sessions WHERE kind = 'client' AND client_id = ?1",

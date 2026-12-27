@@ -1084,6 +1084,14 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
         }
     }
 
+    // The one rule for files with money inside (`Need::file_money`). After the body check, so a
+    // hidden price key that was sent gets its own reply; before anything is done for the door.
+    if let (Some(money), Some(person)) = (need.file_money, &user)
+        && !need.file_money_in_handler
+    {
+        money.check(person)?;
+    }
+
     // A door that asks for it replays the saved reply of an API key when the same `Idempotency-Key`
     // comes back with the same method, path and body.
     let hooks = app.registry().api_hooks;
@@ -1376,6 +1384,18 @@ async fn person_client(app: &App, user_id: i64) -> Result<i64> {
 /// Runs the hooks of the registry and the core slow-request log after every request. The hooks
 /// that work run in a task of their own, so a slow or failing hook never holds up or changes the
 /// reply. With no hook and no limit on slow requests, the cost is one check.
+/// True while this session still speaks for this client. A live stream of the client portal asks
+/// this again before it sends anything.
+pub fn client_session_still(r: &Reader, token: &str, client_id: i64) -> Result<bool> {
+    Ok(match auth::session_user(r, token)? {
+        Some(auth::SessionWho::Client { client_id: id, .. }) => id == client_id,
+        Some(auth::SessionWho::User { user, .. }) => {
+            auth::portal_client_of(r, auth::PortalWho::Person(user.id))? == Some(client_id)
+        }
+        None => false,
+    })
+}
+
 /// The live stream of one client of the client portal (`/api/v1/client-portal/live`). It tells
 /// only what belongs to that client's area with a client door and an audience of that client.
 pub async fn client_live(app: &App, token: String, client_id: i64) -> Response {
@@ -1403,15 +1423,7 @@ pub async fn client_live(app: &App, token: String, client_id: i64) -> Response {
             let (token, asked) = (token.clone(), signal.clone());
             let told = app
                 .read(move |r| {
-                    let still = match auth::session_user(r, &token)? {
-                        Some(auth::SessionWho::Client { client_id: id, .. }) => id == client_id,
-                        Some(auth::SessionWho::User { user, .. }) => {
-                            auth::portal_client_of(r, auth::PortalWho::Person(user.id))?
-                                == Some(client_id)
-                        }
-                        None => false,
-                    };
-                    if !still {
+                    if !client_session_still(r, &token, client_id)? {
                         return Ok(None);
                     }
                     Ok(match asked {

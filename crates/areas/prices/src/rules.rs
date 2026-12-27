@@ -230,15 +230,11 @@ pub fn price_for(c: &Connection, q: &PriceQuery) -> Result<Price> {
     })
 }
 
-/// A price as a bill line keeps it: 2 decimals, half up.
-pub fn bill_rate(rate: Dec4) -> Result<Dec4> {
-    rate.round_to(2)
-}
-
-/// The price of a stored hour: its saved price (as a bill keeps it), else the price of today's rules.
+/// The price of a stored hour: its saved price, else the price of today's rules. A price keeps its
+/// decimals as typed; only the amount (hours x price) is rounded (MONEY.md rules 2 and 4).
 pub fn entry_rate(c: &Connection, saved: Option<Dec4>, q: &PriceQuery) -> Result<Option<Dec4>> {
     match saved {
-        Some(rate) => Ok(Some(bill_rate(rate)?)),
+        Some(rate) => Ok(Some(rate)),
         None => Ok(price_for(c, q)?.rate),
     }
 }

@@ -29,7 +29,7 @@ pub use create::{NewBill, NewLine, create_bill};
 pub use hours::{add_entries as add_unbilled, release_time};
 pub use status::set as status;
 
-use twb_core::{Area, Job, Need, Setting};
+use twb_core::{Area, Job, Money, Need, Setting};
 
 const fn read() -> Need {
     Need::signed_in().token("read:invoices")
@@ -229,7 +229,7 @@ pub fn area() -> Area {
                 )
                 .get(
                     "/api/v1/invoices/{id}/costs/{cost}/bill",
-                    read(),
+                    read().file_money(Money::Prices),
                     api::cost_bill,
                 )
                 .post(
@@ -239,7 +239,7 @@ pub fn area() -> Area {
                 )
                 .get(
                     "/api/v1/invoices/{id}/expenses/{expense}/receipt",
-                    read(),
+                    read().file_money(Money::Prices),
                     api::expense_receipt,
                 )
                 .post(
@@ -289,10 +289,14 @@ pub fn area() -> Area {
                 .post("/api/v1/invoices/{id}/cancel", write(), api::cancel)
                 .post("/api/v1/invoices/{id}/reissue", write(), api::reissue)
                 .post("/api/v1/invoices/{id}/duplicate", write(), api::duplicate)
-                .get("/api/v1/invoices/{id}/pdf", read(), api::pdf)
+                .get(
+                    "/api/v1/invoices/{id}/pdf",
+                    read().file_money(Money::Prices),
+                    api::pdf,
+                )
                 .get(
                     "/api/v1/invoices/{id}/sent-copies/{copy}",
-                    read(),
+                    read().file_money(Money::Prices),
                     api::sent_copy,
                 )
                 .get("/api/v1/invoices/{id}/export/csv", read(), api::export_one)

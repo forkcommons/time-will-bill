@@ -13,7 +13,7 @@ pub mod suppliers;
 pub mod util;
 pub mod warehouses;
 
-use twb_core::{Area, Job, Need, Setting};
+use twb_core::{Area, Job, Money, Need, Setting};
 
 /// Costs that a person types on an order are taken, also when this person may not see costs. The
 /// update keeps a saved cost when the line sends none or zero.
@@ -377,7 +377,7 @@ pub fn area() -> Area {
                 )
                 .get(
                     "/api/v1/inventory/purchase-orders/{id}/pdf",
-                    READ,
+                    READ.file_money(Money::Costs),
                     api::purchase_order_pdf,
                 )
                 .post(

@@ -12,7 +12,7 @@ pub mod pdf;
 pub mod rules;
 pub mod store;
 
-use twb_core::{Area, Need};
+use twb_core::{Area, Money, Need};
 
 const MANAGE: Need = Need::perm("manage_settings").module("billing_entities");
 const CLIENT_ENTITIES: Need = Need::signed_in().module("client_entities");
@@ -37,7 +37,7 @@ pub fn area() -> Area {
                 .delete("/api/v1/legal-entities/{id}/logo", MANAGE, api::remove_logo)
                 .get(
                     "/api/v1/legal-entities/{id}/preview-pdf",
-                    MANAGE,
+                    MANAGE.file_money(Money::Prices),
                     api::preview_pdf,
                 )
                 .get(

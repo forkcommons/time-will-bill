@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import {
+import { useSees,
   api,
   Badge,
   Button,
@@ -59,6 +59,7 @@ function mappingPayload(reply: InspectReply, values: Values): Record<string, num
 }
 
 export default function ExchangeHub() {
+  const sees = useSees();
   const client = useQueryClient();
   const toast = useToast();
   const me = useMe();
@@ -226,7 +227,8 @@ export default function ExchangeHub() {
     setError(null);
     try {
       const reply = await api.post<{ download_url: string; filename: string }>("/api/v1/backups/json");
-      setLastExport({ download_url: reply.download_url, filename: reply.filename });
+      // The backup holds every price and cost: only a person who sees both may fetch it.
+      if (sees.prices && sees.costs) setLastExport({ download_url: reply.download_url, filename: reply.filename });
       toast(t("The backup is ready"));
     } catch (e) {
       setError(e);
@@ -534,7 +536,7 @@ export default function ExchangeHub() {
                   id: "actions",
                   label: t("Actions"),
                   render: (row) =>
-                    row.download_url ? (
+                    row.download_url && (row.user_id === me.user.id || (sees.prices && sees.costs)) ? (
                       <a className="btn quiet small" href={row.download_url} download>{t("Download")}</a>
                     ) : row.error_message ? (
                       <Data>{row.error_message}</Data>

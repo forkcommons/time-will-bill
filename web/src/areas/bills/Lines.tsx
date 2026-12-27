@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import {
+import { useSees,
   api, Button, Card, ConfirmDelete, DateText, Dialog, ErrorBox, Form, Hours, Money, Num, Row, Stack, t, tn, toFormData,
   type Field, type Values,
 } from "../../kit";
@@ -32,6 +32,7 @@ interface Category { id: number; name: string }
 interface InventoryChoices { items: { id: number; sku: string; name: string }[]; warehouses: { id: number; code: string; name: string }[] }
 
 export function Lines({ bill }: { bill: Detail }) {
+  const sees = useSees();
   const draft = bill.status === "draft";
   const base = `${invoicesApi}/${bill.id}`;
   const { run, error } = useAct();
@@ -317,7 +318,7 @@ export function Lines({ bill }: { bill: Detail }) {
                       <td data-label={t("Amount")} className="end">{money(cost.amount, cost.currency_code)}</td>
                       <td data-label={t("Supplier's bill")}>
                         <Row>
-                          {cost.receipt_path && <a href={`${base}/costs/${cost.id}/bill`} target="_blank" rel="noreferrer">{t("View")}</a>}
+                          {sees.prices && cost.receipt_path && <a href={`${base}/costs/${cost.id}/bill`} target="_blank" rel="noreferrer">{t("View")}</a>}
                           {draft && <Button small onClick={() => setBillFor(cost.id)}>{cost.receipt_path ? t("Replace") : t("Add bill")}</Button>}
                           {draft && cost.invoice_item_id === null && <Button small onClick={() => setLinkCost(cost.id)}>{t("Link")}</Button>}
                         </Row>
@@ -351,7 +352,7 @@ export function Lines({ bill }: { bill: Detail }) {
                       <td data-label={t("Amount")} className="end">{money(expense.amount, expense.currency_code)}</td>
                       <td data-label={t("Receipt")}>
                         <Row>
-                          {expense.receipt_path && <a href={`${base}/expenses/${expense.id}/receipt`} target="_blank" rel="noreferrer">{t("View")}</a>}
+                          {sees.prices && expense.receipt_path && <a href={`${base}/expenses/${expense.id}/receipt`} target="_blank" rel="noreferrer">{t("View")}</a>}
                           {draft && <Button small onClick={() => setReceiptFor(expense.id)}>{expense.receipt_path ? t("Replace") : t("Add receipt")}</Button>}
                           {expense.status === "pending" && (
                             <Button small onClick={() => run(() => api.post(`/api/v1/invoices/expenses/${expense.id}/approve`, {}), t("Expense approved"))}>{t("Approve")}</Button>

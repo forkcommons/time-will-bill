@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router";
-import {
+import { useSees,
   api,
   Badge,
   Button,
@@ -38,6 +38,7 @@ interface DetailReply {
 }
 
 export default function IntegrationDetail() {
+  const sees = useSees();
   const { id } = useParams();
   const navigate = useNavigate();
   const client = useQueryClient();
@@ -118,7 +119,7 @@ export default function IntegrationDetail() {
             >
               {t("Sync now")}
             </Button>
-            {exportName && (
+            {sees.prices && exportName && (
               <a href={`${integrationsApi}/${integration.id}/export/download`}>
                 <Button small>{t("Download export")}</Button>
               </a>

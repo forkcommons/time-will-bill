@@ -2,7 +2,7 @@
 // Closed by default; the office opens it on the Bill design page.
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
+import { useSees,
   api,
   ApiError,
   Button,
@@ -34,6 +34,7 @@ function problem(e: unknown): { line?: number; hint?: string } {
 }
 
 export default function CodeEditor() {
+  const sees = useSees();
   const client = useQueryClient();
   const toast = useToast();
   const settings = useQuery({ queryKey: ["settings", "bill_design"], queryFn: () => api.get<Values>("/api/v1/settings/bill_design") });
@@ -290,7 +291,7 @@ export default function CodeEditor() {
                 <div className="row wrap">
                   <Button variant="primary" disabled={busy} onClick={() => void save()}>{t("Save")}</Button>
                   <Button disabled={busy} onClick={() => void preview()}>{t("Preview HTML")}</Button>
-                  <Button disabled={busy} onClick={() => void previewPdf()}>{t("Preview PDF")}</Button>
+                  {sees.prices && <Button disabled={busy} onClick={() => void previewPdf()}>{t("Preview PDF")}</Button>}
                   <a className="btn small" href={`/api/v1/invoice-look-templates/${selected.id}/download`}>{t("Download")}</a>
                 </div>
               </Stack>

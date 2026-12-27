@@ -18,9 +18,7 @@ pub mod snapshot;
 
 use twb_core::{Area, Date, Dec4, Job, Need, Result, Tx};
 
-pub use rules::{
-    bill_rate, currency_for, default_currency_for_client, entry_rate, office_currency,
-};
+pub use rules::{currency_for, default_currency_for_client, entry_rate, office_currency};
 
 /// The money keys of a project cost that stay visible on doors that give the person's own rows.
 const OWN_COST_MONEY: &[&str] = &["amount", "total_costs", "billable_costs", "total_amount"];
@@ -351,7 +349,7 @@ pub struct Price {
 }
 
 /// The price of one hour that the client pays. The order of the rules: see [`rules`].
-/// The price is as stored; [`bill_rate`] rounds it the way a bill line keeps it.
+/// The price is as stored, with all its decimals.
 pub fn price_for(c: &rusqlite::Connection, q: &PriceQuery) -> Result<Price> {
     rules::price_for(c, q)
 }

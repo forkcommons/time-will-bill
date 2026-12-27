@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
+import { useSees,
   api,
   Badge,
   Button,
@@ -25,6 +25,7 @@ import type { StatusReply } from "./types/index.ts";
 const statusApi = "/api/v1/harvest-move-in/status";
 
 export default function HarvestMoveIn() {
+  const sees = useSees();
   const client = useQueryClient();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -224,9 +225,9 @@ export default function HarvestMoveIn() {
               {status?.done_report && <ReportPanel view={status.done_report} saved />}
               {status?.export_id && (
                 <Grid min={16}>
-                  <a className="btn" href="/api/v1/harvest-move-in/bill-pdfs.zip" download>
+                  {sees.prices && <a className="btn" href="/api/v1/harvest-move-in/bill-pdfs.zip" download>
                     {t("Download old bill PDFs (ZIP)")}
-                  </a>
+                  </a>}
                   <span className="muted">{t("The old bill PDFs are in one ZIP file.")}</span>
                 </Grid>
               )}

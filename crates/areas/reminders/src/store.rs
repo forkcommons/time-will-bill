@@ -895,8 +895,28 @@ pub fn send_overdue_notification(
     email: &str,
     name: &str,
     days_overdue: i64,
+    amounts: bool,
 ) -> Result<()> {
-    let amount = money_text(bill.total_amount, &bill.currency_code)?;
+    // The amount goes only to a person who may see prices (the caller asks as the mail is made).
+    let amount = if amounts {
+        Some(money_text(bill.total_amount, &bill.currency_code)?)
+    } else {
+        None
+    };
+    let amount_line = amount
+        .as_deref()
+        .map(|a| format!("- Amount: {} {a}\n", bill.currency_code))
+        .unwrap_or_default();
+    let amount_row = amount
+        .as_deref()
+        .map(|a| {
+            format!(
+                "<tr><td style=\"padding:8px 0;font-weight:bold;\">Amount:</td><td>{} {}</td></tr>",
+                escape_html(&bill.currency_code),
+                escape_html(a)
+            )
+        })
+        .unwrap_or_default();
     let due = bill
         .due_date
         .map(|date| date.to_string())
@@ -916,12 +936,8 @@ pub fn send_overdue_notification(
         .map(|u| format!("\nView invoice: {u}\n"))
         .unwrap_or_else(|| "\n".to_owned());
     let text = format!(
-        "Hello {name},\n\nInvoice {} for {} is now {days_overdue} days overdue.\n\nInvoice Details:\n- Invoice Number: {}\n- Client: {}\n- Amount: {} {amount}\n- Due Date: {due}\n- Days Overdue: {days_overdue}\n\nPlease follow up with the client or update the invoice status.\n{view_line}\n---\nTime Will Bill - Time Tracking & Project Management\n",
-        bill.invoice_number,
-        bill.client_name,
-        bill.invoice_number,
-        bill.client_name,
-        bill.currency_code
+        "Hello {name},\n\nInvoice {} for {} is now {days_overdue} days overdue.\n\nInvoice Details:\n- Invoice Number: {}\n- Client: {}\n{amount_line}- Due Date: {due}\n- Days Overdue: {days_overdue}\n\nPlease follow up with the client or update the invoice status.\n{view_line}\n---\nTime Will Bill - Time Tracking & Project Management\n",
+        bill.invoice_number, bill.client_name, bill.invoice_number, bill.client_name
     );
     let button = url
         .as_deref()
@@ -931,13 +947,11 @@ pub fn send_overdue_notification(
         ))
         .unwrap_or_default();
     let html = format!(
-        "<!DOCTYPE html><html><head><meta charset=\"UTF-8\"></head><body style=\"font-family:Arial,sans-serif;line-height:1.6;color:#333;max-width:600px;margin:0 auto;padding:20px;\"><div style=\"background-color:#dc2626;color:white;padding:20px;text-align:center;border-radius:5px;\"><h1>Invoice Overdue</h1></div><div style=\"background-color:#f9fafb;padding:20px;margin-top:20px;border-radius:5px;\"><p>Hello {},</p><p>This is a notification that <strong>Invoice {}</strong> is now <strong>{days_overdue} days overdue</strong>.</p><div style=\"background-color:white;padding:15px;margin:15px 0;border-left:4px solid #dc2626;\"><table style=\"width:100%;border-collapse:collapse;\"><tr><td style=\"padding:8px 0;font-weight:bold;width:40%;\">Invoice Number:</td><td>{}</td></tr><tr><td style=\"padding:8px 0;font-weight:bold;\">Client:</td><td>{}</td></tr><tr><td style=\"padding:8px 0;font-weight:bold;\">Amount:</td><td>{} {}</td></tr><tr><td style=\"padding:8px 0;font-weight:bold;\">Due Date:</td><td>{due}</td></tr><tr><td style=\"padding:8px 0;font-weight:bold;\">Days Overdue:</td><td><strong>{days_overdue}</strong></td></tr></table></div><p><strong>Recommended Action:</strong> Please follow up with the client or update the invoice status if payment has been received.</p>{button}</div><div style=\"text-align:center;color:#6b7280;font-size:12px;margin-top:30px;\"><p>Time Will Bill - Time Tracking &amp; Project Management</p><p>This is an automated notification. To manage your notification preferences, visit your user settings.</p></div></body></html>",
+        "<!DOCTYPE html><html><head><meta charset=\"UTF-8\"></head><body style=\"font-family:Arial,sans-serif;line-height:1.6;color:#333;max-width:600px;margin:0 auto;padding:20px;\"><div style=\"background-color:#dc2626;color:white;padding:20px;text-align:center;border-radius:5px;\"><h1>Invoice Overdue</h1></div><div style=\"background-color:#f9fafb;padding:20px;margin-top:20px;border-radius:5px;\"><p>Hello {},</p><p>This is a notification that <strong>Invoice {}</strong> is now <strong>{days_overdue} days overdue</strong>.</p><div style=\"background-color:white;padding:15px;margin:15px 0;border-left:4px solid #dc2626;\"><table style=\"width:100%;border-collapse:collapse;\"><tr><td style=\"padding:8px 0;font-weight:bold;width:40%;\">Invoice Number:</td><td>{}</td></tr><tr><td style=\"padding:8px 0;font-weight:bold;\">Client:</td><td>{}</td></tr>{amount_row}<tr><td style=\"padding:8px 0;font-weight:bold;\">Due Date:</td><td>{due}</td></tr><tr><td style=\"padding:8px 0;font-weight:bold;\">Days Overdue:</td><td><strong>{days_overdue}</strong></td></tr></table></div><p><strong>Recommended Action:</strong> Please follow up with the client or update the invoice status if payment has been received.</p>{button}</div><div style=\"text-align:center;color:#6b7280;font-size:12px;margin-top:30px;\"><p>Time Will Bill - Time Tracking &amp; Project Management</p><p>This is an automated notification. To manage your notification preferences, visit your user settings.</p></div></body></html>",
         escape_html(name),
         escape_html(&bill.invoice_number),
         escape_html(&bill.invoice_number),
-        escape_html(&bill.client_name),
-        escape_html(&bill.currency_code),
-        escape_html(&amount)
+        escape_html(&bill.client_name)
     );
     let mut mail = twb_core::Mail::to(email, subject, text);
     mail.html = Some(html);
@@ -1025,9 +1039,9 @@ pub async fn check_overdue(app: App) -> Result<()> {
                 };
                 let days_overdue = today.days_since(due).max(0);
                 // The creator and the admins.
-                let people: Vec<(String, String)> = {
+                let people: Vec<(String, String, i64)> = {
                     let mut q = tx.prepare(
-                        "SELECT email, coalesce(nullif(trim(full_name), ''), username) FROM users u
+                        "SELECT email, coalesce(nullif(trim(full_name), ''), username), id FROM users u
                          WHERE u.is_active = 1 AND u.email IS NOT NULL AND trim(u.email) <> ''
                            AND u.email_notifications = 1 AND u.notification_overdue_invoices = 1
                            AND (u.id = ?1 OR u.role = 'admin'
@@ -1036,12 +1050,25 @@ pub async fn check_overdue(app: App) -> Result<()> {
                          ORDER BY u.id",
                     )?;
                     let rows = q.query_map([bill_for_tx.created_by], |x| {
-                        Ok((x.get::<_, String>(0)?, x.get::<_, String>(1)?))
+                        Ok((
+                            x.get::<_, String>(0)?,
+                            x.get::<_, String>(1)?,
+                            x.get::<_, i64>(2)?,
+                        ))
                     })?;
                     rows.collect::<twb_core::rusqlite::Result<_>>()?
                 };
-                for (email, name) in people {
-                    send_overdue_notification(tx, &bill_for_tx, &email, &name, days_overdue)?;
+                for (email, name, user_id) in people {
+                    let amounts = twb_core::user::User::load(tx, user_id)?
+                        .is_some_and(|u| u.see_prices());
+                    send_overdue_notification(
+                        tx,
+                        &bill_for_tx,
+                        &email,
+                        &name,
+                        days_overdue,
+                        amounts,
+                    )?;
                 }
                 // The client portal.
                 notify_invoice_overdue(tx, &bill_for_tx, days_overdue)?;

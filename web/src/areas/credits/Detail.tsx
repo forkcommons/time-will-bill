@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router";
-import {
+import { useSees,
   api, Badge, Button, Data, Card, ConfirmDelete, DateText, ErrorBox, Facts, Grid, LinkButton, Loading, Money, PageHead,
   Row, Stack, StatTile, t, useLive, useToast,
 } from "../../kit";
@@ -9,6 +9,7 @@ import { creditsApi, StatusBadge } from "./parts.tsx";
 import type { CreditNoteView } from "./types/index.ts";
 
 export default function CreditNoteDetail() {
+  const sees = useSees();
   const { id = "" } = useParams();
   const base = `${creditsApi}/${encodeURIComponent(id)}`;
   const navigate = useNavigate();
@@ -49,9 +50,9 @@ export default function CreditNoteDetail() {
         actions={
           <>
             <LinkButton to={`/invoices/${note.invoice_id}`}>{t("Back to Invoice")}</LinkButton>
-            <a className="btn" href={`${base}/pdf`} download>{t("PDF")}</a>
-            <a className="btn" href={`${base}/ubl`} download>{t("UBL 381")}</a>
-            <a className="btn" href={`${base}/fatturapa`} download>{t("FatturaPA TD04")}</a>
+            {sees.prices && <a className="btn" href={`${base}/pdf`} download>{t("PDF")}</a>}
+            {sees.prices && <a className="btn" href={`${base}/ubl`} download>{t("UBL 381")}</a>}
+            {sees.prices && <a className="btn" href={`${base}/fatturapa`} download>{t("FatturaPA TD04")}</a>}
             {draft && <Button variant="primary" onClick={() => void issue()}>{t("Issue")}</Button>}
             {draft && <Button variant="danger" onClick={() => setDeleting(true)}>{t("Delete")}</Button>}
           </>

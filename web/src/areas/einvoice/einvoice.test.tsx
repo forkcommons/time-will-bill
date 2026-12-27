@@ -16,7 +16,7 @@ afterEach(() => {
 
 const admin: Me = {
   user: { id: 1, username: "sam", name: "Sam Example", is_admin: true },
-  permissions: ["manage_settings", "send_invoices"],
+  permissions: ["manage_settings", "send_invoices", "see_prices"],
   modules: ["invoices"],
   settings: {
     currency: "EUR",

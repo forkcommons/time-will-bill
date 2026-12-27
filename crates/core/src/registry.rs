@@ -40,6 +40,42 @@ pub enum Rule {
     AdminOrPermission(&'static str),
 }
 
+/// The money inside a file that a door gives (CSV, Excel, PDF, XML, ZIP).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Money {
+    /// Prices and amounts: `see_prices`.
+    Prices,
+    /// What work and goods cost: `see_costs`.
+    Costs,
+    PricesAndCosts,
+}
+
+impl Money {
+    pub fn text(self) -> &'static str {
+        match self {
+            Money::Prices => "prices",
+            Money::Costs => "costs",
+            Money::PricesAndCosts => "prices and costs",
+        }
+    }
+
+    /// 403 for a person who may not see what is in the file. A file cannot be filtered after it
+    /// is made, so it is refused whole.
+    pub fn check(self, user: &crate::user::User) -> crate::error::Result<()> {
+        let prices = self != Money::Costs && !user.see_prices();
+        let costs = self != Money::Prices && !user.see_costs();
+        if !prices && !costs {
+            return Ok(());
+        }
+        let what = if prices { "prices" } else { "costs" };
+        Err(crate::error::Error::new(
+            axum::http::StatusCode::FORBIDDEN,
+            "forbidden",
+            format!("You may not see {what}, so this file cannot be downloaded."),
+        ))
+    }
+}
+
 /// Who may use a route. Every route has one.
 #[derive(Debug, Clone, Copy)]
 pub struct Need {
@@ -57,6 +93,11 @@ pub struct Need {
     /// `see_costs` (a saved form sends them back, or the person sets a price of an own row).
     /// Every other price or cost key is taken out of the request body before the handler sees it.
     pub takes: &'static [&'static str],
+    /// The door gives a file with this money inside: closed to a person without the right. A
+    /// client of the client portal and a visitor are not persons here.
+    pub file_money: Option<Money>,
+    /// The handler asks `Money::check` itself, because the door also gives a client its own file.
+    pub file_money_in_handler: bool,
     /// When set, the door handles `Idempotency-Key` for API keys with this scope.
     pub idempotency: Option<&'static str>,
     /// No 20 MB body limit. The handler reads the body itself and limits it.
@@ -78,6 +119,8 @@ impl Need {
             before_setup: false,
             shows: &[],
             takes: &[],
+            file_money: None,
+            file_money_in_handler: false,
             idempotency: None,
             streamed_body: false,
             no_session: false,
@@ -182,6 +225,21 @@ impl Need {
     /// door that sets the price or cost of the person's own row or of a row they may change.
     pub const fn takes(mut self, keys: &'static [&'static str]) -> Self {
         self.takes = keys;
+        self
+    }
+
+    /// The door gives a file with prices or costs inside. Core answers 403 to a person without
+    /// `see_prices` / `see_costs`, before the handler runs.
+    pub const fn file_money(mut self, money: Money) -> Self {
+        self.file_money = Some(money);
+        self
+    }
+
+    /// As [`Need::file_money`], for a door that a person with portal access may also use to get the
+    /// client's own file: the handler calls `Money::check` for the office's view.
+    pub const fn file_money_in_handler(mut self, money: Money) -> Self {
+        self.file_money = Some(money);
+        self.file_money_in_handler = true;
         self
     }
 
