@@ -289,7 +289,7 @@ fn fees_total(r: &Reader, project_id: i64) -> Result<Dec4> {
     twb_prices::fees::total(&fees)
 }
 
-fn is_favorite(r: &Reader, user_id: i64, project_id: i64) -> Result<bool> {
+pub fn is_favorite(r: &Reader, user_id: i64, project_id: i64) -> Result<bool> {
     Ok(r.query_row(
         "SELECT EXISTS (SELECT 1 FROM user_favorite_projects WHERE user_id = ?1 AND project_id = ?2)",
         params![user_id, project_id],
@@ -1068,7 +1068,8 @@ pub fn set_status(tx: &Tx, user: &User, id: i64, status: Status) -> Result<Proje
 
 pub fn delete_children(tx: &Tx, id: i64) -> Result<()> {
     // Rows of other areas that point at this project. The old program deleted them with it; the
-    // areas that own them do the work inside this transaction (tasks, milestones, bills, chat).
+    // areas that own them do the work inside this transaction (tasks, milestones, bills, chat,
+    // comments, stock marks, favourites).
     for step in tx.registry().project_deletes() {
         step(tx, id)?;
     }
@@ -1078,16 +1079,58 @@ pub fn delete_children(tx: &Tx, id: i64) -> Result<()> {
         [id],
     )?;
     tx.execute("DELETE FROM project_members WHERE project_id = ?1", [id])?;
+    Ok(())
+}
+
+/// Makes all projects of a client non-billable (the old `cascade_projects_non_billable`).
+pub fn cascade_non_billable(tx: &Tx, client_id: i64) -> Result<usize> {
+    Ok(tx.execute(
+        "UPDATE projects SET billable = 0 WHERE client_id = ?1 AND billable <> 0",
+        [client_id],
+    )?)
+}
+
+/// Listener for `client.non_billable` (clients area): returns the number of projects changed.
+pub fn on_client_non_billable(tx: &Tx, payload: &Value) -> Result<Value> {
+    let client_id = payload
+        .get("client_id")
+        .and_then(Value::as_i64)
+        .ok_or_else(|| Error::internal("client.non_billable needs client_id"))?;
+    Ok(json!(cascade_non_billable(tx, client_id)?))
+}
+
+/// Marks a project as used now (`last_used_at`), for the time area.
+pub fn touch_last_used(tx: &Tx, project_id: i64) -> Result<()> {
     tx.execute(
-        "DELETE FROM user_favorite_projects WHERE project_id = ?1",
-        [id],
-    )?;
-    tx.execute("DELETE FROM comments WHERE project_id = ?1", [id])?;
-    tx.execute(
-        "DELETE FROM project_stock_allocations WHERE project_id = ?1",
-        [id],
+        "UPDATE projects SET last_used_at = ?1 WHERE id = ?2",
+        params![tx.now(), project_id],
     )?;
     Ok(())
+}
+
+/// Adds the favourite mark of a person on a project.
+pub fn add_favorite(tx: &Tx, user_id: i64, project_id: i64) -> Result<()> {
+    let exists: Option<i64> = tx
+        .query_row("SELECT id FROM projects WHERE id = ?1", [project_id], |x| {
+            x.get(0)
+        })
+        .optional()?;
+    if exists.is_none() {
+        return Err(Error::not_found("Project not found"));
+    }
+    tx.execute(
+        "INSERT INTO user_favorite_projects (user_id, project_id, created_at) VALUES (?1, ?2, ?3)",
+        params![user_id, project_id, tx.now()],
+    )?;
+    Ok(())
+}
+
+/// Removes the favourite mark; false when it was not there.
+pub fn remove_favorite(tx: &Tx, user_id: i64, project_id: i64) -> Result<bool> {
+    Ok(tx.execute(
+        "DELETE FROM user_favorite_projects WHERE user_id = ?1 AND project_id = ?2",
+        [user_id, project_id],
+    )? > 0)
 }
 
 pub fn delete(tx: &Tx, user: &User, id: i64) -> Result<()> {
@@ -1451,4 +1494,57 @@ pub fn entry_rate(r: &Reader, raw: &RawProject, e: &EntryRate) -> Result<(Dec4, 
 /// The billable entries of a project (end_time set, billable = 1).
 pub fn billable_entries(r: &Reader, raw: &RawProject, budget: bool) -> Result<Vec<EntryRate>> {
     entry_rows(r, raw.id, budget)
+}
+
+/// Fields an import gives a project (the Harvest move).
+pub struct ImportProject {
+    pub name: String,
+    pub client_id: i64,
+    pub description: Option<String>,
+    pub billable: bool,
+    pub is_fixed_fee: bool,
+    pub hourly_rate: Option<Dec4>,
+    pub code: Option<String>,
+    pub status: String,
+    pub estimated_hours: Option<Dec4>,
+    pub budget_amount: Option<Dec4>,
+    pub budget_threshold_percent: i64,
+    pub archived_at: Option<Instant>,
+    pub created_by: i64,
+}
+
+/// Import mode: makes a project with the given fields and logs it (`Loaded from Harvest`).
+/// No events, no notices, no status change. Safe to call twice only when the caller checked.
+pub fn import_project(tx: &Tx, new: ImportProject) -> Result<i64> {
+    let now = tx.now();
+    tx.execute(
+        "INSERT INTO projects (name, client_id, description, billable, is_fixed_fee, hourly_rate, code,
+             status, estimated_hours, budget_amount, budget_threshold_percent, created_at, updated_at,
+             archived_at, archived_by, created_by)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12, ?13, ?14, ?15)",
+        params![
+            new.name,
+            new.client_id,
+            new.description,
+            new.billable,
+            new.is_fixed_fee,
+            new.hourly_rate,
+            new.code,
+            new.status,
+            new.estimated_hours,
+            new.budget_amount,
+            new.budget_threshold_percent,
+            now,
+            new.archived_at,
+            new.archived_at.map(|_| new.created_by),
+            new.created_by
+        ],
+    )?;
+    let id = tx.last_insert_rowid();
+    tx.log(
+        Change::created("project", id, &new.name)
+            .describe("Loaded from Harvest")
+            .after(&json!({"name": new.name, "client_id": new.client_id})),
+    )?;
+    Ok(id)
 }

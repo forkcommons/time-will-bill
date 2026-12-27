@@ -447,3 +447,21 @@ pub fn record_usage(tx: &Tx, user: &User, id: i64) -> Result<Template> {
     )?;
     Ok(template)
 }
+
+/// Listener for `time_entry.template_used` (time area): counts one use of a template.
+pub fn on_template_used(tx: &Tx, payload: &serde_json::Value) -> Result<serde_json::Value> {
+    let id = payload
+        .get("id")
+        .and_then(serde_json::Value::as_i64)
+        .ok_or_else(|| Error::internal("time_entry.template_used needs id"))?;
+    let user_id = payload
+        .get("user_id")
+        .and_then(serde_json::Value::as_i64)
+        .ok_or_else(|| Error::internal("time_entry.template_used needs user_id"))?;
+    tx.execute(
+        "UPDATE time_entry_templates SET usage_count = usage_count + 1, last_used_at = ?1, updated_at = ?1
+         WHERE id = ?2 AND user_id = ?3",
+        params![tx.now(), id, user_id],
+    )?;
+    Ok(serde_json::Value::Null)
+}

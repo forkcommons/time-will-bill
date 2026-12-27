@@ -8,6 +8,8 @@ publish.workspace = true
 [dependencies]
 twb-core.workspace = true
 twb-clients = { path = "../clients" }
+twb-approvals = { path = "../approvals" }
+twb-notes = { path = "../notes" }
 twb-projects = { path = "../projects" }
 twb-issues = { path = "../issues" }
 twb-bills = { path = "../bills" }

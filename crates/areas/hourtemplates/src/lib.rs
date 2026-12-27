@@ -62,6 +62,7 @@ pub fn area() -> Area {
             "time_entry_template.deleted",
             "time_entry_template.used",
         ])
+        .on_in_tx("time_entry.template_used", store::on_template_used)
 }
 
 twb_core::export_types!(

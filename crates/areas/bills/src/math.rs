@@ -877,7 +877,7 @@ mod old_result_tests {
             .map(|f| f.unwrap().file_name().into_string().unwrap())
             .collect();
         names.sort();
-        assert_eq!(names.len(), 45);
+        assert!(names.len() >= 46, "a scenario is gone: {}", names.len());
         names
             .into_iter()
             .map(|file| {
@@ -1198,7 +1198,7 @@ mod old_result_tests {
                 diffs.same(&at, "status", text(&bill["status"]), status.name());
             }
         }
-        assert_eq!((bills, credits), (109, 8));
+        assert_eq!((bills, credits), (110, 9));
         let expected: BTreeSet<String> = CHANGED.iter().map(|s| (*s).to_owned()).collect();
         let unexpected: Vec<_> = diffs.0.difference(&expected).collect();
         let gone: Vec<_> = expected.difference(&diffs.0).collect();

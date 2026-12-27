@@ -269,7 +269,7 @@ pub async fn login(c: Ctx, headers: HeaderMap, Json(input): Json<LoginInput>) ->
         {
             auth::SignInOutcome::SecondStep => {
                 c.write(move |tx| {
-                    tx.execute("DELETE FROM core_login_attempts WHERE id = ?1", [attempt])?;
+                    twb_core::auth::clear_login_attempt(tx, attempt)?;
                     Ok(())
                 })
                 .await?;
@@ -317,7 +317,7 @@ pub async fn login(c: Ctx, headers: HeaderMap, Json(input): Json<LoginInput>) ->
     let username_for_log = username.clone();
     let (token, session_user) = c
         .write(move |tx| {
-            tx.execute("DELETE FROM core_login_attempts WHERE id = ?1", [attempt])?;
+            twb_core::auth::clear_login_attempt(tx, attempt)?;
             let (token, user_id) = match identity {
                 Identity::User {
                     user_id,

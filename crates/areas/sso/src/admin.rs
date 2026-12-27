@@ -410,7 +410,7 @@ pub async fn ldap_login(c: Ctx, Json(input): Json<LdapLoginInput>) -> Result<Res
                         return Ok(LdapSignIn::WrongCode);
                     }
                 }
-                tx.execute("DELETE FROM core_login_attempts WHERE id = ?1", [attempt])?;
+                auth::clear_login_attempt(tx, attempt)?;
                 Ok(LdapSignIn::SignedIn {
                     id,
                     username: name,

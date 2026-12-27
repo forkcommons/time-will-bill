@@ -200,3 +200,32 @@ pub fn delete_cost_rate(tx: &Tx, user_id: i64, row_id: i64, dry_run: bool) -> Re
     )?;
     Ok(effect)
 }
+
+/// Listener for `user.purging` (users area): removes the cost rows of a deleted or erased person.
+pub fn on_user_purging(
+    tx: &Tx,
+    payload: &twb_core::serde_json::Value,
+) -> Result<twb_core::serde_json::Value> {
+    let user_id = payload
+        .get("id")
+        .and_then(twb_core::serde_json::Value::as_i64)
+        .ok_or_else(|| Error::internal("user.purging needs id"))?;
+    tx.execute("DELETE FROM user_cost_rates WHERE user_id = ?1", [user_id])?;
+    Ok(twb_core::serde_json::Value::Null)
+}
+
+/// Import mode: adds a cost row without re-pricing existing hours, and logs it.
+pub fn import_cost_rate(tx: &Tx, user_id: i64, cost: Dec4, start: Option<Date>) -> Result<i64> {
+    tx.execute(
+        "INSERT INTO user_cost_rates (user_id, cost_rate, start_date, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?4)",
+        params![user_id, cost, start, tx.now()],
+    )?;
+    let id = tx.last_insert_rowid();
+    tx.log(
+        Change::created("user_cost_rate", id, "cost")
+            .describe("Loaded from Harvest")
+            .after(&twb_core::serde_json::json!({"user_id": user_id})),
+    )?;
+    Ok(id)
+}

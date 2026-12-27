@@ -799,11 +799,10 @@ pub fn update(tx: &Tx, user: &User, id: i64, edit: ClientEdit) -> Result<(Client
 }
 
 /// The old cascade_projects_non_billable: all projects of a non-billable client become non-billable.
+/// The projects area does the write inside this transaction (`on_in_tx`).
 pub fn cascade_projects_non_billable(tx: &Tx, client_id: i64) -> Result<usize> {
-    Ok(tx.execute(
-        "UPDATE projects SET billable = 0 WHERE client_id = ?1 AND billable <> 0",
-        [client_id],
-    )?)
+    let answer = tx.in_tx("client.non_billable", json!({"client_id": client_id}))?;
+    Ok(answer.as_u64().unwrap_or(0) as usize)
 }
 
 pub fn set_status(tx: &Tx, user: &User, id: i64, status: ClientStatus) -> Result<Client> {
@@ -2272,6 +2271,83 @@ pub fn unread_for_team(r: &Reader, client_id: i64) -> Result<i64> {
     )?)
 }
 
+/// Adds a notification row for a client (the portal area calls this; clients owns the table).
+#[allow(clippy::too_many_arguments)]
+pub fn insert_notification(
+    tx: &Tx,
+    client_id: i64,
+    kind: &str,
+    title: &str,
+    message: &str,
+    link_url: Option<&str>,
+    link_text: Option<&str>,
+    metadata: &Value,
+) -> Result<i64> {
+    let metadata = if metadata.is_null() {
+        json!({})
+    } else {
+        metadata.clone()
+    };
+    tx.execute(
+        "INSERT INTO client_notifications (client_id, type, title, message, link_url, link_text, is_read,
+             extra_data, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7, ?8)",
+        params![
+            client_id,
+            kind,
+            title,
+            message,
+            link_url,
+            link_text,
+            metadata.to_string(),
+            tx.now()
+        ],
+    )?;
+    Ok(tx.last_insert_rowid())
+}
+
+/// Marks one notification of this client as read; false when it is not of this client.
+pub fn mark_notification_read_for_client(tx: &Tx, client_id: i64, id: i64) -> Result<bool> {
+    let changed = tx.execute(
+        "UPDATE client_notifications SET is_read = 1, read_at = ?1 WHERE id = ?2 AND client_id = ?3",
+        params![tx.now(), id, client_id],
+    )?;
+    Ok(changed == 1)
+}
+
+/// Marks every unread notification of this client as read.
+pub fn mark_all_notifications_read(tx: &Tx, client_id: i64) -> Result<usize> {
+    Ok(tx.execute(
+        "UPDATE client_notifications SET is_read = 1, read_at = ?1 WHERE client_id = ?2 AND is_read = 0",
+        params![tx.now(), client_id],
+    )?)
+}
+
+/// Marks the messages the team sent to the client as read by the client.
+pub fn mark_messages_read_by_client(tx: &Tx, client_id: i64) -> Result<usize> {
+    Ok(tx.execute(
+        "UPDATE client_messages SET read_at = ?1 WHERE client_id = ?2 AND sender_type = 'team' AND read_at IS NULL",
+        params![tx.now(), client_id],
+    )?)
+}
+
+/// Adds a message from the client in the portal (the portal area calls this; clients owns the table).
+pub fn insert_client_message(
+    tx: &Tx,
+    client_id: i64,
+    client_name: &str,
+    body: &str,
+    attachments: &Value,
+) -> Result<i64> {
+    let attachment_text = serde_json::to_string(attachments)?;
+    let now = tx.now();
+    tx.execute(
+        "INSERT INTO client_messages (client_id, sender_type, sender_id, sender_name, body, attachments,
+             created_at, updated_at) VALUES (?1, 'client', ?1, ?2, ?3, ?4, ?5, ?5)",
+        params![client_id, client_name, body, attachment_text, now],
+    )?;
+    Ok(tx.last_insert_rowid())
+}
+
 pub fn send_message(tx: &Tx, user: &User, client_id: i64, body: &str) -> Result<ClientMessage> {
     let _ = editable_client(tx, user, client_id)?;
     let body = body.trim();
@@ -2386,6 +2462,73 @@ pub async fn on_custom_field_definition_deleted(app: App, event: Event) -> Resul
         Ok(())
     })
     .await
+}
+
+/// Fields an import gives a client (the Harvest move).
+pub struct ImportClient {
+    pub name: String,
+    pub address: Option<String>,
+    pub created_by: i64,
+    pub status: String,
+}
+
+/// Import mode: makes a client with the given fields and logs it (`Loaded from Harvest`).
+/// No welcome mail, no events, no status change.
+pub fn import_client(tx: &Tx, new: ImportClient) -> Result<i64> {
+    let now = tx.now();
+    tx.execute(
+        "INSERT INTO clients (name, address, created_by, status, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
+        params![new.name, new.address, new.created_by, new.status, now],
+    )?;
+    let id = tx.last_insert_rowid();
+    tx.log(
+        Change::created("client", id, &new.name)
+            .describe("Loaded from Harvest")
+            .after(&json!({"name": new.name})),
+    )?;
+    Ok(id)
+}
+
+/// Fields an import gives a contact of a client (the Harvest move).
+pub struct ImportContact {
+    pub client_id: i64,
+    pub first_name: String,
+    pub last_name: String,
+    pub created_by: i64,
+    pub email: Option<String>,
+    pub phone: Option<String>,
+    pub mobile: Option<String>,
+    pub title: Option<String>,
+    pub label: String,
+}
+
+/// Import mode: makes a contact with the given fields and logs it (`Loaded from Harvest`).
+pub fn import_contact(tx: &Tx, new: ImportContact) -> Result<i64> {
+    let now = tx.now();
+    tx.execute(
+        "INSERT INTO contacts (client_id, first_name, last_name, created_by, email, phone, mobile, title,
+             role, is_active, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'contact', 1, ?9, ?9)",
+        params![
+            new.client_id,
+            new.first_name,
+            new.last_name,
+            new.created_by,
+            new.email,
+            new.phone,
+            new.mobile,
+            new.title,
+            now
+        ],
+    )?;
+    let id = tx.last_insert_rowid();
+    tx.log(
+        Change::created("contact", id, &new.label)
+            .describe("Loaded from Harvest")
+            .after(&json!({"client_id": new.client_id})),
+    )?;
+    Ok(id)
 }
 
 /// One synced mail thread linked to a client (old `EmailThread.to_dict` of the CRM e-mail sync).

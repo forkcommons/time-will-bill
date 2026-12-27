@@ -413,6 +413,35 @@ fn comment_audience(
     Ok(Audience::new())
 }
 
+/// Adds a comment of a client contact on the client's project (the old portal comment route).
+/// No office person wrote it, so it is shown to the client and not internal.
+pub fn create_client_comment(
+    tx: &Tx,
+    project_id: i64,
+    contact_id: i64,
+    content: &str,
+    project_name: &str,
+) -> Result<(i64, Instant)> {
+    let now = tx.now();
+    tx.execute(
+        "INSERT INTO comments (content, project_id, client_contact_id, is_internal, is_client_comment,
+             created_at, updated_at) VALUES (?1, ?2, ?3, 0, 1, ?4, ?4)",
+        params![content, project_id, contact_id, now],
+    )?;
+    let id = tx.last_insert_rowid();
+    tx.log(
+        Change::created("comment", id, project_name)
+            .describe(format!("Added a comment on project \"{project_name}\"")),
+    )?;
+    Ok((id, now))
+}
+
+/// Removes the comments of a deleted project (project delete hook; notes owns `comments`).
+pub fn delete_for_project(tx: &Tx, project_id: i64) -> Result<()> {
+    tx.execute("DELETE FROM comments WHERE project_id = ?1", [project_id])?;
+    Ok(())
+}
+
 pub fn create(tx: &Tx, user: &User, new: NewComment) -> Result<Comment> {
     let content = clean(&new.content)?;
     let targets = [

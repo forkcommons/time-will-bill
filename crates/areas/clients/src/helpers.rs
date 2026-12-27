@@ -440,30 +440,19 @@ pub fn approve_approval(
     contact_id: i64,
     comment: Option<&str>,
 ) -> Result<ApprovalRef> {
-    tx.execute(
-        "UPDATE client_time_approvals SET status = 'approved', approved_by = ?1, approved_at = ?2,
-             approval_comment = ?3, updated_at = ?2 WHERE id = ?4",
-        params![contact_id, tx.now(), comment, id],
-    )?;
+    twb_approvals::store::approve_client_approval(tx, id, contact_id, comment)?;
     approval_by_id(tx, id)
 }
 
 /// The old `ClientTimeApproval.reject`.
 pub fn reject_approval(tx: &Tx, id: i64, contact_id: i64, reason: &str) -> Result<ApprovalRef> {
-    tx.execute(
-        "UPDATE client_time_approvals SET status = 'rejected', approved_by = ?1, rejected_at = ?2,
-             rejection_reason = ?3, updated_at = ?2 WHERE id = ?4",
-        params![contact_id, tx.now(), reason, id],
-    )?;
+    twb_approvals::store::reject_client_approval(tx, id, contact_id, reason)?;
     approval_by_id(tx, id)
 }
 
 /// The old `ClientTimeApproval.cancel`.
 pub fn cancel_approval(tx: &Tx, id: i64) -> Result<ApprovalRef> {
-    tx.execute(
-        "UPDATE client_time_approvals SET status = 'cancelled', updated_at = ?1 WHERE id = ?2",
-        params![tx.now(), id],
-    )?;
+    twb_approvals::store::cancel_client_approval(tx, id)?;
     approval_by_id(tx, id)
 }
 

@@ -7,7 +7,7 @@ use twb_core::testing::{Client, TestApp};
 const CLIENTS: &str = "/api/v1/clients";
 
 async fn app() -> TestApp {
-    TestApp::new(vec![twb_clients::area()]).await
+    TestApp::new(vec![twb_clients::area(), twb_projects::area()]).await
 }
 
 async fn make_client(who: &Client, name: &str) -> Value {

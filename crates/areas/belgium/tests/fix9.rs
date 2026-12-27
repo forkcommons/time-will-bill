@@ -9,6 +9,7 @@ async fn app() -> TestApp {
         twb_approvals::area(),
         twb_workday::area(),
         twb_belgium::area(),
+        twb_links::area(),
     ])
     .await;
     app.set_now("2026-03-04T08:00:00Z");

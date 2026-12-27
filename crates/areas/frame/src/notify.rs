@@ -333,12 +333,12 @@ fn bucket_marker_exists(r: &Reader, user_id: i64, bucket_key: &str) -> Result<bo
 }
 
 fn record_bucket_marker(tx: &Tx, user_id: i64, bucket_key: &str) -> Result<bool> {
-    let added = tx.execute(
-        "INSERT OR IGNORE INTO user_smart_notification_dismissals (user_id, local_date, kind, dismissed_at)
-         VALUES (?1, ?2, ?3, ?4)",
-        params![user_id, bucket_key, KIND_BREAK_REMINDER, tx.now()],
-    )?;
-    Ok(added == 1)
+    twb_users::store::record_smart_notification_dismissal(
+        tx,
+        user_id,
+        KIND_BREAK_REMINDER,
+        bucket_key,
+    )
 }
 
 /// Records that this person said "dismiss" for a kind on a local day.
@@ -346,11 +346,7 @@ pub fn dismiss(tx: &Tx, user_id: i64, kind: &str, local_date: &str) -> Result<bo
     if !KINDS.contains(&kind) || local_date.len() != 10 {
         return Ok(false);
     }
-    tx.execute(
-        "INSERT OR IGNORE INTO user_smart_notification_dismissals (user_id, local_date, kind, dismissed_at)
-         VALUES (?1, ?2, ?3, ?4)",
-        params![user_id, local_date, kind, tx.now()],
-    )?;
+    twb_users::store::record_smart_notification_dismissal(tx, user_id, kind, local_date)?;
     Ok(true)
 }
 

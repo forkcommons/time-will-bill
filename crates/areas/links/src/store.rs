@@ -947,3 +947,53 @@ pub fn finish_sync(
     )?;
     Ok(())
 }
+
+/// Listener for `integration.slack_attendance.ensure` (the Slack attendance connector of belgium):
+/// makes the global integration row when it is not there and gives its id.
+pub fn on_slack_attendance_ensure(tx: &Tx, _payload: &Value) -> Result<Value> {
+    let existing: Option<i64> = tx
+        .query_row(
+            "SELECT id FROM integrations WHERE provider = 'slack_attendance' AND is_global = 1 ORDER BY id LIMIT 1",
+            [],
+            |x| x.get(0),
+        )
+        .optional()?;
+    if let Some(id) = existing {
+        return Ok(json!(id));
+    }
+    let now = tx.now();
+    tx.execute(
+        "INSERT INTO integrations (name, provider, user_id, is_global, is_active, config,
+             created_at, updated_at)
+         VALUES (?1, ?2, NULL, 1, 0, '{}', ?3, ?3)",
+        params!["Slack Attendance", "slack_attendance", now],
+    )?;
+    let id = tx.last_insert_rowid();
+    tx.log(
+        Change::created("integration", id, "Slack Attendance")
+            .after(&json!({"provider": "slack_attendance", "is_active": false})),
+    )?;
+    Ok(json!(id))
+}
+
+/// Listener for `integration.slack_attendance.save` (the Slack attendance connector of belgium):
+/// saves the sealed configuration of the global row.
+pub fn on_slack_attendance_save(tx: &Tx, payload: &Value) -> Result<Value> {
+    let id = payload
+        .get("id")
+        .and_then(Value::as_i64)
+        .ok_or_else(|| Error::internal("integration.slack_attendance.save needs id"))?;
+    let config = payload
+        .get("config")
+        .and_then(Value::as_str)
+        .ok_or_else(|| Error::internal("integration.slack_attendance.save needs config"))?;
+    let active = payload
+        .get("is_active")
+        .and_then(Value::as_bool)
+        .ok_or_else(|| Error::internal("integration.slack_attendance.save needs is_active"))?;
+    tx.execute(
+        "UPDATE integrations SET config = ?1, is_active = ?2, updated_at = ?3 WHERE id = ?4",
+        params![config, active, tx.now(), id],
+    )?;
+    Ok(Value::Null)
+}

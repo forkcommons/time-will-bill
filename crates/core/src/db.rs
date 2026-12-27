@@ -594,6 +594,22 @@ impl Tx<'_> {
         self.event_for(name, payload, &Audience::default())
     }
 
+    /// Runs the listeners that upper areas added with `Area::on_in_tx` for this name, inside this
+    /// transaction. A listener that fails fails the whole write, so a change is never half done.
+    /// The last value that is not null is returned. Safe to call twice.
+    pub fn in_tx(&self, name: &str, payload: Value) -> Result<Value> {
+        let mut answer = Value::Null;
+        for listener in self.registry().in_tx_listeners() {
+            if listener.matches(name) {
+                let value = (listener.run)(self, &payload)?;
+                if !value.is_null() {
+                    answer = value;
+                }
+            }
+        }
+        Ok(answer)
+    }
+
     /// [`Tx::event`] that the live screens tell only to some people, such as the owner of a row.
     pub fn event_for(&self, name: &str, payload: Value, audience: &Audience) -> Result<()> {
         if !self.shared.registry.events.contains(name) {
