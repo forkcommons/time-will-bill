@@ -786,7 +786,7 @@ async fn quickbooks(
                 Ok(Some(inv)) => inv,
                 _ => continue,
             };
-            let existing = app
+            let existing = match app
                 .read({
                     let meta = invoice.meta.clone();
                     move |r| {
@@ -801,7 +801,13 @@ async fn quickbooks(
                     }
                 })
                 .await
-                .unwrap_or(None);
+            {
+                Ok(found) => found,
+                Err(e) => {
+                    errors.push(format!("Invoice {}: {}", invoice.id, e.message));
+                    continue;
+                }
+            };
             let result: Result<Option<String>>;
             if let Some(existing_id) = existing {
                 result = update_qb_invoice(app, &invoice, &existing_id, &token, &realm, base).await;
@@ -1000,7 +1006,7 @@ async fn quickbooks(
                 continue;
             }
             if invoice.status == "paid" {
-                let already = app
+                let already = match app
                     .read({
                         let id = invoice.id;
                         move |r| {
@@ -1016,15 +1022,27 @@ async fn quickbooks(
                         }
                     })
                     .await
-                    .unwrap_or(None);
+                    {
+                        Ok(found) => found,
+                        Err(e) => {
+                            errors.push(format!("Invoice {}: {}", invoice.id, e.message));
+                            continue;
+                        }
+                    };
                 if already.is_none() {
-                    let qb_invoice_id = app
+                    let qb_invoice_id = match app
                         .read({
                             let id = invoice.id;
                             move |r| object_ref(r, "quickbooks", "invoice", id, None, "invoice_id")
                         })
                         .await
-                        .unwrap_or(None);
+                    {
+                        Ok(found) => found,
+                        Err(e) => {
+                            errors.push(format!("Invoice {}: {}", invoice.id, e.message));
+                            continue;
+                        }
+                    };
                     if let (Some(qb_invoice_id), Some(customer_id)) = (
                         qb_invoice_id,
                         customer_mappings.get(&invoice.client_id.to_string()),
@@ -1135,7 +1153,7 @@ async fn quickbooks(
                 Ok(Some(e)) => e,
                 _ => continue,
             };
-            let existing = app
+            let existing = match app
                 .read({
                     let meta = expense.meta.clone();
                     move |r| {
@@ -1150,7 +1168,15 @@ async fn quickbooks(
                     }
                 })
                 .await
-                .unwrap_or(None);
+            {
+                Ok(found) => found,
+                Err(e) => {
+                    errors.push(format!("Expense {}: {}", expense.id, e.message));
+                    record_error(app, "quickbooks", "expense", Some(expense.id), &e.message)
+                        .await;
+                    continue;
+                }
+            };
             if existing.is_some() {
                 continue;
             }
@@ -1266,21 +1292,27 @@ async fn quickbooks(
     if should_sync_time_entries(config, sync_type) {
         let employee_mapping = config_map(config, "employee_mapping");
         let item_id = text(config, "default_service_item_id");
-        let ids = app
-            .read(move |r| time_entry_ids(r, window))
-            .await
-            .unwrap_or_default();
+        let ids = match app.read(move |r| time_entry_ids(r, window)).await {
+            Ok(ids) => ids,
+            Err(e) => return SyncResult::failed(e.message),
+        };
         for id in ids {
             let entry = match app.read(move |r| load_time(r, id)).await {
                 Ok(Some(e)) => e,
                 _ => continue,
             };
-            let existing = app
+            let existing = match app
                 .read(move |r| {
                     object_ref(r, "quickbooks", "time_entry", id, None, "time_activity_id")
                 })
                 .await
-                .unwrap_or(None);
+            {
+                Ok(found) => found,
+                Err(e) => {
+                    errors.push(format!("TimeEntry {}: {}", entry.id, e.message));
+                    continue;
+                }
+            };
             if existing.is_some() {
                 continue;
             }
@@ -1466,22 +1498,28 @@ async fn xero(
     };
 
     if should_sync_invoices(config, sync_type) {
-        let ids = app
-            .read(move |r| invoice_ids(r, window))
-            .await
-            .unwrap_or_default();
+        let ids = match app.read(move |r| invoice_ids(r, window)).await {
+            Ok(ids) => ids,
+            Err(e) => return SyncResult::failed(e.message),
+        };
         for id in ids {
             let invoice = match app.read(move |r| load_invoice(r, id)).await {
                 Ok(Some(inv)) => inv,
                 _ => continue,
             };
-            let existing = app
+            let existing = match app
                 .read({
                     let meta = invoice.meta.clone();
                     move |r| object_ref(r, "xero", "invoice", id, meta.as_deref(), "invoice_id")
                 })
                 .await
-                .unwrap_or(None);
+            {
+                Ok(found) => found,
+                Err(e) => {
+                    errors.push(format!("Error syncing invoice {}: {}", invoice.id, e.message));
+                    continue;
+                }
+            };
             if existing
                 .as_deref()
                 .is_some_and(|value| !is_pending_ref(value))
@@ -1578,23 +1616,29 @@ async fn xero(
             Ok(d) => d,
             Err(e) => return SyncResult::failed(e.message),
         };
-        let ids = app
-            .read(move |r| expense_ids(r, since, approved_only))
-            .await
-            .unwrap_or_default();
+        let ids = match app.read(move |r| expense_ids(r, since, approved_only)).await {
+            Ok(ids) => ids,
+            Err(e) => return SyncResult::failed(e.message),
+        };
         let mut xero_user: Option<String> = None;
         for id in ids {
             let expense = match app.read(move |r| load_expense(r, id)).await {
                 Ok(Some(e)) => e,
                 _ => continue,
             };
-            let existing = app
+            let existing = match app
                 .read({
                     let meta = expense.meta.clone();
                     move |r| object_ref(r, "xero", "expense", id, meta.as_deref(), "expense_id")
                 })
                 .await
-                .unwrap_or(None);
+            {
+                Ok(found) => found,
+                Err(e) => {
+                    errors.push(format!("Error syncing expense {}: {}", expense.id, e.message));
+                    continue;
+                }
+            };
             if existing
                 .as_deref()
                 .is_some_and(|value| !is_pending_ref(value))
@@ -1749,19 +1793,25 @@ async fn xero(
     if should_sync_time_entries(config, sync_type) {
         let project_mapping = config_map(config, "project_mapping");
         let employee_mapping = config_map(config, "employee_mapping");
-        let ids = app
-            .read(move |r| time_entry_ids(r, window))
-            .await
-            .unwrap_or_default();
+        let ids = match app.read(move |r| time_entry_ids(r, window)).await {
+            Ok(ids) => ids,
+            Err(e) => return SyncResult::failed(e.message),
+        };
         for id in ids {
             let entry = match app.read(move |r| load_time(r, id)).await {
                 Ok(Some(e)) => e,
                 _ => continue,
             };
-            let existing = app
+            let existing = match app
                 .read(move |r| object_ref(r, "xero", "time_entry", id, None, "time_id"))
                 .await
-                .unwrap_or(None);
+            {
+                Ok(found) => found,
+                Err(e) => {
+                    errors.push(format!("TimeEntry {}: {}", entry.id, e.message));
+                    continue;
+                }
+            };
             if existing
                 .as_deref()
                 .is_some_and(|value| !is_pending_ref(value))
@@ -1891,10 +1941,10 @@ async fn sage(app: &App, integration: &Integration, creds: Option<&Credentials>)
         return SyncResult::failed("No sales ledger account found in Sage");
     }
     let mut contact_mappings = config_map(&integration.config, "contact_mappings");
-    let ids = app
-        .read(|r| invoice_ids(r, Instant::from_unix(0)))
-        .await
-        .unwrap_or_default();
+    let ids = match app.read(|r| invoice_ids(r, Instant::from_unix(0))).await {
+        Ok(ids) => ids,
+        Err(e) => return SyncResult::failed(e.message),
+    };
     let mut synced = 0i64;
     let mut errors: Vec<String> = Vec::new();
     for id in ids.into_iter().take(50) {
@@ -1902,13 +1952,19 @@ async fn sage(app: &App, integration: &Integration, creds: Option<&Credentials>)
             Ok(Some(inv)) => inv,
             _ => continue,
         };
-        let existing = app
+        let existing = match app
             .read({
                 let meta = invoice.meta.clone();
                 move |r| object_ref(r, "sage", "invoice", id, meta.as_deref(), "invoice_id")
             })
             .await
-            .unwrap_or(None);
+        {
+            Ok(found) => found,
+            Err(e) => {
+                errors.push(format!("{}: {}", invoice.invoice_number, e.message));
+                continue;
+            }
+        };
         if existing.is_some() {
             continue;
         }
@@ -2795,7 +2851,7 @@ async fn trello_push(
     token: &str,
 ) -> SyncResult {
     // Push tasks of the import client's projects that carry the Trello marker (or match by name).
-    let projects: Vec<(i64, String, Option<String>)> = app
+    let projects: Result<Vec<(i64, String, Option<String>)>> = app
         .read(move |r| {
             let mut q = r.prepare("SELECT id, name, custom_fields FROM projects WHERE client_id = ?1 AND status = 'active' ORDER BY id")?;
             let rows = q.query_map([client_id], |x| {
@@ -2803,8 +2859,11 @@ async fn trello_push(
             })?;
             Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
         })
-        .await
-        .unwrap_or_default();
+        .await;
+    let projects = match projects {
+        Ok(list) => list,
+        Err(e) => return SyncResult::failed(e.message),
+    };
     let mut synced = 0i64;
     let mut errors = Vec::new();
     for (project_id, project_name, fields) in projects {
@@ -2860,7 +2919,7 @@ async fn trello_push(
             .first()
             .and_then(|l| providers::json_text(l, "id"))
             .unwrap_or_default();
-        let tasks: Vec<(i64, String, Option<String>, String)> = app
+        let tasks: Result<Vec<(i64, String, Option<String>, String)>> = app
             .read(move |r| {
                 let mut q = r.prepare("SELECT id, name, description, status FROM tasks WHERE project_id = ?1 ORDER BY id")?;
                 let rows = q.query_map([project_id], |x| {
@@ -2868,8 +2927,14 @@ async fn trello_push(
                 })?;
                 Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
             })
-            .await
-            .unwrap_or_default();
+            .await;
+        let tasks = match tasks {
+            Ok(list) => list,
+            Err(e) => {
+                errors.push(e.message);
+                continue;
+            }
+        };
         for (task_id, name, desc, status) in tasks {
             let target_list = status_to_list
                 .get(&status)
@@ -2890,8 +2955,14 @@ async fn trello_push(
                         .optional()?;
                     Ok(found)
                 })
-                .await
-                .unwrap_or(None);
+                .await;
+            let card_id = match card_id {
+                Ok(found) => found,
+                Err(e) => {
+                    errors.push(e.message);
+                    continue;
+                }
+            };
             let body =
                 json!({"name": name, "desc": desc.unwrap_or_default(), "idList": target_list});
             if let Some(card_id) = card_id {

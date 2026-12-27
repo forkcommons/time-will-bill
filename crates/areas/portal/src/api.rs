@@ -1046,17 +1046,20 @@ pub async fn payment_success(
                     if transaction.invoice_id != invoice_id || transaction.status != "completed" {
                         return Ok(false);
                     }
-                    let provider = transaction
+                    let provider = match transaction
                         .payment_method
                         .clone()
                         .filter(|p| !p.trim().is_empty())
-                        .or_else(|| {
-                            twb_payments::gateway::get_gateway(tx, transaction.gateway_id)
-                                .ok()
-                                .flatten()
-                                .map(|g| g.provider)
-                        })
-                        .unwrap_or_else(|| "gateway".to_owned());
+                    {
+                        Some(provider) => provider,
+                        None => match twb_payments::gateway::get_gateway(
+                            tx,
+                            transaction.gateway_id,
+                        )? {
+                            Some(gateway) => gateway.provider,
+                            None => "gateway".to_owned(),
+                        },
+                    };
                     let Some(actor) = User::load(tx, inv.created_by)? else {
                         return Ok(false);
                     };

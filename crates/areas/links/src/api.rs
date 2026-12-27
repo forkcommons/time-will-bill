@@ -132,14 +132,17 @@ pub async fn retry_sync_error(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>
     let integration = {
         let connector = old.connector.clone();
         c.read(move |r| {
-            let found: Option<Integration> = r
+            let id: Option<i64> = r
                 .query_row(
                     "SELECT id FROM integrations WHERE provider = ?1 AND is_active = 1 ORDER BY id LIMIT 1",
                     [&connector],
-                    |x| x.get::<_, i64>(0),
+                    |x| x.get(0),
                 )
-                .optional()?
-                .and_then(|iid| store::find_opened(r, iid).ok().flatten());
+                .optional()?;
+            let found: Option<Integration> = match id {
+                Some(iid) => store::find_opened(r, iid)?,
+                None => None,
+            };
             Ok(found)
         })
         .await?
@@ -535,19 +538,22 @@ pub async fn callback(
             let integration_id = integration.id;
             let provider_c = provider.clone();
             let message = e.message.clone();
-            c.write(move |tx| {
-                store::log_event(
-                    tx,
-                    integration_id,
-                    "oauth_callback",
-                    false,
-                    Some(&message),
-                    json!({"provider": provider_c}),
-                )?;
-                Ok(())
-            })
-            .await
-            .ok();
+            if let Err(e) = c
+                .write(move |tx| {
+                    store::log_event(
+                        tx,
+                        integration_id,
+                        "oauth_callback",
+                        false,
+                        Some(&message),
+                        json!({"provider": provider_c}),
+                    )?;
+                    Ok(())
+                })
+                .await
+            {
+                tracing::warn!("the failed OAuth callback was not logged: {e}");
+            }
             return Ok(redirect_to(
                 "/integrations?error=Error%20connecting%20integration.%20Please%20try%20again.",
             ));

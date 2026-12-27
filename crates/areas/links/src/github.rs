@@ -330,7 +330,10 @@ pub async fn sync(app: &App, integration: &Integration) -> crate::providers::Syn
             .await
         {
             Ok(found) => found.is_some(),
-            Err(_) => false,
+            Err(e) => {
+                errors.push(format!("#{number}: {}", e.message));
+                continue;
+            }
         };
         if exists {
             skipped += 1;
@@ -439,13 +442,16 @@ pub async fn handle_webhook(
                 );
             };
             let external_ref = format!("github_issue_{number}");
-            let existing = app
+            let existing = match app
                 .read({
                     let external_ref = external_ref.clone();
                     move |r| find_connector_task_id(r, &external_ref, project_id)
                 })
                 .await
-                .unwrap_or(None);
+            {
+                Ok(found) => found,
+                Err(e) => return (200, json!({"ok": false, "error": e.message})),
+            };
             if let Some(task_id) = existing {
                 return (
                     200,
@@ -554,13 +560,16 @@ pub async fn handle_webhook(
             else {
                 return (200, json!({"ok": true, "skipped": "task not found"}));
             };
-            let found = app
+            let found = match app
                 .read({
                     let external_ref = external_ref.clone();
                     move |r| find_connector_task_id(r, &external_ref, project_id)
                 })
                 .await
-                .unwrap_or(None);
+            {
+                Ok(found) => found,
+                Err(e) => return (200, json!({"ok": false, "error": e.message})),
+            };
             let Some(task_id) = found else {
                 return (200, json!({"ok": true, "skipped": "task not found"}));
             };

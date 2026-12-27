@@ -1351,12 +1351,15 @@ pub fn notify(tx: &Tx, new: NewNotification) -> Result<PortalNotification> {
         let mut q = tx.prepare(
             "SELECT email FROM contacts WHERE client_id = ?1 AND is_active = 1 ORDER BY id",
         )?;
-        let emails: Vec<String> = q
-            .query_map([new.client_id], |x| x.get::<_, Option<String>>(0))?
-            .filter_map(|row| row.ok().flatten())
-            .map(|e| e.trim().to_owned())
-            .filter(|e| !e.is_empty())
-            .collect();
+        let mut emails: Vec<String> = Vec::new();
+        for row in q.query_map([new.client_id], |x| x.get::<_, Option<String>>(0))? {
+            if let Some(email) = row? {
+                let email = email.trim().to_owned();
+                if !email.is_empty() {
+                    emails.push(email);
+                }
+            }
+        }
         drop(q);
         for email in emails {
             let mut mail = Mail::to(email, new.title.clone(), text.clone());
