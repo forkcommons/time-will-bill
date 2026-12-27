@@ -2077,8 +2077,7 @@ pub fn create_share_link(
     password: Option<&str>,
     base_url: Option<&str>,
 ) -> Result<ShareLinkView> {
-    let link =
-        twb_ownreports::store::create_link(tx, user, view_id, expiry, password, base_url)?;
+    let link = twb_ownreports::store::create_link(tx, user, view_id, expiry, password, base_url)?;
     Ok(link_view(&link))
 }
 

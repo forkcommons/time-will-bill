@@ -2,8 +2,8 @@
 //! the uninvoiced report, the receivables aging report and the profitability report, and how a
 //! report is exported to CSV, Excel and PDF.
 //!
-//! Tables it writes: `saved_report_views` and `shared_report_links` (the report views of the old
-//! program; the `ownreports` crate is still empty). All other tables are read with SQL.
+//! The saved report views and share links are read and written by the `ownreports` area; this
+//! area keeps its report-filter shape on top of those functions. All other tables are read with SQL.
 
 pub mod analytics;
 pub mod api;

@@ -1,6 +1,5 @@
 // Written by `cargo test export_types`. Do not edit.
 export type { ChartPoint } from "./ChartPoint.ts";
-export type { ClientPortalLayout } from "./ClientPortalLayout.ts";
 export type { DashboardDeadline } from "./DashboardDeadline.ts";
 export type { DashboardOverview } from "./DashboardOverview.ts";
 export type { DashboardStats } from "./DashboardStats.ts";

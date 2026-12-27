@@ -1,5 +1,5 @@
-//! Rules of the main dashboard layout (old `app/models/dashboard_layout.py`) and the client
-//! portal dashboard widget layout (old `app/models/client_portal_dashboard_preference.py`).
+//! Rules of the main dashboard layout (old `app/models/dashboard_layout.py`).
+//! The client portal widget layout lives in the `portal` area.
 
 use std::collections::BTreeMap;
 
@@ -75,15 +75,6 @@ pub const WIDGET_MIN_SIZE: [(&str, i64, i64); 13] = [
     ("top_projects", 4, 4),
     ("recent_activity", 4, 4),
     ("support", 3, 3),
-];
-
-/// The client portal widgets in their default order.
-pub const CLIENT_PORTAL_DEFAULT_WIDGET_ORDER: [&str; 5] = [
-    "stats",
-    "pending_actions",
-    "projects",
-    "invoices",
-    "time_entries",
 ];
 
 /// One cell of the dashboard grid.
@@ -443,22 +434,6 @@ pub fn clean_legacy_preferences(
     Ok((cleaned_ids, cleaned_order))
 }
 
-/// Validate a client portal widget list or order (old `dashboard_preferences_post` of the portal).
-pub fn valid_portal_widgets(widgets: &[String]) -> twb_core::Result<()> {
-    let bad: Vec<&str> = widgets
-        .iter()
-        .filter(|w| !CLIENT_PORTAL_DEFAULT_WIDGET_ORDER.contains(&w.as_str()))
-        .map(String::as_str)
-        .collect();
-    if !bad.is_empty() {
-        return Err(twb_core::Error::invalid(format!(
-            "Invalid widget id(s): {}",
-            bad.join(", ")
-        )));
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -472,16 +447,6 @@ mod tests {
         assert_eq!(widget_labels().len(), 13);
         assert_eq!(widget_labels()["quick_log"], "Log time");
         assert_eq!(widget_min_sizes()["recent_entries"], (6, 4));
-        assert_eq!(
-            CLIENT_PORTAL_DEFAULT_WIDGET_ORDER,
-            [
-                "stats",
-                "pending_actions",
-                "projects",
-                "invoices",
-                "time_entries"
-            ]
-        );
         assert_eq!(default_grid().len(), 13);
         // Reading order of the default grid matches DEFAULT_WIDGET_ORDER.
         assert_eq!(
@@ -594,7 +559,5 @@ mod tests {
         let with_order = vec!["quick_log".to_string(), "workday".to_string()];
         let (_, order) = clean_legacy_preferences(&ids, Some(&with_order)).unwrap();
         assert_eq!(order, vec!["quick_log", "workday"]);
-        assert!(valid_portal_widgets(&["stats".into(), "projects".into()]).is_ok());
-        assert!(valid_portal_widgets(&["stats".into(), "nope".into()]).is_err());
     }
 }

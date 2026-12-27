@@ -64,10 +64,9 @@ pub fn area() -> Area {
 
 pub use rules::GridItem;
 pub use store::{
-    ChartPoint, ClientPortalLayout, DashboardDeadline, DashboardOverview, DashboardStats,
-    DashboardTask, DayHours, FocusToday, LastTimerContext, OverdueSummary, PreferencesReply,
-    QuickStart, RecentCombo, RecentEntry, Sparklines, TimeByProject, TopProject, Utilization,
-    ValueDashboard, WorkdayHours,
+    ChartPoint, DashboardDeadline, DashboardOverview, DashboardStats, DashboardTask, DayHours,
+    FocusToday, LastTimerContext, OverdueSummary, PreferencesReply, QuickStart, RecentCombo,
+    RecentEntry, Sparklines, TimeByProject, TopProject, Utilization, ValueDashboard, WorkdayHours,
 };
 
 twb_core::export_types!(
@@ -92,7 +91,6 @@ twb_core::export_types!(
     store::WorkdayHours,
     store::Utilization,
     store::DashboardOverview,
-    store::ClientPortalLayout,
 );
 
 #[cfg(test)]
