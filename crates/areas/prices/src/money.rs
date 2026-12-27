@@ -5,9 +5,9 @@ use std::collections::BTreeMap;
 
 use twb_core::rusqlite::params_from_iter;
 use twb_core::rusqlite::types::Value;
-use twb_core::{Date, Dec4, Reader, Result};
+use twb_core::{Date, Dec4, Reader, Result, currency_decimals};
 
-use crate::{PriceQuery, cost_for, entry_rate};
+use crate::{PriceQuery, cost_for, currency_for, entry_rate};
 
 /// One hour of work in money.
 #[derive(Debug, Clone, PartialEq)]
@@ -103,13 +103,28 @@ pub fn billable_money(
     };
     // A prepaid hour that is used up whole is stored as not billable: it has no money either way.
     let all = format!("({filter}) AND t.billable = 1 AND {fixed}");
+    let mut decimals = BTreeMap::new();
     load(r, &all, values)?
         .iter()
         .map(|raw| {
             let billed = hours(raw.seconds)?
                 .sub(hours(raw.prepaid)?)?
                 .max(Dec4::ZERO);
-            row(raw, billed, entry_rate(r, raw.saved, &raw.q)?)
+            let rate = entry_rate(r, raw.saved, &raw.q)?;
+            let mut money = row(raw, billed, rate)?;
+            // The price keeps its decimals; hours x price is rounded once, to the currency.
+            if let Some(rate) = rate {
+                let of = (raw.q.project_id, raw.client_id);
+                let places = match decimals.get(&of) {
+                    Some(places) => *places,
+                    None => {
+                        let code = currency_for(r, of.0, of.1)?;
+                        *decimals.entry(of).or_insert(currency_decimals(&code))
+                    }
+                };
+                money.amount = billed.mul_round(rate, places)?;
+            }
+            Ok(money)
         })
         .collect()
 }

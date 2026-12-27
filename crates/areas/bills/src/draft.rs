@@ -438,7 +438,7 @@ pub fn add_line(tx: &Tx, id: i64, line: &NewLine) -> Result<Invoice> {
             work_date: before.issue_date,
         };
         if let Some(rate) = twb_prices::entry_rate(tx, None, &q)? {
-            item.unit_price = twb_prices::bill_rate(rate)?;
+            item.unit_price = rate;
         }
     }
     store::insert_item(tx, &item, before.decimals())?;

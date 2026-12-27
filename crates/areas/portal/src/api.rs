@@ -1387,8 +1387,13 @@ pub async fn client_live(c: Ctx, headers: HeaderMap) -> Result<Response> {
 }
 
 /// (old `portal_messages_stream`).
-pub async fn messages_stream(c: Ctx, Query(q): Query<MessagesQuery>) -> Result<Response> {
+pub async fn messages_stream(
+    c: Ctx,
+    headers: HeaderMap,
+    Query(q): Query<MessagesQuery>,
+) -> Result<Response> {
     let (client_id, _) = portal_client(&c).await?;
+    let token = cookie_value(&headers, auth::SESSION_COOKIE).unwrap_or_default();
     let app = c.app.clone();
     let (send, receive) =
         tokio::sync::mpsc::channel::<std::result::Result<SseEvent, Infallible>>(16);
@@ -1398,11 +1403,22 @@ pub async fn messages_stream(c: Ctx, Query(q): Query<MessagesQuery>) -> Result<R
             if app.stopping() {
                 break;
             }
+            let token = token.clone();
             let list = app
-                .read(move |r| store::messages_of_client(r, client_id, Some(last_id)))
+                .read(move |r| {
+                    // Asked on every look, as `client_live` does: a right taken away ends it.
+                    if !twb_core::web::client_session_still(r, &token, client_id)? {
+                        return Ok(None);
+                    }
+                    store::messages_of_client(r, client_id, Some(last_id)).map(Some)
+                })
                 .await;
-            match list {
-                Ok(messages) if !messages.is_empty() => {
+            let Ok(Some(list)) = list else {
+                return;
+            };
+            let messages = list;
+            match messages {
+                messages if !messages.is_empty() => {
                     if let Some(last) = messages.last() {
                         last_id = last.id;
                     }
@@ -1412,8 +1428,7 @@ pub async fn messages_stream(c: Ctx, Query(q): Query<MessagesQuery>) -> Result<R
                         return;
                     }
                 }
-                Err(_) => return,
-                Ok(_) => {
+                _ => {
                     if send
                         .send(Ok(SseEvent::default().comment("keepalive")))
                         .await

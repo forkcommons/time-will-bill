@@ -9,7 +9,7 @@ use ts_rs::TS;
 use twb_core::rusqlite::{OptionalExtension, params};
 use twb_core::{Date, Dec4, Error, Reader, Result, Tx};
 
-use crate::rules::{self, bill_rate};
+use crate::rules;
 use crate::{PriceQuery, price_for};
 
 /// SQL, true when the hour `t` is billed or paid.
@@ -245,11 +245,8 @@ fn apply(tx: &Tx, reach: &Reach, only_missing: bool, dry_run: bool) -> Result<Re
             continue;
         };
         let hours = billed_hours(&e)?;
-        let new = bill_rate(rate)?;
-        let old = match e.rate {
-            Some(r) => bill_rate(r)?,
-            None => new,
-        };
+        let new = rate;
+        let old = e.rate.unwrap_or(rate);
         out.old_amount = out.old_amount.add(hours.mul(old)?)?;
         out.new_amount = out.new_amount.add(hours.mul(new)?)?;
         if e.rate != Some(rate) {

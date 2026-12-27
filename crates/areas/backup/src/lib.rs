@@ -5,7 +5,7 @@ pub mod api;
 pub mod rules;
 pub mod store;
 
-use twb_core::{Area, Job, Need, Setting};
+use twb_core::{Area, Job, Money, Need, Setting};
 
 pub fn area() -> Area {
     Area::new("backup")
@@ -29,7 +29,7 @@ pub fn area() -> Area {
                 )
                 .get(
                     "/api/v1/backups/{filename}/download",
-                    Need::perm("manage_backups"),
+                    Need::perm("manage_backups").file_money(Money::PricesAndCosts),
                     api::download,
                 )
                 .delete(

@@ -534,7 +534,7 @@ def main(argv=None) -> int:
             shutil.rmtree(out_dir, ignore_errors=True)
 
     import concurrent.futures
-    workers = max(1, min(6, int(os.environ.get("TWB_COMPARE_JOBS", "6"))))
+    workers = max(1, min(4, int(os.environ.get("TWB_COMPARE_JOBS", "4"))))
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
         results_in_order = list(pool.map(run_job, jobs))
 

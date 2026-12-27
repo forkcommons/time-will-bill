@@ -163,6 +163,7 @@ def _run_scenario(db, sc: dict) -> dict:
     from app.models import (
         Client,
         ClientPrepaidConsumption,
+        CreditNote,
         Currency,
         Expense,
         Invoice,
@@ -170,6 +171,7 @@ def _run_scenario(db, sc: dict) -> dict:
         InvoiceTimeLink,
         Milestone,
         Mileage,
+        Payment,
         PerDiem,
         Project,
         ProjectCost,
@@ -1290,6 +1292,604 @@ def _run_scenario(db, sc: dict) -> dict:
         for c in Currency.query.order_by(Currency.code.asc()).all()
     ]
 
+    # ---- reports: totals from the old program's own services and tables -----
+    report_start_dt = datetime(2000, 1, 1)
+    report_end_dt = datetime(2100, 1, 1)
+    report_start_date = report_start_dt.date()
+    report_end_date = report_end_dt.date()
+    project_names = {project_key[p.id]: p.name for p in projects.values()}
+    client_names = {client_key[c.id]: c.name for c in clients.values()}
+    task_names = {task_key[t.id]: t.name for t in tasks.values()}
+    user_names = {user_key[u.id]: u.display_name for u in users.values()}
+    proj_id_to_client = {p.id: p.client_id for p in projects.values()}
+
+    def key_sort(value):
+        return "" if value is None else str(value)
+
+    def opt_money(value):
+        return None if value is None else money(value)
+
+    def report_time_section(group_by):
+        q = TimeEntry.query.filter(TimeEntry.end_time.isnot(None))
+        entries = q.all()
+        groups = {}
+        total_seconds = 0
+        billable_seconds = 0
+
+        for entry in entries:
+            if group_by == "project":
+                pid = entry.project_id
+                skey = project_key.get(pid) if pid else None
+                name = entry.project.name if entry.project else "No project"
+            elif group_by == "task":
+                tid = entry.task_id
+                skey = task_key.get(tid) if tid else None
+                name = entry.task.name if entry.task else "No task"
+            elif group_by == "person":
+                uid = entry.user_id
+                skey = user_key.get(uid)
+                name = entry.user.display_name if entry.user else "Unknown"
+            else:
+                cid = entry.client_id
+                client_obj = entry.client if cid is not None else None
+                if client_obj is None and entry.project is not None:
+                    cid = entry.project.client_id
+                    client_obj = getattr(entry.project, "client_obj", None)
+                skey = client_key.get(cid) if cid else None
+                if client_obj is not None:
+                    name = client_obj.name
+                elif entry.project is not None:
+                    name = getattr(entry.project, "client", None) or "No client"
+                else:
+                    name = "No client"
+            acc = groups.setdefault(
+                (skey, name),
+                {"seconds": 0, "billable_seconds": 0, "amount": Decimal("0"), "count": 0},
+            )
+            secs = int(entry.duration_seconds or 0)
+            acc["seconds"] += secs
+            acc["count"] += 1
+            total_seconds += secs
+            is_billable = bool(entry.billable) and (
+                entry.project is None or bool(entry.project.billable)
+            )
+            if is_billable:
+                acc["billable_seconds"] += secs
+                billable_seconds += secs
+
+        if group_by == "project":
+            for pid, amount in billable_money(q, group_by=("project_id",)).items():
+                skey = project_key.get(pid) if pid else None
+                name = project_names.get(skey, "No project") if skey else "No project"
+                groups.setdefault(
+                    (skey, name), {"seconds": 0, "billable_seconds": 0, "amount": Decimal("0"), "count": 0}
+                )["amount"] += amount
+        elif group_by == "task":
+            for tid, amount in billable_money(q, group_by=("task_id",)).items():
+                skey = task_key.get(tid) if tid else None
+                name = task_names.get(skey, "No task") if skey else "No task"
+                groups.setdefault(
+                    (skey, name), {"seconds": 0, "billable_seconds": 0, "amount": Decimal("0"), "count": 0}
+                )["amount"] += amount
+        elif group_by == "person":
+            for uid, amount in billable_money(q, group_by=("user_id",)).items():
+                skey = user_key.get(uid)
+                name = user_names.get(skey, "Unknown")
+                groups.setdefault(
+                    (skey, name), {"seconds": 0, "billable_seconds": 0, "amount": Decimal("0"), "count": 0}
+                )["amount"] += amount
+        else:
+            for (pid, cid), amount in billable_money(q, group_by=("project_id", "client_id")).items():
+                eff = cid if cid is not None else (proj_id_to_client.get(pid) if pid is not None else None)
+                skey = client_key.get(eff) if eff else None
+                name = client_names.get(skey, "No client") if skey else "No client"
+                groups.setdefault(
+                    (skey, name), {"seconds": 0, "billable_seconds": 0, "amount": Decimal("0"), "count": 0}
+                )["amount"] += amount
+
+        rows = []
+        for (skey, name), acc in groups.items():
+            th = q2(Decimal(acc["seconds"]) / Decimal(3600))
+            bh = q2(Decimal(acc["billable_seconds"]) / Decimal(3600))
+            item = {
+                "name": name,
+                "total_hours": money(th),
+                "billable_hours": money(bh),
+                "non_billable_hours": money(th - bh),
+                "billable_amount": money(acc["amount"]),
+                "entry_count": acc["count"],
+            }
+            if group_by != "client":
+                item["key"] = skey
+            rows.append(item)
+        if group_by == "client":
+            rows.sort(key=lambda r: (r["name"] or "",))
+        else:
+            rows.sort(key=lambda r: (key_sort(r.get("key")), r["name"] or ""))
+        th = q2(Decimal(total_seconds) / Decimal(3600))
+        bh = q2(Decimal(billable_seconds) / Decimal(3600))
+        return {
+            "rows": rows,
+            "total_hours": money(th),
+            "billable_hours": money(bh),
+            "non_billable_hours": money(th - bh),
+            "billable_amount": money(billable_money(q)),
+            "entry_count": len(entries),
+        }
+
+    time_reports = {
+        group: report_time_section(group)
+        for group in ("client", "project", "task", "person")
+    }
+
+    # Uninvoiced: the old unbilled report service, with the range covering every scenario day.
+    unbilled_report = InvoiceService().get_unbilled_report(
+        start_dt=report_start_dt, end_dt=report_end_dt
+    )
+    un_projects = []
+    for row in unbilled_report.get("projects") or []:
+        pid = row.get("project_id")
+        cid = row.get("client_id")
+        pkey = project_key.get(pid) if pid else None
+        ckey = client_key.get(cid) if cid else None
+        un_projects.append(
+            {
+                "key": pkey,
+                "project_name": row.get("project_name"),
+                "client_key": ckey,
+                "client_name": client_names.get(ckey) if ckey else None,
+                "entry_count": int(row.get("entry_count") or 0),
+                "hours": money(row.get("hours") or 0),
+                "hourly_rate": exact(row.get("hourly_rate") or 0),
+                "amount": money(row.get("amount") or 0),
+            }
+        )
+    un_projects.sort(
+        key=lambda r: (r["project_name"] or "", r["client_name"] or "", key_sort(r["key"]))
+    )
+
+    # Receivables aging: worked out from the old program's bills, payments and credit notes.
+    as_of_text = (sc.get("clock") or "2026-01-15T10:00:00")[:10]
+    as_of = date.fromisoformat(as_of_text)
+
+    def aging_bucket(days):
+        if days <= 0:
+            return "not_due_amount"
+        if days <= 30:
+            return "days_1_30_amount"
+        if days <= 60:
+            return "days_31_60_amount"
+        if days <= 90:
+            return "days_61_90_amount"
+        return "over_90_amount"
+
+    buckets = (
+        "not_due_amount",
+        "days_1_30_amount",
+        "days_31_60_amount",
+        "days_61_90_amount",
+        "over_90_amount",
+    )
+    rec_rows = {}
+    for inv in Invoice.query.order_by(Invoice.id.asc()).all():
+        status = inv.status or "draft"
+        if status in ("draft", "cancelled", "written_off"):
+            continue
+        if inv.issue_date and inv.issue_date > as_of:
+            continue
+        pays = Payment.query.filter_by(invoice_id=inv.id).all()
+        completed = [p for p in pays if p.status == "completed"]
+        if completed:
+            paid = sum(
+                (
+                    D(p.amount, Decimal("0")) or Decimal("0")
+                    for p in completed
+                    if p.payment_date and p.payment_date <= as_of
+                ),
+                Decimal("0"),
+            )
+        elif inv.payment_date and inv.payment_date <= as_of:
+            paid = D(inv.amount_paid, Decimal("0")) or Decimal("0")
+        else:
+            paid = Decimal("0")
+        credited = Decimal("0")
+        for cn in CreditNote.query.filter_by(invoice_id=inv.id).all():
+            if cn.status == "cancelled":
+                continue
+            cn_day = cn.issue_date or (cn.created_at.date() if cn.created_at else None)
+            if cn_day is None or cn_day <= as_of:
+                credited += D(cn.total_amount, Decimal("0")) or Decimal("0")
+        total = D(inv.total_amount, Decimal("0")) or Decimal("0")
+        late = D(inv.late_fee_amount, Decimal("0")) or Decimal("0")
+        open_amount = total + late - paid - credited
+        owed = Decimal("0") if status in ("cancelled", "written_off") else open_amount
+        if owed <= 0:
+            continue
+        due = inv.due_date or inv.issue_date
+        days = (as_of - due).days if due else 0
+        bucket = aging_bucket(days)
+        currency = (inv.currency_code or settings.currency or "EUR").strip().upper()
+        ckey = client_key.get(inv.client_id)
+        rkey = (ckey, currency)
+        row = rec_rows.setdefault(
+            rkey,
+            {
+                "key": ckey,
+                "client_name": client_names.get(ckey, "Unknown"),
+                "currency": currency,
+                "invoice_count": 0,
+                **{b: Decimal("0") for b in buckets},
+                "total_open_amount": Decimal("0"),
+            },
+        )
+        row[bucket] += owed
+        row["total_open_amount"] += owed
+        row["invoice_count"] += 1
+    rec_totals = {}
+    for row in rec_rows.values():
+        t = rec_totals.setdefault(
+            row["currency"],
+            {
+                "currency": row["currency"],
+                "invoice_count": 0,
+                **{b: Decimal("0") for b in buckets},
+                "total_open_amount": Decimal("0"),
+            },
+        )
+        for b in buckets:
+            t[b] += row[b]
+        t["total_open_amount"] += row["total_open_amount"]
+        t["invoice_count"] += row["invoice_count"]
+    rec_out_rows = []
+    for row in rec_rows.values():
+        item = {"key": row["key"], "client_name": row["client_name"], "currency": row["currency"]}
+        for b in buckets:
+            item[b] = money(row[b])
+        item["total_open_amount"] = money(row["total_open_amount"])
+        item["invoice_count"] = row["invoice_count"]
+        rec_out_rows.append(item)
+    rec_out_rows.sort(key=lambda r: (key_sort(r["key"]), r["currency"]))
+    rec_out_totals = []
+    for currency in sorted(rec_totals):
+        t = rec_totals[currency]
+        item = {"currency": currency}
+        for b in buckets:
+            item[b] = money(t[b])
+        item["total_open_amount"] = money(t["total_open_amount"])
+        item["invoice_count"] = t["invoice_count"]
+        rec_out_totals.append(item)
+    total_open = (
+        money(rec_out_totals[0]["total_open_amount"])
+        if len(rec_out_totals) == 1
+        else None
+    )
+
+    # Profit: the old profitability service.
+    from app.services.metrics_service import MetricsService
+
+    metric_rows = MetricsService().profitability_by_project(
+        report_start_date, report_end_date, user_id=actor_id, is_admin=True
+    )
+    profit_rows = []
+    for row in metric_rows:
+        pid = row.get("project_id")
+        profit_rows.append(
+            {
+                "project_name": row.get("project_name"),
+                "work_value": money(row.get("work_value") or 0),
+                "revenue": money(row.get("revenue") or 0),
+                "labor_cost": money(row.get("labor_cost") or 0),
+                "expenses": money(row.get("expenses") or 0),
+                "project_costs": money(row.get("project_costs") or 0),
+                "total_cost": opt_money(row.get("total_cost")),
+                "margin": opt_money(row.get("margin")),
+                "margin_percent": opt_money(row.get("margin_percent")),
+                "unknown_cost_hours": money(row.get("unknown_cost_hours") or 0),
+                "_raw": row,
+            }
+        )
+    profit_rows.sort(key=lambda r: (r["project_name"] or "",))
+    default_currency = (settings.currency or "EUR").strip().upper() or "EUR"
+
+    def profit_col_total(key, currency_key=None, mixed_key=None):
+        total = Decimal("0")
+        codes = set()
+        mixed = False
+        for item in profit_rows:
+            raw = item["_raw"]
+            amount = D(raw.get(key), Decimal("0")) or Decimal("0")
+            total += amount
+            if mixed_key and raw.get(mixed_key):
+                mixed = True
+                continue
+            if amount == 0:
+                continue
+            if currency_key is None:
+                code = default_currency
+            else:
+                code = raw.get(currency_key)
+                if not code:
+                    mixed = True
+                    continue
+            codes.add(code)
+        if mixed or len(codes) > 1:
+            return None
+        return q2(total)
+
+    work_total = profit_col_total("work_value")
+    revenue_total = profit_col_total("revenue", "revenue_currency", "revenue_mixed_currencies")
+    labor_total = profit_col_total("labor_cost")
+    expenses_total = profit_col_total("expenses", "expenses_currency", "expenses_mixed_currencies")
+    costs_total = profit_col_total("project_costs", "project_costs_currency", "project_costs_mixed_currencies")
+    profit_currencies = set()
+    profit_mixed = any(item["_raw"].get("mixed_currencies") for item in profit_rows)
+    for item in profit_rows:
+        raw = item["_raw"]
+        if (D(raw.get("work_value"), Decimal("0")) or Decimal("0")) != 0 or (
+            D(raw.get("labor_cost"), Decimal("0")) or Decimal("0")
+        ) != 0:
+            profit_currencies.add(default_currency)
+        exp = D(raw.get("expenses"), Decimal("0")) or Decimal("0")
+        if raw.get("expenses_mixed_currencies"):
+            profit_mixed = True
+        elif exp != 0:
+            code = raw.get("expenses_currency")
+            if code:
+                profit_currencies.add(code)
+            else:
+                profit_mixed = True
+        cost = D(raw.get("project_costs"), Decimal("0")) or Decimal("0")
+        if raw.get("project_costs_mixed_currencies"):
+            profit_mixed = True
+        elif cost != 0:
+            code = raw.get("project_costs_currency")
+            if code:
+                profit_currencies.add(code)
+            else:
+                profit_mixed = True
+    if len(profit_currencies) > 1:
+        profit_mixed = True
+    if profit_mixed:
+        total_cost_total = None
+        margin_total = None
+        margin_percent_total = None
+    else:
+        margin_sum = sum(
+            (
+                D(item["_raw"].get("margin"), Decimal("0")) or Decimal("0")
+                for item in profit_rows
+                if item["_raw"].get("margin") is not None
+            ),
+            Decimal("0"),
+        )
+        margin_total = q2(margin_sum)
+        margin_percent_total = (
+            q2(margin_total * Decimal(100) / work_total) if work_total and work_total > 0 else Decimal("0")
+        )
+        total_cost_total = q2(
+            (labor_total or Decimal("0")) + (expenses_total or Decimal("0")) + (costs_total or Decimal("0"))
+        )
+    unknown_total = q2(sum((D(i["_raw"].get("unknown_cost_hours"), Decimal("0")) or Decimal("0") for i in profit_rows), Decimal("0")))
+    for item in profit_rows:
+        item.pop("_raw", None)
+
+    # Tax summary: sum of the old bills' printed tax rows and credit note tax rows.
+    tax_groups = {}
+
+    def add_tax_lines(lines):
+        for row in lines or []:
+            key = (row.get("kind"), D(row.get("rate"), Decimal("0")), bool(row.get("compound", False)))
+            g = tax_groups.setdefault(key, {"taxable": Decimal("0"), "amount": Decimal("0")})
+            g["taxable"] += D(row.get("taxable"), Decimal("0")) or Decimal("0")
+            g["amount"] += D(row.get("amount"), Decimal("0")) or Decimal("0")
+
+    for bill in bills_out:
+        add_tax_lines(bill.get("tax_lines"))
+        for credit in bill.get("credits") or []:
+            add_tax_lines(credit.get("tax_lines"))
+    tax_rows = []
+    for (kind, rate, compound), g in sorted(
+        tax_groups.items(), key=lambda item: (item[0][0] or "", item[0][1], item[0][2])
+    ):
+        tax_rows.append(
+            {
+                "kind": kind,
+                "rate": exact(rate),
+                "compound": compound,
+                "taxable": money(g["taxable"]),
+                "amount": money(g["amount"]),
+            }
+        )
+    tax_total_taxable = sum((D(r["taxable"], Decimal("0")) for r in tax_rows), Decimal("0"))
+    tax_total_amount = sum((D(r["amount"], Decimal("0")) for r in tax_rows), Decimal("0"))
+
+    # Expenses report: same figures as the old /api/v1/reports/expenses route.
+    report_expenses = Expense.query.filter(
+        Expense.expense_date >= report_start_date, Expense.expense_date <= report_end_date
+    ).all()
+    exp_total = Decimal("0")
+    exp_by_project = {}
+    exp_by_user = {}
+    exp_by_category = {}
+    for exp in report_expenses:
+        amount = (D(exp.amount, Decimal("0")) or Decimal("0")) + (
+            D(exp.tax_amount, Decimal("0")) or Decimal("0")
+        )
+        exp_total += amount
+        pkey = project_key.get(exp.project_id) if exp.project_id else None
+        ukey = user_key.get(exp.user_id) if exp.user_id else None
+        p = exp_by_project.setdefault(pkey, {"key": pkey, "total_amount": Decimal("0"), "count": 0})
+        p["total_amount"] += amount
+        p["count"] += 1
+        u = exp_by_user.setdefault(ukey, {"key": ukey, "total_amount": Decimal("0"), "count": 0})
+        u["total_amount"] += amount
+        u["count"] += 1
+        c = exp_by_category.setdefault(
+            exp.category or "", {"category": exp.category or "", "total_amount": Decimal("0"), "count": 0}
+        )
+        c["total_amount"] += amount
+        c["count"] += 1
+    exp_project_rows = [
+        {"key": r["key"], "total_amount": money(r["total_amount"]), "count": r["count"]}
+        for r in exp_by_project.values()
+    ]
+    exp_project_rows.sort(key=lambda r: key_sort(r["key"]))
+    exp_user_rows = [
+        {"key": r["key"], "total_amount": money(r["total_amount"]), "count": r["count"]}
+        for r in exp_by_user.values()
+    ]
+    exp_user_rows.sort(key=lambda r: key_sort(r["key"]))
+    exp_cat_rows = [
+        {"category": r["category"], "total_amount": money(r["total_amount"]), "count": r["count"]}
+        for r in exp_by_category.values()
+    ]
+    exp_cat_rows.sort(key=lambda r: r["category"])
+
+    # Budgets used: the old get_budget_status for active projects with a budget.
+    from app.utils.budget_forecasting import get_budget_status
+
+    budget_rows = []
+    for project in Project.query.filter(Project.status == "active").order_by(Project.name).all():
+        if not project.budget_amount:
+            continue
+        status_row = get_budget_status(project.id, project=project)
+        if not status_row:
+            continue
+        pkey = project_key.get(project.id)
+        budget_rows.append(
+            {
+                "key": pkey,
+                "name": project.name,
+                "budget_amount": money(status_row.get("budget_amount") or 0),
+                "consumed_amount": money(status_row.get("consumed_amount") or 0),
+                "remaining_amount": money(status_row.get("remaining_amount") or 0),
+                "consumed_percentage": money(status_row.get("consumed_percentage") or 0),
+                "status": status_row.get("status"),
+                "threshold_percent": int(status_row.get("threshold_percent") or 80),
+            }
+        )
+    budget_rows.sort(key=lambda r: (key_sort(r["key"]), r["name"]))
+    budget_counts = {"healthy": 0, "warning": 0, "critical": 0, "over_budget": 0}
+    for row in budget_rows:
+        if row["status"] in budget_counts:
+            budget_counts[row["status"]] += 1
+    budget_total_amount = sum((D(r["budget_amount"], Decimal("0")) for r in budget_rows), Decimal("0"))
+    budget_total_consumed = sum((D(r["consumed_amount"], Decimal("0")) for r in budget_rows), Decimal("0"))
+
+    # Payments: the old payment rows and the old /api/payments/stats figures.
+    payment_rows = []
+    p_total = 0
+    p_amount = Decimal("0")
+    p_fees = Decimal("0")
+    p_net = Decimal("0")
+    p_by_method = {}
+    p_by_status = {}
+    p_by_month = {}
+    for pay in Payment.query.order_by(Payment.id.asc()).all():
+        amount = D(pay.amount, Decimal("0")) or Decimal("0")
+        fee = D(pay.gateway_fee, Decimal("0")) or Decimal("0")
+        net = D(pay.net_amount, Decimal("0")) if pay.net_amount else amount
+        payment_rows.append(
+            {
+                "bill": bill_key.get(pay.invoice_id),
+                "amount": money(amount),
+                "date": pay.payment_date.isoformat() if pay.payment_date else None,
+                "method": pay.method,
+                "status": pay.status,
+            }
+        )
+        p_total += 1
+        p_amount += amount
+        p_fees += fee
+        p_net += net or Decimal("0")
+        for target, label in (
+            (p_by_method, pay.method or "Unknown"),
+            (p_by_status, pay.status),
+            (p_by_month, pay.payment_date.strftime("%Y-%m") if pay.payment_date else ""),
+        ):
+            g = target.setdefault(label, {"count": 0, "amount": Decimal("0")})
+            g["count"] += 1
+            g["amount"] += amount
+    payment_rows.sort(
+        key=lambda r: (
+            key_sort(r["bill"]),
+            r["date"] or "",
+            r["method"] or "",
+            r["status"] or "",
+            r["amount"],
+        )
+    )
+
+    def group_map(groups):
+        return {
+            label: {"count": g["count"], "amount": money(g["amount"])}
+            for label, g in sorted(groups.items())
+        }
+
+    reports = {
+        "time": time_reports,
+        "uninvoiced": {
+            "projects": un_projects,
+            "total_hours": money(unbilled_report.get("total_hours") or 0),
+            "total_amount": money(unbilled_report.get("total_amount") or 0),
+            "currency": unbilled_report.get("currency"),
+            "pending_approval_count": len(unbilled_report.get("pending_approval_entry_ids") or []),
+            "warning": unbilled_report.get("warning"),
+        },
+        "receivables": {
+            "as_of": as_of_text,
+            "rows": rec_out_rows,
+            "totals": rec_out_totals,
+            "total_open_amount": total_open,
+            "invoice_count": sum(r["invoice_count"] for r in rec_rows.values()),
+        },
+        "profit": {
+            "rows": profit_rows,
+            "totals": {
+                "work_value": opt_money(work_total),
+                "revenue": opt_money(revenue_total),
+                "labor_cost": opt_money(labor_total),
+                "expenses": opt_money(expenses_total),
+                "project_costs": opt_money(costs_total),
+                "total_cost": opt_money(total_cost_total),
+                "margin": opt_money(margin_total),
+                "margin_percent": opt_money(margin_percent_total),
+                "unknown_cost_hours": money(unknown_total),
+            },
+        },
+        "tax_summary": {
+            "rows": tax_rows,
+            "total_taxable": money(tax_total_taxable),
+            "total_amount": money(tax_total_amount),
+        },
+        "expenses": {
+            "total_amount": money(exp_total),
+            "count": len(report_expenses),
+            "by_project": exp_project_rows,
+            "by_user": exp_user_rows,
+            "by_category": exp_cat_rows,
+        },
+        "budgets": {
+            "total_projects": len(budget_rows),
+            **budget_counts,
+            "total_budget": money(budget_total_amount),
+            "total_consumed": money(budget_total_consumed),
+            "projects": budget_rows,
+        },
+        "payments": {
+            "rows": payment_rows,
+            "stats": {
+                "total_payments": p_total,
+                "total_amount": money(p_amount),
+                "total_fees": money(p_fees),
+                "total_net": money(p_net),
+                "by_method": group_map(p_by_method),
+                "by_status": group_map(p_by_status),
+                "by_month": group_map(p_by_month),
+            },
+        },
+    }
+
     return {
         "scenario": sc["name"],
         "clock": sc.get("clock"),
@@ -1321,6 +1921,7 @@ def _run_scenario(db, sc: dict) -> dict:
             "currencies": currencies_out,
             "today": now_today.isoformat(),
         },
+        "reports": reports,
     }
 
 

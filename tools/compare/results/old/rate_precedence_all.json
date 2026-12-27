@@ -529,5 +529,275 @@
       }
     ]
   },
+  "reports": {
+    "budgets": {
+      "critical": 0,
+      "healthy": 0,
+      "over_budget": 0,
+      "projects": [],
+      "total_budget": "0.00",
+      "total_consumed": "0.00",
+      "total_projects": 0,
+      "warning": 0
+    },
+    "expenses": {
+      "by_category": [],
+      "by_project": [],
+      "by_user": [],
+      "count": 0,
+      "total_amount": "0.00"
+    },
+    "payments": {
+      "rows": [],
+      "stats": {
+        "by_method": {},
+        "by_month": {},
+        "by_status": {},
+        "total_amount": "0.00",
+        "total_fees": "0.00",
+        "total_net": "0.00",
+        "total_payments": 0
+      }
+    },
+    "profit": {
+      "rows": [
+        {
+          "expenses": "0.00",
+          "labor_cost": "30.00",
+          "margin": "30.00",
+          "margin_percent": "50.00",
+          "project_costs": "0.00",
+          "project_name": "P Client",
+          "revenue": "0.00",
+          "total_cost": "30.00",
+          "unknown_cost_hours": "0.00",
+          "work_value": "60.00"
+        },
+        {
+          "expenses": "0.00",
+          "labor_cost": "60.00",
+          "margin": "145.00",
+          "margin_percent": "70.73",
+          "project_costs": "0.00",
+          "project_name": "P Override",
+          "revenue": "0.00",
+          "total_cost": "60.00",
+          "unknown_cost_hours": "0.00",
+          "work_value": "205.00"
+        },
+        {
+          "expenses": "0.00",
+          "labor_cost": "30.00",
+          "margin": "100.00",
+          "margin_percent": "76.92",
+          "project_costs": "0.00",
+          "project_name": "P Saved",
+          "revenue": "0.00",
+          "total_cost": "30.00",
+          "unknown_cost_hours": "0.00",
+          "work_value": "130.00"
+        },
+        {
+          "expenses": "0.00",
+          "labor_cost": "52.00",
+          "margin": "163.00",
+          "margin_percent": "75.81",
+          "project_costs": "0.00",
+          "project_name": "P Task",
+          "revenue": "0.00",
+          "total_cost": "52.00",
+          "unknown_cost_hours": "0.00",
+          "work_value": "215.00"
+        },
+        {
+          "expenses": "0.00",
+          "labor_cost": "52.00",
+          "margin": "173.00",
+          "margin_percent": "76.89",
+          "project_costs": "0.00",
+          "project_name": "P User",
+          "revenue": "0.00",
+          "total_cost": "52.00",
+          "unknown_cost_hours": "0.00",
+          "work_value": "225.00"
+        }
+      ],
+      "totals": {
+        "expenses": "0.00",
+        "labor_cost": "224.00",
+        "margin": "611.00",
+        "margin_percent": "73.17",
+        "project_costs": "0.00",
+        "revenue": "0.00",
+        "total_cost": "224.00",
+        "unknown_cost_hours": "0.00",
+        "work_value": "835.00"
+      }
+    },
+    "receivables": {
+      "as_of": "2026-06-15",
+      "invoice_count": 0,
+      "rows": [],
+      "total_open_amount": null,
+      "totals": []
+    },
+    "tax_summary": {
+      "rows": [
+        {
+          "amount": "175.35",
+          "compound": false,
+          "kind": "first",
+          "rate": "21",
+          "taxable": "835.00"
+        }
+      ],
+      "total_amount": "175.35",
+      "total_taxable": "835.00"
+    },
+    "time": {
+      "client": {
+        "billable_amount": "835.00",
+        "billable_hours": "8.00",
+        "entry_count": 8,
+        "non_billable_hours": "0.00",
+        "rows": [
+          {
+            "billable_amount": "835.00",
+            "billable_hours": "8.00",
+            "entry_count": 8,
+            "name": "Acme",
+            "non_billable_hours": "0.00",
+            "total_hours": "8.00"
+          }
+        ],
+        "total_hours": "8.00"
+      },
+      "person": {
+        "billable_amount": "835.00",
+        "billable_hours": "8.00",
+        "entry_count": 8,
+        "non_billable_hours": "0.00",
+        "rows": [
+          {
+            "billable_amount": "620.00",
+            "billable_hours": "6.00",
+            "entry_count": 6,
+            "key": "ana",
+            "name": "Ana",
+            "non_billable_hours": "0.00",
+            "total_hours": "6.00"
+          },
+          {
+            "billable_amount": "215.00",
+            "billable_hours": "2.00",
+            "entry_count": 2,
+            "key": "ben",
+            "name": "Ben",
+            "non_billable_hours": "0.00",
+            "total_hours": "2.00"
+          }
+        ],
+        "total_hours": "8.00"
+      },
+      "project": {
+        "billable_amount": "835.00",
+        "billable_hours": "8.00",
+        "entry_count": 8,
+        "non_billable_hours": "0.00",
+        "rows": [
+          {
+            "billable_amount": "60.00",
+            "billable_hours": "1.00",
+            "entry_count": 1,
+            "key": "p_client",
+            "name": "P Client",
+            "non_billable_hours": "0.00",
+            "total_hours": "1.00"
+          },
+          {
+            "billable_amount": "205.00",
+            "billable_hours": "2.00",
+            "entry_count": 2,
+            "key": "p_ovr",
+            "name": "P Override",
+            "non_billable_hours": "0.00",
+            "total_hours": "2.00"
+          },
+          {
+            "billable_amount": "130.00",
+            "billable_hours": "1.00",
+            "entry_count": 1,
+            "key": "p_saved",
+            "name": "P Saved",
+            "non_billable_hours": "0.00",
+            "total_hours": "1.00"
+          },
+          {
+            "billable_amount": "215.00",
+            "billable_hours": "2.00",
+            "entry_count": 2,
+            "key": "p_task",
+            "name": "P Task",
+            "non_billable_hours": "0.00",
+            "total_hours": "2.00"
+          },
+          {
+            "billable_amount": "225.00",
+            "billable_hours": "2.00",
+            "entry_count": 2,
+            "key": "p_user",
+            "name": "P User",
+            "non_billable_hours": "0.00",
+            "total_hours": "2.00"
+          }
+        ],
+        "total_hours": "8.00"
+      },
+      "task": {
+        "billable_amount": "835.00",
+        "billable_hours": "8.00",
+        "entry_count": 8,
+        "non_billable_hours": "0.00",
+        "rows": [
+          {
+            "billable_amount": "605.00",
+            "billable_hours": "6.00",
+            "entry_count": 6,
+            "key": null,
+            "name": "No task",
+            "non_billable_hours": "0.00",
+            "total_hours": "6.00"
+          },
+          {
+            "billable_amount": "110.00",
+            "billable_hours": "1.00",
+            "entry_count": 1,
+            "key": "design",
+            "name": "Design",
+            "non_billable_hours": "0.00",
+            "total_hours": "1.00"
+          },
+          {
+            "billable_amount": "120.00",
+            "billable_hours": "1.00",
+            "entry_count": 1,
+            "key": "design_user",
+            "name": "Design",
+            "non_billable_hours": "0.00",
+            "total_hours": "1.00"
+          }
+        ],
+        "total_hours": "8.00"
+      }
+    },
+    "uninvoiced": {
+      "currency": "EUR",
+      "pending_approval_count": 0,
+      "projects": [],
+      "total_amount": "0.00",
+      "total_hours": "0.00",
+      "warning": null
+    }
+  },
   "scenario": "rate_precedence_all"
 }

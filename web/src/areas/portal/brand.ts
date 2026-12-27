@@ -244,7 +244,8 @@ export function sanitizeHtml(html: string | null | undefined): string {
           name.startsWith("on") ||
           name === "srcdoc" ||
           name === "srcset" ||
-          (name === "style" && (/[{}]/.test(attr.value) || !scopeCss(`a{${attr.value}}`))) ||
+          // The attribute is written back as typed, so nothing that could read differently (`@`, comment).
+          (name === "style" && (/[{}@]|\/\*/.test(attr.value) || !scopeCss(`a{${attr.value}}`))) ||
           (URL_ATTRS.has(name) && loads && !isLocal(attr.value)) ||
           (URL_ATTRS.has(name) &&
             (compact.startsWith("javascript:") || compact.startsWith("vbscript:") || compact.startsWith("data:text/html")))

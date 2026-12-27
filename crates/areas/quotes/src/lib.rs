@@ -9,7 +9,7 @@ pub mod pdf;
 pub mod rules;
 pub mod store;
 
-use twb_core::{Area, Job, Need, Permission, Setting};
+use twb_core::{Area, Job, Money, Need, Permission, Setting};
 
 const fn read() -> Need {
     Need::signed_in().token("read:quotes")
@@ -159,7 +159,11 @@ pub fn area() -> Area {
                     Need::admin_or("create_quotes").token("write:quotes"),
                     api::duplicate,
                 )
-                .get("/api/v1/quotes/{id}/pdf", read(), api::pdf)
+                .get(
+                    "/api/v1/quotes/{id}/pdf",
+                    read().file_money(Money::Prices),
+                    api::pdf,
+                )
                 .post("/api/v1/quotes/{id}/send-email", edit(), api::send_email)
                 // Attachments.
                 .post(
@@ -169,7 +173,9 @@ pub fn area() -> Area {
                 )
                 .get(
                     "/api/v1/quotes/attachments/{attachment_id}/download",
-                    Need::signed_in().token("read:quotes"),
+                    Need::signed_in()
+                        .token("read:quotes")
+                        .file_money_in_handler(Money::Prices),
                     api::download_attachment,
                 )
                 .delete(
@@ -278,7 +284,9 @@ pub fn area() -> Area {
                 )
                 .post(
                     "/api/v1/quote-pdf-layout/preview",
-                    Need::admin_or("manage_settings").takes(LAYOUT_MONEY),
+                    Need::admin_or("manage_settings")
+                        .takes(LAYOUT_MONEY)
+                        .file_money(Money::Prices),
                     api::layout_preview,
                 )
                 // Client portal quote pages.

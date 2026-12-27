@@ -167,13 +167,6 @@ pub async fn issue(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
 
 pub async fn pdf_download(c: Ctx, Path(id): Path<i64>) -> Result<Response> {
     let user = c.user()?;
-    if !user.see_prices() {
-        return Err(Error::new(
-            StatusCode::FORBIDDEN,
-            "forbidden",
-            "You may not see prices, so the credit note PDF cannot be downloaded.",
-        ));
-    }
     let (bytes, number) = c
         .read(move |r| {
             let (note, inv) = store::visible(r, &user, id)?;
@@ -188,13 +181,6 @@ pub async fn pdf_download(c: Ctx, Path(id): Path<i64>) -> Result<Response> {
 
 pub async fn ubl_download(c: Ctx, Path(id): Path<i64>) -> Result<Response> {
     let user = c.user()?;
-    if !user.see_prices() {
-        return Err(Error::new(
-            StatusCode::FORBIDDEN,
-            "forbidden",
-            "You may not see prices, so the credit note UBL XML cannot be downloaded.",
-        ));
-    }
     let (bytes, number) = c
         .read(move |r| {
             let (note, inv) = store::visible(r, &user, id)?;
@@ -208,13 +194,6 @@ pub async fn ubl_download(c: Ctx, Path(id): Path<i64>) -> Result<Response> {
 
 pub async fn fatturapa_download(c: Ctx, Path(id): Path<i64>) -> Result<Response> {
     let user = c.user()?;
-    if !user.see_prices() {
-        return Err(Error::new(
-            StatusCode::FORBIDDEN,
-            "forbidden",
-            "You may not see prices, so the credit note FatturaPA XML cannot be downloaded.",
-        ));
-    }
     let (bytes, filename) = c
         .read(move |r| {
             let (note, inv) = store::visible(r, &user, id)?;

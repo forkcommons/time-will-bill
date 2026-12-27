@@ -8,7 +8,7 @@ pub mod render;
 pub mod store;
 pub mod templates;
 
-use twb_core::{Area, Need, Setting};
+use twb_core::{Area, Money, Need, Setting};
 
 const fn manage() -> Need {
     Need::perm("manage_settings").token("admin:all")
@@ -89,7 +89,7 @@ pub fn area() -> Area {
             )
             .post(
                 "/api/v1/invoice-pdf-templates/{page_size}/preview",
-                manage().takes(DESIGN_MONEY),
+                manage().takes(DESIGN_MONEY).file_money(Money::Prices),
                 api::preview_pdf_template,
             )
             .post(
@@ -97,7 +97,11 @@ pub fn area() -> Area {
                 manage(),
                 api::reset_pdf_template,
             )
-            .post("/api/v1/bill-design/preview", manage(), api::preview_look)
+            .post(
+                "/api/v1/bill-design/preview",
+                manage().file_money(Money::Prices),
+                api::preview_look,
+            )
             .get(
                 "/api/v1/invoice-look-templates",
                 manage(),
@@ -150,7 +154,7 @@ pub fn area() -> Area {
             )
             .post(
                 "/api/v1/invoice-look-templates/preview-pdf",
-                manage(),
+                manage().file_money(Money::Prices),
                 api::preview_html_pdf,
             )
             .get(

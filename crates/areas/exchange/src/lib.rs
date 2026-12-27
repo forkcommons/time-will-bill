@@ -10,7 +10,7 @@ pub mod reports;
 pub mod rules;
 pub mod sheet;
 
-use twb_core::{Area, Need, Setting};
+use twb_core::{Area, Money, Need, Setting};
 
 /// Price names that a column mapping carries as keys (the value is a column number, not a price).
 const IMPORT_FIELDS: &[&str] = &[
@@ -58,7 +58,11 @@ pub fn area() -> Area {
                 reports_read(),
                 api::export_unpaid_hours,
             )
-            .get("/api/v1/exports/profit", Need::admin(), api::export_profit)
+            .get(
+                "/api/v1/exports/profit",
+                Need::admin().file_money(Money::PricesAndCosts),
+                api::export_profit,
+            )
             .get(
                 "/api/v1/exports/summary.pdf",
                 reports_read(),
@@ -71,7 +75,7 @@ pub fn area() -> Area {
             )
             .get(
                 "/api/v1/exports/{id}/download",
-                reports_read(),
+                reports_read().file_money_in_handler(Money::PricesAndCosts),
                 api::export_download,
             )
             .get("/api/v1/exports/{id}", reports_read(), api::export_get)

@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, Card, ErrorBox, Form, LinkButton, Loading, PageHead, Stack, t, useToast, type Field, type Values } from "../../kit";
+import { useSees, api, Card, ErrorBox, Form, LinkButton, Loading, PageHead, Stack, t, useToast, type Field, type Values } from "../../kit";
 
 const settingsApi = "/api/v1/settings/datev";
 
@@ -11,6 +11,7 @@ const fields = (): Field[] => [
 ];
 
 export default function Datev() {
+  const sees = useSees();
   const client = useQueryClient();
   const toast = useToast();
   const q = useQuery({ queryKey: ["settings", "datev"], queryFn: () => api.get<Values>(settingsApi) });
@@ -21,7 +22,7 @@ export default function Datev() {
         title={t("DATEV export")}
         sub={t("DATEV uses a file export (EXTF Buchungsstapel). Generate a CSV for sales bills that are sent or paid.")}
         back={{ to: "/einvoice", label: t("E-invoices") }}
-        actions={<a className="btn primary" href="/api/v1/datev/export.csv" download>{t("Download DATEV CSV")}</a>}
+        actions={sees.prices && <a className="btn primary" href="/api/v1/datev/export.csv" download>{t("Download DATEV CSV")}</a>}
       />
       <Card title={t("Firm data and accounts")}>
         <Form

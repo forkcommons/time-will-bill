@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import {
+import { useSees,
   api, Button, Card, Dialog, ErrorBox, Facts, Form, Loading, PageHead, Row, Stack, t, toFormData, useToast,
   type Values,
 } from "../../kit";
@@ -140,6 +140,7 @@ const palette = (): { key: string; label: string; make: (x: number, y: number) =
 };
 
 function Designer({ size, template, onSaved }: { size: string; template: QuotePdfTemplate; onSaved: () => void }) {
+  const sees = useSees();
   const toast = useToast();
   const initialJson = (template.template_json ?? {}) as { page?: PageInfo; elements?: Omit<DesignElement, "id">[] };
   const [page, setPage] = useState<PageInfo>(initialJson.page ?? { size, margin: { top: 20, right: 20, bottom: 20, left: 20 } });
@@ -649,7 +650,7 @@ function Designer({ size, template, onSaved }: { size: string; template: QuotePd
             <a className="btn" href={`${layoutApi}/export-json/${encodeURIComponent(size)}`} download>{t("Export JSON")}</a>
             <Button onClick={() => setImportOpen(true)}>{t("Import JSON")}</Button>
             <Button onClick={() => setShowCode(true)}>{t("View Code")}</Button>
-            <Button onClick={() => void preview()}>{t("Generate Preview")}</Button>
+            {sees.prices && <Button onClick={() => void preview()}>{t("Generate Preview")}</Button>}
             <Button variant="danger" onClick={() => void resetLayout()}>{t("Reset")}</Button>
           </Row>
         </Form>

@@ -280,5 +280,198 @@
       }
     ]
   },
+  "reports": {
+    "budgets": {
+      "critical": 0,
+      "healthy": 0,
+      "over_budget": 0,
+      "projects": [],
+      "total_budget": "0.00",
+      "total_consumed": "0.00",
+      "total_projects": 0,
+      "warning": 0
+    },
+    "expenses": {
+      "by_category": [],
+      "by_project": [],
+      "by_user": [],
+      "count": 0,
+      "total_amount": "0.00"
+    },
+    "payments": {
+      "rows": [
+        {
+          "amount": "100.00",
+          "bill": "b1",
+          "date": "2026-06-20",
+          "method": "bank_transfer",
+          "status": "completed"
+        }
+      ],
+      "stats": {
+        "by_method": {
+          "bank_transfer": {
+            "amount": "100.00",
+            "count": 1
+          }
+        },
+        "by_month": {
+          "2026-06": {
+            "amount": "100.00",
+            "count": 1
+          }
+        },
+        "by_status": {
+          "completed": {
+            "amount": "100.00",
+            "count": 1
+          }
+        },
+        "total_amount": "100.00",
+        "total_fees": "0.00",
+        "total_net": "100.00",
+        "total_payments": 1
+      }
+    },
+    "profit": {
+      "rows": [
+        {
+          "expenses": "0.00",
+          "labor_cost": "0.00",
+          "margin": "200.00",
+          "margin_percent": "100.00",
+          "project_costs": "0.00",
+          "project_name": "P",
+          "revenue": "100.00",
+          "total_cost": "0.00",
+          "unknown_cost_hours": "2.00",
+          "work_value": "200.00"
+        }
+      ],
+      "totals": {
+        "expenses": "0.00",
+        "labor_cost": "0.00",
+        "margin": "200.00",
+        "margin_percent": "100.00",
+        "project_costs": "0.00",
+        "revenue": "100.00",
+        "total_cost": "0.00",
+        "unknown_cost_hours": "2.00",
+        "work_value": "200.00"
+      }
+    },
+    "receivables": {
+      "as_of": "2026-06-15",
+      "invoice_count": 0,
+      "rows": [],
+      "total_open_amount": null,
+      "totals": []
+    },
+    "tax_summary": {
+      "rows": [
+        {
+          "amount": "0.00",
+          "compound": false,
+          "kind": "first",
+          "rate": "0",
+          "taxable": "200.00"
+        }
+      ],
+      "total_amount": "0.00",
+      "total_taxable": "200.00"
+    },
+    "time": {
+      "client": {
+        "billable_amount": "200.00",
+        "billable_hours": "2.00",
+        "entry_count": 2,
+        "non_billable_hours": "0.00",
+        "rows": [
+          {
+            "billable_amount": "200.00",
+            "billable_hours": "2.00",
+            "entry_count": 2,
+            "name": "Acme",
+            "non_billable_hours": "0.00",
+            "total_hours": "2.00"
+          }
+        ],
+        "total_hours": "2.00"
+      },
+      "person": {
+        "billable_amount": "200.00",
+        "billable_hours": "2.00",
+        "entry_count": 2,
+        "non_billable_hours": "0.00",
+        "rows": [
+          {
+            "billable_amount": "200.00",
+            "billable_hours": "2.00",
+            "entry_count": 2,
+            "key": "ana",
+            "name": "Ana",
+            "non_billable_hours": "0.00",
+            "total_hours": "2.00"
+          }
+        ],
+        "total_hours": "2.00"
+      },
+      "project": {
+        "billable_amount": "200.00",
+        "billable_hours": "2.00",
+        "entry_count": 2,
+        "non_billable_hours": "0.00",
+        "rows": [
+          {
+            "billable_amount": "200.00",
+            "billable_hours": "2.00",
+            "entry_count": 2,
+            "key": "p",
+            "name": "P",
+            "non_billable_hours": "0.00",
+            "total_hours": "2.00"
+          }
+        ],
+        "total_hours": "2.00"
+      },
+      "task": {
+        "billable_amount": "200.00",
+        "billable_hours": "2.00",
+        "entry_count": 2,
+        "non_billable_hours": "0.00",
+        "rows": [
+          {
+            "billable_amount": "200.00",
+            "billable_hours": "2.00",
+            "entry_count": 2,
+            "key": null,
+            "name": "No task",
+            "non_billable_hours": "0.00",
+            "total_hours": "2.00"
+          }
+        ],
+        "total_hours": "2.00"
+      }
+    },
+    "uninvoiced": {
+      "currency": "EUR",
+      "pending_approval_count": 0,
+      "projects": [
+        {
+          "amount": "100.00",
+          "client_key": "acme",
+          "client_name": "Acme",
+          "entry_count": 1,
+          "hourly_rate": "100",
+          "hours": "1.00",
+          "key": "p",
+          "project_name": "P"
+        }
+      ],
+      "total_amount": "100.00",
+      "total_hours": "1.00",
+      "warning": null
+    }
+  },
   "scenario": "payments_draft_entries"
 }

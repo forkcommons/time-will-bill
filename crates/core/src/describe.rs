@@ -39,6 +39,8 @@ pub fn describe(areas: Vec<Area>) -> Result<Value> {
                    "module": route.need.module,
                    "shows": route.need.shows, "takes": route.need.takes,
                    "client": route.need.client,
+                   "file_money": route.need.file_money.map(crate::registry::Money::text),
+                   "file_money_in_handler": route.need.file_money_in_handler,
                    "idempotency": route.need.idempotency})
         })
         .collect();
