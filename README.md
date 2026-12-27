@@ -1,5 +1,7 @@
 # Time Will Bill
 
+> Picking up the work? Start with `HANDOFF.md` in the private repo `forkcommons/time-and-billing-notes`. This branch (`rebuild`) is the new program; branch `main` is the old one.
+
 Time tracking and billing that you run yourself. **Being built again; do not use yet.**
 
 ## Stack
