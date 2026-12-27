@@ -147,17 +147,17 @@ async fn a_person_without_see_prices_cannot_send_a_price_or_cost_into_a_handler(
 
     // A null value under a taken key is taken out too, so it leaves the saved value.
     let kept_null = viewer
-        .post(
-            "/api/v1/probe/takes",
-            json!({"name": "x", "amount": null}),
-        )
+        .post("/api/v1/probe/takes", json!({"name": "x", "amount": null}))
         .await;
     assert_eq!(kept_null.status, 200, "{}", kept_null.json);
     assert_eq!(raw(&kept_null), json!({"name": "x"}));
 
     // `shows` is for replies only: it does not let a request set the key.
     let shows = viewer
-        .post("/api/v1/probe/shows", json!({"name": "x", "hourly_rate": 5}))
+        .post(
+            "/api/v1/probe/shows",
+            json!({"name": "x", "hourly_rate": 5}),
+        )
         .await;
     refused(&shows, "hourly_rate");
 }
@@ -252,7 +252,10 @@ async fn hidden_keys_are_checked_in_forms_and_uploads_too() {
         .collect();
     assert_eq!(fields, vec!["amount", "name"]);
 
-    let other_body = multipart(boundary, &[("name", "x"), ("amount", "10"), ("margin", "3")]);
+    let other_body = multipart(
+        boundary,
+        &[("name", "x"), ("amount", "10"), ("margin", "3")],
+    );
     let other = viewer
         .send(
             Method::POST,

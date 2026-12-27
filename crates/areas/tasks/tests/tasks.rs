@@ -821,7 +821,11 @@ async fn hidden_prices_stay_hidden_and_only_project_editors_set_rates() {
         )
         .await;
     assert_eq!(refused.status, 403, "{}", refused.json);
-    assert_eq!(refused.json["code"], "price_not_allowed", "{}", refused.json);
+    assert_eq!(
+        refused.json["code"], "price_not_allowed",
+        "{}",
+        refused.json
+    );
     let own = make_task(&w.ann, w.project, json!({"name": "Own"})).await;
     let own_detail = w.ann.get(&format!("{API}/{own}")).await;
     assert_eq!(own_detail.json["task"]["hourly_rate"], Value::Null);

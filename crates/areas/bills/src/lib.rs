@@ -59,6 +59,7 @@ pub fn area() -> Area {
         .settings_page("bills", &["ui_show_invoices", "ui_show_invoice_approvals"])
         .price_keys(&[
             "subtotal",
+            "amount",
             "tax2_amount",
             "amount_paid",
             "outstanding",
@@ -72,11 +73,7 @@ pub fn area() -> Area {
         ])
         .routes(|r| {
             r.get("/api/v1/invoices", read(), api::list)
-                .post(
-                    "/api/v1/invoices",
-                    write().takes(BILL_MONEY),
-                    api::create,
-                )
+                .post("/api/v1/invoices", write().takes(BILL_MONEY), api::create)
                 .get("/api/v1/invoices/export", read(), api::export)
                 .get(
                     "/api/v1/invoices/number-preview",
@@ -113,8 +110,16 @@ pub fn area() -> Area {
                     api::assign_series,
                 )
                 .get("/api/v1/invoices/{id}", read(), api::get)
-                .put("/api/v1/invoices/{id}", write().takes(DISCOUNT), api::update)
-                .patch("/api/v1/invoices/{id}", write().takes(DISCOUNT), api::update)
+                .put(
+                    "/api/v1/invoices/{id}",
+                    write().takes(DISCOUNT),
+                    api::update,
+                )
+                .patch(
+                    "/api/v1/invoices/{id}",
+                    write().takes(DISCOUNT),
+                    api::update,
+                )
                 .delete("/api/v1/invoices/{id}", write(), api::cancel_door)
                 .post("/api/v1/invoices/{id}/delete", write(), api::delete_draft)
                 .post(

@@ -39,6 +39,7 @@ pub fn area() -> Area {
             ),
             Setting::bool("ui_show_payments", true, "Show Payments in the menu").person(),
         ])
+        .price_keys(&["amount"])
         .routes(|r| {
             r.get("/api/v1/payments", read(), api::list)
                 .post("/api/v1/payments", write().takes(TYPED), api::create)

@@ -31,6 +31,15 @@ pub fn area() -> Area {
             "CN",
             "Credit note number prefix",
         )])
+        .price_keys(&[
+            "amount",
+            "subtotal",
+            "tax_amount",
+            "tax2_amount",
+            "total_amount",
+            "unit_price",
+            "discount_amount",
+        ])
         .routes(|r| {
             r.get("/api/v1/credit-notes", read(), api::list)
                 .post("/api/v1/credit-notes", write().takes(TYPED), api::create)

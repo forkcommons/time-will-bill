@@ -812,8 +812,11 @@ async fn every_write_door_of_describe_refuses_a_hidden_price_key_it_does_not_tak
             continue;
         }
         let path = route["path"].as_str().unwrap();
-        // A streamed backup upload: the handler reads the file itself; it carries no JSON keys.
-        if path == "/api/v1/backups/restore" {
+        // An open door has no signed-in person for the price rights to apply to.
+        if route["need"]
+            .as_str()
+            .is_some_and(|need| need.starts_with("public:"))
+        {
             continue;
         }
         let takes: Vec<&str> = route["takes"]

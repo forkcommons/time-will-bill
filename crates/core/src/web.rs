@@ -393,10 +393,11 @@ fn check_keys(
                     }
                     continue;
                 }
-                let value = map.remove(&key).unwrap_or(Value::Null);
+                let mut value = map.remove(&key).unwrap_or(Value::Null);
                 changed = true;
                 if takes.contains(&key.as_str()) {
                     if !blank(&value) {
+                        check_keys(&mut value, hidden, takes, taken);
                         map.insert(key, value);
                     }
                 } else if !blank(&value) {
@@ -431,18 +432,26 @@ fn single_id(path: &str) -> Option<i64> {
 }
 
 /// True when this hidden value equals the value saved in the row of this path. Only a path with
-/// one number is looked at; else there is no single saved row to compare with.
-fn same_as_saved(r: &Reader, key: &str, value: &Value, id: i64) -> Result<bool> {
+/// one number is looked at, and only a table named by a part of the path; else there is no single
+/// saved row to compare with.
+fn same_as_saved(r: &Reader, key: &str, value: &Value, id: i64, path: &str) -> Result<bool> {
+    let named: HashSet<String> = path
+        .split('/')
+        .filter(|part| !part.is_empty())
+        .map(|part| part.replace('-', "_"))
+        .collect();
     let tables = twb_schema::tables(r).map_err(Error::internal)?;
     let wanted = serde_json::from_value::<crate::Dec4>(value.clone()).ok();
     for (table, columns) in tables {
+        if !named.contains(&table) {
+            continue;
+        }
         if !columns.iter().any(|c| c == key) || !columns.iter().any(|c| c == "id") {
             continue;
         }
         let sql = format!("SELECT \"{key}\" FROM \"{table}\" WHERE id = ?1");
-        let stored: Option<rusqlite::types::Value> = r
-            .query_row(&sql, [id], |row| row.get(0))
-            .optional()?;
+        let stored: Option<rusqlite::types::Value> =
+            r.query_row(&sql, [id], |row| row.get(0)).optional()?;
         let Some(stored) = stored else {
             continue;
         };
@@ -469,8 +478,9 @@ async fn same_as_saved_row(app: &App, key: &str, value: &Value, path: &str) -> R
     let Some(id) = single_id(path) else {
         return Ok(false);
     };
-    let (key, value) = (key.to_owned(), value.clone());
-    app.read(move |r| same_as_saved(r, &key, &value, id)).await
+    let (key, value, path) = (key.to_owned(), value.clone(), path.to_owned());
+    app.read(move |r| same_as_saved(r, &key, &value, id, &path))
+        .await
 }
 
 fn price_error(keys: &[String]) -> Error {
@@ -510,7 +520,7 @@ async fn check_hidden_body(
     if !refused.is_empty() {
         return Err(price_error(&refused));
     }
-    if checked.bytes.is_none() && !checked.taken.is_empty() {
+    if checked.bytes.is_none() {
         return Err(Error::internal("a request body could not be rewritten"));
     }
     Ok(checked.bytes.take())
@@ -1038,7 +1048,6 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
             *request.method(),
             Method::GET | Method::HEAD | Method::OPTIONS
         )
-        && !need.streamed_body
         && (!person.see_prices() || !person.see_costs())
     {
         let content_type = header_text(request.headers(), "content-type")
@@ -1048,22 +1057,29 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
             .unwrap_or("")
             .trim()
             .to_ascii_lowercase();
-        let path = request.uri().path().to_owned();
-        let (parts, body) = request.into_parts();
-        let bytes = to_bytes(body, MAX_BODY)
-            .await
-            .map_err(Error::internal)?
-            .to_vec();
-        let changed = check_hidden_body(&app, person, need.takes, &path, &bytes, &content_type)
-            .await?;
-        request = match changed {
-            Some(changed) => {
-                let mut parts = parts;
-                parts.headers.remove(header::CONTENT_LENGTH);
-                axum::extract::Request::from_parts(parts, Body::from(changed))
-            }
-            None => axum::extract::Request::from_parts(parts, Body::from(bytes)),
-        };
+        let json_or_form = content_type == "application/json"
+            || content_type.ends_with("+json")
+            || content_type == "application/x-www-form-urlencoded";
+        // A streamed body that is an upload is left to its handler and to the `Upload` extractor;
+        // JSON and form bodies are small and are checked here too.
+        if !need.streamed_body || json_or_form {
+            let path = request.uri().path().to_owned();
+            let (parts, body) = request.into_parts();
+            let bytes = to_bytes(body, MAX_BODY)
+                .await
+                .map_err(Error::internal)?
+                .to_vec();
+            let changed =
+                check_hidden_body(&app, person, need.takes, &path, &bytes, &content_type).await?;
+            request = match changed {
+                Some(changed) => {
+                    let mut parts = parts;
+                    parts.headers.remove(header::CONTENT_LENGTH);
+                    axum::extract::Request::from_parts(parts, Body::from(changed))
+                }
+                None => axum::extract::Request::from_parts(parts, Body::from(bytes)),
+            };
+        }
     }
 
     // A door that asks for it replays the saved reply of an API key when the same `Idempotency-Key`
