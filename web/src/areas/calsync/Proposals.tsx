@@ -79,7 +79,7 @@ export default function Proposals() {
               <LinkButton to="/calendar/proposals">{t("Show all calendars")}</LinkButton>
             )}
             <LinkButton to="/calendar/integrations">{t("Calendar Integrations")}</LinkButton>
-            <Button variant="primary" disabled={proposedCount === 0} onClick={() => void acceptAll()}>
+            <Button variant="primary" disabled={proposedCount === 0} title={proposedCount === 0 ? t("There is nothing to accept") : undefined} onClick={() => void acceptAll()}>
               {t("Accept all")}
             </Button>
           </>

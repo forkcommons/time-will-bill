@@ -1,13 +1,14 @@
-// For `npm run walk` against a running program: a column behind /kanban/columns/1/edit.
-// Columns need no project; the first global column gets id 1 unless the board made its defaults first.
-export async function seed(post: (path: string, body: unknown) => Promise<{ status(): number }>) {
-  const reply = await post("/api/v1/kanban/columns", {
+// One board column.
+import type { WalkOffice } from "../../app/walk-kit.ts";
+
+export async function seed(o: WalkOffice) {
+  // As a person would: opening the board first makes the four usual columns.
+  await o.need(await o.get("/api/v1/kanban/board"), "reading the board");
+  const id = await o.make("the column", "/api/v1/kanban/columns", {
     key: "walk_review",
     label: "Walk review",
     icon: "fas fa-user-check",
     color: "info",
-  });
-  if (![201, 409].includes(reply.status())) {
-    throw new Error(`kanban: seeding failed with ${reply.status()}`);
-  }
+  }, "column", "id");
+  o.sample("/kanban/columns/1/edit", id);
 }

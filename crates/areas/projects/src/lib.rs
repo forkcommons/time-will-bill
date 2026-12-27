@@ -102,6 +102,7 @@ pub fn area() -> Area {
             "goods_billable_total",
         ])
         .cost_keys(&["total_costs", "total_billable_costs", "billable_costs"])
+        .on_in_tx("client.non_billable", store::on_client_non_billable)
 }
 
 /// May this person track time on this project? (Line 43.)

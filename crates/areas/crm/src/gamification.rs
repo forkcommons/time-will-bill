@@ -79,6 +79,37 @@ pub fn first_active_board(r: &Reader) -> Result<Option<Leaderboard>> {
     .optional()?)
 }
 
+/// Creates a leaderboard row (the leaderboard area's admin door calls this).
+pub fn create_board(
+    tx: &Tx,
+    name: &str,
+    description: Option<&str>,
+    leaderboard_type: &str,
+    period: &str,
+) -> Result<Leaderboard> {
+    let now = tx.now();
+    tx.execute(
+        "INSERT INTO leaderboards (name, description, leaderboard_type, period, scope, config,
+             is_active, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, 'global', NULL, 1, ?5, ?5)",
+        params![name, description, leaderboard_type, period, now],
+    )?;
+    let id = tx.last_insert_rowid();
+    find_board(tx, id)?.ok_or_else(|| Error::internal("leaderboard vanished"))
+}
+
+/// Turns a leaderboard on or off (the leaderboard area's admin door calls this).
+pub fn set_board_active(tx: &Tx, id: i64, active: bool) -> Result<Option<Leaderboard>> {
+    if find_board(tx, id)?.is_none() {
+        return Ok(None);
+    }
+    tx.execute(
+        "UPDATE leaderboards SET is_active = ?1, updated_at = ?2 WHERE id = ?3",
+        params![active, tx.now(), id],
+    )?;
+    find_board(tx, id)
+}
+
 /// The old `ensure_default_gamification_data` for the leaderboard it made: "Weekly Hours", when
 /// there is none with that name. (The default badges belong to the leaderboard area.)
 pub fn ensure_default_board(tx: &Tx) -> Result<()> {

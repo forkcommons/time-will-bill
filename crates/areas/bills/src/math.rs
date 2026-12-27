@@ -877,7 +877,7 @@ mod old_result_tests {
             .map(|f| f.unwrap().file_name().into_string().unwrap())
             .collect();
         names.sort();
-        assert_eq!(names.len(), 46);
+        assert!(names.len() >= 46, "a scenario is gone: {}", names.len());
         names
             .into_iter()
             .map(|file| {

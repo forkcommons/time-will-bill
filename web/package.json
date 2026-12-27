@@ -12,7 +12,8 @@
     "build": "tsc -p tsconfig.json && vite build && node scripts/size.mjs",
     "check": "node scripts/check.mjs",
     "texts": "node scripts/texts.mjs",
-    "walk": "node scripts/walk.mjs"
+    "walk": "node scripts/walk.mjs",
+    "walk:real": "node scripts/walk-real.mjs"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.10",

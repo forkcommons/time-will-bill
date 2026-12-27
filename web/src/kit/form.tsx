@@ -373,7 +373,7 @@ export function Form({ fields, values, onSubmit, submitLabel, cancelLabel, onCan
             {control(field, id)}
             {field.presets && (
               <div className="row presets">
-                {field.presets.map((p) => <Button key={p.value} small onClick={() => set(field.name, p.value)}>{p.label}</Button>)}
+                {field.presets.map((p) => <Button key={p.value} small aria-pressed={String(state[field.name] ?? "") === p.value} onClick={() => set(field.name, p.value)}>{p.label}</Button>)}
               </div>
             )}
             {field.suggest && (

@@ -84,6 +84,15 @@ fn with_savepoint<T>(tx: &Tx, name: &'static str, work: impl FnOnce() -> Result<
     }
 }
 
+/// Removes the stock allocations of a deleted project (project delete hook; stock owns the table).
+pub fn delete_for_project(tx: &Tx, project_id: i64) -> Result<()> {
+    tx.execute(
+        "DELETE FROM project_stock_allocations WHERE project_id = ?1",
+        [project_id],
+    )?;
+    Ok(())
+}
+
 pub fn find(r: &Reader, id: i64) -> Result<Option<Reservation>> {
     let now = r.now();
     Ok(

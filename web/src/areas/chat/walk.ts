@@ -1,5 +1,7 @@
-// For `npm run walk` against a running program: the channel behind the sample address /chat/channels/1.
-export async function seed(post: (path: string, body: unknown) => Promise<{ status(): number }>) {
-  const created = await post("/api/chat/channels", { name: "Walk channel", description: "Made by the walk." });
-  if (![201, 409].includes(created.status())) throw new Error(`chat: seeding failed with ${created.status()}`);
+// One chat channel.
+import type { WalkOffice } from "../../app/walk-kit.ts";
+
+export async function seed(o: WalkOffice) {
+  const id = await o.make("the channel", "/api/chat/channels", { name: "Walk channel", description: "Made by the walk." }, "channel", "id");
+  o.sample("/chat/channels/1", id);
 }

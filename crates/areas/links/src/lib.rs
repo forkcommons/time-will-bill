@@ -478,6 +478,14 @@ pub fn area() -> Area {
         .listen("invoice.paid", zapier::on_event)
         .listen("client.created", zapier::on_event)
         .listen("time_entry.created", zapier::on_event)
+        .on_in_tx(
+            "integration.slack_attendance.ensure",
+            store::on_slack_attendance_ensure,
+        )
+        .on_in_tx(
+            "integration.slack_attendance.save",
+            store::on_slack_attendance_save,
+        )
         .listen("time_entry.stopped", zapier::on_event)
 }
 

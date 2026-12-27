@@ -3,7 +3,7 @@ use std::time::{Duration, SystemTime};
 
 use twb_core::axum::http::Method;
 use twb_core::files::Rules;
-use twb_core::rusqlite::Connection;
+use twb_core::rusqlite::{Connection, params};
 use twb_core::serde_json::{Value, json};
 use twb_core::testing::{Client, TestApp};
 use twb_core::{Dec4, User};
@@ -1116,4 +1116,171 @@ async fn a_company_sign_in_office_downloads_the_secret_key_after_a_fresh_sign_in
     let old = fresh.post("/api/v1/backups/secret-key", json!({})).await;
     assert_eq!(old.status, 403, "{}", old.json);
     assert_eq!(old.json["code"], "fresh_sign_in_required");
+}
+
+async fn service_app() -> TestApp {
+    TestApp::new(vec![
+        twb_backup::area(),
+        twb_users::area(),
+        twb_links::area(),
+        twb_calsync::area(),
+    ])
+    .await
+}
+
+#[tokio::test]
+async fn service_screens_say_enter_again_after_a_restore_without_the_key() {
+    let app = service_app().await;
+    let admin = app.admin().await;
+    let admin_id = admin.user_id;
+    let now = "2026-03-04T10:00:00Z";
+    let (integration_id, calendar_id, gateway_id) = app
+        .write(move |tx| {
+            let sealed_secret = tx.seal("slack-secret")?;
+            let config =
+                json!({"sync_invoices": true, "webhook_secret": sealed_secret}).to_string();
+            tx.execute(
+                "INSERT INTO integrations (name, provider, is_global, is_active, config,
+                     last_sync_status, last_error, created_at, updated_at)
+                 VALUES ('Slack', 'slack', 1, 1, ?1, 'success', 'old error', ?2, ?2)",
+                params![config, now],
+            )?;
+            let integration_id = tx.last_insert_rowid();
+            let access = tx.seal("access-token")?;
+            tx.execute(
+                "INSERT INTO integration_credentials (integration_id, access_token, refresh_token,
+                     token_type, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, 'Bearer', ?4, ?4)",
+                params![integration_id, access, access, now],
+            )?;
+            let calendar_token = tx.seal("calendar-token")?;
+            tx.execute(
+                "INSERT INTO calendar_integrations (user_id, provider, access_token, refresh_token,
+                     sync_settings, is_active, last_sync_status, created_at, updated_at)
+                 VALUES (?1, 'google', ?2, ?2, '{}', 1, 'success', ?3, ?3)",
+                params![admin_id, calendar_token, now],
+            )?;
+            let calendar_id = tx.last_insert_rowid();
+            let gateway_config = tx.seal(&json!({"api_key": "sk_test"}).to_string())?;
+            tx.execute(
+                "INSERT INTO payment_gateways (name, provider, config, is_active, is_test_mode,
+                     created_at, updated_at)
+                 VALUES ('Stripe', 'stripe', ?1, 1, 1, ?2, ?2)",
+                params![gateway_config, now],
+            )?;
+            let gateway_id = tx.last_insert_rowid();
+            Ok((integration_id, calendar_id, gateway_id))
+        })
+        .await;
+
+    let created = admin.post("/api/v1/backups", json!({})).await;
+    assert_eq!(created.status, 201, "{}", created.json);
+    let archive = std::fs::read(created.json["backup_path"].as_str().unwrap()).unwrap();
+
+    app.app.replace_secret_key(&[5u8; 32]).unwrap();
+    let (content_type, body) = multipart_flag(&archive, true);
+    let restored = admin
+        .send(Method::POST, "/api/v1/backups/restore", &content_type, body)
+        .await;
+    assert_eq!(restored.status, 200, "{}", restored.json);
+    let enter: Vec<String> = restored.json["enter_again"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap().to_owned())
+        .collect();
+    assert!(
+        enter.iter().any(|s| s == "Service connections"),
+        "{enter:?}"
+    );
+    assert!(
+        enter.iter().any(|s| s == "Calendar connections"),
+        "{enter:?}"
+    );
+    assert!(enter.iter().any(|s| s == "Payment gateways"), "{enter:?}");
+
+    // The secrets of the services cannot be opened any more, so they are empty and the rows wait.
+    let (config, active, status, last_error): (String, i64, Option<String>, Option<String>) =
+        app.read(move |r| {
+            Ok(r.query_row(
+                "SELECT config, is_active, last_sync_status, last_error FROM integrations WHERE id = ?1",
+                [integration_id],
+                |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?, x.get(3)?)),
+            )?)
+        })
+        .await;
+    let parsed: Value = serde_json::from_str(&config).unwrap();
+    assert_eq!(parsed["sync_invoices"], true);
+    assert_eq!(parsed["webhook_secret"], "");
+    assert_eq!(active, 0);
+    assert_eq!(status.as_deref(), Some("enter_again"));
+    assert_eq!(last_error, None);
+    let (access, refresh): (Option<String>, Option<String>) = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT access_token, refresh_token FROM integration_credentials
+                 WHERE integration_id = ?1 ORDER BY id LIMIT 1",
+                [integration_id],
+                |x| Ok((x.get(0)?, x.get(1)?)),
+            )?)
+        })
+        .await;
+    assert_eq!(access, None);
+    assert_eq!(refresh, None);
+    let (cal_access, cal_active, cal_status): (String, i64, Option<String>) = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT access_token, is_active, last_sync_status FROM calendar_integrations WHERE id = ?1",
+                [calendar_id],
+                |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?)),
+            )?)
+        })
+        .await;
+    assert_eq!(cal_access, "");
+    assert_eq!(cal_active, 0);
+    assert_eq!(cal_status.as_deref(), Some("enter_again"));
+    let (gateway_config, gateway_active): (String, i64) = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT config, is_active FROM payment_gateways WHERE id = ?1",
+                [gateway_id],
+                |x| Ok((x.get(0)?, x.get(1)?)),
+            )?)
+        })
+        .await;
+    assert_eq!(gateway_config, "{}");
+    assert_eq!(gateway_active, 0);
+
+    // The service screens answer without an error and say "enter again".
+    let detail = admin
+        .get(&format!("/api/v1/integrations/{integration_id}"))
+        .await;
+    assert_eq!(detail.status, 200, "{}", detail.json);
+    assert_eq!(
+        detail.json["integration"]["last_sync_status"],
+        "enter_again"
+    );
+    assert_eq!(detail.json["integration"]["is_active"], false);
+    assert_eq!(
+        detail.json["credentials"]["has_access_token"], false,
+        "{}",
+        detail.json
+    );
+    let list = admin.get("/api/v1/integrations").await;
+    assert_eq!(list.status, 200, "{}", list.json);
+    let health = admin.get("/api/v1/integrations/health").await;
+    assert_eq!(health.status, 200, "{}", health.json);
+    let manage = admin.get("/api/v1/integrations/slack/manage").await;
+    assert_eq!(manage.status, 200, "{}", manage.json);
+    let calendar = admin
+        .get(&format!("/api/v1/calendar-integrations/{calendar_id}"))
+        .await;
+    assert_eq!(calendar.status, 200, "{}", calendar.json);
+    assert_eq!(
+        calendar.json["integration"]["last_sync_status"],
+        "enter_again"
+    );
+    assert_eq!(calendar.json["integration"]["is_active"], false);
+    let calendars = admin.get("/api/v1/calendar-integrations").await;
+    assert_eq!(calendars.status, 200, "{}", calendars.json);
 }

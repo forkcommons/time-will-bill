@@ -286,6 +286,7 @@ pub fn area() -> Area {
             0,
             api::recurring_costs_job,
         ))
+        .on_in_tx("user.purging", costs::on_user_purging)
 }
 
 /// Removes the price rows of a project that is deleted (costs, repeating costs, goods, fees, lines).

@@ -46,6 +46,9 @@ struct Inner {
     unknown_proxies: Mutex<BTreeSet<IpAddr>>,
     mail_sink: Mutex<Option<Sink>>,
     stand_in: Mutex<Option<String>>,
+    /// Extra trusted roots for outside calls in tests only. There is no setting for this.
+    #[cfg(any(test, feature = "testing"))]
+    test_roots: Mutex<Vec<reqwest::Certificate>>,
     /// The hooks that still run after their reply went out.
     pending_hooks: AtomicUsize,
     hooks_done: Notify,
@@ -168,6 +171,8 @@ impl App {
             unknown_proxies: Mutex::default(),
             mail_sink: Mutex::new(None),
             stand_in: Mutex::new(None),
+            #[cfg(any(test, feature = "testing"))]
+            test_roots: Mutex::new(Vec::new()),
             pending_hooks: AtomicUsize::new(0),
             hooks_done: Notify::new(),
             stop_hook_done: AtomicBool::new(false),
@@ -606,6 +611,34 @@ impl App {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clone()
+    }
+
+    /// Trusts one more CA certificate (PEM) for outside calls in this test program only. There is
+    /// no office setting that does this.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn trust_test_ca(&self, pem: &[u8]) -> Result<()> {
+        let certificate = reqwest::Certificate::from_pem(pem)
+            .map_err(|_| Error::invalid("The test CA is not a PEM certificate."))?;
+        self.0
+            .test_roots
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(certificate);
+        Ok(())
+    }
+
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn test_roots(&self) -> Vec<reqwest::Certificate> {
+        self.0
+            .test_roots
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    #[cfg(not(any(test, feature = "testing")))]
+    pub(crate) fn test_roots(&self) -> Vec<reqwest::Certificate> {
+        Vec::new()
     }
 
     #[cfg(any(test, feature = "testing"))]

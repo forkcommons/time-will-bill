@@ -4,7 +4,7 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ToastProvider } from "../../kit/overlay.tsx";
 import { MeContext, type Me } from "../../kit/me.ts";
-import { mockFetch } from "../../../mock/handle.ts";
+import { mockFetch, ok, type MockRoute } from "../../../mock/handle.ts";
 import Approvals from "./Approvals.tsx";
 import Categories from "./Categories.tsx";
 import Create from "./Create.tsx";
@@ -27,8 +27,8 @@ const me: Me = {
   settings: { currency: "EUR", timezone: "UTC" },
 };
 
-const show = (element: React.ReactNode, path = "/", routePath = "*") => {
-  vi.stubGlobal("fetch", mockFetch(mock()));
+const show = (element: React.ReactNode, path = "/", routePath = "*", routes: MockRoute[] = mock()) => {
+  vi.stubGlobal("fetch", mockFetch(routes));
   render(
     <MeContext.Provider value={me}>
       <ToastProvider>
@@ -146,4 +146,29 @@ it("shows the dashboard numbers and recent expenses", async () => {
   expect(await screen.findByText("Pending Approval")).toBeTruthy();
   expect(await screen.findByText("By Category")).toBeTruthy();
   expect(await screen.findByText("Recent Expenses")).toBeTruthy();
+});
+
+it("turns the scan button off with plain words when receipt reading is not set up", async () => {
+  const routes = mock().map((route) =>
+    route[0] === "GET" && route[1] === "/api/v1/expenses/ocr-status"
+      ? (["GET", route[1], () => ok({ available: false })] as MockRoute)
+      : route,
+  );
+  show(<List />, "/", "*", routes);
+  expect(await screen.findByText("Receipt reading is not available")).toBeTruthy();
+  expect(
+    await screen.findByText(
+      "This computer does not have the helper that reads receipt pictures, so the Scan Receipt button is off. Add the expense by hand.",
+    ),
+  ).toBeTruthy();
+  expect((screen.getByRole("button", { name: "Scan Receipt" }) as HTMLButtonElement).disabled).toBe(true);
+  cleanup();
+  show(<Scan />, "/", "*", routes);
+  expect((await screen.findAllByText("Receipt reading is not available")).length).toBeGreaterThan(0);
+  expect(
+    await screen.findByText(
+      "This computer does not have the helper that reads receipt pictures. You can still add the expense by hand.",
+    ),
+  ).toBeTruthy();
+  expect(screen.queryByText(/Tesseract|pytesseract|OCR support/)).toBeNull();
 });

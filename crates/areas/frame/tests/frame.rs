@@ -815,3 +815,18 @@ fn the_base_date_helpers_follow_the_old_calendar() {
     assert_eq!(now.seconds_since(local), 11 * 3600);
     assert_eq!(Instant::parse("2026-03-04T10:00:00Z").unwrap(), now);
 }
+
+#[tokio::test]
+async fn a_time_that_another_area_keeps_per_person_does_not_break_the_notices() {
+    let person_key = Area::new("workday_like").settings(&[Setting::text(
+        "smart_notify_missed_clock_in_at",
+        "",
+        "Time of the reminder to start my workday",
+    )
+    .person()]);
+    let app = TestApp::new(vec![twb_frame::area(), person_key]).await;
+    let ann = app.member().await;
+    let reply = ann.get("/api/v1/notifications").await;
+    assert_eq!(reply.status, 200);
+    assert_eq!(reply.json["meta"]["missed_clock_in_at"], "09:30");
+}

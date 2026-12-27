@@ -21,6 +21,7 @@ export type { ContactChange } from "./ContactChange.ts";
 export type { ContactInput } from "./ContactInput.ts";
 export type { CustomFieldDef } from "./CustomFieldDef.ts";
 export type { CustomFieldsReply } from "./CustomFieldsReply.ts";
+export type { EmailThread } from "./EmailThread.ts";
 export type { ListQuery } from "./ListQuery.ts";
 export type { MessageInput } from "./MessageInput.ts";
 export type { NoteChange } from "./NoteChange.ts";

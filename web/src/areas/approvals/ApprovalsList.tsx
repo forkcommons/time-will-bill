@@ -117,7 +117,7 @@ export default function ApprovalsListPage() {
           <h2>{t("Pending Approvals")}</h2>
           {pending.data && pending.data.approvals.length > 0 && (
             <Row>
-              <Button variant="primary" disabled={selected.length === 0} onClick={() => void approveChosen()}>
+              <Button variant="primary" disabled={selected.length === 0} title={selected.length === 0 ? t("Choose entries first") : undefined} onClick={() => void approveChosen()}>
                 {t("Approve chosen")}
               </Button>
             </Row>

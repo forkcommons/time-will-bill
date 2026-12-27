@@ -19,7 +19,11 @@ async fn add_client(app: &TestApp, name: &str) -> i64 {
 }
 
 fn app_areas() -> Vec<twb_core::Area> {
-    vec![twb_projects::area(), twb_projecttemplates::area()]
+    vec![
+        twb_projects::area(),
+        twb_projecttemplates::area(),
+        twb_tasks::area(),
+    ]
 }
 
 async fn new_template(client: &Client, body: Value) -> i64 {

@@ -34,6 +34,8 @@ const ANALYTICS_API = "/api/v1/analytics";
 
 function ChartCard({ title, data, kind = "bar" }: { title: string; data?: ChartData; kind?: "bar" | "line" }) {
   if (!data) return null;
+  // A figure this person may not see comes as null.
+  if (data.datasets.some((d) => !d.data)) return null;
   const series = data.datasets.map((d) => ({ name: d.label, values: d.data.map(Number) }));
   return (
     <Card title={title}>
@@ -105,7 +107,7 @@ export default function AnalyticsPage() {
       <ChartCard title={t("Hours by project")} data={byProject.data} />
       <ChartCard title={t("Billable vs non-billable")} data={billable.data} />
       <ChartCard title={t("Weekly trends")} data={trends.data} kind="line" />
-      {efficiency.data && (
+      {efficiency.data && efficiency.data.datasets.every((d) => d.data) && (
         <Card title={t("Project efficiency")}>
           <BarChart
             label={t("Project efficiency")}
@@ -114,7 +116,7 @@ export default function AnalyticsPage() {
           />
         </Card>
       )}
-      {revenue.data && (
+      {revenue.data && revenue.data.project_revenue && (
         <Card title={t("Revenue metrics")}>
           <Grid min={10}>
             <StatTile label={t("Total revenue")} value={<Money value={revenue.data.total_revenue} currency={revenue.data.currency} />} />

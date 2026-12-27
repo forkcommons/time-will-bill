@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use chrono::NaiveTime;
 use serde_json::{Map, Value, json};
 use twb_core::rusqlite::{OptionalExtension, params};
-use twb_core::{Change, Date, Dec4, Error, Instant, Result, Tx};
+use twb_core::{Date, Dec4, Error, Instant, Result, Tx};
 use twb_expenses::harvest::{CopiedReceipt, ReceiptCopyTask};
 
 use crate::report::{
@@ -386,20 +386,6 @@ pub(crate) fn fit_text(
     (Some(text.chars().take(limit).collect()), true)
 }
 
-pub(crate) fn log_created(
-    tx: &Tx,
-    entity: &'static str,
-    id: i64,
-    name: &str,
-    after: Value,
-) -> Result<()> {
-    tx.log(
-        Change::created(entity, id, name)
-            .describe("Loaded from Harvest")
-            .after(&after),
-    )
-}
-
 fn read_json_file(path: &Path) -> Result<Value> {
     let bytes = std::fs::read(path).map_err(Error::internal)?;
     serde_json::from_slice(&bytes).map_err(Error::internal)
@@ -593,23 +579,18 @@ fn load_users(tx: &Tx, ctx: &mut Context) -> Result<()> {
                 let is_active = bool_of(row.get("is_active"), true);
                 let password_hash = twb_core::auth::hash_password(&twb_core::auth::random_token())
                     .map_err(Error::internal)?;
-                let now = tx.now();
-                tx.execute(
-                    "INSERT INTO users (username, email, full_name, role, created_at, is_active, password_hash,
-                         email_notifications, auth_provider)
-                     VALUES (?1, ?2, ?3, 'user', ?4, ?5, ?6, 0, 'local')",
-                    params![username, email, full_name, now, is_active, password_hash],
+                local_user = twb_users::store::import_user(
+                    tx,
+                    twb_users::store::ImportUser {
+                        username: username.clone(),
+                        email: email.clone(),
+                        full_name: full_name.clone(),
+                        is_active,
+                        password_hash,
+                    },
                 )?;
-                local_user = tx.last_insert_rowid();
                 used_usernames.insert(username.to_lowercase());
                 ctx.created.bump("users");
-                log_created(
-                    tx,
-                    "user",
-                    local_user,
-                    &username,
-                    json!({"username": username, "email": email}),
-                )?;
                 if matches.len() > 1 {
                     ctx.warnings.push(format!(
                         "Harvest user {harvest_id} has email '{raw_email}', which matches multiple local users; a new regular user was created instead."
@@ -697,10 +678,6 @@ fn load_cost_rates(tx: &Tx, ctx: &mut Context) -> Result<()> {
         existing.insert(row?);
     }
     drop(q);
-    let has_entries: bool =
-        tx.query_row("SELECT EXISTS (SELECT 1 FROM time_entries)", [], |r| {
-            r.get(0)
-        })?;
     for row in &raw {
         let Some(user_harvest_id) = id_str(row.get("_user_id")) else {
             continue;
@@ -723,23 +700,7 @@ fn load_cost_rates(tx: &Tx, ctx: &mut Context) -> Result<()> {
         if existing.contains(&(user_id, Some(start_date))) {
             continue;
         }
-        if !has_entries {
-            twb_prices::costs::set_cost_rate(tx, user_id, amount, Some(start_date), false)?;
-        } else {
-            tx.execute(
-                "INSERT INTO user_cost_rates (user_id, cost_rate, start_date, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?4)",
-                params![user_id, amount, start_date, tx.now()],
-            )?;
-            let id = tx.last_insert_rowid();
-            log_created(
-                tx,
-                "user_cost_rate",
-                id,
-                "cost",
-                json!({"user_id": user_id}),
-            )?;
-        }
+        twb_prices::costs::import_cost_rate(tx, user_id, amount, Some(start_date))?;
         existing.insert((user_id, Some(start_date)));
     }
     Ok(())
@@ -757,7 +718,6 @@ fn load_clients(tx: &Tx, ctx: &mut Context) -> Result<()> {
         client_names.insert(row?.to_lowercase());
     }
     drop(q);
-    let now = tx.now();
     for row in &raw {
         let Some(harvest_id) = id_str(row.get("id")) else {
             ctx.skipped.bump("clients");
@@ -797,12 +757,15 @@ fn load_clients(tx: &Tx, ctx: &mut Context) -> Result<()> {
         } else {
             "inactive"
         };
-        tx.execute(
-            "INSERT INTO clients (name, address, created_by, status, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
-            params![final_name, address, ctx.admin_user_id, status, now],
+        let id = twb_clients::store::import_client(
+            tx,
+            twb_clients::store::ImportClient {
+                name: final_name.clone(),
+                address,
+                created_by: ctx.admin_user_id,
+                status: status.to_owned(),
+            },
         )?;
-        let id = tx.last_insert_rowid();
         client_names.insert(final_name.to_lowercase());
         ctx.add_map(
             tx,
@@ -812,7 +775,6 @@ fn load_clients(tx: &Tx, ctx: &mut Context) -> Result<()> {
             Some(json!({"currency": row.get("currency")})),
         )?;
         ctx.created.bump("clients");
-        log_created(tx, "client", id, &final_name, json!({"name": final_name}))?;
     }
     Ok(())
 }
@@ -822,7 +784,6 @@ fn load_contacts(tx: &Tx, ctx: &mut Context) -> Result<()> {
         .into_iter()
         .cloned()
         .collect::<Vec<_>>();
-    let now = tx.now();
     for row in &raw {
         let Some(harvest_id) = id_str(row.get("id")) else {
             ctx.skipped.bump("contacts");
@@ -866,23 +827,20 @@ fn load_contacts(tx: &Tx, ctx: &mut Context) -> Result<()> {
         let (mobile, mobile_cut) =
             fit_text(ctx, "mobile", row.get("phone_mobile"), 50, false, &record);
         let (title, title_cut) = fit_text(ctx, "title", row.get("title"), 100, false, &record);
-        tx.execute(
-            "INSERT INTO contacts (client_id, first_name, last_name, created_by, email, phone, mobile, title,
-                 role, is_active, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'contact', 1, ?9, ?9)",
-            params![
+        let id = twb_clients::store::import_contact(
+            tx,
+            twb_clients::store::ImportContact {
                 client_id,
-                first_name.unwrap_or_default(),
-                last_name.unwrap_or_default(),
-                ctx.admin_user_id,
+                first_name: first_name.unwrap_or_default(),
+                last_name: last_name.unwrap_or_default(),
+                created_by: ctx.admin_user_id,
                 email,
                 phone,
                 mobile,
                 title,
-                now
-            ],
+                label: harvest_id.clone(),
+            },
         )?;
-        let id = tx.last_insert_rowid();
         let mut extras = Map::new();
         if first_cut {
             extras.insert(
@@ -931,13 +889,6 @@ fn load_contacts(tx: &Tx, ctx: &mut Context) -> Result<()> {
         let data = (!extras.is_empty()).then_some(Value::Object(extras));
         ctx.add_map(tx, "contact", &harvest_id, id, data)?;
         ctx.created.bump("contacts");
-        log_created(
-            tx,
-            "contact",
-            id,
-            &harvest_id,
-            json!({"client_id": client_id}),
-        )?;
     }
     Ok(())
 }
@@ -1177,39 +1128,26 @@ fn load_projects(tx: &Tx, ctx: &mut Context) -> Result<()> {
         } else {
             None
         };
-        tx.execute(
-            "INSERT INTO projects (name, client_id, description, billable, is_fixed_fee, hourly_rate, code,
-                 status, estimated_hours, budget_amount, budget_threshold_percent, created_at, updated_at,
-                 archived_at, archived_by, created_by)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12, ?13, ?14, ?15)",
-            params![
-                name,
+        let id = twb_projects::store::import_project(
+            tx,
+            twb_projects::store::ImportProject {
+                name: name.clone(),
                 client_id,
-                row.get("notes").and_then(|v| v.as_str()),
+                description: row.get("notes").and_then(|v| v.as_str()).map(str::to_owned),
                 billable,
-                fixed,
+                is_fixed_fee: fixed,
                 hourly_rate,
-                final_code,
-                status,
+                code: final_code,
+                status: status.to_owned(),
                 estimated_hours,
                 budget_amount,
-                threshold,
-                now,
+                budget_threshold_percent: threshold,
                 archived_at,
-                archived_at.map(|_| ctx.admin_user_id),
-                ctx.admin_user_id
-            ],
+                created_by: ctx.admin_user_id,
+            },
         )?;
-        let id = tx.last_insert_rowid();
         ctx.add_map(tx, "project", &harvest_id, id, Some(project_data))?;
         ctx.created.bump("projects");
-        log_created(
-            tx,
-            "project",
-            id,
-            &name,
-            json!({"name": name, "client_id": client_id}),
-        )?;
     }
     Ok(())
 }
@@ -1304,7 +1242,6 @@ fn load_tasks(tx: &Tx, ctx: &mut Context) -> Result<()> {
             },
         );
     }
-    let now = tx.now();
     let mut rounded_task_rate_count = 0i64;
     for (project_harvest_id, task_harvest_id) in order {
         let map_harvest_id = format!("{project_harvest_id}:{task_harvest_id}");
@@ -1357,12 +1294,17 @@ fn load_tasks(tx: &Tx, ctx: &mut Context) -> Result<()> {
             task_hourly_rate = Some(rounded);
         }
         let status = if is_active { "todo" } else { "done" };
-        tx.execute(
-            "INSERT INTO tasks (project_id, name, status, hourly_rate, created_by, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
-            params![project_id, task_name, status, task_hourly_rate, ctx.admin_user_id, now],
+        let id = twb_tasks::store::import_task(
+            tx,
+            twb_tasks::store::ImportTask {
+                project_id,
+                name: task_name.clone(),
+                status: status.to_owned(),
+                hourly_rate: task_hourly_rate,
+                created_by: ctx.admin_user_id,
+                label: task_name.clone(),
+            },
         )?;
-        let id = tx.last_insert_rowid();
         let task_data = if let Some(a) = assignment {
             json!({
                 "hourly_rate": a.get("hourly_rate").cloned().unwrap_or(Value::Null),
@@ -1379,13 +1321,6 @@ fn load_tasks(tx: &Tx, ctx: &mut Context) -> Result<()> {
         };
         ctx.add_map(tx, "project_task", &map_harvest_id, id, Some(task_data))?;
         ctx.created.bump("tasks");
-        log_created(
-            tx,
-            "task",
-            id,
-            &task_name,
-            json!({"project_id": project_id}),
-        )?;
     }
     if rounded_task_rate_count == 1 {
         ctx.warnings.push(
@@ -1768,7 +1703,6 @@ fn load_time_entries(tx: &Tx, ctx: &mut Context) -> Result<()> {
         .cloned()
         .collect();
     let tz = tx.office_zone()?;
-    let now = tx.now();
     let mut rounded_hours_count = 0i64;
     let mut exact_hours_total = Dec4::ZERO;
     let mut rounded_hours_total = Dec4::ZERO;
@@ -1930,39 +1864,32 @@ fn load_time_entries(tx: &Tx, ctx: &mut Context) -> Result<()> {
             "started_time": row.get("started_time").cloned().unwrap_or(Value::Null),
             "ended_time": row.get("ended_time").cloned().unwrap_or(Value::Null),
         });
-        tx.execute(
-            "INSERT INTO time_entries (user_id, project_id, client_id, task_id, work_date, start_time, end_time,
-                 duration_seconds, break_seconds, notes, source, billable, billable_rate, cost_rate, paid,
-                 invoice_number, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0, ?9, 'harvest', ?10, ?11, ?12, ?13, ?14, ?15, ?15)",
-            params![
+        let local_id = twb_time::store::import_entry(
+            tx,
+            twb_time::store::ImportEntry {
                 user_id,
                 project_id,
-                if project_id.is_none() { client_id } else { None },
+                client_id: if project_id.is_none() {
+                    client_id
+                } else {
+                    None
+                },
                 task_id,
-                spent_date,
+                work_date: spent_date,
                 start_time,
                 end_time,
                 duration_seconds,
-                row.get("notes").and_then(Value::as_str),
-                is_billable,
-                stored_rate,
-                stored_cost,
+                notes: row.get("notes").and_then(Value::as_str).map(str::to_owned),
+                billable: is_billable,
+                billable_rate: stored_rate,
+                cost_rate: stored_cost,
                 paid,
                 invoice_number,
-                now
-            ],
+                label: harvest_id.clone(),
+            },
         )?;
-        let local_id = tx.last_insert_rowid();
         ctx.add_map(tx, "time_entry", &harvest_id, local_id, Some(entry_data))?;
         ctx.created.bump("time_entries");
-        log_created(
-            tx,
-            "time_entry",
-            local_id,
-            &harvest_id,
-            json!({"user_id": user_id, "duration_seconds": duration_seconds}),
-        )?;
     }
     if !precision_rate_ids.is_empty() {
         let count = precision_rate_ids.len();

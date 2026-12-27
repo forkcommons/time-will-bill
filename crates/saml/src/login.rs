@@ -12,7 +12,7 @@ use saml_rs::{
 use crate::error::Error;
 use crate::settings::Settings;
 use crate::store::{OneUseStore, StoreAdapter, StoreError};
-use crate::{build_context, build_sp};
+use crate::{build_context, build_sp, profile_for};
 
 /// How an AuthnRequest or LogoutRequest goes to the identity provider.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -85,7 +85,12 @@ impl StartedLogin {
 /// It has the same entity ID, ACS URL, email NameID format, and assertion
 /// signature flag as the old program's python3-saml metadata.
 pub fn sp_metadata(settings: &Settings, now: SystemTime) -> Result<String, Error> {
-    let (sp, _acs, _slo) = build_sp(settings, settings.sign_authn_requests, now)?;
+    let (sp, _acs, _slo) = build_sp(
+        settings,
+        settings.sign_authn_requests,
+        now,
+        saml_rs::XmlSignatureProfile::StrictRsaSha2,
+    )?;
     Ok(sp.metadata_xml().to_string())
 }
 
@@ -95,7 +100,12 @@ pub fn start_login(
     options: &LoginOptions,
     now: SystemTime,
 ) -> Result<StartedLogin, Error> {
-    let context = build_context(settings, options.sign, now)?;
+    let context = build_context(
+        settings,
+        options.sign,
+        now,
+        saml_rs::XmlSignatureProfile::StrictRsaSha2,
+    )?;
     let peer = context.sp.identity_provider(&context.idp);
     let mut login = peer.login();
     if let Some(state) = &options.relay_state {
@@ -192,7 +202,8 @@ pub fn check_response(
     now: SystemTime,
 ) -> Result<LoginResult, Error> {
     settings.check_idp_certs()?;
-    let context = build_context(settings, false, now)?;
+    let profile = profile_for(response_xml(fields).as_deref())?;
+    let context = build_context(settings, false, now, profile)?;
     let mut adapter = StoreAdapter::new(store, now);
     let peer = context.sp.identity_provider(&context.idp);
     let skew = settings.clock_skew()?;
@@ -229,6 +240,25 @@ pub fn check_response(
         }
     };
     Ok(login_result_from(&session))
+}
+
+/// The XML of a POSTed SAMLResponse, when its base64 can be read.
+fn response_xml(fields: &[(String, String)]) -> Option<String> {
+    let value = fields
+        .iter()
+        .find(|(name, _)| name == "SAMLResponse")
+        .map(|(_, value)| value.as_str())?;
+    decode_base64_text(value)
+}
+
+fn decode_base64_text(text: &str) -> Option<String> {
+    use base64::Engine as _;
+    let compact: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(&compact)
+        .or_else(|_| base64::engine::general_purpose::URL_SAFE.decode(&compact))
+        .ok()?;
+    String::from_utf8(bytes).ok()
 }
 
 fn login_result_from(session: &SsoSession) -> LoginResult {

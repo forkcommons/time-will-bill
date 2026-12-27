@@ -421,6 +421,12 @@ pub fn record_failure(tx: &Tx, ip: Option<IpAddr>, username: &str) -> Result<()>
     Ok(())
 }
 
+/// Forgets one failed try after a good sign-in.
+pub fn clear_login_attempt(tx: &Tx, id: i64) -> Result<()> {
+    tx.execute("DELETE FROM core_login_attempts WHERE id = ?1", [id])?;
+    Ok(())
+}
+
 /// The name the forgotten-password tries are counted under (they are not sign-in tries).
 const FORGOT_NAME: &str = "__forgot__";
 const FORGOT_WINDOW_SECONDS: i64 = 60;

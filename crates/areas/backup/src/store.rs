@@ -928,6 +928,32 @@ fn rollback_files(live: &Path, old: &Path, had_old: bool) {
     }
 }
 
+/// Replaces every sealed string inside a JSON value with an empty text, as a value sealed with
+/// another secret key cannot be opened here. Returns true when anything changed.
+fn clear_sealed_strings(value: &mut Value) -> bool {
+    match value {
+        Value::Object(map) => {
+            let mut changed = false;
+            for item in map.values_mut() {
+                changed |= clear_sealed_strings(item);
+            }
+            changed
+        }
+        Value::Array(list) => {
+            let mut changed = false;
+            for item in list {
+                changed |= clear_sealed_strings(item);
+            }
+            changed
+        }
+        Value::String(text) if text.starts_with("sealed:v1:") => {
+            text.clear();
+            true
+        }
+        _ => false,
+    }
+}
+
 /// Marks the stored service keys that the new secret key cannot open: each must be entered again.
 /// People with a second step keep it on, get one one-time code from the administrator, and set it
 /// up again after signing in.
@@ -1010,6 +1036,59 @@ fn apply_without_key_repairs(tx: &Tx) -> Result<(Option<String>, Vec<String>)> {
     )? > 0
     {
         enter_again.push("Webhook secrets".to_owned());
+    }
+    // Integrations: clear the config secrets and tokens the new key cannot open, and put every
+    // service screen on "enter again" without letting the sync jobs run with dead keys.
+    let mut service_connections = false;
+    let integration_rows: Vec<(i64, String)> = {
+        let mut q = tx.prepare("SELECT id, config FROM integrations WHERE config IS NOT NULL")?;
+        let rows = q.query_map([], |x| Ok((x.get(0)?, x.get(1)?)))?;
+        rows.collect::<twb_core::rusqlite::Result<Vec<_>>>()?
+    };
+    for (id, config) in integration_rows {
+        let mut value: Value =
+            serde_json::from_str(&config).unwrap_or(Value::Object(serde_json::Map::new()));
+        if clear_sealed_strings(&mut value) {
+            tx.execute(
+                "UPDATE integrations SET config = ?1, is_active = 0, last_sync_status = 'enter_again',
+                     last_error = NULL, updated_at = ?2 WHERE id = ?3",
+                params![value.to_string(), now, id],
+            )?;
+            service_connections = true;
+        }
+    }
+    let credential_integrations: Vec<i64> = {
+        let mut q = tx.prepare(
+            "SELECT DISTINCT integration_id FROM integration_credentials
+             WHERE access_token LIKE 'sealed:v1:%' OR refresh_token LIKE 'sealed:v1:%'",
+        )?;
+        let rows = q.query_map([], |x| x.get(0))?;
+        rows.collect::<twb_core::rusqlite::Result<Vec<_>>>()?
+    };
+    for id in credential_integrations {
+        tx.execute(
+            "UPDATE integration_credentials SET access_token = NULL, refresh_token = NULL,
+                 updated_at = ?1 WHERE integration_id = ?2
+             AND (access_token LIKE 'sealed:v1:%' OR refresh_token LIKE 'sealed:v1:%')",
+            params![now, id],
+        )?;
+        tx.execute(
+            "UPDATE integrations SET is_active = 0, last_sync_status = 'enter_again',
+                 last_error = NULL, updated_at = ?1 WHERE id = ?2",
+            params![now, id],
+        )?;
+        service_connections = true;
+    }
+    if service_connections {
+        enter_again.push("Service connections".to_owned());
+    }
+    if tx.execute(
+        "UPDATE payment_gateways SET config = '{}', is_active = 0, updated_at = ?1
+         WHERE config LIKE 'sealed:v1:%'",
+        [now],
+    )? > 0
+    {
+        enter_again.push("Payment gateways".to_owned());
     }
     if tx.execute(
         "UPDATE calendar_integrations SET access_token = '', refresh_token = '',

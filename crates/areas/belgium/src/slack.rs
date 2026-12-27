@@ -123,19 +123,10 @@ fn ensure_global(tx: &Tx) -> Result<i64> {
     if let Some((id, _, _)) = integration_row(tx)? {
         return Ok(id);
     }
-    let now = tx.now();
-    tx.execute(
-        "INSERT INTO integrations (name, provider, user_id, is_global, is_active, config,
-             created_at, updated_at)
-         VALUES (?1, ?2, NULL, 1, 0, '{}', ?3, ?3)",
-        params![PROVIDER_NAME, PROVIDER_KEY, now],
-    )?;
-    let id = tx.last_insert_rowid();
-    tx.log(
-        Change::created("integration", id, PROVIDER_NAME)
-            .after(&json!({"provider": PROVIDER_KEY, "is_active": false})),
-    )?;
-    Ok(id)
+    let answer = tx.in_tx("integration.slack_attendance.ensure", json!({}))?;
+    answer
+        .as_i64()
+        .ok_or_else(|| twb_core::Error::internal("the integrations area made no row"))
 }
 
 /// Old `SlackAttendanceConnector.save_config`.
@@ -191,9 +182,9 @@ pub fn save_config(tx: &Tx, payload: &Value) -> Result<bool> {
         .is_some_and(|s| !s.is_empty());
     let active = has_token && has_secret;
     let config = Value::Object(map);
-    tx.execute(
-        "UPDATE integrations SET config = ?1, is_active = ?2, updated_at = ?3 WHERE id = ?4",
-        params![config.to_string(), active, tx.now(), id],
+    tx.in_tx(
+        "integration.slack_attendance.save",
+        json!({"id": id, "config": config.to_string(), "is_active": active}),
     )?;
     tx.log(
         Change::updated("integration", id, PROVIDER_NAME)
@@ -393,10 +384,7 @@ pub async fn resolve_user(app: &App, bot_token: &str, slack_user_id: &str) -> Op
         if taken.is_some() {
             return Ok(None);
         }
-        tx.execute(
-            "UPDATE users SET slack_user_id = ?1 WHERE id = ?2",
-            params![&slack_for_write, id],
-        )?;
+        twb_users::store::set_slack_user_id(tx, id, &slack_for_write)?;
         Ok(Some(ResolvedUser {
             id,
             username,

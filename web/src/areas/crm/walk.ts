@@ -1,6 +1,8 @@
-// For `npm run walk` against a running program: the lead and deal behind the sample addresses.
-export async function seed(post: (path: string, body: unknown) => Promise<{ status(): number }>) {
-  const lead = await post("/api/v1/leads", {
+// One lead and one deal with a note each.
+import type { WalkOffice } from "../../app/walk-kit.ts";
+
+export async function seed(o: WalkOffice) {
+  const lead = await o.make("the lead", "/api/v1/leads", {
     first_name: "Walk",
     last_name: "Lead",
     company_name: "Walk Co",
@@ -8,31 +10,20 @@ export async function seed(post: (path: string, body: unknown) => Promise<{ stat
     source: "website",
     estimated_value: "1000",
     notes: "Made by the walk.",
-  });
-  if (![201, 400].includes(lead.status())) throw new Error(`crm: lead seeding failed with ${lead.status()}`);
-  const leadActivity = await post("/api/v1/leads/1/activities", {
-    type: "note",
-    subject: "Made by the walk.",
-    status: "completed",
-  });
-  if (![201, 400, 404].includes(leadActivity.status())) {
-    throw new Error(`crm: lead activity seeding failed with ${leadActivity.status()}`);
-  }
-  const deal = await post("/api/v1/deals", {
+  }, "lead", "id");
+  if (lead) await o.make("the lead note", `/api/v1/leads/${lead}/activities`, { type: "note", subject: "Made by the walk.", status: "completed" });
+  const deal = await o.make("the deal", "/api/v1/deals", {
     name: "Walk Deal",
     description: "Made by the walk.",
     stage: "prospecting",
     value: "2500",
     probability: 50,
     expected_close_date: "2026-04-15",
-  });
-  if (![201, 400].includes(deal.status())) throw new Error(`crm: deal seeding failed with ${deal.status()}`);
-  const dealActivity = await post("/api/v1/deals/1/activities", {
-    type: "note",
-    subject: "Made by the walk.",
-    status: "completed",
-  });
-  if (![201, 400, 404].includes(dealActivity.status())) {
-    throw new Error(`crm: deal activity seeding failed with ${dealActivity.status()}`);
-  }
+    ...(o.ids.client ? { client_id: o.ids.client } : {}),
+  }, "deal", "id");
+  if (deal) await o.make("the deal note", `/api/v1/deals/${deal}/activities`, { type: "note", subject: "Made by the walk.", status: "completed" });
+  o.sample("/leads/1", lead);
+  o.sample("/leads/1/edit", lead);
+  o.sample("/deals/1", deal);
+  o.sample("/deals/1/edit", deal);
 }

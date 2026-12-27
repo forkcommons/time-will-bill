@@ -858,16 +858,14 @@ pub fn create_leaderboard(tx: &Tx, input: NewLeaderboard) -> Result<Option<Leade
     let leaderboard_type =
         clean(input.leaderboard_type.as_deref()).unwrap_or_else(|| "time_tracked".to_owned());
     let period = clean(input.period.as_deref()).unwrap_or_else(|| "weekly".to_owned());
-    let now = tx.now();
-    tx.execute(
-        "INSERT INTO leaderboards (name, description, leaderboard_type, period, scope, config,
-             is_active, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, 'global', NULL, 1, ?5, ?5)",
-        params![name, description, leaderboard_type, period, now],
+    let board = twb_crm::gamification::create_board(
+        tx,
+        &name,
+        description.as_deref(),
+        &leaderboard_type,
+        &period,
     )?;
-    let id = tx.last_insert_rowid();
-    let board = twb_crm::gamification::find_board(tx, id)?
-        .ok_or_else(|| Error::internal("leaderboard vanished"))?;
+    let id = board.id;
     tx.log(Change::created("leaderboard", id, &board.name).after(&board))?;
     Ok(Some(board))
 }
@@ -877,11 +875,7 @@ pub fn toggle_leaderboard(tx: &Tx, id: i64) -> Result<Option<(String, bool)>> {
         return Ok(None);
     };
     let active = !old.is_active;
-    tx.execute(
-        "UPDATE leaderboards SET is_active = ?1, updated_at = ?2 WHERE id = ?3",
-        params![active, tx.now(), id],
-    )?;
-    let new = twb_crm::gamification::find_board(tx, id)?
+    let new = twb_crm::gamification::set_board_active(tx, id, active)?
         .ok_or_else(|| Error::internal("leaderboard vanished"))?;
     tx.log(
         Change::updated("leaderboard", id, &new.name)

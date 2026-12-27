@@ -7,10 +7,10 @@ export const contactsApi = "/api/v1/contacts";
 export const notesApi = "/api/v1/client-notes";
 export const templatesApi = "/api/v1/communication-templates";
 
-export const statusTone: Record<ClientStatus, Tone> = { active: "good", inactive: "neutral" };
+export const statusTone: Record<ClientStatus, Tone> = { active: "good", inactive: "neutral", archived: "neutral" };
 
 export function statusLabel(status: string): string {
-  return status === "active" ? t("Active") : t("Inactive");
+  return status === "active" ? t("Active") : status === "archived" ? t("Archived") : t("Inactive");
 }
 
 export function StatusBadge({ status }: { status: ClientStatus }) {

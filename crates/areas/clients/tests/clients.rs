@@ -7,7 +7,7 @@ use twb_core::testing::{Client, TestApp};
 const CLIENTS: &str = "/api/v1/clients";
 
 async fn app() -> TestApp {
-    TestApp::new(vec![twb_clients::area()]).await
+    TestApp::new(vec![twb_clients::area(), twb_projects::area()]).await
 }
 
 async fn make_client(who: &Client, name: &str) -> Value {
@@ -1997,4 +1997,96 @@ async fn client_events_go_only_to_people_who_may_see_that_client() {
         .await;
     let audience: Value = serde_json::from_str(&text).expect("an audience");
     assert_eq!(audience["client_id"], json!(id), "{audience}");
+}
+
+#[tokio::test]
+async fn an_archived_client_from_the_old_program_is_read_filtered_and_kept() {
+    let app = app().await;
+    let boss = app.manager().await;
+    let name = "Old Archived";
+    let id = app
+        .write(move |tx| {
+            let now = tx.now();
+            tx.execute(
+                "INSERT INTO clients (name, billable, status, created_by, created_at, updated_at, prepaid_reset_day,
+                     portal_enabled, portal_issues_enabled)
+                 VALUES (?1, 1, 'archived', 1, ?2, ?2, 1, 0, 1)",
+                params![name, now],
+            )?;
+            Ok(tx.last_insert_rowid())
+        })
+        .await;
+    let got = boss.get(&format!("{CLIENTS}/{id}")).await;
+    assert_eq!(got.status, 200, "{}", got.json);
+    assert_eq!(got.json["client"]["status"], "archived");
+    assert_eq!(got.json["client"]["is_active"], false);
+    let list = boss.get(&format!("{CLIENTS}?status=archived")).await;
+    assert_eq!(list.status, 200, "{}", list.json);
+    assert_eq!(list.json["total"], 1);
+    // The bulk-status door still takes only active and inactive, as the old screen did.
+    let refused = boss
+        .post(
+            "/api/v1/clients/bulk-status-change",
+            json!({"client_ids": [id], "new_status": "archived"}),
+        )
+        .await;
+    assert_eq!(refused.status, 400, "{}", refused.json);
+    // Activating it works like any other client.
+    let active = boss
+        .post(&format!("{CLIENTS}/{id}/activate"), json!({}))
+        .await;
+    assert_eq!(active.status, 200, "{}", active.json);
+    assert_eq!(active.json["client"]["status"], "active");
+}
+
+#[tokio::test]
+async fn the_client_page_lists_its_synced_email_threads_for_people_who_see_the_client() {
+    let app = app().await;
+    let (ann, bob) = (app.member().await, app.member().await);
+    let id = insert_client(&app, "Mail Client", ann.user_id, true, None).await;
+    let other = insert_client(&app, "Other Client", ann.user_id, true, None).await;
+    let now = "2026-03-01T09:00:00Z".to_owned();
+    app.write(move |tx| {
+        tx.execute(
+            "INSERT INTO email_threads (provider, external_thread_id, subject, snippet, participants, client_id, last_message_at, created_at, updated_at)
+             VALUES ('gmail', 't1', 'First', 'Hello there', '[\"a@example.test\",\"b@example.test\"]', ?1, '2026-03-02T09:00:00Z', ?2, ?2)",
+            params![id, now],
+        )?;
+        let thread_one = tx.last_insert_rowid();
+        tx.execute(
+            "INSERT INTO email_messages (thread_id, external_message_id, from_address, subject, body_text, sent_at, created_at)
+             VALUES (?1, 'm1', 'a@example.test', 'First', 'Hello', '2026-03-02T09:00:00Z', ?2)",
+            params![thread_one, now],
+        )?;
+        tx.execute(
+            "INSERT INTO email_threads (provider, external_thread_id, subject, snippet, participants, client_id, last_message_at, created_at, updated_at)
+             VALUES ('outlook', 't2', 'Second', 'Later', '[\"c@example.test\"]', ?1, '2026-03-03T09:00:00Z', ?2, ?2)",
+            params![id, now],
+        )?;
+        tx.execute(
+            "INSERT INTO email_threads (provider, external_thread_id, subject, snippet, participants, client_id, last_message_at, created_at, updated_at)
+             VALUES ('gmail', 't3', 'Not this one', '', '[]', ?1, '2026-03-04T09:00:00Z', ?2, ?2)",
+            params![other, now],
+        )?;
+        Ok(())
+    })
+    .await;
+    let reply = ann.get(&format!("{CLIENTS}/{id}/email-threads")).await;
+    assert_eq!(reply.status, 200, "{}", reply.json);
+    let threads = reply.json["email_threads"].as_array().unwrap();
+    assert_eq!(threads.len(), 2);
+    assert_eq!(threads[0]["external_thread_id"], "t2");
+    assert_eq!(threads[0]["provider"], "outlook");
+    assert_eq!(threads[0]["participants"], json!(["c@example.test"]));
+    assert_eq!(threads[0]["client_id"], id);
+    assert_eq!(threads[1]["external_thread_id"], "t1");
+    assert_eq!(threads[1]["message_count"], 1);
+    assert_eq!(threads[1]["snippet"], "Hello there");
+    // Another person who may not see this client gets "not found".
+    assert_eq!(
+        bob.get(&format!("{CLIENTS}/{id}/email-threads"))
+            .await
+            .status,
+        404
+    );
 }

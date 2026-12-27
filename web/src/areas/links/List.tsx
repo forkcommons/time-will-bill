@@ -107,7 +107,7 @@ function GitHubConnectorCard({ projects }: { projects: { id: number; name: strin
           </Button>
           <Button
             small
-            disabled={busy !== null || !current?.connected}
+            disabled={busy !== null || !current?.connected} title={current?.connected ? undefined : t("Connect first")}
             onClick={() =>
               void run("sync", async () => {
                 const reply = await api.post<{ ok: boolean; synced: number; skipped: number; error: string | null }>(

@@ -49,7 +49,7 @@ export function MonthGrid({ month, day, onPick }: { month: string; day: (date: s
             {week.map((d) => (
               <td key={d} className={cx(d.slice(0, 7) !== first.slice(0, 7) && "outside", d === now && "today")}>
                 {onPick ? (
-                  <button type="button" className="day-number" onClick={() => onPick(d)} aria-label={formatDate(d, settings, true)} data-fmt="">{Number(d.slice(8))}</button>
+                  <button type="button" className="day-number" onClick={() => onPick(d)} aria-label={`${Number(d.slice(8))}, ${formatDate(d, settings, true)}`} data-fmt="">{Number(d.slice(8))}</button>
                 ) : (
                   <span className="day-number" data-fmt="">{Number(d.slice(8))}</span>
                 )}

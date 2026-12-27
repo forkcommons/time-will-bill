@@ -1,8 +1,46 @@
+import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "react-router";
-import { api, Card, ErrorBox, Form, Loading, PageHead, Stack, t, useToast, type Values } from "../../kit";
+import { api, ApiError, Card, ErrorBox, Form, Loading, PageHead, Stack, t, useToast, type Values } from "../../kit";
+import { cssProblems, type CssProblem } from "./brand.ts";
 import { PortalNav } from "./parts.tsx";
 import type { CustomizationAdmin } from "./types/index.ts";
+
+function problemText(problem: CssProblem): string {
+  switch (problem.code) {
+    case "escape":
+      return t("Line {line}: a backslash is not allowed in the custom style.", { line: problem.line });
+    case "comment":
+      return t("Line {line}: a comment is started and not closed.", { line: problem.line });
+    case "string":
+      return t("Line {line}: text in quotes is not closed on its line.", { line: problem.line });
+    case "brace-open":
+      return t("Line {line}: a block is opened and not closed.", { line: problem.line });
+    case "brace-close":
+      return t("Line {line}: a closing brace is there with no block to close.", { line: problem.line });
+    case "at-rule":
+      return t("Line {line}: {part} is not allowed. Only @media, @font-face and @keyframes may be used.", {
+        line: problem.line,
+        part: problem.part ?? "",
+      });
+    case "at-rule-dropped":
+      return t("Line {line}: {part} is not allowed and is removed.", { line: problem.line, part: problem.part ?? "" });
+    case "position":
+      return t("Line {line}: the position value \"{part}\" could cover the whole screen and is not allowed.", {
+        line: problem.line,
+        part: problem.part ?? "",
+      });
+    case "picture":
+      return t("Line {line}: {part} could load a picture from another place and is not allowed.", {
+        line: problem.line,
+        part: problem.part ?? "",
+      });
+    case "address":
+      return t("Line {line}: a picture or font address from another place is not allowed. Only files on this program may be used.", {
+        line: problem.line,
+      });
+  }
+}
 
 export default function PortalCustomization() {
   const { id = "" } = useParams();
@@ -10,7 +48,14 @@ export default function PortalCustomization() {
   const toast = useToast();
   const base = `/api/v1/clients/${encodeURIComponent(id)}/portal-customization`;
   const query = useQuery({ queryKey: ["portal", "customization", id], queryFn: () => api.get<CustomizationAdmin>(base) });
+  const [cssText, setCssText] = useState<string | null>(null);
   const save = async (values: Values) => {
+    const problems = cssProblems(String(values.custom_css ?? ""));
+    if (problems.length) {
+      throw new ApiError(422, t("The custom style cannot be saved as it is."), "", {
+        custom_css: problemText(problems[0]!),
+      });
+    }
     const logo = values.logo as File[] | File | undefined;
     const file = Array.isArray(logo) ? logo[0] : logo;
     if (file instanceof File) {
@@ -37,6 +82,7 @@ export default function PortalCustomization() {
       show_quotes: Boolean(values.show_quotes),
     };
     await api.put(base, body);
+    setCssText(null);
     await client.invalidateQueries({ queryKey: ["portal", "customization", id] });
     await query.refetch();
     toast(t("Portal customization updated successfully"));
@@ -52,6 +98,8 @@ export default function PortalCustomization() {
     );
   }
   const { client: info, customization } = query.data;
+  const cssValue = cssText ?? customization.custom_css ?? "";
+  const problems = cssProblems(cssValue);
   return (
     <Stack gap="large">
       <PortalNav />
@@ -60,8 +108,21 @@ export default function PortalCustomization() {
         sub={<span data-raw="">{info.name}</span>}
         back={{ to: `/clients/${info.id}`, label: t("Client") }}
       />
+      {problems.length > 0 && (
+        <Card title={t("The custom style is not used as it is")}>
+          <div role="alert">
+            <p>{t("The client page does not use the custom style while these parts are there, because they could cover the page or load something from another place.")}</p>
+            <ul>
+              {problems.map((problem, index) => (
+                <li key={index}>{problemText(problem)}</li>
+              ))}
+            </ul>
+          </div>
+        </Card>
+      )}
       <Card>
         <Form
+          onChange={(next) => setCssText(String(next.custom_css ?? ""))}
           fields={[
             { name: "logo_url", label: t("Logo URL"), type: "text", maxLength: 500 },
             { name: "logo", label: t("Upload Logo"), type: "file", accept: "image/png,image/jpeg,image/gif,image/svg+xml,image/webp", current: customization.logo_upload_path ?? undefined },
@@ -77,7 +138,12 @@ export default function PortalCustomization() {
             { name: "show_invoices", label: t("Show Invoices"), type: "switch" },
             { name: "show_time_entries", label: t("Show Time Entries"), type: "switch" },
             { name: "show_quotes", label: t("Show Quotes"), type: "switch" },
-            { name: "custom_css", label: t("Custom CSS"), type: "textarea" },
+            {
+              name: "custom_css",
+              label: t("Custom CSS"),
+              type: "textarea",
+              help: t("Simple style rules for the client page. @media, @font-face with local files and @keyframes are allowed; links to other places are not."),
+            },
             { name: "custom_header_html", label: t("Custom Header HTML"), type: "textarea" },
             { name: "custom_footer_html", label: t("Custom Footer HTML"), type: "textarea" },
           ]}

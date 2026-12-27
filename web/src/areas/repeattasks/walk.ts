@@ -1,17 +1,17 @@
-// For `npm run walk` against a running program: rows for /recurring-tasks/1 and /recurring-tasks/1/edit.
-// A template needs a project. The projects area seeds one; 400 means there is none yet.
-export async function seed(post: (path: string, body: unknown) => Promise<{ status(): number }>) {
-  const template = {
+// One repeating task on the walk project.
+import type { WalkOffice } from "../../app/walk-kit.ts";
+
+export async function seed(o: WalkOffice) {
+  if (!o.ids.project) return o.fail("the repeating task: skipped (no project)");
+  const id = await o.make("the repeating task", "/api/v1/recurring-tasks", {
     name: "Walk recurring task",
-    project_id: 1,
+    project_id: o.ids.project,
     frequency: "weekly",
     interval: 1,
     next_run_date: "2026-03-09",
     task_name_template: "Walk task {{date}}",
     priority: "medium",
-  };
-  const reply = await post("/api/v1/recurring-tasks", template);
-  if (![201, 400, 409].includes(reply.status())) {
-    throw new Error(`repeattasks: seeding failed with ${reply.status()}`);
-  }
+  }, "recurring_task", "id");
+  o.sample("/recurring-tasks/1", id);
+  o.sample("/recurring-tasks/1/edit", id);
 }

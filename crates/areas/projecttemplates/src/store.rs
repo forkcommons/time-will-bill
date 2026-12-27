@@ -678,18 +678,28 @@ pub fn create_project_from_template(
         if task.name.trim().is_empty() {
             continue;
         }
-        tx.execute(
-            "INSERT INTO tasks (project_id, name, description, status, priority, estimated_hours, created_by, created_at, updated_at)
-             VALUES (?1, ?2, ?3, 'todo', ?4, ?5, ?6, ?7, ?7)",
-            params![
-                project.id,
-                task.name.trim(),
-                task.description,
-                task.priority,
-                task.estimated_hours,
-                user.id,
-                now,
-            ],
+        twb_tasks::store::save_task(
+            tx,
+            None,
+            twb_tasks::store::TaskSave {
+                id: None,
+                name: Some(task.name.trim().to_owned()),
+                project_id: Some(project.id),
+                description: task.description.clone(),
+                status: Some("todo".to_owned()),
+                priority: Some(
+                    twb_tasks::rules::Priority::parse(&task.priority)
+                        .unwrap_or(twb_tasks::rules::Priority::Medium),
+                ),
+                estimated_hours: task.estimated_hours,
+                due_date: None,
+                assignee_ids: None,
+                tags: None,
+                milestone_id: None,
+                color: None,
+                default_billable: None,
+                created_by: Some(user.id),
+            },
         )?;
     }
     tx.execute(

@@ -522,7 +522,7 @@ function Designer({ size, template, onSaved }: { size: string; template: QuotePd
       aria-label={t("Quote PDF Layout")}
       style={{ outline: "none" }}
     >
-      <Card title={t("Elements")} actions={<Row><Button small onClick={removeSelected} disabled={!selected.length}>{t("Delete Selected")}</Button></Row>}>
+      <Card title={t("Elements")} actions={<Row><Button small onClick={removeSelected} disabled={!selected.length} title={selected.length ? undefined : t("Select an element first")}>{t("Delete Selected")}</Button></Row>}>
         <Row>
           {palette().map((part) => (
             <Button key={part.key} small onClick={() => add(part.key)}>{part.label}</Button>
@@ -629,7 +629,7 @@ function Designer({ size, template, onSaved }: { size: string; template: QuotePd
         <Stack gap="small">
           {[...elements].reverse().map((element) => (
             <Row key={element.id} between>
-              <Button small variant={selected.includes(element.id) ? "primary" : "plain"} onClick={() => setSelected([element.id])}>
+              <Button small variant={selected.includes(element.id) ? "primary" : "plain"} aria-pressed={selected.length === 1 && selected[0] === element.id} onClick={() => setSelected([element.id])}>
                 <span data-raw="">{`${element.type}: ${label(element)}`}</span>
               </Button>
               <span className="muted" data-fmt="">{`${element.x}, ${element.y}`}</span>
@@ -658,13 +658,16 @@ function Designer({ size, template, onSaved }: { size: string; template: QuotePd
     </div>
   );
 
-  return fullscreen ? (
-    <div style={{ position: "fixed", inset: 0, overflow: "auto", background: "var(--bg)", padding: "1rem", zIndex: 50 }}>
-      <Stack gap="large">{canvas}</Stack>
-    </div>
-  ) : (
+  // The dialogs stay there in both views, so their buttons work in full screen too.
+  return (
     <>
-      <Stack gap="large">{canvas}</Stack>
+      {fullscreen ? (
+        <div style={{ position: "fixed", inset: 0, overflow: "auto", background: "var(--bg)", padding: "1rem", zIndex: 50 }}>
+          <Stack gap="large">{canvas}</Stack>
+        </div>
+      ) : (
+        <Stack gap="large">{canvas}</Stack>
+      )}
       <Dialog title={t("Code")} open={showCode} onClose={() => setShowCode(false)} wide actions={<Button onClick={() => setShowCode(false)}>{t("Close")}</Button>}>
         <pre data-raw="" style={{ whiteSpace: "pre-wrap", maxHeight: "60vh", overflow: "auto", margin: 0 }}>
           {JSON.stringify(currentJson(), null, 2)}

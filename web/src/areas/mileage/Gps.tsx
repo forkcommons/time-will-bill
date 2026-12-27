@@ -124,9 +124,9 @@ export default function Gps() {
             />
           )}
           <Row>
-            <Button onClick={() => void addPoint()} disabled={!active}>{t("Add Point")}</Button>
-            <Button onClick={() => void stop()} disabled={!active}>{t("Stop")}</Button>
-            <Button onClick={() => void makeExpense()} disabled={active || trackId === null || made}>
+            <Button onClick={() => void addPoint()} disabled={!active} title={active ? undefined : t("Start a track first")}>{t("Add Point")}</Button>
+            <Button onClick={() => void stop()} disabled={!active} title={active ? undefined : t("Start a track first")}>{t("Stop")}</Button>
+            <Button onClick={() => void makeExpense()} disabled={active || trackId === null || made} title={made ? t("The expense is made") : t("Record and stop a track first")}>
               {t("Create Expense from Track")}
             </Button>
           </Row>

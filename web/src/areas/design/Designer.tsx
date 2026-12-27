@@ -873,12 +873,12 @@ export default function Designer() {
       <Card>
         <div className="row between">
           <div className="row">
-            <Button small onClick={undo} disabled={past.current.length === 0}>{t("Undo")}</Button>
-            <Button small onClick={redo} disabled={future.current.length === 0}>{t("Redo")}</Button>
-            <Button small onClick={copySelected} disabled={selected === null}>{t("Copy")}</Button>
-            <Button small onClick={pasteClipboard} disabled={!clipboard}>{t("Paste")}</Button>
-            <Button small onClick={duplicateSelected} disabled={selected === null}>{t("Duplicate")}</Button>
-            <Button small variant="danger" onClick={() => setDeleteOpen(true)} disabled={selected === null}>{t("Delete selected")}</Button>
+            <Button small onClick={undo} disabled={past.current.length === 0} title={past.current.length === 0 ? t("There is nothing to undo") : undefined}>{t("Undo")}</Button>
+            <Button small onClick={redo} disabled={future.current.length === 0} title={future.current.length === 0 ? t("There is nothing to redo") : undefined}>{t("Redo")}</Button>
+            <Button small onClick={copySelected} disabled={selected === null} title={selected === null ? t("Select an element first") : undefined}>{t("Copy")}</Button>
+            <Button small onClick={pasteClipboard} disabled={!clipboard} title={clipboard ? undefined : t("Nothing is copied yet")}>{t("Paste")}</Button>
+            <Button small onClick={duplicateSelected} disabled={selected === null} title={selected === null ? t("Select an element first") : undefined}>{t("Duplicate")}</Button>
+            <Button small variant="danger" onClick={() => setDeleteOpen(true)} disabled={selected === null} title={selected === null ? t("Select an element first") : undefined}>{t("Delete selected")}</Button>
           </div>
           <div className="row">
             <Button small onClick={() => fit("out")}>{t("Zoom out")}</Button>
@@ -891,12 +891,12 @@ export default function Designer() {
           </div>
         </div>
         <div className="row" style={{ marginTop: "0.75rem" }}>
-          <Button small onClick={() => align("left")} disabled={selected === null}>{t("Align left")}</Button>
-          <Button small onClick={() => align("center")} disabled={selected === null}>{t("Align centre")}</Button>
-          <Button small onClick={() => align("right")} disabled={selected === null}>{t("Align right")}</Button>
-          <Button small onClick={() => align("top")} disabled={selected === null}>{t("Align top")}</Button>
-          <Button small onClick={() => align("middle")} disabled={selected === null}>{t("Align middle")}</Button>
-          <Button small onClick={() => align("bottom")} disabled={selected === null}>{t("Align bottom")}</Button>
+          <Button small onClick={() => align("left")} disabled={selected === null} title={selected === null ? t("Select an element first") : undefined}>{t("Align left")}</Button>
+          <Button small onClick={() => align("center")} disabled={selected === null} title={selected === null ? t("Select an element first") : undefined}>{t("Align centre")}</Button>
+          <Button small onClick={() => align("right")} disabled={selected === null} title={selected === null ? t("Select an element first") : undefined}>{t("Align right")}</Button>
+          <Button small onClick={() => align("top")} disabled={selected === null} title={selected === null ? t("Select an element first") : undefined}>{t("Align top")}</Button>
+          <Button small onClick={() => align("middle")} disabled={selected === null} title={selected === null ? t("Select an element first") : undefined}>{t("Align middle")}</Button>
+          <Button small onClick={() => align("bottom")} disabled={selected === null} title={selected === null ? t("Select an element first") : undefined}>{t("Align bottom")}</Button>
           <span className="grow" />
           <a className="btn small" href={`/api/v1/invoice-pdf-templates/${pageSize}/export`}>{t("Export JSON")}</a>
           <input
@@ -1056,7 +1056,7 @@ export default function Designer() {
                 <ul>
                   {warnings.map((w, i) => (
                     <li key={i}>
-                      <Button small variant="quiet" onClick={() => setSelected(w.index)}>
+                      <Button small variant="quiet" aria-current={selected === w.index ? "true" : undefined} onClick={() => setSelected(w.index)}>
                         <span data-raw="">{elementLabel(design.elements[w.index] ?? { type: "" })}</span>: {w.text}
                       </Button>
                     </li>

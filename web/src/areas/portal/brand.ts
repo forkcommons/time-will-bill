@@ -60,89 +60,162 @@ export function portalStyle(cssVariables: string | null | undefined, look?: Port
   return style;
 }
 
-/** An address on this program, or a picture written into the text itself. */
+/** An address on this program, or a picture or font written into the text itself. */
 function isLocal(address: string): boolean {
   const text = address.toLowerCase().replace(/[\u0000-\u0020]+/g, "");
-  if (text.startsWith("data:image/")) return true;
+  if (
+    text.startsWith("data:image/") ||
+    text.startsWith("data:font/") ||
+    text.startsWith("data:application/font") ||
+    text.startsWith("data:application/vnd.ms-fontobject") ||
+    text.startsWith("data:application/x-font")
+  ) {
+    return true;
+  }
   return !/^[a-z][a-z0-9+.-]*:/.test(text) && !text.startsWith("//") && !text.includes("\\");
 }
 
 // A string in quotes, on one line, without braces.
 const STRING = /^(?:"[^"{}\r\n\f]*"|'[^'{}\r\n\f]*')/;
-const DROPPED_RULE = /^@(?:import|charset|namespace)\b(?:"[^"{}\r\n]*"|'[^'{}\r\n]*'|[^;{}"'])*;?/i;
+const DROPPED_RULE = /^@(import|charset|namespace)\b(?:"[^"{}\r\n]*"|'[^'{}\r\n]*'|[^;{}"'])*;?/i;
 const URL_CALL = /^url\(\s*(?:"([^"{}\r\n\f]*)"|'([^'{}\r\n\f]*)'|([^\s"'(){}]*))\s*\)/i;
 /** These take addresses as plain strings. */
-const OTHER_PICTURES = /^(?:image-set|image|cross-fade|element|src)\(/i;
+const OTHER_PICTURES = /^(image-set|image|cross-fade|element|src)\(/i;
 const POSITION = /(?<![\w.#-])position\s*:\s*([^;{}]*)/gi;
 const ALLOWED_POSITION = /^(?:static|relative|sticky)\s*(?:!\s*important)?\s*$/i;
+const ALLOWED_AT_RULE = /^@(?:media|font-face|keyframes|-(?:webkit|moz)-keyframes)(?![\w-])/i;
+const AT_KEYWORD = /^@[A-Za-z-][\w-]*/;
+
+/** Why a piece of custom CSS cannot be used. `part` is the rule or value that was refused. */
+export type CssProblemCode =
+  | "escape"
+  | "comment"
+  | "string"
+  | "brace-open"
+  | "brace-close"
+  | "at-rule"
+  | "at-rule-dropped"
+  | "position"
+  | "picture"
+  | "address";
+
+export interface CssProblem {
+  /** 1-based line in the custom CSS text. */
+  line: number;
+  code: CssProblemCode;
+  part?: string;
+}
+
+function lineAt(text: string, index: number): number {
+  let line = 1;
+  const end = Math.min(index, text.length);
+  for (let i = 0; i < end; i++) if (text[i] === "\n") line++;
+  return line;
+}
 
 /**
- * Reads the CSS once, with its comments and strings. Returns it without comments, or `null` when
- * it is not simple: escapes, braces in strings, open comments or strings, unbalanced braces,
- * addresses outside this program, `position` that could be fixed, or `@` rules other than media.
+ * Reads the CSS once, with its comments and strings. Returns it without comments, and the
+ * problems found. `css` is empty when the text is not simple: escapes, braces in strings,
+ * open comments or strings, unbalanced braces, addresses outside this program, `position` that
+ * could be fixed, or `@` rules other than media, font-face and keyframes.
  */
-function simpleCss(css: string): string | null {
-  if (css.includes("\\")) return null;
+function parseCss(css: string): { css: string; problems: CssProblem[] } {
+  const problems: CssProblem[] = [];
+  const failed = (problem: CssProblem) => ({ css: "", problems: [problem] });
+  if (css.includes("\\")) {
+    return failed({ line: lineAt(css, css.indexOf("\\")), code: "escape" });
+  }
   let out = "";
   let bare = ""; // the same without the content of strings
-  let depth = 0;
+  const open: number[] = [];
   let i = 0;
   while (i < css.length) {
     const ch = css[i]!;
     const rest = css.slice(i);
+    const line = lineAt(css, i);
     let take = ch;
     let shown = ch;
     if (rest.startsWith("/*")) {
       const end = css.indexOf("*/", i + 2);
-      if (end < 0) return null;
-      out += " ";
-      bare += " ";
+      if (end < 0) return failed({ line, code: "comment" });
+      const chunk = css.slice(i, end + 2);
+      const newlines = (chunk.match(/\n/g) ?? []).length;
+      const filler = "\n".repeat(newlines) + " ".repeat(chunk.length - newlines);
+      out += filler;
+      bare += filler;
       i = end + 2;
       continue;
     }
     if (ch === '"' || ch === "'") {
       const found = STRING.exec(rest);
-      if (!found) return null;
+      if (!found) return failed({ line, code: "string" });
       take = found[0];
       shown = '""';
     } else if (ch === "@") {
       const dropped = DROPPED_RULE.exec(rest);
       if (dropped) {
+        const keyword = AT_KEYWORD.exec(rest)?.[0] ?? "@";
+        problems.push({ line, code: "at-rule-dropped", part: keyword });
+        const newlines = (dropped[0].match(/\n/g) ?? []).length;
         // A space, so that the text on both sides never joins into a new word.
-        out += " ";
-        bare += " ";
+        const filler = " " + "\n".repeat(newlines);
+        out += filler;
+        bare += filler;
         i += dropped[0].length;
         continue;
       }
-      if (!/^@media(?![\w-])/i.test(rest)) return null;
+      if (!ALLOWED_AT_RULE.test(rest)) {
+        const keyword = AT_KEYWORD.exec(rest)?.[0] ?? "@";
+        return failed({ line, code: "at-rule", part: keyword });
+      }
     } else if (OTHER_PICTURES.test(rest)) {
-      return null;
+      const call = OTHER_PICTURES.exec(rest)?.[0] ?? "";
+      return failed({ line, code: "picture", part: call.replace(/\($/, "()") });
     } else if (/^url\(/i.test(rest)) {
       const found = URL_CALL.exec(rest);
-      if (!found || !isLocal(found[1] ?? found[2] ?? found[3] ?? "")) return null;
+      const address = found?.[1] ?? found?.[2] ?? found?.[3] ?? "";
+      if (!found || !isLocal(address)) return failed({ line, code: "address" });
       take = found[0];
       shown = "url()";
     } else if (ch === "{") {
-      depth += 1;
+      open.push(line);
     } else if (ch === "}") {
-      depth -= 1;
-      if (depth < 0) return null;
+      if (open.length === 0) return failed({ line, code: "brace-close" });
+      open.pop();
     }
     out += take;
     bare += shown;
     i += take.length;
   }
-  if (depth !== 0) return null;
-  for (const match of bare.matchAll(POSITION)) {
-    if (!ALLOWED_POSITION.test(match[1]!.trim())) return null;
+  if (open.length > 0) {
+    return failed({ line: open[open.length - 1]!, code: "brace-open" });
   }
-  return out;
+  for (const match of bare.matchAll(POSITION)) {
+    if (!ALLOWED_POSITION.test(match[1]!.trim())) {
+      return failed({
+        line: lineAt(bare, match.index ?? 0),
+        code: "position",
+        part: match[1]!.trim(),
+      });
+    }
+  }
+  return { css: out, problems };
 }
 
 /** Scopes custom CSS to `.portal-root`. CSS that is not simple is dropped whole, never leaked. */
 export function scopeCss(css: string | null | undefined): string {
-  const text = css ? simpleCss(css)?.trim() : "";
+  if (!css) return "";
+  const text = parseCss(css).css.trim();
   return text ? `@scope (.portal-root) {\n${text}\n}` : "";
+}
+
+/**
+ * What is not allowed in the custom CSS, each with its line: the settings page shows these so
+ * that a saved look or a new one says why the portal does not use it.
+ */
+export function cssProblems(css: string | null | undefined): CssProblem[] {
+  if (!css) return [];
+  return parseCss(css).problems;
 }
 
 const FORBIDDEN_TAGS = new Set([

@@ -379,7 +379,7 @@ export default function SchedulePage() {
           {board.lanes.length === 0 ? (
             <EmptyState title={t("No people to show.")} text={t("Add people first, then plan their work.")} />
           ) : (
-            <div className="table-wrap">
+            <div className="table-wrap" tabIndex={0} role="group" aria-label={t("Team Schedule")}>
               <table>
                 <caption className="sr-only">{t("Team Schedule")}</caption>
                 <thead>

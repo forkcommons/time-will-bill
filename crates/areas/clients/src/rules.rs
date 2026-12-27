@@ -13,6 +13,8 @@ use twb_core::{Date, Error, Result, User};
 pub enum ClientStatus {
     Active,
     Inactive,
+    /// The old program's data import and API schema allowed this status; it is not active.
+    Archived,
 }
 
 impl ClientStatus {
@@ -20,6 +22,7 @@ impl ClientStatus {
         match self {
             ClientStatus::Active => "active",
             ClientStatus::Inactive => "inactive",
+            ClientStatus::Archived => "archived",
         }
     }
 
@@ -27,7 +30,11 @@ impl ClientStatus {
         match text.trim() {
             "active" => Ok(ClientStatus::Active),
             "inactive" => Ok(ClientStatus::Inactive),
-            _ => Err(Error::field("status", "Choose active or inactive.")),
+            "archived" => Ok(ClientStatus::Archived),
+            _ => Err(Error::field(
+                "status",
+                "Choose active, inactive or archived.",
+            )),
         }
     }
 
@@ -35,6 +42,7 @@ impl ClientStatus {
         match self {
             ClientStatus::Active => "Active",
             ClientStatus::Inactive => "Inactive",
+            ClientStatus::Archived => "Archived",
         }
     }
 }
@@ -390,7 +398,11 @@ mod tests {
             ClientStatus::parse("inactive").unwrap().as_str(),
             "inactive"
         );
-        assert!(ClientStatus::parse("archived").is_err());
+        assert_eq!(
+            ClientStatus::parse("archived").unwrap().as_str(),
+            "archived"
+        );
+        assert_eq!(ClientStatus::Archived.label(), "Archived");
         assert_eq!(client_entity_label("Acme AG", Some("AT")), "Acme AG · AT");
         assert_eq!(client_entity_label("Acme AG", None), "Acme AG");
     }

@@ -91,16 +91,6 @@ CREATE TABLE contacts (
 CREATE INDEX ix_contacts_client_id ON contacts (client_id);
 CREATE INDEX ix_contacts_email ON contacts (email);
 
-CREATE TABLE user_clients (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
-    created_at TEXT NOT NULL, -- instant
-    UNIQUE (user_id, client_id)
-) STRICT;
-CREATE INDEX ix_user_clients_client_id ON user_clients (client_id);
-CREATE INDEX ix_user_clients_user_id ON user_clients (user_id);
-
 CREATE TABLE contact_communications (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     contact_id INTEGER NOT NULL REFERENCES contacts(id),

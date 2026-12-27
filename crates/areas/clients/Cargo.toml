@@ -8,6 +8,7 @@ publish.workspace = true
 [dependencies]
 twb-core.workspace = true
 twb-prices = { path = "../prices" }
+twb-approvals = { path = "../approvals" }
 rusqlite.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -15,4 +16,5 @@ ts-rs.workspace = true
 
 [dev-dependencies]
 twb-core = { workspace = true, features = ["testing"] }
+twb-projects = { path = "../projects" }
 tokio.workspace = true

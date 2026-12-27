@@ -1258,7 +1258,7 @@ pub fn update_user(tx: &Tx, actor: &User, id: i64, edit: UserEdit) -> Result<Use
             "UPDATE users SET password_hash = ?1, password_change_required = ?2 WHERE id = ?3",
             params![hash, force, id],
         )?;
-        tx.execute("DELETE FROM core_sessions WHERE user_id = ?1", [id])?;
+        twb_core::auth::end_sessions(tx, id, None)?;
     } else if let Some(force) = edit.force_password_change {
         tx.execute(
             "UPDATE users SET password_change_required = ?1 WHERE id = ?2",
@@ -1322,7 +1322,7 @@ pub fn update_user(tx: &Tx, actor: &User, id: i64, edit: UserEdit) -> Result<Use
         }
     }
     if !is_active && old.is_active {
-        tx.execute("DELETE FROM core_sessions WHERE user_id = ?1", [id])?;
+        twb_core::auth::end_sessions(tx, id, None)?;
     }
     let row = get_user(tx, id)?;
     tx.log(
@@ -1352,7 +1352,7 @@ pub fn set_active(tx: &Tx, actor: &User, id: i64, active: bool) -> Result<UserRo
         params![active, id],
     )?;
     if !active {
-        tx.execute("DELETE FROM core_sessions WHERE user_id = ?1", [id])?;
+        twb_core::auth::end_sessions(tx, id, None)?;
     }
     let row = get_user(tx, id)?;
     tx.log(
@@ -1474,8 +1474,8 @@ pub fn delete_user(tx: &Tx, actor: &User, id: i64) -> Result<()> {
     }
     let row = get_user(tx, id)?;
     reserve_deleted_username(tx, &target.username, actor.id)?;
-    // API tokens have no cascade on the user row.
-    tx.execute("DELETE FROM api_tokens WHERE user_id = ?1", [id])?;
+    // Rows of upper areas that keep the user's id (API keys, cost rates) go through their listeners.
+    tx.in_tx("user.purging", json!({"id": id}))?;
     tx.execute("DELETE FROM users WHERE id = ?1", [id])?;
     tx.log(Change::deleted("user", id, &row.username).before(&row))?;
     tx.event_for(
@@ -1549,14 +1549,13 @@ pub fn anonymize_user(
          WHERE id = ?4",
         params![&new_username, format!("Anonymized User #{user_id}"), now, user_id],
     )?;
-    // Tokens and cost rows belong to other areas, but no cascade removes them on an update.
-    tx.execute("DELETE FROM api_tokens WHERE user_id = ?1", [user_id])?;
-    tx.execute("DELETE FROM user_cost_rates WHERE user_id = ?1", [user_id])?;
+    // Rows of upper areas that keep the user's id (API keys, cost rates) go through their listeners.
+    tx.in_tx("user.purging", json!({"id": user_id}))?;
     tx.execute(
         "DELETE FROM user_recovery_codes WHERE user_id = ?1",
         [user_id],
     )?;
-    tx.execute("DELETE FROM core_sessions WHERE user_id = ?1", [user_id])?;
+    twb_core::auth::end_sessions(tx, user_id, None)?;
     let row = get_user(tx, user_id)?;
     let text = match reason {
         Some(r) if !r.trim().is_empty() => format!(
@@ -1760,7 +1759,7 @@ pub fn reset_password(tx: &Tx, token: &str, password_hash: &str) -> Result<()> {
         "UPDATE users SET password_hash = ?1, password_change_required = 0 WHERE id = ?2",
         params![password_hash, user.id],
     )?;
-    tx.execute("DELETE FROM core_sessions WHERE user_id = ?1", [user.id])?;
+    twb_core::auth::end_sessions(tx, user.id, None)?;
     tx.log(Change::new(
         "password_reset_completed",
         "user",
@@ -1781,7 +1780,7 @@ pub fn change_password_with_sign_in(
         params![password_hash, user.id],
     )?;
     // The old sessions had the old password mark (core checks it).
-    tx.execute("DELETE FROM core_sessions WHERE user_id = ?1", [user.id])?;
+    twb_core::auth::end_sessions(tx, user.id, None)?;
     let token = auth::create_session(tx, user.id, remember)?;
     tx.log(Change::new(
         "password_changed",
@@ -2468,7 +2467,7 @@ pub fn update_profile(
             "UPDATE users SET password_hash = ?1 WHERE id = ?2",
             params![hash, user.id],
         )?;
-        tx.execute("DELETE FROM core_sessions WHERE user_id = ?1", [user.id])?;
+        twb_core::auth::end_sessions(tx, user.id, None)?;
     }
     let new = profile_view(tx, user.id)?;
     tx.log(
@@ -2873,6 +2872,31 @@ pub fn set_shortcut_overrides(tx: &Tx, user_id: i64, overrides: Option<&str>) ->
 
 /// Moves `users.last_seen_at` for a chat heartbeat. Presence is not an edit a person makes, so it
 /// writes no activity log row (the same as the session touch in core).
+/// Records that this person dismissed a smart notice of a kind on a local day.
+/// True when the marker was new; safe to call twice.
+pub fn record_smart_notification_dismissal(
+    tx: &Tx,
+    user_id: i64,
+    kind: &str,
+    local_date: &str,
+) -> Result<bool> {
+    let added = tx.execute(
+        "INSERT OR IGNORE INTO user_smart_notification_dismissals (user_id, local_date, kind, dismissed_at)
+         VALUES (?1, ?2, ?3, ?4)",
+        params![user_id, local_date, kind, tx.now()],
+    )?;
+    Ok(added == 1)
+}
+
+/// Sets the Slack user id of a person (the Slack attendance connector of belgium calls this).
+pub fn set_slack_user_id(tx: &Tx, user_id: i64, slack_user_id: &str) -> Result<()> {
+    tx.execute(
+        "UPDATE users SET slack_user_id = ?1 WHERE id = ?2",
+        params![slack_user_id, user_id],
+    )?;
+    Ok(())
+}
+
 pub fn touch_last_seen(tx: &Tx, user_id: i64, now: Instant) -> Result<()> {
     let changed = tx.execute(
         "UPDATE users SET last_seen_at = ?1 WHERE id = ?2",
@@ -3333,4 +3357,39 @@ pub fn export_format(what: Option<&str>) -> Result<ExportFormat> {
         "json" => Ok(ExportFormat::Json),
         _ => Err(Error::field("format", "Choose csv, xlsx or json.")),
     }
+}
+
+/// Fields an import gives a person (the Harvest move). No invite mail, no notices.
+pub struct ImportUser {
+    pub username: String,
+    pub email: Option<String>,
+    pub full_name: Option<String>,
+    pub is_active: bool,
+    pub password_hash: String,
+}
+
+/// Import mode: makes a local person with the given fields and logs it (`Loaded from Harvest`).
+/// No invite mail, no notices, no role change. Safe to call twice only when the caller checked.
+pub fn import_user(tx: &Tx, new: ImportUser) -> Result<i64> {
+    let now = tx.now();
+    tx.execute(
+        "INSERT INTO users (username, email, full_name, role, created_at, is_active, password_hash,
+             email_notifications, auth_provider)
+         VALUES (?1, ?2, ?3, 'user', ?4, ?5, ?6, 0, 'local')",
+        params![
+            new.username,
+            new.email,
+            new.full_name,
+            now,
+            new.is_active,
+            new.password_hash
+        ],
+    )?;
+    let id = tx.last_insert_rowid();
+    tx.log(
+        Change::created("user", id, &new.username)
+            .describe("Loaded from Harvest")
+            .after(&json!({"username": new.username, "email": new.email})),
+    )?;
+    Ok(id)
 }

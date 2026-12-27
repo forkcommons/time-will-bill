@@ -1,7 +1,8 @@
-// For `npm run walk` against a running program: the bill behind the sample address /invoices/1.
-export async function seed(post: (path: string, body: unknown) => Promise<{ status(): number }>) {
-  const client = await post("/api/v1/clients", { name: "Walk Client" });
-  if (![201, 400, 409].includes(client.status())) throw new Error(`bills: seeding the client failed with ${client.status()}`);
-  const bill = await post("/api/v1/invoices", { client_id: 1, lines: [{ description: "Walk line", quantity: "2", unit_price: "50" }] });
-  if (bill.status() !== 201) throw new Error(`bills: seeding failed with ${bill.status()}`);
+// The bills of the office.
+import type { WalkOffice } from "../../app/walk-kit.ts";
+
+export async function seed(o: WalkOffice) {
+  o.sample("/invoices/1", o.ids.billSent);
+  o.sample("/invoices/1/pay", o.ids.billSent);
+  o.sample("/invoices/1/step-1", o.ids.bill);
 }

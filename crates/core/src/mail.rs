@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::app::App;
 use crate::error::{Error, Result};
+use crate::http;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Mail {
@@ -183,7 +184,13 @@ pub async fn send_now(app: &App, mail: &Mail) -> Result<()> {
             .push(mail.clone());
         return Ok(());
     }
-    deliver(&server(app).await?, mail).await
+    let server = server(app).await?;
+    http::check_outbound_host(
+        &server.host,
+        app.read(|r| r.setting("allow_private_addresses")).await?,
+    )
+    .await?;
+    deliver(&server, mail).await
 }
 
 /// Sends what waits in the queue. Returns how many went out.
@@ -215,7 +222,13 @@ pub async fn send_queue(app: &App) -> Result<usize> {
                     sink.lock().unwrap_or_else(|e| e.into_inner()).push(mail);
                     Ok(())
                 }
-                None => deliver(&server, &mail).await,
+                None => {
+                    let allow_private = app.read(|r| r.setting("allow_private_addresses")).await?;
+                    match http::check_outbound_host(&server.host, allow_private).await {
+                        Ok(()) => deliver(&server, &mail).await,
+                        Err(e) => Err(e),
+                    }
+                }
             },
             Err(e) => Err(Error::internal(e)),
         };
