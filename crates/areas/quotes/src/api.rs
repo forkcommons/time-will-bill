@@ -599,8 +599,12 @@ pub async fn download_attachment(c: Ctx, Path(attachment_id): Path<i64>) -> Resu
             let quote = store::get(r, attachment.quote_id)?;
             let allowed = user.is_admin
                 || quote.created_by == user.id
-                || (user.client_portal_enabled
-                    && user.client_id == Some(quote.client_id)
+                // In only through portal access: the same rule as every portal door, so the
+                // client must be active.
+                || (twb_core::auth::portal_client_of(
+                    r,
+                    twb_core::auth::PortalWho::Person(user.id),
+                )? == Some(quote.client_id)
                     && quote.visible_to_client
                     && attachment.is_visible_to_client);
             if !allowed {

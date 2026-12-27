@@ -775,7 +775,7 @@ pub fn update(tx: &Tx, user: &User, id: i64, edit: ClientEdit) -> Result<(Client
     let switched_off = stored.portal_enabled && !portal_enabled;
     let new_password = portal_enabled && portal_password_hash != stored.portal_password_hash;
     if switched_off || new_password {
-        twb_core::auth::end_client_sessions(tx, id)?;
+        twb_core::auth::end_own_client_sessions(tx, id)?;
     }
 
     let cascaded = if stored.billable && !billable {
