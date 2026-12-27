@@ -87,6 +87,7 @@ export default function BudgetDetailPage() {
   const client = useQueryClient();
   const toast = useToast();
   const seePrices = me.user.is_admin || me.permissions.includes("see_prices");
+  const canManage = me.user.is_admin || me.permissions.includes("manage_project_costs");
   const [deleting, setDeleting] = useState<{ kind: "person" | "task"; id: number; name: string } | null>(
     null,
   );
@@ -369,7 +370,7 @@ export default function BudgetDetailPage() {
                     <th scope="col" className="end">{t("Consumed")}</th>
                     <th scope="col">{t("Progress")}</th>
                     <th scope="col">{t("Status")}</th>
-                    <th scope="col">{t("Actions")}</th>
+                    {canManage && <th scope="col">{t("Actions")}</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -391,38 +392,42 @@ export default function BudgetDetailPage() {
                       </td>
                       <td data-label={t("Progress")}><Percent value={row.amount_percentage ?? row.hours_percentage} /></td>
                       <td data-label={t("Status")}><StatusBadge status={row.status} /></td>
-                      <td data-label={t("Actions")}>
-                        <Button
-                          small
-                          variant="danger"
-                          onClick={() => setDeleting({ kind: "person", id: row.user_id, name: row.name })}
-                        >
-                          {t("Remove")}
-                        </Button>
-                      </td>
+                      {canManage && (
+                        <td data-label={t("Actions")}>
+                          <Button
+                            small
+                            variant="danger"
+                            onClick={() => setDeleting({ kind: "person", id: row.user_id, name: row.name })}
+                          >
+                            {t("Remove")}
+                          </Button>
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
           )}
-          <Form
-            fields={[
-              {
-                name: "user",
-                label: t("Person"),
-                type: "choice",
-                required: true,
-                options: view.choices.users.map((u) => ({ value: String(u.id), label: u.name })),
-              },
-              { name: "budget_hours", label: t("Budget Hours"), type: "hours" },
-              { name: "budget_amount", label: t("Budget"), type: "money" },
-            ]}
-            values={{ user: "", budget_hours: "", budget_amount: "" }}
-            submitLabel={t("Save person budget")}
-            noGuard
-            onSubmit={savePerson}
-          />
+          {canManage && (
+            <Form
+              fields={[
+                {
+                  name: "user",
+                  label: t("Person"),
+                  type: "choice",
+                  required: true,
+                  options: view.choices.users.map((u) => ({ value: String(u.id), label: u.name })),
+                },
+                { name: "budget_hours", label: t("Budget Hours"), type: "hours" },
+                { name: "budget_amount", label: t("Budget"), type: "money" },
+              ]}
+              values={{ user: "", budget_hours: "", budget_amount: "" }}
+              submitLabel={t("Save person budget")}
+              noGuard
+              onSubmit={savePerson}
+            />
+          )}
         </Stack>
       </Card>
       <Card title={t("Budget per Task")}>
@@ -440,7 +445,7 @@ export default function BudgetDetailPage() {
                     <th scope="col" className="end">{t("Consumed")}</th>
                     <th scope="col">{t("Progress")}</th>
                     <th scope="col">{t("Status")}</th>
-                    <th scope="col">{t("Actions")}</th>
+                    {canManage && <th scope="col">{t("Actions")}</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -462,57 +467,63 @@ export default function BudgetDetailPage() {
                       </td>
                       <td data-label={t("Progress")}><Percent value={row.amount_percentage ?? row.hours_percentage} /></td>
                       <td data-label={t("Status")}><StatusBadge status={row.status} /></td>
-                      <td data-label={t("Actions")}>
-                        <Button
-                          small
-                          variant="danger"
-                          onClick={() => setDeleting({ kind: "task", id: row.task_id, name: row.task_name })}
-                        >
-                          {t("Remove")}
-                        </Button>
-                      </td>
+                      {canManage && (
+                        <td data-label={t("Actions")}>
+                          <Button
+                            small
+                            variant="danger"
+                            onClick={() => setDeleting({ kind: "task", id: row.task_id, name: row.task_name })}
+                          >
+                            {t("Remove")}
+                          </Button>
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
           )}
+          {canManage && (
+            <Form
+              fields={[
+                {
+                  name: "task",
+                  label: t("Task"),
+                  type: "choice",
+                  required: true,
+                  options: view.choices.tasks.map((task) => ({ value: String(task.id), label: task.name })),
+                },
+                { name: "budget_hours", label: t("Budget Hours"), type: "hours" },
+                { name: "budget_amount", label: t("Budget"), type: "money" },
+                { name: "threshold_percent", label: t("Alert threshold percent"), type: "number", help: t("Warn at this percentage of the budget.") },
+              ]}
+              values={{ task: "", budget_hours: "", budget_amount: "", threshold_percent: String(view.status?.threshold_percent ?? 80) }}
+              submitLabel={t("Save task budget")}
+              noGuard
+              onSubmit={saveTask}
+            />
+          )}
+        </Stack>
+      </Card>
+      {canManage && (
+        <Card title={t("Monthly Reset")}>
           <Form
             fields={[
               {
-                name: "task",
-                label: t("Task"),
-                type: "choice",
-                required: true,
-                options: view.choices.tasks.map((task) => ({ value: String(task.id), label: task.name })),
+                name: "resets_monthly",
+                label: t("Start the budget again each month"),
+                type: "switch",
+                help: t("When this is on, only the hours and costs of the current month count."),
               },
-              { name: "budget_hours", label: t("Budget Hours"), type: "hours" },
-              { name: "budget_amount", label: t("Budget"), type: "money" },
-              { name: "threshold_percent", label: t("Alert threshold percent"), type: "number", help: t("Warn at this percentage of the budget.") },
             ]}
-            values={{ task: "", budget_hours: "", budget_amount: "", threshold_percent: String(view.status?.threshold_percent ?? 80) }}
-            submitLabel={t("Save task budget")}
+            values={{ resets_monthly: view.resets_monthly }}
+            submitLabel={t("Save")}
             noGuard
-            onSubmit={saveTask}
+            onSubmit={saveSettings}
           />
-        </Stack>
-      </Card>
-      <Card title={t("Monthly Reset")}>
-        <Form
-          fields={[
-            {
-              name: "resets_monthly",
-              label: t("Start the budget again each month"),
-              type: "switch",
-              help: t("When this is on, only the hours and costs of the current month count."),
-            },
-          ]}
-          values={{ resets_monthly: view.resets_monthly }}
-          submitLabel={t("Save")}
-          noGuard
-          onSubmit={saveSettings}
-        />
-      </Card>
+        </Card>
+      )}
       <ConfirmDelete
         open={deleting !== null}
         title={t("Remove Budget")}

@@ -319,7 +319,7 @@ export default function Kiosk() {
     streamRef.current = null;
   }, []);
 
-  // Keyboard shortcuts: Ctrl+K barcode, ? help, 1-3 tabs, Ctrl+Enter submit, Esc clear/close.
+  // Keyboard shortcuts: Ctrl+K barcode, ? help, 1-4 tabs, Ctrl+Enter submit, Esc clear/close.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
@@ -364,8 +364,8 @@ export default function Kiosk() {
         event.preventDefault();
         return;
       }
-      if (!typing && !event.ctrlKey && !event.metaKey && ["1", "2", "3"].includes(event.key)) {
-        setTab(["scan", "adjust", "transfer"][Number(event.key) - 1] ?? "scan");
+      if (!typing && !event.ctrlKey && !event.metaKey && ["1", "2", "3", "4"].includes(event.key)) {
+        setTab(["scan", "adjust", "transfer", "timer"][Number(event.key) - 1] ?? "scan");
         event.preventDefault();
       }
     };
@@ -824,7 +824,7 @@ export default function Kiosk() {
           </Row>
           <Row between>
             <span>{t("Switch tabs")}</span>
-            <kbd>{t("1-3")}</kbd>
+            <kbd>{t("1-4")}</kbd>
           </Row>
           <Row between>
             <span>{t("Submit form")}</span>

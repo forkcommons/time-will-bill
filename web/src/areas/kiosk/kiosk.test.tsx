@@ -109,6 +109,16 @@ it("opens the keyboard shortcuts help", async () => {
   show();
   fireEvent.click(await screen.findByRole("button", { name: "Keyboard Shortcuts" }));
   expect(await screen.findByText("Focus barcode input")).toBeTruthy();
+  expect(await screen.findByText("1-4")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Close keyboard shortcuts" }));
   await waitFor(() => expect(screen.queryByText("Focus barcode input")).toBeNull());
+});
+
+it("switches to the timer tab with the 4 key", async () => {
+  show();
+  expect(await screen.findByRole("tab", { name: "Scan" })).toBeTruthy();
+  fireEvent.keyDown(document, { key: "4" });
+  await waitFor(() =>
+    expect(screen.getByRole("tab", { name: "Timer" }).getAttribute("aria-selected")).toBe("true"),
+  );
 });

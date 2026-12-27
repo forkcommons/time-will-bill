@@ -68,10 +68,8 @@ fn entry_rate(r: &Reader, project_id: i64, client_id: Option<i64>, e: &EntryRow)
         task_id: e.task_id,
         work_date: e.work_date,
     };
-    Ok(twb_prices::price_for(r, &query)
-        .ok()
-        .and_then(|price| price.rate)
-        .unwrap_or(Dec4::ZERO))
+    let price = twb_prices::price_for(r, &query)?;
+    Ok(price.rate.unwrap_or(Dec4::ZERO))
 }
 
 /// `analyze_resource_allocation`: billable hours and their cost for each person on a project.

@@ -9,7 +9,14 @@ use serde_json::{Value, json};
 use ts_rs::TS;
 use twb_core::axum::http::StatusCode;
 use twb_core::rusqlite::{OptionalExtension, Row, params};
-use twb_core::{Change, Date, Dec4, Error, Instant, Reader, Result, Tx, User};
+use twb_core::{Audience, Change, Date, Dec4, Error, Instant, Reader, Result, Tx, User};
+
+/// The live screens of the owner of an entry (and of people who see all time entries).
+fn owner_audience(user_id: i64) -> Audience {
+    Audience::new()
+        .user(user_id)
+        .or_can("view_all_time_entries")
+}
 
 use crate::rules::{self, Method, Rounding};
 
@@ -702,20 +709,22 @@ pub fn save_entry(tx: &Tx, actor: &User, entry: NewEntry) -> Result<Entry> {
                 .describe(format!("Started timer for {}", entry_name(&saved)))
                 .after(&log_summary(&saved)),
         )?;
-        tx.event(
+        tx.event_for(
             "time_entry.created",
             json!({
                 "id": id, "entry_id": id, "user_id": owner.id,
                 "project_id": saved.project_id, "client_id": saved.client_id, "task_id": saved.task_id
             }),
+            &owner_audience(owner.id),
         )?;
-        tx.event(
+        tx.event_for(
             "time_entry.started",
             json!({
                 "id": id, "entry_id": id, "user_id": owner.id,
                 "project_id": saved.project_id, "client_id": saved.client_id, "task_id": saved.task_id,
                 "project_name": saved.project, "client_name": saved.client
             }),
+            &owner_audience(owner.id),
         )?;
         return Ok(saved);
     }
@@ -839,12 +848,13 @@ pub fn save_entry(tx: &Tx, actor: &User, entry: NewEntry) -> Result<Entry> {
             ))
             .after(&log_summary(&saved)),
     )?;
-    tx.event(
+    tx.event_for(
         "time_entry.created",
         json!({
             "id": id, "entry_id": id, "user_id": owner.id,
             "project_id": saved.project_id, "client_id": saved.client_id, "task_id": saved.task_id
         }),
+        &owner_audience(owner.id),
     )?;
     Ok(saved)
 }
@@ -899,6 +909,20 @@ pub fn change_entry(tx: &Tx, actor: &User, id: i64, patch: EntryPatch) -> Result
     if !rules::may_edit(actor, old.user_id) {
         return Err(Error::not_found("Time entry not found"));
     }
+    // The times, project, client, task and break need `edit_own_time_entries` (old issue #572).
+    let patch = if rules::may_edit_schedule(actor, old.user_id) {
+        patch
+    } else {
+        EntryPatch {
+            project_id: None,
+            client_id: None,
+            task_id: None,
+            start_time: None,
+            end_time: None,
+            break_seconds: None,
+            ..patch
+        }
+    };
     if let Some(lock) = invoice_lock(tx, id)? {
         return Err(lock);
     }
@@ -974,6 +998,7 @@ pub fn change_entry(tx: &Tx, actor: &User, id: i64, patch: EntryPatch) -> Result
         // Still read billable defaults when billable is asked or times change.
         match check_target(tx, &owner, project_id, client_id, task_id, false) {
             Ok(t) => t,
+            Err(e) if e.status.is_server_error() => return Err(e),
             Err(_) => Target {
                 project_id,
                 client_id,
@@ -1147,12 +1172,13 @@ pub fn change_entry(tx: &Tx, actor: &User, id: i64, patch: EntryPatch) -> Result
         ));
     }
     tx.log(change)?;
-    tx.event(
+    tx.event_for(
         "time_entry.updated",
         json!({
             "id": id, "entry_id": id, "user_id": saved.user_id,
             "project_id": saved.project_id, "client_id": saved.client_id, "task_id": saved.task_id
         }),
+        &owner_audience(saved.user_id),
     )?;
     Ok(saved)
 }
@@ -1197,12 +1223,13 @@ pub fn delete_entry(tx: &Tx, actor: &User, id: i64, reason: Option<&str>) -> Res
             .describe(text)
             .before(&log_summary(&entry)),
     )?;
-    tx.event(
+    tx.event_for(
         "time_entry.deleted",
         json!({
             "id": id, "entry_id": id, "user_id": entry.user_id,
             "project_id": entry.project_id, "client_id": entry.client_id
         }),
+        &owner_audience(entry.user_id),
     )?;
     Ok(entry)
 }
@@ -1408,17 +1435,19 @@ pub fn stop_timer(
             .before(&log_summary(&entry))
             .after(&log_summary(&saved)),
     )?;
-    tx.event(
+    tx.event_for(
         "time_entry.stopped",
         json!({
             "id": saved.id, "entry_id": saved.id, "user_id": saved.user_id,
             "project_id": saved.project_id, "client_id": saved.client_id,
             "duration": saved.duration_formatted
         }),
+        &owner_audience(saved.user_id),
     )?;
-    tx.event(
+    tx.event_for(
         "time_entry.updated",
         json!({"id": saved.id, "entry_id": saved.id, "user_id": saved.user_id}),
+        &owner_audience(saved.user_id),
     )?;
     Ok(saved)
 }
@@ -1436,9 +1465,10 @@ pub fn pause_timer(tx: &Tx, actor: &User) -> Result<Entry> {
     )?;
     let saved = get(tx, entry.id)?;
     tx.log(Change::updated("time_entry", saved.id, entry_name(&saved)).describe("Paused timer"))?;
-    tx.event(
+    tx.event_for(
         "time_entry.updated",
         json!({"id": saved.id, "entry_id": saved.id, "user_id": saved.user_id}),
+        &owner_audience(saved.user_id),
     )?;
     Ok(saved)
 }
@@ -1457,9 +1487,10 @@ pub fn resume_timer(tx: &Tx, actor: &User) -> Result<Entry> {
     )?;
     let saved = get(tx, entry.id)?;
     tx.log(Change::updated("time_entry", saved.id, entry_name(&saved)).describe("Resumed timer"))?;
-    tx.event(
+    tx.event_for(
         "time_entry.updated",
         json!({"id": saved.id, "entry_id": saved.id, "user_id": saved.user_id}),
+        &owner_audience(saved.user_id),
     )?;
     Ok(saved)
 }
@@ -1500,9 +1531,10 @@ pub fn review_timer(
             "UPDATE time_entries SET idle_notified_at = NULL, idle_flagged_at = NULL, last_heartbeat_at = ?1, updated_at = ?1 WHERE id = ?2",
             params![now, entry.id],
         )?;
-        tx.event(
+        tx.event_for(
             "time_entry.idle_prompt_resolved",
             json!({"id": entry.id, "entry_id": entry.id, "user_id": entry.user_id, "answer": "continue", "stopped": false}),
+            &owner_audience(entry.user_id),
         )?;
         return Ok((false, None));
     }
@@ -1524,9 +1556,10 @@ pub fn review_timer(
         rules::idle_credited_stop_time(entry.last_heartbeat_at, entry.start_time, now, idle_minutes)
     };
     let stopped = stop_entry_at(tx, &entry, stop_at)?;
-    tx.event(
+    tx.event_for(
         "time_entry.idle_prompt_resolved",
         json!({"id": entry.id, "entry_id": entry.id, "user_id": entry.user_id, "answer": action, "stopped": true}),
+        &owner_audience(entry.user_id),
     )?;
     Ok((true, Some(stopped)))
 }
@@ -1568,17 +1601,19 @@ pub(crate) fn stop_entry_at(tx: &Tx, entry: &Entry, stop_at: Instant) -> Result<
             .before(&log_summary(entry))
             .after(&log_summary(&saved)),
     )?;
-    tx.event(
+    tx.event_for(
         "time_entry.stopped",
         json!({
             "id": saved.id, "entry_id": saved.id, "user_id": saved.user_id,
             "project_id": saved.project_id, "client_id": saved.client_id,
             "duration": saved.duration_formatted
         }),
+        &owner_audience(saved.user_id),
     )?;
-    tx.event(
+    tx.event_for(
         "time_entry.updated",
         json!({"id": saved.id, "entry_id": saved.id, "user_id": saved.user_id}),
+        &owner_audience(saved.user_id),
     )?;
     Ok(saved)
 }
@@ -1614,9 +1649,10 @@ pub fn idle_response(
             "UPDATE time_entries SET last_heartbeat_at = ?1, idle_notified_at = NULL, idle_flagged_at = NULL, updated_at = ?1 WHERE id = ?2",
             params![now, entry.id],
         )?;
-        tx.event(
+        tx.event_for(
             "time_entry.idle_prompt_resolved",
             json!({"id": entry.id, "entry_id": entry.id, "user_id": entry.user_id, "notified_at": notified_at, "answer": "yes", "stopped": false}),
+            &owner_audience(entry.user_id),
         )?;
         return Ok((false, false, None));
     }
@@ -1627,9 +1663,10 @@ pub fn idle_response(
         now
     };
     let stopped = stop_entry_at(tx, &entry, stop_at)?;
-    tx.event(
+    tx.event_for(
         "time_entry.idle_prompt_resolved",
         json!({"id": entry.id, "entry_id": entry.id, "user_id": entry.user_id, "notified_at": notified_at, "answer": answer, "stopped": true}),
+        &owner_audience(entry.user_id),
     )?;
     if answer == "trim" {
         // The review flag stays cleared.
@@ -1650,14 +1687,20 @@ pub fn adjust_timer(tx: &Tx, actor: &User, delta_minutes: i64) -> Result<Entry> 
     if new_start > now {
         new_start = now;
     }
+    let new_day = local_date(tx, entry.user_id, new_start)?;
+    if !actor.is_admin
+        && let Some(lock) = lock_of(tx, entry.user_id, new_day)?
+    {
+        let text = if lock.reason.trim().is_empty() {
+            "Timesheet period is closed for this date".to_owned()
+        } else {
+            lock.reason
+        };
+        return Err(bad("timesheet_period_locked", text));
+    }
     tx.execute(
         "UPDATE time_entries SET start_time = ?1, work_date = ?2, updated_at = ?3 WHERE id = ?4",
-        params![
-            new_start,
-            local_date(tx, entry.user_id, new_start)?,
-            now,
-            entry.id
-        ],
+        params![new_start, new_day, now, entry.id],
     )?;
     let saved = get(tx, entry.id)?;
     let old_key = twb_prices::snapshot::EntryKey {
@@ -1695,16 +1738,30 @@ pub fn set_timer_start(tx: &Tx, actor: &User, start_raw: &str) -> Result<Entry> 
             "Start time cannot be more than 24 hours in the past",
         ));
     }
+    let new_day = local_date(tx, entry.user_id, parsed)?;
+    if !actor.is_admin
+        && let Some(lock) = lock_of(tx, entry.user_id, new_day)?
+    {
+        let text = if lock.reason.trim().is_empty() {
+            "Timesheet period is closed for this date".to_owned()
+        } else {
+            lock.reason
+        };
+        return Err(bad("timesheet_period_locked", text));
+    }
     tx.execute(
         "UPDATE time_entries SET start_time = ?1, work_date = ?2, updated_at = ?3 WHERE id = ?4",
-        params![
-            parsed,
-            local_date(tx, entry.user_id, parsed)?,
-            now,
-            entry.id
-        ],
+        params![parsed, new_day, now, entry.id],
     )?;
     let saved = get(tx, entry.id)?;
+    let old_key = twb_prices::snapshot::EntryKey {
+        user_id: entry.user_id,
+        project_id: entry.project_id,
+        client_id: entry.client_id,
+        task_id: entry.task_id,
+        work_date: entry.work_date,
+    };
+    twb_prices::snapshot::pin_changed(tx, entry.id, &old_key)?;
     tx.log(
         Change::updated("time_entry", saved.id, entry_name(&saved))
             .describe("Set timer start time"),
@@ -1753,9 +1810,10 @@ pub fn switch_project(tx: &Tx, actor: &User, project_id: i64) -> Result<(Entry, 
         Change::updated("time_entry", saved.id, entry_name(&saved))
             .describe("Switched timer project"),
     )?;
-    tx.event(
+    tx.event_for(
         "time_entry.updated",
         json!({"id": saved.id, "entry_id": saved.id, "user_id": saved.user_id}),
+        &owner_audience(saved.user_id),
     )?;
     Ok((saved, name))
 }
@@ -1806,9 +1864,14 @@ pub fn bulk_action(
     if entries.is_empty() {
         return Err(Error::not_found("No entries found"));
     }
-    if !actor.is_admin && !actor.can("edit_all_time_entries") {
+    if !actor.is_admin {
+        let needed = if action == "delete" {
+            "delete_all_time_entries"
+        } else {
+            "edit_all_time_entries"
+        };
         for e in &entries {
-            if e.user_id != actor.id {
+            if e.user_id != actor.id && !actor.can(needed) {
                 return Err(forbidden("Access denied for one or more entries"));
             }
         }
@@ -1889,9 +1952,10 @@ pub fn bulk_action(
                         ))
                         .before(&log_summary(e)),
                 )?;
-                tx.event(
+                tx.event_for(
                     "time_entry.deleted",
                     json!({"id": e.id, "entry_id": e.id, "user_id": e.user_id}),
+                    &owner_audience(e.user_id),
                 )?;
             }
             "set_billable" => {
@@ -2013,9 +2077,10 @@ pub fn bulk_action(
             _ => {}
         }
         result.affected_ids.push(e.id);
-        tx.event(
+        tx.event_for(
             "time_entry.updated",
             json!({"id": e.id, "entry_id": e.id, "user_id": e.user_id}),
+            &owner_audience(e.user_id),
         )?;
     }
     result.affected = result.affected_ids.len() as i64;

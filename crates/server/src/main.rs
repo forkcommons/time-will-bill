@@ -16,6 +16,7 @@ const HELP: &str = "Time Will Bill
   twb backup [--data <folder>] [--to <file>]   make a full backup archive now
   twb restore [--data <folder>] <backup.zip>  restore a backup archive
       [--secret-key <file>] [--without-key]   when the backup was made with another secret key
+  twb mcp [--data <folder>] [--api-key <key>]   AI helper tools (MCP) over stdin and stdout
 
   --data <folder>        where the database, files and logs are (or TWB_DATA)
   --listen <address>     default 127.0.0.1, only this computer (or TWB_LISTEN); 0.0.0.0 for the network
@@ -26,6 +27,7 @@ const HELP: &str = "Time Will Bill
   --to <file>            for backup: also write the archive to this file
   --secret-key <file>    for restore: the old secret.key that goes with the backup
   --without-key          for restore: go on without the old secret.key
+  --api-key <key>        for mcp: the API key of the person the tools act as (or TWB_API_TOKEN)
   --version
   --help";
 
@@ -43,6 +45,8 @@ struct Args {
     archive: Option<PathBuf>,
     secret_key: Option<PathBuf>,
     without_key: bool,
+    mcp: bool,
+    api_key: Option<String>,
     print: Option<&'static str>,
 }
 
@@ -58,6 +62,7 @@ fn parse(
     let (mut backup, mut restore, mut to, mut archive) = (false, false, None, None);
     let mut secret_key = None;
     let mut without_key = false;
+    let (mut mcp, mut api_key) = (false, None);
     while let Some(arg) = args.next() {
         let mut value = || args.next().ok_or_else(|| format!("{arg} needs a value"));
         match arg.as_str() {
@@ -68,11 +73,13 @@ fn parse(
             "--to" | "-o" => to = Some(PathBuf::from(value()?)),
             "--secret-key" => secret_key = Some(PathBuf::from(value()?)),
             "--without-key" => without_key = true,
+            "--api-key" => api_key = Some(value()?),
             "--no-browser" => browser = false,
             "--describe" => describe = true,
             "setup-link" => setup_link = true,
             "backup" => backup = true,
             "restore" => restore = true,
+            "mcp" => mcp = true,
             "--help" | "-h" => print = Some(HELP),
             "--version" | "-V" => print = Some(concat!("twb ", env!("CARGO_PKG_VERSION"))),
             other if !other.starts_with('-') && archive.is_none() => {
@@ -105,6 +112,12 @@ fn parse(
     if secret_key.is_some() && without_key {
         return Err("Choose --secret-key or --without-key, not both.".to_owned());
     }
+    if api_key.is_some() && !mcp {
+        return Err("--api-key is only for mcp.".to_owned());
+    }
+    if mcp && (backup || restore) {
+        return Err("Choose mcp or backup/restore.".to_owned());
+    }
     let ip: IpAddr = match address {
         Some(a) => a.parse().map_err(|_| format!("not an address: {a}"))?,
         None => Ipv4Addr::LOCALHOST.into(),
@@ -126,6 +139,8 @@ fn parse(
         archive,
         secret_key,
         without_key,
+        mcp,
+        api_key,
         print,
     })
 }
@@ -521,6 +536,27 @@ fn main() -> ExitCode {
             archive,
             args.secret_key,
             args.without_key,
+        )) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("{e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    if args.mcp {
+        close_new_files();
+        let data_dir = match data_folder(args.data) {
+            Ok(dir) => dir,
+            Err(e) => {
+                eprintln!("{e}");
+                return ExitCode::FAILURE;
+            }
+        };
+        return match runtime.block_on(twb_mcp::cli::run(
+            data_dir,
+            args.api_key,
+            twb_server::areas(),
         )) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {

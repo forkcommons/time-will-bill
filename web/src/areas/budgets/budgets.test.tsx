@@ -21,13 +21,13 @@ const admin: Me = {
   settings: { currency: "EUR" },
 };
 
-function show(element: React.ReactNode, path = "/") {
+function show(element: React.ReactNode, path = "/", me: Me = admin) {
   vi.stubGlobal("fetch", mockFetch(mock()));
   const pattern = path.startsWith("/budgets/") ? "/budgets/:id" : "*";
   const router = createMemoryRouter([{ path: pattern, element }], { initialEntries: [path] });
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <MeContext.Provider value={admin}>
+      <MeContext.Provider value={me}>
         <ToastProvider>
           <RouterProvider router={router} />
         </ToastProvider>
@@ -73,4 +73,20 @@ it("removes a task budget after asking", async () => {
   const dialog = await screen.findByRole("dialog");
   fireEvent.click(dialog.querySelector("button.btn.danger") as HTMLButtonElement);
   await waitFor(() => expect(screen.getAllByRole("button", { name: "Remove" }).length).toBe(1));
+});
+
+const reader: Me = {
+  user: { id: 2, username: "pat", name: "Pat Example", is_admin: false },
+  permissions: ["see_prices"],
+  modules: ["budget_alerts"],
+  settings: { currency: "EUR" },
+};
+
+it("hides the budget edit controls from a person who may not manage project costs", async () => {
+  show(<BudgetDetail />, "/budgets/1", reader);
+  expect(await screen.findByRole("heading", { level: 1, name: "Website rebuild" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Save person budget" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Save task budget" })).toBeNull();
+  expect(screen.queryByText("Monthly Reset")).toBeNull();
 });

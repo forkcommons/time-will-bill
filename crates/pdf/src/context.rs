@@ -147,7 +147,7 @@ pub(crate) fn build_context(doc: &BillDoc) -> Value {
 
     let project = doc.project.as_ref().map(|p| {
         json!({
-            "id": Value::Null,
+            "id": doc.project_id,
             "name": p.name,
             "code": p.code.clone().unwrap_or_default(),
             "description": p.description.clone().unwrap_or_default(),
@@ -182,6 +182,15 @@ pub(crate) fn build_context(doc: &BillDoc) -> Value {
         "discount_percent": "",
         "notes": doc.notes,
         "terms": doc.terms,
+        "payment_date": doc.payment_date,
+        "payment_method": doc.payment_method,
+        "payment_status": doc.payment_status.clone().unwrap_or_else(|| "unpaid".into()),
+        "payment_reference": doc.payment_reference,
+        "payment_notes": doc.payment_notes,
+        "amount_paid": doc.amount_paid.as_ref().map(|p| p.amount.clone()).unwrap_or_else(|| "0.00".into()),
+        "outstanding_amount": doc.outstanding.clone().unwrap_or_else(|| doc.total.clone()),
+        "created_at": doc.created_at,
+        "updated_at": doc.updated_at,
         "items": rows,
         "all_line_items": rows,
         "rows": rows,
@@ -194,6 +203,9 @@ pub(crate) fn build_context(doc: &BillDoc) -> Value {
             "address": doc.buyer.address,
             "vat_id": doc.buyer.vat_number,
             "tax_id": doc.buyer.tax_id,
+            "contact_person": doc.buyer.contact_person,
+            "phone": doc.buyer.phone,
+            "bank_details": doc.buyer.bank_details,
         },
         "tax_lines": tax_lines,
         "tax_rows": tax_lines,
@@ -213,6 +225,7 @@ pub(crate) fn build_context(doc: &BillDoc) -> Value {
             "vat_number": doc.buyer.vat_number,
             "registration_number": doc.buyer.registration_number,
             "country": doc.buyer.country,
+            "bank_details": doc.buyer.bank_details,
         },
         "reference": doc.reference,
         "reason": doc.reason,
@@ -241,5 +254,9 @@ pub(crate) fn build_context(doc: &BillDoc) -> Value {
     root.insert("invoice".into(), invoice.clone());
     root.insert("quote".into(), invoice);
     root.insert("settings".into(), settings);
+    root.insert(
+        "now".into(),
+        doc.today.clone().map(Value::String).unwrap_or(Value::Null),
+    );
     Value::Object(root)
 }

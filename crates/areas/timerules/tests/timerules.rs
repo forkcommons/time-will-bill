@@ -8,7 +8,13 @@ use twb_core::testing::{Client, TestApp};
 const NOW: &str = "2026-03-04T10:00:00Z";
 
 async fn app() -> TestApp {
-    TestApp::new(vec![twb_approvals::area(), twb_timerules::area()]).await
+    TestApp::new(vec![
+        twb_settings::area(),
+        twb_time::area(),
+        twb_approvals::area(),
+        twb_timerules::area(),
+    ])
+    .await
 }
 
 async fn world(app: &TestApp, admin_id: i64) {

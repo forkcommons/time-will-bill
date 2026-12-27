@@ -93,17 +93,30 @@ pub fn gantt_data(
     let utc = zone("UTC")?;
     let start_dt = midnight(start)?;
     let end_dt = midnight(end)?;
-    let has_view_all = user.is_admin || user.can("view_projects");
+    let scope = user.scope(r)?;
 
     let mut clauses: Vec<String> = vec!["p.status = 'active'".to_owned()];
     if let Some(pid) = project_id {
         clauses.push(format!("p.id = {pid}"));
     }
-    if !has_view_all {
-        clauses.push(format!(
-            "(p.created_by = {} OR p.id IN (SELECT DISTINCT project_id FROM time_entries WHERE user_id = {} AND project_id IS NOT NULL))",
-            user.id, user.id
-        ));
+    match &scope.projects {
+        None => {}
+        Some(_)
+            if user.can_any(&["view_projects", "view_all_projects"])
+                || (user.client_portal_enabled && user.client_id.is_some())
+                || user.roles.iter().any(|r| r == "subcontractor") =>
+        {
+            clauses.push(scope.projects("p.id"));
+        }
+        Some(_) => {
+            // A person who may only see own projects also sees the projects of their logged time.
+            clauses.push(format!(
+                "({} OR p.created_by = {} OR p.id IN (SELECT DISTINCT project_id FROM time_entries WHERE user_id = {} AND project_id IS NOT NULL))",
+                scope.projects("p.id"),
+                user.id,
+                user.id
+            ));
+        }
     }
     let sql = format!(
         "SELECT p.id, p.name, p.color, p.created_at FROM projects p WHERE {} ORDER BY p.id",

@@ -49,6 +49,10 @@ pub struct Need {
     /// Reply keys that stay visible to a person without `see_prices` on this door. Only for doors
     /// that give the person's own rows or the rows they may approve.
     pub shows: &'static [&'static str],
+    /// Price or cost keys that this door still takes from a person without `see_prices` or
+    /// `see_costs` (a saved form sends them back, or the person sets a price of an own row).
+    /// Every other price or cost key is taken out of the request body before the handler sees it.
+    pub takes: &'static [&'static str],
     /// When set, the door handles `Idempotency-Key` for API keys with this scope.
     pub idempotency: Option<&'static str>,
     /// No 20 MB body limit. The handler reads the body itself and limits it.
@@ -63,6 +67,7 @@ impl Need {
             module: None,
             before_setup: false,
             shows: &[],
+            takes: &[],
             idempotency: None,
             streamed_body: false,
         }
@@ -115,6 +120,13 @@ impl Need {
     /// rows they may approve.
     pub const fn shows(mut self, keys: &'static [&'static str]) -> Self {
         self.shows = keys;
+        self
+    }
+
+    /// Price or cost keys that this door takes from a person who may not see them. Use it only on a
+    /// door that sets the price or cost of the person's own row or of a row they may change.
+    pub const fn takes(mut self, keys: &'static [&'static str]) -> Self {
+        self.takes = keys;
         self
     }
 
@@ -364,6 +376,34 @@ impl Listener {
     }
 }
 
+/// A finished bill PDF made by the design area's hook.
+#[derive(Clone, Debug)]
+pub struct PrintedBill {
+    pub bytes: Vec<u8>,
+    pub number: String,
+    pub not_attached: Vec<String>,
+}
+
+/// Future of [`BillPrintHook::render`].
+pub type PrintedFuture = Pin<Box<dyn Future<Output = Result<PrintedBill>> + Send>>;
+
+/// Freezes a bill's design when it leaves draft: `(reference, version_id)`, or `None` when frozen.
+pub type BillFreeze =
+    Arc<dyn Fn(&crate::db::Reader, i64) -> Result<Option<(String, Option<i64>)>> + Send + Sync>;
+/// Prints a bill: program, bill id, page size, whether it goes out now.
+pub type BillRender = Arc<dyn Fn(App, i64, String, bool) -> PrintedFuture + Send + Sync>;
+
+/// What the `design` area adds to `bills`: printing a bill with its chosen template and
+/// freezing that template when the bill leaves draft. `bills` calls it through the registry
+/// so the two areas keep their own layer.
+#[derive(Clone)]
+pub struct BillPrintHook {
+    /// `(reference, version_id)` to freeze on a bill leaving draft, or `None` when frozen.
+    pub freeze: BillFreeze,
+    /// Print the bill with the template it resolves to now.
+    pub render: BillRender,
+}
+
 /// Everything one area brings.
 pub struct Area {
     pub name: &'static str,
@@ -379,6 +419,7 @@ pub struct Area {
     pages: Vec<(&'static str, &'static [&'static str])>,
     second_step: Option<SecondStep>,
     api_hooks: Option<ApiHooks>,
+    bill_print: Option<BillPrintHook>,
     hooks: Option<Hooks>,
     login_check: Option<LoginCheckHook>,
     logout_target: Option<LogoutTarget>,
@@ -402,6 +443,7 @@ impl Area {
             pages: Vec::new(),
             second_step: None,
             api_hooks: None,
+            bill_print: None,
             hooks: None,
             login_check: None,
             logout_target: None,
@@ -413,6 +455,12 @@ impl Area {
     /// The CORS and idempotency rules of the REST API. One area only (`apikeys`).
     pub fn api_hooks(mut self, hooks: ApiHooks) -> Area {
         self.api_hooks = Some(hooks);
+        self
+    }
+
+    /// Printing a bill and freezing its design when it leaves draft. One area only (`design`).
+    pub fn bill_print(mut self, hook: BillPrintHook) -> Area {
+        self.bill_print = Some(hook);
         self
     }
 
@@ -578,10 +626,16 @@ pub struct Registry {
     pub(crate) settings_columns: HashSet<String>,
     pub(crate) user_columns: HashSet<String>,
     pub(crate) api_hooks: Option<ApiHooks>,
+    pub(crate) bill_print: Option<BillPrintHook>,
     pub(crate) hooks: Option<Hooks>,
 }
 
 impl Registry {
+    /// The bill printing hook of the design area, when that area is part of the program.
+    pub fn bill_print(&self) -> Option<&BillPrintHook> {
+        self.bill_print.as_ref()
+    }
+
     /// Every job of every area, in the order they were declared.
     pub fn job_list(&self) -> Vec<JobSummary> {
         self.jobs
@@ -639,6 +693,7 @@ impl Registry {
             settings_columns: HashSet::new(),
             user_columns: HashSet::new(),
             api_hooks: None,
+            bill_print: None,
             hooks: None,
         };
         for (name, description, category) in crate::seed_data::PERMISSIONS.iter().copied() {
@@ -730,6 +785,11 @@ impl Registry {
                 && r.api_hooks.replace(hooks).is_some()
             {
                 errors.push(format!("{name}: the API hooks are declared twice"));
+            }
+            if let Some(hook) = area.bill_print
+                && r.bill_print.replace(hook).is_some()
+            {
+                errors.push(format!("{name}: the bill printing hook is declared twice"));
             }
             if let Some(hooks) = area.hooks {
                 if hooks.is_empty() {
@@ -847,6 +907,20 @@ impl Registry {
             if !route.need.shows.is_empty() && matches!(route.need.rule, Rule::Public(_)) {
                 errors.push(format!(
                     "{area}: {} {} is public and cannot show prices",
+                    route.method, route.path
+                ));
+            }
+            for key in route.need.takes {
+                if !r.all_price_keys.contains(*key) && !r.all_cost_keys.contains(*key) {
+                    errors.push(format!(
+                        "{area}: {} {} takes {key}, which is not a price or cost key",
+                        route.method, route.path
+                    ));
+                }
+            }
+            if !route.need.takes.is_empty() && matches!(route.need.rule, Rule::Public(_)) {
+                errors.push(format!(
+                    "{area}: {} {} is public and cannot take prices",
                     route.method, route.path
                 ));
             }
@@ -1001,6 +1075,33 @@ mod tests {
             fails(Area::new("a").price_keys(&["amount"]).routes(|r| r.get(
                 "/x",
                 Need::public("open").shows(&["amount"]),
+                door
+            )))
+            .contains("public")
+        );
+        // A taken key must be a price or cost key, and an open door cannot take prices.
+        assert!(
+            fails(Area::new("a").routes(|r| r.post(
+                "/x",
+                Need::signed_in().takes(&["amount"]),
+                door
+            )))
+            .contains("amount")
+        );
+        assert!(
+            Registry::build(vec![
+                Area::new("a").cost_keys(&["margin"]).routes(|r| r.post(
+                    "/x",
+                    Need::signed_in().takes(&["margin"]),
+                    door
+                ))
+            ])
+            .is_ok()
+        );
+        assert!(
+            fails(Area::new("a").price_keys(&["amount"]).routes(|r| r.post(
+                "/x",
+                Need::public("open").takes(&["amount"]),
                 door
             )))
             .contains("public")
