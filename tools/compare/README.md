@@ -4,25 +4,52 @@ The old Python program (`C:\dev\time-and-billing`) is the reference. This tool p
 the same neutral test scenarios into the old program and into the new one (`twb`)
 and shows every difference in hours and money, to the cent.
 
-Status (Dec 26 2026):
-- **Old side works.** `scenarios/*.json` (45 scenarios) and `results/old/*.json`
-  (the committed reference) are complete and reproducible.
+Status (Dec 27 2026):
+- **Old side works.** `scenarios/*.json` (46 scenarios) and `results/old/*.json`
+  (the committed reference) are complete and reproducible. `full_week_mixed.json`
+  is the larger scenario: two people track a full week (rounding on and off)
+  across three projects priced by project, by task and by person override, with
+  one bill, a part payment and an amount credit note.
 - **New side works through the real doors.** Every door in `new.py` (`DOORS`)
-  was checked against `twb --describe` and the running program's OpenAPI
-  description. A door the program does not have (`MISSING AREA`: payments,
-  credits, repeatbills) fails that scenario with a clear reason; it is never
-  faked. `new.py` signs in with a session cookie and the `X-TWB` header.
-- All 45 scenarios run in one command in about 25 seconds with 6 workers.
+  is checked against `twb --describe` and the running program's OpenAPI
+  description; a door the program lacks fails the scenario with a clear reason
+  and is never faked. `new.py` signs in with a session cookie and the `X-TWB`
+  header. The report totals are read through the real report doors of the new
+  program: `/api/v1/reports/time` (by client, project, task and person),
+  `/api/v1/reports/uninvoiced`, `/api/v1/reports/receivables`,
+  `/api/v1/reports/profit`, `/api/v1/reports/expenses`,
+  `/api/v1/budgets/summary`, `/api/v1/payments` and `/api/v1/payments/stats`.
+  The tax summary is summed from the printed tax rows and credit note tax rows
+  returned by the bill and credit-note doors (the old program had no tax
+  summary report either).
+- All 46 scenarios run in one command in under 2 minutes: at most 4 scenarios
+  at once, each on its own port and temporary data folder
+  (`TWB_COMPARE_JOBS`, default 4).
 - Each scenario starts `twb` on its own empty temp data folder and a free port,
   does the first setup through `POST /api/v1/setup` with the code in
   `setup.code`, stops the program cleanly (Ctrl+Break, by PID) and removes the
   folder.
 - Fields the new program cannot show through a door, or that depend on the day
   the program runs instead of the scenario clock, are counted and not compared
-  (see `SKIP_PATTERNS` in `compare.py`). This includes the report sums whose
-  area is empty (`billable_money`, `budget_money`, `labor_cost`, `weekly`),
-  prepaid ledger rows and links, payments/credits lists, saved milestone
-  status/is_overdue, and `hours[].prepaid_hours`.
+  (see `SKIP_PATTERNS` in `compare.py` and `not_compared` in `new.py`). The
+  remaining groups and their true reasons:
+  - `hours[].prepaid_hours`: no door shows how much of one entry the prepaid
+    hours cover; only the monthly client totals are shown
+    (`/api/v1/clients/{id}/prepaid`).
+  - `bills[].prepaid_links`: no door shows the prepaid links of a bill (a fully
+    prepaid entry is on no line).
+  - `report.prepaid`: the old per-entry prepaid ledger has no door in the new
+    program.
+  - `report.prepaid_summaries`: the new prepaid door shows only the current
+    period and the two before it and has no ledger; old summaries include every
+    month with client entries, also older or future ones.
+  - `report.budget_money`: the old total of saved-price money for all hours
+    (including fixed-fee projects and hours without a project) has no single
+    door; `/api/v1/budgets/summary` gives budget money only per project that
+    has a budget amount.
+  - Day-dependent fields when the build ignores `TWB_TEST_NOW` (a release
+    build): `clock`, `report.today`, bill `is_overdue`, milestone
+    `status`/`is_overdue`.
 
 ## Commands
 
@@ -51,7 +78,7 @@ python tools/compare/compare.py --scenario rate_basic --old-dir <copy of results
 `POST /api/v1/setup` with the folder's setup code, runs `new.py`, compares
 every value with `results/old/<scenario>.json`, prints only the differences,
 stops the process it started (by its PID) and removes the folder. Workers are
-`TWB_COMPARE_JOBS` (default 6).
+`TWB_COMPARE_JOBS` (default 4; never more than 4 at once).
 
 Every scenario prints `same`, `allowed` or `wrong`, plus `wrong (run failed)`
 when the new program refuses an input or lacks a door. Exit 1 on an unknown
@@ -64,7 +91,7 @@ Run `python tools/compare/new.py --print-doors` to list the doors table.
 
 ## Files
 
-- `scenarios/*.json` — 45 neutral scenarios (test data, not old or new code).
+- `scenarios/*.json` — 46 neutral scenarios (test data, not old or new code).
 - `old.py` — runs one scenario on the old services and models in a fresh
   temporary SQLite database; writes `results/old/<scenario>.json`.
 - `results/old/*.json` — the reference results, kept in git so the reference
@@ -101,6 +128,13 @@ Paths in diffs are JSON paths with list indexes, e.g.
 - `report`: hours total, `billable_money`, `budget_money`, labour cost, weekly
   sums, project and client money, prepaid ledger and summaries, expenses,
   mileage, per diem, fees, milestones, currencies.
+- `reports`: the report totals compared through the report doors: time by
+  client/project/task/person, uninvoiced, receivables by age, profit, tax
+  summary, expenses, budgets used, and payments with their statistics. The old
+  side works them out from the old program's own services and tables; the old
+  program did not have every one of these pages (for example receivables
+  aging), so the old figures are summed from its bills, payments, credit notes,
+  hours, expenses and costs with the same rules.
 
 ## Scenario JSON
 
@@ -154,10 +188,11 @@ does not show yet are in the skip list above.
    (`0.005→0.01`, `0.015→0.01`, `2.675→2.67`); a line can show stored
    `total_amount` 10.05 with reloaded `line_net` 10.00 (quantity 1.005 h
    stored as 1.00, line total stored as 10.05). (MONEY.md line 4; in `known.json`.)
-3. `prepaid_full_partial`: `billable_money`/weekly sums use entry `billable`
-   and the full entry hours, so an entry partly covered by prepaid hours counts
-   its whole hours (e.g. 6.00 h money) although only 2.00 h are billable.
-   (MONEY.md line 5; report door not built, skipped.)
+3. `prepaid_full_partial`: `billable_money`/weekly sums and the report totals
+   use entry `billable` and the full entry hours, so an entry partly covered by
+   prepaid hours counts its whole hours (e.g. 6.00 h money) although only 2.00 h
+   are billable. (MONEY.md line 5; in `known.json` for `report.billable_money`,
+   the weekly sums, the time report, and the profit report.)
 4. `currency_decimals`: money is always stored with 2 decimals even when the
    currency has 0 (JPY) or 3 (BHD) decimals; BHD 10.555 stored as 10.55.
    (MONEY.md line 6; in `known.json`.)

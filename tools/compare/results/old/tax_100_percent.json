@@ -361,5 +361,119 @@
     "today": "2026-06-15",
     "weekly": []
   },
+  "reports": {
+    "budgets": {
+      "critical": 0,
+      "healthy": 0,
+      "over_budget": 0,
+      "projects": [],
+      "total_budget": "0.00",
+      "total_consumed": "0.00",
+      "total_projects": 0,
+      "warning": 0
+    },
+    "expenses": {
+      "by_category": [],
+      "by_project": [],
+      "by_user": [],
+      "count": 0,
+      "total_amount": "0.00"
+    },
+    "payments": {
+      "rows": [],
+      "stats": {
+        "by_method": {},
+        "by_month": {},
+        "by_status": {},
+        "total_amount": "0.00",
+        "total_fees": "0.00",
+        "total_net": "0.00",
+        "total_payments": 0
+      }
+    },
+    "profit": {
+      "rows": [],
+      "totals": {
+        "expenses": "0.00",
+        "labor_cost": "0.00",
+        "margin": "0.00",
+        "margin_percent": "0.00",
+        "project_costs": "0.00",
+        "revenue": "0.00",
+        "total_cost": "0.00",
+        "unknown_cost_hours": "0.00",
+        "work_value": "0.00"
+      }
+    },
+    "receivables": {
+      "as_of": "2026-06-15",
+      "invoice_count": 0,
+      "rows": [],
+      "total_open_amount": null,
+      "totals": []
+    },
+    "tax_summary": {
+      "rows": [
+        {
+          "amount": "0.00",
+          "compound": false,
+          "kind": "first",
+          "rate": "0",
+          "taxable": "100.00"
+        },
+        {
+          "amount": "210.00",
+          "compound": false,
+          "kind": "first",
+          "rate": "100",
+          "taxable": "210.00"
+        }
+      ],
+      "total_amount": "210.00",
+      "total_taxable": "310.00"
+    },
+    "time": {
+      "client": {
+        "billable_amount": "0.00",
+        "billable_hours": "0.00",
+        "entry_count": 0,
+        "non_billable_hours": "0.00",
+        "rows": [],
+        "total_hours": "0.00"
+      },
+      "person": {
+        "billable_amount": "0.00",
+        "billable_hours": "0.00",
+        "entry_count": 0,
+        "non_billable_hours": "0.00",
+        "rows": [],
+        "total_hours": "0.00"
+      },
+      "project": {
+        "billable_amount": "0.00",
+        "billable_hours": "0.00",
+        "entry_count": 0,
+        "non_billable_hours": "0.00",
+        "rows": [],
+        "total_hours": "0.00"
+      },
+      "task": {
+        "billable_amount": "0.00",
+        "billable_hours": "0.00",
+        "entry_count": 0,
+        "non_billable_hours": "0.00",
+        "rows": [],
+        "total_hours": "0.00"
+      }
+    },
+    "uninvoiced": {
+      "currency": "EUR",
+      "pending_approval_count": 0,
+      "projects": [],
+      "total_amount": "0.00",
+      "total_hours": "0.00",
+      "warning": null
+    }
+  },
   "scenario": "tax_100_percent"
 }
