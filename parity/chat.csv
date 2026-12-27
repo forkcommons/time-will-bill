@@ -18,7 +18,7 @@ F14816,route:GET /api/v1/team-chat/search;test:twb-search::team_chat_search_retu
 F14817,route:PATCH /api/chat/channels/{channel_id};test:twb-chat::channels_messages_and_access_follow_the_old_rules,"name, description, topic"
 F14818,route:PATCH /api/v1/team-chat/messages/{message_id};test:twb-chat::api_v1_uses_key_scopes_and_marks_read,
 F14819,route:PUT /api/chat/messages/{message_id};route:PATCH /api/chat/messages/{message_id};test:twb-chat::channels_messages_and_access_follow_the_old_rules,same handler for PUT and PATCH
-F14820,route:POST /api/ai/chat;test:twb-chat::ai_chat_uses_settings_and_the_provider_reply,AI helper chat; old ok:true reply kept
+F14820,route:POST /api/ai/chat;test:twb-ai::test_connection_and_chat_call_the_provider_with_the_old_request,AI helper chat; old ok:true reply kept
 F14821,route:POST /api/chat/channels;test:twb-chat::channels_messages_and_access_follow_the_old_rules,
 F14822,route:POST /api/chat/channels/{channel_id}/archive;test:twb-chat::admin_can_change_member_admin_and_archived_channel_refuses_posts,
 F14823,route:POST /api/chat/channels/{channel_id}/attachments;test:twb-chat::attachments_upload_download_and_legacy_route,files or file fields; 15 extensions; 10 MB
@@ -33,13 +33,13 @@ F14831,route:POST /api/chat/direct-message/{user_id};test:twb-chat::direct_messa
 F14832,route:POST /api/chat/group-dm;test:twb-chat::direct_messages_are_found_once_and_hidden_from_admins,at least 3 active people
 F14833,route:POST /api/chat/messages/{message_id}/pin;test:twb-chat::channels_messages_and_access_follow_the_old_rules,channel admin only
 F14834,route:POST /api/chat/messages/{message_id}/react;test:twb-chat::threads_reactions_and_message_pages,toggle with reaction rows and legacy JSON
-F14835,route:POST /api/v1/ai/chat;test:twb-chat::ai_chat_uses_settings_and_the_provider_reply,write:ai scope; old success:true reply kept
+F14835,route:POST /api/v1/ai/chat;test:twb-ai::test_connection_and_chat_call_the_provider_with_the_old_request,write:ai scope; old success:true reply kept
 F14836,route:POST /api/v1/team-chat/channels;test:twb-chat::api_v1_uses_key_scopes_and_marks_read,write:projects scope
 F14837,route:POST /api/v1/team-chat/channels/{channel_id}/messages;test:twb-chat::api_v1_uses_key_scopes_and_marks_read,
 F14838,route:POST /api/v1/team-chat/channels/{channel_id}/read;test:twb-chat::api_v1_uses_key_scopes_and_marks_read,
 F14839,route:POST /api/v1/team-chat/messages/{message_id}/react;test:twb-chat::api_v1_uses_key_scopes_and_marks_read,
-F14840,route:POST /api/ai/chat;test:twb-chat::ai_chat_uses_settings_and_the_provider_reply,"prompt, history"
-F14841,route:POST /api/v1/ai/chat;test:twb-chat::ai_chat_uses_settings_and_the_provider_reply,"prompt, history"
+F14840,route:POST /api/ai/chat;test:twb-ai::test_connection_and_chat_call_the_provider_with_the_old_request,"prompt, history"
+F14841,route:POST /api/v1/ai/chat;test:twb-ai::test_connection_and_chat_call_the_provider_with_the_old_request,"prompt, history"
 F14842,route:POST /api/chat/channels/{channel_id}/members;test:twb-chat::channels_messages_and_access_follow_the_old_rules,user_ids or member_ids
 F14843,route:POST /api/chat/channels/{channel_id}/archive;test:twb-chat::admin_can_change_member_admin_and_archived_channel_refuses_posts,"archived, default true"
 F14844,route:POST /api/chat/channels/{channel_id}/notifications;test:twb-chat::channels_messages_and_access_follow_the_old_rules,level
@@ -81,8 +81,8 @@ F14879,route:POST /api/chat/channels/{channel_id}/messages;test:twb-chat::slash_
 F14880,route:POST /api/chat/channels/{channel_id}/messages;test:twb-chat::slash_commands_change_topic_mute_invite_and_timer,/mute [hours]
 F14881,route:POST /api/chat/channels/{channel_id}/messages;test:twb-chat::slash_commands_change_topic_mute_invite_and_timer,/topic text
 F14882,route:POST /api/chat/channels/{channel_id}/messages;test:twb-chat::slash_commands_change_topic_mute_invite_and_timer,/tt start|stop|status|today; /task new in a project channel
-F14883,test:twb-chat::ai_chat_uses_settings_and_the_provider_reply,presets of the old llm_service; the provider call is the ai area's shared AI function through the registry; LiteLLM is an OpenAI-compatible address
-F14884,test:twb-chat::ai_chat_uses_settings_and_the_provider_reply,"model, messages, temperature, max_tokens"
+F14883,test:twb-ai::test_connection_and_chat_call_the_provider_with_the_old_request,presets of the old llm_service; LiteLLM is reached as an OpenAI-compatible proxy (tools/services/litellm/SOURCE.md)
+F14884,test:twb-ai::test_connection_and_chat_call_the_provider_with_the_old_request,"model, messages, temperature, max_tokens"
 F14885,test:twb-chat::direct_messages_are_found_once_and_hidden_from_admins,peer of a direct channel
 F14886,event:chat.member.changed;test:twb-chat::channels_messages_and_access_follow_the_old_rules,"joined, left, added, removed, admin_changed"
 F14887,test:twb-chat::slash_commands_change_topic_mute_invite_and_timer,"/tt, /topic, /mute, /invite, /task"
@@ -91,7 +91,7 @@ F14889,test:twb-chat::threads_reactions_and_message_pages,chat_message_reactions
 F14890,test:twb-chat::threads_reactions_and_message_pages,legacy reactions JSON fallback
 F14891,test:twb-chat::mentions_count_and_respect_notification_levels,muted_until and notification_level
 F14892,test:twb-chat::channels_messages_and_access_follow_the_old_rules,member or admin on public/private; never a direct message
-F14893,test:twb-chat::ai_chat_uses_settings_and_the_provider_reply,"reply, actions, context_preview, provider"
+F14893,test:twb-ai::test_connection_and_chat_call_the_provider_with_the_old_request,"reply, actions, context_preview, provider"
 F14894,test:twb-chat::channels_messages_and_access_follow_the_old_rules,members of a channel with status and settings
 F14895,test:twb-chat::mentions_count_and_respect_notification_levels,members named in mentions get chat.mention by their level
 F14896,test:twb-chat::mentions_find_people_and_special_handles,usernames are lowered
@@ -178,8 +178,8 @@ F14976,route:GET /api/chat/channels/browse;test:twb-chat::channels_messages_and_
 F14977,test:twb-chat::channels_messages_and_access_follow_the_old_rules,"channel admin, office admin, never a direct message"
 F14978,test:twb-chat::admin_can_change_member_admin_and_archived_channel_refuses_posts,members of an open channel only
 F14979,test:twb-chat::channels_messages_and_access_follow_the_old_rules,"member, or admin on public/private"
-F14980,test:twb-chat::ai_chat_uses_settings_and_the_provider_reply,"LLMService.chat with context, history and actions"
-F14981,test:twb-ai::the_chat_address_does_not_double_v1,base URL and /v1 not doubled (the shared AI function is in the ai area)
+F14980,test:twb-ai::test_connection_and_chat_call_the_provider_with_the_old_request,"LLMService.chat with context, history and actions"
+F14981,test:twb-ai::test_connection_and_chat_call_the_provider_with_the_old_request,base URL and /v1 not doubled
 F14982,route:POST /api/chat/channels;test:twb-chat::channels_messages_and_access_follow_the_old_rules,creator becomes admin
 F14983,route:POST /api/chat/group-dm;test:twb-chat::direct_messages_are_found_once_and_hidden_from_admins,
 F14984,test:twb-notes::mentions_skip_email_addresses_and_trim_punctuation,the mention rule of notes is called by chat
@@ -216,7 +216,7 @@ F15014,screen:/chat;kit:Form,Search messages form in the workspace panel
 F15015,screen:/chat;kit:Dialog,Message form of the topbar chat widget (ChatWidget.tsx)
 F15016,test:twb-chat::mentions_and_task_numbers_become_chips_and_html_is_safe,attribute escaping of chips
 F15017,route:POST /api/chat/heartbeat;test:twb-chat::typing_and_heartbeat_announce_to_channel_members,presence.update to the peers of a channel
-F15018,test:twb-chat::ai_chat_uses_settings_and_the_provider_reply,"provider presets, url, headers and error codes"
+F15018,test:twb-ai::test_connection_and_chat_call_the_provider_with_the_old_request,"provider presets, url, headers and error codes"
 F15019,"route:GET /api/v1/push/config;test:twb-notes::a_named_person_in_a_comment_gets_a_browser_push_message;test:twb-chat::a_named_member_in_a_chat_message_gets_a_browser_push_message",core push sender (RFC 8030/8291/8292); notes and chat call it for @mentions
 F15020,test:twb-chat::a_direct_key_does_not_depend_on_the_order,sorted pair key
 F15021,test:twb-chat::direct_messages_are_found_once_and_hidden_from_admins,peer of a direct channel

@@ -15,6 +15,10 @@ const CALDAV_NS: &str = "urn:ietf:params:xml:ns:caldav";
 pub struct Creds {
     pub username: String,
     pub password: String,
+    /// The certificate an administrator approved for this server, by SHA-256 fingerprint.
+    pub trusted_cert_fingerprint: Option<String>,
+    /// The `host:port` that approval belongs to. The pin is only used for that address.
+    pub trusted_cert_address: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -46,6 +50,43 @@ pub fn join_url(base: &str, href: &str) -> Option<String> {
         .map(|u| u.to_string())
 }
 
+fn pin_for(creds: &Creds, url: &str) -> Option<String> {
+    let parsed = url::Url::parse(url).ok()?;
+    if parsed.scheme() != "https" {
+        return None;
+    }
+    let fingerprint = creds.trusted_cert_fingerprint.as_deref()?;
+    let address = creds.trusted_cert_address.as_deref()?;
+    let here = crate::rules::address_key(url)?;
+    if here == address.to_ascii_lowercase() {
+        Some(fingerprint.to_owned())
+    } else {
+        None
+    }
+}
+
+async fn certificate_failure(app: &App, url: &str, pinned: bool) -> Error {
+    let address =
+        crate::rules::address_key(url).unwrap_or_else(|| "the calendar server".to_owned());
+    match http::probe_certificate(app, url).await {
+        Ok(probe) => {
+            let message = if pinned {
+                format!(
+                    "The certificate of the calendar server {address} changed. New SHA-256 fingerprint: {}. Ask an administrator to approve this certificate.",
+                    probe.fingerprint
+                )
+            } else {
+                format!(
+                    "The certificate of the calendar server {address} is not trusted. SHA-256 fingerprint: {}. Ask an administrator to approve this certificate.",
+                    probe.fingerprint
+                )
+            };
+            Error::new(StatusCode::BAD_GATEWAY, "caldav_certificate", message)
+        }
+        Err(e) => e,
+    }
+}
+
 async fn dav_request(
     app: &App,
     creds: &Creds,
@@ -55,7 +96,14 @@ async fn dav_request(
     content_type: Option<&str>,
     body: Option<&[u8]>,
 ) -> Result<http::Reply> {
-    net::send_with_retry(app, || {
+    let pin =
+        match pin_for(creds, url) {
+            Some(raw) => Some(http::normalize_fingerprint(&raw).ok_or_else(|| {
+                Error::internal("the kept certificate fingerprint cannot be read")
+            })?),
+            None => None,
+        };
+    let result = net::send_with_retry(app, || {
         let mut request = http::Request::new(method.clone(), url)
             .header("user-agent", "TimeWillBill-CalDAV/1.0")
             .header(
@@ -71,9 +119,16 @@ async fn dav_request(
                 bytes.to_vec(),
             );
         }
+        request.pinned_certificate = pin.clone();
         request
     })
-    .await
+    .await;
+    match result {
+        Err(e) if e.code == "outside_tls_certificate" => {
+            Err(certificate_failure(app, url, pin.is_some()).await)
+        }
+        other => other,
+    }
 }
 
 fn status_error(what: &str, status: u16) -> Error {

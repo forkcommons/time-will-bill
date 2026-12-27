@@ -6,7 +6,6 @@
 //! The old code: app/models/team_chat.py, app/services/team_chat_service.py, app/routes/team_chat.py,
 //! app/routes/api_v1_team_chat.py, app/routes/team_chat_socket.py, team_chat_render.py, llm_service.py.
 
-pub mod ai;
 pub mod api;
 pub mod integration;
 pub mod render;
@@ -178,13 +177,6 @@ pub fn area() -> Area {
                     "/api/v1/team-chat/channels/{channel_id}/members",
                     READ,
                     api::list_members_v1,
-                )
-                // --- The AI helper chat of the old program ---
-                .post("/api/ai/chat", Need::signed_in(), api::ai_chat)
-                .post(
-                    "/api/v1/ai/chat",
-                    Need::signed_in().token("write:ai"),
-                    api::ai_chat_v1,
                 )
         })
         .settings(&[

@@ -14,7 +14,12 @@ use axum::http::StatusCode;
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use reqwest::redirect::Policy;
 pub use reqwest::{Method, Url};
+use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::crypto::WebPkiSupportedAlgorithms;
+use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
+use rustls::{DigitallySignedStruct, SignatureScheme};
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 
 use crate::app::App;
 use crate::error::{Error, Result};
@@ -202,6 +207,266 @@ impl ClientCertificate {
     }
 }
 
+/// SHA-256 fingerprint of a certificate in DER form, as 64 lowercase hex letters.
+pub fn certificate_sha256(der: &[u8]) -> String {
+    Sha256::digest(der)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// A fingerprint typed by a person (with or without colons or spaces) as 64 lowercase hex letters.
+pub fn normalize_fingerprint(text: &str) -> Option<String> {
+    let clean: String = text
+        .chars()
+        .filter(|c| !matches!(c, ':' | ' ' | '-' | '\t' | '\n' | '\r'))
+        .collect::<String>()
+        .to_ascii_lowercase();
+    if clean.len() == 64 && clean.chars().all(|c| c.is_ascii_hexdigit()) {
+        Some(clean)
+    } else {
+        None
+    }
+}
+
+/// A fingerprint in the usual shown form: uppercase pairs separated by colons.
+pub fn display_fingerprint(normalized: &str) -> String {
+    normalized
+        .as_bytes()
+        .chunks(2)
+        .map(|pair| String::from_utf8_lossy(pair).to_ascii_uppercase())
+        .collect::<Vec<_>>()
+        .join(":")
+}
+
+fn fingerprint_bytes(normalized: &str) -> Result<[u8; 32]> {
+    let Some(clean) = normalize_fingerprint(normalized) else {
+        return Err(Error::internal(
+            "a certificate fingerprint is not 64 hex letters",
+        ));
+    };
+    let mut out = [0u8; 32];
+    for (i, byte) in out.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&clean[i * 2..i * 2 + 2], 16)
+            .map_err(|_| Error::internal("a certificate fingerprint is not hex"))?;
+    }
+    Ok(out)
+}
+
+/// Accepts only a server certificate whose SHA-256 is exactly the kept one. No other certificate
+/// is accepted, and no built-in root is trusted for this call.
+#[derive(Debug)]
+struct PinnedVerifier {
+    expected: [u8; 32],
+    algorithms: WebPkiSupportedAlgorithms,
+}
+
+impl ServerCertVerifier for PinnedVerifier {
+    fn verify_server_cert(
+        &self,
+        end_entity: &CertificateDer<'_>,
+        _intermediates: &[CertificateDer<'_>],
+        _server_name: &ServerName<'_>,
+        _ocsp_response: &[u8],
+        _now: UnixTime,
+    ) -> std::result::Result<ServerCertVerified, rustls::Error> {
+        let got = Sha256::digest(end_entity.as_ref());
+        if got.as_slice() == self.expected.as_slice() {
+            Ok(ServerCertVerified::assertion())
+        } else {
+            Err(rustls::Error::General(
+                "certificate does not match the kept certificate".into(),
+            ))
+        }
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> std::result::Result<HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls12_signature(message, cert, dss, &self.algorithms)
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> std::result::Result<HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls13_signature(message, cert, dss, &self.algorithms)
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        self.algorithms.supported_schemes()
+    }
+}
+
+/// What a TLS probe found: the certificate bytes and its SHA-256 fingerprint.
+#[derive(Debug, Clone)]
+pub struct CertificateProbe {
+    pub der: Vec<u8>,
+    /// 64 lowercase hex letters.
+    pub sha256: String,
+    /// Uppercase pairs separated by colons.
+    pub fingerprint: String,
+}
+
+/// Connects to an `https://` address only to read the certificate it shows. It does not send a
+/// request and does not trust the certificate. The same address guard as other calls applies.
+pub async fn probe_certificate(app: &App, url: &str) -> Result<CertificateProbe> {
+    let stand_in = app.stand_in_url();
+    let allow_private =
+        stand_in.is_some() || app.read(|r| r.setting("allow_private_addresses")).await?;
+    let parsed = check_url(url, allow_private)?;
+    if parsed.scheme() != "https" {
+        return Err(Error::field("url", "The address must start with https://."));
+    }
+    let host = parsed
+        .host_str()
+        .filter(|h| !h.is_empty())
+        .ok_or_else(|| Error::field("url", "The address cannot be read."))?
+        .to_owned();
+    let port = parsed.port_or_known_default().unwrap_or(443);
+    let unreachable = || {
+        Error::new(
+            StatusCode::BAD_GATEWAY,
+            "outside_unreachable",
+            "The other server could not be reached.",
+        )
+    };
+    let all: Vec<SocketAddr> = tokio::time::timeout(
+        Duration::from_secs(10),
+        tokio::net::lookup_host((host.as_str(), port)),
+    )
+    .await
+    .map_err(|_| unreachable())?
+    .map_err(|_| unreachable())?
+    .collect();
+    if all.is_empty() {
+        return Err(unreachable());
+    }
+    let addrs: Vec<SocketAddr> = if allow_private {
+        all
+    } else {
+        all.into_iter()
+            .filter(|addr| !is_private(addr.ip()))
+            .collect()
+    };
+    if addrs.is_empty() {
+        return Err(private_error());
+    }
+    let provider = tls_provider();
+    let captured: std::sync::Arc<std::sync::Mutex<Option<Vec<u8>>>> =
+        std::sync::Arc::new(std::sync::Mutex::new(None));
+    let algorithms = provider.signature_verification_algorithms;
+    let config = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .map_err(Error::internal)?
+        .dangerous()
+        .with_custom_certificate_verifier(std::sync::Arc::new(CaptureVerifier {
+            captured: captured.clone(),
+            algorithms,
+        }))
+        .with_no_client_auth();
+    let connector = tokio_rustls::TlsConnector::from(std::sync::Arc::new(config));
+    for addr in addrs {
+        let tcp = match tokio::time::timeout(
+            Duration::from_secs(10),
+            tokio::net::TcpStream::connect(addr),
+        )
+        .await
+        {
+            Ok(Ok(stream)) => stream,
+            _ => continue,
+        };
+        let name = match ServerName::try_from(host.clone()) {
+            Ok(name) => name,
+            Err(_) => return Err(Error::field("url", "The address cannot be read.")),
+        };
+        let _ = tokio::time::timeout(Duration::from_secs(10), connector.connect(name, tcp)).await;
+        let der = captured.lock().ok().and_then(|guard| guard.clone());
+        if let Some(der) = der {
+            let sha256 = certificate_sha256(&der);
+            return Ok(CertificateProbe {
+                der,
+                fingerprint: display_fingerprint(&sha256),
+                sha256,
+            });
+        }
+    }
+    Err(unreachable())
+}
+
+#[derive(Debug)]
+struct CaptureVerifier {
+    captured: std::sync::Arc<std::sync::Mutex<Option<Vec<u8>>>>,
+    algorithms: WebPkiSupportedAlgorithms,
+}
+
+impl ServerCertVerifier for CaptureVerifier {
+    fn verify_server_cert(
+        &self,
+        end_entity: &CertificateDer<'_>,
+        _intermediates: &[CertificateDer<'_>],
+        _server_name: &ServerName<'_>,
+        _ocsp_response: &[u8],
+        _now: UnixTime,
+    ) -> std::result::Result<ServerCertVerified, rustls::Error> {
+        if let Ok(mut guard) = self.captured.lock() {
+            *guard = Some(end_entity.as_ref().to_vec());
+        }
+        Ok(ServerCertVerified::assertion())
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        _message: &[u8],
+        _cert: &CertificateDer<'_>,
+        _dss: &DigitallySignedStruct,
+    ) -> std::result::Result<HandshakeSignatureValid, rustls::Error> {
+        Ok(HandshakeSignatureValid::assertion())
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        _message: &[u8],
+        _cert: &CertificateDer<'_>,
+        _dss: &DigitallySignedStruct,
+    ) -> std::result::Result<HandshakeSignatureValid, rustls::Error> {
+        Ok(HandshakeSignatureValid::assertion())
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        self.algorithms.supported_schemes()
+    }
+}
+
+fn tls_provider() -> std::sync::Arc<rustls::crypto::CryptoProvider> {
+    #[allow(deprecated)]
+    std::sync::Arc::new(rustls::crypto::ring::default_provider())
+}
+
+fn pinned_client(fingerprint: &str, guarded: bool) -> Result<reqwest::Client> {
+    let expected = fingerprint_bytes(fingerprint)?;
+    let provider = tls_provider();
+    let algorithms = provider.signature_verification_algorithms;
+    let config = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .map_err(Error::internal)?
+        .dangerous()
+        .with_custom_certificate_verifier(std::sync::Arc::new(PinnedVerifier {
+            expected,
+            algorithms,
+        }))
+        .with_no_client_auth();
+    client_builder(guarded)
+        .use_preconfigured_tls(config)
+        .build()
+        .map_err(Error::internal)
+}
+
 fn client_builder(guarded: bool) -> reqwest::ClientBuilder {
     let b = reqwest::Client::builder()
         .user_agent("TimeWillBill")
@@ -246,6 +511,8 @@ pub struct Request {
     pub max_reply: Option<usize>,
     /// A client certificate for this call.
     pub client_certificate: Option<ClientCertificate>,
+    /// SHA-256 (64 lowercase hex) of the only server certificate accepted for this call.
+    pub pinned_certificate: Option<String>,
 }
 
 impl Request {
@@ -259,6 +526,7 @@ impl Request {
             redirects: Redirects::default(),
             max_reply: None,
             client_certificate: None,
+            pinned_certificate: None,
         }
     }
 
@@ -301,6 +569,15 @@ impl Request {
     pub fn client_certificate(mut self, certificate: ClientCertificate) -> Request {
         self.client_certificate = Some(certificate);
         self
+    }
+
+    /// Accept only a server certificate with exactly this SHA-256 fingerprint for this call.
+    pub fn pinned_certificate(mut self, fingerprint: &str) -> Result<Request> {
+        let normalized = normalize_fingerprint(fingerprint).ok_or_else(|| {
+            Error::internal("a kept certificate fingerprint is not 64 hex letters")
+        })?;
+        self.pinned_certificate = Some(normalized);
+        Ok(self)
     }
 }
 
@@ -469,6 +746,16 @@ fn error_chain(e: &reqwest::Error) -> String {
     text
 }
 
+/// A TLS failure where the server's certificate was refused (unknown issuer, changed certificate,
+/// wrong name). Other connection errors stay "could not be reached".
+fn looks_like_certificate_error(detail: &str) -> bool {
+    let text = detail.to_ascii_lowercase();
+    text.contains("certificate")
+        || text.contains("unknownissuer")
+        || text.contains("unknown issuer")
+        || text.contains("invalid peer")
+}
+
 async fn send_once(app: &App, request: Request) -> Result<Reply> {
     let stand_in = app.stand_in_url();
     let allow_private =
@@ -479,6 +766,14 @@ async fn send_once(app: &App, request: Request) -> Result<Reply> {
         let detail = error_chain(&e);
         if detail.contains("this address is private") {
             return private_error();
+        }
+        if looks_like_certificate_error(&detail) {
+            tracing::info!("outside call certificate failed: {}", detail);
+            return Error::new(
+                StatusCode::BAD_GATEWAY,
+                "outside_tls_certificate",
+                "The certificate of the other server is not trusted.",
+            );
         }
         tracing::info!("outside call failed: {}", detail);
         Error::new(
@@ -502,9 +797,17 @@ async fn send_once(app: &App, request: Request) -> Result<Reply> {
         Redirects::None => (false, 0),
         Redirects::AtMost(n) => (true, n),
     };
+    if request.pinned_certificate.is_some() && request.client_certificate.is_some() {
+        return Err(Error::internal(
+            "a call cannot use a kept certificate and a client certificate together",
+        ));
+    }
+    let client = match request.pinned_certificate.as_deref() {
+        Some(fingerprint) => pinned_client(fingerprint, guarded)?,
+        None => client(guarded, request.client_certificate.as_ref())?,
+    };
     loop {
         let target = stand_in_target(&current, stand_in.as_deref())?;
-        let client = client(guarded, request.client_certificate.as_ref())?;
         let mut b = client.request(method.clone(), target).body(body.clone());
         for (name, value) in &headers {
             b = b.header(name, value);

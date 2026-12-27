@@ -15,6 +15,7 @@ import {
   PageHead,
   Stack,
   t,
+  useMe,
   useToast,
   type Page,
   type Values,
@@ -35,6 +36,7 @@ function startDownload(url: string, name = "") {
 export default function BackupsPage() {
   const client = useQueryClient();
   const toast = useToast();
+  const me = useMe();
   const [creating, setCreating] = useState(false);
   const [restoring, setRestoring] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
@@ -80,10 +82,7 @@ export default function BackupsPage() {
       throw error;
     }
   };
-  const downloadKey = async (values: Values) => {
-    const reply = await api.post<{ filename: string; content_base64: string }>(`${backupsApi}/secret-key`, {
-      password: String(values.password ?? ""),
-    });
+  const finishKeyDownload = (reply: { filename: string; content_base64: string }) => {
     const binary = atob(reply.content_base64);
     const bytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
@@ -92,6 +91,21 @@ export default function BackupsPage() {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     toast(t("secret.key downloaded. Keep it in another place."));
   };
+  const downloadKey = async (values: Values) => {
+    const reply = await api.post<{ filename: string; content_base64: string }>(`${backupsApi}/secret-key`, {
+      password: String(values.password ?? ""),
+    });
+    finishKeyDownload(reply);
+  };
+  const downloadKeyAfterFreshSignIn = async () => {
+    try {
+      const reply = await api.post<{ filename: string; content_base64: string }>(`${backupsApi}/secret-key`, {});
+      finishKeyDownload(reply);
+    } catch (error) {
+      toast((error as Error).message, { tone: "bad" });
+    }
+  };
+  const hasLocalPassword = me.user.has_password === true && (me.user.auth_provider ?? "local") === "local";
   const remove = async () => {
     if (!deleting) return;
     await api.del(`${backupsApi}/${encodeURIComponent(deleting)}`);
@@ -193,21 +207,32 @@ export default function BackupsPage() {
           <p>
             {t("A backup does not hold the secret.key file. Keep a copy of secret.key in another place too. Without it, a restore on another computer needs every person with a second step of sign-in to set it up again, and stored keys of services must be entered again.")}
           </p>
-          <Form
-            fields={[
-              {
-                name: "password",
-                label: t("Your password"),
-                type: "password",
-                required: true,
-                autoComplete: "current-password",
-                help: t("Type your password again to download secret.key."),
-              },
-            ]}
-            values={{}}
-            submitLabel={t("Download secret.key")}
-            onSubmit={downloadKey}
-          />
+          {hasLocalPassword ? (
+            <Form
+              fields={[
+                {
+                  name: "password",
+                  label: t("Your password"),
+                  type: "password",
+                  required: true,
+                  autoComplete: "current-password",
+                  help: t("Type your password again to download secret.key."),
+                },
+              ]}
+              values={{}}
+              submitLabel={t("Download secret.key")}
+              onSubmit={downloadKey}
+            />
+          ) : (
+            <Stack>
+              <p>
+                {t("Your office signs in with company sign-in. Sign out and sign in again, then download secret.key within five minutes.")}
+              </p>
+              <div>
+                <Button onClick={() => void downloadKeyAfterFreshSignIn()}>{t("Download secret.key")}</Button>
+              </div>
+            </Stack>
+          )}
         </Stack>
       </Card>
       <Card title={t("Important Information")}>

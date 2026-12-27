@@ -70,6 +70,7 @@ export default function ExchangeHub() {
   const [error, setError] = useState<unknown>(null);
   const [togglOpen, setTogglOpen] = useState(false);
   const [erasing, setErasing] = useState(false);
+  const [undoing, setUndoing] = useState<number | null>(null);
   const [lastExport, setLastExport] = useState<{ download_url: string; filename: string } | null>(null);
 
   const refreshHistory = async () => {
@@ -473,7 +474,7 @@ export default function ExchangeHub() {
                   </ul>
                 )}
                 <div className="row">
-                  <Button variant="danger" onClick={() => void undoImport(loadResult.import_id)}>{t("Undo the whole load")}</Button>
+                  <Button variant="danger" onClick={() => setUndoing(loadResult.import_id)}>{t("Undo the whole load")}</Button>
                 </div>
               </Stack>
             </Card>
@@ -506,7 +507,7 @@ export default function ExchangeHub() {
                     row.undone_at ? (
                       <Badge tone="warn">{t("Undone")}</Badge>
                     ) : row.can_undo ? (
-                      <Button small variant="danger" onClick={() => void undoImport(row.id)}>{t("Undo")}</Button>
+                      <Button small variant="danger" onClick={() => setUndoing(row.id)}>{t("Undo")}</Button>
                     ) : null,
                 },
               ]}
@@ -560,6 +561,14 @@ export default function ExchangeHub() {
         />
       </Dialog>
 
+      <ConfirmDelete
+        open={undoing !== null}
+        title={t("Undo the import")}
+        label={t("Undo the import")}
+        lost={t("Every client, project, task, time entry, expense and contact that this import created is deleted. Clients that the import changed get their old values back. This cannot be undone.")}
+        onClose={() => setUndoing(null)}
+        onDelete={() => undoing !== null ? undoImport(undoing) : undefined}
+      />
       <ConfirmDelete
         open={erasing}
         title={t("Erase Account (GDPR)")}

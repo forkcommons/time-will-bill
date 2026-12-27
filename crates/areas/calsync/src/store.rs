@@ -349,6 +349,29 @@ pub fn update_by_id(
     )
 }
 
+/// Keeps the certificate an administrator approved for this connection's server address.
+pub fn trust_certificate(
+    tx: &Tx,
+    id: i64,
+    fingerprint: &str,
+    address: &str,
+) -> Result<Integration> {
+    let existing =
+        find(tx, id)?.ok_or_else(|| Error::not_found("Calendar integration not found"))?;
+    let mut settings = existing.integration.sync_settings.clone();
+    settings.trusted_cert_fingerprint = twb_core::http::normalize_fingerprint(fingerprint);
+    settings.trusted_cert_address = Some(address.to_ascii_lowercase());
+    write_integration(
+        tx,
+        Some(&existing),
+        existing.integration.user_id,
+        existing.integration.provider,
+        &settings,
+        &Secrets::default(),
+        None,
+    )
+}
+
 /// Saves the sync cursor of a connection (`None` clears it).
 pub fn set_sync_token(tx: &Tx, id: i64, token: Option<&str>) -> Result<()> {
     tx.execute(
@@ -984,23 +1007,31 @@ pub fn accept_proposal(
 pub struct AcceptAllResult {
     pub accepted: i64,
     pub time_entry_ids: Vec<i64>,
+    pub integration_id: Option<i64>,
 }
 
 /// Accepts every proposed meeting of this person. A meeting that was accepted in the meantime is left alone.
-pub fn accept_all(tx: &Tx, user: &User, project_id: Option<i64>) -> Result<AcceptAllResult> {
+/// With `integration_id`, only the meetings of that calendar connection are accepted.
+pub fn accept_all(
+    tx: &Tx,
+    user: &User,
+    project_id: Option<i64>,
+    integration_id: Option<i64>,
+) -> Result<AcceptAllResult> {
     if let Some(id) = project_id {
         project_allowed(tx, user, Some(id), true)?;
     }
     let mut q = tx.prepare(
-        "SELECT id FROM calendar_proposals WHERE user_id = ?1 AND status = 'proposed'
+        "SELECT id FROM calendar_proposals
+         WHERE user_id = ?1 AND status = 'proposed' AND (?2 IS NULL OR integration_id = ?2)
          ORDER BY start_time, id",
     )?;
-    let ids: Vec<i64> = q
-        .query_map([user.id], |x| x.get(0))?
-        .collect::<twb_core::rusqlite::Result<_>>()?;
+    let rows = q.query_map(params![user.id, integration_id], |x| x.get(0))?;
+    let ids: Vec<i64> = rows.collect::<twb_core::rusqlite::Result<_>>()?;
     let mut out = AcceptAllResult {
         accepted: 0,
         time_entry_ids: Vec::new(),
+        integration_id,
     };
     for id in ids {
         let Some(proposal) = find_proposal(tx, id)? else {

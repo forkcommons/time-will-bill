@@ -1777,7 +1777,13 @@ pub fn payroll(r: &Reader, user: &User, query: &HashMap<String, String>) -> Resu
         return Err(Error::field("format", "Choose csv or xlsx."));
     }
     let template_id = query.get("template_id").and_then(|s| rules::parse_int(s));
-    let template = payroll_template(r, template_id)?;
+    let mut template = payroll_template(r, template_id)?;
+    let sees_prices = user.see_prices();
+    if !sees_prices {
+        template
+            .columns
+            .retain(|column| column != "rate" && column != "amount");
+    }
 
     let mut clauses = vec![
         "t.end_time IS NOT NULL".to_owned(),
@@ -1947,7 +1953,11 @@ pub fn payroll(r: &Reader, user: &User, query: &HashMap<String, String>) -> Resu
         let hours = rules::hours(bucket.seconds);
         let billable_hours = rules::hours(bucket.billable_seconds);
         let non_billable = rules::hours(bucket.seconds - bucket.billable_seconds);
-        let rate = bucket.rate.map(|r| r.round_to(2)).transpose()?;
+        let rate = if sees_prices {
+            bucket.rate.map(|r| r.round_to(2)).transpose()?
+        } else {
+            None
+        };
         let amount = match rate {
             Some(rate) => Dec4::hours_from_seconds(bucket.seconds)?
                 .mul(rate)?

@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use rusqlite::{OptionalExtension, params};
 use serde_json::{Map, Value, json};
+use twb_core::axum::http::StatusCode;
 use twb_core::{Audience, Date, Dec4, Error, Instant, Reader, Result, Tx, Tz, User};
 
 use crate::history::{self, ImportRecord};
@@ -800,6 +801,13 @@ pub fn evaluate(
                 errors.push("Hourly rate cannot be negative".to_owned());
             }
             if errors.is_empty()
+                && !actor.is_admin
+                && !actor.can("create_clients")
+                && find_client_id(r, &client_name)?.is_none()
+            {
+                errors.push("You do not have permission to create clients.".to_owned());
+            }
+            if errors.is_empty()
                 && let Some(cid) = find_client_id(r, &client_name)?
             {
                 let exists: Option<i64> = r
@@ -934,6 +942,18 @@ pub fn evaluate(
                         }
                         let _ = client_id;
                     }
+                    if find_client_id(r, &client_name)?.is_none()
+                        && !actor.is_admin
+                        && !actor.can("create_clients")
+                    {
+                        errors.push("You do not have permission to create clients.".to_owned());
+                    }
+                    if find_project_by_name(r, &project_name, Some(&client_name))?.is_none()
+                        && !actor.is_admin
+                        && !actor.can("create_projects")
+                    {
+                        errors.push("You do not have permission to create projects.".to_owned());
+                    }
                     if let Some(task_name) = parsed.get("task_name").and_then(Val::as_text)
                         && task_name.trim().is_empty()
                     {
@@ -963,15 +983,21 @@ pub fn evaluate(
                         errors.push("Tax rate cannot be negative".to_owned());
                     }
                     let project_name = text("project_name");
+                    let scope = actor.scope(r)?;
                     if !project_name.is_empty() {
                         let client_name = text("client_name");
-                        if find_project_by_name(r, &project_name, Some(&client_name))?.is_none() {
-                            errors.push(format!("Project '{project_name}' was not found."));
+                        match find_project_by_name(r, &project_name, Some(&client_name))? {
+                            Some((pid, cid, _, _))
+                                if scope.allows_project(pid) && scope.allows_client(cid) => {}
+                            _ => errors.push(format!("Project '{project_name}' was not found.")),
                         }
                     }
                     let client_name = text("client_name");
-                    if !client_name.is_empty() && find_client_id(r, &client_name)?.is_none() {
-                        errors.push(format!("Client '{client_name}' was not found."));
+                    if !client_name.is_empty() {
+                        match find_client_id(r, &client_name)? {
+                            Some(cid) if scope.allows_client(cid) => {}
+                            _ => errors.push(format!("Client '{client_name}' was not found.")),
+                        }
                     }
                     if let Some(currency) = parsed.get("currency_code").and_then(Val::as_text)
                         && (currency.trim().len() != 3
@@ -1299,6 +1325,13 @@ fn get_or_create_client(
     if let Some(id) = find_client_id(tx, name)? {
         return Ok(id);
     }
+    if !actor.is_admin && !actor.can("create_clients") {
+        return Err(Error::new(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "You do not have permission to create clients.",
+        ));
+    }
     let client = twb_clients::store::create(
         tx,
         actor,
@@ -1315,6 +1348,13 @@ fn get_or_create_client(
 fn apply_projects(tx: &Tx, actor: &User, import_id: i64, parsed: &ParsedRow) -> Result<()> {
     let name = val_text(parsed, "name").unwrap_or("").to_owned();
     let client_name = val_text(parsed, "client_name").unwrap_or("").to_owned();
+    if !actor.is_admin && !actor.can("create_projects") {
+        return Err(Error::new(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "You do not have permission to create projects.",
+        ));
+    }
     let client_id = get_or_create_client(tx, actor, import_id, &client_name, true)?;
     let status = val_text(parsed, "status")
         .map(twb_projects::rules::Status::parse)
@@ -1454,6 +1494,13 @@ fn apply_hours(tx: &Tx, actor: &User, import_id: i64, parsed: &ParsedRow) -> Res
     let project_id = match find_project_by_name(tx, &project_name, Some(&client_name))? {
         Some((id, _, _, _)) => id,
         None => {
+            if !actor.is_admin && !actor.can("create_projects") {
+                return Err(Error::new(
+                    StatusCode::FORBIDDEN,
+                    "forbidden",
+                    "You do not have permission to create projects.",
+                ));
+            }
             let project = twb_projects::store::create(
                 tx,
                 actor,
@@ -1582,6 +1629,19 @@ fn apply_expenses(tx: &Tx, actor: &User, import_id: i64, parsed: &ParsedRow) -> 
     } else {
         find_client_id(tx, client_name)?
     };
+    {
+        let scope = actor.scope(tx)?;
+        if let Some(pid) = project_id
+            && !scope.allows_project(pid)
+        {
+            return Err(Error::not_found("Project not found"));
+        }
+        if let Some(cid) = client_id
+            && !scope.allows_client(cid)
+        {
+            return Err(Error::not_found("Client not found"));
+        }
+    }
     let owner_today = tx.today_for(&owner)?;
     let expense_date = parsed
         .get("expense_date")
@@ -1890,11 +1950,6 @@ pub fn load_rows(
         json!({"id": import_id, "import_type": stored_type, "user_id": actor.id}),
         &Audience::new().user(actor.id),
     )?;
-    tx.event_for(
-        "import.completed",
-        json!({"id": import_id, "import_type": "toggl", "user_id": actor.id}),
-        &Audience::new().user(actor.id),
-    )?;
     let record = history::visible_import(tx, actor, import_id)?;
     Ok(LoadReply {
         success: true,
@@ -2189,6 +2244,13 @@ pub fn toggl_apply(
                 match find_project_by_name(tx, &project_name, Some(&client_name))? {
                     Some((id, _, _, _)) => id,
                     None => {
+                        if !actor.is_admin && !actor.can("create_projects") {
+                            return Err(Error::new(
+                                StatusCode::FORBIDDEN,
+                                "forbidden",
+                                "You do not have permission to create projects.",
+                            ));
+                        }
                         let created = twb_projects::store::create(
                             tx,
                             actor,
@@ -2301,6 +2363,11 @@ pub fn toggl_apply(
             "failed": summary.failed,
             "errors": summary.errors,
         }),
+    )?;
+    tx.event_for(
+        "import.completed",
+        json!({"id": import_id, "import_type": "toggl", "user_id": actor.id}),
+        &Audience::new().user(actor.id),
     )?;
     let record = history::visible_import(tx, actor, import_id)?;
     Ok(LoadReply {

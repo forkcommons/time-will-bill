@@ -761,6 +761,7 @@ async fn excel_files_and_row_faults_are_read_by_the_wizard() {
 async fn a_member_can_import_their_own_expenses_and_hours() {
     let app = app().await;
     let member = app.member().await;
+    seed_client_project(&app, member.user_id, "Own Client", "Own Project", None).await;
     let hours = "project_name,client_name,start_time,end_time,notes\nOwn Project,Own Client,2026-03-02 09:00:00,2026-03-02 10:00:00,Own imported hour\n";
     let inspect = upload(
         &member,

@@ -164,11 +164,7 @@ fn stored_overrides(r: &Reader, user_id: i64) -> Result<BTreeMap<String, String>
 
 fn save_overrides(tx: &Tx, user_id: i64, overrides: &BTreeMap<String, String>) -> Result<()> {
     let text = serde_json::to_string(overrides)?;
-    tx.execute(
-        "UPDATE users SET keyboard_shortcuts_overrides = ?1 WHERE id = ?2",
-        twb_core::rusqlite::params![text, user_id],
-    )?;
-    Ok(())
+    twb_users::store::set_shortcut_overrides(tx, user_id, Some(&text))
 }
 
 /// GET /api/v1/settings/keyboard-shortcuts
@@ -209,14 +205,8 @@ pub async fn shortcuts_save(c: Ctx, Json(body): Json<Value>) -> Result<Json<Shor
 /// POST /api/v1/settings/keyboard-shortcuts/reset
 pub async fn shortcuts_reset(c: Ctx) -> Result<Json<ShortcutConfig>> {
     let user = c.user()?;
-    c.write(move |tx| {
-        tx.execute(
-            "UPDATE users SET keyboard_shortcuts_overrides = NULL WHERE id = ?1",
-            [user.id],
-        )?;
-        Ok(())
-    })
-    .await?;
+    c.write(move |tx| twb_users::store::set_shortcut_overrides(tx, user.id, None))
+        .await?;
     Ok(Json(shortcuts::config(BTreeMap::new())))
 }
 

@@ -95,6 +95,9 @@ it("previews a chosen file, loads the rows and undoes them", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Load 1 rows" }));
   expect(await screen.findByText("Import result")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Undo the whole load" }));
+  expect(await screen.findByText(/Every client, project, task, time entry, expense and contact/)).toBeTruthy();
+  expect(screen.queryByText("The import was taken back")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Undo the import" }));
   expect(await screen.findByText("The import was taken back")).toBeTruthy();
 });
 

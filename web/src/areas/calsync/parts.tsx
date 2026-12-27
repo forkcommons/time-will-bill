@@ -122,7 +122,7 @@ export function syncFields(
         name: "verify_ssl",
         label: t("Verify SSL certificate"),
         type: "switch",
-        help: t("Turn this off only for a server with a self-signed certificate."),
+        help: t("Turn this off for a server with a self-made certificate. An administrator must approve its fingerprint first."),
       },
     );
   }
