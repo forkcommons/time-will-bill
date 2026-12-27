@@ -25,9 +25,7 @@ const fn write() -> Need {
 
 pub fn area() -> Area {
     Area::new("credits")
-        .price_keys(TYPED)
         .module("invoices")
-        .price_keys(&["taxable"])
         .settings(&[Setting::text(
             "credit_note_prefix",
             "CN",
@@ -41,6 +39,7 @@ pub fn area() -> Area {
             "total_amount",
             "unit_price",
             "discount_amount",
+            "taxable",
         ])
         .routes(|r| {
             r.get("/api/v1/credit-notes", read(), api::list)

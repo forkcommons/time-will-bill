@@ -37,8 +37,7 @@ const PORTAL_PRICE: &[&str] = &[
     "unit_price",
 ];
 
-/// Price keys that a quote form and a quote template take from a person who may not see prices.
-const TYPED: &[&str] = &["discount_amount", "unit_price"];
+/// Price keys that a quote template takes from a person who may not see prices.
 const TEMPLATE_MONEY: &[&str] = &["unit_price"];
 /// Keys of the quote PDF layout JSON: a layout has a page margin and price placeholders.
 const LAYOUT_MONEY: &[&str] = &["margin", "unit_price", "total_amount"];
