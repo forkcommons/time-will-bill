@@ -7,8 +7,8 @@ use ts_rs::TS;
 use twb_core::rusqlite::{OptionalExtension, Row, params};
 use twb_core::serde_json::{Value, json};
 use twb_core::{
-    Audience, Change, Date, Dec4, Error, Filter, Instant, ListQuery, ListSpec, Page, Reader,
-    Result, Tx, User, list,
+    App, Audience, Change, Date, Dec4, Error, Event, Filter, Instant, ListQuery, ListSpec, Page,
+    Reader, Result, Tx, User, list,
 };
 
 use crate::rules::{self, ClientStatus};
@@ -2372,4 +2372,64 @@ mod tests {
         };
         assert_eq!(custom_fields_of(&stored).get("erp"), Some(&"42".to_owned()));
     }
+}
+
+/// Listener of `custom_field_definition.deleted` (owned by notes): removes the value from every
+/// client that has one, so notes never writes the clients table.
+pub async fn on_custom_field_definition_deleted(app: App, event: Event) -> Result<()> {
+    let Some(key) = event
+        .payload
+        .get("field_key")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+    else {
+        return Ok(());
+    };
+    app.write(move |tx| {
+        let rows: Vec<(i64, String, Option<String>)> = {
+            let mut q =
+                tx.prepare("SELECT id, name, custom_fields FROM clients WHERE custom_fields IS NOT NULL")?;
+            let rows = q.query_map([], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })?;
+            rows.collect::<twb_core::rusqlite::Result<_>>()?
+        };
+        let now = tx.now();
+        for (id, name, text) in rows {
+            let Some(mut map) = text
+                .as_deref()
+                .and_then(|t| serde_json::from_str::<BTreeMap<String, Value>>(t).ok())
+            else {
+                continue;
+            };
+            let has_value = map.get(&key).is_some_and(|v| match v {
+                Value::Null => false,
+                Value::String(s) => !s.trim().is_empty(),
+                _ => true,
+            });
+            if !has_value {
+                continue;
+            }
+            let before = Value::Object(map.clone().into_iter().collect());
+            map.remove(&key);
+            let after = Value::Object(map.clone().into_iter().collect());
+            let stored = if map.is_empty() {
+                None
+            } else {
+                Some(after.to_string())
+            };
+            tx.execute(
+                "UPDATE clients SET custom_fields = ?1, updated_at = ?2 WHERE id = ?3",
+                params![stored, now, id],
+            )?;
+            tx.log(
+                Change::updated("client", id, &name)
+                    .describe("Removed a deleted custom field")
+                    .before(&json!({"custom_fields": before}))
+                    .after(&json!({"custom_fields": after})),
+            )?;
+        }
+        Ok(())
+    })
+    .await
 }

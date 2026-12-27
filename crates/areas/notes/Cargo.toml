@@ -15,4 +15,5 @@ tracing.workspace = true
 
 [dev-dependencies]
 twb-core = { workspace = true, features = ["testing"] }
+twb-clients = { path = "../clients" }
 tokio.workspace = true

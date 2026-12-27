@@ -127,11 +127,11 @@ pub fn sanitize_attachment_url(url: Option<&str>) -> Option<String> {
         let scheme = candidate[..end].to_ascii_lowercase();
         if scheme == "http" || scheme == "https" {
             let rest = &candidate[end + 1..];
-            let authority = rest
-                .trim_start_matches("//")
-                .split(['/', '?', '#'])
-                .next()
-                .unwrap_or("");
+            // A web address needs "//" and a host, as urllib.parse.urlparse saw it.
+            let Some(after_slashes) = rest.strip_prefix("//") else {
+                return None;
+            };
+            let authority = after_slashes.split(['/', '?', '#']).next().unwrap_or("");
             if authority.contains('@') {
                 return None;
             }

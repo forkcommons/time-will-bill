@@ -111,7 +111,12 @@ pub fn area() -> Area {
         .settings(&[
             Setting::text("other_employers_note", "", "Note about other employers").person(),
         ])
-        .events(&["comment.created", "comment.updated", "comment.deleted"])
+        .events(&[
+            "comment.created",
+            "comment.updated",
+            "comment.deleted",
+            "custom_field_definition.deleted",
+        ])
 }
 
 twb_core::export_types!(

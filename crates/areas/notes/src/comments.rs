@@ -660,7 +660,7 @@ fn notify_mentions(tx: &Tx, comment: &Comment, actor: &User) -> Result<()> {
     let marks = vec!["?"; names.len()].join(",");
     let mut q = tx.prepare(&format!(
         "SELECT id, username, full_name, email, email_notifications, notification_task_comments
-         FROM users WHERE lower(username) IN ({marks}) AND is_active = 1 AND id <> ?"
+         FROM users WHERE twb_lower(username) IN ({marks}) AND is_active = 1 AND id <> ?"
     ))?;
     let mut values: Vec<Sql> = names.iter().map(|h| Sql::Text((*h).to_owned())).collect();
     values.push(Sql::Integer(actor.id));
@@ -692,7 +692,20 @@ fn notify_mentions(tx: &Tx, comment: &Comment, actor: &User) -> Result<()> {
         format!("{}{link}", base.trim_end_matches('/'))
     };
     let actor_name = actor.display_name();
-    for (_, person, mail_on, task_comments) in people {
+    for (person_id, person, mail_on, task_comments) in people {
+        // A mention only tells someone who may see the project, task or quote of the comment.
+        let Some(target_user) = User::load(tx, person_id)? else {
+            continue;
+        };
+        if !can_access(
+            tx,
+            &target_user,
+            comment.project_id,
+            comment.task_id,
+            comment.quote_id,
+        )? {
+            continue;
+        }
         let Some(email) = person.email.filter(|e| !e.is_empty()) else {
             continue;
         };
@@ -747,7 +760,7 @@ pub fn mention_push(
     let mut values: Vec<Sql> = names.iter().map(|h| Sql::Text((*h).to_owned())).collect();
     values.push(Sql::Integer(comment.user_id.unwrap_or(-1)));
     let mut q = r.prepare(&format!(
-        "SELECT id FROM users WHERE lower(username) IN ({marks}) AND is_active = 1 AND id <> ?"
+        "SELECT id FROM users WHERE twb_lower(username) IN ({marks}) AND is_active = 1 AND id <> ?"
     ))?;
     let mut people: Vec<i64> = q
         .query_map(params_from_iter(&values), |row| row.get(0))?
@@ -755,6 +768,17 @@ pub fn mention_push(
     drop(q);
     people.sort_unstable();
     people.dedup();
+    // Only people who may see the project, task or quote of the comment.
+    let mut allowed = Vec::new();
+    for id in people {
+        let Some(target) = User::load(r, id)? else {
+            continue;
+        };
+        if can_access(r, &target, comment.project_id, comment.task_id, comment.quote_id)? {
+            allowed.push(id);
+        }
+    }
+    let people = allowed;
     if people.is_empty() {
         return Ok(None);
     }
