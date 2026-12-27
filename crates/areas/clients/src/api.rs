@@ -509,6 +509,10 @@ pub async fn bulk_status(c: Ctx, Json(input): Json<BulkStatusInput>) -> Result<J
     }
     let status = ClientStatus::parse(&input.new_status)
         .map_err(|_| Error::field("new_status", "Invalid status"))?;
+    if status == ClientStatus::Archived {
+        // The old bulk-status screen offered only active and inactive.
+        return Err(Error::field("new_status", "Invalid status"));
+    }
     let ids = input.client_ids;
     let result = c
         .write(move |tx| store::bulk_status(tx, &user, &ids, status))

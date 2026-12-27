@@ -1118,7 +1118,8 @@ fn contact_snapshot(r: &Reader, id: i64) -> Result<Value> {
 fn status_of_client(text: Option<&str>) -> Option<twb_clients::rules::ClientStatus> {
     match text?.trim().to_ascii_lowercase().as_str() {
         "active" => Some(twb_clients::rules::ClientStatus::Active),
-        "inactive" | "archived" => Some(twb_clients::rules::ClientStatus::Inactive),
+        "inactive" => Some(twb_clients::rules::ClientStatus::Inactive),
+        "archived" => Some(twb_clients::rules::ClientStatus::Archived),
         _ => None,
     }
 }

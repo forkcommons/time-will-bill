@@ -951,7 +951,7 @@ fn apply_status(
         "UPDATE clients SET status = ?1, updated_at = ?2 WHERE id = ?3",
         params![status, tx.now(), stored.id],
     )?;
-    if status == ClientStatus::Inactive {
+    if matches!(status, ClientStatus::Inactive | ClientStatus::Archived) {
         twb_core::auth::end_client_sessions(tx, stored.id)?;
     }
     let after =
@@ -963,7 +963,7 @@ fn apply_status(
     )?;
     let name = match status {
         ClientStatus::Active => "client.activated",
-        ClientStatus::Inactive => "client.archived",
+        ClientStatus::Inactive | ClientStatus::Archived => "client.archived",
     };
     tx.event_for(
         name,

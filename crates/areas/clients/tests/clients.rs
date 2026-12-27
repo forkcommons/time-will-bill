@@ -1998,3 +1998,43 @@ async fn client_events_go_only_to_people_who_may_see_that_client() {
     let audience: Value = serde_json::from_str(&text).expect("an audience");
     assert_eq!(audience["client_id"], json!(id), "{audience}");
 }
+
+#[tokio::test]
+async fn an_archived_client_from_the_old_program_is_read_filtered_and_kept() {
+    let app = app().await;
+    let boss = app.manager().await;
+    let name = "Old Archived";
+    let id = app
+        .write(move |tx| {
+            let now = tx.now();
+            tx.execute(
+                "INSERT INTO clients (name, billable, status, created_by, created_at, updated_at, prepaid_reset_day,
+                     portal_enabled, portal_issues_enabled)
+                 VALUES (?1, 1, 'archived', 1, ?2, ?2, 1, 0, 1)",
+                params![name, now],
+            )?;
+            Ok(tx.last_insert_rowid())
+        })
+        .await;
+    let got = boss.get(&format!("{CLIENTS}/{id}")).await;
+    assert_eq!(got.status, 200, "{}", got.json);
+    assert_eq!(got.json["client"]["status"], "archived");
+    assert_eq!(got.json["client"]["is_active"], false);
+    let list = boss.get(&format!("{CLIENTS}?status=archived")).await;
+    assert_eq!(list.status, 200, "{}", list.json);
+    assert_eq!(list.json["total"], 1);
+    // The bulk-status door still takes only active and inactive, as the old screen did.
+    let refused = boss
+        .post(
+            "/api/v1/clients/bulk-status-change",
+            json!({"client_ids": [id], "new_status": "archived"}),
+        )
+        .await;
+    assert_eq!(refused.status, 400, "{}", refused.json);
+    // Activating it works like any other client.
+    let active = boss
+        .post(&format!("{CLIENTS}/{id}/activate"), json!({}))
+        .await;
+    assert_eq!(active.status, 200, "{}", active.json);
+    assert_eq!(active.json["client"]["status"], "active");
+}
