@@ -6,7 +6,6 @@
 //! The old code: app/models/team_chat.py, app/services/team_chat_service.py, app/routes/team_chat.py,
 //! app/routes/api_v1_team_chat.py, app/routes/team_chat_socket.py, team_chat_render.py, llm_service.py.
 
-pub mod ai;
 pub mod api;
 pub mod integration;
 pub mod render;
@@ -179,13 +178,6 @@ pub fn area() -> Area {
                     READ,
                     api::list_members_v1,
                 )
-                // --- The AI helper chat of the old program ---
-                .post("/api/ai/chat", Need::signed_in(), api::ai_chat)
-                .post(
-                    "/api/v1/ai/chat",
-                    Need::signed_in().token("write:ai"),
-                    api::ai_chat_v1,
-                )
         })
         .settings(&[
             Setting::bool("ui_show_team_chat", true, "Show Team Chat in the menu").person(),
@@ -213,6 +205,8 @@ pub fn area() -> Area {
         .listen("task.created", integration::on_task_event)
         .listen("task.updated", integration::on_task_event)
         .listen("task.deleted", integration::on_task_event)
+        // Inside the project delete transaction: clear the project of its channels first.
+        .project_delete(integration::clear_project_channel)
 }
 
 twb_core::export_types!(

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
 import {
@@ -5,21 +6,31 @@ import {
   Button,
   Card,
   ErrorBox,
+  Facts,
   Form,
   Loading,
   PageHead,
   Stack,
   t,
+  useMe,
   useToast,
   type Values,
 } from "../../kit";
 import { integrationsApi, syncFields } from "./parts.tsx";
 import type { Choices, Integration, Page, TestResult } from "./types/index.ts";
 
+type CertificateInfo = {
+  address: string;
+  fingerprint: string;
+  trusted_fingerprint: string | null;
+};
+
 export default function CaldavSetup() {
   const navigate = useNavigate();
   const client = useQueryClient();
   const toast = useToast();
+  const me = useMe();
+  const [certificate, setCertificate] = useState<CertificateInfo | null>(null);
   const query = useQuery({
     queryKey: ["calsync", "integrations", "caldav"],
     queryFn: () => api.get<Page<Integration>>(integrationsApi, { provider: "caldav", per_page: 1 }),
@@ -68,6 +79,30 @@ export default function CaldavSetup() {
     }
   };
 
+  const canTrustCertificate = me.user.is_admin || me.permissions.includes("manage_settings");
+  const showCertificate = async () => {
+    if (!existing) return;
+    try {
+      const reply = await api.get<CertificateInfo>(`${integrationsApi}/${existing.id}/certificate`);
+      setCertificate(reply);
+    } catch (error) {
+      toast((error as Error).message, { tone: "bad" });
+    }
+  };
+  const trustCertificate = async () => {
+    if (!existing || !certificate) return;
+    try {
+      await api.post(`${integrationsApi}/${existing.id}/trust-certificate`, {
+        fingerprint: certificate.fingerprint,
+      });
+      toast(t("The certificate is approved for this server."));
+      setCertificate({ ...certificate, trusted_fingerprint: certificate.fingerprint });
+      await client.invalidateQueries({ queryKey: ["calsync"] });
+    } catch (error) {
+      toast((error as Error).message, { tone: "bad" });
+    }
+  };
+
   return (
     <Stack gap="large">
       <PageHead
@@ -98,6 +133,37 @@ export default function CaldavSetup() {
             <div>
               <Button onClick={() => void testNow()}>{t("Test Connection")}</Button>
             </div>
+          </Stack>
+        </Card>
+      )}
+      {existing && canTrustCertificate && (
+        <Card title={t("Server certificate")}>
+          <Stack>
+            <p>
+              {t("A server with a self-made certificate is not trusted until an administrator approves its fingerprint.")}
+            </p>
+            <div>
+              <Button onClick={() => void showCertificate()}>{t("Show certificate fingerprint")}</Button>
+            </div>
+            {certificate && (
+              <Stack>
+                <Facts
+                  items={[
+                    [t("Address"), certificate.address],
+                    [t("SHA-256 fingerprint"), certificate.fingerprint],
+                  ]}
+                />
+                {certificate.trusted_fingerprint === certificate.fingerprint ? (
+                  <p>{t("This certificate is approved.")}</p>
+                ) : (
+                  <div>
+                    <Button variant="primary" onClick={() => void trustCertificate()}>
+                      {t("Trust this certificate")}
+                    </Button>
+                  </div>
+                )}
+              </Stack>
+            )}
           </Stack>
         </Card>
       )}

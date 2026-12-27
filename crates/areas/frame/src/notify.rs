@@ -160,29 +160,28 @@ fn prefs(r: &Reader, user_id: i64) -> Result<Prefs> {
 }
 
 /// Office setting when the settings area declared it, else the value the old program used.
-fn setting_text(r: &Reader, key: &str, default: &str) -> String {
+/// A declared setting that cannot be read (wrong stored type or a database error) is returned as an error.
+fn setting_text(r: &Reader, key: &str, default: &str) -> Result<String> {
     if r.registry().settings.contains_key(key) {
         r.setting::<String>(key)
-            .unwrap_or_else(|_| default.to_owned())
     } else {
-        default.to_owned()
+        Ok(default.to_owned())
     }
 }
 
-fn setting_int(r: &Reader, key: &str, default: i64) -> i64 {
+fn setting_int(r: &Reader, key: &str, default: i64) -> Result<i64> {
     if r.registry().settings.contains_key(key) {
-        r.setting::<i64>(key).unwrap_or(default)
+        r.setting::<i64>(key)
     } else {
-        default
+        Ok(default)
     }
 }
 
-fn setting_hours(r: &Reader, key: &str, default: &str) -> Dec4 {
+fn setting_hours(r: &Reader, key: &str, default: &str) -> Result<Dec4> {
     if r.registry().settings.contains_key(key) {
         r.setting::<Dec4>(key)
-            .unwrap_or_else(|_| Dec4::parse(default).unwrap_or(Dec4::ZERO))
     } else {
-        Dec4::parse(default).unwrap_or(Dec4::ZERO)
+        Dec4::parse(default).map_err(twb_core::Error::internal)
     }
 }
 
@@ -386,14 +385,14 @@ fn notice(
 
 /// The notices for this person now. Records a break marker when a break notice fires (once per bucket).
 pub fn build_for_user(tx: &Tx, user: &User, now: Instant) -> Result<Notifications> {
-    let max_per = setting_int(tx, "smart_notify_max_per_day", 2);
+    let max_per = setting_int(tx, "smart_notify_max_per_day", 2)?;
     let slot_minutes =
-        setting_int(tx, "smart_notify_scheduler_slot_minutes", 30).clamp(0, 1440) as u32;
-    let long_threshold = setting_hours(tx, "smart_notify_long_timer_hours", "4.0");
-    let default_nudge = setting_text(tx, "smart_notify_no_tracking_after", "16:00");
-    let default_summary = setting_text(tx, "smart_notify_summary_at", "18:00");
-    let default_end_of_day = setting_text(tx, "smart_notify_end_of_day_at", "17:00");
-    let default_missed_clock_in = setting_text(tx, "smart_notify_missed_clock_in_at", "09:30");
+        setting_int(tx, "smart_notify_scheduler_slot_minutes", 30)?.clamp(0, 1440) as u32;
+    let long_threshold = setting_hours(tx, "smart_notify_long_timer_hours", "4.0")?;
+    let default_nudge = setting_text(tx, "smart_notify_no_tracking_after", "16:00")?;
+    let default_summary = setting_text(tx, "smart_notify_summary_at", "18:00")?;
+    let default_end_of_day = setting_text(tx, "smart_notify_end_of_day_at", "17:00")?;
+    let default_missed_clock_in = setting_text(tx, "smart_notify_missed_clock_in_at", "09:30")?;
 
     let p = prefs(tx, user.id)?;
     let tz = tx.zone_of(user)?;

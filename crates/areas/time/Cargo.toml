@@ -11,6 +11,7 @@ twb-prices = { path = "../prices" }
 twb-approvals = { path = "../approvals" }
 twb-projects = { path = "../projects" }
 twb-notes = { path = "../notes" }
+twb-budgets = { path = "../budgets" }
 twb-pdf = { path = "../../pdf" }
 chrono.workspace = true
 rusqlite.workspace = true

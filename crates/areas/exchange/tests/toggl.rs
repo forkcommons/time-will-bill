@@ -174,6 +174,14 @@ async fn toggl_import_maps_entries_and_skips_running_timers() {
     assert_eq!(reply.json["summary"]["total"], 3);
     assert_eq!(reply.json["summary"]["successful"], 2);
     assert_eq!(reply.json["summary"]["failed"], 0);
+    let kinds: Vec<String> = app
+        .events()
+        .await
+        .iter()
+        .filter(|(name, _)| name == "import.completed")
+        .map(|(_, payload)| payload["import_type"].as_str().unwrap_or("").to_owned())
+        .collect();
+    assert_eq!(kinds, vec!["toggl".to_owned()]);
     let import_id = reply.json["import_id"].as_i64().unwrap();
     let (entries, tags, notes, seconds, client, project): (i64, String, String, i64, i64, i64) =
         app.read(|r| {
@@ -213,6 +221,15 @@ async fn toggl_import_maps_entries_and_skips_running_timers() {
     assert_eq!(seconds, 3600);
     assert_eq!(client, 1);
     assert_eq!(project, 1);
+    // Toggl hours keep the old source (`data_import.py` wrote `toggl`).
+    let sources: Vec<String> = app
+        .read(|r| {
+            let mut q = r.prepare("SELECT DISTINCT source FROM time_entries ORDER BY source")?;
+            let rows = q.query_map([], |x| x.get(0))?;
+            Ok(rows.collect::<twb_core::rusqlite::Result<_>>()?)
+        })
+        .await;
+    assert_eq!(sources, vec!["toggl".to_owned()]);
     let undo = admin
         .post(&format!("/api/v1/imports/{import_id}/undo"), json!({}))
         .await;

@@ -15,7 +15,7 @@ import {
   useToast,
   type Field,
 } from "../../kit";
-import { addSecondsLocal, entriesApi, hm, localParts, parseDurationText, showNotice, todayIn, useTimeZone, type SaveNotice } from "./parts.tsx";
+import { AiSuggestions, addSecondsLocal, entriesApi, hm, localParts, parseDurationText, showBudgetWarnings, showNotice, todayIn, useTimeZone, type AiSuggestion, type BudgetWarning, type SaveNotice } from "./parts.tsx";
 import type { Entry, FormOptions, TaskOption } from "./types/index.ts";
 
 export default function ManualPage() {
@@ -35,6 +35,8 @@ export default function ManualPage() {
     enabled: Boolean(duplicateId),
   });
   const [projectId, setProjectId] = useState<string | null>(params.get("project_id"));
+  const [picked, setPicked] = useState<AiSuggestion | null>(null);
+  const [pickCount, setPickCount] = useState(0);
   const tasks = useQuery({
     queryKey: ["timesheet", "tasks", projectId],
     queryFn: () => api.get<{ tasks: TaskOption[] }>(`/api/v1/timesheet/projects/${projectId}/tasks`),
@@ -123,18 +125,18 @@ export default function ManualPage() {
   const startParts = original ? localParts(original.start_time, tz) : { date: today, time: "" };
   const values: Record<string, unknown> = {
     user_id: me.user.is_admin ? String(me.user.id) : undefined,
-    project_id: currentProject,
-    client_id: original?.client_id ? String(original.client_id) : params.get("client_id") ?? "",
-    task_id: original?.task_id ? String(original.task_id) : template?.task_id ? String(template.task_id) : params.get("task_id") ?? "0",
+    project_id: picked?.project_id ? String(picked.project_id) : currentProject,
+    client_id: picked ? "" : original?.client_id ? String(original.client_id) : params.get("client_id") ?? "",
+    task_id: picked ? (picked.task_id ? String(picked.task_id) : "0") : original?.task_id ? String(original.task_id) : template?.task_id ? String(template.task_id) : params.get("task_id") ?? "0",
     start_date: startParts.date,
     start_time: startParts.time,
     end_date: today,
     end_time: "",
     worked_time: "",
     break_time: original?.break_seconds ? hm(original.break_seconds) : "",
-    notes: original?.notes ?? template?.default_notes ?? "",
-    tags: original?.tag_list ?? (template?.tags ? template.tags.split(",").map((x) => x.trim()).filter(Boolean) : []),
-    billable: original?.billable ?? template?.billable ?? true,
+    notes: picked ? picked.notes : original?.notes ?? template?.default_notes ?? "",
+    tags: picked ? picked.tags.split(",").map((x) => x.trim()).filter(Boolean) : original?.tag_list ?? (template?.tags ? template.tags.split(",").map((x) => x.trim()).filter(Boolean) : []),
+    billable: picked ? picked.billable : original?.billable ?? template?.billable ?? true,
   };
 
   const submit = async (next: Record<string, unknown>) => {
@@ -179,7 +181,7 @@ export default function ManualPage() {
     } else {
       throw new Error(t("Please provide either start/end date+time or a worked time duration (HH:MM)."));
     }
-    const reply = await api.post<{ notice?: SaveNotice | null }>(entriesApi, body);
+    const reply = await api.post<{ notice?: SaveNotice | null; warnings?: BudgetWarning[] }>(entriesApi, body);
     await Promise.all([
       client.invalidateQueries({ queryKey: ["time-entries"] }),
       client.invalidateQueries({ queryKey: ["timesheet"] }),
@@ -188,6 +190,7 @@ export default function ManualPage() {
     ]);
     toast(t("Manual entry created."));
     showNotice(toast, reply?.notice);
+    showBudgetWarnings(toast, reply?.warnings);
     await navigate("/time-entries");
   };
 
@@ -209,8 +212,16 @@ export default function ManualPage() {
           {original.notes && <p className="muted"><span data-raw="">{original.notes}</span></p>}
         </Card>
       )}
+      <AiSuggestions
+        onPick={(suggestion) => {
+          setPicked(suggestion);
+          setPickCount((n) => n + 1);
+          if (suggestion.project_id) setProjectId(String(suggestion.project_id));
+        }}
+      />
       <Card>
         <Form
+          key={`manual-${pickCount}`}
           fields={fields}
           values={values}
           submitLabel={t("Log Time")}

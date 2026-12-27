@@ -225,7 +225,7 @@ pub fn build(r: &Reader, user: &User, limit: Option<i64>, context_limit: i64) ->
                     status: row.get(3)?,
                     estimated_hours: row.get(4)?,
                     actual_hours: hours(seconds),
-                    budget_amount: row.get(6)?,
+                    budget_amount: if user.see_prices() { row.get(6)? } else { None },
                 })
             })?
             .collect::<twb_core::rusqlite::Result<_>>()?;

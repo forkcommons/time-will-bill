@@ -1935,3 +1935,84 @@ async fn open_hours_are_billable_unpaid_hours_on_no_bill() {
     .await;
     assert!(another_user.is_empty());
 }
+
+#[tokio::test]
+async fn saving_an_entry_shows_budget_warnings_before_it_is_written() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let w = seed(&app, Some(100_0000)).await;
+    let project = w.project;
+    app.write(move |tx| {
+        tx.execute(
+            "UPDATE projects SET budget_amount = 10000000, estimated_hours = 800000,
+                 budget_threshold_percent = 80 WHERE id = ?1",
+            [project],
+        )?;
+        Ok(())
+    })
+    .await;
+
+    // One hour of ten: under the threshold, so no warning.
+    let small = admin
+        .post(
+            "/api/v1/time-entries",
+            json!({
+                "project_id": project,
+                "start_time": "2026-03-02T09:00:00Z",
+                "end_time": "2026-03-02T10:00:00Z",
+                "notes": "Small step",
+            }),
+        )
+        .await;
+    assert_eq!(small.status, 201, "{}", small.json);
+    assert_eq!(small.json["warnings"], json!([]), "{}", small.json);
+
+    // Seven more hours take the project to 80%: the reply says so, and the entry is not
+    // counted twice (the warning says 80%, not 160%).
+    let week = admin
+        .post(
+            "/api/v1/timesheet/entries",
+            json!({"project_id": project, "date": "2026-03-03", "hours": "7", "notes": "Day two"}),
+        )
+        .await;
+    assert_eq!(week.status, 201, "{}", week.json);
+    let warnings = week.json["warnings"].as_array().unwrap();
+    assert_eq!(warnings.len(), 1, "{}", week.json);
+    assert_eq!(warnings[0]["scope"], "project");
+    assert_eq!(warnings[0]["unit"], "money");
+    assert_eq!(warnings[0]["level"], "warning");
+    assert_eq!(warnings[0]["percentage"], json!(80));
+    assert!(
+        warnings[0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("80.0% of its budget"),
+        "{}",
+        warnings[0]
+    );
+
+    // A manual entry with a duration also checks before it saves.
+    let manual = admin
+        .post(
+            "/api/v1/time-entries",
+            json!({
+                "project_id": project,
+                "date": "2026-03-04",
+                "duration_seconds": 3600,
+                "notes": "One more hour",
+            }),
+        )
+        .await;
+    assert_eq!(manual.status, 201, "{}", manual.json);
+    let warnings = manual.json["warnings"].as_array().unwrap();
+    assert_eq!(warnings.len(), 1, "{}", manual.json);
+    assert_eq!(warnings[0]["percentage"], json!(90));
+    assert!(
+        warnings[0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("90.0% of its budget"),
+        "{}",
+        warnings[0]
+    );
+}

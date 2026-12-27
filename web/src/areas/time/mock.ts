@@ -402,7 +402,19 @@ export function mock(): MockRoute[] {
     }],
     ["POST", "/api/v1/time-entries/import-csv", () => ok({ success: true, created: 0, failed: 0, errors: [] })],
     ["POST", "/api/v1/time-entries/preview", () => ok({ preview: true, would_write: {}, checks: { ok: true, locked_period: false, overlapping_entry: false, messages: [] } })],
-    ["POST", "/api/v1/time-entries", ({ body }) => ok({ message: "Time entry created successfully", time_entry: addEntry(body as Record<string, unknown>) }, 201)],
+    ["GET", "/api/ai/suggest", () => ok({
+      ok: true,
+      suggestions: [
+        { project_id: 2, project_name: "Lease review", task_id: 3, task_name: "Annexes", notes: "Check the annexes", tags: "review,lease", billable: true, confidence: "high", source: "deterministic" },
+      ],
+    })],
+    ["POST", "/api/v1/time-entries", ({ body }) => ok({
+      message: "Time entry created successfully",
+      time_entry: addEntry(body as Record<string, unknown>),
+      warnings: Number((body as Record<string, unknown>).project_id) === 2
+        ? [{ scope: "project", scope_id: 2, unit: "money", level: "warning", percentage: 85, message: "Adding this entry takes project Lease review to 85.0% of its budget ($850.00 of $1000.00)" }]
+        : [],
+    }, 201)],
     ["GET", "/api/v1/time-entries/:id", ({ params }) => {
       const found = find(params.id);
       return found ? ok({ time_entry: found }) : problem(404, "Time entry not found");
@@ -476,6 +488,9 @@ export function mock(): MockRoute[] {
         day_total: hm(created.seconds),
         week_seconds: created.seconds,
         week_total: hm(created.seconds),
+        warnings: Number(input.project_id) === 2
+          ? [{ scope: "project", scope_id: 2, unit: "money", level: "warning", percentage: 85, message: "Adding this entry takes project Lease review to 85.0% of its budget ($850.00 of $1000.00)" }]
+          : [],
       }, 201);
     }],
     ["PATCH", "/api/v1/timesheet/entries/:id", ({ params, body }) => {

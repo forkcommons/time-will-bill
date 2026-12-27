@@ -41,4 +41,13 @@ it("shows the project page with price totals and links", async () => {
   expect((await screen.findAllByText("Extra Goods")).length).toBeGreaterThan(0);
   expect(screen.getAllByRole("link", { name: "Fixed Fees" })[0]!.getAttribute("href")).toBe("/projects/1/fees");
   expect(screen.getAllByRole("link", { name: "Extra Goods" })[0]!.getAttribute("href")).toBe("/projects/1/goods");
+  // The project page links to its bills and to its forecast.
+  expect(screen.getByRole("link", { name: "Invoices" }).getAttribute("href")).toBe("/invoices?project_id=1");
+  expect(screen.getByRole("link", { name: "Forecast" }).getAttribute("href")).toBe("/projects/1/forecast");
+});
+
+it("makes a new client from the project form", async () => {
+  const { default: Create } = await import("./Create.tsx");
+  show(<Create />);
+  expect(await screen.findByRole("button", { name: "Create new client" })).toBeTruthy();
 });

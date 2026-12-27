@@ -55,6 +55,8 @@ pub struct Ctx {
     pub key_id: Option<i64>,
     /// True when an API key or an OAuth access token called this route (not a browser session).
     pub via_key: bool,
+    /// When the browser session of this request started. `None` for an API key.
+    pub session_created_at: Option<crate::Instant>,
     /// The reply keys that this door keeps visible to a person without `see_prices`.
     pub shows: &'static [&'static str],
     /// The price and cost keys that this door still takes from a person without `see_prices` or `see_costs`.
@@ -496,7 +498,7 @@ struct Door {
 enum Who {
     Nobody,
     BadKey,
-    Cookie(Box<User>, Option<String>),
+    Cookie(Box<User>, Option<String>, crate::Instant),
     ClientSession {
         client_id: i64,
         touch: Option<String>,
@@ -575,9 +577,11 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
                     None => Who::BadKey,
                 },
                 (None, Some(token)) => match auth::session_user(r, token)? {
-                    Some(auth::SessionWho::User { user, touch }) => {
-                        Who::Cookie(user, touch.then(|| token.clone()))
-                    }
+                    Some(auth::SessionWho::User {
+                        user,
+                        touch,
+                        created,
+                    }) => Who::Cookie(user, touch.then(|| token.clone()), created),
                     Some(auth::SessionWho::Client { client_id, touch }) => Who::ClientSession {
                         client_id,
                         touch: touch.then(|| token.clone()),
@@ -594,7 +598,7 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
             let address: String = r.setting("app_base_url")?;
             let https = cookie_https(trusted, forwarded_https, &address, &host_header);
             let person = match &who {
-                Who::Cookie(user, _) => Some(user.id),
+                Who::Cookie(user, _, _) => Some(user.id),
                 Who::Key(key) => key.user.as_ref().map(|u| u.id),
                 _ => None,
             };
@@ -629,7 +633,7 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
                         let required = r.registry().settings.contains_key("require_2fa_for_admins")
                             && r.setting::<bool>("require_2fa_for_admins")?;
                         let admin = match &who {
-                            Who::Cookie(u, _) => u.is_admin,
+                            Who::Cookie(u, _, _) => u.is_admin,
                             Who::Key(k) => k.user.as_ref().is_some_and(|u| u.is_admin),
                             _ => false,
                         };
@@ -651,6 +655,10 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
         })
         .await?;
 
+    let session_created_at = match &who {
+        Who::Cookie(_, _, created) => Some(*created),
+        _ => None,
+    };
     let (user, key_id, client_id, via_key): (Option<Arc<User>>, Option<i64>, Option<i64>, bool) =
         match who {
             Who::Nobody => (None, None, None, false),
@@ -681,7 +689,7 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
                 }
                 (None, None, Some(client_id), false)
             }
-            Who::Cookie(user, touch) => {
+            Who::Cookie(user, touch, _) => {
                 let change = !matches!(
                     *request.method(),
                     Method::GET | Method::HEAD | Method::OPTIONS
@@ -703,18 +711,19 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
             // A key of the client portal is a client identity, the same as a client session.
             Who::Key(key) if key.client_id.is_some() => {
                 if !public && need.client {
-                    let Some(scope) = need.token else {
+                    if !need.takes_keys() {
                         return Err(Error::new(
                             StatusCode::FORBIDDEN,
                             "forbidden",
                             "API keys cannot be used here.",
                         ));
-                    };
-                    if !auth::scope_allows(&key.scopes, scope) {
+                    }
+                    if !need.accepts_scope(&key.scopes) {
+                        let wanted = need.scopes().join(", ");
                         return Err(Error::new(
                             StatusCode::FORBIDDEN,
                             "forbidden",
-                            format!("This API key needs the scope {scope}."),
+                            format!("This API key needs the scope {wanted}."),
                         ));
                     }
                     if let Some(id) = key.key_id {
@@ -734,27 +743,23 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
                 (None, key.key_id, key.client_id, true)
             }
             // On an open door a key is a person only when the door takes keys and this one has the scope.
-            Who::Key(key)
-                if public
-                    && !need
-                        .token
-                        .is_some_and(|s| auth::scope_allows(&key.scopes, s)) =>
-            {
+            Who::Key(key) if public && !need.accepts_scope(&key.scopes) => {
                 (None, None, None, false)
             }
             Who::Key(key) => {
-                let Some(scope) = need.token else {
+                if !need.takes_keys() {
                     return Err(Error::new(
                         StatusCode::FORBIDDEN,
                         "forbidden",
                         "API keys cannot be used here.",
                     ));
-                };
-                if !auth::scope_allows(&key.scopes, scope) {
+                }
+                if !need.accepts_scope(&key.scopes) {
+                    let wanted = need.scopes().join(", ");
                     return Err(Error::new(
                         StatusCode::FORBIDDEN,
                         "forbidden",
-                        format!("This API key needs the scope {scope}."),
+                        format!("This API key needs the scope {wanted}."),
                     ));
                 }
                 let now = app.now();
@@ -967,6 +972,7 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
         path: request.uri().path().to_owned(),
         key_id,
         via_key,
+        session_created_at,
         shows: need.shows,
         takes: need.takes,
     };

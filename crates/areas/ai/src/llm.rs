@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use ts_rs::TS;
 use twb_core::axum::http::StatusCode;
 use twb_core::http::Request;
-use twb_core::{Ctx, Dec4, Error, Instant, Reader, Result, User};
+use twb_core::{App, Ctx, Dec4, Error, Instant, Reader, Result, User};
 
 use crate::context::{self, Context, ContextEntry, ContextPreview};
 
@@ -19,7 +19,6 @@ struct Preset {
     default_model: &'static str,
     requires_key: bool,
     chat_path: &'static str,
-    sdk: bool,
 }
 
 const PRESETS: &[Preset] = &[
@@ -29,7 +28,6 @@ const PRESETS: &[Preset] = &[
         default_model: "llama3.1",
         requires_key: false,
         chat_path: "/v1/chat/completions",
-        sdk: false,
     },
     Preset {
         name: "openai",
@@ -37,7 +35,6 @@ const PRESETS: &[Preset] = &[
         default_model: "gpt-4o-mini",
         requires_key: true,
         chat_path: "/v1/chat/completions",
-        sdk: false,
     },
     Preset {
         name: "anthropic",
@@ -45,7 +42,6 @@ const PRESETS: &[Preset] = &[
         default_model: "claude-sonnet-4-5",
         requires_key: true,
         chat_path: "/v1/chat/completions",
-        sdk: false,
     },
     Preset {
         name: "gemini",
@@ -53,7 +49,6 @@ const PRESETS: &[Preset] = &[
         default_model: "gemini-2.0-flash",
         requires_key: true,
         chat_path: "/chat/completions",
-        sdk: false,
     },
     Preset {
         name: "orcarouter",
@@ -61,7 +56,6 @@ const PRESETS: &[Preset] = &[
         default_model: "auto",
         requires_key: true,
         chat_path: "/v1/chat/completions",
-        sdk: false,
     },
     Preset {
         name: "atlascloud",
@@ -69,7 +63,6 @@ const PRESETS: &[Preset] = &[
         default_model: "deepseek-ai/deepseek-v4.1-flash",
         requires_key: true,
         chat_path: "/v1/chat/completions",
-        sdk: false,
     },
     Preset {
         name: "litellm",
@@ -77,7 +70,6 @@ const PRESETS: &[Preset] = &[
         default_model: "",
         requires_key: false,
         chat_path: "/v1/chat/completions",
-        sdk: true,
     },
     Preset {
         name: "openai_compatible",
@@ -85,7 +77,6 @@ const PRESETS: &[Preset] = &[
         default_model: "",
         requires_key: true,
         chat_path: "/v1/chat/completions",
-        sdk: false,
     },
 ];
 
@@ -109,7 +100,6 @@ pub struct AiConfig {
     pub system_prompt: String,
     pub routing_strategy: String,
     pub requires_key: bool,
-    pub sdk: bool,
     chat_path: &'static str,
 }
 
@@ -253,7 +243,6 @@ pub fn config(r: &Reader) -> Result<AiConfig> {
         system_prompt: system_prompt.trim().to_owned(),
         routing_strategy,
         requires_key: p.requires_key,
-        sdk: p.sdk,
         chat_path: p.chat_path,
     })
 }
@@ -285,7 +274,7 @@ impl AiConfig {
                 "AI helper is disabled.",
             ));
         }
-        if self.model.is_empty() || (self.base_url.is_empty() && !self.sdk) {
+        if self.model.is_empty() || self.base_url.is_empty() {
             return Err(ai_error(
                 StatusCode::BAD_REQUEST,
                 "ai_not_configured",
@@ -320,9 +309,30 @@ impl AiConfig {
     }
 }
 
+/// The AI hook that the other areas call through the registry: one provider call for all.
+/// The `ai` area is the only one that reads the `ai_*` settings and talks to the provider.
+pub fn hook() -> twb_core::registry::AiHook {
+    use std::sync::Arc;
+    use twb_core::registry::{AiHook, AiPrompt};
+    AiHook {
+        is_enabled,
+        check_ready: |r| config(r)?.ensure_enabled(),
+        public_dict: |r| Ok(serde_json::to_value(config(r)?.public_dict())?),
+        system_prompt: |r| Ok(config(r)?.system_prompt),
+        context_limit: |r| Ok(config(r)?.context_limit),
+        complete: Arc::new(|app, prompt: AiPrompt| {
+            Box::pin(async move {
+                let cfg = app.read(config).await?;
+                cfg.ensure_enabled()?;
+                chat_completion(&app, &cfg, &prompt.messages, prompt.max_tokens).await
+            })
+        }),
+    }
+}
+
 /// Calls `/chat/completions` on the configured provider and returns the reply text.
 pub async fn chat_completion(
-    c: &Ctx,
+    app: &App,
     cfg: &AiConfig,
     messages: &Value,
     max_tokens: u32,
@@ -349,7 +359,7 @@ pub async fn chat_completion(
     let timeout = Duration::from_secs(cfg.timeout_seconds);
     request.timeout = Some(timeout);
     let started = std::time::Instant::now();
-    let reply = match c.app.send(request).await {
+    let reply = match app.send(request).await {
         Ok(reply) => reply,
         Err(e) if e.code == "private_address" => return Err(e),
         Err(_) => {
@@ -402,7 +412,7 @@ pub async fn test_connection(c: &Ctx, cfg: &AiConfig) -> Result<TestReply> {
         {"role": "system", "content": "Reply with a short confirmation only."},
         {"role": "user", "content": "Say Time Will Bill AI helper is connected."},
     ]);
-    let reply = chat_completion(c, cfg, &messages, 40).await?;
+    let reply = chat_completion(&c.app, cfg, &messages, 40).await?;
     Ok(TestReply {
         ok: true,
         reply: reply.trim().to_owned(),
@@ -616,7 +626,7 @@ pub async fn chat(c: &Ctx, user: &User, prompt: &str, history: &Value) -> Result
         .read(move |r| context::build(r, &who, None, context_limit))
         .await?;
     let messages = build_messages(&cfg, prompt, &context, history)?;
-    let content = chat_completion(c, &cfg, &messages, 700).await?;
+    let content = chat_completion(&c.app, &cfg, &messages, 700).await?;
     let content = content.trim().to_owned();
     let actions = extract_actions(&content);
     Ok(ChatReply {
@@ -727,7 +737,7 @@ pub async fn summarize(
         },
         {"role": "user", "content": prompt},
     ]);
-    let summary = chat_completion(c, &cfg, &messages, 900).await?;
+    let summary = chat_completion(&c.app, &cfg, &messages, 900).await?;
     Ok(SummarizeReply {
         summary: summary.trim().to_owned(),
         user_id: subject_id,
@@ -909,5 +919,36 @@ pub fn event_category_for_event_name(event_name: &str) -> String {
         prefix.to_owned()
     } else {
         "general".to_owned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_chat_address_does_not_double_v1() {
+        let cfg = |base: &str| AiConfig {
+            enabled: true,
+            provider: "openai_compatible".to_owned(),
+            base_url: base.to_owned(),
+            model: "m".to_owned(),
+            api_key: String::new(),
+            timeout_seconds: 30,
+            context_limit: 40,
+            system_prompt: String::new(),
+            routing_strategy: String::new(),
+            requires_key: false,
+            chat_path: "/v1/chat/completions",
+        };
+        assert_eq!(
+            cfg("https://api.example.test").chat_url().unwrap(),
+            "https://api.example.test/v1/chat/completions"
+        );
+        assert_eq!(
+            cfg("https://api.example.test/v1").chat_url().unwrap(),
+            "https://api.example.test/v1/chat/completions"
+        );
+        assert!(cfg("").chat_url().is_err());
     }
 }

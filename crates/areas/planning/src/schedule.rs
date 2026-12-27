@@ -428,7 +428,7 @@ pub fn board(
     user: &User,
     day_in_view: Date,
     view: &str,
-    only_user: Option<i64>,
+    only_users: Option<&[i64]>,
 ) -> Result<PlanningBoard> {
     let can_edit = crate::utilization::can_view_all(user);
     let (days, view_name): (Vec<Date>, &str) = if view == "day" {
@@ -507,8 +507,8 @@ pub fn board(
             })
         })
         .collect();
-    if can_edit && let Some(wanted) = only_user {
-        people.retain(|p| p.id == Some(wanted));
+    if can_edit && let Some(wanted) = only_users {
+        people.retain(|p| p.id.is_some_and(|id| wanted.contains(&id)));
     }
 
     let holidays: Vec<BoardHoliday> = {
@@ -551,7 +551,7 @@ pub fn board(
         q.query_map(params_from_iter(values.iter()), read_assignment_row)?
             .collect::<twb_core::rusqlite::Result<Vec<_>>>()?
     };
-    let show_open = can_edit && only_user.is_none();
+    let show_open = can_edit && only_users.is_none();
     let open_assignments: Vec<BoardAssignment> = assignments
         .iter()
         .filter(|a| a.user_id.is_none())

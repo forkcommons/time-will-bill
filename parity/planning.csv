@@ -13,7 +13,7 @@ F10000,route:GET /api/analytics/hours-forecast;test:twb-planning::analytics_fore
 F10001,route:GET /api/v1/resource-scheduling;test:twb-planning::the_old_team_schedule_lists_due_tasks_and_allocates_a_task,"user_id, week_of"
 F10002,route:GET /api/analytics/org-forecast;test:twb-planning::analytics_forecasts_are_admin_only_for_the_org_and_scope_hours,"days, forecast_weeks"
 F10003,route:GET /api/projects/{project_id}/forecast;test:twb-planning::project_forecast_cache_ai_narrative_and_parse_errors,"ai, refresh"
-F10004,screen:/team/schedule;route:GET /api/v1/planning/schedule;route:GET /api/v1/resource-scheduling;test:twb-planning::the_old_team_schedule_lists_due_tasks_and_allocates_a_task,"user_id, week_of; the board is the new team planning screen"
+F10004,screen:/team/schedule;route:GET /api/v1/planning/schedule;route:GET /api/v1/resource-scheduling;test:twb-planning::the_old_team_schedule_lists_due_tasks_and_allocates_a_task;test:twb-planning::planning_board_counts_real_hours_leave_holidays_milestones_and_open_places,"user_id (more than one), user_ids, week_of; the board is the new team planning screen"
 F10005,route:GET /api/v1/reports/utilization;test:twb-planning::utilization_report_keeps_a_member_to_own_hours_and_exports_csv,"end_date, start_date, group_by, user_id, export=csv; repeated user_id"
 F10006,screen:/projects/:id/forecast;test:twb-planning::project_forecast_cache_ai_narrative_and_parse_errors,shown when ai_enabled
 F10007,screen:/reports/utilization;screen:/team/schedule;kit:Form,Apply of the utilization and capacity forms

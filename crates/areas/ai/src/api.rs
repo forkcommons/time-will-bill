@@ -3,10 +3,12 @@
 
 use std::collections::BTreeSet;
 
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use ts_rs::TS;
-use twb_core::axum::extract::FromRequest;
+use twb_core::axum::body::to_bytes;
+use twb_core::axum::extract::{FromRequest, Request};
 use twb_core::axum::http::StatusCode;
 use twb_core::rusqlite::OptionalExtension;
 use twb_core::{Ctx, Error, Json, Query, Result, Upload, User};
@@ -62,6 +64,67 @@ pub async fn v1_context_preview(c: Ctx) -> Result<Json<Value>> {
     Ok(Json(
         json!({"success": true, "context": reply.context, "provider": reply.provider}),
     ))
+}
+
+/// A JSON body that may be empty, as the old `request.get_json(silent=True) or {}`.
+pub struct ChatBody<T>(pub T);
+
+impl<T, S> FromRequest<S> for ChatBody<T>
+where
+    T: DeserializeOwned + Default,
+    S: Send + Sync,
+{
+    type Rejection = Error;
+
+    async fn from_request(req: Request, _state: &S) -> Result<Self> {
+        let bytes = to_bytes(req.into_body(), 20 * 1024 * 1024)
+            .await
+            .map_err(|_| Error::invalid("The body could not be read."))?;
+        if bytes.iter().all(|b| b.is_ascii_whitespace()) {
+            return Ok(ChatBody(T::default()));
+        }
+        let value = serde_json::from_slice(&bytes)
+            .map_err(|_| Error::invalid("The body is not valid JSON."))?;
+        Ok(ChatBody(value))
+    }
+}
+
+#[derive(Deserialize, Default)]
+pub struct AiChatInput {
+    prompt: Option<String>,
+    history: Option<Value>,
+}
+
+/// `POST /api/ai/chat`: the AI helper chat with the context, history and actions.
+pub async fn ai_chat(c: Ctx, ChatBody(input): ChatBody<AiChatInput>) -> Result<Json<Value>> {
+    let user = c.user()?;
+    let prompt = input.prompt.unwrap_or_default();
+    let history = input
+        .history
+        .filter(|v| v.is_array())
+        .unwrap_or_else(|| json!([]));
+    let result = llm::chat(&c, &user, &prompt, &history).await?;
+    let mut value = serde_json::to_value(result)?;
+    if let Some(map) = value.as_object_mut() {
+        map.insert("ok".to_owned(), Value::Bool(true));
+    }
+    Ok(Json(value))
+}
+
+/// `POST /api/v1/ai/chat` (API key scope `write:ai`).
+pub async fn ai_chat_v1(c: Ctx, ChatBody(input): ChatBody<AiChatInput>) -> Result<Json<Value>> {
+    let user = c.user()?;
+    let prompt = input.prompt.unwrap_or_default();
+    let history = input
+        .history
+        .filter(|v| v.is_array())
+        .unwrap_or_else(|| json!([]));
+    let result = llm::chat(&c, &user, &prompt, &history).await?;
+    let mut value = serde_json::to_value(result)?;
+    if let Some(map) = value.as_object_mut() {
+        map.insert("success".to_owned(), Value::Bool(true));
+    }
+    Ok(Json(value))
 }
 
 /// `POST /api/ai/test`: a short confirmation from the provider.

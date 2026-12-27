@@ -15,4 +15,5 @@ ts-rs.workspace = true
 
 [dev-dependencies]
 twb-core = { workspace = true, features = ["testing"] }
+twb-tasks = { path = "../tasks" }
 tokio.workspace = true

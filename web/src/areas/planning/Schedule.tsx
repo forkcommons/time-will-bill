@@ -189,7 +189,8 @@ export default function SchedulePage() {
   const toast = useToast();
   const [day, setDay] = useState(() => today(settings.timezone));
   const [view, setView] = useState<"week" | "day">("week");
-  const [person, setPerson] = useState("");
+  const [people, setPeople] = useState<string[]>([]);
+  const togglePerson = (value: string) => setPeople((old) => (old.includes(value) ? old.filter((v) => v !== value) : [...old, value]));
   const [editing, setEditing] = useState<Editing>(null);
   const [dragging, setDragging] = useState<number | null>(null);
   const [hover, setHover] = useState<string | null>(null);
@@ -205,8 +206,8 @@ export default function SchedulePage() {
   const suppressClick = useRef(false);
 
   const query = useQuery({
-    queryKey: ["planning", "schedule", day, view, person],
-    queryFn: () => api.get<PlanningBoard>(`${BASE}/schedule`, { week_of: day, view, user_id: person || undefined }),
+    queryKey: ["planning", "schedule", day, view, people.join(",")],
+    queryFn: () => api.get<PlanningBoard>(`${BASE}/schedule`, { week_of: day, view, user_ids: people.length ? people.join(",") : undefined }),
   });
   useLive("planning.assignment.", () => void query.refetch());
   const board = query.data;
@@ -340,15 +341,19 @@ export default function SchedulePage() {
           <Row between>
             {board.can_edit && board.people.length > 0 ? (
               <div className="field">
-                <label htmlFor="planning-person">{t("Person")}</label>
-                <select id="planning-person" value={person} onChange={(e) => setPerson(e.target.value)}>
-                  <option value="">{t("All people")}</option>
+                <span id="planning-people-label">{t("People")}</span>
+                <div className="checks" role="group" aria-labelledby="planning-people-label">
                   {board.people.map((choice) => (
-                    <option key={choice.id} value={String(choice.id)}>
-                      {choice.name}
-                    </option>
+                    <label key={choice.id} className="check">
+                      <input
+                        type="checkbox"
+                        checked={people.includes(String(choice.id))}
+                        onChange={() => togglePerson(String(choice.id))}
+                      />
+                      <span data-raw="">{choice.name}</span>
+                    </label>
                   ))}
-                </select>
+                </div>
               </div>
             ) : (
               <span />

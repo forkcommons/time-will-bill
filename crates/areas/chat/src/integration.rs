@@ -199,6 +199,17 @@ fn post_system_to_project(tx: &Tx, project_id: i64, text: String, meta: Value) -
     }
 }
 
+/// A step inside the project delete transaction (`projects` calls it through the registry):
+/// clears the project of its channels before the project row goes, so the foreign key allows the
+/// delete. The old channel itself stays as an office channel.
+pub fn clear_project_channel(tx: &Tx, project_id: i64) -> Result<()> {
+    tx.execute(
+        "UPDATE chat_channels SET project_id = NULL, updated_at = ?1 WHERE project_id = ?2",
+        params![tx.now(), project_id],
+    )?;
+    Ok(())
+}
+
 pub async fn on_project_created(app: App, event: Event) -> Result<()> {
     let project_id = payload_id(&event.payload, "project_id");
     app.write(move |tx| {

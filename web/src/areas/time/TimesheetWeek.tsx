@@ -19,7 +19,7 @@ import {
   t,
   useToast,
 } from "../../kit";
-import { addDays, dayName, hm, mondayOf, timesheetApi, todayIn, weekdayName, useTimeZone, NewTaskDialog } from "./parts.tsx";
+import { addDays, dayName, hm, mondayOf, showBudgetWarnings, timesheetApi, todayIn, weekdayName, useTimeZone, NewTaskDialog, type BudgetWarning } from "./parts.tsx";
 import type { Entry, TaskOption, TimesheetWeek as WeekView, WeekRow } from "./types/index.ts";
 
 interface PanelTarget {
@@ -42,8 +42,9 @@ function EntryEditor({ entry, onDone }: { entry: Entry; onDone: () => Promise<vo
   const save = async () => {
     setBusy(true);
     try {
-      const reply = await api.patch<{ entry: Entry }>(`${timesheetApi}/entries/${entry.id}`, { notes, hours });
+      const reply = await api.patch<{ entry: Entry; warnings?: BudgetWarning[] }>(`${timesheetApi}/entries/${entry.id}`, { notes, hours });
       toast(t("Saved."));
+      showBudgetWarnings(toast, reply.warnings);
       setNotes(reply.entry.notes ?? "");
       setHours(hm(reply.entry.seconds));
       await onDone();
@@ -146,7 +147,7 @@ function NewEntryForm({ row, day, onDone }: { row: WeekRow; day: string; onDone:
     if (!row.project_id) return;
     setBusy(true);
     try {
-      await api.post(`${timesheetApi}/entries`, {
+      const reply = await api.post<{ warnings?: BudgetWarning[] }>(`${timesheetApi}/entries`, {
         project_id: row.project_id,
         task_id: row.task_id ?? 0,
         date: day,
@@ -156,6 +157,7 @@ function NewEntryForm({ row, day, onDone }: { row: WeekRow; day: string; onDone:
       setNotes("");
       setHours("");
       toast(t("Saved."));
+      showBudgetWarnings(toast, reply.warnings);
       await onDone();
     } catch (e) {
       toast((e as Error).message, { tone: "bad" });

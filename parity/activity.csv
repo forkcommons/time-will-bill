@@ -38,7 +38,7 @@ F00036,column:audit_logs.old_value;column:audit_logs.new_value;test:twb-activity
 F00037,test:twb-activity::audit_logs_need_the_permission_and_show_before_and_after,core tx.log replaces secret values; test checks password is hidden
 F00038,column:audit_logs.action,audit rows store the action text; old enum was unused
 F00039,test:twb-activity::audit_logs_need_the_permission_and_show_before_and_after,secret fields hidden by core tx.log; price keys hidden by hide_money
-F00040,none: SQLAlchemy delete hook of the old audit utility. the attendance area must refuse hard deletes in the new program,
+F00040,test:twb-belgium::attendance_records_cannot_be_deleted,SQLAlchemy delete hook of the old audit utility; the workday and belgium areas refuse hard deletes of the attendance records
 F00041,none: SQLAlchemy automatic audit hook. each area of the new program calls core tx.log for its own changes,
 F00042,test:twb-activity::audit_logs_need_the_permission_and_show_before_and_after,"core tx.log hides keys with password, secret, token, api_key or hash"
 F00043,screen:/audit-logs;route:GET /api/v1/audit-logs,action filter
