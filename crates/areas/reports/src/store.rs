@@ -27,6 +27,15 @@ pub fn restricted(user: &User) -> bool {
         || (user.client_portal_enabled && user.client_id.is_some())
 }
 
+/// The project condition for a restricted person (a subcontractor or a client portal user).
+pub fn restricted_projects(r: &Reader, user: &User, column: &'static str) -> Result<String> {
+    if restricted(user) {
+        Ok(user.scope(r)?.projects(column))
+    } else {
+        Ok("1=1".to_owned())
+    }
+}
+
 /// The condition on `t` for the entries this person may see.
 pub fn entry_scope(r: &Reader, user: &User, all: bool) -> Result<String> {
     let mut parts = vec!["t.end_time IS NOT NULL".to_owned()];
@@ -102,18 +111,24 @@ pub fn options(r: &Reader, user: &User) -> Result<ReportOptions> {
             })
         })?
         .collect::<twb_core::rusqlite::Result<_>>()?;
-    let mut q = r.prepare(
-        "SELECT id, coalesce(nullif(trim(full_name), ''), username) FROM users WHERE is_active = 1 ORDER BY username",
-    )?;
-    let users = q
-        .query_map([], |x| {
+    let users = if can_view_all(user) {
+        let mut q = r.prepare(
+            "SELECT id, coalesce(nullif(trim(full_name), ''), username) FROM users WHERE is_active = 1 ORDER BY username",
+        )?;
+        q.query_map([], |x| {
             Ok(Choice {
                 id: x.get(0)?,
                 name: x.get(1)?,
             })
         })?
-        .collect::<twb_core::rusqlite::Result<_>>()?;
-    let mut q = r.prepare("SELECT id, name, project_id FROM tasks ORDER BY name")?;
+        .collect::<twb_core::rusqlite::Result<_>>()?
+    } else {
+        Vec::new()
+    };
+    let mut q = r.prepare(&format!(
+        "SELECT id, name, project_id FROM tasks WHERE {} ORDER BY name",
+        scope.projects("project_id")
+    ))?;
     let tasks = q
         .query_map([], |x| {
             Ok(TaskChoice {
@@ -453,7 +468,7 @@ pub struct UninvoicedEntry {
     pub client_name: Option<String>,
     pub notes: Option<String>,
     pub hours: Dec4,
-    pub rate: Dec4,
+    pub hourly_rate: Dec4,
     pub amount: Dec4,
     pub pending_approval: bool,
 }
@@ -506,6 +521,8 @@ struct UninvoicedRaw {
     seconds: i64,
     rate: Dec4,
     amount: Dec4,
+    /// The exact line amount (four decimals) for the project total, rounded once at the end.
+    exact_amount: Dec4,
     pending: bool,
 }
 
@@ -594,8 +611,9 @@ pub fn uninvoiced(r: &Reader, f: &UninvoicedFilters) -> Result<UninvoicedReport>
             work_date,
         };
         let rate = twb_prices::entry_rate(r, saved_rate, &price_q)?.unwrap_or(Dec4::ZERO);
-        let hours = rules::hours(seconds)?;
-        let amount = hours.mul_round(rate, 2)?;
+        let exact_hours = Dec4::hours_from_seconds(seconds.max(0))?;
+        let amount = exact_hours.mul_round(rate, 2)?;
+        let exact_amount = exact_hours.mul_round(rate, 4)?;
         raws.push(UninvoicedRaw {
             id,
             work_date,
@@ -613,6 +631,7 @@ pub fn uninvoiced(r: &Reader, f: &UninvoicedFilters) -> Result<UninvoicedReport>
             seconds,
             rate,
             amount,
+            exact_amount,
             pending,
         });
     }
@@ -635,7 +654,7 @@ pub fn uninvoiced(r: &Reader, f: &UninvoicedFilters) -> Result<UninvoicedReport>
             client_name: e.client_name.clone(),
             notes: e.notes.clone(),
             hours: rules::hours(e.seconds)?,
-            rate: e.rate,
+            hourly_rate: e.rate,
             amount: e.amount,
             pending_approval: e.pending,
         });
@@ -645,7 +664,7 @@ pub fn uninvoiced(r: &Reader, f: &UninvoicedFilters) -> Result<UninvoicedReport>
         entry_ids: Vec<i64>,
         seconds: i64,
         hours: Dec4,
-        amount: Dec4,
+        exact_amount: Dec4,
         rates: Vec<Dec4>,
         client_id: Option<i64>,
         client_name: Option<String>,
@@ -665,7 +684,7 @@ pub fn uninvoiced(r: &Reader, f: &UninvoicedFilters) -> Result<UninvoicedReport>
             entry_ids: Vec::new(),
             seconds: 0,
             hours: Dec4::ZERO,
-            amount: Dec4::ZERO,
+            exact_amount: Dec4::ZERO,
             rates: Vec::new(),
             client_id: e.client_id,
             client_name: e.client_name.clone(),
@@ -677,7 +696,7 @@ pub fn uninvoiced(r: &Reader, f: &UninvoicedFilters) -> Result<UninvoicedReport>
         acc.entry_ids.push(e.id);
         acc.seconds += e.seconds;
         acc.hours = acc.hours.add(rules::hours(e.seconds)?)?;
-        acc.amount = acc.amount.add(e.amount)?;
+        acc.exact_amount = acc.exact_amount.add(e.exact_amount)?;
         if !acc.rates.contains(&e.rate) {
             acc.rates.push(e.rate);
         }
@@ -687,16 +706,17 @@ pub fn uninvoiced(r: &Reader, f: &UninvoicedFilters) -> Result<UninvoicedReport>
     let mut total_hours = Dec4::ZERO;
     for ((project_id, _), acc) in by_project {
         let hours = acc.hours.round_to(2)?;
-        let amount = acc.amount.round_to(2)?;
+        // Round once for the project line, after the exact amounts of its entries.
+        let amount = acc.exact_amount.round_to(2)?;
         let rate = if acc.rates.len() == 1 {
             acc.rates[0]
         } else if acc.hours > Dec4::ZERO {
-            acc.amount.div_to(acc.hours, 2)?
+            acc.exact_amount.div_to(acc.hours, 2)?
         } else {
             Dec4::ZERO
         };
         total_hours = total_hours.add(hours)?;
-        total_amount = total_amount.add(acc.amount)?;
+        total_amount = total_amount.add(amount)?;
         projects.push(UninvoicedProject {
             project_id,
             project_name: acc.project_name,

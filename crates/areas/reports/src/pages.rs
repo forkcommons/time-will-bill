@@ -61,25 +61,32 @@ pub struct Overview {
 
 /// The payment scope of a person who is not an admin: the bills they made or bills of projects
 /// where they logged hours (once for each payment).
-fn payment_scope(user: &User) -> (String, Vec<Sql>) {
+fn payment_scope(r: &Reader, user: &User) -> Result<(String, Vec<Sql>)> {
     if user.is_admin {
-        return ("1=1".to_owned(), Vec::new());
+        return Ok(("1=1".to_owned(), Vec::new()));
     }
-    (
-        "(i.created_by = ? OR EXISTS (SELECT 1 FROM time_entries te WHERE te.project_id = i.project_id AND te.user_id = ?))"
-            .to_owned(),
-        vec![Sql::Integer(user.id), Sql::Integer(user.id)],
-    )
+    let mut sql = "(i.created_by = ? OR EXISTS (SELECT 1 FROM time_entries te WHERE te.project_id = i.project_id AND te.user_id = ?))"
+        .to_owned();
+    if restricted(user) {
+        let scope = user.scope(r)?;
+        sql.push_str(" AND ");
+        sql.push_str(&scope.projects("i.project_id"));
+    }
+    Ok((sql, vec![Sql::Integer(user.id), Sql::Integer(user.id)]))
 }
 
 pub fn overview(r: &Reader, user: &User) -> Result<Overview> {
     let today = r.today_for(user)?;
     let all = can_view_all(user);
-    let own = if all {
+    let mut own = if all {
         "1=1".to_owned()
     } else {
         format!("t.user_id = {}", user.id)
     };
+    if restricted(user) {
+        own.push_str(" AND ");
+        own.push_str(&user.scope(r)?.projects("t.project_id"));
+    }
     let (total_seconds, billable_seconds): (i64, i64) = r.query_row(
         &format!(
             "SELECT coalesce(sum(t.duration_seconds), 0),
@@ -89,8 +96,11 @@ pub fn overview(r: &Reader, user: &User) -> Result<Overview> {
         [],
         |x| Ok((x.get(0)?, x.get(1)?)),
     )?;
+    let project_scope = user.scope(r)?.projects("id");
     let active_projects: i64 = r.query_row(
-        "SELECT count(*) FROM projects WHERE status = 'active'",
+        &format!(
+            "SELECT count(*) FROM projects WHERE status = 'active' AND {project_scope}"
+        ),
         [],
         |x| x.get(0),
     )?;
@@ -101,7 +111,7 @@ pub fn overview(r: &Reader, user: &User) -> Result<Overview> {
     } else {
         1
     };
-    let (scope_sql, scope_values) = payment_scope(user);
+    let (scope_sql, scope_values) = payment_scope(r, user)?;
     let from = today.add_days(-30);
     let payments: (Dec4, i64, Dec4) = r.query_row(
         &format!(
@@ -207,11 +217,15 @@ pub fn week_in_review(r: &Reader, user: &User) -> Result<WeekInReview> {
     let start = today.week_start(user.week_start_day);
     let end = start.add_days(6);
     let all = can_view_all(user);
-    let own = if all {
+    let mut own = if all {
         "1=1".to_owned()
     } else {
         format!("t.user_id = {}", user.id)
     };
+    if restricted(user) {
+        own.push_str(" AND ");
+        own.push_str(&user.scope(r)?.projects("t.project_id"));
+    }
     let mut q = r.prepare(&format!(
         "SELECT t.project_id, coalesce(p.name, c.name, 'No project'), coalesce(t.duration_seconds, 0), t.billable
          FROM time_entries t
@@ -286,11 +300,15 @@ pub struct Comparison {
 pub fn comparison(r: &Reader, user: &User, period: &str) -> Result<Comparison> {
     let today = r.today_for(user)?;
     let all = user.is_admin || user.can("view_all_time_entries");
-    let own = if all {
+    let mut own = if all {
         "1=1".to_owned()
     } else {
         format!("t.user_id = {}", user.id)
     };
+    if restricted(user) {
+        own.push_str(" AND ");
+        own.push_str(&user.scope(r)?.projects("t.project_id"));
+    }
     let (this_start, prev_start, prev_end) = if period == "month" {
         let this = Date::new(today.year(), today.month(), 1)?;
         let prev = this.add_days(-1);
@@ -393,6 +411,11 @@ pub fn summary_report(r: &Reader, user: &User, f: &SummaryFilters) -> Result<Sum
         sql.push_str(" AND t.project_id = ?");
         values.push(Sql::Integer(id));
     }
+    if restricted(user) {
+        let scope = user.scope(r)?;
+        sql.push_str(" AND ");
+        sql.push_str(&scope.projects("t.project_id"));
+    }
     let mut q = r.prepare(&sql)?;
     let rows = q
         .query_map(params_from_iter(&values), |x| {
@@ -459,11 +482,15 @@ pub struct SummaryPage {
 pub fn summary_page(r: &Reader, user: &User) -> Result<SummaryPage> {
     let today = r.today_for(user)?;
     let all = user.is_admin;
-    let own = if all {
+    let mut own = if all {
         "1=1".to_owned()
     } else {
         format!("t.user_id = {}", user.id)
     };
+    if restricted(user) {
+        own.push_str(" AND ");
+        own.push_str(&user.scope(r)?.projects("t.project_id"));
+    }
     let total = |from: Date, to: Date, project: Option<i64>| -> Result<Dec4> {
         let seconds: i64 = match project {
             Some(id) => r.query_row(
@@ -489,12 +516,20 @@ pub fn summary_page(r: &Reader, user: &User) -> Result<SummaryPage> {
     let week_hours = total(today.add_days(-7), today, None)?;
     let month_start = today.add_days(-30);
     let month_hours = total(month_start, today, None)?;
-    let mut q = r.prepare(if all {
-        "SELECT id, name FROM projects WHERE status = 'active'"
+    let project_scope = if restricted(user) {
+        format!(" AND {}", user.scope(r)?.projects("id"))
     } else {
-        "SELECT id, name FROM projects WHERE status = 'active'
-         AND id IN (SELECT DISTINCT project_id FROM time_entries WHERE user_id = ?1 AND project_id IS NOT NULL)"
-    })?;
+        String::new()
+    };
+    let project_sql = if all {
+        "SELECT id, name FROM projects WHERE status = 'active'".to_owned()
+    } else {
+        format!(
+            "SELECT id, name FROM projects WHERE status = 'active'
+             AND id IN (SELECT DISTINCT project_id FROM time_entries WHERE user_id = ?1 AND project_id IS NOT NULL){project_scope}"
+        )
+    };
+    let mut q = r.prepare(&project_sql)?;
     let projects = if all {
         q.query_map([], |x| Ok((x.get::<_, i64>(0)?, x.get::<_, String>(1)?)))?
             .collect::<twb_core::rusqlite::Result<Vec<_>>>()?
@@ -666,7 +701,11 @@ pub fn project_report(r: &Reader, user: &User, f: &ProjectFilters) -> Result<Pro
     let money = store::money_of_lines_pub(r, &cond, &values)?;
     let include_fees = all && f.user_id.is_none();
     let fees: BTreeMap<i64, Dec4> = if include_fees {
-        twb_prices::fees::totals_by_project(r, f.start, f.end)?
+        let mut all = twb_prices::fees::totals_by_project(r, f.start, f.end)?;
+        if let Some(wanted) = f.project_id {
+            all.retain(|project_id, _| *project_id == wanted);
+        }
+        all
     } else {
         BTreeMap::new()
     };
@@ -1396,7 +1435,7 @@ pub struct UnpaidProject {
     pub hours: Dec4,
     pub amount: Dec4,
     pub show_rate: bool,
-    pub rate: Dec4,
+    pub hourly_rate: Dec4,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -1439,6 +1478,11 @@ pub fn unpaid_hours_report(r: &Reader, user: &User, f: &UnpaidFilters) -> Result
     if !all {
         cond.push_str(" AND t.user_id = ?");
         values.push(Sql::Integer(user.id));
+    }
+    if restricted(user) {
+        let scope = user.scope(r)?;
+        cond.push_str(" AND ");
+        cond.push_str(&scope.projects("t.project_id"));
     }
     if let Some(id) = f.client_id {
         cond.push_str(" AND coalesce(t.client_id, (SELECT client_id FROM projects WHERE id = t.project_id)) = ?");
@@ -1583,7 +1627,7 @@ pub fn unpaid_hours_report(r: &Reader, user: &User, f: &UnpaidFilters) -> Result
                     hours,
                     amount,
                     show_rate,
-                    rate,
+                    hourly_rate: rate,
                 })
             })
             .collect::<Result<Vec<_>>>()?;

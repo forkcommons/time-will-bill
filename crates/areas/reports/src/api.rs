@@ -1977,16 +1977,10 @@ pub async fn profit_xlsx(c: Ctx, Query(q): Query<ProfitQuery>) -> Result<Respons
     )
 }
 
-pub async fn profit_pdf(c: Ctx, Query(q): Query<ProfitQuery>) -> Result<Response> {
-    let user = c.user()?;
-    let reader_user = user.clone();
-    let report = c
-        .read(move |r| {
-            let f = profit_filters(r, &reader_user, &q)?;
-            store::profitability(r, &f)
-        })
-        .await?;
-    let company = company_of(&c).await?;
+fn profit_table_for_pdf(
+    report: &store::ProfitReport,
+    user: &User,
+) -> Result<twb_pdf::ReportTable> {
     let show_money = user.see_prices();
     let show_cost = user.see_costs();
     let headers: Vec<&str> = if show_money && show_cost {
@@ -2002,6 +1996,15 @@ pub async fn profit_pdf(c: Ctx, Query(q): Query<ProfitQuery>) -> Result<Response
         ]
     } else if show_money {
         vec!["Project", "Value of Work", "Payments Received"]
+    } else if show_cost {
+        vec![
+            "Project",
+            "Cost of People",
+            "Expenses",
+            "Other Costs",
+            "Profit",
+            "Profit %",
+        ]
     } else {
         vec!["Project"]
     };
@@ -2042,6 +2045,20 @@ pub async fn profit_pdf(c: Ctx, Query(q): Query<ProfitQuery>) -> Result<Response
             Ok(cells)
         })
         .collect::<Result<Vec<_>>>()?;
+    Ok(twb_pdf::ReportTable::simple(&headers, rows))
+}
+
+pub async fn profit_pdf(c: Ctx, Query(q): Query<ProfitQuery>) -> Result<Response> {
+    let user = c.user()?;
+    let reader_user = user.clone();
+    let report = c
+        .read(move |r| {
+            let f = profit_filters(r, &reader_user, &q)?;
+            store::profitability(r, &f)
+        })
+        .await?;
+    let company = company_of(&c).await?;
+    let table = profit_table_for_pdf(&report, &user)?;
     let pdf = report_pdf(
         "Profit Report",
         &company,
@@ -2049,7 +2066,7 @@ pub async fn profit_pdf(c: Ctx, Query(q): Query<ProfitQuery>) -> Result<Response
             format!("From: {}", report.start_date),
             format!("To: {}", report.end_date),
         ],
-        twb_pdf::ReportTable::simple(&headers, rows),
+        table,
     )?;
     twb_core::files::download(
         pdf,
@@ -2074,7 +2091,8 @@ pub struct DaysQuery {
 }
 
 fn analytics_days(q: &DaysQuery) -> Result<i64> {
-    days(q.days.as_deref(), 30)
+    // A year at most: more points would only take memory and time.
+    Ok(days(q.days.as_deref(), 30)?.clamp(1, 365))
 }
 
 pub async fn hours_by_day(
@@ -2140,7 +2158,7 @@ pub async fn weekly_trends(
     Query(q): Query<DaysQuery>,
 ) -> Result<Json<analytics::ChartData>> {
     let user = c.user()?;
-    let weeks = days(q.weeks.as_deref(), 12)?;
+    let weeks = days(q.weeks.as_deref(), 12)?.clamp(1, 52);
     c.read(move |r| analytics::weekly_trends(r, &user, weeks))
         .await
         .map(Json)
@@ -2387,4 +2405,102 @@ fn report_pdf(
         .push(format!("Generated: {}", twb_core::Instant::now()));
     doc.sections.push(twb_pdf::ReportSection::Table(table));
     twb_pdf::render_report(&doc).map_err(Error::internal)
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeSet;
+    use twb_core::Dec4;
+
+    fn user_with(permissions: &[&str]) -> User {
+        User {
+            id: 1,
+            username: "tester".to_owned(),
+            full_name: None,
+            email: None,
+            role: "user".to_owned(),
+            is_admin: false,
+            is_super_admin: false,
+            roles: Vec::new(),
+            permissions: permissions.iter().map(|p| (*p).to_owned()).collect::<BTreeSet<_>>(),
+            hidden_modules_by_role: Vec::new(),
+            client_id: None,
+            client_portal_enabled: false,
+            portal_only: false,
+            timezone: None,
+            week_start_day: 1,
+            language: None,
+            theme: None,
+        }
+    }
+
+    fn sample_report() -> store::ProfitReport {
+        let z = Dec4::ZERO;
+        store::ProfitReport {
+            rows: vec![store::ProfitRow {
+                project_id: Some(1),
+                project_name: "Site".to_owned(),
+                revenue: Dec4::parse("100").unwrap(),
+                revenue_currency: Some("EUR".to_owned()),
+                revenue_mixed_currencies: false,
+                work_value: Dec4::parse("120").unwrap(),
+                labor_cost: Dec4::parse("40").unwrap(),
+                expenses: z,
+                expenses_currency: Some("EUR".to_owned()),
+                expenses_mixed_currencies: false,
+                project_costs: z,
+                project_costs_currency: Some("EUR".to_owned()),
+                project_costs_mixed_currencies: false,
+                total_cost: Some(Dec4::parse("40").unwrap()),
+                margin: Some(Dec4::parse("80").unwrap()),
+                margin_currency: Some("EUR".to_owned()),
+                margin_percent: Some(Dec4::parse("66.7").unwrap()),
+                mixed_currencies: false,
+                unknown_cost_hours: z,
+            }],
+            totals: store::ProfitTotals {
+                work_value: None,
+                revenue: None,
+                labor_cost: None,
+                expenses: None,
+                project_costs: None,
+                total_cost: None,
+                margin: None,
+                margin_percent: None,
+                unknown_cost_hours: z,
+                work_value_currency: None,
+                revenue_currency: None,
+                labor_cost_currency: None,
+                expenses_currency: None,
+                project_costs_currency: None,
+                margin_currency: None,
+            },
+            unknown_cost_hours: z,
+            mixed_currency: false,
+            currencies: Vec::new(),
+            default_currency: "EUR".to_owned(),
+            start_date: Date::parse("2026-03-01").unwrap(),
+            end_date: Date::parse("2026-03-04").unwrap(),
+        }
+    }
+
+    #[test]
+    fn profit_pdf_cost_headers_match_the_cells() {
+        let report = sample_report();
+        let cost_only = user_with(&["view_all_reports", "see_costs"]);
+        let table = profit_table_for_pdf(&report, &cost_only).unwrap();
+        let headers: Vec<&str> = table.columns.iter().map(|c| c.header.as_str()).collect();
+        assert_eq!(headers.len(), 6);
+        assert_eq!(table.rows[0].cells.len(), 6);
+        assert_eq!(headers[0], "Project");
+        assert!(headers.contains(&"Cost of People"));
+        assert!(headers.contains(&"Profit"));
+        assert!(!headers.contains(&"Value of Work"));
+        let none = user_with(&["view_all_reports"]);
+        let table = profit_table_for_pdf(&report, &none).unwrap();
+        assert_eq!(table.columns.len(), 1);
+        assert_eq!(table.rows[0].cells.len(), 1);
+    }
 }
