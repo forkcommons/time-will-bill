@@ -676,7 +676,11 @@ fn the_doors_that_take_prices_without_see_prices_are_the_own_row_doors() {
         "POST /api/v1/projects/{id}/costs",
         "PUT /api/v1/project-costs/{id}",
         "PATCH /api/v1/project-costs/{id}",
-        // An amount typed by a person who may write this bill or order (own scope tests per area).
+        // An amount typed by a person who may write this quote, bill or order (own scope tests per area).
+        "POST /api/v1/quotes",
+        "PUT /api/v1/quotes/{id}",
+        "PATCH /api/v1/quotes/{id}",
+        "POST /api/v1/quotes/{id}/edit",
         "POST /api/v1/credit-notes",
         "PUT /api/v1/credit-notes/{id}",
         "PATCH /api/v1/credit-notes/{id}",
