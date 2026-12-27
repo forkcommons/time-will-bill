@@ -277,22 +277,37 @@ pub async fn revoke_share(
 }
 
 /// Public metadata of a shared report (old GET `/reports/shared/<token>`).
-pub async fn shared_meta(c: Ctx, Path(token): Path<String>) -> Result<Json<Value>> {
+/// `needs_password` is false when this browser already opened the link with its password.
+pub async fn shared_meta(
+    c: Ctx,
+    Path(token): Path<String>,
+    headers: HeaderMap,
+) -> Result<Json<Value>> {
     let link = c
         .read(move |r| {
             let token = token.clone();
             store::resolve_token(r, &token)
         })
         .await?;
-    match link {
-        Err(reason) => Err(Error::not_found(reason)),
-        Ok(link) => Ok(Json(json!({
-            "token": link.token,
-            "report_name": link.report_name,
-            "requires_password": link.requires_password(),
-            "expires_at": link.expires_at,
-        }))),
+    let link = match link {
+        Err(reason) => return Err(Error::not_found(reason)),
+        Ok(link) => link,
+    };
+    let mut needs_password = link.requires_password();
+    if needs_password {
+        let cookie = cookie_value(&headers, &share_cookie_name(link.id)).unwrap_or_default();
+        let link_id = link.id;
+        needs_password = !c
+            .read(move |r| store::has_access(r, link_id, &cookie))
+            .await?;
     }
+    Ok(Json(json!({
+        "token": link.token,
+        "report_name": link.report_name,
+        "requires_password": link.requires_password(),
+        "needs_password": needs_password,
+        "expires_at": link.expires_at,
+    })))
 }
 
 fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
