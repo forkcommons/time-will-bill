@@ -230,12 +230,18 @@ async fn create_issue_task(
     .await
 }
 
-fn find_connector_task_id(r: &twb_core::Reader, external_ref: &str) -> Result<Option<i64>> {
+fn find_connector_task_id(
+    r: &twb_core::Reader,
+    external_ref: &str,
+    project_id: i64,
+) -> Result<Option<i64>> {
     let found: Option<i64> = r
         .query_row(
-            "SELECT entity_id FROM integration_object_links
-             WHERE provider = ?1 AND entity_type = 'task' AND external_id = ?2 ORDER BY id LIMIT 1",
-            params![PROVIDER_KEY, external_ref],
+            "SELECT l.entity_id FROM integration_object_links l JOIN tasks k ON k.id = l.entity_id
+             WHERE l.provider = ?1 AND l.entity_type = 'task' AND l.external_id = ?2
+               AND k.project_id = ?3
+             ORDER BY l.id LIMIT 1",
+            params![PROVIDER_KEY, external_ref, project_id],
             |x| x.get(0),
         )
         .optional()?;
@@ -319,12 +325,15 @@ pub async fn sync(app: &App, integration: &Integration) -> crate::providers::Syn
         let exists = match app
             .read({
                 let external_ref = external_ref.clone();
-                move |r| find_connector_task_id(r, &external_ref)
+                move |r| find_connector_task_id(r, &external_ref, project_id)
             })
             .await
         {
             Ok(found) => found.is_some(),
-            Err(_) => false,
+            Err(e) => {
+                errors.push(format!("#{number}: {}", e.message));
+                continue;
+            }
         };
         if exists {
             skipped += 1;
@@ -332,21 +341,25 @@ pub async fn sync(app: &App, integration: &Integration) -> crate::providers::Syn
         }
         match create_issue_task(app, integration, &issue, project_id).await {
             Ok(_) => synced += 1,
-            Err(_) => errors.push(format!("#{number}: failed to create task")),
+            Err(e) => errors.push(format!("#{number}: failed to create task: {}", e.message)),
         }
     }
-    let ok = errors.is_empty();
-    app.write({
-        let id = integration.id;
-        let message = if ok {
-            None
-        } else {
-            Some("Some issues could not be saved")
-        };
-        move |tx| store::set_sync_result(tx, id, ok, message)
-    })
-    .await
-    .ok();
+    let mut ok = errors.is_empty();
+    if let Err(e) = app
+        .write({
+            let id = integration.id;
+            let message = if ok {
+                None
+            } else {
+                Some("Some issues could not be saved")
+            };
+            move |tx| store::set_sync_result(tx, id, ok, message)
+        })
+        .await
+    {
+        ok = false;
+        errors.push(format!("The sync result could not be saved: {}", e.message));
+    }
     crate::providers::SyncResult {
         success: ok,
         message: if errors.is_empty() {
@@ -429,13 +442,16 @@ pub async fn handle_webhook(
                 );
             };
             let external_ref = format!("github_issue_{number}");
-            let existing = app
+            let existing = match app
                 .read({
                     let external_ref = external_ref.clone();
-                    move |r| find_connector_task_id(r, &external_ref)
+                    move |r| find_connector_task_id(r, &external_ref, project_id)
                 })
                 .await
-                .unwrap_or(None);
+            {
+                Ok(found) => found,
+                Err(e) => return (200, json!({"ok": false, "error": e.message})),
+            };
             if let Some(task_id) = existing {
                 return (
                     200,
@@ -537,13 +553,23 @@ pub async fn handle_webhook(
         }
         "closed" => {
             let external_ref = format!("github_issue_{number}");
-            let found = app
+            let Some(project_id) = integration
+                .config
+                .get("default_project_id")
+                .and_then(Value::as_i64)
+            else {
+                return (200, json!({"ok": true, "skipped": "task not found"}));
+            };
+            let found = match app
                 .read({
                     let external_ref = external_ref.clone();
-                    move |r| find_connector_task_id(r, &external_ref)
+                    move |r| find_connector_task_id(r, &external_ref, project_id)
                 })
                 .await
-                .unwrap_or(None);
+            {
+                Ok(found) => found,
+                Err(e) => return (200, json!({"ok": false, "error": e.message})),
+            };
             let Some(task_id) = found else {
                 return (200, json!({"ok": true, "skipped": "task not found"}));
             };

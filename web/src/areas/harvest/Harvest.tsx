@@ -5,6 +5,7 @@ import {
   Badge,
   Button,
   Card,
+  ConfirmDelete,
   Data,
   Dialog,
   ErrorBox,
@@ -28,6 +29,7 @@ export default function HarvestMoveIn() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmStartOver, setConfirmStartOver] = useState(false);
 
   const statusQuery = useQuery({
     queryKey: ["harvest", "status"],
@@ -102,7 +104,7 @@ export default function HarvestMoveIn() {
             <p>{t("Try again or start over.")}</p>
             {canStartOver && (
               <div>
-                <Button disabled={actionOff} onClick={() => void act("start-over", t("Starting over..."))}>
+                <Button disabled={actionOff} onClick={() => setConfirmStartOver(true)}>
                   {t("Start over")}
                 </Button>
               </div>
@@ -116,7 +118,7 @@ export default function HarvestMoveIn() {
             <p><strong><Data>{status.message || t("Could not finish. Try again.")}</Data></strong></p>
             {canStartOver && (
               <div>
-                <Button disabled={actionOff} onClick={() => void act("start-over", t("Starting over..."))}>
+                <Button disabled={actionOff} onClick={() => setConfirmStartOver(true)}>
                   {t("Start over")}
                 </Button>
               </div>
@@ -235,6 +237,17 @@ export default function HarvestMoveIn() {
         </Stack>
       </Card>
 
+      <ConfirmDelete
+        open={confirmStartOver}
+        title={t("Start over?")}
+        lost={t("The copied Harvest data, bill PDFs and receipts on this computer are deleted. Nothing in Harvest changes.")}
+        label={t("Start over")}
+        onClose={() => setConfirmStartOver(false)}
+        onDelete={async () => {
+          setConfirmStartOver(false);
+          await act("start-over", t("Starting over..."));
+        }}
+      />
       <Dialog
         open={confirmOpen}
         title={t("Bring it in?")}

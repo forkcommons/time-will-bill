@@ -1502,3 +1502,276 @@ async fn a_csp_report_has_a_limit_of_60_a_minute_from_one_address() {
     assert_eq!(limited.status, 429, "{}", limited.json);
     assert_eq!(limited.json["code"], "rate_limited", "{}", limited.json);
 }
+
+// ------------------------------------------------------------------- repair tests (review 8)
+
+#[tokio::test]
+async fn a_report_rate_is_hidden_without_see_prices() {
+    let w = world().await;
+    let unpaid = w
+        .bob
+        .get(&format!(
+            "{BASE}/unpaid-hours?start_date=2026-03-01&end_date=2026-03-04"
+        ))
+        .await;
+    let project = &unpaid.json["client_data"][0]["projects"][0];
+    assert_eq!(project["estimated_amount"], Value::Null);
+    assert!(
+        project.get("rate").is_none(),
+        "rate must not be a reply key: {project}"
+    );
+    assert_eq!(project["hourly_rate"], Value::Null);
+    assert_eq!(project["show_rate"], Value::Null);
+    let admin_unpaid = w
+        .admin
+        .get(&format!(
+            "{BASE}/unpaid-hours?start_date=2026-03-01&end_date=2026-03-04"
+        ))
+        .await;
+    assert_eq!(
+        admin_unpaid.json["client_data"][0]["projects"][0]["hourly_rate"],
+        json!(100)
+    );
+
+    let reader = w.app.with_permissions(&["view_all_reports"]).await;
+    let uninvoiced = reader
+        .get(&format!(
+            "{BASE}/uninvoiced?start_date=2026-03-01&end_date=2026-03-04"
+        ))
+        .await;
+    let entry = &uninvoiced.json["entries"][0];
+    assert_eq!(entry["amount"], Value::Null);
+    assert!(
+        entry.get("rate").is_none(),
+        "rate must not be a reply key: {entry}"
+    );
+    assert_eq!(entry["hourly_rate"], Value::Null);
+}
+
+#[tokio::test]
+async fn a_restricted_subcontractor_sees_only_visible_projects_in_reports() {
+    let w = world().await;
+    let sub = w.app.role("subcontractor").await;
+    let sub_id = sub.user_id;
+    let p3 = w.p3;
+    w.app
+        .write(move |tx| {
+            let now = tx.now();
+            tx.execute(
+                "INSERT INTO user_clients (user_id, client_id, created_at) VALUES (?1, 1, ?2)",
+                twb_core::rusqlite::params![sub_id, now],
+            )?;
+            tx.execute(
+                "INSERT INTO time_entries (user_id, project_id, task_id, work_date, start_time, end_time,
+                     duration_seconds, billable, billable_rate, cost_rate, created_at, updated_at)
+                 VALUES (?1, ?2, NULL, '2026-03-02', '2026-03-02T09:00:00Z', '2026-03-02T10:00:00Z',
+                     3600, 1, ?3, 0, ?4, ?4)",
+                twb_core::rusqlite::params![sub_id, p3, twb_core::Dec4::parse("100")?, now],
+            )?;
+            Ok(())
+        })
+        .await;
+    let unpaid = sub
+        .get(&format!(
+            "{BASE}/unpaid-hours?start_date=2026-03-01&end_date=2026-03-04"
+        ))
+        .await;
+    assert_eq!(unpaid.status, 200, "{}", unpaid.json);
+    assert!(
+        unpaid.json["client_data"].as_array().unwrap().is_empty(),
+        "a restricted subcontractor must not see a foreign client's hours: {}",
+        unpaid.json
+    );
+    let summary = sub
+        .get(&format!(
+            "{BASE}/summary?start_date=2026-03-01&end_date=2026-03-04"
+        ))
+        .await;
+    assert_eq!(summary.status, 200, "{}", summary.json);
+    assert_eq!(summary.json["summary"]["total_hours"], json!(0));
+    assert_eq!(
+        summary.json["summary"]["by_project"]
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    );
+    let overview = sub.get(&format!("{BASE}/overview")).await;
+    assert_eq!(overview.json["summary"]["total_hours"], json!(0));
+    let analytics = sub.get("/api/v1/analytics/hours-by-day?days=30").await;
+    assert_eq!(analytics.status, 200, "{}", analytics.json);
+    assert!(
+        analytics.json["datasets"][0]["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|v| v == &json!(0)),
+        "analytics must not show foreign hours: {}",
+        analytics.json
+    );
+}
+
+#[tokio::test]
+async fn report_options_hide_foreign_tasks_and_users() {
+    let w = world().await;
+    let options = w.bob.get(&format!("{BASE}/options")).await;
+    assert_eq!(options.status, 200, "{}", options.json);
+    assert_eq!(options.json["projects"].as_array().unwrap().len(), 0);
+    assert_eq!(options.json["tasks"].as_array().unwrap().len(), 0);
+    assert_eq!(options.json["users"].as_array().unwrap().len(), 0);
+    let admin = w.admin.get(&format!("{BASE}/options")).await;
+    assert!(!admin.json["tasks"].as_array().unwrap().is_empty());
+    assert!(!admin.json["users"].as_array().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn project_report_fee_only_follows_the_project_filter() {
+    let w = world().await;
+    let admin_id = w.admin_id;
+    let pa = w
+        .app
+        .write(move |tx| {
+            let now = tx.now();
+            let mut first = 0;
+            for name in ["Fee A", "Fee B"] {
+                tx.execute(
+                    "INSERT INTO projects (name, client_id, is_fixed_fee, billable, status, created_by, created_at, updated_at)
+                     VALUES (?1, 1, 1, 1, 'active', ?2, ?3, ?3)",
+                    twb_core::rusqlite::params![name, admin_id, now],
+                )?;
+                let pid = tx.last_insert_rowid();
+                if first == 0 {
+                    first = pid;
+                }
+                tx.execute(
+                    "INSERT INTO project_fees (project_id, name, fee_date, amount, created_by, created_at)
+                     VALUES (?1, 'Fee', '2026-03-02', ?2, ?3, ?4)",
+                    twb_core::rusqlite::params![pid, twb_core::Dec4::parse("500")?, admin_id, now],
+                )?;
+            }
+            Ok(first)
+        })
+        .await;
+    let reply = w
+        .admin
+        .get(&format!(
+            "{BASE}/project?start_date=2026-03-01&end_date=2026-03-04&project_id={pa}"
+        ))
+        .await;
+    assert_eq!(reply.status, 200, "{}", reply.json);
+    let names: Vec<String> = reply.json["projects_data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|p| p["name"].as_str().map(str::to_owned))
+        .collect();
+    assert_eq!(names, vec!["Fee A"]);
+    assert_eq!(reply.json["summary"]["fees"], json!(500));
+}
+
+#[tokio::test]
+async fn uninvoiced_rounds_once_per_project_line() {
+    let w = world().await;
+    let admin_id = w.admin_id;
+    w.app
+        .write(move |tx| {
+            let now = tx.now();
+            tx.execute(
+                "INSERT INTO clients (name, status, created_at, updated_at) VALUES ('Round Client', 'active', ?1, ?1)",
+                [now],
+            )?;
+            let c = tx.last_insert_rowid();
+            tx.execute(
+                "INSERT INTO projects (name, client_id, hourly_rate, billable, status, created_at, updated_at)
+                 VALUES ('Round Project', ?1, ?2, 1, 'active', ?3, ?3)",
+                twb_core::rusqlite::params![c, twb_core::Dec4::parse("33.33")?, now],
+            )?;
+            let p = tx.last_insert_rowid();
+            for _ in 0..3 {
+                tx.execute(
+                    "INSERT INTO time_entries (user_id, project_id, work_date, start_time, end_time, duration_seconds,
+                         billable, billable_rate, cost_rate, created_at, updated_at)
+                     VALUES (?1, ?2, '2026-03-02', '2026-03-02T09:00:00Z', '2026-03-02T09:00:36Z', 36, 1, ?3, 0, ?4, ?4)",
+                    twb_core::rusqlite::params![admin_id, p, twb_core::Dec4::parse("33.33")?, now],
+                )?;
+            }
+            Ok(())
+        })
+        .await;
+    let reply = w
+        .admin
+        .get(&format!(
+            "{BASE}/uninvoiced?start_date=2026-03-01&end_date=2026-03-04"
+        ))
+        .await;
+    let row = reply.json["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["project_name"] == "Round Project")
+        .cloned()
+        .unwrap();
+    assert_eq!(row["hours"], json!(0.03));
+    assert_eq!(row["amount"], json!(1));
+}
+
+#[tokio::test]
+async fn credited_amount_is_hidden_without_see_prices() {
+    let w = world().await;
+    let admin_id = w.admin_id;
+    w.app
+        .write(move |tx| {
+            let now = tx.now();
+            tx.execute(
+                "INSERT INTO credit_notes (invoice_id, credit_number, amount, status, issue_date, total_amount,
+                     created_by, created_at, updated_at)
+                 VALUES (1, 'CN-1', ?1, 'issued', '2026-03-01', ?1, ?2, ?3, ?3)",
+                twb_core::rusqlite::params![twb_core::Dec4::parse("50")?, admin_id, now],
+            )?;
+            Ok(())
+        })
+        .await;
+    let reader = w.app.with_permissions(&["view_all_reports"]).await;
+    let reply = reader
+        .get(&format!("{BASE}/receivables?as_of=2026-03-04"))
+        .await;
+    let inv = reply.json["invoices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["invoice_number"] == "INV-1")
+        .cloned()
+        .unwrap();
+    assert_eq!(inv["total_amount"], Value::Null);
+    assert_eq!(inv["open_amount"], Value::Null);
+    assert_eq!(inv["credited_amount"], Value::Null);
+    let admin = w
+        .admin
+        .get(&format!("{BASE}/receivables?as_of=2026-03-04"))
+        .await;
+    let inv = admin.json["invoices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["invoice_number"] == "INV-1")
+        .cloned()
+        .unwrap();
+    assert_eq!(inv["credited_amount"], json!(50));
+}
+
+#[tokio::test]
+async fn analytics_days_and_weeks_are_limited() {
+    let w = world().await;
+    let day = w
+        .admin
+        .get("/api/v1/analytics/hours-by-day?days=5000000")
+        .await;
+    assert_eq!(day.status, 200, "{}", day.json);
+    assert!(day.json["labels"].as_array().unwrap().len() <= 366);
+    let weeks = w
+        .admin
+        .get("/api/v1/analytics/weekly-trends?weeks=5000000")
+        .await;
+    assert_eq!(weeks.status, 200, "{}", weeks.json);
+    assert!(weeks.json["labels"].as_array().unwrap().len() <= 53);
+}

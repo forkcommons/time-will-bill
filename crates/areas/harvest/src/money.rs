@@ -134,7 +134,8 @@ fn read_resource(ctx: &Context, name: &str, expect_object: bool) -> Result<Value
     let file_name = meta
         .and_then(|m| m.get("file"))
         .and_then(Value::as_str)
-        .unwrap_or(name);
+        .map(str::to_owned)
+        .unwrap_or_else(|| format!("{name}.json"));
     let path = ctx.folder.join(file_name);
     if !path.exists() {
         if meta.is_some_and(|m| !m.is_empty()) {
@@ -946,7 +947,8 @@ fn load_invoices(tx: &Tx, ctx: &mut Context) -> Result<Vec<(String, Value, Strin
                 discount_percent,
                 discount_amount,
                 subtotal,
-                tax_amount,
+                // Bills store tax_amount as both taxes together (first + second).
+                tax_amount: tax_amount.add(tax2_amount)?,
                 total_amount,
                 status: status.to_owned(),
                 period_start,
@@ -1574,7 +1576,7 @@ pub fn build_money_report(
     for chunk in ids.chunks(500) {
         let placeholders = chunk.iter().map(|_| "?").collect::<Vec<_>>().join(",");
         let sql = format!(
-            "SELECT id, total_amount, tax_amount, tax2_amount, amount_paid, late_fee_amount, currency_code,
+            "SELECT id, total_amount, tax_amount, amount_paid, late_fee_amount, currency_code,
                  status, invoice_number FROM invoices WHERE id IN ({placeholders})"
         );
         let mut q = tx.prepare(&sql)?;
@@ -1583,12 +1585,11 @@ pub fn build_money_report(
                 id: r.get(0)?,
                 total_amount: r.get(1)?,
                 tax_amount: r.get(2)?,
-                tax2_amount: r.get(3)?,
-                amount_paid: r.get(4)?,
-                late_fee_amount: r.get(5)?,
-                currency_code: r.get(6)?,
-                status: r.get(7)?,
-                invoice_number: r.get(8)?,
+                amount_paid: r.get(3)?,
+                late_fee_amount: r.get(4)?,
+                currency_code: r.get(5)?,
+                status: r.get(6)?,
+                invoice_number: r.get(7)?,
             })
         })?;
         for row in rows {
@@ -1632,7 +1633,7 @@ pub fn build_money_report(
             invoice_by_harvest.insert(harvest_id.clone(), number.clone());
         }
         let total = invoice.total_amount;
-        let tax = invoice.tax_amount.add(invoice.tax2_amount)?;
+        let tax = invoice.tax_amount;
         let paid = invoice.amount_paid;
         let owed = total.add(invoice.late_fee_amount)?.sub(paid)?.sub(
             credits_by_invoice
@@ -2021,7 +2022,6 @@ struct DbInvoice {
     id: i64,
     total_amount: Dec4,
     tax_amount: Dec4,
-    tax2_amount: Dec4,
     amount_paid: Dec4,
     late_fee_amount: Dec4,
     currency_code: String,

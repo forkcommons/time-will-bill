@@ -54,6 +54,8 @@ pub fn area() -> Area {
             "over_90_amount",
             "open_amount",
             "paid_amount",
+            "credited_amount",
+            "show_rate",
             "total_payments",
             "payment_fees",
         ])

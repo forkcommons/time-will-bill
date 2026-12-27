@@ -39,6 +39,7 @@ pub const PORTAL_MONEY: &[&str] = &[
     "discount_amount",
     "unit_price",
     "budget_amount",
+    "amount",
 ];
 
 /// The client of this client door (a client session, or an office person with portal access).
@@ -140,6 +141,9 @@ pub struct LoginInput {
     pub password: String,
     #[serde(default)]
     pub remember: bool,
+    /// The code of the second step, sent after the reply `{"second_step": true}`.
+    #[serde(default)]
+    pub code: Option<String>,
 }
 
 enum Identity {
@@ -200,47 +204,125 @@ pub async fn login(c: Ctx, headers: HeaderMap, Json(input): Json<LoginInput>) ->
         let host = host.clone();
         c.read(move |r| domain_client(r, &host)).await?
     };
-    let identity = {
+    let native = {
         let (username, password) = (username.clone(), input.password.clone());
-        c.read(move |r| {
-            if let Some(client_id) =
-                twb_clients::helpers::authenticate_portal(r, &username, &password)?
-            {
-                return Ok(Some(Identity::Client(client_id)));
-            }
-            type LoginRow = (i64, Option<String>, Option<i64>, bool, bool);
-            let row: Option<LoginRow> = r
-                .query_row(
-                    "SELECT id, password_hash, client_id, client_portal_enabled, portal_only
-                     FROM users WHERE lower(username) = lower(?1) AND is_active = 1",
-                    [&username],
-                    |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?, x.get(3)?, x.get(4)?)),
-                )
-                .optional()?;
-            let Some((user_id, hash, Some(client_id), true, portal_only)) = row else {
-                return Ok(None);
-            };
-            if !auth::verify_password(&password, hash.as_deref()) {
-                return Ok(None);
-            }
-            let active: bool = r.query_row(
-                "SELECT status = 'active' FROM clients WHERE id = ?1",
-                [client_id],
-                |x| x.get(0),
-            )?;
-            if !active {
-                return Ok(None);
-            }
-            Ok(Some(Identity::User {
-                user_id,
-                client_id,
-                portal_only,
-            }))
-        })
-        .await?
+        c.read(move |r| twb_clients::helpers::authenticate_portal(r, &username, &password))
+            .await?
     };
-    let Some(identity) = identity else {
-        return Err(wrong_login());
+    let identity = if let Some(client_id) = native {
+        Identity::Client(client_id)
+    } else {
+        // A person of the office with portal access follows the office sign-in rules
+        // (company sign-in only, blocked accounts, second step); one shared check in core.
+        let username_c = username.clone();
+        type LoginRow = (
+            i64,
+            Option<String>,
+            bool,
+            bool,
+            Option<i64>,
+            bool,
+            bool,
+            String,
+            bool,
+        );
+        let row: Option<LoginRow> = c
+            .read(move |r| {
+                Ok(r.query_row(
+                    "SELECT id, password_hash, is_active = 1, two_factor_enabled, client_id,
+                            client_portal_enabled, portal_only, coalesce(auth_provider, 'local'),
+                            (role = 'admin' OR EXISTS (SELECT 1 FROM user_roles ur JOIN roles ro ON ro.id = ur.role_id
+                             WHERE ur.user_id = users.id AND ro.name IN ('admin', 'super_admin')))
+                     FROM users WHERE twb_lower(username) = twb_lower(?1)",
+                    [&username_c],
+                    |x| {
+                        Ok((
+                            x.get(0)?,
+                            x.get(1)?,
+                            x.get(2)?,
+                            x.get(3)?,
+                            x.get(4)?,
+                            x.get(5)?,
+                            x.get(6)?,
+                            x.get(7)?,
+                            x.get(8)?,
+                        ))
+                    },
+                )
+                .optional()?)
+            })
+            .await?;
+        let Some((
+            user_id,
+            hash,
+            active,
+            two_step,
+            client_id,
+            client_portal_enabled,
+            portal_only,
+            auth_provider,
+            is_admin,
+        )) = row
+        else {
+            return Err(wrong_login());
+        };
+        let Some(client_id) = client_id.filter(|_| client_portal_enabled) else {
+            return Err(wrong_login());
+        };
+        let method = c.read(twb_core::settings::sign_in_method).await?;
+        let account = auth::AccountSignIn {
+            user_id,
+            password_hash: hash.as_deref(),
+            is_active: active,
+            auth_provider: auth_provider.as_str(),
+            two_factor_enabled: two_step,
+            is_admin,
+        };
+        match auth::check_account_sign_in(
+            &c.app,
+            method,
+            &account,
+            &input.password,
+            input.code.as_deref(),
+        )
+        .await?
+        {
+            auth::SignInOutcome::SecondStep => {
+                c.write(move |tx| {
+                    tx.execute("DELETE FROM core_login_attempts WHERE id = ?1", [attempt])?;
+                    Ok(())
+                })
+                .await?;
+                return Ok(Json(json!({"second_step": true})).into_response());
+            }
+            auth::SignInOutcome::WrongCode => {
+                return Err(Error::new(
+                    StatusCode::UNAUTHORIZED,
+                    "wrong_code",
+                    "This code is not right.",
+                )
+                .and_field("code", "This code is not right."));
+            }
+            auth::SignInOutcome::Refused => return Err(wrong_login()),
+            auth::SignInOutcome::SignedIn => {}
+        }
+        let active: bool = c
+            .read(move |r| {
+                Ok(r.query_row(
+                    "SELECT status = 'active' FROM clients WHERE id = ?1",
+                    [client_id],
+                    |x| x.get(0),
+                )?)
+            })
+            .await?;
+        if !active {
+            return Err(wrong_login());
+        }
+        Identity::User {
+            user_id,
+            client_id,
+            portal_only,
+        }
     };
     if let Some((domain_id, domain_name, _)) = &domain
         && identity.client_id() != *domain_id
@@ -534,16 +616,25 @@ pub async fn survey_submit(
         .write(move |tx| {
             let before = store::survey_by_token(tx, &token)?
                 .ok_or_else(|| Error::not_found("Survey not found"))?;
-            if before.is_completed || before.is_expired {
-                return Ok((before, None));
+            if before.is_completed {
+                return Err(Error::new(
+                    StatusCode::CONFLICT,
+                    "survey_completed",
+                    "This feedback was already recorded.",
+                ));
             }
-            let saved = store::submit_survey(tx, &token, score, comment.as_deref())?;
-            Ok((saved, Some("Thank you for your feedback!")))
+            if before.is_expired {
+                return Err(Error::new(
+                    StatusCode::CONFLICT,
+                    "survey_expired",
+                    "This feedback link has expired.",
+                ));
+            }
+            store::submit_survey(tx, &token, score, comment.as_deref())
         })
         .await?;
-    let (survey, message) = survey;
     let mut reply = survey_reply(&c, survey).await?;
-    reply.message = message.map(str::to_owned);
+    reply.message = Some("Thank you for your feedback!".to_owned());
     Ok(Json(reply))
 }
 
@@ -725,7 +816,7 @@ pub async fn invoices(c: Ctx, Query(q): Query<InvoiceQuery>) -> Result<Json<Invo
             let kept: Vec<PortalInvoice> = match filter_for_read.as_str() {
                 "paid" => all
                     .into_iter()
-                    .filter(|i| i.payment_status == "fully_paid")
+                    .filter(|i| i.payment_status == "fully_paid" || i.payment_status == "overpaid")
                     .collect(),
                 "unpaid" => all
                     .into_iter()
@@ -786,12 +877,21 @@ pub async fn invoice_pay(c: Ctx, Path(id): Path<i64>) -> Result<Json<PayInfo>> {
             let inv = twb_bills::store::find(r, id)?
                 .filter(|i| i.client_id == client_id)
                 .ok_or_else(|| Error::not_found("Invoice not found."))?;
-            if inv.payment_status == "fully_paid" {
+            if inv.payment_status == "fully_paid" || inv.payment_status == "overpaid" {
                 return Ok(PayInfo {
                     invoice_id: id,
                     payable: false,
                     provider: None,
                     message: Some("This invoice is already paid.".to_owned()),
+                });
+            }
+            let open = twb_bills::math::owed(inv.status(), twb_bills::calc::open_amount(r, &inv)?);
+            if open <= Dec4::ZERO {
+                return Ok(PayInfo {
+                    invoice_id: id,
+                    payable: false,
+                    provider: None,
+                    message: Some("This invoice cannot be paid online.".to_owned()),
                 });
             }
             let gateway = twb_payments::gateway::get_active_gateway(r, None)?;
@@ -844,8 +944,12 @@ pub async fn invoice_checkout(
             let inv = twb_bills::store::find(r, id)?
                 .filter(|i| i.client_id == client_id)
                 .ok_or_else(|| Error::not_found("Invoice not found."))?;
-            if inv.payment_status == "fully_paid" {
+            if inv.payment_status == "fully_paid" || inv.payment_status == "overpaid" {
                 return Err(Error::conflict("This invoice is already paid."));
+            }
+            let open = twb_bills::math::owed(inv.status(), twb_bills::calc::open_amount(r, &inv)?);
+            if open <= Dec4::ZERO {
+                return Err(Error::conflict("This invoice cannot be paid online."));
             }
             let base: String = r.setting("app_base_url")?;
             Ok(base.trim().trim_end_matches('/').to_owned())
@@ -900,6 +1004,14 @@ pub async fn payment_success(
         .and_then(|s| s.trim().parse().ok())
         .ok_or_else(|| Error::invalid("Invalid payment return."))?;
     let token = q.token.clone().filter(|t| !t.trim().is_empty());
+    // The bill must belong to the signed-in client before anything is captured or written.
+    c.read(move |r| {
+        twb_bills::store::find(r, invoice_id)?
+            .filter(|i| i.client_id == client_id)
+            .ok_or_else(|| Error::not_found("Invoice not found."))
+            .map(|_| ())
+    })
+    .await?;
     let paypal = c
         .read(|r| twb_payments::gateway::active_gateway_with_config(r, "paypal"))
         .await?;
@@ -936,17 +1048,19 @@ pub async fn payment_success(
                     if transaction.invoice_id != invoice_id || transaction.status != "completed" {
                         return Ok(false);
                     }
-                    let provider = transaction
+                    let provider = match transaction
                         .payment_method
                         .clone()
                         .filter(|p| !p.trim().is_empty())
-                        .or_else(|| {
-                            twb_payments::gateway::get_gateway(tx, transaction.gateway_id)
-                                .ok()
-                                .flatten()
-                                .map(|g| g.provider)
-                        })
-                        .unwrap_or_else(|| "gateway".to_owned());
+                    {
+                        Some(provider) => provider,
+                        None => {
+                            match twb_payments::gateway::get_gateway(tx, transaction.gateway_id)? {
+                                Some(gateway) => gateway.provider,
+                                None => "gateway".to_owned(),
+                            }
+                        }
+                    };
                     let Some(actor) = User::load(tx, inv.created_by)? else {
                         return Ok(false);
                     };
@@ -1864,8 +1978,8 @@ struct TokenCall {
     client_id: i64,
 }
 
-fn token_client(
-    r: &Reader,
+async fn token_client(
+    c: &Ctx,
     headers: &HeaderMap,
     query_client_id: Option<i64>,
     allowed_scopes: &[&str],
@@ -1877,33 +1991,20 @@ fn token_client(
             "Sign in to go on.",
         )
     })?;
-    let hash = auth::token_hash(r, &token);
-    let row: Option<(i64, i64, Option<i64>, String)> = r
-        .query_row(
-            "SELECT id, user_id, client_id, coalesce(scopes, '') FROM api_tokens
-             WHERE token_hash = ?1 AND is_active = 1 AND (expires_at IS NULL OR expires_at > ?2)",
-            (&hash, r.now()),
-            |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?, x.get(3)?)),
-        )
-        .optional()?;
-    let Some((_token_id, user_id, client_id, scopes)) = row else {
-        return Err(Error::new(
-            StatusCode::UNAUTHORIZED,
-            "invalid_token",
-            "This API key is not valid.",
-        ));
-    };
-    let user_ok: bool = r.query_row(
-        "SELECT is_active = 1 FROM users WHERE id = ?1",
-        [user_id],
-        |x| x.get(0),
-    )?;
-    if !user_ok {
-        return Err(Error::forbidden());
-    }
+    // The core already took the limit and counted the use when it knew the key as a client key.
+    let take_limit = c.client_id().is_none();
+    let key = twb_core::auth::check_portal_key(&c.app, &token, c.ip, take_limit)
+        .await?
+        .ok_or_else(|| {
+            Error::new(
+                StatusCode::UNAUTHORIZED,
+                "invalid_token",
+                "This API key is not valid.",
+            )
+        })?;
     if !allowed_scopes
         .iter()
-        .any(|scope| auth::scope_allows(&scopes, scope))
+        .any(|scope| auth::scope_allows(&key.scopes, scope))
     {
         return Err(Error::new(
             StatusCode::FORBIDDEN,
@@ -1911,16 +2012,19 @@ fn token_client(
             "This API key lacks the scope for this door.",
         ));
     }
-    if let Some(client_id) = client_id {
-        let valid: Option<bool> = r
-            .query_row(
-                "SELECT status = 'active' AND portal_enabled = 1 AND portal_username IS NOT NULL
-                        AND portal_password_hash IS NOT NULL
-                 FROM clients WHERE id = ?1",
-                [client_id],
-                |x| x.get(0),
-            )
-            .optional()?;
+    if let Some(client_id) = key.client_id {
+        let valid: Option<bool> = c
+            .read(move |r| {
+                Ok(r.query_row(
+                    "SELECT status = 'active' AND portal_enabled = 1 AND portal_username IS NOT NULL
+                            AND portal_password_hash IS NOT NULL
+                     FROM clients WHERE id = ?1",
+                    [client_id],
+                    |x| x.get(0),
+                )
+                .optional()?)
+            })
+            .await?;
         if valid != Some(true) {
             return Err(Error::new(
                 StatusCode::FORBIDDEN,
@@ -1931,7 +2035,8 @@ fn token_client(
         return Ok(TokenCall { client_id });
     }
     // An admin token may name the client.
-    let admin = auth::scope_allows(&scopes, "admin:all");
+    let _ = key.office_user;
+    let admin = auth::scope_allows(&key.scopes, "admin:all");
     match (admin, query_client_id) {
         (true, Some(id)) => Ok(TokenCall { client_id: id }),
         _ => Err(Error::new(
@@ -1954,17 +2059,14 @@ pub async fn token_projects(
     headers: HeaderMap,
     Query(q): Query<TokenQuery>,
 ) -> Result<Json<Value>> {
-    let client_id = c
-        .read(move |r| {
-            token_client(
-                r,
-                &headers,
-                q.client_id,
-                &["portal:read", "portal:all", "read:projects", "admin:all"],
-            )
-            .map(|t| t.client_id)
-        })
-        .await?;
+    let client_id = token_client(
+        &c,
+        &headers,
+        q.client_id,
+        &["portal:read", "portal:all", "read:projects", "admin:all"],
+    )
+    .await?
+    .client_id;
     let projects = c
         .read(move |r| {
             let mut q = r.prepare(
@@ -1990,17 +2092,14 @@ pub async fn token_invoices(
     headers: HeaderMap,
     Query(q): Query<TokenQuery>,
 ) -> Result<Json<Value>> {
-    let client_id = c
-        .read(move |r| {
-            token_client(
-                r,
-                &headers,
-                q.client_id,
-                &["portal:read", "portal:all", "read:invoices", "admin:all"],
-            )
-            .map(|t| t.client_id)
-        })
-        .await?;
+    let client_id = token_client(
+        &c,
+        &headers,
+        q.client_id,
+        &["portal:read", "portal:all", "read:invoices", "admin:all"],
+    )
+    .await?
+    .client_id;
     let invoices = c
         .read(move |r| {
             let today = r.today()?;
@@ -2039,17 +2138,14 @@ pub async fn token_invoice_get(
     Path(id): Path<i64>,
     Query(q): Query<TokenQuery>,
 ) -> Result<Json<Value>> {
-    let client_id = c
-        .read(move |r| {
-            token_client(
-                r,
-                &headers,
-                q.client_id,
-                &["portal:read", "portal:all", "read:invoices", "admin:all"],
-            )
-            .map(|t| t.client_id)
-        })
-        .await?;
+    let client_id = token_client(
+        &c,
+        &headers,
+        q.client_id,
+        &["portal:read", "portal:all", "read:invoices", "admin:all"],
+    )
+    .await?
+    .client_id;
     let detail = c
         .read(move |r| {
             let inv = twb_bills::store::find(r, id)?
@@ -2122,22 +2218,19 @@ pub async fn token_time_entries(
     headers: HeaderMap,
     Query(q): Query<TokenQuery>,
 ) -> Result<Json<Value>> {
-    let client_id = c
-        .read(move |r| {
-            token_client(
-                r,
-                &headers,
-                q.client_id,
-                &[
-                    "portal:read",
-                    "portal:all",
-                    "read:time_entries",
-                    "admin:all",
-                ],
-            )
-            .map(|t| t.client_id)
-        })
-        .await?;
+    let client_id = token_client(
+        &c,
+        &headers,
+        q.client_id,
+        &[
+            "portal:read",
+            "portal:all",
+            "read:time_entries",
+            "admin:all",
+        ],
+    )
+    .await?
+    .client_id;
     let billable = q
         .billable
         .as_deref()
@@ -2167,17 +2260,14 @@ pub async fn token_messages(
     headers: HeaderMap,
     Query(q): Query<TokenQuery>,
 ) -> Result<Json<Value>> {
-    let client_id = c
-        .read(move |r| {
-            token_client(
-                r,
-                &headers,
-                q.client_id,
-                &["portal:read", "portal:all", "admin:all"],
-            )
-            .map(|t| t.client_id)
-        })
-        .await?;
+    let client_id = token_client(
+        &c,
+        &headers,
+        q.client_id,
+        &["portal:read", "portal:all", "admin:all"],
+    )
+    .await?
+    .client_id;
     let after_id = q.after_id;
     let messages = c
         .read(move |r| store::messages_of_client(r, client_id, after_id))
@@ -2200,17 +2290,14 @@ pub async fn token_message_send(
     headers: HeaderMap,
     Json(input): Json<TokenMessageInput>,
 ) -> Result<(StatusCode, Json<Value>)> {
-    let client_id = c
-        .read(move |r| {
-            token_client(
-                r,
-                &headers,
-                input.client_id,
-                &["portal:write", "portal:all", "admin:all"],
-            )
-            .map(|t| t.client_id)
-        })
-        .await?;
+    let client_id = token_client(
+        &c,
+        &headers,
+        input.client_id,
+        &["portal:write", "portal:all", "admin:all"],
+    )
+    .await?
+    .client_id;
     let body = input.body.unwrap_or_default();
     if body.trim().is_empty() {
         return Err(Error::field("body", "required"));
@@ -2232,17 +2319,14 @@ pub async fn token_approve(
     Query(q): Query<TokenQuery>,
     Json(input): Json<ApproveInput>,
 ) -> Result<Json<Value>> {
-    let client_id = c
-        .read(move |r| {
-            token_client(
-                r,
-                &headers,
-                q.client_id,
-                &["portal:write", "portal:all", "admin:all"],
-            )
-            .map(|t| t.client_id)
-        })
-        .await?;
+    let client_id = token_client(
+        &c,
+        &headers,
+        q.client_id,
+        &["portal:write", "portal:all", "admin:all"],
+    )
+    .await?
+    .client_id;
     let comment = input.comment.clone();
     let view = c
         .write(move |tx| {
@@ -2270,17 +2354,14 @@ pub async fn token_reject(
     Query(q): Query<TokenQuery>,
     Json(input): Json<RejectInput>,
 ) -> Result<Json<Value>> {
-    let client_id = c
-        .read(move |r| {
-            token_client(
-                r,
-                &headers,
-                q.client_id,
-                &["portal:write", "portal:all", "admin:all"],
-            )
-            .map(|t| t.client_id)
-        })
-        .await?;
+    let client_id = token_client(
+        &c,
+        &headers,
+        q.client_id,
+        &["portal:write", "portal:all", "admin:all"],
+    )
+    .await?
+    .client_id;
     let reason = input
         .reason
         .as_deref()
@@ -2320,17 +2401,14 @@ pub async fn token_documents(
     headers: HeaderMap,
     Query(q): Query<TokenQuery>,
 ) -> Result<Json<Value>> {
-    let client_id = c
-        .read(move |r| {
-            token_client(
-                r,
-                &headers,
-                q.client_id,
-                &["portal:read", "portal:all", "admin:all"],
-            )
-            .map(|t| t.client_id)
-        })
-        .await?;
+    let client_id = token_client(
+        &c,
+        &headers,
+        q.client_id,
+        &["portal:read", "portal:all", "admin:all"],
+    )
+    .await?
+    .client_id;
     let docs = c
         .read(move |r| store::documents_of_client(r, client_id))
         .await?;

@@ -372,7 +372,8 @@ async fn rate_windows_cost_rates_tasks_and_invoice_money_match_harvest() {
     assert_eq!(invoice_rows[1].1, "paid");
     assert_eq!(invoice_rows[1].5, d("560"));
     assert_eq!(invoice_rows[2].1, "overdue");
-    assert_eq!(invoice_rows[2].3, d("5"));
+    // Bills store both taxes together in tax_amount (first + second).
+    assert_eq!(invoice_rows[2].3, d("15.5"));
     assert_eq!(invoice_rows[2].4, d("10.5"));
     assert_eq!(fee, ("Milestone 1".into(), "2024-06-01".into(), d("1250")));
     assert_eq!(policy, 1);
@@ -508,4 +509,132 @@ async fn rates_use_amount_and_dates_with_a_default_fallback() {
     assert_eq!(bob.2, d("75"));
     assert_eq!((bob.0.clone(), bob.1.clone()), (None, None));
     let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[tokio::test]
+async fn harvest_import_stores_both_taxes_in_tax_amount() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let admin_id = admin.user_id;
+    let folder = fixture();
+    let (report, _tasks) = app
+        .write(move |tx| twb_harvest::load::execute(tx, &folder, admin_id, false, &[]))
+        .await;
+    assert!(report.ok, "warnings: {:#?}", report.warnings);
+    let (id, tax_amount, tax2_amount): (i64, Dec4, Dec4) = app
+        .read(|r| {
+            Ok(r.query_row(
+                "SELECT id, tax_amount, tax2_amount FROM invoices WHERE invoice_number = 'INV-102'",
+                [],
+                |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?)),
+            )?)
+        })
+        .await;
+    assert_eq!(tax_amount, d("15.5"));
+    assert_eq!(tax2_amount, d("10.5"));
+    let rows = app
+        .read(move |r| {
+            let inv = twb_bills::store::get(r, id)?;
+            let rows = twb_bills::view::tax_rows(r, &inv)?;
+            Ok(rows
+                .into_iter()
+                .map(|row| (row.kind.to_owned(), row.tax_amount))
+                .collect::<Vec<_>>())
+        })
+        .await;
+    let first = rows
+        .iter()
+        .find(|(kind, _)| kind == "first")
+        .map(|(_, amount)| *amount)
+        .unwrap();
+    let second = rows
+        .iter()
+        .find(|(kind, _)| kind == "second")
+        .map(|(_, amount)| *amount)
+        .unwrap();
+    assert_eq!(first, d("5"));
+    assert_eq!(second, d("10.5"));
+}
+
+#[tokio::test]
+async fn harvest_declares_its_money_price_keys() {
+    let app = app().await;
+    let keys = app.app.registry().price_keys();
+    assert!(
+        !keys.contains(&"total"),
+        "short common names are not price keys"
+    );
+    for key in [
+        "tax",
+        "paid",
+        "owed",
+        "wrong_total",
+        "harvest_value",
+        "local_value",
+        "money_difference",
+        "rate_difference_money",
+        "harvest_rate",
+        "local_rate",
+    ] {
+        assert!(keys.contains(&key), "missing price key {key}");
+    }
+    let cost = app.app.registry().cost_keys();
+    assert!(!cost.contains(&"harvest_value"));
+}
+
+#[tokio::test]
+async fn harvest_accepts_a_large_valid_fee() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let admin_id = admin.user_id;
+    let dir = copy_fixture();
+    let projects_path = dir.join("projects.json");
+    let mut projects = read_json(&projects_path);
+    for project in projects.as_array_mut().unwrap() {
+        if project["id"] == json!(404) {
+            project["milestones"][0]["amount"] = json!(5000000000.0);
+        }
+    }
+    write_json(&projects_path, &projects);
+    let folder = dir.clone();
+    let (report, _tasks) = app
+        .write(move |tx| twb_harvest::load::execute(tx, &folder, admin_id, false, &[]))
+        .await;
+    assert!(report.ok, "warnings: {:#?}", report.warnings);
+    assert_eq!(report.created.fees, 1);
+    let amount: Dec4 = app
+        .read(|r| {
+            Ok(r.query_row(
+                "SELECT amount FROM project_fees ORDER BY id LIMIT 1",
+                [],
+                |x| x.get(0),
+            )?)
+        })
+        .await;
+    assert_eq!(amount, d("5000000000"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn harvest_reads_a_resource_that_has_no_file_name_as_name_json() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let admin_id = admin.user_id;
+    let dir = copy_fixture();
+    let manifest_path = dir.join("manifest.json");
+    let mut manifest = read_json(&manifest_path);
+    for name in ["invoices", "invoice_payments"] {
+        if let Some(meta) = manifest["resources"][name].as_object_mut() {
+            meta.remove("file");
+        }
+    }
+    write_json(&manifest_path, &manifest);
+    let folder = dir.clone();
+    let (report, _tasks) = app
+        .write(move |tx| twb_harvest::load::execute(tx, &folder, admin_id, false, &[]))
+        .await;
+    assert!(report.ok, "warnings: {:#?}", report.warnings);
+    assert_eq!(report.created.invoices, 3);
+    assert_eq!(report.created.payments, 1);
+    let _ = std::fs::remove_dir_all(&dir);
 }
