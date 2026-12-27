@@ -68,6 +68,9 @@ export function mock(): MockRoute[] {
       note.issue_date = "2026-03-04";
       return ok({ message: `Credit note ${note.credit_number} issued.`, credit_note: note });
     }],
+    ["GET", "/api/v1/credit-notes/:id/pdf", () => ok({})],
+    ["GET", "/api/v1/credit-notes/:id/ubl", () => ok({})],
+    ["GET", "/api/v1/credit-notes/:id/fatturapa", () => ok({})],
     ["DELETE", "/api/v1/credit-notes/:id", ({ params }) => {
       const at = notes.findIndex((n) => n.id === Number(params.id));
       if (at < 0) return missing();

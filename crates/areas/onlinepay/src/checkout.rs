@@ -38,7 +38,8 @@ pub async fn start_checkout(
     let read = app
         .read(move |r| {
             let invoice = twb_bills::store::get(r, invoice_id)?;
-            let outstanding = twb_bills::calc::open_amount(r, &invoice)?;
+            let open = twb_bills::calc::open_amount(r, &invoice)?;
+            let outstanding = twb_bills::math::owed(invoice.status(), open);
             let gateway = get_checkout_gateway(r, provider_filter.as_deref())?;
             let config = match &gateway {
                 Some(gateway) => twb_payments::gateway::gateway_config(r, gateway.id)?,
@@ -265,10 +266,11 @@ pub fn apply_completed_webhook(
         .invoice_id
         .ok_or_else(|| Error::invalid("The webhook has no invoice id."))?;
     let invoice: Invoice = twb_bills::store::get(tx, invoice_id)?;
-    if invoice.status == "cancelled" {
-        return Err(Error::conflict(
-            "Invoice is cancelled; payments cannot be recorded on it.",
-        ));
+    if matches!(invoice.status.as_str(), "cancelled" | "written_off") {
+        return Err(Error::conflict(format!(
+            "Invoice is {}; payments cannot be recorded on it.",
+            invoice.status.replace('_', " ")
+        )));
     }
     let transaction_id = webhook.transaction_id.clone().unwrap_or_default();
     let transaction_id = transaction_id.trim();
@@ -302,7 +304,8 @@ pub fn apply_completed_webhook(
     if amount <= Dec4::ZERO {
         return Err(Error::invalid("The payment amount is not valid."));
     }
-    let outstanding = twb_bills::calc::open_amount(tx, &invoice)?;
+    let open = twb_bills::calc::open_amount(tx, &invoice)?;
+    let outstanding = twb_bills::math::owed(invoice.status(), open);
     if amount > outstanding {
         return Err(Error::invalid(
             "The payment amount is more than the invoice outstanding balance.",
@@ -375,6 +378,29 @@ pub async fn capture_paypal_return(
         .and_then(|units| units.first())
         .cloned()
         .unwrap_or(Value::Null);
+    // The bill is the one the order was made for (custom_id / reference_id set at create),
+    // never an id taken from the address.
+    let order_invoice = purchase_unit
+        .get("custom_id")
+        .or_else(|| purchase_unit.get("reference_id"))
+        .and_then(|value| match value {
+            Value::String(text) => text.trim().parse::<i64>().ok(),
+            Value::Number(number) => number.as_i64(),
+            _ => None,
+        });
+    let Some(order_invoice) = order_invoice else {
+        return Ok(WebhookOutcome::failed(
+            400,
+            "The PayPal order has no invoice reference.",
+        ));
+    };
+    if order_invoice != invoice_id {
+        return Ok(WebhookOutcome::failed(
+            400,
+            "The PayPal order belongs to another invoice.",
+        ));
+    }
+    let invoice_id = order_invoice;
     let capture_row = purchase_unit
         .get("payments")
         .and_then(|payments| payments.get("captures"))

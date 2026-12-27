@@ -82,11 +82,9 @@ fn quantity(q: Dec4, d: u32) -> String {
     }
 }
 
-fn date_text(r: &Reader, d: twb_core::Date) -> String {
-    let format: String = r
-        .setting("date_format")
-        .unwrap_or_else(|_| "YYYY-MM-DD".into());
-    d.format(twb_bills::lines::date_pattern(&format))
+fn date_text(r: &Reader, d: twb_core::Date) -> Result<String> {
+    let format: String = r.setting("date_format")?;
+    Ok(d.format(twb_bills::lines::date_pattern(&format)))
 }
 
 /// Builds the credit note PDF.
@@ -101,7 +99,7 @@ pub fn credit_note_pdf(
     let mut doc = BillDoc::invoice(note.credit_number.clone(), seller(r, inv), buyer(inv));
     doc.kind = BillKind::CreditNote;
     doc.issue_date = match note.issue_date {
-        Some(day) => date_text(r, day),
+        Some(day) => date_text(r, day)?,
         None => String::new(),
     };
     doc.reference = Some(inv.display_number().to_owned());
@@ -132,6 +130,7 @@ pub fn credit_note_pdf(
             amount: money(row.amount, d),
             taxable: Some(money(row.taxable, d)),
             compound: row.compound,
+            kind: Some(row.kind.clone()),
         });
     }
     doc.total = money(note.total_amount, d);

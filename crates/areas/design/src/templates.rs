@@ -196,14 +196,14 @@ pub fn resolve_invoice_template(r: &Reader, invoice_id: i64) -> Result<ResolvedT
         let (kind, _) = parse_ref(Some(frozen));
         if kind == "html" {
             if let Some(version_id) = fields.pdf_template_version_id {
-                let version: Option<(String, i64)> = r
+                let version: Option<(String, Option<String>, i64)> = r
                     .query_row(
-                        "SELECT html, template_id FROM invoice_html_template_versions WHERE id = ?1",
+                        "SELECT html, look_json, template_id FROM invoice_html_template_versions WHERE id = ?1",
                         [version_id],
-                        |row| Ok((row.get(0)?, row.get(1)?)),
+                        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
                     )
                     .optional()?;
-                if let Some((html, template_id)) = version {
+                if let Some((html, look_json, template_id)) = version {
                     let name: Option<String> = r
                         .query_row(
                             "SELECT name FROM invoice_html_templates WHERE id = ?1",
@@ -211,9 +211,14 @@ pub fn resolve_invoice_template(r: &Reader, invoice_id: i64) -> Result<ResolvedT
                             |row| row.get(0),
                         )
                         .optional()?;
-                    let look = store::find_look_template(r, template_id)?
-                        .map(|t| t.look)
-                        .filter(|l| *l != LookConfig::default());
+                    // The look stored with the version is the one the bill was frozen with.
+                    // Old versions have none: use the template's current look when it has no HTML.
+                    let look = if look_json.is_some() {
+                        Some(store::parse_look(look_json))
+                    } else {
+                        store::find_look_template(r, template_id)?.map(|t| t.look)
+                    }
+                    .filter(|l| *l != LookConfig::default());
                     return Ok(ResolvedTemplate {
                         reference: frozen.to_owned(),
                         html: Some(html),

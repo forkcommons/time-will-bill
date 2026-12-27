@@ -3,6 +3,7 @@
 //! `app/utils/fatturapa.py` (`build_fatturapa_credit_note_xml`).
 
 use twb_bills::store::Invoice;
+use twb_core::rusqlite::OptionalExtension;
 use twb_core::serde_json::Value;
 use twb_core::{Dec4, Error, Reader, Result};
 
@@ -83,11 +84,16 @@ fn tag(name: &str, text: &str, attrs: &str) -> String {
     }
 }
 
-fn snapshot_text(snapshot: Option<&str>, key: &str) -> Option<String> {
-    snapshot
-        .and_then(|s| serde_json::from_str::<Value>(s).ok())
-        .and_then(|v| v.get(key).and_then(Value::as_str).map(str::to_owned))
-        .filter(|s| !s.trim().is_empty())
+fn snapshot_text(snapshot: Option<&str>, key: &str) -> Result<Option<String>> {
+    let Some(text) = snapshot else {
+        return Ok(None);
+    };
+    let value: Value = serde_json::from_str(text).map_err(Error::internal)?;
+    Ok(value
+        .get(key)
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .filter(|s| !s.trim().is_empty()))
 }
 
 fn iso(date: twb_core::Date) -> String {
@@ -166,33 +172,45 @@ pub fn ubl_credit_note(
         note.currency_code.clone()
     };
     let d = inv.decimals();
-    let default_text = |key: &str| -> String { r.setting::<String>(key).unwrap_or_default() };
-    let supplier_name = snapshot_text(inv.seller_snapshot.as_deref(), "legal_name")
-        .unwrap_or_else(|| default_text("company_name"));
-    let supplier_address = snapshot_text(inv.seller_snapshot.as_deref(), "address")
-        .unwrap_or_else(|| default_text("company_address"));
-    let supplier_country = snapshot_text(inv.seller_snapshot.as_deref(), "country")
-        .unwrap_or_else(|| default_text("company_country"));
-    let supplier_tax = snapshot_text(inv.seller_snapshot.as_deref(), "vat_number")
-        .or_else(|| Some(default_text("company_tax_id")).filter(|t| !t.is_empty()));
-    let supplier_reg = snapshot_text(inv.seller_snapshot.as_deref(), "registration_number");
-    let customer_name = snapshot_text(inv.buyer_snapshot.as_deref(), "legal_name")
-        .unwrap_or_else(|| inv.client_name.clone());
-    let customer_address = snapshot_text(inv.buyer_snapshot.as_deref(), "address")
-        .or_else(|| inv.client_address.clone())
-        .unwrap_or_default();
+    let default_text = |key: &str| -> Result<String> { r.setting::<String>(key) };
+    let supplier_name = match snapshot_text(inv.seller_snapshot.as_deref(), "legal_name")? {
+        Some(name) => name,
+        None => default_text("company_name")?,
+    };
+    let supplier_address = match snapshot_text(inv.seller_snapshot.as_deref(), "address")? {
+        Some(address) => address,
+        None => default_text("company_address")?,
+    };
+    let supplier_country = match snapshot_text(inv.seller_snapshot.as_deref(), "country")? {
+        Some(country) => country,
+        None => default_text("company_country")?,
+    };
+    let supplier_tax = match snapshot_text(inv.seller_snapshot.as_deref(), "vat_number")? {
+        Some(tax) => Some(tax),
+        None => Some(default_text("company_tax_id")?).filter(|t| !t.is_empty()),
+    };
+    let supplier_reg = snapshot_text(inv.seller_snapshot.as_deref(), "registration_number")?;
+    let customer_name = match snapshot_text(inv.buyer_snapshot.as_deref(), "legal_name")? {
+        Some(name) => name,
+        None => inv.client_name.clone(),
+    };
+    let customer_address = match snapshot_text(inv.buyer_snapshot.as_deref(), "address")? {
+        Some(address) => address,
+        None => inv.client_address.clone().unwrap_or_default(),
+    };
     let customer_country =
-        snapshot_text(inv.buyer_snapshot.as_deref(), "country").unwrap_or_default();
-    let customer_tax = snapshot_text(inv.buyer_snapshot.as_deref(), "vat_number");
+        snapshot_text(inv.buyer_snapshot.as_deref(), "country")?.unwrap_or_default();
+    let customer_tax = snapshot_text(inv.buyer_snapshot.as_deref(), "vat_number")?;
 
     let mut xml = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
     xml.push_str("<CreditNote xmlns=\"urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2\" xmlns:cac=\"urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2\" xmlns:cbc=\"urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2\">");
     xml.push_str(&tag("cbc:CustomizationID", PEPPOL_CUSTOMIZATION, ""));
     xml.push_str(&tag("cbc:ProfileID", PEPPOL_PROFILE, ""));
     xml.push_str(&tag("cbc:ID", &note.credit_number, ""));
-    let issue = note
-        .issue_date
-        .unwrap_or_else(|| r.today().unwrap_or(inv.issue_date));
+    let issue = match note.issue_date {
+        Some(date) => date,
+        None => r.today()?,
+    };
     xml.push_str(&tag("cbc:IssueDate", &iso(issue), ""));
     xml.push_str(&tag("cbc:CreditNoteTypeCode", "381", ""));
     if let Some(remark) = note
@@ -368,17 +386,51 @@ fn base36(mut n: i64) -> String {
     format!("{text:0>5}")
 }
 
-fn nat_of(category: &str, rate: Dec4) -> Option<&'static str> {
+/// The Natura code of an EN 16931 category for a line with no tax (`resolve_natura_for_category`).
+fn category_natura(category: &str, rate: Dec4) -> Option<&'static str> {
     if rate > Dec4::ZERO {
         return None;
     }
-    Some(match category.to_uppercase().as_str() {
-        "E" => "N4",
-        "AE" => "N6.9",
-        "K" => "N3.2",
-        "G" => "N3.1",
-        _ => "N2.2",
-    })
+    match category.trim().to_uppercase().as_str() {
+        "Z" | "O" => Some("N2.2"),
+        "E" => Some("N4"),
+        "AE" => Some("N6.9"),
+        "K" => Some("N3.2"),
+        "G" => Some("N3.1"),
+        _ => None,
+    }
+}
+
+/// True for an exemption code such as `N2.2` (old `_NATURA_RE`: `^N\d(\.\d+)?$`).
+fn is_natura_code(code: &str) -> bool {
+    let mut chars = code.trim().chars();
+    match (chars.next(), chars.next()) {
+        (Some('N'), Some(digit)) if digit.is_ascii_digit() => match chars.next() {
+            None => true,
+            Some('.') => {
+                let rest: Vec<char> = chars.collect();
+                !rest.is_empty() && rest.iter().all(|c| c.is_ascii_digit())
+            }
+            Some(_) => false,
+        },
+        _ => false,
+    }
+}
+
+/// The Natura code for a 0 % rate: the exemption code when it is a Natura code, else by category.
+fn resolve_natura(category: &str, rate: Dec4, exemption_code: &str) -> Option<String> {
+    if rate > Dec4::ZERO {
+        return None;
+    }
+    let code = exemption_code.trim();
+    if !code.is_empty() && is_natura_code(code) {
+        return Some(code.to_owned());
+    }
+    let cat = category.trim().to_uppercase();
+    if cat.is_empty() || cat == "S" {
+        return Some("N2.2".to_owned());
+    }
+    Some(category_natura(&cat, rate).unwrap_or("N2.2").to_owned())
 }
 
 fn italian_id(tax_id: &str, cf: &str) -> (String, String, Option<String>) {
@@ -391,14 +443,18 @@ fn italian_id(tax_id: &str, cf: &str) -> (String, String, Option<String>) {
     let cf = clean(cf).to_uppercase();
     let mut country = "IT".to_owned();
     let mut digits = vat.clone();
-    if vat.len() >= 3 && vat[..2].chars().all(|c| c.is_ascii_alphabetic()) {
-        country = vat[..2].to_uppercase();
-        digits = vat[2..].to_owned();
+    let first_two: Vec<char> = vat.chars().take(2).collect();
+    if vat.chars().count() >= 3
+        && first_two.len() == 2
+        && first_two.iter().all(|c| c.is_ascii_alphabetic())
+    {
+        country = first_two.iter().collect::<String>().to_uppercase();
+        digits = vat.chars().skip(2).collect();
     }
     let mut id = digits;
     let mut cf_out = (!cf.is_empty()).then_some(cf.clone());
     if id.is_empty() && !cf.is_empty() {
-        if cf.len() == 11 && cf.chars().all(|c| c.is_ascii_digit()) {
+        if cf.chars().count() == 11 && cf.chars().all(|c| c.is_ascii_digit()) {
             id = cf;
             cf_out = None;
         } else {
@@ -406,6 +462,25 @@ fn italian_id(tax_id: &str, cf: &str) -> (String, String, Option<String>) {
         }
     }
     (country, id, cf_out)
+}
+
+fn clean_id(text: &str) -> String {
+    text.chars()
+        .filter(|c| !c.is_whitespace() && *c != '.')
+        .collect()
+}
+
+/// A country prefix of a VAT number removed: `BE0123` -> `0123`.
+fn strip_country_prefix(id: &str) -> String {
+    let first_two: Vec<char> = id.chars().take(2).collect();
+    if id.chars().count() > 2
+        && first_two.len() == 2
+        && first_two.iter().all(|c| c.is_ascii_alphabetic())
+    {
+        id.chars().skip(2).collect()
+    } else {
+        id.to_owned()
+    }
 }
 
 struct ClientRow {
@@ -423,8 +498,8 @@ struct ClientRow {
     custom_fields: Option<String>,
 }
 
-fn client_row(r: &Reader, id: i64) -> Option<ClientRow> {
-    r.query_row(
+fn client_row(r: &Reader, id: i64) -> Result<Option<ClientRow>> {
+    Ok(r.query_row(
         "SELECT name, street, address, postcode, city, provincia, country, vat_id, codice_fiscale,
                 sdi_codice_destinatario, pec_email, custom_fields FROM clients WHERE id = ?1",
         [id],
@@ -445,7 +520,7 @@ fn client_row(r: &Reader, id: i64) -> Option<ClientRow> {
             })
         },
     )
-    .ok()
+    .optional()?)
 }
 
 fn trim_opt(value: Option<&str>) -> String {
@@ -463,43 +538,33 @@ pub fn fatturapa_credit_note(
 ) -> Result<(Vec<u8>, String)> {
     refuse_second_tax(note, inv)?;
     let d = inv.decimals();
-    let setting = |key: &str| r.setting::<String>(key).unwrap_or_default();
-    let client = client_row(r, inv.client_id);
+    let setting = |key: &str| -> Result<String> { r.setting::<String>(key) };
+    let client = client_row(r, inv.client_id)?;
     let codice_dest = trim_opt(client.as_ref().and_then(|c| c.sdi.as_deref())).to_uppercase();
     let pec = trim_opt(client.as_ref().and_then(|c| c.pec.as_deref()));
-    let buyer_country = trim_opt(client.as_ref().and_then(|c| c.country.as_deref())).to_uppercase();
-    let buyer_country = if buyer_country.is_empty() {
-        "IT".into()
-    } else {
-        buyer_country
-    };
+    let client_country =
+        trim_opt(client.as_ref().and_then(|c| c.country.as_deref())).to_uppercase();
     let (codice_dest, pec_dest) = if !codice_dest.is_empty() {
         (codice_dest, if pec.is_empty() { None } else { Some(pec) })
-    } else if buyer_country != "IT" {
+    } else if client_country != "IT" && !client_country.is_empty() {
         ("XXXXXXX".into(), None)
     } else if !pec.is_empty() {
         ("0000000".into(), Some(pec))
     } else {
         (String::new(), None)
     };
-    let sender_cf = trim_opt(Some(&setting("company_codice_fiscale")));
-    let sender_tax = trim_opt(Some(&setting("company_tax_id")));
+    let sender_cf = trim_opt(Some(&setting("company_codice_fiscale")?));
+    let sender_tax = trim_opt(Some(&setting("company_tax_id")?));
     let transmitter = {
-        let pick = if !sender_cf.is_empty() {
-            sender_cf.clone()
+        let sdi = clean_id(&trim_opt(Some(&setting("sdi_transmitter_id")?)));
+        if !sdi.is_empty() {
+            strip_country_prefix(&sdi)
+        } else if !sender_cf.is_empty() {
+            clean_id(&sender_cf)
+        } else if !sender_tax.is_empty() {
+            strip_country_prefix(&clean_id(&sender_tax))
         } else {
-            sender_tax.clone()
-        };
-        let cleaned: String = pick
-            .chars()
-            .filter(|c| !c.is_whitespace() && *c != '.')
-            .collect();
-        if cleaned.len() > 2 && cleaned[..2].chars().all(|c| c.is_ascii_alphabetic()) {
-            cleaned[2..].to_owned()
-        } else if cleaned.is_empty() {
             "00000000000".into()
-        } else {
-            cleaned
         }
     };
     let progressivo = base36(note.id);
@@ -513,41 +578,56 @@ pub fn fatturapa_credit_note(
         progressivo.chars().take(10).collect::<String>()
     );
     let (s_paese, s_codice, s_cf) = italian_id(&sender_tax, &sender_cf);
-    let buyer_vat = client
-        .as_ref()
-        .and_then(|c| {
-            c.vat_id.clone().or_else(|| {
-                c.custom_fields
-                    .as_deref()
-                    .and_then(|f| serde_json::from_str::<Value>(f).ok())
-                    .and_then(|v| {
-                        v.get("vat_id")
-                            .or_else(|| v.get("tax_id"))
-                            .and_then(Value::as_str)
-                            .map(str::to_owned)
-                    })
-            })
-        })
-        .unwrap_or_default();
+    let buyer_vat = match client.as_ref() {
+        Some(c) => {
+            let direct = c.vat_id.clone().unwrap_or_default();
+            if !direct.trim().is_empty() {
+                direct
+            } else if let Some(fields) = c.custom_fields.as_deref() {
+                let value: Value = serde_json::from_str(fields).map_err(Error::internal)?;
+                value
+                    .get("vat_id")
+                    .or_else(|| value.get("tax_id"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned()
+            } else {
+                String::new()
+            }
+        }
+        None => String::new(),
+    };
     let buyer_cf = trim_opt(client.as_ref().and_then(|c| c.codice_fiscale.as_deref()));
-    let (mut b_paese, b_codice, b_cf) = italian_id(&buyer_vat, &buyer_cf);
-    if buyer_country != "IT" && b_paese == "IT" && !buyer_vat.is_empty() {
-        b_paese = buyer_country.clone();
-    }
-    let buyer_name = client
-        .as_ref()
-        .map(|c| c.name.clone())
-        .unwrap_or_else(|| inv.client_name.clone());
+    let (b_paese, b_codice, b_cf) = italian_id(&buyer_vat, &buyer_cf);
+    let buyer_country = if !client_country.is_empty() {
+        client_country.clone()
+    } else if !b_paese.is_empty() {
+        b_paese.clone()
+    } else {
+        "IT".to_owned()
+    };
+    let buyer_name = {
+        let name = client
+            .as_ref()
+            .map(|c| c.name.trim().to_owned())
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| inv.client_name.trim().to_owned());
+        if name.is_empty() {
+            "Customer".to_owned()
+        } else {
+            name.chars().take(80).collect()
+        }
+    };
     let seller_street = {
-        let street = setting("company_street");
+        let street = setting("company_street")?;
         if street.trim().is_empty() {
-            setting("company_address")
+            setting("company_address")?
         } else {
             street
         }
     };
     let seller_country = {
-        let c = setting("company_country").to_uppercase();
+        let c = setting("company_country")?.to_uppercase();
         if c.is_empty() { "IT".into() } else { c }
     };
     let buyer_street = client
@@ -569,9 +649,9 @@ pub fn fatturapa_credit_note(
             format!("{digits:0>5}").chars().take(5).collect()
         }
     };
-    let seller_cap = cap(&setting("company_postcode"), &seller_country);
+    let seller_cap = cap(&setting("company_postcode")?, &seller_country);
     let seller_city: String = {
-        let c = setting("company_city");
+        let c = setting("company_city")?;
         if c.trim().is_empty() {
             "N/A".to_owned()
         } else {
@@ -586,7 +666,7 @@ pub fn fatturapa_credit_note(
             s.chars().take(60).collect()
         }
     };
-    let seller_prov = trim_opt(Some(&setting("company_provincia"))).to_uppercase();
+    let seller_prov = trim_opt(Some(&setting("company_provincia")?)).to_uppercase();
     let buyer_cap = cap(
         &trim_opt(client.as_ref().and_then(|c| c.postcode.as_deref())),
         &buyer_country,
@@ -609,15 +689,44 @@ pub fn fatturapa_credit_note(
     };
     let buyer_prov = trim_opt(client.as_ref().and_then(|c| c.provincia.as_deref())).to_uppercase();
     let tax_rate = note.tax_rate;
-    let vat_category = note.vat_category.clone().unwrap_or_else(|| {
-        if tax_rate > Dec4::ZERO {
-            "S".into()
-        } else {
-            "Z".into()
+    let vat_category = {
+        let raw = note
+            .vat_category
+            .clone()
+            .or_else(|| inv.vat_category.clone())
+            .map(|c| c.trim().to_uppercase())
+            .filter(|c| !c.is_empty());
+        match raw {
+            Some(c) => c,
+            None => {
+                let default = setting("invoices_default_vat_category")?
+                    .trim()
+                    .to_uppercase();
+                if default.is_empty() {
+                    "S".to_owned()
+                } else {
+                    default
+                }
+            }
         }
-    });
-    let natura = nat_of(&vat_category, tax_rate);
-    let exemption = trim_opt(inv.vat_exemption_reason.as_deref());
+    };
+    let exemption_code = {
+        let own = trim_opt(inv.vat_exemption_code.as_deref());
+        if own.is_empty() {
+            setting("invoices_default_vat_exemption_code")?.trim().to_owned()
+        } else {
+            own
+        }
+    };
+    let exemption = {
+        let own = trim_opt(inv.vat_exemption_reason.as_deref());
+        if own.is_empty() {
+            setting("invoices_default_vat_exemption_reason")?.trim().to_owned()
+        } else {
+            own
+        }
+    };
+    let natura = resolve_natura(&vat_category, tax_rate, &exemption_code);
     let rif_norm = if natura.is_some() {
         exemption
     } else {
@@ -681,11 +790,18 @@ pub fn fatturapa_credit_note(
         "<Anagrafica>{}</Anagrafica>",
         tag(
             "Denominazione",
-            &setting("company_name").chars().take(80).collect::<String>(),
+            &{
+                let name = setting("company_name")?.trim().to_owned();
+                if name.is_empty() {
+                    "Company".to_owned()
+                } else {
+                    name.chars().take(80).collect::<String>()
+                }
+            },
             ""
         )
     ));
-    let regime = setting("company_regime_fiscale");
+    let regime = setting("company_regime_fiscale")?;
     xml.push_str(&tag(
         "RegimeFiscale",
         if regime.trim().is_empty() {
@@ -737,11 +853,7 @@ pub fn fatturapa_credit_note(
     }
     xml.push_str(&format!(
         "<Anagrafica>{}</Anagrafica>",
-        tag(
-            "Denominazione",
-            &buyer_name.chars().take(80).collect::<String>(),
-            ""
-        )
+        tag("Denominazione", &buyer_name, "")
     ));
     xml.push_str("</DatiAnagrafici><Sede>");
     xml.push_str(&tag("Indirizzo", &buyer_address, ""));
@@ -806,7 +918,7 @@ pub fn fatturapa_credit_note(
         xml.push_str("</DatiOrdineAcquisto>");
     }
     xml.push_str("</DatiGenerali><DatiBeniServizi>");
-    let lines: Vec<(String, Dec4, Dec4, Dec4, Dec4)> = if items.is_empty() {
+    let lines: Vec<(String, Dec4, Dec4, Dec4, Dec4, Dec4, Dec4)> = if items.is_empty() {
         let sub = if note.subtotal.is_zero() {
             note.amount
         } else {
@@ -818,6 +930,8 @@ pub fn fatturapa_credit_note(
             sub,
             sub,
             tax_rate,
+            Dec4::ZERO,
+            Dec4::ZERO,
         )]
     } else {
         items
@@ -833,11 +947,17 @@ pub fn fatturapa_credit_note(
                     i.unit_price,
                     i.total_amount,
                     i.tax_rate.unwrap_or(tax_rate),
+                    i.discount_percent,
+                    i.discount_amount,
                 )
             })
             .collect()
     };
-    for (index, (description, quantity, unit_price, total, line_rate)) in lines.iter().enumerate() {
+    for (
+        index,
+        (description, quantity, unit_price, total, line_rate, discount_percent, discount_amount),
+    ) in lines.iter().enumerate()
+    {
         xml.push_str("<DettaglioLinee>");
         xml.push_str(&tag("NumeroLinea", &(index + 1).to_string(), ""));
         xml.push_str(&tag(
@@ -847,9 +967,20 @@ pub fn fatturapa_credit_note(
         ));
         xml.push_str(&tag("Quantita", &number_text(*quantity), ""));
         xml.push_str(&tag("PrezzoUnitario", &number_text(*unit_price), ""));
-        xml.push_str(&tag("PrezzoTotale", &money(*total, 8), ""));
+        if !discount_percent.is_zero() || !discount_amount.is_zero() {
+            xml.push_str("<ScontoMaggiorazione>");
+            xml.push_str(&tag("Tipo", "SC", ""));
+            if !discount_percent.is_zero() {
+                xml.push_str(&tag("Percentuale", &money(*discount_percent, 2), ""));
+            }
+            if !discount_amount.is_zero() {
+                xml.push_str(&tag("Importo", &money(*discount_amount, 2), ""));
+            }
+            xml.push_str("</ScontoMaggiorazione>");
+        }
+        xml.push_str(&tag("PrezzoTotale", &money(*total, 2), ""));
         xml.push_str(&tag("AliquotaIVA", &rate_text(*line_rate), ""));
-        if let Some(n) = nat_of(&vat_category, *line_rate) {
+        if let Some(n) = natura.as_deref() {
             xml.push_str(&tag("Natura", n, ""));
         }
         xml.push_str("</DettaglioLinee>");
@@ -864,15 +995,20 @@ pub fn fatturapa_credit_note(
             .collect()
     };
     for (row_rate, taxable, tax) in rows {
+        let riep_natura = if vat_category == "S" {
+            None
+        } else {
+            category_natura(&vat_category, row_rate)
+        };
         xml.push_str("<DatiRiepilogo>");
         xml.push_str(&tag("AliquotaIVA", &rate_text(row_rate), ""));
-        if let Some(n) = nat_of(&vat_category, row_rate) {
+        if let Some(n) = riep_natura {
             xml.push_str(&tag("Natura", n, ""));
         }
         xml.push_str(&tag("ImponibileImporto", &money(taxable, d), ""));
         xml.push_str(&tag("Imposta", &money(tax, d), ""));
         xml.push_str(&tag("EsigibilitaIVA", "I", ""));
-        if !rif_norm.trim().is_empty() && nat_of(&vat_category, row_rate).is_some() {
+        if !rif_norm.trim().is_empty() && riep_natura.is_some() {
             xml.push_str(&tag(
                 "RiferimentoNormativo",
                 &rif_norm.chars().take(100).collect::<String>(),
@@ -882,7 +1018,7 @@ pub fn fatturapa_credit_note(
         xml.push_str("</DatiRiepilogo>");
     }
     xml.push_str("</DatiBeniServizi>");
-    let iban = setting("company_iban");
+    let iban = setting("company_iban")?;
     if !iban.trim().is_empty() {
         xml.push_str("<DatiPagamento>");
         xml.push_str(&tag("CondizioniPagamento", "TP02", ""));

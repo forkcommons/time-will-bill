@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useSearchParams } from "react-router";
 import {
   api, Card, Data, DataTable, DateText, Grid, LinkButton, Money, PageHead, Stack, StatTile, t, useLive, useSettings,
   type Page,
@@ -9,7 +10,16 @@ import type { Payment, PaymentStats } from "./types/index.ts";
 export default function PaymentList() {
   const client = useQueryClient();
   const settings = useSettings();
-  const stats = useQuery({ queryKey: ["payments", "stats"], queryFn: () => api.get<PaymentStats>(`${paymentsApi}/stats`) });
+  const [address] = useSearchParams();
+  const filters = Object.fromEntries(
+    ["status", "method", "date_from", "date_to", "invoice_id"]
+      .map((name) => [name, address.get(name) ?? ""])
+      .filter(([, value]) => value !== ""),
+  );
+  const stats = useQuery({
+    queryKey: ["payments", "stats", filters],
+    queryFn: () => api.get<PaymentStats>(`${paymentsApi}/stats`, filters),
+  });
   useLive("payment.", () => {
     void client.invalidateQueries({ queryKey: ["payments"] });
   });

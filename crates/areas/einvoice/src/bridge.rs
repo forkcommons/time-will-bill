@@ -566,23 +566,24 @@ fn drop_attachment_refs(ubl_xml: &str) -> String {
 }
 
 fn collapse_between_tags(text: &str) -> String {
-    let bytes = text.as_bytes();
     let mut out = String::with_capacity(text.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        let c = bytes[i] as char;
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
         out.push(c);
         if c == '>' {
-            let mut j = i + 1;
-            while j < bytes.len() && (bytes[j] as char).is_ascii_whitespace() {
-                j += 1;
+            // Look past whitespace after a tag; a following `<` starts the next tag.
+            let mut look = chars.clone();
+            while let Some(&next) = look.peek() {
+                if next.is_whitespace() {
+                    look.next();
+                } else {
+                    break;
+                }
             }
-            if j < bytes.len() && bytes[j] == b'<' {
-                i = j;
-                continue;
+            if look.peek() == Some(&'<') {
+                chars = look;
             }
         }
-        i += 1;
     }
     out
 }
@@ -957,8 +958,8 @@ impl LetsPeppolProvider {
     }
 
     async fn access_token(&self, app: &App) -> std::result::Result<String, ProviderError> {
-        if let Some((token, at)) = self.token.lock().unwrap_or_else(|e| e.into_inner()).clone()
-            && at.elapsed().as_secs() < 300
+        if let Some((token, expires_at)) = self.token.lock().unwrap_or_else(|e| e.into_inner()).clone()
+            && Instant::now() < expires_at
         {
             return Ok(token);
         }
@@ -1004,15 +1005,11 @@ impl LetsPeppolProvider {
             })
             .unwrap_or(300.0)
             .max(30.0);
-        *self.token.lock().unwrap_or_else(|e| e.into_inner()) =
-            Some((token.clone(), Instant::now()));
-        // The stored instant is when it was made; a token lives `ttl` seconds.
-        // Keep the effective expiry in a second slot by sleeping logic: use ttl capped at 290s.
-        if ttl < 300.0 {
-            // Mark the start earlier so that the token is renewed after its shorter life.
-            let started = Instant::now() - std::time::Duration::from_secs((300.0 - ttl) as u64);
-            *self.token.lock().unwrap_or_else(|e| e.into_inner()) = Some((token.clone(), started));
-        }
+        // The stored instant is when the token ends; checked math never panics on a fresh host.
+        let expires_at = Instant::now()
+            .checked_add(std::time::Duration::from_secs_f64(ttl))
+            .unwrap_or_else(Instant::now);
+        *self.token.lock().unwrap_or_else(|e| e.into_inner()) = Some((token.clone(), expires_at));
         Ok(token)
     }
 

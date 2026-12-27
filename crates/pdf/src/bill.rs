@@ -255,8 +255,10 @@ pub(crate) fn bill_document(
     let stamp = doc.stamp_text().map(|text| {
         let (kind, color) = match doc.status {
             Some(BillStatus::Draft) => ("draft", "#6b7280"),
+            Some(BillStatus::Sent) => ("sent", "#17a2b8"),
             Some(BillStatus::Paid) => ("paid", "#15803d"),
             Some(BillStatus::Overdue) => ("overdue", "#b91c1c"),
+            Some(BillStatus::Cancelled) => ("cancelled", "#343a40"),
             Some(BillStatus::WrittenOff) => ("written_off", "#7f1d1d"),
             None => ("draft", "#6b7280"),
         };

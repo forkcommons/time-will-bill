@@ -140,7 +140,9 @@ pub async fn edit_screen(
 
 async fn delete_files(c: &Ctx, paths: Vec<String>) {
     for path in paths {
-        let _ = c.app.files().delete(&path).await;
+        if let Err(error) = c.app.files().delete(&path).await {
+            tracing::warn!("could not delete quote file {path}: {}", error.message);
+        }
     }
 }
 
@@ -329,10 +331,11 @@ pub async fn bulk_action(c: Ctx, Json(body): Json<Value>) -> Result<Json<Value>>
         return Err(Error::invalid("Invalid action"));
     }
     let action_for_tx = action.clone();
-    let (success_count, error_count) = c
+    let (success_count, error_count, removed_files) = c
         .write(move |tx| {
             let mut success = 0i64;
             let mut errors = 0i64;
+            let mut removed_files: Vec<String> = Vec::new();
             for id in ids {
                 let result = match action_for_tx.as_str() {
                     "duplicate" => store::visible(tx, &user, id)
@@ -344,7 +347,17 @@ pub async fn bulk_action(c: Ctx, Json(body): Json<Value>) -> Result<Json<Value>>
                             || q.status == rules::Status::Rejected
                             || q.status == rules::Status::Expired
                         {
-                            store::delete(tx, &user, id).map(|_| ())
+                            let mut paths: Vec<String> = {
+                                let mut stmt = tx.prepare(
+                                    "SELECT file_path FROM quote_attachments WHERE quote_id = ?1
+                                     UNION ALL SELECT file_path FROM quote_images WHERE quote_id = ?1",
+                                )?;
+                                let rows = stmt.query_map([id], |x| x.get::<_, String>(0))?;
+                                rows.collect::<twb_core::rusqlite::Result<_>>()?
+                            };
+                            store::delete(tx, &user, id).map(|_| ())?;
+                            removed_files.append(&mut paths);
+                            Ok(())
                         } else {
                             Err(Error::conflict("This quote cannot be deleted"))
                         }
@@ -355,9 +368,10 @@ pub async fn bulk_action(c: Ctx, Json(body): Json<Value>) -> Result<Json<Value>>
                     Err(_) => errors += 1,
                 }
             }
-            Ok((success, errors))
+            Ok((success, errors, removed_files))
         })
         .await?;
+    delete_files(&c, removed_files).await;
     let message = match action.as_str() {
         "duplicate" => format!("Duplicated {success_count} quote(s)"),
         "mark_sent" => format!("Marked {success_count} quote(s) as sent"),
@@ -395,6 +409,13 @@ pub struct PdfQuery {
 
 pub async fn pdf(c: Ctx, Path(id): Path<i64>, Query(q): Query<PdfQuery>) -> Result<Response> {
     let user = c.user()?;
+    if !user.see_prices() {
+        return Err(Error::new(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "You may not see prices, so the quote PDF cannot be downloaded.",
+        ));
+    }
     let currency = c
         .read(move |r| {
             let quote = store::visible(r, &user, id)?;
@@ -559,7 +580,9 @@ pub async fn upload_attachment(
             })),
         )),
         Err(e) => {
-            let _ = c.app.files().delete(&stored.path).await;
+            if let Err(cleanup) = c.app.files().delete(&stored.path).await {
+                tracing::warn!("could not delete the unsaved quote attachment: {}", cleanup.message);
+            }
             Err(e)
         }
     }
@@ -572,7 +595,6 @@ pub async fn download_attachment(c: Ctx, Path(attachment_id): Path<i64>) -> Resu
             let (attachment, path) = store::attachment_get(r, attachment_id)?;
             let quote = store::get(r, attachment.quote_id)?;
             let allowed = user.is_admin
-                || user.can("edit_quotes")
                 || quote.created_by == user.id
                 || (user.client_portal_enabled
                     && user.client_id == Some(quote.client_id)
@@ -594,7 +616,9 @@ pub async fn delete_attachment(c: Ctx, Path(attachment_id): Path<i64>) -> Result
     let (_, path) = c
         .write(move |tx| store::attachment_delete(tx, &user, attachment_id))
         .await?;
-    let _ = c.app.files().delete(&path).await;
+    if let Err(error) = c.app.files().delete(&path).await {
+        tracing::warn!("could not delete attachment file {path}: {}", error.message);
+    }
     Ok(Json(json!({"message": "Attachment deleted successfully"})))
 }
 
@@ -648,7 +672,9 @@ pub async fn upload_image(
             Json(json!({"success": true, "image": image})),
         )),
         Err(e) => {
-            let _ = c.app.files().delete(&stored.path).await;
+            if let Err(cleanup) = c.app.files().delete(&stored.path).await {
+                tracing::warn!("could not delete the unsaved quote image: {}", cleanup.message);
+            }
             Err(e)
         }
     }
@@ -679,7 +705,9 @@ pub async fn delete_image(c: Ctx, Path((id, image_id)): Path<(i64, i64)>) -> Res
             store::image_delete(tx, &user, id, image_id)
         })
         .await?;
-    let _ = c.app.files().delete(&path).await;
+    if let Err(error) = c.app.files().delete(&path).await {
+        tracing::warn!("could not delete quote image file {path}: {}", error.message);
+    }
     Ok(Json(json!({"success": true})))
 }
 
@@ -1146,7 +1174,14 @@ pub struct PreviewInput {
 }
 
 pub async fn layout_preview(c: Ctx, Json(input): Json<PreviewInput>) -> Result<Response> {
-    let _ = c.user()?;
+    let user = c.user()?;
+    if !user.see_prices() {
+        return Err(Error::new(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "You may not see prices, so the quote preview cannot be made.",
+        ));
+    }
     let size = rules::page_size(
         input
             .page_size
@@ -1183,7 +1218,14 @@ fn portal_client(c: &Ctx) -> Result<i64> {
 
 pub async fn portal_list(c: Ctx) -> Result<Json<Value>> {
     let client_id = portal_client(&c)?;
-    let quotes = c.read(move |r| store::of_client(r, client_id)).await?;
+    let quotes = c
+        .read(move |r| {
+            store::of_client(r, client_id)?
+                .iter()
+                .map(|q| store::portal_view(r, q))
+                .collect::<Result<Vec<_>>>()
+        })
+        .await?;
     Ok(Json(json!({"quotes": quotes})))
 }
 
@@ -1192,6 +1234,7 @@ pub async fn portal_get(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
     let (quote, attachments) = c
         .read(move |r| {
             let quote = store::visible_to_client(r, client_id, id)?;
+            let quote = store::portal_view(r, &quote)?;
             let attachments: Vec<_> = store::attachments_of(r, id)?
                 .into_iter()
                 .filter(|a| a.is_visible_to_client)
@@ -1209,7 +1252,7 @@ pub async fn portal_accept(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
             let quote = store::visible_to_client(tx, client_id, id)?;
             let quote = store::client_accept(tx, &quote)?;
             crate::email::client_accepted(tx, &quote, &quote.client_name, "Accepted")?;
-            Ok(quote)
+            store::portal_view(tx, &quote)
         })
         .await?;
     Ok(Json(json!({
@@ -1275,7 +1318,7 @@ pub async fn portal_sign(
                 ip.as_deref(),
             )?;
             crate::email::client_accepted(tx, &quote, &client_name, "Signed")?;
-            Ok(quote)
+            store::portal_view(tx, &quote)
         })
         .await?;
     Ok(Json(json!({
@@ -1301,7 +1344,7 @@ pub async fn portal_reject(
             let quote = store::visible_to_client(tx, client_id, id)?;
             let quote = store::client_reject(tx, &quote, reason.as_deref())?;
             crate::email::client_rejected(tx, &quote, &quote.client_name, reason.as_deref())?;
-            Ok(quote)
+            store::portal_view(tx, &quote)
         })
         .await?;
     Ok(Json(json!({

@@ -129,9 +129,9 @@ pub fn payment_status_of(paid: Dec4, total: Dec4) -> &'static str {
 // Stripe amounts
 // ---------------------------------------------------------------------------------------------
 
-const ZERO_DECIMAL: [&str; 14] = [
+const ZERO_DECIMAL: [&str; 15] = [
     "BIF", "CLP", "DJF", "GNF", "JPY", "KMF", "KRW", "MGA", "PYG", "RWF", "VND", "VUV", "XAF",
-    "XOF",
+    "XOF", "XPF",
 ];
 const THREE_DECIMAL: [&str; 5] = ["BHD", "JOD", "KWD", "OMR", "TND"];
 
@@ -230,7 +230,7 @@ body{{font-family:Arial,sans-serif;line-height:1.6;color:#333;max-width:600px;ma
 .row:last-child{{border-bottom:none}}.label{{color:#6b7280}}.value{{font-weight:500}}\
 </style></head><body>\
 <div class=\"header\"><h2>&#10003; Payment Received</h2><p>Thank you &#8212; your payment has been recorded.</p></div>\
-<div class=\"content\"><p>Dear {name},</p><p>We have received your payment. Here is your receipt:</p>\
+<div class=\"content\"><p>Dear {},</p><p>We have received your payment. Here is your receipt:</p>\
 <div class=\"receipt-details\"><div class=\"amount\">{} {}</div><div style=\"margin-top: 15px;\">\
 <div class=\"row\"><span class=\"label\">Invoice Number</span><span class=\"value\">{}</span></div>\
 <div class=\"row\"><span class=\"label\">Payment Date</span><span class=\"value\">{}</span></div>\
@@ -240,6 +240,7 @@ body{{font-family:Arial,sans-serif;line-height:1.6;color:#333;max-width:600px;ma
 <p>Thank you for your business!</p></div>\
 <div class=\"footer\"><p>This is an automated payment receipt. Please do not reply to this email.</p></div>\
 </body></html>",
+        esc_html(name),
         esc_html(&receipt.currency),
         esc_html(&receipt.amount),
         esc_html(&receipt.invoice_number),

@@ -23,6 +23,10 @@ const fn edit() -> Need {
     Need::admin_or("edit_quotes").token("write:quotes")
 }
 
+/// Price keys that a quote change still takes from a person without `see_prices`, as the old
+/// program's quote form did.
+const TYPED: &[&str] = &["unit_price", "discount_amount"];
+
 /// Price keys of a quote that the client portal shows to the client (their own quote).
 const PORTAL_PRICE: &[&str] = &[
     "subtotal",
@@ -69,6 +73,7 @@ pub fn area() -> Area {
         .settings(&[Setting::bool("ui_show_quotes", true, "Show Quotes").person()])
         .settings_page("quotes", &["ui_show_quotes"])
         .price_keys(&[
+            "discount_amount",
             "discount_value",
             "subtotal_after_discount",
             "accepted_value",
@@ -99,15 +104,21 @@ pub fn area() -> Area {
         .routes(|r| {
             // The old /api/v1/quotes doors and the screen actions.
             r.get("/api/v1/quotes", read(), api::list)
-                .post("/api/v1/quotes", write(), api::create)
+                .post("/api/v1/quotes", write().takes(TYPED), api::create)
                 .post("/api/v1/quotes/bulk-action", write(), api::bulk_action)
                 .get("/api/v1/quotes/{id}", read(), api::get)
-                .put("/api/v1/quotes/{id}", write(), api::update)
-                .patch("/api/v1/quotes/{id}", write(), api::update)
+                .put("/api/v1/quotes/{id}", write().takes(TYPED), api::update)
+                .patch(
+                    "/api/v1/quotes/{id}",
+                    write().takes(TYPED),
+                    api::update,
+                )
                 .delete("/api/v1/quotes/{id}", write(), api::delete_api)
                 .post(
                     "/api/v1/quotes/{id}/edit",
-                    Need::admin_or("edit_quotes").token("write:quotes"),
+                    Need::admin_or("edit_quotes")
+                        .token("write:quotes")
+                        .takes(TYPED),
                     api::edit_screen,
                 )
                 .post(
@@ -295,6 +306,8 @@ twb_core::export_types!(
     "quotes",
     store::Quote,
     store::QuoteItem,
+    store::PortalQuote,
+    store::PortalQuoteItem,
     store::QuoteTemplate,
     store::QuoteTemplateItem,
     store::QuoteVersion,

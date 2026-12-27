@@ -24,6 +24,11 @@ function presetFromProvider(provider: string): string {
   return "generic_custom";
 }
 
+/** Where the program answers its own built-in Peppol bridge. */
+function defaultBridgeBase(): string {
+  return `${window.location.origin}/api/v1/peppol-bridge`;
+}
+
 function stripSend(url: string): string {
   const trimmed = url.trim().replace(/\/+$/, "");
   return trimmed.toLowerCase().endsWith("/send") ? trimmed.slice(0, -"/send".length) : trimmed;
@@ -42,7 +47,7 @@ export default function Setup() {
   const initialPreset = presetFromProvider(view.settings.peppol_provider);
   const initial: Values = {
     bridge_preset: initialPreset,
-    bridge_base_url: stripSend(view.settings.peppol_access_point_url) || "http://peppol-bridge:8088",
+    bridge_base_url: stripSend(view.settings.peppol_access_point_url) || defaultBridgeBase(),
     bridge_token: "",
     provider_label: labelForPreset(initialPreset),
     sender_endpoint_id: view.settings.peppol_sender_endpoint_id,
@@ -67,7 +72,7 @@ export default function Setup() {
       ],
     },
     { name: "bridge_token", label: t("Bridge auth token (recommended)"), type: "password", help: t("Leave empty to keep the saved token.") },
-    { name: "bridge_base_url", label: t("Bridge base URL (from Time Will Bill container)"), type: "text", required: true, placeholder: t("http://peppol-bridge:8088") },
+    { name: "bridge_base_url", label: t("Bridge base URL (from Time Will Bill container)"), type: "text", required: true, placeholder: defaultBridgeBase() },
     { name: "provider_label", label: t("Provider label (stored for audit)"), type: "text" },
     { name: "sender_endpoint_id", label: t("Sender Endpoint ID"), type: "text", required: true, placeholder: t("e.g. 0208:BE0123456789") },
     { name: "sender_scheme_id", label: t("Sender Scheme ID"), type: "text", required: true, placeholder: t("e.g. 0208") },

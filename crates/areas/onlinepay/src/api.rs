@@ -173,7 +173,8 @@ pub async fn pay_page(c: Ctx, Path(id): Path<i64>) -> Result<Json<PayInfo>> {
     let info = c
         .read(move |r| {
             let invoice = store::invoice_visible(r, &user, id)?;
-            let outstanding = twb_bills::calc::open_amount(r, &invoice)?;
+            let open = twb_bills::calc::open_amount(r, &invoice)?;
+            let outstanding = twb_bills::math::owed(invoice.status(), open);
             let gateway = checkout::get_checkout_gateway(r, None)?;
             Ok(PayInfo {
                 invoice: PayInvoice {

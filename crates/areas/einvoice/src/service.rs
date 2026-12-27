@@ -63,40 +63,27 @@ fn number_before_sending(tx: &Tx, inv: &twb_bills::store::Invoice) -> Result<boo
     }
 }
 
-/// Issue a draft that is about to be sent. `Ok(None)` when there is nothing to do or it worked,
-/// `Ok(Some(message))` when issuing failed.
+/// Issue a draft that is about to be sent. A number problem comes back as the bills area's
+/// 409 error (with `reason` and `number_error`), so the caller can confirm a duplicate number.
 async fn issue_before_sending(
     app: &App,
     user_id: Option<i64>,
     invoice_id: i64,
-) -> Result<Option<String>> {
+    confirm: Option<&str>,
+) -> Result<()> {
+    let confirm = confirm.map(str::to_owned);
     write_as(app, user_id, move |tx| {
         let inv = twb_bills::store::get(tx, invoice_id)?;
         if !number_before_sending(tx, &inv)? {
-            return Ok(None);
+            return Ok(());
         }
         let change = twb_bills::status::StatusChange {
             new_status: "issued".to_owned(),
+            confirm_duplicate_printed_number: confirm,
             ..Default::default()
         };
-        match twb_bills::status::set(tx, invoice_id, &change) {
-            Ok(_) => Ok(None),
-            Err(e) => {
-                let number_error = e
-                    .extra
-                    .get("number_error")
-                    .map(|v| match v {
-                        Value::String(s) => s.clone(),
-                        other => other.to_string(),
-                    })
-                    .unwrap_or_default();
-                if number_error.is_empty() {
-                    Ok(Some(e.message))
-                } else {
-                    Ok(Some(number_error))
-                }
-            }
-        }
+        twb_bills::status::set(tx, invoice_id, &change)?;
+        Ok(())
     })
     .await
 }
@@ -124,26 +111,20 @@ pub async fn invoice_context(app: &App, invoice_id: i64) -> Result<InvoiceContex
     .await
 }
 
-fn mark_invoice_sent(
-    app: &App,
-    user_id: Option<i64>,
-    invoice_id: i64,
-) -> impl std::future::Future<Output = ()> {
+async fn mark_invoice_sent(app: &App, user_id: Option<i64>, invoice_id: i64) -> Result<()> {
     let app = app.clone();
-    async move {
-        let _ = write_as(&app, user_id, move |tx| {
-            let inv = twb_bills::store::get(tx, invoice_id)?;
-            if matches!(inv.status.as_str(), "draft" | "issued") {
-                let change = twb_bills::status::StatusChange {
-                    new_status: "sent".to_owned(),
-                    ..Default::default()
-                };
-                let _ = twb_bills::status::set(tx, invoice_id, &change);
-            }
-            Ok(())
-        })
-        .await;
-    }
+    write_as(&app, user_id, move |tx| {
+        let inv = twb_bills::store::get(tx, invoice_id)?;
+        if matches!(inv.status.as_str(), "draft" | "issued") {
+            let change = twb_bills::status::StatusChange {
+                new_status: "sent".to_owned(),
+                ..Default::default()
+            };
+            twb_bills::status::set(tx, invoice_id, &change)?;
+        }
+        Ok(())
+    })
+    .await
 }
 
 fn value_text(value: Option<&Value>) -> Option<String> {
@@ -275,12 +256,11 @@ pub async fn refresh_transmission_status(app: &App, tx_id: i64) -> Result<Value>
     if folder.as_deref() == Some("failed") && tx.status != "failed" {
         let reasons = failure_reasons(&rules);
         let message = format!("Access point validation/delivery failed: {reasons}");
-        let _ = app
-            .write(move |tx_db| {
-                records::peppol_mark_failed(tx_db, tx_id, &message, None)?;
-                Ok(())
-            })
-            .await;
+        app.write(move |tx_db| {
+            records::peppol_mark_failed(tx_db, tx_id, &message, None)?;
+            Ok(())
+        })
+        .await?;
     }
     Ok(json!({"folder": folder, "fatal_rules": rules}))
 }
@@ -290,15 +270,9 @@ pub async fn send_peppol(
     app: &App,
     user_id: Option<i64>,
     invoice_id: i64,
+    confirm: Option<&str>,
 ) -> Result<PeppolOutcome> {
-    if let Some(message) = issue_before_sending(app, user_id, invoice_id).await? {
-        return Ok(PeppolOutcome {
-            success: false,
-            message,
-            pdf_status: "not_attempted".to_owned(),
-            ..PeppolOutcome::default()
-        });
-    }
+    issue_before_sending(app, user_id, invoice_id, confirm).await?;
     let ctx = invoice_context(app, invoice_id).await?;
     let mut outcome = PeppolOutcome {
         pdf_status: "not_attempted".to_owned(),
@@ -331,12 +305,10 @@ pub async fn send_peppol(
     // The human-readable PDF as attachment (BG-24).
     let embed_pdf = app
         .read(|r| r.setting::<bool>("peppol_embed_invoice_pdf"))
-        .await
-        .unwrap_or(true);
+        .await?;
     let max_mb = app
         .read(|r| r.setting::<i64>("peppol_embed_pdf_max_mb"))
-        .await
-        .unwrap_or(5)
+        .await?
         .max(0);
     let mut attachments: Vec<Attachment> = Vec::new();
     if !embed_pdf {
@@ -515,10 +487,13 @@ pub async fn send_peppol(
         Ok(resp) => resp,
         Err(_) => {
             let message = "Peppol send failed".to_owned();
-            let _ = write_as(app, user_id, move |tx| {
+            if let Err(mark) = write_as(app, user_id, move |tx| {
                 records::peppol_mark_failed(tx, tx_id, "PeppolTransportError", None)
             })
-            .await;
+            .await
+            {
+                tracing::warn!("could not mark Peppol transmission {tx_id} failed: {}", mark.message);
+            }
             outcome.message = message;
             return Ok(outcome);
         }
@@ -540,8 +515,7 @@ pub async fn send_peppol(
 
     let verify = app
         .read(|r| r.setting::<bool>("peppol_verify_after_send"))
-        .await
-        .unwrap_or(true);
+        .await?;
     let verified = if verify && message_id.is_some() && transport_mode != "native" {
         let ap_url = ctx.office.peppol_access_point_url.trim().to_owned();
         let token = {
@@ -564,10 +538,13 @@ pub async fn send_peppol(
         if folder.as_deref() == Some("failed") {
             let reasons = failure_reasons(&rules);
             let error_text = format!("Access point validation/delivery failed: {reasons}");
-            let _ = write_as(app, user_id, move |tx| {
+            if let Err(mark) = write_as(app, user_id, move |tx| {
                 records::peppol_mark_failed(tx, tx_id, &error_text, None)
             })
-            .await;
+            .await
+            {
+                tracing::warn!("could not mark Peppol transmission {tx_id} failed: {}", mark.message);
+            }
             outcome.message = format!("Peppol send FAILED at access point: {reasons}");
             outcome.success = false;
             return Ok(outcome);
@@ -583,19 +560,18 @@ pub async fn send_peppol(
         Some(_) => "Invoice accepted by access point; async validation/delivery still pending — verify with the peppol-status endpoint before assuming delivery".to_owned(),
         None => "Invoice sent via Peppol".to_owned(),
     };
-    mark_invoice_sent(app, user_id, invoice_id).await;
+    mark_invoice_sent(app, user_id, invoice_id).await?;
     Ok(outcome)
 }
 
 /// Send one invoice via SDI (FatturaPA).
-pub async fn send_sdi(app: &App, user_id: Option<i64>, invoice_id: i64) -> Result<SdiOutcome> {
-    if let Some(message) = issue_before_sending(app, user_id, invoice_id).await? {
-        return Ok(SdiOutcome {
-            success: false,
-            message,
-            ..SdiOutcome::default()
-        });
-    }
+pub async fn send_sdi(
+    app: &App,
+    user_id: Option<i64>,
+    invoice_id: i64,
+    confirm: Option<&str>,
+) -> Result<SdiOutcome> {
+    issue_before_sending(app, user_id, invoice_id, confirm).await?;
     let ctx = invoice_context(app, invoice_id).await?;
     if !ctx.office.sdi_enabled {
         return Ok(SdiOutcome {
@@ -638,10 +614,13 @@ pub async fn send_sdi(app: &App, user_id: Option<i64>, invoice_id: i64) -> Resul
         match fatturapa::build_fatturapa_xml(&ctx.data, &ctx.office, client, &progressivo) {
             Ok(v) => v,
             Err(_) => {
-                let _ = write_as(app, user_id, move |tx| {
+                if let Err(mark) = write_as(app, user_id, move |tx| {
                     records::sdi_mark_failed(tx, tx_id, "Failed to build FatturaPA XML", None)
                 })
-                .await;
+                .await
+                {
+                    tracing::warn!("could not mark SDI transmission {tx_id} failed: {}", mark.message);
+                }
                 return Ok(SdiOutcome {
                     success: false,
                     tx_id: Some(tx_id),
@@ -673,10 +652,13 @@ pub async fn send_sdi(app: &App, user_id: Option<i64>, invoice_id: i64) -> Resul
         Err(e) => {
             let message = e.message;
             let stored = message.clone();
-            let _ = write_as(app, user_id, move |tx| {
+            if let Err(mark) = write_as(app, user_id, move |tx| {
                 records::sdi_mark_failed(tx, tx_id, &stored, None)
             })
-            .await;
+            .await
+            {
+                tracing::warn!("could not mark SDI transmission {tx_id} failed: {}", mark.message);
+            }
             return Ok(SdiOutcome {
                 success: false,
                 tx_id: Some(tx_id),
@@ -701,10 +683,13 @@ pub async fn send_sdi(app: &App, user_id: Option<i64>, invoice_id: i64) -> Resul
         Ok(r) => r,
         Err(e) => {
             let stored = e.message;
-            let _ = write_as(app, user_id, move |tx| {
+            if let Err(mark) = write_as(app, user_id, move |tx| {
                 records::sdi_mark_failed(tx, tx_id, &stored, None)
             })
-            .await;
+            .await
+            {
+                tracing::warn!("could not mark SDI transmission {tx_id} failed: {}", mark.message);
+            }
             return Ok(SdiOutcome {
                 success: false,
                 tx_id: Some(tx_id),
@@ -736,7 +721,7 @@ pub async fn send_sdi(app: &App, user_id: Option<i64>, invoice_id: i64) -> Resul
         })
         .await?;
     }
-    mark_invoice_sent(app, user_id, invoice_id).await;
+    mark_invoice_sent(app, user_id, invoice_id).await?;
     Ok(SdiOutcome {
         success: true,
         tx_id: Some(tx_id),
@@ -901,6 +886,11 @@ pub fn peppol_compliance_warnings(
     let mut warnings = Vec::new();
     if !office.invoices_peppol_compliant {
         return warnings;
+    }
+    if office.company_tax_id.trim().is_empty() {
+        warnings.push(
+            "Company Tax ID (VAT) is missing in Admin → Settings → Company Branding.".to_owned(),
+        );
     }
     if office.peppol_sender_endpoint_id.trim().is_empty() {
         warnings.push(

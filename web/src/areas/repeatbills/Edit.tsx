@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router";
 import { api, Button, Card, ConfirmDelete, ErrorBox, Form, Loading, PageHead, Stack, t, useToast, type Values } from "../../kit";
-import { API, templateBody, templateFields, templateValues, type NamedChoice } from "./parts.tsx";
+import { API, templateBody, templateFields, templateValues } from "./parts.tsx";
 import type { RecurringInvoice } from "./types/index.ts";
 
 export default function RecurringInvoiceEdit() {
@@ -15,17 +15,14 @@ export default function RecurringInvoiceEdit() {
     queryKey: ["recurring-invoices", "one", id],
     queryFn: () => api.get<{ recurring_invoice: RecurringInvoice }>(`${API}/${id}`),
   });
-  const projects = useQuery({
-    queryKey: ["recurring-projects"],
-    queryFn: () => api.get<{ items: NamedChoice[] }>("/api/v1/projects", { status: "active", per_page: 100 }),
-  });
-  const clients = useQuery({
-    queryKey: ["recurring-clients"],
-    queryFn: () => api.get<{ clients: NamedChoice[] }>("/api/v1/clients/options"),
-  });
-  if (item.isPending || projects.isPending || clients.isPending) return <Loading />;
-  if (item.error ?? projects.error ?? clients.error) return <ErrorBox error={item.error ?? projects.error ?? clients.error} />;
+  if (item.isPending) return <Loading />;
+  if (item.error) return <ErrorBox error={item.error} />;
   const ri = item.data.recurring_invoice;
+  // The old edit page did not change the project or the client of a template.
+  const fields = templateFields([], []).filter((f) => f.name !== "project_id" && f.name !== "client_id");
+  const initial: Record<string, unknown> = { ...templateValues(ri, { next_run_date: ri.next_run_date }), is_active: ri.is_active };
+  delete initial.project_id;
+  delete initial.client_id;
   const save = async (values: Values) => {
     await api.put(`${API}/${ri.id}`, templateBody({ ...values }, { is_active: ri.is_active }));
     await client.invalidateQueries({ queryKey: ["recurring-invoices"] });
@@ -49,10 +46,10 @@ export default function RecurringInvoiceEdit() {
       <Card>
         <Form
           fields={[
-            ...templateFields(projects.data?.items ?? [], clients.data?.clients ?? []),
+            ...fields,
             { name: "is_active", label: t("Active"), type: "switch" },
           ]}
-          values={{ ...templateValues(ri, { next_run_date: ri.next_run_date }), is_active: ri.is_active }}
+          values={initial}
           submitLabel={t("Update Recurring Invoice")}
           onCancel={() => void navigate(`/recurring-invoices/${ri.id}`)}
           onSubmit={save}

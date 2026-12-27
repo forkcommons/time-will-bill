@@ -407,16 +407,17 @@ const MONTHS: [&str; 12] = [
 
 fn parse_iso_date(text: &str) -> Option<(i32, u32, u32)> {
     let t = text.trim();
-    if t.len() < 10 {
+    let chars: Vec<char> = t.chars().collect();
+    if chars.len() < 10 {
         return None;
     }
-    let bytes = t.as_bytes();
-    if bytes[4] != b'-' || bytes[7] != b'-' {
+    if chars[4] != '-' || chars[7] != '-' {
         return None;
     }
-    let year: i32 = t[0..4].parse().ok()?;
-    let month: u32 = t[5..7].parse().ok()?;
-    let day: u32 = t[8..10].parse().ok()?;
+    let part = |a: usize, b: usize| -> String { chars[a..b].iter().collect() };
+    let year: i32 = part(0, 4).parse().ok()?;
+    let month: u32 = part(5, 7).parse().ok()?;
+    let day: u32 = part(8, 10).parse().ok()?;
     if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
         return None;
     }
@@ -1219,30 +1220,36 @@ pub fn html_context(doc: &BillDoc, page_size: &str, has_logo: bool) -> Json {
         .iter()
         .enumerate()
         .map(|(i, t)| {
+            let second = crate::context::tax_is_second(t, i);
             json!({
-                "kind": if i == 0 { "first" } else { "second" },
+                "kind": if second { "second" } else { "first" },
                 "rate": num(t.rate.as_deref()),
                 "compound": t.compound,
-                "taxable": subtotal,
+                "taxable": t.taxable.as_deref().map(parse_number).unwrap_or(subtotal),
                 "amount": num(Some(&t.amount)),
             })
         })
         .collect();
     let tax_rows = tax_lines.clone();
+    let second_tax = doc
+        .taxes
+        .iter()
+        .enumerate()
+        .find(|(i, t)| crate::context::tax_is_second(t, *i))
+        .map(|(_, t)| t);
     let tax_rate = doc
         .taxes
-        .first()
-        .and_then(|t| t.rate.as_deref())
+        .iter()
+        .enumerate()
+        .find(|(i, t)| !crate::context::tax_is_second(t, *i))
+        .or_else(|| doc.taxes.first().map(|t| (0, t)))
+        .and_then(|(_, t)| t.rate.as_deref())
         .map(parse_number)
         .unwrap_or(0.0);
-    let tax2_rate = doc
-        .taxes
-        .get(1)
+    let tax2_rate = second_tax
         .and_then(|t| t.rate.as_deref())
         .map(parse_number);
-    let tax2_amount = doc
-        .taxes
-        .get(1)
+    let tax2_amount = second_tax
         .map(|t| num(Some(&t.amount)))
         .unwrap_or(0.0);
     let tax_amount = doc
@@ -1250,7 +1257,7 @@ pub fn html_context(doc: &BillDoc, page_size: &str, has_logo: bool) -> Json {
         .as_deref()
         .map(parse_number)
         .unwrap_or_else(|| doc.taxes.iter().map(|t| num(Some(&t.amount))).sum::<f64>());
-    let has_second_tax = doc.taxes.len() > 1;
+    let has_second_tax = second_tax.is_some();
     let discount = doc
         .discount
         .as_ref()
@@ -1303,8 +1310,10 @@ pub fn html_context(doc: &BillDoc, page_size: &str, has_logo: bool) -> Json {
         .unwrap_or_else(|| doc.issue_date.clone());
     let status = match doc.status {
         Some(crate::model::BillStatus::Draft) => "draft",
+        Some(crate::model::BillStatus::Sent) => "sent",
         Some(crate::model::BillStatus::Paid) => "paid",
         Some(crate::model::BillStatus::Overdue) => "overdue",
+        Some(crate::model::BillStatus::Cancelled) => "cancelled",
         Some(crate::model::BillStatus::WrittenOff) => "written off",
         None => match doc.kind {
             crate::model::BillKind::Quote => "draft",
@@ -1336,7 +1345,7 @@ pub fn html_context(doc: &BillDoc, page_size: &str, has_logo: bool) -> Json {
         "subtotal": subtotal,
         "tax_rate": tax_rate,
         "tax2_rate": tax2_rate,
-        "tax2_compound": has_second_tax && doc.taxes[1].compound,
+        "tax2_compound": second_tax.is_some_and(|t| t.compound),
         "tax_amount": tax_amount,
         "tax2_amount": tax2_amount,
         "total_amount": total,
@@ -1439,11 +1448,12 @@ fn root_tax_lines(doc: &BillDoc) -> Vec<Json> {
         .iter()
         .enumerate()
         .map(|(i, t)| {
+            let second = crate::context::tax_is_second(t, i);
             json!({
-                "kind": if i == 0 { "first" } else { "second" },
+                "kind": if second { "second" } else { "first" },
                 "rate": num(t.rate.as_deref()),
                 "compound": t.compound,
-                "taxable": subtotal,
+                "taxable": t.taxable.as_deref().map(parse_number).unwrap_or(subtotal),
                 "amount": num(Some(&t.amount)),
             })
         })

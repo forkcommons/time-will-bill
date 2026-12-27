@@ -2,6 +2,7 @@
 
 use roxmltree::Node;
 use serde::Serialize;
+use twb_core::rusqlite::OptionalExtension;
 use serde_json::{Value, json};
 use twb_core::http::Request;
 use twb_core::{App, Date, Dec4};
@@ -40,18 +41,33 @@ fn text_of(node: Node<'_, '_>) -> Option<String> {
 
 fn parse_date(value: &str) -> Option<String> {
     let text = value.trim();
-    if text.len() >= 10
-        && let Ok(d) = Date::parse(&text[..10])
+    // Take the first characters, never bytes: an outside document may carry a multibyte letter.
+    let first10: String = text.chars().take(10).collect();
+    if first10.chars().count() == 10
+        && let Ok(d) = Date::parse(&first10)
     {
         return Some(d.to_string());
     }
-    if text.len() >= 8 {
-        let raw = &text[..8];
-        if let (Ok(y), Ok(m), Ok(day)) = (
-            raw[..4].parse::<i32>(),
-            raw[4..6].parse::<u32>(),
-            raw[6..8].parse::<u32>(),
-        ) && let Ok(d) = Date::new(y, m, day)
+    let first8: String = text.chars().take(8).collect();
+    if first8.chars().count() == 8 {
+        let all_digits = first8.chars().all(|c| c.is_ascii_digit());
+        if all_digits
+            && let (Ok(y), Ok(m), Ok(day)) = (
+                first8.chars().take(4).collect::<String>().parse::<i32>(),
+                first8
+                    .chars()
+                    .skip(4)
+                    .take(2)
+                    .collect::<String>()
+                    .parse::<u32>(),
+                first8
+                    .chars()
+                    .skip(6)
+                    .take(2)
+                    .collect::<String>()
+                    .parse::<u32>(),
+            )
+            && let Ok(d) = Date::new(y, m, day)
         {
             return Some(d.to_string());
         }
@@ -330,7 +346,7 @@ pub async fn poll_and_import(app: &App, size: i64) -> Value {
             Ok(()) => {
                 acked = ack_ids.len() as i64;
                 let ids_for_mark = ack_ids.clone();
-                let _ = app
+                if let Err(e) = app
                     .write(move |tx| {
                         for external_id in &ids_for_mark {
                             let id: Option<i64> = tx
@@ -339,7 +355,7 @@ pub async fn poll_and_import(app: &App, size: i64) -> Value {
                                     [external_id],
                                     |x| x.get(0),
                                 )
-                                .ok();
+                                .optional()?;
                             if let Some(id) = id {
                                 let status: String = tx.query_row(
                                     "SELECT status FROM peppol_inbound_documents WHERE id = ?1",
@@ -353,7 +369,10 @@ pub async fn poll_and_import(app: &App, size: i64) -> Value {
                         }
                         Ok(())
                     })
-                    .await;
+                    .await
+                {
+                    errors.push(format!("ack mark: {}", e.message));
+                }
             }
             Err(e) => errors.push(format!("ack: {e}")),
         }

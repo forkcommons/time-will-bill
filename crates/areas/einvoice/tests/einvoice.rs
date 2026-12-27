@@ -1525,12 +1525,12 @@ async fn inbound_poll_stores_matches_and_hides_the_amount_without_see_prices() {
     let detail = member.get(&format!("/api/v1/peppol-inbox/{doc_id}")).await;
     assert_eq!(detail.status, 200, "{}", detail.json);
     assert!(detail.json["document"]["total_amount"].is_null());
-    assert!(
-        detail.json["document"]["ubl_xml"]
-            .as_str()
-            .unwrap_or("")
-            .contains("SUP-42")
-    );
+    assert!(detail.json["document"]["ubl_xml"].is_null(), "{}", detail.json);
+    // The XML file with amounts is refused without see_prices.
+    let denied = member
+        .get(&format!("/api/v1/peppol-inbox/{doc_id}/ubl"))
+        .await;
+    assert_eq!(denied.status, 403, "{}", denied.json);
     // Admin sees the amount.
     let admin_list = admin.get("/api/v1/peppol-inbox?status=acknowledged").await;
     assert_eq!(admin_list.json["items"][0]["total_amount"], 121);

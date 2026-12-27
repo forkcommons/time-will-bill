@@ -41,14 +41,26 @@ pub fn import_payment(tx: &Tx, new: &ImportPayment) -> Result<Payment> {
         .filter(|s| !s.is_empty())
         .unwrap_or("completed");
     let created_at = new.created_at.unwrap_or_else(|| tx.now());
-    let net_amount = new.net_amount.or(Some(new.amount));
+    let decimals = twb_core::currency_decimals(
+        new.currency
+            .as_deref()
+            .filter(|c| !c.trim().is_empty())
+            .unwrap_or(inv.currency_code.as_str()),
+    );
+    let amount = new.amount.round_to(decimals)?;
+    let gateway_fee = new.gateway_fee.map(|fee| fee.round_to(decimals)).transpose()?;
+    let net_amount = new
+        .net_amount
+        .map(|net| net.round_to(decimals))
+        .transpose()?
+        .or(Some(amount));
     tx.execute(
         "INSERT INTO payments (invoice_id, amount, currency, payment_date, method, reference, notes,
              status, received_by, gateway_transaction_id, gateway_fee, net_amount, created_at, updated_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13)",
         params![
             new.invoice_id,
-            new.amount,
+            amount,
             new.currency,
             new.payment_date,
             new.method,
@@ -57,7 +69,7 @@ pub fn import_payment(tx: &Tx, new: &ImportPayment) -> Result<Payment> {
             status,
             new.received_by,
             new.gateway_transaction_id,
-            new.gateway_fee,
+            gateway_fee,
             net_amount,
             created_at
         ],

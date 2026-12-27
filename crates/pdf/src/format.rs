@@ -192,7 +192,7 @@ pub(crate) fn eval_to_value(text: &str, context: &Value) -> Option<Value> {
         .unwrap_or(trimmed)
         .trim();
     let tokens = tokenize(inner).ok()?;
-    let mut parser = Parser { tokens, pos: 0 };
+    let mut parser = Parser::new(tokens);
     let expr = parser.parse_expr().ok()?;
     if parser.pos != parser.tokens.len() {
         return None;
@@ -202,7 +202,7 @@ pub(crate) fn eval_to_value(text: &str, context: &Value) -> Option<Value> {
 
 fn eval_str(text: &str, context: &Value) -> Result<Value, ()> {
     let tokens = tokenize(text)?;
-    let mut parser = Parser { tokens, pos: 0 };
+    let mut parser = Parser::new(tokens);
     let expr = parser.parse_expr()?;
     if parser.pos != parser.tokens.len() {
         return Err(());
@@ -268,11 +268,17 @@ enum Tok {
     Ge,
 }
 
+/// The most tokens one expression may have; longer text is refused.
+const MAX_TOKENS: usize = 512;
+
 fn tokenize(src: &str) -> Result<Vec<Tok>, ()> {
     let mut out = Vec::new();
     let chars: Vec<char> = src.chars().collect();
     let mut i = 0;
     while i < chars.len() {
+        if out.len() >= MAX_TOKENS {
+            return Err(());
+        }
         let c = chars[i];
         if c.is_whitespace() {
             i += 1;
@@ -413,12 +419,37 @@ enum Expr {
     Cond(Box<Expr>, Box<Expr>, Box<Expr>),
 }
 
+/// The deepest nesting of parentheses, lists, calls and `not`/`-` one expression may have.
+const MAX_DEPTH: usize = 64;
+
 struct Parser {
     tokens: Vec<Tok>,
     pos: usize,
+    depth: usize,
 }
 
 impl Parser {
+    fn new(tokens: Vec<Tok>) -> Self {
+        Self {
+            tokens,
+            pos: 0,
+            depth: 0,
+        }
+    }
+
+    fn enter(&mut self) -> Result<(), ()> {
+        self.depth += 1;
+        if self.depth > MAX_DEPTH {
+            Err(())
+        } else {
+            Ok(())
+        }
+    }
+
+    fn leave(&mut self) {
+        self.depth = self.depth.saturating_sub(1);
+    }
+
     fn peek(&self) -> Option<&Tok> {
         self.tokens.get(self.pos)
     }
@@ -445,6 +476,13 @@ impl Parser {
     }
 
     fn parse_expr(&mut self) -> Result<Expr, ()> {
+        self.enter()?;
+        let result = self.parse_expr_inner();
+        self.leave();
+        result
+    }
+
+    fn parse_expr_inner(&mut self) -> Result<Expr, ()> {
         let then = self.parse_or()?;
         if self.eat_ident("if") {
             let cond = self.parse_or()?;
@@ -483,7 +521,10 @@ impl Parser {
 
     fn parse_not(&mut self) -> Result<Expr, ()> {
         if self.eat_ident("not") {
-            Ok(Expr::UnaryNot(Box::new(self.parse_not()?)))
+            self.enter()?;
+            let inner = self.parse_not();
+            self.leave();
+            Ok(Expr::UnaryNot(Box::new(inner?)))
         } else {
             self.parse_compare()
         }
@@ -562,7 +603,10 @@ impl Parser {
     fn parse_unary(&mut self) -> Result<Expr, ()> {
         if matches!(self.peek(), Some(Tok::Minus)) {
             self.pos += 1;
-            return Ok(Expr::Neg(Box::new(self.parse_unary()?)));
+            self.enter()?;
+            let inner = self.parse_unary();
+            self.leave();
+            return Ok(Expr::Neg(Box::new(inner?)));
         }
         self.parse_postfix()
     }
@@ -1229,5 +1273,22 @@ mod tests {
         let items = eval_to_value("{{ invoice.items }}", &ctx).unwrap();
         assert_eq!(items.as_array().unwrap().len(), 2);
         assert_eq!(eval_to_value("invoice.items", &ctx).unwrap()[0], "a");
+    }
+
+    #[test]
+    fn a_deep_or_long_expression_is_refused_without_overflow() {
+        let ctx = json!({"invoice": {"number": "42"}});
+        let deep = format!("{{{{ {}1{} }}}}", "(".repeat(200), ")".repeat(200));
+        assert_eq!(render_template(&deep, &ctx), deep);
+        let nots = format!("{{{{ {}true }}}}", "not ".repeat(200));
+        assert_eq!(render_template(&nots, &ctx), nots);
+        let long = format!("{{{{ {} }}}}", vec!["1"; 600].join(" + "));
+        assert_eq!(render_template(&long, &ctx), long);
+        assert!(eval_to_value(&deep, &ctx).is_none());
+        // A normal nested expression still works.
+        assert_eq!(
+            render_template("{{ (1 + 2) + ((3 + 4)) }}", &ctx),
+            "10"
+        );
     }
 }

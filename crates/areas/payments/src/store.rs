@@ -179,6 +179,13 @@ pub fn create(tx: &Tx, user: &User, new: NewPayment) -> Result<Created> {
         ))
         .with("code", "invoice_cancelled"));
     }
+    if inv.status == "written_off" {
+        return Err(Error::conflict(format!(
+            "Invoice {} is written off; payments cannot be recorded on it",
+            inv.invoice_number
+        ))
+        .with("code", "invoice_written_off"));
+    }
     if new.amount <= Dec4::ZERO {
         return Err(Error::field("amount", "Amount must be greater than zero"));
     }
@@ -196,11 +203,20 @@ pub fn create(tx: &Tx, user: &User, new: NewPayment) -> Result<Created> {
         None => tx.today_for(user)?,
     };
     let currency = text_opt(new.currency.as_deref()).unwrap_or_else(|| inv.currency_code.clone());
+    let decimals = twb_core::currency_decimals(&currency);
+    let amount = new.amount.round_to(decimals)?;
+    if amount <= Dec4::ZERO {
+        return Err(Error::field("amount", "Amount must be greater than zero"));
+    }
+    let gateway_fee = match new.gateway_fee {
+        Some(fee) => Some(fee.round_to(decimals)?),
+        None => None,
+    };
     let method = text_opt(new.method.as_deref());
     let reference = text_opt(new.reference.as_deref());
     let notes = text_opt(new.notes.as_deref());
     let gateway_transaction_id = text_opt(new.gateway_transaction_id.as_deref());
-    if let Some(fee) = new.gateway_fee
+    if let Some(fee) = gateway_fee
         && fee.is_negative()
     {
         return Err(Error::field(
@@ -208,16 +224,16 @@ pub fn create(tx: &Tx, user: &User, new: NewPayment) -> Result<Created> {
             "Gateway fee cannot be negative",
         ));
     }
-    let net_amount = rules::net_amount(new.amount, new.gateway_fee)?;
+    let net_amount = rules::net_amount(amount, gateway_fee)?;
     let received_by = new.received_by.or(Some(user.id));
     let now = tx.now();
 
     let warning = if status == "completed" {
         let outstanding = calc::open_amount(tx, &inv)?;
-        if !outstanding.is_negative() && new.amount > outstanding {
+        if !outstanding.is_negative() && amount > outstanding {
             Some(format!(
                 "Payment of {} exceeds outstanding amount of {}; invoice will be marked overpaid.",
-                new.amount, outstanding
+                amount, outstanding
             ))
         } else {
             None
@@ -232,7 +248,7 @@ pub fn create(tx: &Tx, user: &User, new: NewPayment) -> Result<Created> {
          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?13)",
         params![
             new.invoice_id,
-            new.amount,
+            amount,
             currency,
             payment_date,
             method,
@@ -241,7 +257,7 @@ pub fn create(tx: &Tx, user: &User, new: NewPayment) -> Result<Created> {
             status,
             received_by,
             gateway_transaction_id,
-            new.gateway_fee,
+            gateway_fee,
             net_amount,
             now
         ],
@@ -327,9 +343,32 @@ pub struct PaymentChange {
 pub fn update(tx: &Tx, _user: &User, id: i64, change: PaymentChange) -> Result<Payment> {
     let before = get(tx, id)?;
     let inv = bills_store::get(tx, before.invoice_id)?;
+    if matches!(inv.status.as_str(), "cancelled" | "written_off") {
+        return Err(Error::conflict(format!(
+            "Invoice {} is {}; payments cannot be changed on it",
+            inv.invoice_number, inv.status
+        ))
+        .with(
+            "code",
+            if inv.status == "cancelled" {
+                "invoice_cancelled"
+            } else {
+                "invoice_written_off"
+            },
+        ));
+    }
     let old_status = before.status.clone();
     let was_completed = old_status == "completed";
-    let amount = change.amount.unwrap_or(before.amount);
+    let currency = match change.currency {
+        Some(text) => text_opt(Some(&text)),
+        None => before.currency.clone(),
+    };
+    let decimals = twb_core::currency_decimals(
+        currency
+            .as_deref()
+            .unwrap_or(inv.currency_code.as_str()),
+    );
+    let amount = change.amount.unwrap_or(before.amount).round_to(decimals)?;
     if amount <= Dec4::ZERO {
         return Err(Error::field("amount", "Amount must be greater than zero"));
     }
@@ -341,10 +380,6 @@ pub fn update(tx: &Tx, _user: &User, id: i64, change: PaymentChange) -> Result<P
     {
         Some(text) => rules::parse_status(text)?,
         None => before.status.clone(),
-    };
-    let currency = match change.currency {
-        Some(text) => text_opt(Some(&text)),
-        None => before.currency.clone(),
     };
     let payment_date = change.payment_date.unwrap_or(before.payment_date);
     let method = match change.method {
@@ -364,7 +399,7 @@ pub fn update(tx: &Tx, _user: &User, id: i64, change: PaymentChange) -> Result<P
         None => before.gateway_transaction_id.clone(),
     };
     let gateway_fee = match change.gateway_fee {
-        Some(value) => value,
+        Some(value) => value.map(|fee| fee.round_to(decimals)).transpose()?,
         None => before.gateway_fee,
     };
     if let Some(fee) = gateway_fee
@@ -518,9 +553,11 @@ pub fn page(
         from: FROM,
         sort: &[
             ("date", "p.payment_date"),
+            ("payment_date", "p.payment_date"),
             ("status", "p.status"),
             ("method", "p.method"),
             ("invoice", "i.invoice_number"),
+            ("invoice_number", "i.invoice_number"),
             ("created", "p.created_at"),
         ],
         price_sort: &[("amount", "p.amount")],
