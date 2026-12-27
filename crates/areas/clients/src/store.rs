@@ -802,7 +802,10 @@ pub fn update(tx: &Tx, user: &User, id: i64, edit: ClientEdit) -> Result<(Client
 /// The projects area does the write inside this transaction (`on_in_tx`).
 pub fn cascade_projects_non_billable(tx: &Tx, client_id: i64) -> Result<usize> {
     let answer = tx.in_tx("client.non_billable", json!({"client_id": client_id}))?;
-    Ok(answer.as_u64().unwrap_or(0) as usize)
+    let count = answer
+        .as_u64()
+        .ok_or_else(|| Error::internal("client.non_billable answered no count"))?;
+    Ok(count as usize)
 }
 
 pub fn set_status(tx: &Tx, user: &User, id: i64, status: ClientStatus) -> Result<Client> {

@@ -29,4 +29,9 @@ quick-xml = "0.38"
 [dev-dependencies]
 twb-core = { workspace = true, features = ["testing"] }
 twb-settings = { path = "../settings" }
+twb-apikeys = { path = "../apikeys" }
+twb-notes = { path = "../notes" }
+twb-stock = { path = "../stock" }
+twb-bills = { path = "../bills" }
+twb-chat = { path = "../chat" }
 tokio.workspace = true

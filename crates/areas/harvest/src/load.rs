@@ -678,6 +678,10 @@ fn load_cost_rates(tx: &Tx, ctx: &mut Context) -> Result<()> {
         existing.insert(row?);
     }
     drop(q);
+    let has_entries: bool =
+        tx.query_row("SELECT EXISTS (SELECT 1 FROM time_entries)", [], |r| {
+            r.get(0)
+        })?;
     for row in &raw {
         let Some(user_harvest_id) = id_str(row.get("_user_id")) else {
             continue;
@@ -700,7 +704,11 @@ fn load_cost_rates(tx: &Tx, ctx: &mut Context) -> Result<()> {
         if existing.contains(&(user_id, Some(start_date))) {
             continue;
         }
-        twb_prices::costs::import_cost_rate(tx, user_id, amount, Some(start_date))?;
+        if !has_entries {
+            twb_prices::costs::set_cost_rate(tx, user_id, amount, Some(start_date), false)?;
+        } else {
+            twb_prices::costs::import_cost_rate(tx, user_id, amount, Some(start_date))?;
+        }
         existing.insert((user_id, Some(start_date)));
     }
     Ok(())

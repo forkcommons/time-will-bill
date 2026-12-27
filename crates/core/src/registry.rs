@@ -393,6 +393,21 @@ pub type SettingsSaved = fn(&Tx, &str, &serde_json::Map<String, serde_json::Valu
 /// One step another area adds inside the transaction of a project delete: `(tx, project id)`.
 /// The `tasks` area deletes the tasks and milestones; the `chat` area clears its project channel.
 pub type ProjectDelete = fn(&Tx, i64) -> Result<()>;
+
+#[derive(Clone, Copy)]
+pub(crate) struct ProjectDeleteHook {
+    pub name: &'static str,
+    pub run: ProjectDelete,
+}
+
+impl ProjectDeleteHook {
+    pub fn matches(&self, name: &str) -> bool {
+        match self.name.strip_suffix('*') {
+            Some(start) => name.starts_with(start),
+            None => name == self.name,
+        }
+    }
+}
 /// One step another area adds inside the transaction of a project copy:
 /// `(tx, source project id, new project id, actor id)`.
 pub type ProjectCopy = fn(&Tx, i64, i64, i64) -> Result<()>;
@@ -600,7 +615,7 @@ pub struct Area {
     logout_target: Option<LogoutTarget>,
     save_note: Option<SaveNote>,
     settings_saved: Option<SettingsSaved>,
-    project_deletes: Vec<ProjectDelete>,
+    project_deletes: Vec<ProjectDeleteHook>,
     project_copies: Vec<ProjectCopy>,
     in_tx: Vec<InTxHook>,
     ai: Option<AiHook>,
@@ -637,15 +652,18 @@ impl Area {
 
     /// A listener that runs inside the transaction of an area below this one, when that area calls
     /// `Tx::in_tx` with this name. For writes upward in the line order (ARCHITECTURE.md line 24).
-    /// A failure fails the whole write, so nothing is left half done. Safe to run twice.
+    /// The listener runs once per call and is not retried. A failure fails the whole write, so
+    /// nothing is left half done. A call with no listener fails the write.
     pub fn on_in_tx(mut self, pattern: &'static str, run: InTxListener) -> Area {
         self.in_tx.push(InTxHook { pattern, run });
         self
     }
 
-    /// A step inside the transaction of a project delete (tasks, milestones, chat channel, bills).
-    pub fn project_delete(mut self, step: ProjectDelete) -> Area {
-        self.project_deletes.push(step);
+    /// A named step inside the transaction of a project delete (tasks, milestones, chat channel,
+    /// bills, comments, stock). A project delete fails when a step it calls has no listener.
+    pub fn project_delete(mut self, name: &'static str, step: ProjectDelete) -> Area {
+        self.project_deletes
+            .push(ProjectDeleteHook { name, run: step });
         self
     }
 
@@ -837,7 +855,7 @@ pub struct Registry {
     pub(crate) api_hooks: Option<ApiHooks>,
     pub(crate) bill_print: Option<BillPrintHook>,
     pub(crate) hooks: Option<Hooks>,
-    pub(crate) project_deletes: Vec<ProjectDelete>,
+    pub(crate) project_deletes: Vec<ProjectDeleteHook>,
     pub(crate) project_copies: Vec<ProjectCopy>,
     pub(crate) in_tx: Vec<InTxHook>,
     ai: Option<AiHook>,
@@ -845,7 +863,7 @@ pub struct Registry {
 
 impl Registry {
     /// The steps other areas added inside a project delete transaction.
-    pub fn project_deletes(&self) -> &[ProjectDelete] {
+    pub(crate) fn project_delete_hooks(&self) -> &[ProjectDeleteHook] {
         &self.project_deletes
     }
 
@@ -857,6 +875,16 @@ impl Registry {
     /// The listeners that run inside the transaction of another area (`Tx::in_tx`).
     pub(crate) fn in_tx_listeners(&self) -> &[InTxHook] {
         &self.in_tx
+    }
+
+    /// Does a listener of an area match this `Tx::in_tx` name?
+    pub fn has_in_tx_listener(&self, name: &str) -> bool {
+        self.in_tx.iter().any(|listener| listener.matches(name))
+    }
+
+    /// Does an area add a step for this `Tx::project_delete` name?
+    pub fn has_project_delete_hook(&self, name: &str) -> bool {
+        self.project_deletes.iter().any(|hook| hook.matches(name))
     }
 
     /// The office AI helper, when the `ai` area is part of the program.

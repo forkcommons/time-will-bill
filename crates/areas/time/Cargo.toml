@@ -23,4 +23,5 @@ ts-rs.workspace = true
 twb-core = { workspace = true, features = ["testing"] }
 twb-settings = { path = "../settings" }
 twb-apikeys = { path = "../apikeys" }
+twb-hourtemplates = { path = "../hourtemplates" }
 tokio.workspace = true

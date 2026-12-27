@@ -12,6 +12,7 @@ async fn app() -> TestApp {
         twb_time::area(),
         twb_approvals::area(),
         twb_settings::area(),
+        twb_hourtemplates::area(),
     ])
     .await;
     app.set_now(NOW);

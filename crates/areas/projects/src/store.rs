@@ -1068,11 +1068,13 @@ pub fn set_status(tx: &Tx, user: &User, id: i64, status: Status) -> Result<Proje
 
 pub fn delete_children(tx: &Tx, id: i64) -> Result<()> {
     // Rows of other areas that point at this project. The old program deleted them with it; the
-    // areas that own them do the work inside this transaction (tasks, milestones, bills, chat,
-    // comments, stock marks, favourites).
-    for step in tx.registry().project_deletes() {
-        step(tx, id)?;
-    }
+    // areas that own them do the work inside this transaction. Each step is named, so a program
+    // without that area fails the delete instead of leaving the rows behind in silence.
+    tx.project_delete("project.delete.tasks", id)?;
+    tx.project_delete("project.delete.bills", id)?;
+    tx.project_delete("project.delete.chat", id)?;
+    tx.project_delete("project.delete.comments", id)?;
+    tx.project_delete("project.delete.stock", id)?;
     twb_prices::forget_project(tx, id)?;
     tx.execute(
         "DELETE FROM project_attachments WHERE project_id = ?1",

@@ -596,18 +596,43 @@ impl Tx<'_> {
 
     /// Runs the listeners that upper areas added with `Area::on_in_tx` for this name, inside this
     /// transaction. A listener that fails fails the whole write, so a change is never half done.
-    /// The last value that is not null is returned. Safe to call twice.
+    /// The listener runs once per call and is not retried. The last value that is not null is
+    /// returned. A call with no listener is an error, so a delegated write is never lost in silence.
     pub fn in_tx(&self, name: &str, payload: Value) -> Result<Value> {
         let mut answer = Value::Null;
+        let mut matched = 0;
         for listener in self.registry().in_tx_listeners() {
             if listener.matches(name) {
+                matched += 1;
                 let value = (listener.run)(self, &payload)?;
                 if !value.is_null() {
                     answer = value;
                 }
             }
         }
+        if matched == 0 {
+            return Err(Error::internal(format!("no listener for {name}")));
+        }
         Ok(answer)
+    }
+
+    /// Runs the steps that other areas added with `Area::project_delete` for this name, inside the
+    /// transaction of a project delete. A step that fails fails the whole delete. A call with no
+    /// step is an error, so rows of another area are never left behind to break the delete.
+    pub fn project_delete(&self, name: &str, id: i64) -> Result<()> {
+        let mut matched = 0;
+        for hook in self.registry().project_delete_hooks() {
+            if hook.matches(name) {
+                matched += 1;
+                (hook.run)(self, id)?;
+            }
+        }
+        if matched == 0 {
+            return Err(Error::internal(format!(
+                "no project delete listener for {name}"
+            )));
+        }
+        Ok(())
     }
 
     /// [`Tx::event`] that the live screens tell only to some people, such as the owner of a row.

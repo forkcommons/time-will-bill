@@ -3811,6 +3811,35 @@ pub struct SimpleTask {
     pub priority: String,
 }
 
+/// Fields a project template gives a task (the old insert in the template area).
+pub struct TemplateTask {
+    pub project_id: i64,
+    pub name: String,
+    pub description: Option<String>,
+    pub priority: Priority,
+    pub estimated_hours: Option<Dec4>,
+    pub created_by: Option<i64>,
+}
+
+/// A task made from a project template: the old insert with no activity log and no event.
+pub fn create_from_template(tx: &Tx, task: TemplateTask) -> Result<i64> {
+    let now = tx.now();
+    tx.execute(
+        "INSERT INTO tasks (project_id, name, description, status, priority, estimated_hours, created_by, created_at, updated_at)
+         VALUES (?1, ?2, ?3, 'todo', ?4, ?5, ?6, ?7, ?7)",
+        params![
+            task.project_id,
+            task.name,
+            task.description,
+            task.priority,
+            task.estimated_hours,
+            task.created_by,
+            now,
+        ],
+    )?;
+    Ok(tx.last_insert_rowid())
+}
+
 /// Fields an import gives a task (the Harvest move).
 pub struct ImportTask {
     pub project_id: i64,
