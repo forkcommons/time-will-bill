@@ -16,7 +16,7 @@ afterEach(() => {
 
 const localAdmin: Me = {
   user: { id: 1, username: "admin", name: "Admin", is_admin: true, has_password: true, auth_provider: "local" },
-  permissions: ["manage_backups", "manage_settings"],
+  permissions: ["manage_backups", "manage_settings", "see_prices", "see_costs"],
   modules: ["backup"],
   settings: {},
 };
@@ -114,7 +114,7 @@ it("downloads the secret key without a local password after a fresh company sign
   Object.defineProperty(URL, "revokeObjectURL", { value: () => {}, configurable: true });
   const companyAdmin: Me = {
     user: { id: 1, username: "admin", name: "Admin", is_admin: true, has_password: false, auth_provider: "oidc" },
-    permissions: ["manage_backups", "manage_settings"],
+    permissions: ["manage_backups", "manage_settings", "see_prices", "see_costs"],
     modules: ["backup"],
     settings: {},
   };

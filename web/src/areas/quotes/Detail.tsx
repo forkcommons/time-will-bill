@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router";
-import {
+import { useSees,
   api, Badge, Button, Card, ConfirmDelete, DateText, Dialog, ErrorBox, Facts, Form, Grid, LinkButton, Loading, Money,
   Num, PageHead, Row, Stack, StatTile, t, toFormData, useLive, useToast, type Values,
 } from "../../kit";
@@ -135,6 +135,7 @@ function Comments({ quoteId }: { quoteId: number }) {
 }
 
 export default function QuoteDetail() {
+  const sees = useSees();
   const { id = "" } = useParams();
   const navigate = useNavigate();
   const client = useQueryClient();
@@ -222,7 +223,7 @@ export default function QuoteDetail() {
                 ))}
               </select>
             </label>
-            <a className="btn primary" href={`${base}/pdf?size=${encodeURIComponent(size)}`} download>{t("Export PDF")}</a>
+            {sees.prices && <a className="btn primary" href={`${base}/pdf?size=${encodeURIComponent(size)}`} download>{t("Export PDF")}</a>}
             <Button onClick={() => setEmailOpen(true)}>{t("Send Email")}</Button>
           </Row>
         }
@@ -344,7 +345,7 @@ export default function QuoteDetail() {
                     {attachment.is_visible_to_client && <Badge tone="good">{t("Client Visible")}</Badge>}
                   </span>
                   <Row>
-                    <a className="btn small" href={attachment.download_url} download>{t("Download")}</a>
+                    {sees.prices && <a className="btn small" href={attachment.download_url} download>{t("Download")}</a>}
                     <Button small variant="danger" onClick={() => setRemovingAttachment(attachment)}>{t("Delete")}</Button>
                   </Row>
                 </Row>
