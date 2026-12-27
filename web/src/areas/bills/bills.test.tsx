@@ -17,7 +17,7 @@ afterEach(() => {
 
 const me: Me = {
   user: { id: 1, username: "sam", name: "Sam Example", is_admin: true },
-  permissions: [],
+  permissions: ["see_prices", "see_costs"],
   modules: ["invoices", "invoice_approvals"],
   settings: { currency: "EUR", timezone: "UTC", date_format: "YYYY-MM-DD", time_format: "24h", week_start_day: 1 },
 };

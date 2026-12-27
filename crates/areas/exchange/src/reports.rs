@@ -1753,6 +1753,7 @@ struct PayrollBucket {
     seconds: i64,
     billable_seconds: i64,
     rate: Option<Dec4>,
+    amount: Dec4,
 }
 
 pub fn payroll(r: &Reader, user: &User, query: &HashMap<String, String>) -> Result<ReportExport> {
@@ -1799,7 +1800,8 @@ pub fn payroll(r: &Reader, user: &User, query: &HashMap<String, String>) -> Resu
     }
     let sql = format!(
         "SELECT t.user_id, coalesce(u.username, ''), t.work_date, t.project_id,
-                coalesce(p.code, p.name, ''), p.hourly_rate, coalesce(t.duration_seconds, 0), t.billable
+                coalesce(p.code, p.name, ''), t.billable_rate, coalesce(t.duration_seconds, 0), t.billable,
+                t.client_id, t.task_id
          FROM time_entries t
          LEFT JOIN users u ON u.id = t.user_id
          LEFT JOIN projects p ON p.id = t.project_id
@@ -1817,6 +1819,8 @@ pub fn payroll(r: &Reader, user: &User, query: &HashMap<String, String>) -> Resu
             x.get::<_, Option<Dec4>>(5)?,
             x.get::<_, i64>(6)?,
             x.get::<_, bool>(7)?,
+            x.get::<_, Option<i64>>(8)?,
+            x.get::<_, Option<i64>>(9)?,
         ))
     })?;
     let period_status = |uid: i64, day: Date| -> Result<String> {
@@ -1859,7 +1863,35 @@ pub fn payroll(r: &Reader, user: &User, query: &HashMap<String, String>) -> Resu
     let mut buckets: Vec<(GroupKey, PayrollBucket)> = Vec::new();
     let mut index: HashMap<GroupKey, usize> = HashMap::new();
     for row in rows {
-        let (uid, username, day, project_id, project_code, rate, seconds, billable) = row?;
+        let (
+            uid,
+            username,
+            day,
+            project_id,
+            project_code,
+            saved_rate,
+            seconds,
+            billable,
+            client_id,
+            task_id,
+        ) = row?;
+        let rate = twb_prices::entry_rate(
+            r,
+            saved_rate,
+            &twb_prices::PriceQuery {
+                user_id: uid,
+                project_id,
+                client_id,
+                task_id,
+                work_date: day,
+            },
+        )?;
+        let places =
+            twb_core::currency_decimals(&twb_prices::currency_for(r, project_id, client_id)?);
+        let amount = match rate {
+            Some(rate) => rules::hours(seconds).mul_round(rate, places)?,
+            None => Dec4::ZERO,
+        };
         if approved_only || closed_only {
             let status = period_status(uid, day)?;
             if approved_only && status != "approved" {
@@ -1938,11 +1970,16 @@ pub fn payroll(r: &Reader, user: &User, query: &HashMap<String, String>) -> Resu
                     } else {
                         None
                     },
+                    amount: Dec4::ZERO,
                 },
             ));
             pos
         };
         let bucket = &mut buckets[slot].1;
+        if bucket.rate.is_none() {
+            bucket.rate = rate;
+        }
+        bucket.amount = bucket.amount.add(amount)?;
         bucket.seconds += seconds;
         if billable {
             bucket.billable_seconds += seconds;
@@ -1953,16 +1990,11 @@ pub fn payroll(r: &Reader, user: &User, query: &HashMap<String, String>) -> Resu
         let hours = rules::hours(bucket.seconds);
         let billable_hours = rules::hours(bucket.billable_seconds);
         let non_billable = rules::hours(bucket.seconds - bucket.billable_seconds);
-        let rate = if sees_prices {
-            bucket.rate.map(|r| r.round_to(2)).transpose()?
+        let rate = if sees_prices { bucket.rate } else { None };
+        let amount = if sees_prices {
+            bucket.amount
         } else {
-            None
-        };
-        let amount = match rate {
-            Some(rate) => Dec4::hours_from_seconds(bucket.seconds)?
-                .mul(rate)?
-                .round_to(2)?,
-            None => Dec4::ZERO,
+            Dec4::ZERO
         };
         let mut map: HashMap<String, Value> = HashMap::new();
         map.insert("user_id".to_owned(), Value::from(bucket.user_id));

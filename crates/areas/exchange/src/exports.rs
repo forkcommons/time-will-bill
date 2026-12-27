@@ -397,7 +397,7 @@ pub fn gdpr_data(r: &Reader, user: &User, tz: Tz) -> Result<(Value, GdprLists)> 
     lists.push(("per_diems", per_diems));
 
     let invoices = if user.is_admin {
-        rows_from(
+        let mut rows = rows_from(
             r,
             "SELECT id, invoice_number, client_id, project_id, issue_date, due_date, subtotal, tax_rate,
                     tax_amount, tax2_rate, tax2_compound, tax2_amount, total_amount, status, created_at
@@ -405,7 +405,26 @@ pub fn gdpr_data(r: &Reader, user: &User, tz: Tz) -> Result<(Value, GdprLists)> 
             &[json!(user.id)],
             &["subtotal", "tax_rate", "tax_amount", "tax2_rate", "tax2_amount", "total_amount"],
             &["tax2_compound"],
-        )?
+        )?;
+        if !user.see_prices() {
+            for row in &mut rows {
+                if let Some(map) = row.as_object_mut() {
+                    for key in [
+                        "subtotal",
+                        "tax_rate",
+                        "tax_amount",
+                        "tax2_rate",
+                        "tax2_amount",
+                        "total_amount",
+                    ] {
+                        if map.contains_key(key) {
+                            map.insert(key.to_owned(), Value::Null);
+                        }
+                    }
+                }
+            }
+        }
+        rows
     } else {
         Vec::new()
     };
@@ -484,7 +503,7 @@ pub fn gdpr_data(r: &Reader, user: &User, tz: Tz) -> Result<(Value, GdprLists)> 
                     cost_date, notes, created_at, updated_at
              FROM project_costs WHERE user_id = ?1 ORDER BY id",
         )?;
-        let see_prices = user.see_prices();
+        let see_costs = user.see_costs();
         let rows = q.query_map([user.id], |x| {
             let amount: Dec4 = x.get(5)?;
             Ok(json!({
@@ -493,7 +512,7 @@ pub fn gdpr_data(r: &Reader, user: &User, tz: Tz) -> Result<(Value, GdprLists)> 
                 "user_id": x.get::<_, i64>(2)?,
                 "description": text(x, 3)?,
                 "category": text(x, 4)?,
-                "amount": if see_prices { serde_json::to_value(amount).unwrap_or(Value::Null) } else { Value::Null },
+                "amount": if see_costs { serde_json::to_value(amount).unwrap_or(Value::Null) } else { Value::Null },
                 "currency_code": text(x, 6)?,
                 "billable": x.get::<_, bool>(7)?,
                 "cost_date": opt(x, 8)?,

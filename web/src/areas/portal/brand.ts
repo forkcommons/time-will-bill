@@ -74,7 +74,7 @@ const URL_CALL = /^url\(\s*(?:"([^"{}\r\n\f]*)"|'([^'{}\r\n\f]*)'|([^\s"'(){}]*)
 /** These take addresses as plain strings. */
 const OTHER_PICTURES = /^(?:image-set|image|cross-fade|element|src)\(/i;
 const POSITION = /(?<![\w.#-])position\s*:\s*([^;{}]*)/gi;
-const ALLOWED_POSITION = /^(?:static|relative|absolute|sticky)\s*(?:!\s*important)?\s*$/i;
+const ALLOWED_POSITION = /^(?:static|relative|sticky)\s*(?:!\s*important)?\s*$/i;
 
 /**
  * Reads the CSS once, with its comments and strings. Returns it without comments, or `null` when

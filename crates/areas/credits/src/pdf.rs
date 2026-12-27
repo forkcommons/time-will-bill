@@ -114,7 +114,7 @@ pub fn credit_note_pdf(
         .map(|item| BillLine {
             description: item.description.clone(),
             quantity: Some(quantity(item.quantity, d)),
-            unit_price: Some(money(item.unit_price, d)),
+            unit_price: Some(twb_core::rate_text(item.unit_price, d)),
             amount: money(item.total_amount, d),
             kind: "manual".into(),
             ..BillLine::default()

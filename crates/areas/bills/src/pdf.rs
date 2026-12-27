@@ -137,6 +137,7 @@ pub fn collect(r: &Reader, id: i64, as_sent: bool) -> Result<Collected> {
     }
     let d = inv.decimals();
     let money = |v: Dec4| v.format(d).unwrap_or_else(|_| v.to_string());
+    let rate = |v: Dec4| twb_core::rate_text(v, d);
     let (from, logo) = seller(r, &inv)?;
     let mut doc = BillDoc::invoice(inv.display_number(), from, buyer(&inv));
     let date_format: String = r.setting("date_format")?;
@@ -197,7 +198,7 @@ pub fn collect(r: &Reader, id: i64, as_sent: bool) -> Result<Collected> {
         .map(|i| BillLine {
             description: i.description.clone(),
             quantity: Some(quantity_text(i.quantity)),
-            unit_price: Some(money(i.unit_price)),
+            unit_price: Some(rate(i.unit_price)),
             amount: money(i.total_amount),
             kind: i.kind.clone(),
             ..BillLine::default()
@@ -207,7 +208,7 @@ pub fn collect(r: &Reader, id: i64, as_sent: bool) -> Result<Collected> {
         doc.lines.push(BillLine {
             description: other.description,
             quantity: Some(quantity_text(other.quantity)),
-            unit_price: Some(money(other.unit_price)),
+            unit_price: Some(rate(other.unit_price)),
             amount: money(other.amount),
             kind: other.kind.into(),
             ..BillLine::default()

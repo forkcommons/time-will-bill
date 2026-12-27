@@ -1,6 +1,8 @@
 //! The doors of online payment: the old `/payment-gateways` list and create, the staff bill pay
 //! page and checkout start, and the public webhooks of Stripe, PayPal and Mollie.
 
+use std::collections::HashMap;
+
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use twb_core::axum::body::Bytes;
@@ -227,6 +229,90 @@ pub async fn pay_invoice(c: Ctx, Path(id): Path<i64>) -> Result<Json<StartChecko
     let success_url = format!("{base}/payment-gateways/payment-success/{id}");
     let cancel_url = format!("{base}/invoices/{id}");
     let result = checkout::start_checkout(&c.app, id, None, &success_url, &cancel_url).await?;
+    Ok(Json(StartCheckoutReply {
+        success: result.success,
+        url: result.url,
+        gateway: result.gateway,
+        session_id: result.session_id,
+        message: result.message,
+    }))
+}
+
+/// `POST /api/v1/public/bills/{token}/pay`: a client pays a bill through its private link without
+/// an account. The token names the one bill; only its open amount is charged.
+pub async fn public_pay(
+    c: Ctx,
+    Path(token): Path<String>,
+    Query(query): Query<HashMap<String, String>>,
+    body: Bytes,
+) -> Result<Json<StartCheckoutReply>> {
+    const NAME: &str = "__public_bill_pay__";
+    let ip = c.ip;
+    c.read(move |r| twb_core::auth::check_ip_limit(r, ip, NAME, 60, 60))
+        .await?;
+    c.write(move |tx| twb_core::auth::record_ip_limit(tx, ip, NAME))
+        .await?;
+    let mut provider = query
+        .get("provider")
+        .map(|p| p.trim().to_owned())
+        .filter(|p| !p.is_empty());
+    if provider.is_none() && !body.is_empty() {
+        let text = String::from_utf8_lossy(&body);
+        if text.trim_start().starts_with('{') {
+            if let Ok(value) = twb_core::serde_json::from_str::<Value>(&text)
+                && let Some(found) = value
+                    .get("provider")
+                    .or_else(|| value.get("gateway"))
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|p| !p.is_empty())
+            {
+                provider = Some(found.to_owned());
+            }
+        } else {
+            for (key, value) in url::form_urlencoded::parse(body.as_ref()) {
+                if key == "provider" && !value.trim().is_empty() {
+                    provider = Some(value.trim().to_owned());
+                }
+            }
+        }
+    }
+    let wanted_token = token.clone();
+    let (invoice_id, base) = c
+        .read(move |r| {
+            let inv = twb_bills::send::by_token(r, &wanted_token)?;
+            if matches!(
+                inv.status.as_str(),
+                "paid" | "written_off" | "cancelled" | "draft"
+            ) {
+                return Err(Error::conflict("This invoice cannot be paid online."));
+            }
+            if matches!(inv.payment_status.as_str(), "fully_paid" | "overpaid") {
+                return Err(Error::conflict("This invoice is already paid."));
+            }
+            let open = twb_bills::math::owed(inv.status(), twb_bills::calc::open_amount(r, &inv)?);
+            if open <= Dec4::ZERO {
+                return Err(Error::conflict("This invoice cannot be paid online."));
+            }
+            let base: String = r.setting("app_base_url")?;
+            Ok((inv.id, base.trim().trim_end_matches('/').to_owned()))
+        })
+        .await?;
+    if base.is_empty() {
+        return Err(Error::invalid(
+            "Set the web address of the program in the settings first.",
+        ));
+    }
+    let success_url = format!("{base}/public/bills/{token}?paid=1");
+    let cancel_url = format!("{base}/public/bills/{token}");
+    let result = checkout::start_checkout(
+        &c.app,
+        invoice_id,
+        provider.as_deref(),
+        &success_url,
+        &cancel_url,
+    )
+    .await?;
     Ok(Json(StartCheckoutReply {
         success: result.success,
         url: result.url,

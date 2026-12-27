@@ -20,9 +20,20 @@ use twb_core::{Area, Need, Setting};
 
 const MODULE: &str = "payment_gateways";
 
+fn public_gateways(r: &twb_core::Reader) -> twb_core::Result<Vec<(String, String)>> {
+    Ok(twb_payments::gateway::list_gateways(r)?
+        .into_iter()
+        .filter(|g| g.is_active)
+        .map(|g| (g.provider, g.name))
+        .collect())
+}
+
 pub fn area() -> Area {
     providers::register();
     Area::new("onlinepay")
+        .bill_pay(twb_core::BillPayHook {
+            gateways: std::sync::Arc::new(public_gateways),
+        })
         .settings(&[
             Setting::bool("ui_show_payment_gateways", true, "Show Payment Gateways").person(),
         ])
@@ -62,6 +73,11 @@ pub fn area() -> Area {
                 "/api/v1/payment-gateways/mollie/webhook",
                 Need::public("receiving Mollie webhook events"),
                 api::mollie_webhook,
+            )
+            .post(
+                "/api/v1/public/bills/{token}/pay",
+                Need::public("a client pays a bill with its private link"),
+                api::public_pay,
             )
         })
 }

@@ -245,10 +245,15 @@ fn apply(tx: &Tx, reach: &Reach, only_missing: bool, dry_run: bool) -> Result<Re
             continue;
         };
         let hours = billed_hours(&e)?;
+        let places = twb_core::currency_decimals(&crate::currency_for(
+            tx,
+            e.key.project_id,
+            e.key.client_id,
+        )?);
         let new = rate;
         let old = e.rate.unwrap_or(rate);
-        out.old_amount = out.old_amount.add(hours.mul(old)?)?;
-        out.new_amount = out.new_amount.add(hours.mul(new)?)?;
+        out.old_amount = out.old_amount.add(hours.mul_round(old, places)?)?;
+        out.new_amount = out.new_amount.add(hours.mul_round(new, places)?)?;
         if e.rate != Some(rate) {
             out.changed += 1;
             if !dry_run {
@@ -256,8 +261,6 @@ fn apply(tx: &Tx, reach: &Reach, only_missing: bool, dry_run: bool) -> Result<Re
             }
         }
     }
-    out.old_amount = out.old_amount.round_to(2)?;
-    out.new_amount = out.new_amount.round_to(2)?;
     Ok(out)
 }
 

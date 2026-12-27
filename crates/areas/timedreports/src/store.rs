@@ -2,7 +2,8 @@
 //! and `app/routes/scheduled_reports.py`. Saved views are read through the public functions of
 //! `twb_ownreports`; this area has no SQL on their table.
 
-use std::collections::BTreeSet;
+use std::collections::btree_map::Entry;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 use serde_json::{Map, Value, json};
@@ -455,6 +456,20 @@ fn recipients_of(text: &str) -> Vec<String> {
         .collect()
 }
 
+/// The person of the office with this e-mail address, when there is one. `None`: the owner's
+/// rights speak for the address.
+fn recipient_user(tx: &Tx, to: &str) -> Result<Option<i64>> {
+    Ok(tx
+        .query_row(
+            "SELECT id FROM users
+             WHERE is_active = 1 AND email IS NOT NULL AND lower(trim(email)) = lower(trim(?1))
+             ORDER BY id LIMIT 1",
+            [to],
+            |x| x.get(0),
+        )
+        .optional()?)
+}
+
 fn queue_mail(tx: &Tx, to: &str, subject: &str, text: &str, html: &str) -> Result<bool> {
     let mail = Mail {
         to: vec![to.to_owned()],
@@ -510,20 +525,28 @@ fn generate_in_tx(tx: &Tx, schedule_id: i64) -> Result<TriggerOutcome> {
             "Invalid report configuration. Please check the saved report view.",
         ));
     }
-    let data = report_data::generate(tx, &config, schedule.created_by)?;
-    let (text, html) = emails::scheduled_report(
-        &view.name,
-        &view.name,
-        &data.summary,
-        &data.data,
-        &generated_at,
-        None,
-    );
     let subject = format!("Scheduled Report: {}", view.name);
     let recipients = recipients_of(&schedule.recipients);
+    let mut rendered: BTreeMap<Option<i64>, (String, String)> = BTreeMap::new();
     let mut sent_count = 0i64;
     for recipient in &recipients {
-        if queue_mail(tx, recipient, &subject, &text, &html)? {
+        let viewer = recipient_user(tx, recipient)?;
+        let (text, html) = match rendered.entry(viewer) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => {
+                let data = report_data::generate_for(tx, &config, schedule.created_by, viewer)?;
+                let (text, html) = emails::scheduled_report(
+                    &view.name,
+                    &view.name,
+                    &data.summary,
+                    &data.data,
+                    &generated_at,
+                    None,
+                );
+                entry.insert((text, html))
+            }
+        };
+        if queue_mail(tx, recipient, &subject, text, html)? {
             sent_count += 1;
         }
     }
@@ -602,17 +625,8 @@ fn send_split_in_tx(
                 json!({field.to_owned(): value.clone()}),
             );
         }
-        let data = report_data::generate(tx, &Value::Object(modified), schedule.created_by)?;
         let html_name = format!("{} ({field}={value})", view.name);
         let text_title = format!("{} - {field}={value}", view.name);
-        let (text, html) = emails::scheduled_report(
-            &html_name,
-            &text_title,
-            &data.summary,
-            &data.data,
-            generated_at,
-            Some((field, value)),
-        );
         let subject = format!("Scheduled Report: {text_title}");
         let mapping_email = if schedule.email_distribution_mode.as_deref() == Some("mapping") {
             twb_salesreports::store::email_for_initial(tx, value)?
@@ -626,8 +640,31 @@ fn send_split_in_tx(
             &defaults,
             mapping_email.as_deref(),
         );
+        let modified_value = Value::Object(modified);
+        let mut rendered: BTreeMap<Option<i64>, (String, String)> = BTreeMap::new();
         for recipient in &targets {
-            if queue_mail(tx, recipient, &subject, &text, &html)? {
+            let viewer = recipient_user(tx, recipient)?;
+            let (text, html) = match rendered.entry(viewer) {
+                Entry::Occupied(entry) => entry.into_mut(),
+                Entry::Vacant(entry) => {
+                    let data = report_data::generate_for(
+                        tx,
+                        &modified_value,
+                        schedule.created_by,
+                        viewer,
+                    )?;
+                    let (text, html) = emails::scheduled_report(
+                        &html_name,
+                        &text_title,
+                        &data.summary,
+                        &data.data,
+                        generated_at,
+                        Some((field, value)),
+                    );
+                    entry.insert((text, html))
+                }
+            };
+            if queue_mail(tx, recipient, &subject, text, html)? {
                 sent_count += 1;
             } else {
                 errors.push(format!("Error sending to {recipient} ({field}={value})"));

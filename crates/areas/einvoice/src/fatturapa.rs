@@ -5,7 +5,7 @@ use twb_taxes::words::natura_for_category;
 
 use crate::model::{ClientInfo, ECreditNote, EInvoice, EItem, Office};
 pub use crate::util::progressivo_from_id;
-use crate::util::{rate_text, sha256_hex, take_chars};
+use crate::util::{price_rate_text, quantity_text, rate_text_currency, sha256_hex, take_chars};
 use crate::xml::Xml;
 
 pub const FATTURAPA_NS: &str = "http://ivaservizi.agenziaentrate.gov.it/docs/xsd/fatture/v1.2";
@@ -20,27 +20,17 @@ fn clean(value: Option<&str>) -> &str {
     value.map(trim).unwrap_or("")
 }
 
-fn money(value: Dec4) -> String {
-    value.format(2).unwrap_or_else(|_| value.to_string())
+fn money(value: Dec4, decimals: u32) -> String {
+    value.format(decimals).unwrap_or_else(|_| value.to_string())
 }
 
-/// Amount8DecimalType / QuantityType: at least two and up to eight decimals.
-fn unit_price(value: Dec4) -> String {
-    let mut text = value.format(4).unwrap_or_else(|_| value.to_string());
-    if let Some((whole, frac)) = text.split_once('.') {
-        let frac = frac.trim_end_matches('0');
-        let frac = if frac.len() < 2 {
-            format!("{frac:0<2}")
-        } else {
-            frac.to_owned()
-        };
-        text = format!("{whole}.{frac}");
-    }
-    text
+/// Amount8DecimalType: a rate with the currency's decimals at least, at most four.
+fn unit_price(value: Dec4, decimals: u32) -> String {
+    price_rate_text(value, decimals)
 }
 
 fn qty(value: Dec4) -> String {
-    unit_price(value)
+    quantity_text(value)
 }
 
 /// FPA12 for 6-character PA codes, otherwise FPR12 (B2B).
@@ -421,6 +411,15 @@ pub fn build_fatturapa_xml(
     progressivo: &str,
 ) -> Result<(String, String, String)> {
     twb_taxes::words::refuse_second_tax(invoice.tax2_rate, invoice.tax2_amount)?;
+    let currency_code = {
+        let c = invoice.currency_code.trim().to_uppercase();
+        if c.is_empty() {
+            "EUR".to_owned()
+        } else {
+            take_chars(&c, 3)
+        }
+    };
+    let decimals = twb_core::currency_decimals(&currency_code);
     let formato = determine_formato(client);
     let (codice_dest, pec_dest) = resolve_codice_destinatario(client);
     let transmitter = transmitter_id(office);
@@ -601,15 +600,7 @@ pub fn build_fatturapa_xml(
     x.open("DatiGenerali", &[]);
     x.open("DatiGeneraliDocumento", &[]);
     x.leaf("TipoDocumento", "TD01", &[]);
-    let currency = {
-        let c = invoice.currency_code.trim().to_uppercase();
-        if c.is_empty() {
-            "EUR".to_owned()
-        } else {
-            take_chars(&c, 3)
-        }
-    };
-    x.leaf("Divisa", &currency, &[]);
+    x.leaf("Divisa", &currency_code, &[]);
     x.leaf(
         "Data",
         &invoice
@@ -619,7 +610,11 @@ pub fn build_fatturapa_xml(
         &[],
     );
     x.leaf("Numero", &take_chars(invoice.number.trim(), 20), &[]);
-    x.leaf("ImportoTotaleDocumento", &money(invoice.total_amount), &[]);
+    x.leaf(
+        "ImportoTotaleDocumento",
+        &money(invoice.total_amount, decimals),
+        &[],
+    );
     x.close("DatiGeneraliDocumento");
     let cig = clean(invoice.cig.as_deref());
     let cup = clean(invoice.cup.as_deref());
@@ -650,24 +645,32 @@ pub fn build_fatturapa_xml(
         x.leaf("NumeroLinea", &(idx + 1).to_string(), &[]);
         x.leaf("Descrizione", &take_chars(&line.description, 1000), &[]);
         x.leaf("Quantita", &qty(line.quantity), &[]);
-        x.leaf("PrezzoUnitario", &unit_price(line.unit_price), &[]);
+        x.leaf(
+            "PrezzoUnitario",
+            &unit_price(line.unit_price, decimals),
+            &[],
+        );
         if !line.discount_percent.is_zero() || !line.discount_amount.is_zero() {
             x.open("ScontoMaggiorazione", &[]);
             x.leaf("Tipo", "SC", &[]);
             if !line.discount_percent.is_zero() {
-                x.leaf("Percentuale", &money(line.discount_percent), &[]);
+                x.leaf("Percentuale", &money(line.discount_percent, decimals), &[]);
             }
             if !line.discount_amount.is_zero() {
-                x.leaf("Importo", &money(line.discount_amount), &[]);
+                x.leaf("Importo", &money(line.discount_amount, decimals), &[]);
             }
             x.close("ScontoMaggiorazione");
         }
-        x.leaf("PrezzoTotale", &money(line.line_total), &[]);
+        x.leaf("PrezzoTotale", &money(line.line_total, decimals), &[]);
         let line_tax_rate = match line.tax_rate {
             Some(rate) if !rate.is_zero() => rate,
             _ => tax_rate,
         };
-        x.leaf("AliquotaIVA", &rate_text(line_tax_rate), &[]);
+        x.leaf(
+            "AliquotaIVA",
+            &rate_text_currency(line_tax_rate, decimals),
+            &[],
+        );
         if let Some(natura) = natura.as_deref() {
             x.leaf("Natura", natura, &[]);
         }
@@ -687,12 +690,12 @@ pub fn build_fatturapa_xml(
                 resolve_natura_for_category(&grp_cat, grp_rate)
             };
             x.open("DatiRiepilogo", &[]);
-            x.leaf("AliquotaIVA", &rate_text(grp_rate), &[]);
+            x.leaf("AliquotaIVA", &rate_text_currency(grp_rate, decimals), &[]);
             if !grp_natura.is_empty() {
                 x.leaf("Natura", &grp_natura, &[]);
             }
-            x.leaf("ImponibileImporto", &money(grp.taxable), &[]);
-            x.leaf("Imposta", &money(grp.tax), &[]);
+            x.leaf("ImponibileImporto", &money(grp.taxable, decimals), &[]);
+            x.leaf("Imposta", &money(grp.tax, decimals), &[]);
             x.leaf("EsigibilitaIVA", "I", &[]);
             if !rif_norm.is_empty() && !grp_natura.is_empty() {
                 x.leaf("RiferimentoNormativo", &take_chars(&rif_norm, 100), &[]);
@@ -703,12 +706,12 @@ pub fn build_fatturapa_xml(
         let inv_sub = invoice.subtotal;
         let inv_tax = invoice.tax_amount;
         x.open("DatiRiepilogo", &[]);
-        x.leaf("AliquotaIVA", &rate_text(tax_rate), &[]);
+        x.leaf("AliquotaIVA", &rate_text_currency(tax_rate, decimals), &[]);
         if let Some(natura) = natura.as_deref() {
             x.leaf("Natura", natura, &[]);
         }
-        x.leaf("ImponibileImporto", &money(inv_sub), &[]);
-        x.leaf("Imposta", &money(inv_tax), &[]);
+        x.leaf("ImponibileImporto", &money(inv_sub, decimals), &[]);
+        x.leaf("Imposta", &money(inv_tax, decimals), &[]);
         x.leaf("EsigibilitaIVA", "I", &[]);
         if !rif_norm.is_empty() {
             x.leaf("RiferimentoNormativo", &take_chars(&rif_norm, 100), &[]);
@@ -727,7 +730,11 @@ pub fn build_fatturapa_xml(
         if let Some(due) = invoice.due_date {
             x.leaf("DataScadenzaPagamento", &due.to_string(), &[]);
         }
-        x.leaf("ImportoPagamento", &money(invoice.total_amount), &[]);
+        x.leaf(
+            "ImportoPagamento",
+            &money(invoice.total_amount, decimals),
+            &[],
+        );
         if !iban.is_empty() {
             x.leaf("IBAN", &iban.replace(' ', ""), &[]);
         }

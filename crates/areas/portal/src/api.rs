@@ -40,6 +40,8 @@ pub const PORTAL_MONEY: &[&str] = &[
     "unit_price",
     "budget_amount",
     "amount",
+    "taxable",
+    "paid",
 ];
 
 /// The client of this client door and the office person behind it, when there is one. The core

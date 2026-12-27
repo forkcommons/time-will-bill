@@ -385,17 +385,28 @@ fn money_of_entries(
     budget: bool,
     filter: impl Fn(&Date) -> bool,
 ) -> Result<BTreeMap<String, Dec4>> {
+    let places = twb_core::currency_decimals(&twb_prices::currency_for(
+        r,
+        Some(raw.id),
+        Some(raw.client_id),
+    )?);
     let mut by_day: BTreeMap<String, Dec4> = BTreeMap::new();
     for e in store::billable_entries(r, raw, budget)? {
         if !filter(&e.work_date) || !e.billable || e.duration_seconds <= 0 {
             continue;
         }
-        let (rate, found) = store::entry_rate(r, raw, &e)?;
-        if !found {
+        let query = twb_prices::PriceQuery {
+            user_id: e.user_id,
+            project_id: Some(raw.id),
+            client_id: e.client_id.or(Some(raw.client_id)),
+            task_id: e.task_id,
+            work_date: e.work_date,
+        };
+        let Some(rate) = twb_prices::entry_rate(r, e.billable_rate, &query)? else {
             continue;
-        }
+        };
         let hours = store::hours_of(e.duration_seconds)?;
-        let money = hours.mul(rate.round_to(2)?)?;
+        let money = hours.mul_round(rate, places)?;
         let key = e.work_date.to_string();
         let old = by_day.get(&key).copied().unwrap_or(Dec4::ZERO);
         by_day.insert(key, old.add(money)?);
@@ -502,11 +513,16 @@ pub fn health(r: &Reader, user: &User, project_id: i64) -> Result<Health> {
             weeks.insert(key, old.add(money)?);
         }
     }
+    let places = twb_core::currency_decimals(&twb_prices::currency_for(
+        r,
+        Some(raw.id),
+        Some(raw.client_id),
+    )?);
     let mut weekly_spend = Vec::with_capacity(weeks.len());
     for (week, amount) in weeks {
         weekly_spend.push(WeeklySpend {
             week,
-            amount: amount.round_to(2)?,
+            amount: amount.round_to(places)?,
         });
     }
 

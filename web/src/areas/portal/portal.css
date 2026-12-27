@@ -1,5 +1,6 @@
 /* The wrapper of the client portal pages: the office's own look around the portal. */
 .portal-root {
+  position: relative;
   max-inline-size: 72rem;
   margin-inline: auto;
   padding: 1rem;

@@ -22,6 +22,21 @@ export function formatMoney(value: number | string, currency = "EUR"): string {
   return new Intl.NumberFormat(locale(), { style: "currency", currency }).format(exact(value));
 }
 
+/** A rate: as many decimals as it has, at least the currency's and at most four. */
+export function formatRate(value: number | string, currency = "EUR"): string {
+  const base = new Intl.NumberFormat(locale(), { style: "currency", currency });
+  const currencyDigits = base.resolvedOptions().maximumFractionDigits ?? 2;
+  const text = exact(value);
+  const frac = text.includes(".") ? text.split(".")[1]!.replace(/0+$/, "") : "";
+  const digits = Math.max(currencyDigits, Math.min(4, frac.length));
+  return new Intl.NumberFormat(locale(), {
+    style: "currency",
+    currency,
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  }).format(text);
+}
+
 export function formatNumber(value: number | string, decimals?: number): string {
   const fixed = decimals === undefined ? {} : { minimumFractionDigits: decimals, maximumFractionDigits: decimals };
   return new Intl.NumberFormat(locale(), { maximumFractionDigits: 4, ...fixed }).format(exact(value));

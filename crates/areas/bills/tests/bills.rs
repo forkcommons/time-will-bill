@@ -216,18 +216,18 @@ async fn another_persons_bill_is_not_found_and_prices_are_hidden() {
     assert_eq!(member.get(&pdf).await.status, 403);
     let sees = app.with_permissions(&["view_clients", "see_prices"]).await;
     assert_eq!(sees.get(&pdf).await.status, 404);
-    for path in ["", "/addable", "/email-history", "/link", "/export/csv"] {
+    for path in ["", "/addable", "/email-history", "/export/csv"] {
         let reply = member.get(&format!("{BASE}/{inv}{path}")).await;
         assert_eq!(reply.status, 404, "{path}: {}", reply.json);
     }
-    for path in [
-        "status",
-        "duplicate",
-        "send-email",
-        "link",
-        "write-off",
-        "lines",
-    ] {
+    // The private link doors need see_prices first (the link opens a page with amounts).
+    assert_eq!(member.get(&format!("{BASE}/{inv}/link")).await.status, 403);
+    assert_eq!(
+        sees.get(&format!("{BASE}/{inv}/link")).await.status,
+        404,
+        "with the right another person's bill stays unseen"
+    );
+    for path in ["status", "duplicate", "send-email", "write-off", "lines"] {
         let reply = member
             .post(
                 &format!("{BASE}/{inv}/{path}"),
@@ -236,6 +236,19 @@ async fn another_persons_bill_is_not_found_and_prices_are_hidden() {
             .await;
         assert_eq!(reply.status, 404, "{path}: {}", reply.json);
     }
+    assert_eq!(
+        member
+            .post(&format!("{BASE}/{inv}/link"), json!({}))
+            .await
+            .status,
+        403
+    );
+    assert_eq!(
+        sees.post(&format!("{BASE}/{inv}/link"), json!({}))
+            .await
+            .status,
+        404
+    );
     assert_eq!(member.delete(&format!("{BASE}/{inv}")).await.status, 404);
     assert_eq!(member.get(BASE).await.json["pagination"]["total"], 0);
     let bulk = member

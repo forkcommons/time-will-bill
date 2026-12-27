@@ -224,6 +224,7 @@ fn build_doc(r: &Reader, quote: &Quote, with_currency: bool) -> Result<BillDoc> 
     }
     let decimals = twb_core::currency_decimals(&quote.currency_code);
     let money = |v: Dec4| money_text(v, &quote.currency_code, with_currency);
+    let rate = |v: Dec4| twb_core::rate_text(v, decimals);
     let quantity_text = |q: Dec4| {
         let two = q.round_to(2).ok();
         if two == Some(q) {
@@ -250,7 +251,7 @@ fn build_doc(r: &Reader, quote: &Quote, with_currency: bool) -> Result<BillDoc> 
                     item.sku.as_deref(),
                 ),
                 quantity: Some(quantity_text(item.quantity)),
-                unit_price: Some(money(item.unit_price)),
+                unit_price: Some(rate(item.unit_price)),
                 amount: money(item.total_amount),
                 kind: kind.to_owned(),
                 note: item.unit.clone(),

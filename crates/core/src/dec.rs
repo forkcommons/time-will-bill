@@ -38,6 +38,13 @@ pub fn currency_decimals(code: &str) -> u32 {
     }
 }
 
+/// A rate as text: as many decimals as it has, at least `min_decimals` and at most four.
+/// For money rates `min_decimals` is the currency's decimals; 33.3333 EUR is "33.3333",
+/// 100 EUR is "100.00", 10 BHD is "10.000" and 10 JPY is "10".
+pub fn rate_text(value: Dec4, min_decimals: u32) -> String {
+    show_fixed(value.raw(), 4, min_decimals.min(4))
+}
+
 fn too_large() -> Error {
     Error::invalid("This number is too large.")
 }

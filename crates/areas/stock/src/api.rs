@@ -91,6 +91,23 @@ fn forbidden(message: &str) -> Error {
     Error::new(StatusCode::FORBIDDEN, "forbidden", message)
 }
 
+/// The money of a purchase order is a cost: `null` without `see_costs`.
+fn hide_order_costs(value: &mut Value, see_costs: bool) {
+    if see_costs {
+        return;
+    }
+    for key in [
+        "unit_cost",
+        "line_total",
+        "subtotal",
+        "tax_amount",
+        "shipping_cost",
+        "total_amount",
+    ] {
+        hide_key(value, key, false);
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Stock items
 // ---------------------------------------------------------------------------
@@ -730,6 +747,7 @@ fn devalue_cost(
 
 pub async fn create_movement(c: Ctx, Json(body): Json<Value>) -> Result<(StatusCode, Json<Value>)> {
     let user = c.user()?;
+    let see_costs = user.see_costs();
     let movement_type =
         field_text(&body, "movement_type").unwrap_or_else(|| "adjustment".to_owned());
     let stock_item_id = field_i64(&body, "stock_item_id")?;
@@ -796,9 +814,12 @@ pub async fn create_movement(c: Ctx, Json(body): Json<Value>) -> Result<(StatusC
                 )
                 .map_err(|message| Error::invalid(fix_method_message(message, &devalue_method)))?;
                 if cost > base_cost {
-                    return Err(Error::invalid(format!(
-                        "Devaluation cost ({cost}) cannot be greater than original cost ({base_cost})"
-                    )));
+                    let text = if see_costs {
+                        format!("Devaluation cost ({cost}) cannot be greater than original cost ({base_cost})")
+                    } else {
+                        format!("Devaluation cost ({cost}) cannot be greater than the original cost.")
+                    };
+                    return Err(Error::invalid(text));
                 }
                 let (on_hand, _) = warehouses::row_numbers(tx, warehouse_id, stock_item_id)?;
                 if on_hand < quantity {
@@ -860,9 +881,12 @@ pub async fn create_movement(c: Ctx, Json(body): Json<Value>) -> Result<(StatusC
                     )
                     .map_err(|message| Error::invalid(fix_method_message(message, &devalue_method)))?;
                     if cost > base_cost {
-                        return Err(Error::invalid(format!(
-                            "Devaluation cost ({cost}) cannot be greater than original cost ({base_cost})"
-                        )));
+                        let text = if see_costs {
+                            format!("Devaluation cost ({cost}) cannot be greater than original cost ({base_cost})")
+                        } else {
+                            format!("Devaluation cost ({cost}) cannot be greater than the original cost.")
+                        };
+                        return Err(Error::invalid(text));
                     }
                     unit_cost_override = Some(cost);
                     if movement_type == "return" {
@@ -1379,6 +1403,7 @@ fn date_opt(body: &Value, key: &str) -> Result<Option<Date>> {
 
 pub async fn list_purchase_orders(c: Ctx, Query(q): Query<Q>) -> Result<Json<Value>> {
     let user = c.user()?;
+    let see_costs = user.see_costs();
     let status = q_text(&q, "status");
     let supplier_id = q_i64(&q, "supplier_id");
     let mut query = list_query(&q);
@@ -1388,7 +1413,9 @@ pub async fn list_purchase_orders(c: Ctx, Query(q): Query<Q>) -> Result<Json<Val
     let page = c
         .read(move |r| purchase::page(r, &user, status.as_deref(), supplier_id, &query))
         .await?;
-    Ok(Json(paged(page)?))
+    let mut value = paged(page)?;
+    hide_order_costs(&mut value, see_costs);
+    Ok(Json(value))
 }
 
 pub async fn export_purchase_orders(c: Ctx, Query(q): Query<Q>) -> Result<Response> {
@@ -1415,10 +1442,10 @@ pub async fn export_purchase_orders(c: Ctx, Query(q): Query<Q>) -> Result<Respon
             Column::new("expected_delivery_date", "expected_delivery_date"),
             Column::new("status", "status"),
             Column::new("currency_code", "currency_code"),
-            Column::new("subtotal", "subtotal").price(),
-            Column::new("tax_amount", "tax_amount").price(),
-            Column::new("shipping_cost", "shipping_cost").price(),
-            Column::new("total_amount", "total_amount").price(),
+            Column::new("subtotal", "subtotal").cost(),
+            Column::new("tax_amount", "tax_amount").cost(),
+            Column::new("shipping_cost", "shipping_cost").cost(),
+            Column::new("total_amount", "total_amount").cost(),
         ],
     );
     for order in orders {
@@ -1440,8 +1467,11 @@ pub async fn export_purchase_orders(c: Ctx, Query(q): Query<Q>) -> Result<Respon
 }
 
 pub async fn get_purchase_order(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
+    let see_costs = c.user()?.see_costs();
     let order = c.read(move |r| purchase::get(r, id)).await?;
-    Ok(Json(json!({"purchase_order": order})))
+    let mut value = json!({"purchase_order": order});
+    hide_order_costs(&mut value, see_costs);
+    Ok(Json(value))
 }
 
 pub async fn create_purchase_order(
@@ -1449,6 +1479,7 @@ pub async fn create_purchase_order(
     Json(body): Json<Value>,
 ) -> Result<(StatusCode, Json<Value>)> {
     let user = c.user()?;
+    let see_costs = user.see_costs();
     let supplier_id = field_i64(&body, "supplier_id")?;
     let Some(supplier_id) = supplier_id else {
         return Err(Error::invalid("supplier_id is required"));
@@ -1471,13 +1502,12 @@ pub async fn create_purchase_order(
         items,
     };
     let order = c.write(move |tx| purchase::create(tx, &user, new)).await?;
-    Ok((
-        StatusCode::CREATED,
-        Json(json!({
-            "message": "Purchase order created successfully",
-            "purchase_order": order,
-        })),
-    ))
+    let mut value = json!({
+        "message": "Purchase order created successfully",
+        "purchase_order": order,
+    });
+    hide_order_costs(&mut value, see_costs);
+    Ok((StatusCode::CREATED, Json(value)))
 }
 
 pub async fn update_purchase_order(
@@ -1486,6 +1516,7 @@ pub async fn update_purchase_order(
     Json(body): Json<Value>,
 ) -> Result<Json<Value>> {
     let user = c.user()?;
+    let see_costs = user.see_costs();
     let mut edit = OrderEdit {
         order_date: date_opt(&body, "order_date")?,
         expected_delivery_date: if has(&body, "expected_delivery_date") {
@@ -1555,10 +1586,12 @@ pub async fn update_purchase_order(
             purchase::update(tx, id, edit)
         })
         .await?;
-    Ok(Json(json!({
+    let mut value = json!({
         "message": "Purchase order updated successfully",
         "purchase_order": order,
-    })))
+    });
+    hide_order_costs(&mut value, see_costs);
+    Ok(Json(value))
 }
 
 pub async fn delete_purchase_order(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
@@ -1569,19 +1602,25 @@ pub async fn delete_purchase_order(c: Ctx, Path(id): Path<i64>) -> Result<Json<V
 }
 
 pub async fn send_purchase_order(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
+    let see_costs = c.user()?.see_costs();
     let order = c.write(move |tx| purchase::send(tx, id)).await?;
-    Ok(Json(json!({
+    let mut value = json!({
         "message": "Purchase order marked as sent",
         "purchase_order": order,
-    })))
+    });
+    hide_order_costs(&mut value, see_costs);
+    Ok(Json(value))
 }
 
 pub async fn cancel_purchase_order(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
+    let see_costs = c.user()?.see_costs();
     let order = c.write(move |tx| purchase::cancel(tx, id)).await?;
-    Ok(Json(json!({
+    let mut value = json!({
         "message": "Purchase order cancelled",
         "purchase_order": order,
-    })))
+    });
+    hide_order_costs(&mut value, see_costs);
+    Ok(Json(value))
 }
 
 pub async fn receive_purchase_order(
@@ -1590,6 +1629,7 @@ pub async fn receive_purchase_order(
     Json(body): Json<Value>,
 ) -> Result<Json<Value>> {
     let user = c.user()?;
+    let see_costs = user.see_costs();
     let warehouse_id = field_i64(&body, "warehouse_id")?;
     let received_date = date_opt(&body, "received_date")?;
     let mut lines = Vec::new();
@@ -1610,10 +1650,12 @@ pub async fn receive_purchase_order(
             purchase::receive(tx, id, warehouse_id, &lines, received_date, Some(user.id))
         })
         .await?;
-    Ok(Json(json!({
+    let mut value = json!({
         "message": "Purchase order received successfully",
         "purchase_order": order,
-    })))
+    });
+    hide_order_costs(&mut value, see_costs);
+    Ok(Json(value))
 }
 
 pub async fn purchase_order_pdf(c: Ctx, Path(id): Path<i64>) -> Result<Response> {
@@ -1633,6 +1675,7 @@ pub async fn email_purchase_order(
     Path(id): Path<i64>,
     Json(body): Json<Value>,
 ) -> Result<Json<Value>> {
+    let see_costs = c.user()?.see_costs();
     let recipient_override = field_text(&body, "recipient");
     let recipient = c
         .write(move |tx| {
@@ -1643,11 +1686,20 @@ pub async fn email_purchase_order(
                 .filter(|e| !e.is_empty());
             let recipient = recipient_override
                 .clone()
-                .or(supplier_email)
+                .or_else(|| supplier_email.clone())
                 .unwrap_or_default();
             if recipient.is_empty() {
                 return Err(Error::invalid(
                     "Supplier has no email address; provide recipient in the request body",
+                ));
+            }
+            if !see_costs
+                && !supplier_email
+                    .as_deref()
+                    .is_some_and(|saved| saved.eq_ignore_ascii_case(recipient.trim()))
+            {
+                return Err(forbidden(
+                    "You may not see costs, so a purchase order can only be emailed to the supplier's saved address.",
                 ));
             }
             let pdf_bytes = pdf::purchase_order_pdf(tx, &order)?;

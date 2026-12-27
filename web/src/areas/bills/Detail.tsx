@@ -242,7 +242,7 @@ export default function InvoiceDetail() {
           <p data-raw="" style={{ whiteSpace: "pre-wrap" }}>{bill.terms}</p>
         </Card>
       )}
-      {!draft && bill.status !== "cancelled" && (
+      {sees.prices && !draft && bill.status !== "cancelled" && (
         <Card title={t("Private link")}>
           <Stack>
             <p className="muted">{t("Anyone with this link sees this invoice, without an account.")}</p>
