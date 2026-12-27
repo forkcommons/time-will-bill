@@ -30,6 +30,7 @@ import {
   useLive,
   useMe,
   useToast,
+  type Field,
 } from "../../kit";
 import { AlertLevelBadge, StatusBadge, alertTypeLabel, alertsApi, budgetsApi } from "./parts.tsx";
 import type { BudgetAlert, PersonBudget, ProjectBudgetView, TaskBudget } from "./types/index.ts";
@@ -86,7 +87,7 @@ export default function BudgetDetailPage() {
   const me = useMe();
   const client = useQueryClient();
   const toast = useToast();
-  const seePrices = me.user.is_admin || me.permissions.includes("see_prices");
+  const seePrices = me.permissions.includes("see_prices");
   const canManage = me.user.is_admin || me.permissions.includes("manage_project_costs");
   const [deleting, setDeleting] = useState<{ kind: "person" | "task"; id: number; name: string } | null>(
     null,
@@ -119,7 +120,7 @@ export default function BudgetDetailPage() {
     if (!userId) throw new Error(t("Choose a person."));
     await api.put(`${budgetsApi}/projects/${id}/people/${userId}`, {
       budget_hours: values.budget_hours,
-      budget_amount: values.budget_amount,
+      ...(seePrices ? { budget_amount: values.budget_amount } : {}),
     });
     await refresh();
     toast(t("Budget saved"));
@@ -129,7 +130,7 @@ export default function BudgetDetailPage() {
     if (!taskId) throw new Error(t("Choose a task."));
     await api.put(`${budgetsApi}/projects/${id}/tasks/${taskId}`, {
       budget_hours: values.budget_hours,
-      budget_amount: values.budget_amount,
+      ...(seePrices ? { budget_amount: values.budget_amount } : {}),
       threshold_percent: values.threshold_percent,
     });
     await refresh();
@@ -420,7 +421,7 @@ export default function BudgetDetailPage() {
                   options: view.choices.users.map((u) => ({ value: String(u.id), label: u.name })),
                 },
                 { name: "budget_hours", label: t("Budget Hours"), type: "hours" },
-                { name: "budget_amount", label: t("Budget"), type: "money" },
+                ...(seePrices ? [{ name: "budget_amount", label: t("Budget"), type: "money" } as Field] : []),
               ]}
               values={{ user: "", budget_hours: "", budget_amount: "" }}
               submitLabel={t("Save person budget")}
@@ -495,7 +496,7 @@ export default function BudgetDetailPage() {
                   options: view.choices.tasks.map((task) => ({ value: String(task.id), label: task.name })),
                 },
                 { name: "budget_hours", label: t("Budget Hours"), type: "hours" },
-                { name: "budget_amount", label: t("Budget"), type: "money" },
+                ...(seePrices ? [{ name: "budget_amount", label: t("Budget"), type: "money" } as Field] : []),
                 { name: "threshold_percent", label: t("Alert threshold percent"), type: "number", help: t("Warn at this percentage of the budget.") },
               ]}
               values={{ task: "", budget_hours: "", budget_amount: "", threshold_percent: String(view.status?.threshold_percent ?? 80) }}

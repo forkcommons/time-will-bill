@@ -24,6 +24,11 @@ pub use rules::{
 
 /// The money keys of a project cost that stay visible on doors that give the person's own rows.
 const OWN_COST_MONEY: &[&str] = &["amount", "total_costs", "billable_costs", "total_amount"];
+/// Price keys that a project cost, a recurring cost, a good, a fee or a rate line takes from a
+/// person who may not see prices.
+const COST_AMOUNT: &[&str] = &["amount"];
+const GOOD_PRICE: &[&str] = &["unit_price"];
+const RATE: &[&str] = &["hourly_rate"];
 
 pub fn area() -> Area {
     const READ: Need = Need::signed_in().token("read:projects");
@@ -39,7 +44,7 @@ pub fn area() -> Area {
             )
             .post(
                 "/api/v1/projects/{id}/costs",
-                WRITE.shows(OWN_COST_MONEY).takes(OWN_COST_MONEY),
+                WRITE.shows(OWN_COST_MONEY).takes(COST_AMOUNT),
                 api::create_cost,
             )
             .get(
@@ -49,12 +54,12 @@ pub fn area() -> Area {
             )
             .put(
                 "/api/v1/project-costs/{id}",
-                WRITE.shows(OWN_COST_MONEY).takes(OWN_COST_MONEY),
+                WRITE.shows(OWN_COST_MONEY).takes(COST_AMOUNT),
                 api::update_cost,
             )
             .patch(
                 "/api/v1/project-costs/{id}",
-                WRITE.shows(OWN_COST_MONEY).takes(OWN_COST_MONEY),
+                WRITE.shows(OWN_COST_MONEY).takes(COST_AMOUNT),
                 api::update_cost,
             )
             .delete("/api/v1/project-costs/{id}", WRITE, api::delete_cost)
@@ -65,7 +70,7 @@ pub fn area() -> Area {
             )
             .post(
                 "/api/v1/projects/{id}/recurring-costs",
-                WRITE,
+                WRITE.takes(COST_AMOUNT),
                 api::create_recurring,
             )
             .post(
@@ -74,19 +79,31 @@ pub fn area() -> Area {
                 api::generate_recurring_now,
             )
             .get("/api/v1/recurring-costs/{id}", READ, api::get_recurring)
-            .put("/api/v1/recurring-costs/{id}", WRITE, api::update_recurring)
-            .patch("/api/v1/recurring-costs/{id}", WRITE, api::update_recurring)
+            .put(
+                "/api/v1/recurring-costs/{id}",
+                WRITE.takes(COST_AMOUNT),
+                api::update_recurring,
+            )
+            .patch(
+                "/api/v1/recurring-costs/{id}",
+                WRITE.takes(COST_AMOUNT),
+                api::update_recurring,
+            )
             .delete("/api/v1/recurring-costs/{id}", WRITE, api::delete_recurring)
             .get("/api/v1/projects/{id}/goods", READ, api::list_goods)
-            .post("/api/v1/projects/{id}/goods", WRITE, api::create_good)
+            .post(
+                "/api/v1/projects/{id}/goods",
+                WRITE.takes(GOOD_PRICE),
+                api::create_good,
+            )
             .put(
                 "/api/v1/projects/{id}/goods/{good_id}",
-                WRITE,
+                WRITE.takes(GOOD_PRICE),
                 api::update_good,
             )
             .patch(
                 "/api/v1/projects/{id}/goods/{good_id}",
-                WRITE,
+                WRITE.takes(GOOD_PRICE),
                 api::update_good,
             )
             .delete(
@@ -94,20 +111,24 @@ pub fn area() -> Area {
                 WRITE,
                 api::delete_good,
             )
-            .post("/api/v1/projects/{id}/fees", WRITE, api::create_fee)
+            .post(
+                "/api/v1/projects/{id}/fees",
+                WRITE.takes(COST_AMOUNT),
+                api::create_fee,
+            )
             .post(
                 "/api/v1/projects/{id}/fees/monthly",
-                WRITE,
+                WRITE.takes(COST_AMOUNT),
                 api::create_monthly_fees,
             )
             .put(
                 "/api/v1/projects/{id}/fees/{fee_id}",
-                WRITE,
+                WRITE.takes(COST_AMOUNT),
                 api::update_fee,
             )
             .patch(
                 "/api/v1/projects/{id}/fees/{fee_id}",
-                WRITE,
+                WRITE.takes(COST_AMOUNT),
                 api::update_fee,
             )
             .delete(
@@ -122,18 +143,18 @@ pub fn area() -> Area {
             )
             .post(
                 "/api/v1/projects/{id}/rate-overrides",
-                WRITE,
+                WRITE.takes(RATE),
                 api::create_rate_override,
             )
             .get("/api/v1/rate-overrides/{id}", READ, api::get_rate_override)
             .put(
                 "/api/v1/rate-overrides/{id}",
-                WRITE,
+                WRITE.takes(RATE),
                 api::update_rate_override,
             )
             .patch(
                 "/api/v1/rate-overrides/{id}",
-                WRITE,
+                WRITE.takes(RATE),
                 api::update_rate_override,
             )
             .delete(

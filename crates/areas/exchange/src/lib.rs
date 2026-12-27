@@ -12,6 +12,16 @@ pub mod sheet;
 
 use twb_core::{Area, Need, Setting};
 
+/// Price names that a column mapping carries as keys (the value is a column number, not a price).
+const IMPORT_FIELDS: &[&str] = &[
+    "default_hourly_rate",
+    "hourly_rate",
+    "budget_amount",
+    "amount",
+    "tax_amount",
+    "unit_price",
+];
+
 pub fn area() -> Area {
     Area::new("exchange")
         .module("import_export")
@@ -87,10 +97,14 @@ pub fn area() -> Area {
             )
             .post(
                 "/api/v1/imports/wizard/preview",
-                signed(),
+                signed().takes(IMPORT_FIELDS),
                 api::wizard_preview,
             )
-            .post("/api/v1/imports/wizard/load", signed(), api::wizard_load)
+            .post(
+                "/api/v1/imports/wizard/load",
+                signed().takes(IMPORT_FIELDS),
+                api::wizard_load,
+            )
             .post(
                 "/api/v1/imports/csv",
                 Need::admin_or("create_clients"),

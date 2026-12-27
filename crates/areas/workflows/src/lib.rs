@@ -13,6 +13,10 @@ pub mod store;
 
 use twb_core::{Area, Need, Setting};
 
+/// Project keys that a workflow action may set, kept from a rule sent by a person who may not see
+/// prices (an action for the project carries them in its `updates` object).
+const ACTION_MONEY: &[&str] = &["hourly_rate", "budget_amount"];
+
 pub fn area() -> Area {
     Area::new("workflows")
         .module("workflows")
@@ -23,7 +27,11 @@ pub fn area() -> Area {
         .routes(|r| {
             // The old JSON API of the rules.
             r.get("/api/workflows", Need::signed_in(), api::api_list)
-                .post("/api/workflows", Need::signed_in(), api::api_create)
+                .post(
+                    "/api/workflows",
+                    Need::signed_in().takes(ACTION_MONEY),
+                    api::api_create,
+                )
                 .get(
                     "/api/workflows/{workflow_id}",
                     Need::signed_in(),
@@ -31,7 +39,7 @@ pub fn area() -> Area {
                 )
                 .put(
                     "/api/workflows/{workflow_id}",
-                    Need::signed_in(),
+                    Need::signed_in().takes(ACTION_MONEY),
                     api::api_update,
                 )
                 .delete(
@@ -69,7 +77,7 @@ pub fn area() -> Area {
                 )
                 .post(
                     "/api/v1/workflows/{workflow_id}/builder",
-                    Need::signed_in(),
+                    Need::signed_in().takes(ACTION_MONEY),
                     api::builder_save,
                 )
                 .post(

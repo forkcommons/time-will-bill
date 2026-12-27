@@ -5,6 +5,9 @@ pub mod store;
 
 use twb_core::{Area, Need, Setting};
 
+/// Price keys that a project template form takes from a person who may not see prices.
+const TYPED: &[&str] = &["hourly_rate", "budget_amount"];
+
 pub fn area() -> Area {
     Area::new("projecttemplates")
         .module("project_templates")
@@ -12,14 +15,26 @@ pub fn area() -> Area {
             let read = || Need::signed_in().token("read:projects");
             let write = || Need::signed_in().token("write:projects");
             r.get("/api/v1/project-templates", read(), api::list)
-                .post("/api/v1/project-templates", write(), api::create)
+                .post(
+                    "/api/v1/project-templates",
+                    write().takes(TYPED),
+                    api::create,
+                )
                 .get("/api/v1/project-templates/{id}", read(), api::get)
-                .put("/api/v1/project-templates/{id}", write(), api::update)
-                .patch("/api/v1/project-templates/{id}", write(), api::update)
+                .put(
+                    "/api/v1/project-templates/{id}",
+                    write().takes(TYPED),
+                    api::update,
+                )
+                .patch(
+                    "/api/v1/project-templates/{id}",
+                    write().takes(TYPED),
+                    api::update,
+                )
                 .delete("/api/v1/project-templates/{id}", write(), api::delete)
                 .post(
                     "/api/v1/project-templates/{id}/create-project",
-                    write(),
+                    write().takes(&["hourly_rate"]),
                     api::create_project_from_template,
                 )
         })

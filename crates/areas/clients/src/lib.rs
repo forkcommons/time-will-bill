@@ -7,6 +7,9 @@ pub mod store;
 
 use twb_core::{Area, Need, Setting};
 
+/// The price of a client that a person who may not see prices still types on the client form.
+const TYPED: &[&str] = &["default_hourly_rate"];
+
 pub fn area() -> Area {
     Area::new("clients")
         .module("clients")
@@ -18,7 +21,7 @@ pub fn area() -> Area {
             )
             .post(
                 "/api/v1/clients",
-                Need::signed_in().token("write:clients"),
+                Need::signed_in().token("write:clients").takes(TYPED),
                 api::create,
             )
             .get("/api/v1/clients/options", Need::signed_in(), api::options)
@@ -60,12 +63,12 @@ pub fn area() -> Area {
             )
             .put(
                 "/api/v1/clients/{id}",
-                Need::signed_in().token("write:clients"),
+                Need::signed_in().token("write:clients").takes(TYPED),
                 api::update,
             )
             .patch(
                 "/api/v1/clients/{id}",
-                Need::signed_in().token("write:clients"),
+                Need::signed_in().token("write:clients").takes(TYPED),
                 api::update,
             )
             .delete(

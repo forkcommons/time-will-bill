@@ -15,6 +15,10 @@ const APPROVER: Need = Need::any(&["view_all_time_entries", "approve_expenses"])
 /// The money keys of an expense that stay visible on doors that give the person's own rows or the
 /// rows they may approve.
 const OWN_MONEY: &[&str] = &["amount", "tax_amount", "total_amount", "unit_price"];
+/// The money keys that an expense form takes from a person who may not see prices.
+const TYPED: &[&str] = &["amount", "tax_amount"];
+/// The budget keys that an expense category form takes from a person who may not see prices.
+const CATEGORY_MONEY: &[&str] = &["monthly_budget", "quarterly_budget", "yearly_budget"];
 
 pub fn area() -> Area {
     Area::new("expenses")
@@ -60,7 +64,9 @@ pub fn area() -> Area {
             )
             .post(
                 "/api/v1/expense-categories",
-                Need::perm("expense_categories.create").token("write:expenses"),
+                Need::perm("expense_categories.create")
+                    .token("write:expenses")
+                    .takes(CATEGORY_MONEY),
                 api::category_create,
             )
             .get(
@@ -77,12 +83,16 @@ pub fn area() -> Area {
             )
             .put(
                 "/api/v1/expense-categories/{id}",
-                Need::perm("expense_categories.update").token("write:expenses"),
+                Need::perm("expense_categories.update")
+                    .token("write:expenses")
+                    .takes(CATEGORY_MONEY),
                 api::category_update,
             )
             .patch(
                 "/api/v1/expense-categories/{id}",
-                Need::perm("expense_categories.update").token("write:expenses"),
+                Need::perm("expense_categories.update")
+                    .token("write:expenses")
+                    .takes(CATEGORY_MONEY),
                 api::category_update,
             )
             .post(
@@ -100,7 +110,7 @@ pub fn area() -> Area {
                 "/api/v1/expenses",
                 Need::signed_in()
                     .shows(OWN_MONEY)
-                    .takes(OWN_MONEY)
+                    .takes(TYPED)
                     .token("write:expenses"),
                 api::create,
             )
@@ -168,7 +178,7 @@ pub fn area() -> Area {
                 "/api/v1/expenses/{id}",
                 Need::signed_in()
                     .shows(OWN_MONEY)
-                    .takes(OWN_MONEY)
+                    .takes(TYPED)
                     .token("write:expenses"),
                 api::update,
             )
@@ -176,7 +186,7 @@ pub fn area() -> Area {
                 "/api/v1/expenses/{id}",
                 Need::signed_in()
                     .shows(OWN_MONEY)
-                    .takes(OWN_MONEY)
+                    .takes(TYPED)
                     .token("write:expenses"),
                 api::update,
             )

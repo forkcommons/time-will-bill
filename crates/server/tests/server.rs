@@ -660,37 +660,208 @@ fn the_doors_that_take_prices_without_see_prices_are_the_own_row_doors() {
         doors.len(),
         doors.join("\n")
     );
-    // Only doors that set prices on the person's own rows, or on a row they may approve. A new door
-    // that names `takes` must be added here with its scope test.
+    // Doors that name the price keys they take from a person who may not see prices: the
+    // person's own rows, the rows they may approve, and the forms that type a price, a cost or a
+    // layout key. A new door that names `takes` must be added here with its scope test.
     let expected = [
-        "POST /api/v1/expenses",
-        "PUT /api/v1/expenses/{id}",
-        "PATCH /api/v1/expenses/{id}",
-        "POST /api/v1/mileage",
-        "PUT /api/v1/mileage/{id}",
-        "PATCH /api/v1/mileage/{id}",
-        "POST /api/v1/mileage/gps/{track_id}/expense",
-        "POST /api/v1/per-diems",
-        "PUT /api/v1/per-diems/{id}",
-        "PATCH /api/v1/per-diems/{id}",
-        "POST /api/v1/projects/{id}/costs",
-        "PUT /api/v1/project-costs/{id}",
-        "PATCH /api/v1/project-costs/{id}",
-        // An amount typed by a person who may write this bill or order (own scope tests per area).
-        "POST /api/v1/credit-notes",
-        "PUT /api/v1/credit-notes/{id}",
+        "PATCH /api/v1/clients/{id}",
         "PATCH /api/v1/credit-notes/{id}",
-        "POST /api/v1/payments",
-        "PUT /api/v1/payments/{id}",
-        "PATCH /api/v1/payments/{id}",
-        "POST /api/v1/payments/{id}/refund",
-        "POST /api/v1/inventory/purchase-orders",
-        "PUT /api/v1/inventory/purchase-orders/{id}",
+        "PATCH /api/v1/expense-categories/{id}",
+        "PATCH /api/v1/expenses/{id}",
+        "PATCH /api/v1/inventory/items/{id}",
         "PATCH /api/v1/inventory/purchase-orders/{id}",
+        "PATCH /api/v1/invoices/{id}",
+        "PATCH /api/v1/mileage/{id}",
+        "PATCH /api/v1/payments/{id}",
+        "PATCH /api/v1/per-diem-rates/{id}",
+        "PATCH /api/v1/per-diems/{id}",
+        "PATCH /api/v1/project-costs/{id}",
+        "PATCH /api/v1/project-templates/{id}",
+        "PATCH /api/v1/projects/{id}",
+        "PATCH /api/v1/projects/{id}/fees/{fee_id}",
+        "PATCH /api/v1/projects/{id}/goods/{good_id}",
+        "PATCH /api/v1/projects/{project_id}/recurring-costs/{rid}",
+        "PATCH /api/v1/quote-templates/{id}",
+        "PATCH /api/v1/quotes/{id}",
+        "PATCH /api/v1/rate-overrides/{id}",
+        "PATCH /api/v1/recurring-costs/{id}",
+        "POST /api/v1/clients",
+        "POST /api/v1/credit-notes",
+        "POST /api/v1/expense-categories",
+        "POST /api/v1/expenses",
+        "POST /api/v1/imports/wizard/load",
+        "POST /api/v1/imports/wizard/preview",
+        "POST /api/v1/inventory/items",
+        "POST /api/v1/inventory/movements",
+        "POST /api/v1/inventory/purchase-orders",
+        "POST /api/v1/invoice-pdf-templates/{page_size}/preview",
+        "POST /api/v1/invoices",
+        "POST /api/v1/invoices/{id}/costs",
+        "POST /api/v1/invoices/{id}/costs/not-logged",
+        "POST /api/v1/invoices/{id}/costs/not-logged/recurring",
+        "POST /api/v1/invoices/{id}/expenses",
+        "POST /api/v1/invoices/{id}/goods",
+        "POST /api/v1/invoices/{id}/goods/{good}",
+        "POST /api/v1/invoices/{id}/lines",
+        "POST /api/v1/invoices/{id}/step-1",
+        "POST /api/v1/mileage",
+        "POST /api/v1/mileage/gps/{track_id}/expense",
+        "POST /api/v1/payments",
+        "POST /api/v1/per-diem-rates",
+        "POST /api/v1/per-diems",
+        "POST /api/v1/project-templates",
+        "POST /api/v1/project-templates/{id}/create-project",
+        "POST /api/v1/projects",
+        "POST /api/v1/projects/{id}/costs",
+        "POST /api/v1/projects/{id}/fees",
+        "POST /api/v1/projects/{id}/fees/monthly",
+        "POST /api/v1/projects/{id}/goods",
+        "POST /api/v1/projects/{id}/rate-overrides",
+        "POST /api/v1/projects/{id}/recurring-costs",
+        "POST /api/v1/quote-pdf-layout",
+        "POST /api/v1/quote-pdf-layout/preview",
+        "POST /api/v1/quote-templates",
+        "POST /api/v1/quotes",
+        "POST /api/v1/quotes/{id}/edit",
+        "POST /api/v1/workflows/{workflow_id}/builder",
+        "POST /api/workflows",
+        "PUT /api/v1/clients/{id}",
+        "PUT /api/v1/credit-notes/{id}",
+        "PUT /api/v1/expense-categories/{id}",
+        "PUT /api/v1/expenses/{id}",
+        "PUT /api/v1/inventory/items/{id}",
+        "PUT /api/v1/inventory/purchase-orders/{id}",
+        "PUT /api/v1/invoice-pdf-templates/{page_size}",
+        "PUT /api/v1/invoices/{id}",
+        "PUT /api/v1/invoices/{id}/items",
+        "PUT /api/v1/invoices/{id}/lines/{line}",
+        "PUT /api/v1/invoices/{id}/step-1",
+        "PUT /api/v1/mileage/{id}",
+        "PUT /api/v1/payments/{id}",
+        "PUT /api/v1/per-diem-rates/{id}",
+        "PUT /api/v1/per-diems/{id}",
+        "PUT /api/v1/project-costs/{id}",
+        "PUT /api/v1/project-templates/{id}",
+        "PUT /api/v1/projects/{id}",
+        "PUT /api/v1/projects/{id}/fees/{fee_id}",
+        "PUT /api/v1/projects/{id}/goods/{good_id}",
+        "PUT /api/v1/projects/{project_id}/recurring-costs/{rid}",
+        "PUT /api/v1/quote-pdf-layout",
+        "PUT /api/v1/quote-templates/{id}",
+        "PUT /api/v1/quotes/{id}",
+        "PUT /api/v1/rate-overrides/{id}",
+        "PUT /api/v1/recurring-costs/{id}",
+        "PUT /api/workflows/{workflow_id}",
     ];
     let mut expected: Vec<String> = expected.iter().map(|s| (*s).to_owned()).collect();
     expected.sort();
     assert_eq!(doors, expected);
+}
+
+#[twb_core::tokio::test]
+async fn every_write_door_of_describe_refuses_a_hidden_price_key_it_does_not_take() {
+    let described = twb_core::describe::describe(twb_server::areas()).expect("describe");
+    let app = TestApp::new(twb_server::areas()).await;
+    // An administrator without the two money rights: this person may use every door, but may not
+    // see or set prices and costs.
+    app.write(|tx| {
+        let now = tx.now();
+        tx.execute(
+            "DELETE FROM role_permissions
+             WHERE role_id = (SELECT id FROM roles WHERE name = 'admin')
+               AND permission_id IN (SELECT id FROM permissions WHERE name IN ('see_prices', 'see_costs'))",
+            [],
+        )?;
+        tx.execute(
+            "INSERT OR IGNORE INTO role_permissions (role_id, permission_id, created_at)
+             SELECT r.id, p.id, ?1 FROM roles r, permissions p
+             WHERE r.name = 'admin' AND p.name NOT IN ('see_prices', 'see_costs')",
+            [now],
+        )?;
+        Ok(())
+    })
+    .await;
+    let person = app.admin().await;
+    let me = person.get("/api/v1/me").await;
+    assert_eq!(me.status, 200, "{}", me.json);
+    let permissions: Vec<&str> = me.json["permissions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(serde_json::Value::as_str)
+        .collect();
+    assert!(!permissions.contains(&"see_prices"));
+    assert!(!permissions.contains(&"see_costs"));
+
+    let mut keys: Vec<String> = ["price_keys", "cost_keys"]
+        .iter()
+        .flat_map(|part| {
+            described[part]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|k| k.as_str().unwrap().to_owned())
+        })
+        .collect();
+    keys.sort();
+    keys.dedup();
+    let mut checked = 0;
+    for route in described["routes"].as_array().unwrap() {
+        let method = route["method"].as_str().unwrap();
+        if !matches!(method, "POST" | "PUT" | "PATCH") {
+            continue;
+        }
+        let path = route["path"].as_str().unwrap();
+        // An open door has no signed-in person for the price rights to apply to.
+        if route["need"]
+            .as_str()
+            .is_some_and(|need| need.starts_with("public:"))
+        {
+            continue;
+        }
+        let takes: Vec<&str> = route["takes"]
+            .as_array()
+            .map(|list| list.iter().filter_map(serde_json::Value::as_str).collect())
+            .unwrap_or_default();
+        let Some(key) = keys.iter().find(|key| !takes.contains(&key.as_str())) else {
+            panic!("{method} {path} takes every price key");
+        };
+        let url: String = path
+            .split('/')
+            .map(|part| {
+                if part.starts_with('{') {
+                    "999999"
+                } else {
+                    part
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("/");
+        let body = serde_json::json!({ key.as_str(): "1234.56" });
+        let reply = match method {
+            "POST" => person.post(&url, body).await,
+            "PUT" => person.put(&url, body).await,
+            "PATCH" => person.patch(&url, body).await,
+            _ => unreachable!(),
+        };
+        assert_eq!(
+            reply.status, 403,
+            "{method} {path} with hidden {key} was not refused: {}",
+            reply.json
+        );
+        assert_eq!(
+            reply.json["code"], "price_not_allowed",
+            "{method} {path} with hidden {key}: {}",
+            reply.json
+        );
+        assert!(
+            reply.json["fields"][key.as_str()].is_string(),
+            "{method} {path} with hidden {key}: {}",
+            reply.json
+        );
+        checked += 1;
+    }
+    assert!(checked > 200, "checked only {checked} write doors");
 }
 
 #[twb_core::tokio::test]

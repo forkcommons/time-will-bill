@@ -21,6 +21,8 @@ pub fn area() -> Area {
     const WRITE: Need = Need::perm("create_invoices").token("write:recurring_invoices");
     const PROJECT_READ: Need = Need::signed_in().token("read:projects");
     const PROJECT_WRITE: Need = Need::signed_in().token("write:projects");
+    /// The amount of a repeating project cost that its form takes from a person who may not see prices.
+    const TYPED: &[&str] = &["amount"];
     Area::new("repeatbills")
         .module("recurring_invoices")
         .settings(&[Setting::bool(
@@ -57,12 +59,12 @@ pub fn area() -> Area {
                 )
                 .put(
                     "/api/v1/projects/{project_id}/recurring-costs/{rid}",
-                    PROJECT_WRITE,
+                    PROJECT_WRITE.takes(TYPED),
                     api::update_project_cost,
                 )
                 .patch(
                     "/api/v1/projects/{project_id}/recurring-costs/{rid}",
-                    PROJECT_WRITE,
+                    PROJECT_WRITE.takes(TYPED),
                     api::update_project_cost,
                 )
                 .delete(

@@ -16,7 +16,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const me = { user: { id: 1, is_admin: true }, permissions: [], modules: [], settings: { currency: "EUR" } } as unknown as Me;
+const me = { user: { id: 1, is_admin: true }, permissions: ["see_prices", "see_costs"], modules: [], settings: { currency: "EUR" } } as unknown as Me;
 
 const show = (element: React.ReactNode, path = "/", pattern = "*") => {
   vi.stubGlobal("fetch", mockFetch(mock()));

@@ -14,6 +14,9 @@ const fn manage() -> Need {
     Need::perm("manage_settings").token("admin:all")
 }
 
+/// Keys of the bill design JSON: a layout has a page margin and price placeholders.
+const DESIGN_MONEY: &[&str] = &["margin", "unit_price", "total_amount"];
+
 pub fn area() -> Area {
     Area::new("design")
         .settings(&[
@@ -66,7 +69,7 @@ pub fn area() -> Area {
             )
             .put(
                 "/api/v1/invoice-pdf-templates/{page_size}",
-                manage(),
+                manage().takes(DESIGN_MONEY),
                 api::save_pdf_template,
             )
             .get(
@@ -86,7 +89,7 @@ pub fn area() -> Area {
             )
             .post(
                 "/api/v1/invoice-pdf-templates/{page_size}/preview",
-                manage(),
+                manage().takes(DESIGN_MONEY),
                 api::preview_pdf_template,
             )
             .post(
@@ -171,6 +174,9 @@ pub fn area() -> Area {
                 api::view_builtin_template,
             )
         })
+        // The bill design JSON has a page margin and price placeholders.
+        .price_keys(&["unit_price", "total_amount"])
+        .cost_keys(&["margin"])
         .bill_print(twb_core::BillPrintHook {
             freeze: std::sync::Arc::new(templates::freeze_value),
             render: std::sync::Arc::new(|app, id, size, as_sent| {

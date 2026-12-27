@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, Button, Card, DateText, Dialog, ErrorBox, Facts, Form, Hours, Loading, Money, Num, PageHead, Stack, t, useToast } from "../../kit";
+import { api, Button, Card, DateText, Dialog, ErrorBox, Facts, Form, Hours, Loading, Money, Num, PageHead, Stack, t, useMe, useToast } from "../../kit";
 import { people } from "./parts.tsx";
 import type { CostChange, CostEffect, CostRow } from "./types/index.ts";
 
@@ -8,6 +8,7 @@ import type { CostChange, CostEffect, CostRow } from "./types/index.ts";
 export default function Costs() {
   const client = useQueryClient();
   const toast = useToast();
+  const seeCosts = useMe().permissions.includes("see_costs");
   const [chosen, setChosen] = useState("");
   const [asked, setAsked] = useState<{ change: CostChange; effect: CostEffect } | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -58,7 +59,7 @@ export default function Costs() {
                         <td data-label={t("Valid from")}>{row.start_date ? <DateText value={row.start_date} /> : t("Always")}</td>
                         <td className="end" data-label={t("Cost per hour")}><Money value={row.cost_rate} /></td>
                         <td className="end" data-label={t("Actions")}>
-                          <Button small variant="danger" onClick={() => void ask({ action: "delete", row_id: row.id }).catch(setError)}>{t("Delete")}</Button>
+                          {seeCosts && <Button small variant="danger" onClick={() => void ask({ action: "delete", row_id: row.id }).catch(setError)}>{t("Delete")}</Button>}
                         </td>
                       </tr>
                     ))}
@@ -69,7 +70,7 @@ export default function Costs() {
           </Stack>
         </Card>
       )}
-      {user !== "" && (
+      {seeCosts && user !== "" && (
         <Card title={t("Set a cost")}>
           <Form
             key={user}

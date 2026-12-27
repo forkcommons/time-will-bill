@@ -14,7 +14,7 @@ import { mock } from "./mock.ts";
 
 const me: Me = {
   user: { id: 1, username: "sam", name: "Sam Example", is_admin: true },
-  permissions: ["view_users", "create_users", "edit_users", "delete_users", "manage_roles", "view_permissions", "manage_user_roles"],
+  permissions: ["view_users", "create_users", "edit_users", "delete_users", "manage_roles", "view_permissions", "manage_user_roles", "see_prices", "see_costs"],
   modules: [],
   settings: {},
 };

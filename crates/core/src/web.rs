@@ -25,6 +25,7 @@ use crate::modules;
 use crate::registry::{IdempotencyStart, Need, Rule};
 use crate::time::Date;
 use crate::user::User;
+use rusqlite::OptionalExtension;
 
 const MAX_BODY: usize = 20 * 1024 * 1024;
 
@@ -236,13 +237,51 @@ impl<S: Send + Sync> FromRequest<S> for Upload {
             && (!user.see_prices() || !user.see_costs())
         {
             let registry = ctx.app.registry();
-            let keep: Vec<&str> = ctx.shows.iter().chain(ctx.takes.iter()).copied().collect();
-            let hidden = |key: &str| {
-                let leaf = leaf_key(key);
-                !keep.contains(&leaf) && hidden_key(registry, user, leaf)
-            };
-            upload.fields.retain(|key, _| !hidden(key));
-            upload.files.retain(|file| !hidden(&file.field));
+            let hidden = |key: &str| hidden_key(registry, user, key);
+            let takes = ctx.takes;
+            let mut taken = Vec::new();
+            let mut fields = BTreeMap::new();
+            for (key, value) in std::mem::take(&mut upload.fields) {
+                let leaf = leaf_key(&key);
+                if !hidden(leaf) {
+                    fields.insert(key, value);
+                    continue;
+                }
+                let present = !value.trim().is_empty();
+                if takes.contains(&leaf) {
+                    if present {
+                        fields.insert(key, value);
+                    }
+                } else if present {
+                    taken.push(HiddenValue {
+                        key: leaf.to_owned(),
+                        value: Value::String(value),
+                    });
+                }
+            }
+            upload.fields = fields;
+            let mut files = Vec::new();
+            for file in upload.files {
+                let leaf = leaf_key(&file.field);
+                if hidden(leaf) && !takes.contains(&leaf) {
+                    taken.push(HiddenValue {
+                        key: leaf.to_owned(),
+                        value: Value::String(file.name.clone()),
+                    });
+                } else {
+                    files.push(file);
+                }
+            }
+            upload.files = files;
+            let mut refused = Vec::new();
+            for item in &taken {
+                if !same_as_saved_row(&ctx.app, &item.key, &item.value, &ctx.path).await? {
+                    refused.push(item.key.clone());
+                }
+            }
+            if !refused.is_empty() {
+                return Err(price_error(&refused));
+            }
         }
         Ok(upload)
     }
@@ -264,70 +303,229 @@ fn hidden_key(registry: &crate::registry::Registry, user: &User, key: &str) -> b
         || (!user.see_costs() && registry.all_cost_keys.contains(key))
 }
 
-/// Takes hidden price and cost keys out of a request body, at every depth. Gives `None` when no key
-/// changed. Keys in `keep` (the `shows` and `takes` of the door) stay.
-fn strip_body(
+/// A hidden price or cost key that the request carried with a value.
+struct HiddenValue {
+    key: String,
+    value: Value,
+}
+
+/// A request body with its hidden price and cost keys taken out, and the values that were taken
+/// out of keys the door does not `takes`.
+struct CheckedBody {
+    bytes: Option<Vec<u8>>,
+    taken: Vec<HiddenValue>,
+}
+
+fn blank(value: &Value) -> bool {
+    value.is_null() || value.as_str().is_some_and(|s| s.trim().is_empty())
+}
+
+/// Takes hidden price and cost keys out of a request body, at every depth. A null (or empty text)
+/// value is always taken out, so that it leaves the saved value. A value under a key the door
+/// `takes` stays. Any other hidden key with a value is taken out and noted in `taken`, for the
+/// caller to allow when the value equals what is saved. Gives `None` when no key changed.
+fn check_body(
     bytes: &[u8],
     content_type: &str,
     hidden: &impl Fn(&str) -> bool,
-    keep: &[&str],
-) -> Option<Vec<u8>> {
-    let is_kept = |key: &str| keep.contains(&key);
+    takes: &[&str],
+) -> Option<CheckedBody> {
     let json = content_type == "application/json" || content_type.ends_with("+json");
     if json {
         let mut value: Value = serde_json::from_slice(bytes).ok()?;
-        if !strip_keys(&mut value, hidden, &is_kept) {
+        let mut taken = Vec::new();
+        if !check_keys(&mut value, hidden, takes, &mut taken) {
             return None;
         }
-        return serde_json::to_vec(&value).ok();
+        let bytes = serde_json::to_vec(&value).ok();
+        return Some(CheckedBody { bytes, taken });
     }
     if content_type == "application/x-www-form-urlencoded" {
         let pairs: Vec<(String, String)> = url::form_urlencoded::parse(bytes)
             .map(|(k, v)| (k.into_owned(), v.into_owned()))
             .collect();
-        let drop = |key: &str| {
-            let leaf = leaf_key(key);
-            !is_kept(leaf) && hidden(leaf)
-        };
-        if !pairs.iter().any(|(k, _)| drop(k)) {
-            return None;
-        }
+        let mut changed = false;
+        let mut taken = Vec::new();
         let mut out = url::form_urlencoded::Serializer::new(String::new());
         for (key, value) in pairs {
-            if !drop(&key) {
+            let leaf = leaf_key(&key);
+            if !hidden(leaf) {
                 out.append_pair(&key, &value);
+                continue;
+            }
+            changed = true;
+            let present = !value.trim().is_empty();
+            if takes.contains(&leaf) {
+                if present {
+                    out.append_pair(&key, &value);
+                }
+            } else if present {
+                taken.push(HiddenValue {
+                    key: leaf.to_owned(),
+                    value: Value::String(value),
+                });
             }
         }
-        return Some(out.finish().into_bytes());
+        if !changed {
+            return None;
+        }
+        return Some(CheckedBody {
+            bytes: Some(out.finish().into_bytes()),
+            taken,
+        });
     }
     None
 }
 
-/// Removes every key that is hidden and not kept, inside objects and arrays. True when one changed.
-fn strip_keys(
+/// Removes hidden keys from objects and arrays. True when one changed.
+fn check_keys(
     value: &mut Value,
     hidden: &impl Fn(&str) -> bool,
-    is_kept: &impl Fn(&str) -> bool,
+    takes: &[&str],
+    taken: &mut Vec<HiddenValue>,
 ) -> bool {
     match value {
         Value::Object(map) => {
-            let before = map.len();
-            map.retain(|key, _| is_kept(key) || !hidden(key));
-            let mut changed = map.len() != before;
-            for child in map.values_mut() {
-                changed |= strip_keys(child, hidden, is_kept);
+            let mut changed = false;
+            let keys: Vec<String> = map.keys().cloned().collect();
+            for key in keys {
+                if !hidden(&key) {
+                    if let Some(child) = map.get_mut(&key) {
+                        changed |= check_keys(child, hidden, takes, taken);
+                    }
+                    continue;
+                }
+                let mut value = map.remove(&key).unwrap_or(Value::Null);
+                changed = true;
+                if takes.contains(&key.as_str()) {
+                    if !blank(&value) {
+                        check_keys(&mut value, hidden, takes, taken);
+                        map.insert(key, value);
+                    }
+                } else if !blank(&value) {
+                    taken.push(HiddenValue { key, value });
+                }
             }
             changed
         }
         Value::Array(list) => {
             let mut changed = false;
             for child in list {
-                changed |= strip_keys(child, hidden, is_kept);
+                changed |= check_keys(child, hidden, takes, taken);
             }
             changed
         }
         _ => false,
     }
+}
+
+/// The id of a path that holds exactly one number, such as `/api/v1/tasks/7`.
+fn single_id(path: &str) -> Option<i64> {
+    let mut found = None;
+    for part in path.split('/') {
+        if !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()) {
+            if found.is_some() {
+                return None;
+            }
+            found = Some(part.parse::<i64>().ok()?);
+        }
+    }
+    found
+}
+
+/// True when this hidden value equals the value saved in the row of this path. Only a path with
+/// one number is looked at, and only a table named by a part of the path; else there is no single
+/// saved row to compare with.
+fn same_as_saved(r: &Reader, key: &str, value: &Value, id: i64, path: &str) -> Result<bool> {
+    let named: HashSet<String> = path
+        .split('/')
+        .filter(|part| !part.is_empty())
+        .map(|part| part.replace('-', "_"))
+        .collect();
+    let tables = twb_schema::tables(r).map_err(Error::internal)?;
+    let wanted = serde_json::from_value::<crate::Dec4>(value.clone()).ok();
+    for (table, columns) in tables {
+        if !named.contains(&table) {
+            continue;
+        }
+        if !columns.iter().any(|c| c == key) || !columns.iter().any(|c| c == "id") {
+            continue;
+        }
+        let sql = format!("SELECT \"{key}\" FROM \"{table}\" WHERE id = ?1");
+        let stored: Option<rusqlite::types::Value> =
+            r.query_row(&sql, [id], |row| row.get(0)).optional()?;
+        let Some(stored) = stored else {
+            continue;
+        };
+        match stored {
+            rusqlite::types::Value::Integer(raw) => {
+                if wanted.is_some_and(|w| w.raw() == raw) {
+                    return Ok(true);
+                }
+            }
+            rusqlite::types::Value::Text(text) => {
+                if let Some(w) = wanted
+                    && crate::Dec4::parse(text.trim()).is_ok_and(|v| v.raw() == w.raw())
+                {
+                    return Ok(true);
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(false)
+}
+
+async fn same_as_saved_row(app: &App, key: &str, value: &Value, path: &str) -> Result<bool> {
+    let Some(id) = single_id(path) else {
+        return Ok(false);
+    };
+    let (key, value, path) = (key.to_owned(), value.clone(), path.to_owned());
+    app.read(move |r| same_as_saved(r, &key, &value, id, &path))
+        .await
+}
+
+fn price_error(keys: &[String]) -> Error {
+    let mut e = Error::new(
+        StatusCode::FORBIDDEN,
+        "price_not_allowed",
+        "You may not set prices.",
+    );
+    for key in keys {
+        e = e.and_field(key.clone(), "You may not set prices.");
+    }
+    e
+}
+
+/// Checks hidden price and cost keys in a request body for a person who may not see them. Keys the
+/// door `takes` stay. A null value leaves the saved value. A hidden key the door does not `takes`
+/// is refused with 403, unless its value equals the value saved in the row of the path.
+async fn check_hidden_body(
+    app: &App,
+    user: &User,
+    takes: &[&str],
+    path: &str,
+    bytes: &[u8],
+    content_type: &str,
+) -> Result<Option<Vec<u8>>> {
+    let registry = app.registry();
+    let hidden = |key: &str| hidden_key(registry, user, key);
+    let Some(mut checked) = check_body(bytes, content_type, &hidden, takes) else {
+        return Ok(None);
+    };
+    let mut refused = Vec::new();
+    for item in &checked.taken {
+        if !same_as_saved_row(app, &item.key, &item.value, path).await? {
+            refused.push(item.key.clone());
+        }
+    }
+    if !refused.is_empty() {
+        return Err(price_error(&refused));
+    }
+    if checked.bytes.is_none() {
+        return Err(Error::internal("a request body could not be rewritten"));
+    }
+    Ok(checked.bytes.take())
 }
 
 pub(crate) fn hide_keys(
@@ -847,14 +1045,14 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
         }
     }
 
-    // A person who may not see a price or cost must not set it: take such keys out of the body
-    // before the handler reads it. Only keys that the door `shows` or `takes` stay.
+    // A person who may not see a price or cost must not set it. A null value leaves the saved
+    // value. Only the keys the door `takes` keep a value; any other hidden key with a value that
+    // is not what is saved is refused before the handler reads the body.
     if let Some(person) = &user
         && !matches!(
             *request.method(),
             Method::GET | Method::HEAD | Method::OPTIONS
         )
-        && !need.streamed_body
         && (!person.see_prices() || !person.see_costs())
     {
         let content_type = header_text(request.headers(), "content-type")
@@ -864,27 +1062,29 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
             .unwrap_or("")
             .trim()
             .to_ascii_lowercase();
-        let registry = app.registry();
-        let keep: Vec<&str> = need
-            .shows
-            .iter()
-            .chain(need.takes.iter())
-            .copied()
-            .collect();
-        let hidden = |key: &str| hidden_key(registry, person, key);
-        let (parts, body) = request.into_parts();
-        let bytes = to_bytes(body, MAX_BODY)
-            .await
-            .map_err(Error::internal)?
-            .to_vec();
-        request = match strip_body(&bytes, &content_type, &hidden, &keep) {
-            Some(changed) => {
-                let mut parts = parts;
-                parts.headers.remove(header::CONTENT_LENGTH);
-                axum::extract::Request::from_parts(parts, Body::from(changed))
-            }
-            None => axum::extract::Request::from_parts(parts, Body::from(bytes)),
-        };
+        let json_or_form = content_type == "application/json"
+            || content_type.ends_with("+json")
+            || content_type == "application/x-www-form-urlencoded";
+        // A streamed body that is an upload is left to its handler and to the `Upload` extractor;
+        // JSON and form bodies are small and are checked here too.
+        if !need.streamed_body || json_or_form {
+            let path = request.uri().path().to_owned();
+            let (parts, body) = request.into_parts();
+            let bytes = to_bytes(body, MAX_BODY)
+                .await
+                .map_err(Error::internal)?
+                .to_vec();
+            let changed =
+                check_hidden_body(&app, person, need.takes, &path, &bytes, &content_type).await?;
+            request = match changed {
+                Some(changed) => {
+                    let mut parts = parts;
+                    parts.headers.remove(header::CONTENT_LENGTH);
+                    axum::extract::Request::from_parts(parts, Body::from(changed))
+                }
+                None => axum::extract::Request::from_parts(parts, Body::from(bytes)),
+            };
+        }
     }
 
     // A door that asks for it replays the saved reply of an API key when the same `Idempotency-Key`

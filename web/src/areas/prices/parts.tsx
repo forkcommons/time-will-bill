@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "react-router";
-import { api, Button, ConfirmDelete, DataTable, DateText, Dialog, Form, Money, t, useToast, type Field, type Option, type Values } from "../../kit";
+import { api, Button, ConfirmDelete, DataTable, DateText, Dialog, Form, Money, t, useMe, useToast, type Field, type Option, type Values } from "../../kit";
 import type { ProjectDetail } from "../projects/types/index.ts";
 import type { Line, PriceList, Repriced } from "./types/index.ts";
 
@@ -46,6 +46,7 @@ const priceFields = (list: PriceList, everybody: boolean, isNew: boolean): Field
 export function PriceLines({ list, url, lineUrl, everybody, queryKey }: { list: PriceList; url: string; lineUrl: string; everybody: boolean; queryKey: string }) {
   const client = useQueryClient();
   const toast = useToast();
+  const seePrices = useMe().permissions.includes("see_prices");
   const [editing, setEditing] = useState<Line | "new" | null>(null);
   const [deleting, setDeleting] = useState<Line | null>(null);
   const refresh = () => client.invalidateQueries({ queryKey: [queryKey] });
@@ -64,7 +65,7 @@ export function PriceLines({ list, url, lineUrl, everybody, queryKey }: { list: 
 
   return (
     <>
-      <div><Button variant="primary" onClick={() => setEditing("new")}>{t("Add price")}</Button></div>
+      {seePrices && <div><Button variant="primary" onClick={() => setEditing("new")}>{t("Add price")}</Button></div>}
       <DataTable<Line>
         id={queryKey}
         search={false}
@@ -75,32 +76,43 @@ export function PriceLines({ list, url, lineUrl, everybody, queryKey }: { list: 
           { id: "hourly_rate", label: t("Price per hour"), end: true, render: (l) => <Money value={l.hourly_rate} currency={list.currency_code} /> },
           { id: "from", label: t("Valid from"), render: (l) => <DateText value={l.effective_from} /> },
           { id: "to", label: t("Valid until"), render: (l) => <DateText value={l.effective_to} /> },
-          { id: "actions", label: t("Actions"), end: true, render: (l) => (
-            <span className="row">
-              <Button small onClick={() => setEditing(l)}>{t("Edit")}</Button>
-              <Button small variant="danger" onClick={() => setDeleting(l)}>{t("Delete")}</Button>
-            </span>
-          ) },
+          ...(seePrices
+            ? [{
+                id: "actions",
+                label: t("Actions"),
+                end: true,
+                render: (l: Line) => (
+                  <span className="row">
+                    <Button small onClick={() => setEditing(l)}>{t("Edit")}</Button>
+                    <Button small variant="danger" onClick={() => setDeleting(l)}>{t("Delete")}</Button>
+                  </span>
+                ),
+              }]
+            : []),
         ]}
         empty={{ title: t("No prices yet"), text: t("Add a price to use it for new hours.") }}
       />
-      <Dialog title={editing === "new" ? t("Add price") : t("Change price")} open={editing !== null} onClose={() => setEditing(null)}>
-        {editing !== null && (
-          <Form noGuard fields={priceFields(list, everybody, editing === "new")} values={editing === "new" ? {} : { ...editing }} onCancel={() => setEditing(null)} onSubmit={save} />
-        )}
-      </Dialog>
-      <ConfirmDelete
-        open={deleting !== null}
-        title={t("Delete price")}
-        lost={t("This price line is deleted. Hours already entered keep their price.")}
-        onClose={() => setDeleting(null)}
-        onDelete={async () => {
-          await api.del(`${lineUrl}/${deleting!.id}`);
-          setDeleting(null);
-          await refresh();
-          toast(t("Price deleted"));
-        }}
-      />
+      {seePrices && (
+        <>
+          <Dialog title={editing === "new" ? t("Add price") : t("Change price")} open={editing !== null} onClose={() => setEditing(null)}>
+            {editing !== null && (
+              <Form noGuard fields={priceFields(list, everybody, editing === "new")} values={editing === "new" ? {} : { ...editing }} onCancel={() => setEditing(null)} onSubmit={save} />
+            )}
+          </Dialog>
+          <ConfirmDelete
+            open={deleting !== null}
+            title={t("Delete price")}
+            lost={t("This price line is deleted. Hours already entered keep their price.")}
+            onClose={() => setDeleting(null)}
+            onDelete={async () => {
+              await api.del(`${lineUrl}/${deleting!.id}`);
+              setDeleting(null);
+              await refresh();
+              toast(t("Price deleted"));
+            }}
+          />
+        </>
+      )}
     </>
   );
 }
