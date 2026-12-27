@@ -297,7 +297,9 @@ pub struct NewLead {
 }
 
 fn audience_of_lead(lead: &Lead) -> Audience {
-    Audience::new().user(lead.owner_id.unwrap_or(lead.created_by))
+    Audience::new()
+        .user(lead.owner_id.unwrap_or(lead.created_by))
+        .or_can("manage_settings")
 }
 
 pub fn create_lead(tx: &Tx, user: &User, new: NewLead) -> Result<Lead> {
@@ -493,6 +495,8 @@ pub fn update_lead(tx: &Tx, user: &User, id: i64, edit: LeadEdit) -> Result<Lead
 
 pub fn delete_lead(tx: &Tx, user: &User, id: i64) -> Result<()> {
     let old = visible_lead(tx, user, id)?;
+    // As the old model: a deal converted from this lead stays, without the lead.
+    tx.execute("UPDATE deals SET lead_id = NULL WHERE lead_id = ?1", [id])?;
     tx.execute("DELETE FROM lead_activities WHERE lead_id = ?1", [id])?;
     tx.execute("DELETE FROM leads WHERE id = ?1", [id])?;
     tx.log(Change::deleted("lead", id, &old.display_name).before(&old))?;
@@ -954,49 +958,94 @@ pub struct NewDeal {
 }
 
 fn audience_of_deal(deal: &Deal) -> Audience {
-    Audience::new().user(deal.owner_id.unwrap_or(deal.created_by))
+    Audience::new()
+        .user(deal.owner_id.unwrap_or(deal.created_by))
+        .or_can("manage_settings")
 }
 
 fn check_deal_refs(
     r: &Reader,
+    user: &User,
     client_id: Option<i64>,
     contact_id: Option<i64>,
     lead_id: Option<i64>,
     quote_id: Option<i64>,
     project_id: Option<i64>,
 ) -> Result<()> {
+    let scope = user.scope(r)?;
     if let Some(id) = client_id {
-        check_exists(r, "clients", id, "client_id", "This client does not exist.")?;
+        let found: Option<i64> = r
+            .query_row("SELECT id FROM clients WHERE id = ?1", [id], |x| x.get(0))
+            .optional()?;
+        if found.is_none() || !scope.allows_client(id) {
+            return Err(Error::field("client_id", "This client does not exist."));
+        }
     }
     if let Some(id) = contact_id {
-        check_exists(
-            r,
-            "contacts",
-            id,
-            "contact_id",
-            "This contact does not exist.",
-        )?;
+        let found: Option<Option<i64>> = r
+            .query_row(
+                "SELECT client_id FROM contacts WHERE id = ?1",
+                [id],
+                |x| x.get(0),
+            )
+            .optional()?;
+        let visible = match found {
+            Some(Some(client)) => scope.allows_client(client),
+            Some(None) => true,
+            None => false,
+        };
+        if !visible {
+            return Err(Error::field("contact_id", "This contact does not exist."));
+        }
     }
     if let Some(id) = lead_id {
-        check_exists(r, "leads", id, "lead_id", "This lead does not exist.")?;
+        let found: Option<Option<i64>> = r
+            .query_row(
+                "SELECT owner_id FROM leads WHERE id = ?1",
+                [id],
+                |x| x.get(0),
+            )
+            .optional()?;
+        let visible = match found {
+            Some(owner) => user.is_admin || owner == Some(user.id),
+            None => false,
+        };
+        if !visible {
+            return Err(Error::field("lead_id", "This lead does not exist."));
+        }
     }
     if let Some(id) = quote_id {
-        check_exists(
-            r,
-            "quotes",
-            id,
-            "related_quote_id",
-            "This quote does not exist.",
-        )?;
+        // The quotes visibility rule: admin or edit_quotes, else own quote.
+        let found: Option<i64> = r
+            .query_row(
+                "SELECT created_by FROM quotes WHERE id = ?1",
+                [id],
+                |x| x.get(0),
+            )
+            .optional()?;
+        let visible = match found {
+            Some(created_by) => {
+                user.is_admin || user.can("edit_quotes") || created_by == user.id
+            }
+            None => false,
+        };
+        if !visible {
+            return Err(Error::field(
+                "related_quote_id",
+                "This quote does not exist.",
+            ));
+        }
     }
     if let Some(id) = project_id {
-        check_exists(
-            r,
-            "projects",
-            id,
-            "related_project_id",
-            "This project does not exist.",
-        )?;
+        let found: Option<i64> = r
+            .query_row("SELECT id FROM projects WHERE id = ?1", [id], |x| x.get(0))
+            .optional()?;
+        if found.is_none() || !scope.allows_project(id) {
+            return Err(Error::field(
+                "related_project_id",
+                "This project does not exist.",
+            ));
+        }
     }
     Ok(())
 }
@@ -1038,6 +1087,7 @@ pub fn create_deal(tx: &Tx, user: &User, new: NewDeal) -> Result<Deal> {
     check_user(tx, owner)?;
     check_deal_refs(
         tx,
+        user,
         new.client_id,
         new.contact_id,
         new.lead_id,
@@ -1238,6 +1288,7 @@ pub fn update_deal(tx: &Tx, user: &User, id: i64, edit: DealEdit) -> Result<Deal
     };
     check_deal_refs(
         tx,
+        user,
         client_id,
         contact_id,
         lead_id,
@@ -1423,6 +1474,11 @@ pub fn close_won(tx: &Tx, user: &User, id: i64, input: CloseWonInput) -> Result<
             .after(&deal),
     )?;
     tx.event_for(
+        "deal.stage_changed",
+        json!({"id": id, "stage": deal.stage, "owner_id": deal.owner_id, "user_id": user.id}),
+        &audience_of_deal(&deal),
+    )?;
+    tx.event_for(
         "deal.updated",
         json!({"id": id, "owner_id": deal.owner_id, "user_id": user.id}),
         &audience_of_deal(&deal),
@@ -1446,6 +1502,11 @@ pub fn close_lost(tx: &Tx, user: &User, id: i64, input: CloseLostInput) -> Resul
         Change::updated("deal", id, &deal.name)
             .before(&old)
             .after(&deal),
+    )?;
+    tx.event_for(
+        "deal.stage_changed",
+        json!({"id": id, "stage": deal.stage, "owner_id": deal.owner_id, "user_id": user.id}),
+        &audience_of_deal(&deal),
     )?;
     tx.event_for(
         "deal.updated",
@@ -1513,15 +1574,17 @@ pub fn deal_forecast(r: &Reader, user: &User) -> Result<DealForecast> {
         .query_map([owner], deal_from_row)?
         .collect::<twb_core::rusqlite::Result<_>>()?;
     for deal in deals {
+        // Only the open stages count, so the totals are the sum of the stage rows.
+        let Some(stage) = by_stage.get_mut(&deal.stage) else {
+            continue;
+        };
         open_deal_count += 1;
         let value = deal.value.unwrap_or(Dec4::ZERO);
         total_value = total_value.add(value)?;
         total_weighted = total_weighted.add(deal.weighted_value)?;
-        if let Some(stage) = by_stage.get_mut(&deal.stage) {
-            stage.count += 1;
-            stage.value = stage.value.add(value)?;
-            stage.weighted_value = stage.weighted_value.add(deal.weighted_value)?;
-        }
+        stage.count += 1;
+        stage.value = stage.value.add(value)?;
+        stage.weighted_value = stage.weighted_value.add(deal.weighted_value)?;
     }
     Ok(DealForecast {
         by_stage,
@@ -1538,9 +1601,12 @@ pub fn deal_contacts(
     deal_id: i64,
 ) -> Result<Vec<twb_clients::store::Contact>> {
     let deal = visible_deal(r, user, deal_id)?;
+    let scope = user.scope(r)?;
     match deal.client_id {
-        Some(client_id) => twb_clients::store::active_contacts(r, Some(client_id)),
-        None => Ok(Vec::new()),
+        Some(client_id) if scope.allows_client(client_id) => {
+            twb_clients::store::active_contacts(r, Some(client_id))
+        }
+        _ => Ok(Vec::new()),
     }
 }
 
@@ -1551,17 +1617,29 @@ pub struct QuoteChoice {
     pub title: String,
 }
 
-/// The sent quotes of the deal form (the old `Quote.query.filter_by(status="sent")`).
-pub fn quote_choices(r: &Reader) -> Result<Vec<QuoteChoice>> {
-    let mut q = r.prepare("SELECT id, quote_number, title FROM quotes WHERE status = 'sent' ORDER BY created_at DESC, id DESC")?;
-    let rows = q.query_map([], |x| {
+/// The sent quotes of the deal form that this person may see (the quotes visibility rule).
+pub fn quote_choices(r: &Reader, user: &User) -> Result<Vec<QuoteChoice>> {
+    let sql = if user.is_admin || user.can("edit_quotes") {
+        "SELECT id, quote_number, title FROM quotes WHERE status = 'sent' ORDER BY created_at DESC, id DESC".to_owned()
+    } else {
+        "SELECT id, quote_number, title FROM quotes WHERE status = 'sent' AND created_by = ?1 ORDER BY created_at DESC, id DESC".to_owned()
+    };
+    let mut q = r.prepare(&sql)?;
+    let read = |x: &Row| -> twb_core::rusqlite::Result<QuoteChoice> {
         Ok(QuoteChoice {
             id: x.get(0)?,
             quote_number: x.get(1)?,
             title: x.get(2)?,
         })
-    })?;
-    Ok(rows.collect::<twb_core::rusqlite::Result<_>>()?)
+    };
+    let rows = if user.is_admin || user.can("edit_quotes") {
+        q.query_map([], read)?
+            .collect::<twb_core::rusqlite::Result<Vec<_>>>()?
+    } else {
+        q.query_map([user.id], read)?
+            .collect::<twb_core::rusqlite::Result<Vec<_>>>()?
+    };
+    Ok(rows)
 }
 
 // ==================== Activities ====================

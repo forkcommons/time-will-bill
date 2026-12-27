@@ -264,10 +264,11 @@ pub fn period_dates(period: &str, now: Instant, today: Date, tz: Tz) -> Result<P
             start: start_of(Date::new(2000, 1, 1)?)?,
             end: now,
         }),
-        _ => Err(Error::field(
-            "period",
-            "Choose daily, weekly, monthly or all_time.",
-        )),
+        // As the old `_get_period_dates`: anything else counts all time.
+        _ => Ok(Period {
+            start: start_of(Date::new(2000, 1, 1)?)?,
+            end: now,
+        }),
     }
 }
 
