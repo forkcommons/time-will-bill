@@ -67,10 +67,7 @@ fn from_row(x: &Row) -> twb_core::rusqlite::Result<Schedule> {
 }
 
 /// A saved report view, read through `ownreports` (the owner of that table).
-pub fn find_view(
-    r: &Reader,
-    id: i64,
-) -> Result<Option<twb_ownreports::store::SavedViewRow>> {
+pub fn find_view(r: &Reader, id: i64) -> Result<Option<twb_ownreports::store::SavedViewRow>> {
     twb_ownreports::store::saved_view_find(r, id)
 }
 

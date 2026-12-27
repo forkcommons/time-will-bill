@@ -989,7 +989,12 @@ async fn a_dry_try_checks_the_draft_rule_and_changes_nothing() {
     assert_eq!(wrong.status, 200, "{}", wrong.json);
     assert_eq!(wrong.json["ok"], false);
     assert_eq!(wrong.json["matched"], false);
-    assert!(wrong.json["error"].as_str().unwrap().contains("Cannot compare"));
+    assert!(
+        wrong.json["error"]
+            .as_str()
+            .unwrap()
+            .contains("Cannot compare")
+    );
 
     let missing_trigger = admin
         .post("/api/v1/workflows/try", json!({"actions": []}))

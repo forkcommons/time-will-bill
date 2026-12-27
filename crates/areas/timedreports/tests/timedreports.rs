@@ -770,7 +770,14 @@ async fn monthly_unpaid_hours_mail_goes_to_mapped_salesmen_once() {
     assert_eq!(app.mails().await.len(), 1);
 }
 
-async fn add_expense(app: &TestApp, user_id: i64, project_id: i64, title: &str, amount: &str, tax: &str) {
+async fn add_expense(
+    app: &TestApp,
+    user_id: i64,
+    project_id: i64,
+    title: &str,
+    amount: &str,
+    tax: &str,
+) {
     let title = title.to_owned();
     let amount = twb_core::Dec4::parse(amount).unwrap();
     let tax = twb_core::Dec4::parse(tax).unwrap();

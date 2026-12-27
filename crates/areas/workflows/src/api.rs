@@ -326,7 +326,12 @@ pub async fn try_rule(c: Ctx, Json(body): Json<Value>) -> Result<Json<TryReply>>
     let event_data = match data.get("data") {
         None | Some(Value::Null) => json!({}),
         Some(Value::Object(map)) => Value::Object(map.clone()),
-        Some(_) => return Err(Error::field("data", "The example values must be a set of fields.")),
+        Some(_) => {
+            return Err(Error::field(
+                "data",
+                "The example values must be a set of fields.",
+            ));
+        }
     };
     let (matched, error) = match rules::evaluate_conditions(&conditions, &event_data) {
         Ok(matched) => (matched, None),

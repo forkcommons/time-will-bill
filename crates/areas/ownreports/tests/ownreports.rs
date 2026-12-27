@@ -757,10 +757,7 @@ async fn a_signed_in_guest_sees_a_shared_link_exactly_as_a_guest_without_a_sessi
     assert_eq!(old_path.status, 200, "{}", old_path.json);
     assert_eq!(old_path.json, guest.json);
     let meta_guest = anon.get(&format!("/api/v1/reports/shared/{token}")).await;
-    let meta_member = w
-        .bob
-        .get(&format!("/api/v1/reports/shared/{token}"))
-        .await;
+    let meta_member = w.bob.get(&format!("/api/v1/reports/shared/{token}")).await;
     assert_eq!(meta_member.json, meta_guest.json);
     // A signed-in person who may see prices gets the same too.
     let admin = w
