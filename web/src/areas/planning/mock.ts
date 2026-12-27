@@ -111,7 +111,10 @@ export function mock(): MockRoute[] {
     const view = query.get("view") === "day" ? "day" : "week";
     const first = view === "day" ? weekOfDate : weekOf(weekOfDate);
     const days = Array.from({ length: view === "day" ? 1 : 7 }, (_, i) => addDays(first, i));
-    const onlyPerson = query.get("user_id") ? Number(query.get("user_id")) : null;
+    const onlyIds = [...query.getAll("user_id"), ...(query.get("user_ids") ?? "").split(",")]
+      .map((value) => Number(value.trim()))
+      .filter((value) => Number.isInteger(value) && value > 0);
+    const onlyPeople = onlyIds.length ? onlyIds : null;
     const holidays = allHolidays.filter((h) => h.start_date <= days[days.length - 1]! && h.end_date >= days[0]!);
     const holidayOn = (date: string) => holidays.some((h) => h.start_date <= date && date <= h.end_date);
     const working = (date: string) => dayOfWeek(date) < 5 && !holidayOn(date);
@@ -147,7 +150,7 @@ export function mock(): MockRoute[] {
       };
     };
     const lanes: BoardLane[] = people
-      .filter((person) => onlyPerson === null || person.id === onlyPerson)
+      .filter((person) => onlyPeople === null || onlyPeople.includes(person.id))
       .map((person) => {
         const lane: BoardLane = {
           user_id: person.id,
@@ -163,7 +166,7 @@ export function mock(): MockRoute[] {
         lane.planned_hours = lane.cells.reduce((sum, c) => sum + Number(c.planned_hours), 0);
         return lane;
       });
-    if (onlyPerson === null) {
+    if (onlyPeople === null) {
       const open: BoardLane = {
         user_id: null,
         username: "",

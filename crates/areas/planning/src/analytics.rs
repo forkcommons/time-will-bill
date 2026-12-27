@@ -7,7 +7,6 @@ use serde::Serialize;
 use ts_rs::TS;
 use twb_core::rusqlite::params;
 use twb_core::{Date, Dec4, Error, Reader, Result, User};
-use twb_prices::PriceQuery;
 
 use crate::rules;
 
@@ -36,43 +35,10 @@ pub struct ResourceAllocation {
     pub hourly_rate: Dec4,
 }
 
-struct EntryRow {
-    user_id: i64,
-    username: String,
-    full_name: Option<String>,
-    billable_rate: Option<Dec4>,
-    client_id: Option<i64>,
-    task_id: Option<i64>,
-    work_date: Date,
-    seconds: i64,
-}
-
-struct Acc {
-    username: String,
-    full_name: Option<String>,
-    seconds: i64,
-    entries: i64,
-    hours_exact: Dec4,
-    cost_exact: Dec4,
-}
-
-/// The rate of one entry: the saved rate rounded to cents, else the configured rate.
-fn entry_rate(r: &Reader, project_id: i64, client_id: Option<i64>, e: &EntryRow) -> Result<Dec4> {
-    if let Some(rate) = e.billable_rate {
-        return rate.round_to(2);
-    }
-    let query = PriceQuery {
-        user_id: e.user_id,
-        project_id: Some(project_id),
-        client_id: e.client_id.or(client_id),
-        task_id: e.task_id,
-        work_date: e.work_date,
-    };
-    let price = twb_prices::price_for(r, &query)?;
-    Ok(price.rate.unwrap_or(Dec4::ZERO))
-}
-
 /// `analyze_resource_allocation`: billable hours and their cost for each person on a project.
+/// The calculation lives in one place, the budgets area (`twb_budgets::store`); this keeps the
+/// old door's access rule: the project must be visible and the person must have worked on it
+/// (an admin sees every project).
 pub fn resource_allocation(
     r: &Reader,
     user: &User,
@@ -92,108 +58,31 @@ pub fn resource_allocation(
             return Err(Error::not_found("Project not found"));
         }
     }
-    let show_person_money = twb_projects::store::can_edit(user, raw.created_by);
-    let end_date = r.today()?;
-    let start_date = end_date.add_days(-days);
-    let hourly_rate = raw.hourly_rate.unwrap_or(Dec4::ZERO).round_to(2)?;
-
-    let mut q = r.prepare(
-        "SELECT t.user_id, u.username, u.full_name, t.billable_rate, t.client_id, t.task_id,
-                t.work_date, coalesce(t.duration_seconds, 0)
-         FROM time_entries t JOIN users u ON u.id = t.user_id
-         WHERE t.project_id = ?1 AND t.end_time IS NOT NULL AND t.billable = 1
-           AND t.work_date >= ?2 AND t.work_date <= ?3
-         ORDER BY t.user_id, t.id",
-    )?;
-    let entries = q
-        .query_map(params![project_id, start_date, end_date], |row| {
-            Ok(EntryRow {
-                user_id: row.get(0)?,
-                username: row.get(1)?,
-                full_name: row.get(2)?,
-                billable_rate: row.get(3)?,
-                client_id: row.get(4)?,
-                task_id: row.get(5)?,
-                work_date: row.get(6)?,
-                seconds: row.get(7)?,
-            })
-        })?
-        .collect::<twb_core::rusqlite::Result<Vec<_>>>()?;
-
-    let mut by_user: BTreeMap<i64, Acc> = BTreeMap::new();
-    for e in &entries {
-        let hours_exact = Dec4::hours_from_seconds(e.seconds)?;
-        let cost = if show_person_money {
-            let rate = entry_rate(r, project_id, raw.client_id.into(), e)?;
-            rules::hours_of(e.seconds)?.mul(rate)?
-        } else {
-            hours_exact.mul(hourly_rate)?
-        };
-        let acc = by_user.entry(e.user_id).or_insert_with(|| Acc {
-            username: e.username.clone(),
-            full_name: e.full_name.clone(),
-            seconds: 0,
-            entries: 0,
-            hours_exact: Dec4::ZERO,
-            cost_exact: Dec4::ZERO,
-        });
-        acc.seconds += e.seconds;
-        acc.entries += 1;
-        acc.hours_exact = acc.hours_exact.add(hours_exact)?;
-        acc.cost_exact = acc.cost_exact.add(cost)?;
-    }
-
-    let mut list: Vec<(i64, Acc)> = by_user.into_iter().collect();
-    list.sort_by(|a, b| {
-        b.1.cost_exact
-            .cmp(&a.1.cost_exact)
-            .then_with(|| a.0.cmp(&b.0))
-    });
-    let total_hours_exact = Dec4::sum(list.iter().map(|(_, a)| a.hours_exact))?;
-    let total_cost_exact = Dec4::sum(list.iter().map(|(_, a)| a.cost_exact))?;
-
-    let mut users = Vec::with_capacity(list.len());
-    for (user_id, acc) in &list {
-        let hours = acc.hours_exact.round_to(2)?;
-        let cost = acc.cost_exact.round_to(2)?;
-        let average_hours_per_entry = if acc.entries > 0 {
-            acc.hours_exact.div_to(Dec4::from_int(acc.entries)?, 2)?
-        } else {
-            Dec4::ZERO
-        };
-        let cost_percentage = if total_cost_exact > Dec4::ZERO {
-            cost.percent_of(total_cost_exact, 1)?
-        } else {
-            Dec4::ZERO
-        };
-        let hours_percentage = if total_hours_exact > Dec4::ZERO {
-            hours.percent_of(total_hours_exact, 1)?
-        } else {
-            Dec4::ZERO
-        };
-        let name = match acc.full_name.as_deref().map(str::trim) {
-            Some(n) if !n.is_empty() => n.to_owned(),
-            _ => acc.username.clone(),
-        };
-        users.push(AllocationUser {
-            user_id: *user_id,
-            username: name,
-            hours,
-            cost,
-            entry_count: acc.entries,
-            average_hours_per_entry,
-            cost_percentage,
-            hours_percentage,
-        });
-    }
+    let _ = raw;
+    let data = twb_budgets::store::analyze_resource_allocation(r, user, project_id, days)?
+        .ok_or_else(|| Error::not_found("Project not found"))?;
+    let users = data
+        .users
+        .into_iter()
+        .map(|u| AllocationUser {
+            user_id: u.user_id,
+            username: u.username,
+            hours: u.hours,
+            cost: u.cost.unwrap_or(Dec4::ZERO),
+            entry_count: u.entry_count,
+            average_hours_per_entry: u.average_hours_per_entry,
+            cost_percentage: u.cost_percentage.unwrap_or(Dec4::ZERO),
+            hours_percentage: u.hours_percentage,
+        })
+        .collect();
     Ok(ResourceAllocation {
         users,
-        total_hours: total_hours_exact.round_to(2)?,
-        total_cost: total_cost_exact.round_to(2)?,
-        period_days: days,
-        start_date,
-        end_date,
-        hourly_rate,
+        total_hours: data.total_hours,
+        total_cost: data.total_cost.unwrap_or(Dec4::ZERO),
+        period_days: data.period_days,
+        start_date: data.start_date,
+        end_date: data.end_date,
+        hourly_rate: data.hourly_rate.unwrap_or(Dec4::ZERO),
     })
 }
 

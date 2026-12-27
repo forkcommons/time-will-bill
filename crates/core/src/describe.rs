@@ -34,7 +34,8 @@ pub fn describe(areas: Vec<Area>) -> Result<Value> {
         .iter()
         .map(|(route, area)| {
             json!({"method": route.method, "path": route.path, "area": area, "need": need_text(route.need.rule),
-                   "token_scope": route.need.token, "module": route.need.module,
+                   "token_scope": route.need.scopes().first().copied(), "token_scopes": route.need.scopes(),
+                   "module": route.need.module,
                    "shows": route.need.shows, "takes": route.need.takes,
                    "idempotency": route.need.idempotency})
         })
@@ -71,10 +72,13 @@ pub fn openapi(r: &Registry) -> Value {
                 json!({"name": name, "in": "path", "required": true, "schema": {"type": "string"}})
             })
             .collect();
-        let security = match (route.need.rule, route.need.token) {
-            (Rule::Public(_), _) => json!([]),
-            (_, Some(scope)) => json!([{"cookie": []}, {"api_key": [scope]}]),
-            (_, None) => json!([{"cookie": []}]),
+        let scopes = route.need.scopes();
+        let security = if matches!(route.need.rule, Rule::Public(_)) {
+            json!([])
+        } else if scopes.is_empty() {
+            json!([{"cookie": []}])
+        } else {
+            json!([{"cookie": []}, {"api_key": scopes}])
         };
         let method = route.method.to_ascii_lowercase();
         let entry = paths

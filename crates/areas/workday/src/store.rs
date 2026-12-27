@@ -300,6 +300,45 @@ pub fn find_break(r: &Reader, id: i64) -> Result<Option<AttendanceBreak>> {
     .optional()?)
 }
 
+// ---------------------------------------------------------------------------
+// Attendance records cannot be deleted for good (old `IMMUTABLE_DELETE_MODELS`)
+// ---------------------------------------------------------------------------
+
+fn refuse_hard_delete(entity_type: &str) -> Error {
+    Error::new(
+        StatusCode::BAD_REQUEST,
+        "immutable_attendance",
+        format!(
+            "Hard delete of {entity_type} is not allowed. Use the attendance correction workflow."
+        ),
+    )
+}
+
+/// The old audit hook refused a hard delete of `DailyAttendanceRecord`. Attendance is kept for
+/// compliance; a correction changes it. This is the delete door and it always refuses.
+pub fn delete_day(tx: &Tx, id: i64) -> Result<()> {
+    if find_day(tx, id)?.is_none() {
+        return Err(Error::not_found("Attendance day not found"));
+    }
+    Err(refuse_hard_delete("DailyAttendanceRecord"))
+}
+
+/// The old audit hook refused a hard delete of `AttendanceWorkPeriod`.
+pub fn delete_work_period(tx: &Tx, id: i64) -> Result<()> {
+    if find_period(tx, id)?.is_none() {
+        return Err(Error::not_found("Work period not found"));
+    }
+    Err(refuse_hard_delete("AttendanceWorkPeriod"))
+}
+
+/// The old audit hook refused a hard delete of `AttendanceBreak`.
+pub fn delete_break(tx: &Tx, id: i64) -> Result<()> {
+    if find_break(tx, id)?.is_none() {
+        return Err(Error::not_found("Attendance break not found"));
+    }
+    Err(refuse_hard_delete("AttendanceBreak"))
+}
+
 pub fn active_period(r: &Reader, user_id: i64) -> Result<Option<WorkPeriod>> {
     Ok(r.query_row(
         &format!(

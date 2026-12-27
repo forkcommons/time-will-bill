@@ -44,6 +44,8 @@ pub struct Need {
     pub rule: Rule,
     /// The scope an API key needs. Without one, API keys cannot use the route.
     pub token: Option<&'static str>,
+    /// Scopes an API key may have instead (the old `@require_api_token(("read:projects", "read:tasks"))`).
+    pub token_any: &'static [&'static str],
     pub module: Option<&'static str>,
     pub(crate) before_setup: bool,
     /// Reply keys that stay visible to a person without `see_prices` on this door. Only for doors
@@ -64,6 +66,7 @@ impl Need {
         Self {
             rule,
             token: None,
+            token_any: &[],
             module: None,
             before_setup: false,
             shows: &[],
@@ -102,6 +105,34 @@ impl Need {
     pub const fn token(mut self, scope: &'static str) -> Self {
         self.token = Some(scope);
         self
+    }
+
+    /// An API key with any one of these scopes may use the door.
+    pub const fn token_any(mut self, scopes: &'static [&'static str]) -> Self {
+        self.token_any = scopes;
+        self
+    }
+
+    /// Does this door take API keys at all?
+    pub fn takes_keys(&self) -> bool {
+        self.token.is_some() || !self.token_any.is_empty()
+    }
+
+    /// Does an API key with these scopes pass the scope check of this door?
+    pub fn accepts_scope(&self, scopes: &str) -> bool {
+        self.token
+            .is_some_and(|s| crate::auth::scope_allows(scopes, s))
+            || self
+                .token_any
+                .iter()
+                .any(|s| crate::auth::scope_allows(scopes, s))
+    }
+
+    /// Every scope that opens this door, in the order declared.
+    pub fn scopes(&self) -> Vec<&'static str> {
+        let mut out: Vec<&'static str> = self.token.into_iter().collect();
+        out.extend(self.token_any.iter().copied());
+        out
     }
 
     /// The module of this route, when it differs from the module of the area.
@@ -270,6 +301,42 @@ pub type SaveNote = fn(&Tx, i64, Date) -> Result<Option<serde_json::Value>>;
 /// Called after a settings page is saved: `(tx, page id, what was sent)`.
 pub type SettingsSaved = fn(&Tx, &str, &serde_json::Map<String, serde_json::Value>) -> Result<()>;
 
+/// One step another area adds inside the transaction of a project delete: `(tx, project id)`.
+/// The `tasks` area deletes the tasks and milestones; the `chat` area clears its project channel.
+pub type ProjectDelete = fn(&Tx, i64) -> Result<()>;
+/// One step another area adds inside the transaction of a project copy:
+/// `(tx, source project id, new project id, actor id)`.
+pub type ProjectCopy = fn(&Tx, i64, i64, i64) -> Result<()>;
+
+/// One chat completion through the office AI helper.
+#[derive(Debug, Clone)]
+pub struct AiPrompt {
+    pub messages: serde_json::Value,
+    pub max_tokens: u32,
+}
+pub type AiCompleteFuture = Pin<Box<dyn Future<Output = Result<String>> + Send>>;
+/// `(app, prompt)`: sends the prompt to the configured provider and gives the reply text.
+/// An error keeps its stable code (`ai_disabled`, `ai_not_configured`, `ai_missing_api_key`,
+/// `ai_timeout`, `ai_unreachable`, `ai_provider_error`, `ai_invalid_response`).
+pub type AiComplete = Arc<dyn Fn(App, AiPrompt) -> AiCompleteFuture + Send + Sync>;
+
+/// The one AI helper of the office, from the `ai` area. Other areas call it through the
+/// registry, so chat, the project forecast and the AI doors use the same provider call.
+#[derive(Clone)]
+pub struct AiHook {
+    /// `LLMService().is_enabled()`: is the helper switched on?
+    pub is_enabled: fn(&crate::db::Reader) -> Result<bool>,
+    /// `ensure_enabled`: `ai_disabled`, `ai_not_configured` or `ai_missing_api_key`.
+    pub check_ready: fn(&crate::db::Reader) -> Result<()>,
+    /// The public provider settings (no secret key), as the old `public_dict`.
+    pub public_dict: fn(&crate::db::Reader) -> Result<serde_json::Value>,
+    /// The office system prompt and context limit.
+    pub system_prompt: fn(&crate::db::Reader) -> Result<String>,
+    pub context_limit: fn(&crate::db::Reader) -> Result<i64>,
+    /// One chat completion, after the enabled, configured and key checks.
+    pub complete: AiComplete,
+}
+
 /// A page of settings at `/api/v1/settings/{id}`.
 #[derive(Debug, Clone, Serialize)]
 pub struct SettingsPage {
@@ -425,6 +492,9 @@ pub struct Area {
     logout_target: Option<LogoutTarget>,
     save_note: Option<SaveNote>,
     settings_saved: Option<SettingsSaved>,
+    project_deletes: Vec<ProjectDelete>,
+    project_copies: Vec<ProjectCopy>,
+    ai: Option<AiHook>,
 }
 
 impl Area {
@@ -449,7 +519,28 @@ impl Area {
             logout_target: None,
             save_note: None,
             settings_saved: None,
+            project_deletes: Vec::new(),
+            project_copies: Vec::new(),
+            ai: None,
         }
+    }
+
+    /// A step inside the transaction of a project delete (tasks, milestones, chat channel, bills).
+    pub fn project_delete(mut self, step: ProjectDelete) -> Area {
+        self.project_deletes.push(step);
+        self
+    }
+
+    /// A step inside the transaction of a project copy (tasks and their assignees).
+    pub fn project_copy(mut self, step: ProjectCopy) -> Area {
+        self.project_copies.push(step);
+        self
+    }
+
+    /// The office AI helper (`ai` area, one area only).
+    pub fn ai(mut self, hook: AiHook) -> Area {
+        self.ai = Some(hook);
+        self
     }
 
     /// The CORS and idempotency rules of the REST API. One area only (`apikeys`).
@@ -628,9 +719,27 @@ pub struct Registry {
     pub(crate) api_hooks: Option<ApiHooks>,
     pub(crate) bill_print: Option<BillPrintHook>,
     pub(crate) hooks: Option<Hooks>,
+    pub(crate) project_deletes: Vec<ProjectDelete>,
+    pub(crate) project_copies: Vec<ProjectCopy>,
+    pub(crate) ai: Option<AiHook>,
 }
 
 impl Registry {
+    /// The steps other areas added inside a project delete transaction.
+    pub fn project_deletes(&self) -> &[ProjectDelete] {
+        &self.project_deletes
+    }
+
+    /// The steps other areas added inside a project copy transaction.
+    pub fn project_copies(&self) -> &[ProjectCopy] {
+        &self.project_copies
+    }
+
+    /// The office AI helper, when the `ai` area is part of the program.
+    pub fn ai(&self) -> Option<&AiHook> {
+        self.ai.as_ref()
+    }
+
     /// The bill printing hook of the design area, when that area is part of the program.
     pub fn bill_print(&self) -> Option<&BillPrintHook> {
         self.bill_print.as_ref()
@@ -695,6 +804,9 @@ impl Registry {
             api_hooks: None,
             bill_print: None,
             hooks: None,
+            project_deletes: Vec::new(),
+            project_copies: Vec::new(),
+            ai: None,
         };
         for (name, description, category) in crate::seed_data::PERMISSIONS.iter().copied() {
             r.permissions.insert(
@@ -818,6 +930,13 @@ impl Registry {
             {
                 errors.push(format!("{name}: the settings-saved hook is declared twice"));
             }
+            if let Some(hook) = area.ai
+                && r.ai.replace(hook).is_some()
+            {
+                errors.push(format!("{name}: the AI hook is declared twice"));
+            }
+            r.project_deletes.extend(area.project_deletes);
+            r.project_copies.extend(area.project_copies);
             for job in area.jobs {
                 if let Some(first) = job_owner.get(job.name) {
                     errors.push(format!(

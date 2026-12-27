@@ -1067,21 +1067,11 @@ pub fn set_status(tx: &Tx, user: &User, id: i64, status: Status) -> Result<Proje
 }
 
 pub fn delete_children(tx: &Tx, id: i64) -> Result<()> {
-    // Rows of other areas that point at this project. The old program deleted them with it.
-    tx.execute(
-        "DELETE FROM task_assignees WHERE task_id IN (SELECT id FROM tasks WHERE project_id = ?1)",
-        [id],
-    )?;
-    tx.execute(
-        "DELETE FROM task_checklist_items WHERE task_id IN (SELECT id FROM tasks WHERE project_id = ?1)",
-        [id],
-    )?;
-    tx.execute(
-        "DELETE FROM task_dependencies WHERE task_id IN (SELECT id FROM tasks WHERE project_id = ?1)
-            OR depends_on_id IN (SELECT id FROM tasks WHERE project_id = ?1)",
-        [id],
-    )?;
-    tx.execute("DELETE FROM tasks WHERE project_id = ?1", [id])?;
+    // Rows of other areas that point at this project. The old program deleted them with it; the
+    // areas that own them do the work inside this transaction (tasks, milestones, bills, chat).
+    for step in tx.registry().project_deletes() {
+        step(tx, id)?;
+    }
     twb_prices::forget_project(tx, id)?;
     tx.execute(
         "DELETE FROM project_attachments WHERE project_id = ?1",
@@ -1092,7 +1082,6 @@ pub fn delete_children(tx: &Tx, id: i64) -> Result<()> {
         "DELETE FROM user_favorite_projects WHERE project_id = ?1",
         [id],
     )?;
-    tx.execute("DELETE FROM milestones WHERE project_id = ?1", [id])?;
     tx.execute("DELETE FROM comments WHERE project_id = ?1", [id])?;
     tx.execute(
         "DELETE FROM project_stock_allocations WHERE project_id = ?1",
@@ -1126,10 +1115,6 @@ pub fn delete(tx: &Tx, user: &User, id: i64) -> Result<()> {
         ));
     }
     let project = project_view(tx, raw, user)?;
-    tx.execute(
-        "UPDATE invoices SET project_id = NULL WHERE project_id = ?1",
-        [id],
-    )?;
     delete_children(tx, id)?;
     tx.execute("DELETE FROM projects WHERE id = ?1", [id])?;
     tx.log(Change::deleted("project", id, &project.name).before(&project))?;
@@ -1423,70 +1408,9 @@ pub fn duplicate(tx: &Tx, user: &User, id: i64) -> Result<Project> {
     )?;
     let new_id = tx.last_insert_rowid();
 
-    // Tasks, with who was assigned to each.
-    struct TaskRow {
-        id: i64,
-        name: String,
-        description: Option<String>,
-        priority: String,
-        estimated_hours: Option<Dec4>,
-        hourly_rate: Option<Dec4>,
-        due_date: Option<Date>,
-        color: Option<String>,
-        tags: Option<String>,
-        custom_fields: Option<String>,
-        external_ref: Option<String>,
-    }
-    let mut q = tx.prepare(
-        "SELECT id, name, description, priority, estimated_hours, hourly_rate, due_date, color, tags,
-                custom_fields, external_ref
-         FROM tasks WHERE project_id = ?1 ORDER BY id",
-    )?;
-    let tasks: Vec<TaskRow> = q
-        .query_map([id], |x| {
-            Ok(TaskRow {
-                id: x.get(0)?,
-                name: x.get(1)?,
-                description: x.get(2)?,
-                priority: x.get(3)?,
-                estimated_hours: x.get(4)?,
-                hourly_rate: x.get(5)?,
-                due_date: x.get(6)?,
-                color: x.get(7)?,
-                tags: x.get(8)?,
-                custom_fields: x.get(9)?,
-                external_ref: x.get(10)?,
-            })
-        })?
-        .collect::<twb_core::rusqlite::Result<_>>()?;
-    drop(q);
-    for task in tasks {
-        tx.execute(
-            "INSERT INTO tasks (project_id, name, description, status, priority, estimated_hours, hourly_rate,
-                 due_date, created_by, created_at, updated_at, color, tags, custom_fields, external_ref, milestone_id)
-             VALUES (?1, ?2, ?3, 'todo', ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10, ?11, ?12, ?13, NULL)",
-            params![
-                new_id,
-                task.name,
-                task.description,
-                task.priority,
-                task.estimated_hours,
-                task.hourly_rate,
-                task.due_date,
-                user.id,
-                now,
-                task.color,
-                task.tags,
-                task.custom_fields,
-                task.external_ref,
-            ],
-        )?;
-        let new_task_id = tx.last_insert_rowid();
-        tx.execute(
-            "INSERT INTO task_assignees (task_id, user_id, created_at)
-             SELECT ?1, user_id, ?2 FROM task_assignees WHERE task_id = ?3",
-            params![new_task_id, now, task.id],
-        )?;
+    // Tasks, with who was assigned to each: the tasks area copies its own tables.
+    for step in tx.registry().project_copies() {
+        step(tx, id, new_id, user.id)?;
     }
 
     // Members.

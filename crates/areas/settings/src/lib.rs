@@ -315,7 +315,7 @@ pub const OFFICE: &[Setting] = &[
     // Backup, export, look and help
     Setting::choice("export_delimiter", DELIMITERS, ",", "CSV export delimiter"),
     Setting::text("mail_test_recipient", "", "Address for test mails"),
-    Setting::bool("ai_enabled", false, "AI helper"),
+    Setting::bool("ai_enabled", false, "AI helper").public(),
     Setting::choice("ai_provider", AI_PROVIDERS, "ollama", "AI provider"),
     Setting::text("ai_base_url", "", "AI server address"),
     Setting::text("ai_model", "", "AI model"),

@@ -613,7 +613,7 @@ const SELECT_COLUMNS: &str = "t.id, t.project_id, p.name, p.code, t.name, t.desc
     COALESCE((SELECT SUM(te.duration_seconds) FROM time_entries te WHERE te.task_id = t.id AND te.end_time IS NOT NULL AND te.billable = 1), 0),
     (SELECT COUNT(*) FROM task_checklist_items ci WHERE ci.task_id = t.id),
     (SELECT COUNT(*) FROM task_checklist_items ci WHERE ci.task_id = t.id AND ci.is_done = 1),
-    CASE WHEN EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks b ON b.id = d.depends_on_id WHERE d.task_id = t.id AND b.status NOT IN ('done', 'cancelled')) THEN 1 ELSE 0 END,
+    CASE WHEN EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks b ON b.id = d.depends_on_id WHERE d.task_id = t.id AND b.status <> 'cancelled' AND NOT (b.status = 'done' OR COALESCE((SELECT c.is_complete_state FROM kanban_columns c WHERE c.is_active = 1 AND c.key = b.status AND (c.project_id = b.project_id OR c.project_id IS NULL) ORDER BY (c.project_id IS NULL) ASC, c.position ASC, c.id ASC LIMIT 1), 0) = 1)) THEN 1 ELSE 0 END,
     COALESCE((SELECT group_concat(x.id, ',') FROM (SELECT d.depends_on_id AS id FROM task_dependencies d WHERE d.task_id = t.id ORDER BY d.id) x), ''),
     COALESCE((SELECT group_concat(x.id, ',') FROM (SELECT d.task_id AS id FROM task_dependencies d WHERE d.depends_on_id = t.id ORDER BY d.id) x), '')";
 
@@ -1400,12 +1400,21 @@ fn plan_status_change(
             }
         } else {
             let mut q = r.prepare(
-                "SELECT b.name FROM task_dependencies d JOIN tasks b ON b.id = d.depends_on_id
-                 WHERE d.task_id = ?1 AND b.status NOT IN ('done', 'cancelled') ORDER BY d.id",
+                "SELECT b.name, b.status, b.project_id FROM task_dependencies d
+                 JOIN tasks b ON b.id = d.depends_on_id
+                 WHERE d.task_id = ?1 ORDER BY d.id",
             )?;
-            let names: Vec<String> = q
-                .query_map([old.id], |x| x.get(0))?
+            let blockers: Vec<(String, String, i64)> = q
+                .query_map([old.id], |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?)))?
                 .collect::<rusqlite::Result<_>>()?;
+            // A blocker that reached its project's complete state no longer blocks.
+            let names: Vec<String> = blockers
+                .into_iter()
+                .filter(|(_, status, block_project)| {
+                    !rules::is_closed_with(columns, *block_project, status)
+                })
+                .map(|(name, _, _)| name)
+                .collect();
             if !names.is_empty() {
                 return Err(Error::invalid(format!(
                     "Cannot start a blocked task. Waiting on: {}",
@@ -2029,6 +2038,100 @@ pub fn delete(tx: &Tx, user: &User, id: i64) -> Result<()> {
         json!({"id": id, "task_id": id, "project_id": old_task.project_id, "user_id": user.id}),
         &Audience::new().project(old_task.project_id),
     )?;
+    Ok(())
+}
+
+/// The old project delete removed the project's tasks, their assignees, checklist items and
+/// dependencies, and its milestones. The `projects` area calls this inside its own transaction
+/// (through the registry `ProjectDelete` hook).
+pub fn delete_for_project(tx: &Tx, project_id: i64) -> Result<()> {
+    tx.execute(
+        "DELETE FROM task_assignees WHERE task_id IN (SELECT id FROM tasks WHERE project_id = ?1)",
+        [project_id],
+    )?;
+    tx.execute(
+        "DELETE FROM task_checklist_items WHERE task_id IN (SELECT id FROM tasks WHERE project_id = ?1)",
+        [project_id],
+    )?;
+    tx.execute(
+        "DELETE FROM task_dependencies WHERE task_id IN (SELECT id FROM tasks WHERE project_id = ?1)
+            OR depends_on_id IN (SELECT id FROM tasks WHERE project_id = ?1)",
+        [project_id],
+    )?;
+    tx.execute("DELETE FROM tasks WHERE project_id = ?1", [project_id])?;
+    tx.execute("DELETE FROM milestones WHERE project_id = ?1", [project_id])?;
+    Ok(())
+}
+
+struct CopiedTask {
+    id: i64,
+    name: String,
+    description: Option<String>,
+    priority: String,
+    estimated_hours: Option<Dec4>,
+    hourly_rate: Option<Dec4>,
+    due_date: Option<Date>,
+    color: Option<String>,
+    tags: Option<String>,
+    custom_fields: Option<String>,
+    external_ref: Option<String>,
+}
+
+/// Copies the tasks of a project, with who was assigned to each, into a new project (the old
+/// project copy). The `projects` area calls this inside its own transaction (`ProjectCopy`).
+pub fn copy_for_project(tx: &Tx, from: i64, to: i64, actor_id: i64) -> Result<()> {
+    let now = tx.now();
+    let mut q = tx.prepare(
+        "SELECT id, name, description, priority, estimated_hours, hourly_rate, due_date, color, tags,
+                custom_fields, external_ref
+         FROM tasks WHERE project_id = ?1 ORDER BY id",
+    )?;
+    let tasks: Vec<CopiedTask> = q
+        .query_map([from], |x| {
+            Ok(CopiedTask {
+                id: x.get(0)?,
+                name: x.get(1)?,
+                description: x.get(2)?,
+                priority: x.get(3)?,
+                estimated_hours: x.get(4)?,
+                hourly_rate: x.get(5)?,
+                due_date: x.get(6)?,
+                color: x.get(7)?,
+                tags: x.get(8)?,
+                custom_fields: x.get(9)?,
+                external_ref: x.get(10)?,
+            })
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    drop(q);
+    for task in tasks {
+        tx.execute(
+            "INSERT INTO tasks (project_id, name, description, status, priority, estimated_hours, hourly_rate,
+                 due_date, created_by, created_at, updated_at, color, tags, custom_fields, external_ref, milestone_id)
+             VALUES (?1, ?2, ?3, 'todo', ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10, ?11, ?12, ?13, NULL)",
+            params![
+                to,
+                task.name,
+                task.description,
+                task.priority,
+                task.estimated_hours,
+                task.hourly_rate,
+                task.due_date,
+                actor_id,
+                now,
+                task.color,
+                task.tags,
+                task.custom_fields,
+                task.external_ref,
+            ],
+        )?;
+        let new_task_id = tx.last_insert_rowid();
+        tx.execute(
+            "INSERT INTO task_assignees (task_id, user_id, created_at)
+             SELECT ?1, user_id, ?2 FROM task_assignees WHERE task_id = ?3",
+            params![new_task_id, now, task.id],
+        )?;
+    }
     Ok(())
 }
 
@@ -2733,8 +2836,7 @@ fn milestone_rows(r: &Reader, where_sql: &str, id: Option<i64>) -> Result<Vec<Mi
     let sql = format!(
         "SELECT m.id, m.project_id, m.name, m.description, m.due_date, m.status, m.created_by,
                 m.created_at, m.updated_at,
-                (SELECT count(*) FROM tasks t WHERE t.milestone_id = m.id),
-                (SELECT count(*) FROM tasks t WHERE t.milestone_id = m.id AND t.status = 'done')
+                (SELECT count(*) FROM tasks t WHERE t.milestone_id = m.id)
          FROM milestones m WHERE {where_sql}
          ORDER BY (m.due_date IS NULL) ASC, m.due_date ASC, m.created_at ASC, m.id ASC"
     );
@@ -2751,13 +2853,25 @@ fn milestone_rows(r: &Reader, where_sql: &str, id: Option<i64>) -> Result<Vec<Mi
             created_at: x.get(7)?,
             updated_at: x.get(8)?,
             task_count: x.get(9)?,
-            completed_task_count: x.get(10)?,
+            completed_task_count: 0,
         })
     };
-    let rows = match id {
+    let mut rows: Vec<MilestoneRow> = match id {
         Some(id) => q.query_map([id], map)?.collect::<rusqlite::Result<_>>()?,
         None => q.query_map([], map)?.collect::<rusqlite::Result<_>>()?,
     };
+    // A task counts as done when it reached its project's complete state (MONEY.md rule 6).
+    let columns = status_columns(r)?;
+    let mut statuses = r.prepare("SELECT status FROM tasks WHERE milestone_id = ?1")?;
+    for row in &mut rows {
+        let list: Vec<String> = statuses
+            .query_map([row.id], |x| x.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        row.completed_task_count = list
+            .iter()
+            .filter(|status| rules::is_complete(&columns, row.project_id, status))
+            .count() as i64;
+    }
     Ok(rows)
 }
 

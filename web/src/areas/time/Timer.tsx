@@ -24,7 +24,7 @@ import {
   useToast,
   type Field,
 } from "../../kit";
-import { clock, invalidateTimer, localParts, showNotice, useNow, useTimeZone, type SaveNotice } from "./parts.tsx";
+import { AiSuggestions, clock, invalidateTimer, localParts, showBudgetWarnings, showNotice, useNow, useTimeZone, type AiSuggestion, type BudgetWarning, type SaveNotice } from "./parts.tsx";
 import type { Entry, FocusSession, TaskOption, TimerPage } from "./types/index.ts";
 
 interface PageData extends TimerPage {
@@ -52,6 +52,8 @@ export default function TimerPage() {
   const [startTime, setStartTime] = useState("");
   const [selectedClient, setSelectedClient] = useState("");
   const [selectedProject, setSelectedProject] = useState("");
+  const [picked, setPicked] = useState<AiSuggestion | null>(null);
+  const [pickCount, setPickCount] = useState(0);
   const [focusProject, setFocusProject] = useState("");
   const [interruptOpen, setInterruptOpen] = useState(false);
   const [interruptReason, setInterruptReason] = useState("");
@@ -111,8 +113,9 @@ export default function TimerPage() {
 
   const timerAction = async (path: string, body?: unknown) => {
     try {
-      const reply = await api.post<{ notice?: SaveNotice | null }>(path, body);
+      const reply = await api.post<{ notice?: SaveNotice | null; warnings?: BudgetWarning[] }>(path, body);
       showNotice(toast, reply?.notice);
+      showBudgetWarnings(toast, reply?.warnings);
       await refresh();
     } catch (e) {
       toast((e as Error).message, { tone: "bad" });
@@ -227,12 +230,25 @@ export default function TimerPage() {
         </Card>
       )}
 
+      <AiSuggestions
+        onPick={(suggestion) => {
+          setPicked(suggestion);
+          setPickCount((n) => n + 1);
+          const project = suggestion.project_id ? data.projects.find((p) => p.id === suggestion.project_id) : undefined;
+          setSelectedClient(project?.client_id ? String(project.client_id) : "");
+          setSelectedProject(suggestion.project_id ? String(suggestion.project_id) : "");
+        }}
+      />
       <Grid>
         <Card title={t("Start New Timer")}>
           <Form
-            key={timer ? `running-${timer.id}` : "idle"}
+            key={`${timer ? `running-${timer.id}` : "idle"}-${pickCount}`}
             fields={startFields}
-            values={{ client_id: selectedClient, project_id: selectedProject }}
+            values={{
+              client_id: selectedClient,
+              project_id: selectedProject,
+              ...(picked ? { task_id: picked.task_id ? String(picked.task_id) : "", notes: picked.notes, start_date: "", start_time: "" } : {}),
+            }}
             submitLabel={t("Start Timer")}
             onChange={(values) => {
               const nextClient = String(values.client_id ?? "");
