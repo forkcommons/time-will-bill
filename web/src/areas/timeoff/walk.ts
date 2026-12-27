@@ -15,7 +15,7 @@ export async function seed(o: WalkOffice) {
     start_date: "2026-03-09",
     end_date: "2026-03-11",
     comment: "Made by the walk.",
-  }, "request", "id");
+  }, "time_off_request", "id");
   o.sample("/time-off/1", request);
   o.sample("/time-off/leave-types/1/edit", type);
 }

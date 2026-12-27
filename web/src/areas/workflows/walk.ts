@@ -10,7 +10,7 @@ export async function seed(o: WalkOffice) {
     actions: [{ type: "send_notification", title: "Task done", message: "{{task.name}} completed" }],
     enabled: true,
     priority: 1,
-  }, "rule", "id");
+  }, "workflow", "id");
   const template = await o.make("the workflow template", "/api/v1/workflows/templates", {
     name: "Walk template",
     description: "Made by the walk.",

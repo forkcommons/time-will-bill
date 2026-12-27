@@ -67,6 +67,9 @@ export async function makeOffice(call) {
     return create(what, typeof path === "function" ? path(dep) : path, make(dep), keys, allowed);
   }
 
+  // All parts of the program on, also those that are off by default: every page gets walked.
+  await need(await call("PUT", "/api/v1/admin/modules", { disabled_module_ids: [] }), "modules: switching all on");
+
   // ---------------------------------------------------------------- 1. people
   const me = await need(await get("/api/v1/me"), "people: the signed-in administrator");
   ids.admin = pick(me, "user", "id");
@@ -109,12 +112,18 @@ export async function makeOffice(call) {
     },
     ["client", "id"],
   );
-  await child("clients: the portal sign-in", ids.client, "client", (client) => `/api/v1/clients/${client}`, () => ({
-    portal_enabled: true,
-    portal_issues_enabled: true,
-    portal_username: PORTAL.username,
-    portal_password: PORTAL.password,
-  }), [], [200]);
+  if (ids.client) {
+    await need(
+      await call("PATCH", `/api/v1/clients/${ids.client}`, {
+        portal_enabled: true,
+        portal_issues_enabled: true,
+        portal_username: PORTAL.username,
+        portal_password: PORTAL.password,
+      }),
+      "clients: the portal sign-in",
+      [200],
+    );
+  }
   ids.client2 = await create(
     "clients: the second client",
     "/api/v1/clients",
@@ -145,6 +154,15 @@ export async function makeOffice(call) {
     "client",
     "/api/v1/projects",
     (client) => ({ name: "Walk Retainer", client_id: client, billing_type: "hourly", hourly_rate: "80" }),
+    ["project", "id"],
+  );
+
+  ids.projectFixed = await child(
+    "projects: the fixed fee project",
+    ids.client,
+    "client",
+    "/api/v1/projects",
+    (client) => ({ name: "Walk Fixed Fee", client_id: client, billing_type: "fixed_fee", budget_amount: "500" }),
     ["project", "id"],
   );
 
@@ -200,8 +218,8 @@ export async function makeOffice(call) {
   );
   ids.fee = await child(
     "prices: the project fee",
-    ids.project,
-    "project",
+    ids.projectFixed,
+    "fixed fee project",
     (project) => `/api/v1/projects/${project}/fees`,
     () => ({ name: "Walk fee", fee_date: day(-5), amount: "50" }),
     ["fee", "id"],
@@ -338,7 +356,7 @@ export async function makeOffice(call) {
     "/api/v1/payments",
     (invoice_id) => ({
       invoice_id,
-      amount: "100",
+      amount: "60",
       payment_date: day(0),
       method: "bank_transfer",
       status: "completed",

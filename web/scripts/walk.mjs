@@ -42,6 +42,8 @@ failures.push = (line) => {
   return report(line);
 };
 const skippedButtons = [];
+// The menu and top bar are the same on every page: each of their buttons is clicked once per person.
+const clickedFrame = new Set();
 const browser = await chromium.launch();
 
 /** Every text that came from the server is data, not a text of the screens. */
@@ -179,7 +181,7 @@ const snapshot = (page) =>
 async function checkButtons(page, path, way) {
   const done = new Set();
   let rounds = 0;
-  for (; rounds < 120; rounds += 1) {
+  for (; rounds < 250; rounds += 1) {
     const buttons = await page.evaluate(() => {
       const seen = new Map();
       return [...document.querySelectorAll("button")].map((b, i) => {
@@ -193,6 +195,7 @@ async function checkButtons(page, path, way) {
           key: `${text}|${name}|${nth}`,
           text,
           name,
+          frame: !!b.closest(".sidebar, .topbar"),
           disabled: b.disabled || b.getAttribute("aria-disabled") === "true",
           reason: (b.getAttribute("title") || ids.map((id) => document.getElementById(id)?.textContent ?? "").join(" ")).trim(),
           chosen: ["aria-pressed", "aria-selected"].some((a) => b.getAttribute(a) === "true") || b.hasAttribute("aria-current"),
@@ -203,6 +206,11 @@ async function checkButtons(page, path, way) {
     const next = buttons.find((b) => b.visible && !done.has(b.key));
     if (!next) break;
     done.add(next.key);
+    if (next.frame) {
+      const shared = next.key.replace(/\d+/g, "#");
+      if (clickedFrame.has(shared)) continue;
+      clickedFrame.add(shared);
+    }
     const label = next.text || next.name || `button ${next.i}`;
     if (next.disabled) {
       // A pager arrow at its end is its own reason.
@@ -250,7 +258,7 @@ async function checkButtons(page, path, way) {
       page.off("dialog", native);
     }
   }
-  if (rounds === 120) failures.push(`${way} ${path}: more than 120 buttons; the rest were not clicked`);
+  if (rounds === 250) failures.push(`${way} ${path}: more than 250 buttons; the rest were not clicked`);
 }
 
 async function visit(page, path, way, data, opts = {}) {

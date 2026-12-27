@@ -8,7 +8,7 @@ export async function seed(o: WalkOffice) {
     html: "<p>Hello {{ invoice.client_name }}</p>",
     css: "p { color: #1b4d89; }",
     is_default: false,
-  }, "template", "id");
+  }, "email_template", "id");
   o.sample("/settings/email-templates/1", id);
   o.sample("/settings/email-templates/1/edit", id);
 }

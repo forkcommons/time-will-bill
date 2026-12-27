@@ -3,7 +3,7 @@
 // page, stops the program by its own process number and removes the folder.
 // Extra arguments go to walk.mjs: `npm run walk:real -- <area> <area>`.
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -69,9 +69,16 @@ const server = spawn(exe, ["--no-browser", "--data", data, "--listen", "127.0.0.
   cwd: root,
   stdio: ["ignore", "pipe", "pipe"],
 });
+// The program's log is kept in target/walk-real-server.log, also when the walk breaks off.
+const serverFile = join(root, "target", "walk-real-server.log");
+writeFileSync(serverFile, "");
 let serverLog = "";
-server.stdout.on("data", (chunk) => (serverLog += chunk.toString()));
-server.stderr.on("data", (chunk) => (serverLog += chunk.toString()));
+const keep = (chunk) => {
+  serverLog += chunk.toString();
+  appendFileSync(serverFile, chunk);
+};
+server.stdout.on("data", keep);
+server.stderr.on("data", keep);
 
 let exited = false;
 const stop = () =>
@@ -107,7 +114,6 @@ try {
     env: { ...process.env, TWB_URL: base, TWB_USER: user, TWB_PASSWORD: password, TWB_SETUP_LINK: link },
   });
   code = walk.status ?? 1;
-  writeFileSync(join(root, "target", "walk-real-server.log"), serverLog);
   if (code !== 0) {
     console.error("---- program log (last 40 lines) ----");
     console.error(serverLog.split("\n").slice(-40).join("\n"));

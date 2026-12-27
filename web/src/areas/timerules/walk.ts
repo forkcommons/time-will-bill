@@ -9,6 +9,6 @@ export async function seed(o: WalkOffice) {
     weekdays: "mon",
     start_time_local: "09:00",
     end_time_local: "10:00",
-  }, "recurring_block", "id");
+  }, "block", "id");
   o.sample("/recurring-blocks/1/edit", id);
 }
