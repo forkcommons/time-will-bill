@@ -602,13 +602,14 @@ try {
         const page = await context.newPage();
         const data = new Set();
         for (let path = left.shift(); path !== undefined; path = left.shift()) {
-          const buttons = way.name === "light" && path !== "/setup";
+          // Buttons and links are proved against the real program; the pretend one has only some doors.
+          const buttons = !server && way.name === "light" && path !== "/setup";
           const links = await visit(page, path, way, data, {
             mode: "admin",
             expected: (status, url) => EXPECTED.clientPortalSignedOut("admin", status, url),
             buttons,
           });
-          for (const link of links) {
+          for (const link of server ? [] : links) {
             if (!seen.has(link)) {
               const found = await checker.check(link);
               seen.set(link, found);
