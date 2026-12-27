@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 twb-core.workspace = true
+twb-ownreports = { path = "../ownreports" }
 twb-prices = { path = "../prices" }
 twb-bills = { path = "../bills" }
 twb-timerules = { path = "../timerules" }
