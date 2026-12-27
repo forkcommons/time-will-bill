@@ -12,6 +12,7 @@ mod context;
 mod design;
 mod engine;
 mod format;
+mod html;
 mod merge;
 mod report;
 
@@ -45,6 +46,11 @@ pub fn render_design(design: &Design, doc: &BillDoc) -> Result<Vec<u8>, PdfError
     design::render_design_pdf(design, doc)
 }
 
+pub use html::{
+    available_fonts, builtin_html, builtin_names, html_context, html_font_bytes, render_html_bill,
+    render_html_bill_checked, render_html_preview, render_html_source, validate_html_template,
+    MAX_DATA_URI_BYTES, MAX_TEMPLATE_BYTES, TEMPLATE_VARIABLES,
+};
 pub use merge::{append_receipts, embed_xml, Receipt, XmlEmbed, XmlRelationship};
 
 /// Render a report PDF (time entries, mileage, per diem, summary, forms).

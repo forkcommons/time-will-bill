@@ -649,26 +649,41 @@ async fn a_wrong_input_is_refused_and_rights_are_checked() {
 }
 
 #[tokio::test]
-async fn notify_budget_alert_writes_a_client_notification() {
+async fn a_budget_alert_is_announced_for_the_portal() {
     let app = app().await;
     let admin = app.admin().await;
     world(&app, admin.user_id, "1000", "40").await;
-    let id = app
-        .write(|tx| twb_budgets::store::notify_budget_alert(tx, 1, 1, Dec4::parse("85").unwrap()))
-        .await
-        .unwrap();
-    let (kind, title, message): (String, String, String) = app
-        .read(move |r| {
-            Ok(r.query_row(
-                "SELECT type, title, message FROM client_notifications WHERE id = ?1",
-                [id],
-                |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?)),
-            )?)
+    let alert = app
+        .write(|tx| {
+            twb_budgets::store::insert_alert(
+                tx,
+                &twb_budgets::store::NewAlert {
+                    project_id: 1,
+                    alert_type: "budget_threshold".to_owned(),
+                    alert_level: "warning".to_owned(),
+                    budget_consumed_percent: Dec4::parse("85").unwrap(),
+                    budget_amount: Dec4::parse("1000").unwrap(),
+                    consumed_amount: Dec4::parse("850").unwrap(),
+                    message: "Project Site has reached 85% of its budget.".to_owned(),
+                },
+            )
         })
         .await;
-    assert_eq!(kind, "budget_alert");
-    assert_eq!(title, "Budget Alert: Site");
-    assert_eq!(message, "Project Site has reached 85% of its budget.");
+    let events = app.events().await;
+    assert!(events.iter().any(|(name, payload)| {
+        name == "budget_alert.created" && payload["id"] == json!(alert.id)
+    }));
+    // The client notification belongs to the portal area, which listens to the event.
+    let notices: i64 = app
+        .read(|r| {
+            Ok(
+                r.query_row("SELECT count(*) FROM client_notifications", [], |x| {
+                    x.get(0)
+                })?,
+            )
+        })
+        .await;
+    assert_eq!(notices, 0);
 }
 
 #[tokio::test]

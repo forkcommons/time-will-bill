@@ -265,9 +265,6 @@ pub fn create(tx: &Tx, user: &User, new: NewPayment) -> Result<Created> {
         {
             emit_invoice_paid(tx, &settled, id)?;
         }
-        if settled.client_id != 0 {
-            notify_client_paid(tx, &settled, &payment)?;
-        }
         let email = settled
             .client_email
             .clone()
@@ -311,27 +308,6 @@ pub fn create(tx: &Tx, user: &User, new: NewPayment) -> Result<Created> {
         overpayment: warning.is_some(),
         warning,
     })
-}
-
-fn notify_client_paid(tx: &Tx, inv: &Invoice, payment: &Payment) -> Result<()> {
-    let number = inv.display_number();
-    tx.execute(
-        "INSERT INTO client_notifications (client_id, type, title, message, link_url, link_text,
-           is_read, extra_data, created_at)
-         VALUES (?1, 'invoice_paid', ?2, ?3, ?4, 'View Invoice', 0, ?5, ?6)",
-        params![
-            inv.client_id,
-            format!("Invoice Paid: {number}"),
-            format!(
-                "Payment of {} {} has been received for invoice {number}.",
-                payment.amount, inv.currency_code
-            ),
-            format!("/client-portal/invoices/{}", inv.id),
-            json!({"invoice_id": inv.id, "amount": payment.amount}).to_string(),
-            tx.now()
-        ],
-    )?;
-    Ok(())
 }
 
 /// What a change to a payment sends.

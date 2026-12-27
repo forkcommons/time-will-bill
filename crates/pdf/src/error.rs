@@ -11,6 +11,26 @@ pub enum PdfError {
     Invalid(String),
     /// An operation on an existing PDF failed.
     PdfEdit(String),
+    /// An HTML/Jinja invoice template could not be rendered (old `TemplateError`).
+    Template {
+        message: String,
+        line: Option<usize>,
+        hint: Option<String>,
+    },
+}
+
+impl PdfError {
+    /// The message, line and hint of a template error, when this is one.
+    pub fn template_parts(&self) -> Option<(&str, Option<usize>, Option<&str>)> {
+        match self {
+            PdfError::Template {
+                message,
+                line,
+                hint,
+            } => Some((message.as_str(), *line, hint.as_deref())),
+            _ => None,
+        }
+    }
 }
 
 impl fmt::Display for PdfError {
@@ -20,6 +40,20 @@ impl fmt::Display for PdfError {
             PdfError::Pdf(m) => write!(f, "PDF export error: {m}"),
             PdfError::Invalid(m) => write!(f, "invalid input: {m}"),
             PdfError::PdfEdit(m) => write!(f, "PDF edit error: {m}"),
+            PdfError::Template {
+                message,
+                line,
+                hint,
+            } => {
+                write!(f, "{message}")?;
+                if let Some(line) = line {
+                    write!(f, " (line {line})")?;
+                }
+                if let Some(hint) = hint {
+                    write!(f, ". Did you mean {hint}?")?;
+                }
+                Ok(())
+            }
         }
     }
 }
