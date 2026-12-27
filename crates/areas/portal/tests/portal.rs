@@ -2596,7 +2596,7 @@ async fn a_client_pays_a_bill_online_with_stripe_from_the_client_page() {
     assert_eq!(pay.json["message"], "This invoice is already paid.");
 }
 
-fn paypal_capture_stand_in() -> twb_core::axum::Router {
+fn paypal_capture_stand_in(invoice: i64) -> twb_core::axum::Router {
     use twb_core::axum::extract::Path as AxumPath;
     use twb_core::axum::http::{HeaderMap, StatusCode};
     use twb_core::axum::response::IntoResponse;
@@ -2627,7 +2627,7 @@ fn paypal_capture_stand_in() -> twb_core::axum::Router {
         )
         .route(
             "/v2/checkout/orders/{id}/capture",
-            post(|AxumPath(id): AxumPath<String>, headers: HeaderMap| async move {
+            post(move |AxumPath(id): AxumPath<String>, headers: HeaderMap| async move {
                 let auth = headers
                     .get("authorization")
                     .and_then(|v| v.to_str().ok())
@@ -2644,6 +2644,7 @@ fn paypal_capture_stand_in() -> twb_core::axum::Router {
                         "purchase_units": [{
                             "payments": {"captures": [{
                                 "id": "CAP1",
+                                "custom_id": invoice.to_string(),
                                 "status": "COMPLETED",
                                 "amount": {"currency_code": "EUR", "value": "100.00"}
                             }]}
@@ -2655,12 +2656,12 @@ fn paypal_capture_stand_in() -> twb_core::axum::Router {
         )
         .route(
             "/v2/checkout/orders/{id}",
-            get(|AxumPath(id): AxumPath<String>| async move {
+            get(move |AxumPath(id): AxumPath<String>| async move {
                 if id != "ORDER1" {
                     return (StatusCode::NOT_FOUND, Json(json!({"name": "RESOURCE_NOT_FOUND"})))
                         .into_response();
                 }
-                (StatusCode::OK, Json(json!({"id": "ORDER1", "status": "APPROVED"}))).into_response()
+                (StatusCode::OK, Json(json!({"id": "ORDER1", "status": "APPROVED", "purchase_units": [{"reference_id": invoice.to_string()}]}))).into_response()
             }),
         )
 }
@@ -2674,7 +2675,7 @@ async fn a_client_pays_a_bill_online_with_paypal_from_the_client_page() {
         json!({"client_id": "client_example", "client_secret": "secret_example", "webhook_id": "WH_example"}),
     )
     .await;
-    app.stand_in(paypal_capture_stand_in()).await;
+    app.stand_in(paypal_capture_stand_in(invoice)).await;
 
     let pay = client.get(&format!("{BASE}/invoices/{invoice}/pay")).await;
     assert_eq!(pay.status, 200, "{}", pay.json);

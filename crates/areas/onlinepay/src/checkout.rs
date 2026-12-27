@@ -362,6 +362,32 @@ pub async fn capture_paypal_return(
     if !gateway.provider.trim().eq_ignore_ascii_case("paypal") {
         return Ok(WebhookOutcome::failed(400, "Not a PayPal gateway"));
     }
+    // The bill is the one the order was made for, never an id taken from the address. PayPal is
+    // asked first, so that no money is taken for an order of another bill.
+    let order = paypal::show_order(app, config, gateway.is_test_mode, order_id).await?;
+    if !order.ok {
+        return Ok(WebhookOutcome::failed(
+            502,
+            order
+                .message
+                .unwrap_or_else(|| "The PayPal order was not found".to_owned()),
+        ));
+    }
+    match paypal::order_invoice(&order.data) {
+        None => {
+            return Ok(WebhookOutcome::failed(
+                400,
+                "The PayPal order has no invoice reference.",
+            ));
+        }
+        Some(id) if id != invoice_id => {
+            return Ok(WebhookOutcome::failed(
+                400,
+                "The PayPal order belongs to another invoice.",
+            ));
+        }
+        Some(_) => {}
+    }
     let capture = paypal::capture_order(app, config, gateway.is_test_mode, order_id).await?;
     if !capture.ok {
         return Ok(WebhookOutcome::failed(
@@ -378,29 +404,6 @@ pub async fn capture_paypal_return(
         .and_then(|units| units.first())
         .cloned()
         .unwrap_or(Value::Null);
-    // The bill is the one the order was made for (custom_id / reference_id set at create),
-    // never an id taken from the address.
-    let order_invoice = purchase_unit
-        .get("custom_id")
-        .or_else(|| purchase_unit.get("reference_id"))
-        .and_then(|value| match value {
-            Value::String(text) => text.trim().parse::<i64>().ok(),
-            Value::Number(number) => number.as_i64(),
-            _ => None,
-        });
-    let Some(order_invoice) = order_invoice else {
-        return Ok(WebhookOutcome::failed(
-            400,
-            "The PayPal order has no invoice reference.",
-        ));
-    };
-    if order_invoice != invoice_id {
-        return Ok(WebhookOutcome::failed(
-            400,
-            "The PayPal order belongs to another invoice.",
-        ));
-    }
-    let invoice_id = order_invoice;
     let capture_row = purchase_unit
         .get("payments")
         .and_then(|payments| payments.get("captures"))
