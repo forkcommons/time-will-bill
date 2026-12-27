@@ -63,6 +63,21 @@ pub fn check_approved(r: &Reader, invoice: i64) -> Result<()> {
     }
 }
 
+/// Freezes the design of a bill that leaves draft (through the design area's hook, when it is
+/// in the program). Safe to call more than once.
+fn freeze_design(tx: &Tx, id: i64) -> Result<()> {
+    let Some(hook) = tx.registry().bill_print().cloned() else {
+        return Ok(());
+    };
+    if let Some((reference, version_id)) = (hook.freeze)(tx, id)? {
+        tx.execute(
+            "UPDATE invoices SET pdf_template_ref = ?1, pdf_template_version_id = ?2 WHERE id = ?3",
+            params![reference, version_id, id],
+        )?;
+    }
+    Ok(())
+}
+
 /// The DRAFT- placeholder or the given number becomes the bill's own number.
 fn give_number(tx: &Tx, inv: &mut Invoice, change: &StatusChange, new: Status) -> Result<()> {
     if change
@@ -187,6 +202,7 @@ pub fn set_with_warnings(
              WHERE id = ?1",
             [id],
         )?;
+        freeze_design(tx, id)?;
     }
     let now = tx.now();
     tx.execute(
@@ -275,6 +291,9 @@ pub fn settle(
     )?;
     if let Some(reason) = cancel_reason {
         if old != Status::Cancelled {
+            if old == Status::Draft {
+                freeze_design(tx, id)?;
+            }
             tx.execute(
                 "UPDATE invoices SET status = 'cancelled', cancel_reason = ?1, updated_at = ?2 WHERE id = ?3",
                 params![reason, now, id],
@@ -314,6 +333,7 @@ pub fn settle(
                      WHERE id = ?1",
                     [id],
                 )?;
+                freeze_design(tx, id)?;
             }
             tx.execute(
                 "UPDATE invoices SET status = 'paid', updated_at = ?1 WHERE id = ?2",

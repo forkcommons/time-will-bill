@@ -9,6 +9,7 @@ export const routes: Area["routes"] = [
   { path: "/bill-design/templates", permission: manage, load: () => import("./Templates.tsx") },
   { path: "/bill-design/templates/new", permission: manage, load: () => import("./TemplateEdit.tsx") },
   { path: "/bill-design/templates/:id", sample: "/bill-design/templates/1", permission: manage, load: () => import("./TemplateEdit.tsx") },
+  { path: "/bill-design/code", permission: manage, load: () => import("./CodeEditor.tsx") },
 ];
 
 export const menu: Area["menu"] = [

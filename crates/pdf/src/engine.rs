@@ -15,7 +15,7 @@ use typst_layout::PagedDocument;
 
 use crate::error::PdfError;
 
-const FONT_FILES: &[(&str, &[u8])] = &[
+pub(crate) const FONT_FILES: &[(&str, &[u8])] = &[
     (
         "NotoSans-Regular",
         include_bytes!("../fonts/NotoSans-Regular.ttf"),
