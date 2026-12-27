@@ -146,6 +146,42 @@ pub fn save_object_ref(
     Ok(())
 }
 
+/// The placeholder saved before a call that makes a row in another program.
+const PENDING_REF: &str = "pending";
+
+pub fn is_pending_ref(value: &str) -> bool {
+    value == PENDING_REF
+}
+
+/// Saves a mark before a call that makes a row in another program. `false` when a real external
+/// id is already saved, so the caller must not call again.
+pub fn begin_external(tx: &Tx, provider: &str, entity_type: &str, entity_id: i64) -> Result<bool> {
+    let now = tx.now();
+    tx.execute(
+        "INSERT INTO integration_object_links (provider, entity_type, entity_id, external_id, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?5)
+         ON CONFLICT(provider, entity_type, entity_id)
+         DO UPDATE SET updated_at = excluded.updated_at
+         WHERE integration_object_links.external_id = ?4",
+        params![provider, entity_type, entity_id, PENDING_REF, now],
+    )?;
+    let current: Option<String> = tx
+        .query_row(
+            "SELECT external_id FROM integration_object_links
+             WHERE provider = ?1 AND entity_type = ?2 AND entity_id = ?3",
+            params![provider, entity_type, entity_id],
+            |x| x.get(0),
+        )
+        .optional()?;
+    Ok(current.as_deref().is_none_or(is_pending_ref))
+}
+
+/// Our own number for a Xero create call, so that a retry after a lost reply cannot make a
+/// second invoice, receipt, claim or time entry (Xero documents the `Idempotency-Key` header).
+fn xero_idempotency_key(integration_id: i64, entity: &str, id: i64) -> String {
+    format!("twb-{integration_id}-xero-{entity}-{id}")
+}
+
 async fn save_mapping(
     app: &App,
     integration: &Integration,
@@ -371,12 +407,19 @@ pub fn ensure_project(
     Ok(created.id)
 }
 
-fn task_integration_ref(tx: &Tx, source: &str, reference: &str) -> Result<Option<i64>> {
+fn task_integration_ref(
+    tx: &Tx,
+    source: &str,
+    reference: &str,
+    project_id: i64,
+) -> Result<Option<i64>> {
     let found: Option<i64> = tx
         .query_row(
-            "SELECT entity_id FROM integration_object_links
-             WHERE provider = ?1 AND entity_type = 'task' AND external_id = ?2 ORDER BY id LIMIT 1",
-            params![source, reference],
+            "SELECT l.entity_id FROM integration_object_links l JOIN tasks k ON k.id = l.entity_id
+             WHERE l.provider = ?1 AND l.entity_type = 'task' AND l.external_id = ?2
+               AND k.project_id = ?3
+             ORDER BY l.id LIMIT 1",
+            params![source, reference, project_id],
             |x| x.get(0),
         )
         .optional()?;
@@ -398,7 +441,7 @@ pub fn ensure_task(
 ) -> Result<i64> {
     let name: String = name.chars().take(200).collect();
     let description = description.map(str::to_owned);
-    if let Some(id) = task_integration_ref(tx, source, reference)? {
+    if let Some(id) = task_integration_ref(tx, source, reference, project_id)? {
         twb_tasks::store::update_task(
             tx,
             actor,
@@ -587,6 +630,7 @@ struct TimeRow {
     user_id: i64,
     project_id: Option<i64>,
     start_time: Instant,
+    work_date: Date,
     duration_seconds: i64,
     notes: Option<String>,
 }
@@ -601,7 +645,7 @@ fn time_entry_ids(r: &Reader, since: Instant) -> Result<Vec<i64>> {
 
 fn load_time(r: &Reader, id: i64) -> Result<Option<TimeRow>> {
     Ok(r.query_row(
-        "SELECT id, user_id, project_id, start_time, coalesce(duration_seconds, 0), notes
+        "SELECT id, user_id, project_id, start_time, work_date, coalesce(duration_seconds, 0), notes
          FROM time_entries WHERE id = ?1 AND end_time IS NOT NULL",
         [id],
         |x| {
@@ -610,8 +654,9 @@ fn load_time(r: &Reader, id: i64) -> Result<Option<TimeRow>> {
                 user_id: x.get(1)?,
                 project_id: x.get(2)?,
                 start_time: x.get(3)?,
-                duration_seconds: x.get(4)?,
-                notes: x.get(5)?,
+                work_date: x.get(4)?,
+                duration_seconds: x.get(5)?,
+                notes: x.get(6)?,
             })
         },
     )
@@ -647,12 +692,15 @@ async fn record_error(
     let connector = connector.to_owned();
     let entity_type = entity_type.to_owned();
     let message = message.to_owned();
-    let _ = app
+    if let Err(e) = app
         .write(move |tx| {
             store::record_sync_error(tx, &connector, &entity_type, entity_id, &message)?;
             Ok(())
         })
-        .await;
+        .await
+    {
+        tracing::warn!("the sync error was not recorded: {e}");
+    }
 }
 
 // ---------------------------------------------------------------------------- the dispatch
@@ -738,7 +786,7 @@ async fn quickbooks(
                 Ok(Some(inv)) => inv,
                 _ => continue,
             };
-            let existing = app
+            let existing = match app
                 .read({
                     let meta = invoice.meta.clone();
                     move |r| {
@@ -753,18 +801,35 @@ async fn quickbooks(
                     }
                 })
                 .await
-                .unwrap_or(None);
+            {
+                Ok(found) => found,
+                Err(e) => {
+                    errors.push(format!("Invoice {}: {}", invoice.id, e.message));
+                    continue;
+                }
+            };
             let result: Result<Option<String>>;
             if let Some(existing_id) = existing {
                 result = update_qb_invoice(app, &invoice, &existing_id, &token, &realm, base).await;
                 if let Ok(ext) = &result {
+                    let mut failed = None;
                     if let Some(ext) = ext {
                         let ext = ext.clone();
-                        let _ = app
+                        if let Err(e) = app
                             .write(move |tx| save_object_ref(tx, "quickbooks", "invoice", id, &ext))
-                            .await;
+                            .await
+                        {
+                            failed = Some(e.message);
+                        }
                     }
-                    synced += 1;
+                    if let Some(message) = failed {
+                        errors.push(format!(
+                            "Invoice {}: link not saved: {}",
+                            invoice.id, message
+                        ));
+                    } else {
+                        synced += 1;
+                    }
                 }
             } else {
                 // Customer mapping
@@ -912,14 +977,21 @@ async fn quickbooks(
                             .pointer("/Invoice/Id")
                             .and_then(|v| providers::json_text(&json!({"v": v}), "v"));
                         if let Some(ext) = &ext {
-                            let ext = ext.clone();
-                            let _ = app
+                            let to_save = ext.clone();
+                            match app
                                 .write(move |tx| {
-                                    save_object_ref(tx, "quickbooks", "invoice", id, &ext)
+                                    save_object_ref(tx, "quickbooks", "invoice", id, &to_save)
                                 })
-                                .await;
+                                .await
+                            {
+                                Ok(()) => Ok(Some(ext.clone())),
+                                Err(e) => {
+                                    Err(Error::internal(format!("link not saved: {}", e.message)))
+                                }
+                            }
+                        } else {
+                            Ok(ext)
                         }
-                        Ok(ext)
                     }
                     Err(e) => Err(e),
                 };
@@ -936,7 +1008,7 @@ async fn quickbooks(
                 continue;
             }
             if invoice.status == "paid" {
-                let already = app
+                let already = match app
                     .read({
                         let id = invoice.id;
                         move |r| {
@@ -952,15 +1024,27 @@ async fn quickbooks(
                         }
                     })
                     .await
-                    .unwrap_or(None);
+                    {
+                        Ok(found) => found,
+                        Err(e) => {
+                            errors.push(format!("Invoice {}: {}", invoice.id, e.message));
+                            continue;
+                        }
+                    };
                 if already.is_none() {
-                    let qb_invoice_id = app
+                    let qb_invoice_id = match app
                         .read({
                             let id = invoice.id;
                             move |r| object_ref(r, "quickbooks", "invoice", id, None, "invoice_id")
                         })
                         .await
-                        .unwrap_or(None);
+                    {
+                        Ok(found) => found,
+                        Err(e) => {
+                            errors.push(format!("Invoice {}: {}", invoice.id, e.message));
+                            continue;
+                        }
+                    };
                     if let (Some(qb_invoice_id), Some(customer_id)) = (
                         qb_invoice_id,
                         customer_mappings.get(&invoice.client_id.to_string()),
@@ -991,7 +1075,7 @@ async fn quickbooks(
                                 {
                                     let ext = ext.to_owned();
                                     let id = invoice.id;
-                                    let _ = app
+                                    if let Err(e) = app
                                         .write(move |tx| {
                                             save_object_ref(
                                                 tx,
@@ -1001,7 +1085,13 @@ async fn quickbooks(
                                                 &ext,
                                             )
                                         })
-                                        .await;
+                                        .await
+                                    {
+                                        errors.push(format!(
+                                            "Invoice {} payment: link not saved: {}",
+                                            invoice.id, e.message
+                                        ));
+                                    }
                                 }
                             }
                             Err(e) => {
@@ -1065,7 +1155,7 @@ async fn quickbooks(
                 Ok(Some(e)) => e,
                 _ => continue,
             };
-            let existing = app
+            let existing = match app
                 .read({
                     let meta = expense.meta.clone();
                     move |r| {
@@ -1080,7 +1170,14 @@ async fn quickbooks(
                     }
                 })
                 .await
-                .unwrap_or(None);
+            {
+                Ok(found) => found,
+                Err(e) => {
+                    errors.push(format!("Expense {}: {}", expense.id, e.message));
+                    record_error(app, "quickbooks", "expense", Some(expense.id), &e.message).await;
+                    continue;
+                }
+            };
             if existing.is_some() {
                 continue;
             }
@@ -1168,14 +1265,25 @@ async fn quickbooks(
             .await
             {
                 Ok(data) => {
+                    let mut failed = None;
                     if let Some(ext) = data.pointer("/Purchase/Id").and_then(Value::as_str) {
                         let ext = ext.to_owned();
                         let id = expense.id;
-                        let _ = app
+                        if let Err(e) = app
                             .write(move |tx| save_object_ref(tx, "quickbooks", "expense", id, &ext))
-                            .await;
+                            .await
+                        {
+                            failed = Some(e.message);
+                        }
                     }
-                    synced += 1;
+                    if let Some(message) = failed {
+                        errors.push(format!(
+                            "Expense {}: link not saved: {}",
+                            expense.id, message
+                        ));
+                    } else {
+                        synced += 1;
+                    }
                 }
                 Err(e) => {
                     errors.push(format!("Expense {}: {}", expense.id, e.message));
@@ -1188,21 +1296,27 @@ async fn quickbooks(
     if should_sync_time_entries(config, sync_type) {
         let employee_mapping = config_map(config, "employee_mapping");
         let item_id = text(config, "default_service_item_id");
-        let ids = app
-            .read(move |r| time_entry_ids(r, window))
-            .await
-            .unwrap_or_default();
+        let ids = match app.read(move |r| time_entry_ids(r, window)).await {
+            Ok(ids) => ids,
+            Err(e) => return SyncResult::failed(e.message),
+        };
         for id in ids {
             let entry = match app.read(move |r| load_time(r, id)).await {
                 Ok(Some(e)) => e,
                 _ => continue,
             };
-            let existing = app
+            let existing = match app
                 .read(move |r| {
                     object_ref(r, "quickbooks", "time_entry", id, None, "time_activity_id")
                 })
                 .await
-                .unwrap_or(None);
+            {
+                Ok(found) => found,
+                Err(e) => {
+                    errors.push(format!("TimeEntry {}: {}", entry.id, e.message));
+                    continue;
+                }
+            };
             if existing.is_some() {
                 continue;
             }
@@ -1213,12 +1327,13 @@ async fn quickbooks(
             if seconds <= 0 {
                 continue;
             }
-            let hours = seconds / 3600;
-            let minutes = (seconds % 3600 + 30) / 60;
+            let total_minutes = (seconds + 30) / 60;
+            let hours = total_minutes / 60;
+            let minutes = total_minutes % 60;
             let mut payload = json!({
                 "NameOf": "Employee",
                 "EmployeeRef": {"value": employee_ref},
-                "TxnDate": entry.start_time.chrono().date_naive().to_string(),
+                "TxnDate": entry.work_date.to_string(),
                 "Hours": hours,
                 "Minutes": minutes,
                 "Description": entry.notes.clone().unwrap_or_else(|| format!("Time Will Bill entry {}", entry.id)),
@@ -1240,15 +1355,26 @@ async fn quickbooks(
             .await
             {
                 Ok(data) => {
+                    let mut failed = None;
                     if let Some(ext) = data.pointer("/TimeActivity/Id").and_then(Value::as_str) {
                         let ext = ext.to_owned();
-                        let _ = app
+                        if let Err(e) = app
                             .write(move |tx| {
                                 save_object_ref(tx, "quickbooks", "time_entry", entry.id, &ext)
                             })
-                            .await;
+                            .await
+                        {
+                            failed = Some(e.message);
+                        }
                     }
-                    synced += 1;
+                    if let Some(message) = failed {
+                        errors.push(format!(
+                            "TimeEntry {}: link not saved: {}",
+                            entry.id, message
+                        ));
+                    } else {
+                        synced += 1;
+                    }
                 }
                 Err(e) => {
                     errors.push(format!("TimeEntry {}: {}", entry.id, e.message));
@@ -1376,23 +1502,35 @@ async fn xero(
     };
 
     if should_sync_invoices(config, sync_type) {
-        let ids = app
-            .read(move |r| invoice_ids(r, window))
-            .await
-            .unwrap_or_default();
+        let ids = match app.read(move |r| invoice_ids(r, window)).await {
+            Ok(ids) => ids,
+            Err(e) => return SyncResult::failed(e.message),
+        };
         for id in ids {
             let invoice = match app.read(move |r| load_invoice(r, id)).await {
                 Ok(Some(inv)) => inv,
                 _ => continue,
             };
-            let existing = app
+            let existing = match app
                 .read({
                     let meta = invoice.meta.clone();
                     move |r| object_ref(r, "xero", "invoice", id, meta.as_deref(), "invoice_id")
                 })
                 .await
-                .unwrap_or(None);
-            if existing.is_some() {
+            {
+                Ok(found) => found,
+                Err(e) => {
+                    errors.push(format!(
+                        "Error syncing invoice {}: {}",
+                        invoice.id, e.message
+                    ));
+                    continue;
+                }
+            };
+            if existing
+                .as_deref()
+                .is_some_and(|value| !is_pending_ref(value))
+            {
                 continue;
             }
             let contact = match contact_mappings.get(&invoice.client_id.to_string()) {
@@ -1421,13 +1559,28 @@ async fn xero(
                 "Contact": contact,
                 "LineItems": lines,
             }]});
-            match providers::api_json(
+            let proceed = match app
+                .write(move |tx| begin_external(tx, "xero", "invoice", id))
+                .await
+            {
+                Ok(v) => v,
+                Err(e) => {
+                    errors.push(format!("Invoice {}: {}", invoice.id, e.message));
+                    continue;
+                }
+            };
+            if !proceed {
+                continue;
+            }
+            let idem = xero_idempotency_key(integration.id, "invoice", id);
+            match providers::api_json_with_headers(
                 app,
                 "POST",
                 "https://api.xero.com/api.xro/2.0/Invoices",
                 &token,
                 Some(&payload),
                 Some(("Xero-tenant-id", &tenant)),
+                &[("Idempotency-Key", idem.as_str())],
             )
             .await
             {
@@ -1437,11 +1590,22 @@ async fn xero(
                         .and_then(Value::as_str)
                     {
                         let ext = ext.to_owned();
-                        let _ = app
+                        match app
                             .write(move |tx| save_object_ref(tx, "xero", "invoice", id, &ext))
-                            .await;
+                            .await
+                        {
+                            Ok(()) => synced += 1,
+                            Err(e) => errors.push(format!(
+                                "Invoice {}: saved in Xero but the link could not be saved: {}",
+                                invoice.id, e.message
+                            )),
+                        }
+                    } else {
+                        errors.push(format!(
+                            "Invoice {}: Xero reply has no invoice id",
+                            invoice.id
+                        ));
                     }
-                    synced += 1;
                 }
                 Err(e) => {
                     errors.push(format!(
@@ -1459,24 +1623,39 @@ async fn xero(
             Ok(d) => d,
             Err(e) => return SyncResult::failed(e.message),
         };
-        let ids = app
+        let ids = match app
             .read(move |r| expense_ids(r, since, approved_only))
             .await
-            .unwrap_or_default();
+        {
+            Ok(ids) => ids,
+            Err(e) => return SyncResult::failed(e.message),
+        };
         let mut xero_user: Option<String> = None;
         for id in ids {
             let expense = match app.read(move |r| load_expense(r, id)).await {
                 Ok(Some(e)) => e,
                 _ => continue,
             };
-            let existing = app
+            let existing = match app
                 .read({
                     let meta = expense.meta.clone();
                     move |r| object_ref(r, "xero", "expense", id, meta.as_deref(), "expense_id")
                 })
                 .await
-                .unwrap_or(None);
-            if existing.is_some() {
+            {
+                Ok(found) => found,
+                Err(e) => {
+                    errors.push(format!(
+                        "Error syncing expense {}: {}",
+                        expense.id, e.message
+                    ));
+                    continue;
+                }
+            };
+            if existing
+                .as_deref()
+                .is_some_and(|value| !is_pending_ref(value))
+            {
                 synced += 1;
                 continue;
             }
@@ -1517,6 +1696,20 @@ async fn xero(
             {
                 account_code = mapped.clone();
             }
+            let proceed = match app
+                .write(move |tx| begin_external(tx, "xero", "expense", id))
+                .await
+            {
+                Ok(v) => v,
+                Err(e) => {
+                    errors.push(format!("Expense {}: {}", expense.id, e.message));
+                    continue;
+                }
+            };
+            if !proceed {
+                synced += 1;
+                continue;
+            }
             // Xero makes an expense claim from a DRAFT receipt and the user's claim.
             let receipt_payload = json!({"Receipts": [{
                 "Date": expense.expense_date.to_string(),
@@ -1530,13 +1723,15 @@ async fn xero(
                 }],
                 "User": {"UserID": user_id},
             }]});
-            let receipt_id = match providers::api_json(
+            let receipt_idem = xero_idempotency_key(integration.id, "receipt", id);
+            let receipt_id = match providers::api_json_with_headers(
                 app,
                 "PUT",
                 "https://api.xero.com/api.xro/2.0/Receipts",
                 &token,
                 Some(&receipt_payload),
                 Some(("Xero-tenant-id", &tenant)),
+                &[("Idempotency-Key", receipt_idem.as_str())],
             )
             .await
             {
@@ -1562,13 +1757,15 @@ async fn xero(
                 "User": {"UserID": user_id},
                 "Receipts": [{"ReceiptID": receipt_id}],
             }]});
-            match providers::api_json(
+            let claim_idem = xero_idempotency_key(integration.id, "expense_claim", id);
+            match providers::api_json_with_headers(
                 app,
                 "PUT",
                 "https://api.xero.com/api.xro/2.0/ExpenseClaims",
                 &token,
                 Some(&claim_payload),
                 Some(("Xero-tenant-id", &tenant)),
+                &[("Idempotency-Key", claim_idem.as_str())],
             )
             .await
             {
@@ -1578,11 +1775,22 @@ async fn xero(
                         .and_then(Value::as_str)
                     {
                         let ext = ext.to_owned();
-                        let _ = app
+                        match app
                             .write(move |tx| save_object_ref(tx, "xero", "expense", id, &ext))
-                            .await;
+                            .await
+                        {
+                            Ok(()) => synced += 1,
+                            Err(e) => errors.push(format!(
+                                "Expense {}: saved in Xero but the link could not be saved: {}",
+                                expense.id, e.message
+                            )),
+                        }
+                    } else {
+                        errors.push(format!(
+                            "Expense {}: Xero claim reply has no id",
+                            expense.id
+                        ));
                     }
-                    synced += 1;
                 }
                 Err(e) => {
                     errors.push(format!(
@@ -1598,20 +1806,29 @@ async fn xero(
     if should_sync_time_entries(config, sync_type) {
         let project_mapping = config_map(config, "project_mapping");
         let employee_mapping = config_map(config, "employee_mapping");
-        let ids = app
-            .read(move |r| time_entry_ids(r, window))
-            .await
-            .unwrap_or_default();
+        let ids = match app.read(move |r| time_entry_ids(r, window)).await {
+            Ok(ids) => ids,
+            Err(e) => return SyncResult::failed(e.message),
+        };
         for id in ids {
             let entry = match app.read(move |r| load_time(r, id)).await {
                 Ok(Some(e)) => e,
                 _ => continue,
             };
-            let existing = app
+            let existing = match app
                 .read(move |r| object_ref(r, "xero", "time_entry", id, None, "time_id"))
                 .await
-                .unwrap_or(None);
-            if existing.is_some() {
+            {
+                Ok(found) => found,
+                Err(e) => {
+                    errors.push(format!("TimeEntry {}: {}", entry.id, e.message));
+                    continue;
+                }
+            };
+            if existing
+                .as_deref()
+                .is_some_and(|value| !is_pending_ref(value))
+            {
                 continue;
             }
             let Some(project_id) = entry.project_id else {
@@ -1631,13 +1848,28 @@ async fn xero(
                 "description": entry.notes.clone().unwrap_or_else(|| format!("Time Will Bill #{}", entry.id)),
             });
             let url = format!("https://api.xero.com/projects.xro/2.0/Projects/{xero_project}/Time");
-            match providers::api_json(
+            let proceed = match app
+                .write(move |tx| begin_external(tx, "xero", "time_entry", id))
+                .await
+            {
+                Ok(v) => v,
+                Err(e) => {
+                    errors.push(format!("TimeEntry {}: {}", entry.id, e.message));
+                    continue;
+                }
+            };
+            if !proceed {
+                continue;
+            }
+            let idem = xero_idempotency_key(integration.id, "time_entry", id);
+            match providers::api_json_with_headers(
                 app,
                 "POST",
                 &url,
                 &token,
                 Some(&payload),
                 Some(("Xero-tenant-id", &tenant)),
+                &[("Idempotency-Key", idem.as_str())],
             )
             .await
             {
@@ -1649,13 +1881,24 @@ async fn xero(
                         .and_then(Value::as_str)
                         .map(str::to_owned);
                     if let Some(ext) = ext {
-                        let _ = app
+                        match app
                             .write(move |tx| {
                                 save_object_ref(tx, "xero", "time_entry", entry.id, &ext)
                             })
-                            .await;
+                            .await
+                        {
+                            Ok(()) => synced += 1,
+                            Err(e) => errors.push(format!(
+                                "TimeEntry {}: saved in Xero but the link could not be saved: {}",
+                                entry.id, e.message
+                            )),
+                        }
+                    } else {
+                        errors.push(format!(
+                            "TimeEntry {}: Xero reply has no time entry id",
+                            entry.id
+                        ));
                     }
-                    synced += 1;
                 }
                 Err(e) => {
                     errors.push(format!("TimeEntry {}: {}", entry.id, e.message));
@@ -1711,10 +1954,10 @@ async fn sage(app: &App, integration: &Integration, creds: Option<&Credentials>)
         return SyncResult::failed("No sales ledger account found in Sage");
     }
     let mut contact_mappings = config_map(&integration.config, "contact_mappings");
-    let ids = app
-        .read(|r| invoice_ids(r, Instant::from_unix(0)))
-        .await
-        .unwrap_or_default();
+    let ids = match app.read(|r| invoice_ids(r, Instant::from_unix(0))).await {
+        Ok(ids) => ids,
+        Err(e) => return SyncResult::failed(e.message),
+    };
     let mut synced = 0i64;
     let mut errors: Vec<String> = Vec::new();
     for id in ids.into_iter().take(50) {
@@ -1722,13 +1965,19 @@ async fn sage(app: &App, integration: &Integration, creds: Option<&Credentials>)
             Ok(Some(inv)) => inv,
             _ => continue,
         };
-        let existing = app
+        let existing = match app
             .read({
                 let meta = invoice.meta.clone();
                 move |r| object_ref(r, "sage", "invoice", id, meta.as_deref(), "invoice_id")
             })
             .await
-            .unwrap_or(None);
+        {
+            Ok(found) => found,
+            Err(e) => {
+                errors.push(format!("{}: {}", invoice.invoice_number, e.message));
+                continue;
+            }
+        };
         if existing.is_some() {
             continue;
         }
@@ -1847,17 +2096,28 @@ async fn sage(app: &App, integration: &Integration, creds: Option<&Credentials>)
         .await
         {
             Ok(data) => {
+                let mut failed = None;
                 if let Some(ext) = data
                     .get("id")
                     .or_else(|| data.pointer("/sales_invoice/id"))
                     .and_then(Value::as_str)
                 {
                     let ext = ext.to_owned();
-                    let _ = app
+                    if let Err(e) = app
                         .write(move |tx| save_object_ref(tx, "sage", "invoice", id, &ext))
-                        .await;
+                        .await
+                    {
+                        failed = Some(e.message);
+                    }
                 }
-                synced += 1;
+                if let Some(message) = failed {
+                    errors.push(format!(
+                        "{}: link not saved: {}",
+                        invoice.invoice_number, message
+                    ));
+                } else {
+                    synced += 1;
+                }
             }
             Err(e) => errors.push(format!("{}: {}", invoice.invoice_number, e.message)),
         }
@@ -1963,9 +2223,12 @@ async fn slack_sync(
         Err(e) => errors.push(e.message),
     }
     let id = integration.id;
-    let _ = app
+    if let Err(e) = app
         .write(move |tx| store::save_config(tx, id, &config))
-        .await;
+        .await
+    {
+        errors.push(format!("Slack settings not saved: {}", e.message));
+    }
     SyncResult {
         success: true,
         message: format!("Sync completed. Found {synced} items."),
@@ -2069,6 +2332,51 @@ async fn upsert_jira_issue(
     Ok(())
 }
 
+/// Adds `AND updated >= -7d` to a JQL query before its ORDER BY part.
+fn jira_incremental_jql(jql: &str) -> String {
+    let text = jql.trim();
+    // Find the last top-level ORDER BY, skipping quoted texts.
+    let lower = text.to_ascii_lowercase();
+    let bytes = lower.as_bytes();
+    let mut quote: Option<u8> = None;
+    let mut order_at: Option<usize> = None;
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if let Some(q) = quote {
+            if b == b'\\' {
+                i += 2;
+                continue;
+            }
+            if b == q {
+                quote = None;
+            }
+            i += 1;
+            continue;
+        }
+        if b == b'"' || b == b'\'' {
+            quote = Some(b);
+            i += 1;
+            continue;
+        }
+        if bytes[i..].starts_with(b"order by")
+            && (i == 0 || bytes[i - 1].is_ascii_whitespace())
+            && bytes.get(i + 8).is_none_or(|c| c.is_ascii_whitespace())
+        {
+            order_at = Some(i);
+        }
+        i += 1;
+    }
+    match order_at {
+        Some(at) => format!(
+            "{} AND updated >= -7d {}",
+            text[..at].trim_end(),
+            text[at..].trim_start()
+        ),
+        None => format!("{text} AND updated >= -7d"),
+    }
+}
+
 async fn jira_sync(
     app: &App,
     integration: &Integration,
@@ -2100,7 +2408,7 @@ async fn jira_sync(
         }
     };
     if sync_type == "incremental" {
-        jql.push_str(" AND updated >= -7d");
+        jql = jira_incremental_jql(&jql);
     }
     let url = format!(
         "{base}/rest/api/3/search?jql={}&maxResults=100&fields=summary,description,status,assignee,project,created,updated",
@@ -2545,6 +2853,7 @@ async fn trello_sync(
     }
 }
 
+#[allow(clippy::type_complexity)]
 async fn trello_push(
     app: &App,
     _integration: &Integration,
@@ -2554,7 +2863,7 @@ async fn trello_push(
     token: &str,
 ) -> SyncResult {
     // Push tasks of the import client's projects that carry the Trello marker (or match by name).
-    let projects: Vec<(i64, String, Option<String>)> = app
+    let projects: Result<Vec<(i64, String, Option<String>)>> = app
         .read(move |r| {
             let mut q = r.prepare("SELECT id, name, custom_fields FROM projects WHERE client_id = ?1 AND status = 'active' ORDER BY id")?;
             let rows = q.query_map([client_id], |x| {
@@ -2562,8 +2871,11 @@ async fn trello_push(
             })?;
             Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
         })
-        .await
-        .unwrap_or_default();
+        .await;
+    let projects = match projects {
+        Ok(list) => list,
+        Err(e) => return SyncResult::failed(e.message),
+    };
     let mut synced = 0i64;
     let mut errors = Vec::new();
     for (project_id, project_name, fields) in projects {
@@ -2619,7 +2931,7 @@ async fn trello_push(
             .first()
             .and_then(|l| providers::json_text(l, "id"))
             .unwrap_or_default();
-        let tasks: Vec<(i64, String, Option<String>, String)> = app
+        let tasks: Result<Vec<(i64, String, Option<String>, String)>> = app
             .read(move |r| {
                 let mut q = r.prepare("SELECT id, name, description, status FROM tasks WHERE project_id = ?1 ORDER BY id")?;
                 let rows = q.query_map([project_id], |x| {
@@ -2627,8 +2939,14 @@ async fn trello_push(
                 })?;
                 Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
             })
-            .await
-            .unwrap_or_default();
+            .await;
+        let tasks = match tasks {
+            Ok(list) => list,
+            Err(e) => {
+                errors.push(e.message);
+                continue;
+            }
+        };
         for (task_id, name, desc, status) in tasks {
             let target_list = status_to_list
                 .get(&status)
@@ -2649,8 +2967,14 @@ async fn trello_push(
                         .optional()?;
                     Ok(found)
                 })
-                .await
-                .unwrap_or(None);
+                .await;
+            let card_id = match card_id {
+                Ok(found) => found,
+                Err(e) => {
+                    errors.push(e.message);
+                    continue;
+                }
+            };
             let body =
                 json!({"name": name, "desc": desc.unwrap_or_default(), "idList": target_list});
             if let Some(card_id) = card_id {
@@ -2683,19 +3007,29 @@ async fn trello_push(
                     Ok(req) => match providers::send(app, req).await {
                         Ok(reply) if reply.ok() => {
                             let data: Value = reply.json().unwrap_or(Value::Null);
+                            let mut failed = None;
                             if let Some(new_id) = providers::json_text(&data, "id") {
                                 let task_id_c = task_id;
                                 let new_id_c = new_id.clone();
-                                let _ = app
+                                if let Err(e) = app
                                     .write(move |tx| {
                                         save_object_ref(
                                             tx, "trello", "task", task_id_c, &new_id_c,
                                         )?;
                                         Ok(())
                                     })
-                                    .await;
+                                    .await
+                                {
+                                    failed = Some(e.message);
+                                }
                             }
-                            synced += 1;
+                            if let Some(message) = failed {
+                                errors.push(format!(
+                                    "Task {task_id}: card made but its link was not saved: {message}"
+                                ));
+                            } else {
+                                synced += 1;
+                            }
                         }
                         Ok(reply) => errors.push(format!(
                             "Failed to create Trello card for task {task_id}: {}",

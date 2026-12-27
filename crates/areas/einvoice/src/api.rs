@@ -82,6 +82,14 @@ fn refuse_second_tax(inv: &twb_bills::store::Invoice) -> Result<()> {
 // ---------------------------------------------------------------------------
 
 pub async fn export_ubl(c: Ctx, Path(id): Path<i64>) -> Result<Response> {
+    let user = c.user()?;
+    if !user.see_prices() {
+        return Err(Error::new(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "You may not see prices, so the invoice XML cannot be downloaded.",
+        ));
+    }
     seen(&c, id).await?;
     let ctx = service::invoice_context(&c.app, id).await?;
     refuse_second_tax(&ctx.invoice)?;
@@ -98,6 +106,14 @@ pub async fn export_ubl(c: Ctx, Path(id): Path<i64>) -> Result<Response> {
 }
 
 pub async fn export_xrechnung(c: Ctx, Path(id): Path<i64>) -> Result<Response> {
+    let user = c.user()?;
+    if !user.see_prices() {
+        return Err(Error::new(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "You may not see prices, so the invoice XML cannot be downloaded.",
+        ));
+    }
     seen(&c, id).await?;
     let ctx = service::invoice_context(&c.app, id).await?;
     refuse_second_tax(&ctx.invoice)?;
@@ -119,6 +135,14 @@ pub async fn export_xrechnung(c: Ctx, Path(id): Path<i64>) -> Result<Response> {
 }
 
 pub async fn export_fatturapa(c: Ctx, Path(id): Path<i64>) -> Result<Response> {
+    let user = c.user()?;
+    if !user.see_prices() {
+        return Err(Error::new(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "You may not see prices, so the invoice XML cannot be downloaded.",
+        ));
+    }
     seen(&c, id).await?;
     let ctx = service::invoice_context(&c.app, id).await?;
     refuse_second_tax(&ctx.invoice)?;
@@ -144,14 +168,63 @@ pub async fn export_fatturapa(c: Ctx, Path(id): Path<i64>) -> Result<Response> {
 // Invoice sends
 // ---------------------------------------------------------------------------
 
-pub async fn send_peppol(c: Ctx, Path(id): Path<i64>) -> Result<(StatusCode, Json<Value>)> {
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct SendInput {
+    pub confirm_duplicate_printed_number: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct ConfirmQuery {
+    pub confirm_duplicate_printed_number: Option<String>,
+}
+
+fn confirm_value(input: Option<&SendInput>, query: &ConfirmQuery) -> Option<String> {
+    let from_query = query
+        .confirm_duplicate_printed_number
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .map(str::to_owned);
+    let from_body = input
+        .and_then(|i| i.confirm_duplicate_printed_number.as_deref())
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .map(str::to_owned);
+    from_body.or(from_query)
+}
+
+fn parse_send_input(body: &twb_core::axum::body::Bytes) -> Result<SendInput> {
+    if body.iter().all(|b| b.is_ascii_whitespace()) {
+        return Ok(SendInput::default());
+    }
+    twb_core::serde_json::from_slice(body).map_err(|_| Error::invalid("Invalid JSON"))
+}
+
+pub async fn send_peppol(
+    c: Ctx,
+    Path(id): Path<i64>,
+    Query(query): Query<ConfirmQuery>,
+    body: twb_core::axum::body::Bytes,
+) -> Result<(StatusCode, Json<Value>)> {
     seen(&c, id).await?;
     let user = c.user()?;
     let inv = c.read(move |r| twb_bills::store::get(r, id)).await?;
     refuse_second_tax(&inv)?;
-    let outcome = service::send_peppol(&c.app, Some(user.id), id)
-        .await
-        .map_err(|e| Error::new(StatusCode::BAD_GATEWAY, "send_failed", e.message))?;
+    let input = parse_send_input(&body)?;
+    let confirm = confirm_value(Some(&input), &query);
+    let outcome = match service::send_peppol(&c.app, Some(user.id), id, confirm.as_deref()).await {
+        Ok(outcome) => outcome,
+        Err(e) if e.code == "conflict" && e.status == StatusCode::CONFLICT => return Err(e),
+        Err(e) => {
+            return Err(Error::new(
+                StatusCode::BAD_GATEWAY,
+                "send_failed",
+                e.message,
+            ));
+        }
+    };
     let ok = outcome.success;
     let mut payload = json!({
         "success": ok,
@@ -175,14 +248,29 @@ pub async fn send_peppol(c: Ctx, Path(id): Path<i64>) -> Result<(StatusCode, Jso
     ))
 }
 
-pub async fn send_sdi(c: Ctx, Path(id): Path<i64>) -> Result<(StatusCode, Json<Value>)> {
+pub async fn send_sdi(
+    c: Ctx,
+    Path(id): Path<i64>,
+    Query(query): Query<ConfirmQuery>,
+    body: twb_core::axum::body::Bytes,
+) -> Result<(StatusCode, Json<Value>)> {
     seen(&c, id).await?;
     let user = c.user()?;
     let inv = c.read(move |r| twb_bills::store::get(r, id)).await?;
     refuse_second_tax(&inv)?;
-    let outcome = service::send_sdi(&c.app, Some(user.id), id)
-        .await
-        .map_err(|e| Error::new(StatusCode::BAD_GATEWAY, "send_failed", e.message))?;
+    let input = parse_send_input(&body)?;
+    let confirm = confirm_value(Some(&input), &query);
+    let outcome = match service::send_sdi(&c.app, Some(user.id), id, confirm.as_deref()).await {
+        Ok(outcome) => outcome,
+        Err(e) if e.code == "conflict" && e.status == StatusCode::CONFLICT => return Err(e),
+        Err(e) => {
+            return Err(Error::new(
+                StatusCode::BAD_GATEWAY,
+                "send_failed",
+                e.message,
+            ));
+        }
+    };
     let ok = outcome.success;
     let mut payload = json!({
         "success": ok,
@@ -296,14 +384,24 @@ pub async fn inbox_list(
 }
 
 pub async fn inbox_get(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
+    let user = c.user()?;
+    let with_xml = user.see_prices();
     let doc = c
-        .read(move |r| records::inbound_get(r, id, true))
+        .read(move |r| records::inbound_get(r, id, with_xml))
         .await?
         .ok_or_else(|| Error::not_found("Inbound document not found"))?;
     Ok(Json(json!({"document": doc})))
 }
 
 pub async fn inbox_ubl(c: Ctx, Path(id): Path<i64>) -> Result<Response> {
+    let user = c.user()?;
+    if !user.see_prices() {
+        return Err(Error::new(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "You may not see prices, so the document XML cannot be downloaded.",
+        ));
+    }
     let found = c.read(move |r| records::inbound_ubl(r, id)).await?;
     let Some((number, xml)) = found else {
         return Err(Error::not_found("Inbound document not found"));
@@ -563,17 +661,9 @@ pub async fn wizard_send_test(
             Json(json!({"ok": false, "error": "Invalid invoice_id"})),
         ));
     };
-    let exists = c
-        .read(move |r| twb_bills::store::find(r, invoice_id))
-        .await?;
-    if exists.is_none() {
-        return Ok((
-            StatusCode::NOT_FOUND,
-            Json(json!({"ok": false, "error": "Invoice not found"})),
-        ));
-    }
+    seen(&c, invoice_id).await?;
     let user = c.user()?;
-    match service::send_peppol(&c.app, Some(user.id), invoice_id).await {
+    match service::send_peppol(&c.app, Some(user.id), invoice_id, None).await {
         Ok(outcome) if outcome.success => Ok((
             StatusCode::OK,
             Json(json!({
@@ -590,9 +680,11 @@ pub async fn wizard_send_test(
                 "peppol_tx_id": outcome.tx_id
             })),
         )),
-        Err(_) => Ok((
+        Err(e) => Ok((
             StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"ok": false, "error": "Failed to send invoice via Peppol"})),
+            Json(
+                json!({"ok": false, "error": "Failed to send invoice via Peppol", "detail": e.message}),
+            ),
         )),
     }
 }
@@ -851,6 +943,14 @@ pub struct DatevQuery {
 }
 
 pub async fn datev_export(c: Ctx, Query(q): Query<DatevQuery>) -> Result<Response> {
+    let user = c.user()?;
+    if !user.see_prices() {
+        return Err(Error::new(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "You may not see prices, so the DATEV export cannot be downloaded.",
+        ));
+    }
     let (consultant, client_nr, revenue, receivable, fiscal_start) = c
         .read(move |r| {
             let consultant = q
@@ -879,27 +979,35 @@ pub async fn datev_export(c: Ctx, Query(q): Query<DatevQuery>) -> Result<Respons
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
             {
-                Some(text) => Date::parse(text).ok(),
+                Some(text) => Some(Date::parse(text).map_err(|_| {
+                    Error::field("fiscal_year_start", "Enter a date, like 2026-01-01.")
+                })?),
                 None => None,
             };
             Ok((consultant, client_nr, revenue, receivable, fiscal_start))
         })
         .await?;
+    let user_for_query = user.clone();
     let invoices = c
-        .read(|r| {
+        .read(move |r| {
             let mut stmt = r.prepare(
                 "SELECT total_amount, issue_date, invoice_number, id, client_name
-                 FROM invoices WHERE status IN ('sent', 'paid') ORDER BY issue_date ASC, id ASC LIMIT 500",
+                 FROM invoices WHERE status IN ('sent', 'paid')
+                   AND (?1 = 1 OR created_by = ?2)
+                 ORDER BY issue_date ASC, id ASC LIMIT 500",
             )?;
-            let rows = stmt.query_map([], |x| {
-                Ok(DatevInvoice {
-                    total_amount: x.get::<_, Dec4>(0)?,
-                    issue_date: x.get::<_, Option<Date>>(1)?,
-                    invoice_number: x.get::<_, String>(2)?,
-                    id: x.get::<_, i64>(3)?,
-                    client_name: x.get::<_, Option<String>>(4)?,
-                })
-            })?;
+            let rows = stmt.query_map(
+                twb_core::rusqlite::params![user_for_query.is_admin, user_for_query.id],
+                |x| {
+                    Ok(DatevInvoice {
+                        total_amount: x.get::<_, Dec4>(0)?,
+                        issue_date: x.get::<_, Option<Date>>(1)?,
+                        invoice_number: x.get::<_, String>(2)?,
+                        id: x.get::<_, i64>(3)?,
+                        client_name: x.get::<_, Option<String>>(4)?,
+                    })
+                },
+            )?;
             rows.collect::<twb_core::rusqlite::Result<Vec<_>>>()
                 .map_err(Error::from)
         })

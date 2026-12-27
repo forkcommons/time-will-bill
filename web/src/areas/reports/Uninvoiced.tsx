@@ -132,7 +132,7 @@ export default function UninvoicedPage() {
                           {e.notes ? <Data>{e.notes}</Data> : "—"}
                         </td>
                         <td data-label={t("Hours")} className="end"><Hours hours={e.hours} /></td>
-                        <td data-label={t("Rate")} className="end"><Money value={e.rate} currency={data.currency} /></td>
+                        <td data-label={t("Rate")} className="end"><Money value={e.hourly_rate} currency={data.currency} /></td>
                         <td data-label={t("Amount")} className="end"><Money value={e.amount} currency={data.currency} /></td>
                       </tr>
                     ))}

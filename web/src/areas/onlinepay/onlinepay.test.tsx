@@ -56,6 +56,6 @@ it("shows the bill and continues to the gateway", async () => {
 
 it("shows the payment success page with a way back to the bill", async () => {
   show(<Success />, "/payment-gateways/payment-success/:invoice_id", "/payment-gateways/payment-success/7");
-  expect(await screen.findByText("Payment processed successfully.")).toBeTruthy();
+  expect(await screen.findByText("Payment is being confirmed.")).toBeTruthy();
   expect(screen.getByRole("link", { name: "Open invoice" }).getAttribute("href")).toBe("/invoices/7");
 });

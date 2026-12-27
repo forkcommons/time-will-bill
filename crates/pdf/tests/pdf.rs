@@ -956,3 +956,27 @@ fn fonts_cover_latin_greek_cyrillic_arabic_and_hebrew() {
     let pdf = render_bill(&doc, &Look::new(LookPreset::Classic)).unwrap();
     assert_pdf(&pdf);
 }
+
+#[test]
+fn a_qr_code_with_data_field_epc_is_an_epc_code() {
+    let design = Design::from_json(
+        r#"{"page":{"size":"A4"},"elements":[
+            {"type":"qr_code","x":10,"y":10,"width":50,"height":50,"dataField":"epc"},
+            {"type":"qr_code","x":10,"y":80,"width":50,"height":50,"dataField":"girocode"},
+            {"type":"qr_code","x":10,"y":150,"width":50,"height":50,"dataField":"{{ invoice.number }}"}
+        ]}"#,
+    )
+    .expect("design");
+    let codes: Vec<&crate::model::DesignCode> = design
+        .elements
+        .iter()
+        .filter_map(|e| match e {
+            Element::QrCode(c) => Some(c),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(codes.len(), 3);
+    assert!(codes[0].is_epc());
+    assert!(codes[1].is_epc());
+    assert!(!codes[2].is_epc());
+}

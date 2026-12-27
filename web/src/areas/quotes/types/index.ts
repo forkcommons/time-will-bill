@@ -9,6 +9,8 @@ export type { ListFilter } from "./ListFilter.ts";
 export type { ListQuery } from "./ListQuery.ts";
 export type { NewQuote } from "./NewQuote.ts";
 export type { Page } from "./Page.ts";
+export type { PortalQuote } from "./PortalQuote.ts";
+export type { PortalQuoteItem } from "./PortalQuoteItem.ts";
 export type { PreviewInput } from "./PreviewInput.ts";
 export type { Quote } from "./Quote.ts";
 export type { QuoteAnalytics } from "./QuoteAnalytics.ts";

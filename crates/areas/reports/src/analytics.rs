@@ -47,19 +47,40 @@ fn range(today: Date, days: i64) -> (Date, Date) {
     (today.add_days(-days), today)
 }
 
-fn scope_own(user: &User, all: bool) -> String {
-    if all {
+fn scope_own(r: &Reader, user: &User, all: bool) -> Result<String> {
+    let mut sql = if all {
         "1=1".to_owned()
     } else {
         format!("t.user_id = {}", user.id)
+    };
+    if store::restricted(user) {
+        sql.push_str(" AND ");
+        sql.push_str(&user.scope(r)?.projects("t.project_id"));
     }
+    Ok(sql)
+}
+
+/// The project condition for a restricted person, when there is one.
+fn restricted_sql(r: &Reader, user: &User, column: &'static str) -> Result<Option<String>> {
+    if store::restricted(user) {
+        Ok(Some(user.scope(r)?.projects(column)))
+    } else {
+        Ok(None)
+    }
+}
+
+/// `AND <project condition>` or nothing.
+fn and_cond(r: &Reader, user: &User, column: &'static str) -> Result<String> {
+    Ok(restricted_sql(r, user, column)?
+        .map(|cond| format!(" AND {cond}"))
+        .unwrap_or_default())
 }
 
 /// Hours per day for the last `days` days (old `/api/analytics/hours-by-day`).
 pub fn hours_by_day(r: &Reader, user: &User, days: i64) -> Result<ChartData> {
     let today = r.today_for(user)?;
     let (start, end) = range(today, days);
-    let own = scope_own(user, user.is_admin);
+    let own = scope_own(r, user, user.is_admin)?;
     let mut q = r.prepare(&format!(
         "SELECT t.work_date, coalesce(sum(t.duration_seconds), 0) FROM time_entries t
          WHERE t.end_time IS NOT NULL AND {own} AND t.work_date BETWEEN ?1 AND ?2 GROUP BY t.work_date"
@@ -92,7 +113,7 @@ pub fn hours_by_day(r: &Reader, user: &User, days: i64) -> Result<ChartData> {
 pub fn hours_by_hour(r: &Reader, user: &User, days: i64) -> Result<ChartData> {
     let today = r.today_for(user)?;
     let (start, end) = range(today, days);
-    let own = scope_own(user, user.is_admin);
+    let own = scope_own(r, user, user.is_admin)?;
     let zone = r.zone_of(user)?;
     let mut q = r.prepare(&format!(
         "SELECT t.start_time, coalesce(t.duration_seconds, 0) FROM time_entries t
@@ -122,7 +143,7 @@ pub fn hours_by_hour(r: &Reader, user: &User, days: i64) -> Result<ChartData> {
 pub fn hours_by_project(r: &Reader, user: &User, days: i64) -> Result<ChartData> {
     let today = r.today_for(user)?;
     let (start, end) = range(today, days);
-    let own = scope_own(user, user.is_admin);
+    let own = scope_own(r, user, user.is_admin)?;
     let mut q = r.prepare(&format!(
         "SELECT p.name, coalesce(sum(t.duration_seconds), 0) FROM projects p JOIN time_entries t ON t.project_id = p.id
          WHERE t.end_time IS NOT NULL AND {own} AND p.status = 'active' AND t.work_date BETWEEN ?1 AND ?2
@@ -175,7 +196,7 @@ pub fn hours_by_user(r: &Reader, days: i64) -> Result<ChartData> {
 pub fn billable_vs_nonbillable(r: &Reader, user: &User, days: i64) -> Result<ChartData> {
     let today = r.today_for(user)?;
     let (start, end) = range(today, days);
-    let own = scope_own(user, user.is_admin);
+    let own = scope_own(r, user, user.is_admin)?;
     let mut q = r.prepare(&format!(
         "SELECT t.billable, coalesce(sum(t.duration_seconds), 0) FROM time_entries t
          WHERE t.end_time IS NOT NULL AND {own} AND t.work_date BETWEEN ?1 AND ?2 GROUP BY t.billable"
@@ -204,7 +225,7 @@ pub fn billable_vs_nonbillable(r: &Reader, user: &User, days: i64) -> Result<Cha
 pub fn weekly_trends(r: &Reader, user: &User, weeks: i64) -> Result<ChartData> {
     let today = r.today_for(user)?;
     let (start, end) = range(today, weeks.saturating_mul(7));
-    let own = scope_own(user, user.is_admin);
+    let own = scope_own(r, user, user.is_admin)?;
     let mut q = r.prepare(&format!(
         "SELECT t.work_date, coalesce(t.duration_seconds, 0) FROM time_entries t
          WHERE t.end_time IS NOT NULL AND {own} AND t.work_date BETWEEN ?1 AND ?2"
@@ -261,7 +282,7 @@ fn fee_totals(r: &Reader, user: &User, start: Date, end: Date) -> Result<BTreeMa
 pub fn project_efficiency(r: &Reader, user: &User, days: i64) -> Result<EfficiencyData> {
     let today = r.today_for(user)?;
     let (start, end) = range(today, days);
-    let own = scope_own(user, user.is_admin);
+    let own = scope_own(r, user, user.is_admin)?;
     let mut q = r.prepare(&format!(
         "SELECT t.project_id, p.name, coalesce(sum(t.duration_seconds), 0)
          FROM time_entries t LEFT JOIN projects p ON p.id = t.project_id
@@ -313,11 +334,15 @@ pub fn project_efficiency(r: &Reader, user: &User, days: i64) -> Result<Efficien
     if !user.is_admin {
         values.push(Sql::Integer(user.id));
     }
-    let filter = if user.is_admin {
+    let mut filter = if user.is_admin {
         filter
     } else {
         format!("{filter} AND t.user_id = ?")
     };
+    if let Some(cond) = restricted_sql(r, user, "t.project_id")? {
+        filter.push_str(" AND ");
+        filter.push_str(&cond);
+    }
     let money_rows = twb_prices::money::billable_money(r, &filter, &values, false)?;
     let mut by_project: HashMap<Option<i64>, Dec4> = HashMap::new();
     for e in money_rows {
@@ -402,6 +427,10 @@ pub fn today_by_task(
         sql.push_str(" AND t.user_id = ?");
         values.push(Sql::Integer(id));
     }
+    if let Some(cond) = restricted_sql(r, user, "t.project_id")? {
+        sql.push_str(" AND ");
+        sql.push_str(&cond);
+    }
     sql.push_str(
         " GROUP BY t.task_id, k.name, t.project_id, p.name ORDER BY sum(t.duration_seconds) DESC",
     );
@@ -459,11 +488,7 @@ pub fn summary_with_comparison(
     let (start, end) = range(today, days);
     let prev_end = start.add_days(-1);
     let prev_start = prev_end.add_days(-days);
-    let own = if user.is_admin {
-        "1=1".to_owned()
-    } else {
-        format!("t.user_id = {}", user.id)
-    };
+    let own = scope_own(r, user, user.is_admin)?;
     let metrics = |from: Date, to: Date| -> Result<(i64, i64, i64)> {
         Ok(r.query_row(
             &format!(
@@ -483,8 +508,9 @@ pub fn summary_with_comparison(
     let prev_billable = rules::hours_1(prev_billable)?;
     let change =
         |after: Dec4, before: Dec4| -> Result<Dec4> { rules::change_percent(after, before) };
+    let project_scope = user.scope(r)?.projects("id");
     let active_projects: i64 = r.query_row(
-        "SELECT count(*) FROM projects WHERE status = 'active'",
+        &format!("SELECT count(*) FROM projects WHERE status = 'active' AND {project_scope}"),
         [],
         |x| x.get(0),
     )?;
@@ -494,7 +520,7 @@ pub fn summary_with_comparison(
         Dec4::ZERO
     };
     let billable_percentage = rules::percent(cur_billable, cur_hours, 1)?;
-    let (payment_sql, mut payment_values) = if user.is_admin {
+    let (mut payment_sql, mut payment_values) = if user.is_admin {
         ("1=1".to_owned(), Vec::new())
     } else {
         (
@@ -502,6 +528,10 @@ pub fn summary_with_comparison(
             vec![Sql::Integer(user.id), Sql::Integer(user.id)],
         )
     };
+    if let Some(cond) = restricted_sql(r, user, "i.project_id")? {
+        payment_sql.push_str(" AND ");
+        payment_sql.push_str(&cond);
+    }
     payment_values.insert(0, text(&end.to_string()));
     payment_values.insert(0, text(&start.to_string()));
     let (payments, payment_count): (Dec4, i64) = r.query_row(
@@ -642,6 +672,10 @@ pub fn revenue_metrics(r: &Reader, user: &User, days: i64) -> Result<RevenueMetr
         filter.push_str(" AND t.user_id = ?");
         values.push(Sql::Integer(user.id));
     }
+    if let Some(cond) = restricted_sql(r, user, "t.project_id")? {
+        filter.push_str(" AND ");
+        filter.push_str(&cond);
+    }
     let money_rows = twb_prices::money::billable_money(r, &filter, &values, false)?;
     let mut total_revenue = Dec4::ZERO;
     let mut by_project: HashMap<Option<i64>, Dec4> = HashMap::new();
@@ -655,7 +689,7 @@ pub fn revenue_metrics(r: &Reader, user: &User, days: i64) -> Result<RevenueMetr
         let acc = by_project.entry(Some(*pid)).or_insert(Dec4::ZERO);
         *acc = acc.add(*fee)?;
     }
-    let own = scope_own(user, user.is_admin);
+    let own = scope_own(r, user, user.is_admin)?;
     let billable_seconds: i64 = r.query_row(
         &format!(
             "SELECT coalesce(sum(t.duration_seconds), 0) FROM time_entries t
@@ -752,11 +786,7 @@ pub struct InsightsReply {
 pub fn insights(r: &Reader, user: &User, days: i64) -> Result<InsightsReply> {
     let today = r.today_for(user)?;
     let (start, end) = range(today, days);
-    let own = if user.is_admin {
-        "1=1".to_owned()
-    } else {
-        format!("t.user_id = {}", user.id)
-    };
+    let own = scope_own(r, user, user.is_admin)?;
     let (total_seconds, billable_seconds): (i64, i64) = r.query_row(
         &format!(
             "SELECT coalesce(sum(t.duration_seconds), 0),
@@ -1023,11 +1053,15 @@ pub fn productivity_stats(r: &Reader, user: &User, period: i64) -> Result<Produc
         Dec4::from_int(40)?
     };
 
+    let project_cond = and_cond(r, user, "project_id")?;
+    let t_project_cond = and_cond(r, user, "t.project_id")?;
     let range_sum = |from: Date, to: Date| -> Result<(i64, i64)> {
         Ok(r.query_row(
-            "SELECT coalesce(sum(duration_seconds), 0),
-                    coalesce(sum(CASE WHEN billable = 1 THEN duration_seconds ELSE 0 END), 0)
-             FROM time_entries WHERE user_id = ?1 AND end_time IS NOT NULL AND work_date BETWEEN ?2 AND ?3",
+            &format!(
+                "SELECT coalesce(sum(duration_seconds), 0),
+                        coalesce(sum(CASE WHEN billable = 1 THEN duration_seconds ELSE 0 END), 0)
+                 FROM time_entries WHERE user_id = ?1 AND end_time IS NOT NULL AND work_date BETWEEN ?2 AND ?3{project_cond}"
+            ),
             params![user.id, from, to],
             |x| Ok((x.get(0)?, x.get(1)?)),
         )?)
@@ -1054,9 +1088,11 @@ pub fn productivity_stats(r: &Reader, user: &User, period: i64) -> Result<Produc
     };
     let active_timer: Option<ActiveTimer> = r
         .query_row(
-            "SELECT t.id, p.name, k.name, t.start_time, coalesce(t.duration_seconds, 0)
-             FROM time_entries t LEFT JOIN projects p ON p.id = t.project_id LEFT JOIN tasks k ON k.id = t.task_id
-             WHERE t.user_id = ?1 AND t.end_time IS NULL ORDER BY t.start_time DESC LIMIT 1",
+            &format!(
+                "SELECT t.id, p.name, k.name, t.start_time, coalesce(t.duration_seconds, 0)
+                 FROM time_entries t LEFT JOIN projects p ON p.id = t.project_id LEFT JOIN tasks k ON k.id = t.task_id
+                 WHERE t.user_id = ?1 AND t.end_time IS NULL{t_project_cond} ORDER BY t.start_time DESC LIMIT 1"
+            ),
             [user.id],
             |x| {
                 Ok(ActiveTimer {
@@ -1071,9 +1107,11 @@ pub fn productivity_stats(r: &Reader, user: &User, period: i64) -> Result<Produc
         .optional()?;
     let top_row = r
         .query_row(
-            "SELECT p.name, coalesce(sum(t.duration_seconds), 0) FROM time_entries t JOIN projects p ON p.id = t.project_id
-             WHERE t.user_id = ?1 AND t.end_time IS NOT NULL AND t.work_date BETWEEN ?2 AND ?3
-             GROUP BY p.id, p.name ORDER BY sum(t.duration_seconds) DESC LIMIT 1",
+            &format!(
+                "SELECT p.name, coalesce(sum(t.duration_seconds), 0) FROM time_entries t JOIN projects p ON p.id = t.project_id
+                 WHERE t.user_id = ?1 AND t.end_time IS NOT NULL AND t.work_date BETWEEN ?2 AND ?3{t_project_cond}
+                 GROUP BY p.id, p.name ORDER BY sum(t.duration_seconds) DESC LIMIT 1"
+            ),
             params![user.id, week_start, today],
             |x| {
                 let sec: i64 = x.get(1)?;
@@ -1130,12 +1168,13 @@ fn daily_breakdown(
     standard: Dec4,
 ) -> Result<Vec<DailyBreakdown>> {
     let start = today.add_days(-13);
-    let mut q = r.prepare(
+    let project_cond = and_cond(r, user, "project_id")?;
+    let mut q = r.prepare(&format!(
         "SELECT work_date, coalesce(sum(duration_seconds), 0),
                 coalesce(sum(CASE WHEN billable = 1 THEN duration_seconds ELSE 0 END), 0), count(*)
-         FROM time_entries WHERE user_id = ?1 AND end_time IS NOT NULL AND work_date BETWEEN ?2 AND ?3
-         GROUP BY work_date",
-    )?;
+         FROM time_entries WHERE user_id = ?1 AND end_time IS NOT NULL AND work_date BETWEEN ?2 AND ?3{project_cond}
+         GROUP BY work_date"
+    ))?;
     let mut map: HashMap<Date, (i64, i64, i64)> = HashMap::new();
     for row in q.query_map(params![user.id, start, today], |x| {
         Ok((
@@ -1170,11 +1209,12 @@ fn daily_project_breakdown(
     zone: twb_core::Tz,
 ) -> Result<DayProjectMap> {
     let start = today.add_days(-13);
-    let mut q = r.prepare(
+    let t_project_cond = and_cond(r, user, "t.project_id")?;
+    let mut q = r.prepare(&format!(
         "SELECT t.start_time, t.duration_seconds, t.project_id, p.name
          FROM time_entries t LEFT JOIN projects p ON p.id = t.project_id
-         WHERE t.user_id = ?1 AND t.end_time IS NOT NULL AND t.work_date BETWEEN ?2 AND ?3",
-    )?;
+         WHERE t.user_id = ?1 AND t.end_time IS NOT NULL AND t.work_date BETWEEN ?2 AND ?3{t_project_cond}"
+    ))?;
     let mut by_day: BTreeMap<String, BTreeMap<String, i64>> = BTreeMap::new();
     let mut meta: BTreeMap<String, ProjectColor> = BTreeMap::new();
     for row in q.query_map(params![user.id, start, today], |x| {
@@ -1237,9 +1277,10 @@ fn daily_project_breakdown(
 
 fn streak(r: &Reader, user: &User, today: Date, zone: twb_core::Tz) -> Result<Streak> {
     let cutoff = today.add_days(-365 * 3);
-    let mut q = r.prepare(
-        "SELECT start_time FROM time_entries WHERE user_id = ?1 AND end_time IS NOT NULL AND work_date >= ?2",
-    )?;
+    let project_cond = and_cond(r, user, "project_id")?;
+    let mut q = r.prepare(&format!(
+        "SELECT start_time FROM time_entries WHERE user_id = ?1 AND end_time IS NOT NULL AND work_date >= ?2{project_cond}"
+    ))?;
     let mut days: std::collections::BTreeSet<Date> = std::collections::BTreeSet::new();
     for row in q.query_map(params![user.id, cutoff], |x| x.get::<_, Instant>(0))? {
         let at = row?;
@@ -1290,10 +1331,11 @@ fn focus_stats(
     period: i64,
 ) -> Result<FocusStats> {
     let start = today.add_days(-(period - 1));
-    let mut q = r.prepare(
+    let project_cond = and_cond(r, user, "project_id")?;
+    let mut q = r.prepare(&format!(
         "SELECT start_time, duration_seconds FROM time_entries
-         WHERE user_id = ?1 AND end_time IS NOT NULL AND work_date BETWEEN ?2 AND ?3",
-    )?;
+         WHERE user_id = ?1 AND end_time IS NOT NULL AND work_date BETWEEN ?2 AND ?3{project_cond}"
+    ))?;
     let mut qualifying: Vec<i64> = Vec::new();
     let mut longest = 0i64;
     let mut tracked_days: std::collections::BTreeSet<Date> = std::collections::BTreeSet::new();
@@ -1355,13 +1397,14 @@ fn project_breakdown(
     period: i64,
 ) -> Result<Vec<ProjectBreakdown>> {
     let start = today.add_days(-(period - 1));
-    let mut q = r.prepare(
+    let t_project_cond = and_cond(r, user, "t.project_id")?;
+    let mut q = r.prepare(&format!(
         "SELECT p.id, p.name, coalesce(sum(t.duration_seconds), 0),
                 coalesce(sum(CASE WHEN t.billable = 1 THEN t.duration_seconds ELSE 0 END), 0), count(t.id)
          FROM time_entries t JOIN projects p ON p.id = t.project_id
-         WHERE t.user_id = ?1 AND t.end_time IS NOT NULL AND t.work_date BETWEEN ?2 AND ?3
-         GROUP BY p.id, p.name ORDER BY sum(t.duration_seconds) DESC LIMIT 8",
-    )?;
+         WHERE t.user_id = ?1 AND t.end_time IS NOT NULL AND t.work_date BETWEEN ?2 AND ?3{t_project_cond}
+         GROUP BY p.id, p.name ORDER BY sum(t.duration_seconds) DESC LIMIT 8"
+    ))?;
     let mut out = Vec::new();
     for row in q.query_map(params![user.id, start, today], |x| {
         Ok((
@@ -1390,10 +1433,11 @@ fn project_breakdown(
 
 fn heatmap(r: &Reader, user: &User, today: Date, zone: twb_core::Tz) -> Result<Vec<HeatCell>> {
     let start = today.add_days(-(12 * 7 - 1));
-    let mut q = r.prepare(
+    let project_cond = and_cond(r, user, "project_id")?;
+    let mut q = r.prepare(&format!(
         "SELECT start_time, duration_seconds FROM time_entries
-         WHERE user_id = ?1 AND end_time IS NOT NULL AND work_date BETWEEN ?2 AND ?3",
-    )?;
+         WHERE user_id = ?1 AND end_time IS NOT NULL AND work_date BETWEEN ?2 AND ?3{project_cond}"
+    ))?;
     let mut by_day: HashMap<Date, i64> = HashMap::new();
     for row in q.query_map(params![user.id, start, today], |x| {
         Ok((x.get::<_, Instant>(0)?, x.get::<_, i64>(1)?))
@@ -1520,17 +1564,22 @@ pub fn stats(r: &Reader, user: &User) -> Result<StatsReply> {
     let today = r.today_for(user)?;
     let week_start = today.week_start(user.week_start_day);
     let own = if user.is_admin { None } else { Some(user.id) };
+    let project_cond = and_cond(r, user, "project_id")?;
     let hours_between = |from: Date, to: Date| -> Result<Dec4> {
         let seconds: i64 = match own {
             Some(id) => r.query_row(
-                "SELECT coalesce(sum(duration_seconds), 0) FROM time_entries
-                 WHERE user_id = ?1 AND end_time IS NOT NULL AND work_date BETWEEN ?2 AND ?3",
+                &format!(
+                    "SELECT coalesce(sum(duration_seconds), 0) FROM time_entries
+                     WHERE user_id = ?1 AND end_time IS NOT NULL AND work_date BETWEEN ?2 AND ?3{project_cond}"
+                ),
                 params![id, from, to],
                 |x| x.get(0),
             )?,
             None => r.query_row(
-                "SELECT coalesce(sum(duration_seconds), 0) FROM time_entries
-                 WHERE end_time IS NOT NULL AND work_date BETWEEN ?1 AND ?2",
+                &format!(
+                    "SELECT coalesce(sum(duration_seconds), 0) FROM time_entries
+                     WHERE end_time IS NOT NULL AND work_date BETWEEN ?1 AND ?2{project_cond}"
+                ),
                 params![from, to],
                 |x| x.get(0),
             )?,
@@ -1541,7 +1590,9 @@ pub fn stats(r: &Reader, user: &User) -> Result<StatsReply> {
     let week_hours = hours_between(week_start, today)?;
     let month_hours = hours_between(today.add_days(-30), today)?;
     let total_seconds: i64 = r.query_row(
-        "SELECT coalesce(sum(duration_seconds), 0) FROM time_entries WHERE user_id = ?1 AND end_time IS NOT NULL",
+        &format!(
+            "SELECT coalesce(sum(duration_seconds), 0) FROM time_entries WHERE user_id = ?1 AND end_time IS NOT NULL{project_cond}"
+        ),
         [user.id],
         |x| x.get(0),
     )?;
@@ -1589,11 +1640,12 @@ pub fn week_comparison(r: &Reader, user: &User) -> Result<WeekComparison> {
     let week_start = today_start;
     let last_start = week_start.add_days(-7);
     let last_end = today.add_days(-7);
+    let project_cond = and_cond(r, user, "project_id")?;
     let load = |from: Date, to: Date| -> Result<BTreeMap<Date, Dec4>> {
-        let mut q = r.prepare(
+        let mut q = r.prepare(&format!(
             "SELECT work_date, coalesce(sum(duration_seconds), 0) FROM time_entries
-             WHERE user_id = ?1 AND end_time IS NOT NULL AND work_date BETWEEN ?2 AND ?3 GROUP BY work_date",
-        )?;
+             WHERE user_id = ?1 AND end_time IS NOT NULL AND work_date BETWEEN ?2 AND ?3{project_cond} GROUP BY work_date"
+        ))?;
         let mut map = BTreeMap::new();
         for row in q.query_map(params![user.id, from, to], |x| {
             Ok((x.get::<_, Date>(0)?, x.get::<_, i64>(1)?))

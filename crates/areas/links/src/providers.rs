@@ -260,7 +260,7 @@ pub const PROVIDERS: &[(&str, &str, &str, &str, &str, &str)] = &[
         "Sync Gmail threads into CRM (clients, leads, deals)",
         "gmail",
         "oauth",
-        "false",
+        "true",
     ),
     (
         "outlook_email",
@@ -268,7 +268,7 @@ pub const PROVIDERS: &[(&str, &str, &str, &str, &str, &str)] = &[
         "Sync Outlook / Microsoft 365 mail into CRM",
         "outlook",
         "oauth",
-        "false",
+        "true",
     ),
     (
         "linear",
@@ -292,7 +292,7 @@ pub const PROVIDERS: &[(&str, &str, &str, &str, &str, &str)] = &[
         "Import window and web activity from ActivityWatch (aw-server) as automatic time entries",
         "desktop",
         "config",
-        "true",
+        "false",
     ),
 ];
 
@@ -305,7 +305,8 @@ pub fn summary(provider: &str) -> Option<ProviderSummary> {
             display_name: p.1.to_owned(),
             description: p.2.to_owned(),
             icon: p.3.to_owned(),
-            is_global: p.5 == "true",
+            // One list of per-user providers, shared with the connect, callback and manage doors.
+            is_global: !crate::store::is_per_user(p.0),
             auth_kind: p.4.to_owned(),
             has_setup_wizard: has_setup_wizard(p.0),
         })
@@ -3016,6 +3017,19 @@ pub async fn api_json(
     body: Option<&Value>,
     realm: Option<(&str, &str)>,
 ) -> Result<Value> {
+    api_json_with_headers(app, method, url, token, body, realm, &[]).await
+}
+
+/// [`api_json`] with more headers, such as Xero's `Idempotency-Key`.
+pub async fn api_json_with_headers(
+    app: &App,
+    method: &str,
+    url: &str,
+    token: &str,
+    body: Option<&Value>,
+    realm: Option<(&str, &str)>,
+    headers: &[(&str, &str)],
+) -> Result<Value> {
     let mut req = match method {
         "GET" => http::Request::get(url),
         "POST" => http::Request::post(url),
@@ -3031,6 +3045,9 @@ pub async fn api_json(
         .header("accept", "application/json");
     if let Some((name, value)) = realm {
         req = req.header(name, value);
+    }
+    for (name, value) in headers {
+        req = req.header(*name, *value);
     }
     if let Some(value) = body {
         req = req.json(value)?;
@@ -3253,10 +3270,12 @@ pub async fn test_connection(
                 .header("accept", "application/json");
             match send(app, req).await {
                 Ok(reply) if reply.status == 200 => TestResult::ok("ADP connection OK"),
-                Ok(reply) if reply.status == 401 || reply.status == 403 => TestResult::ok(format!(
-                    "ADP reachable (HTTP {} - check scopes)",
-                    reply.status
-                )),
+                Ok(reply) if reply.status == 401 || reply.status == 403 => {
+                    TestResult::failed(format!(
+                        "ADP refused the connection (HTTP {}) - check the token and scopes",
+                        reply.status
+                    ))
+                }
                 Ok(reply) => TestResult::failed(reply_text(&reply)),
                 Err(e) => TestResult::failed(e.message),
             }

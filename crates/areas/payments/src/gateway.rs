@@ -337,14 +337,19 @@ pub fn update_transaction_status(
     let before = transaction_by_ref(tx, transaction_id)?
         .ok_or_else(|| Error::not_found("Transaction not found."))?;
     let now = tx.now();
+    let decimals = twb_core::currency_decimals(&before.currency);
     let mut fee = before.gateway_fee;
     let mut net = before.net_amount;
     if let Some(response) = gateway_response {
-        if let Some(value) = response.get("fee") {
-            fee = serde_json::from_value::<Dec4>(value.clone()).ok();
+        if let Some(value) = response.get("fee")
+            && let Ok(parsed) = serde_json::from_value::<Dec4>(value.clone())
+        {
+            fee = Some(parsed.round_to(decimals)?);
         }
-        if let Some(value) = response.get("net_amount") {
-            net = serde_json::from_value::<Dec4>(value.clone()).ok();
+        if let Some(value) = response.get("net_amount")
+            && let Ok(parsed) = serde_json::from_value::<Dec4>(value.clone())
+        {
+            net = Some(parsed.round_to(decimals)?);
         }
     }
     tx.execute(
@@ -365,9 +370,14 @@ pub fn update_transaction_status(
     )?;
     let inv = bills_store::get(tx, before.invoice_id)?;
     if status == "completed" && before.status != "completed" && inv.payment_date.is_none() {
-        tx.execute(
-            "UPDATE invoices SET payment_date = ?1, updated_at = ?2 WHERE id = ?3",
-            params![tx.today()?, now, inv.id],
+        let today = tx.today()?;
+        twb_bills::import::set_payment_state(
+            tx,
+            inv.id,
+            inv.amount_paid,
+            &inv.payment_status,
+            Some(today),
+            Some("Gateway payment received"),
         )?;
     }
     let after =

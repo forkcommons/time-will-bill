@@ -6,7 +6,7 @@ import {
   useToast, type Values,
 } from "../../kit";
 import { itemText, portalApi, StatusBadge } from "./parts.tsx";
-import type { Quote, QuoteAttachment } from "./types/index.ts";
+import type { PortalQuote, QuoteAttachment } from "./types/index.ts";
 
 function SignaturePad({ onChange }: { onChange: (value: string | null) => void }) {
   const canvas = useRef<HTMLCanvasElement | null>(null);
@@ -73,7 +73,7 @@ export default function ClientPortalQuote() {
   const base = `${portalApi}/${encodeURIComponent(id)}`;
   const query = useQuery({
     queryKey: ["quotes", "portal", id],
-    queryFn: () => api.get<{ quote: Quote; attachments: QuoteAttachment[] }>(base),
+    queryFn: () => api.get<{ quote: PortalQuote; attachments: QuoteAttachment[] }>(base),
   });
   const [error, setError] = useState<unknown>(null);
   const [signature, setSignature] = useState<string | null>(null);

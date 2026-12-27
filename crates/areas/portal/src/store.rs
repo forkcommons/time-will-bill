@@ -1069,17 +1069,17 @@ pub fn approve(
         return Err(Error::conflict("Approval is not pending").with("error", "invalid_status"));
     }
     let comment = rules::clean(comment.as_deref());
-    let _ =
-        twb_clients::helpers::approve_approval(tx, approval_id, contact_id, comment.as_deref())?;
+    twb_clients::helpers::approve_approval(tx, approval_id, contact_id, comment.as_deref())?;
+    let after = approval_of_client(tx, client_id, approval_id)?;
     tx.log(
         Change::updated(
             "client_time_approval",
             approval_id,
             format!("Time entry #{}", before.time_entry_id),
         )
-        .before(&before),
+        .before(&before)
+        .after(&after),
     )?;
-    let after = approval_of_client(tx, client_id, approval_id)?;
     tx.event_for(
         "client_approval.updated",
         json!({"id": approval_id, "approval_id": approval_id, "status": "approved", "event": "approved", "client_id": client_id}),
@@ -1104,16 +1104,17 @@ pub fn reject(
     if before.status != "pending" {
         return Err(Error::conflict("Approval is not pending").with("error", "invalid_status"));
     }
-    let _ = twb_clients::helpers::reject_approval(tx, approval_id, contact_id, reason)?;
+    twb_clients::helpers::reject_approval(tx, approval_id, contact_id, reason)?;
+    let after = approval_of_client(tx, client_id, approval_id)?;
     tx.log(
         Change::updated(
             "client_time_approval",
             approval_id,
             format!("Time entry #{}", before.time_entry_id),
         )
-        .before(&before),
+        .before(&before)
+        .after(&after),
     )?;
-    let after = approval_of_client(tx, client_id, approval_id)?;
     tx.event_for(
         "client_approval.updated",
         json!({"id": approval_id, "approval_id": approval_id, "status": "rejected", "event": "rejected", "client_id": client_id}),
@@ -1350,12 +1351,15 @@ pub fn notify(tx: &Tx, new: NewNotification) -> Result<PortalNotification> {
         let mut q = tx.prepare(
             "SELECT email FROM contacts WHERE client_id = ?1 AND is_active = 1 ORDER BY id",
         )?;
-        let emails: Vec<String> = q
-            .query_map([new.client_id], |x| x.get::<_, Option<String>>(0))?
-            .filter_map(|row| row.ok().flatten())
-            .map(|e| e.trim().to_owned())
-            .filter(|e| !e.is_empty())
-            .collect();
+        let mut emails: Vec<String> = Vec::new();
+        for row in q.query_map([new.client_id], |x| x.get::<_, Option<String>>(0))? {
+            if let Some(email) = row? {
+                let email = email.trim().to_owned();
+                if !email.is_empty() {
+                    emails.push(email);
+                }
+            }
+        }
         drop(q);
         for email in emails {
             let mut mail = Mail::to(email, new.title.clone(), text.clone());
@@ -2129,13 +2133,13 @@ pub fn report_data(r: &Reader, client_id: i64, days: i64) -> Result<ReportData> 
         paid: Dec4::sum(
             invoices
                 .iter()
-                .filter(|i| i.payment_status == "fully_paid")
+                .filter(|i| i.payment_status == "fully_paid" || i.payment_status == "overpaid")
                 .map(|i| i.total_amount),
         )?,
         unpaid: Dec4::sum(
             invoices
                 .iter()
-                .filter(|i| i.payment_status != "fully_paid")
+                .filter(|i| i.payment_status == "unpaid" || i.payment_status == "partially_paid")
                 .map(|i| i.outstanding_amount),
         )?,
         overdue: Dec4::sum(
@@ -2645,13 +2649,13 @@ pub fn dashboard(r: &Reader, client_id: i64, user_id: Option<i64>) -> Result<Das
     let paid_invoice_amount = Dec4::sum(
         invoices
             .iter()
-            .filter(|i| i.payment_status == "fully_paid")
+            .filter(|i| i.payment_status == "fully_paid" || i.payment_status == "overpaid")
             .map(|i| i.total_amount),
     )?;
     let unpaid_invoice_amount = Dec4::sum(
         invoices
             .iter()
-            .filter(|i| i.payment_status != "fully_paid")
+            .filter(|i| i.payment_status == "unpaid" || i.payment_status == "partially_paid")
             .map(|i| i.outstanding_amount),
     )?;
     let currency = invoices

@@ -3475,12 +3475,12 @@ async fn payroll_push_posts_hours_and_writes_a_log() {
         update.json()["employee_compensations"][0]["hourly_compensations"][0]["hours"],
         "2"
     );
-    // A failed push is logged as failed.
+    // A failed push is logged as failed. A repeat of the same period needs a clear yes.
     mock.lock().expect("mock").fail_gusto = true;
     let failed = boss
         .post(
             "/api/v1/payroll-sync",
-            json!({"provider": "gusto", "start_date": "2026-03-01", "end_date": "2026-03-07"}),
+            json!({"provider": "gusto", "start_date": "2026-03-01", "end_date": "2026-03-07", "confirm": true}),
         )
         .await;
     assert_eq!(failed.status, 200, "{}", failed.json);

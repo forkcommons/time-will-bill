@@ -49,6 +49,7 @@ export function mock(): MockRoute[] {
       return ok({ ...page, payments: page.items });
     }],
     ["GET", "/api/v1/payments/stats", () => ok(stats())],
+    ["GET", "/api/v1/payments/export", () => ok({})],
     ["GET", "/api/v1/payments/:id", ({ params }) => one(params.id)],
     ["POST", "/api/v1/payments", ({ body }) => {
       const input = body as { invoice_id: number; amount: number | string; currency?: string; payment_date?: string; method?: string; reference?: string; notes?: string; status?: string; gateway_fee?: number | string | null };

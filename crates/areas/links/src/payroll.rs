@@ -463,6 +463,7 @@ pub fn logs(r: &Reader, limit: i64) -> Result<Vec<PayrollSyncLog>> {
     Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn push_period(
     app: &App,
     provider: &str,
@@ -471,6 +472,7 @@ pub async fn push_period(
     period_start: Option<Date>,
     period_end: Option<Date>,
     created_by: Option<i64>,
+    confirm: bool,
 ) -> Result<PayrollPushResult> {
     let today = app.read(|r| r.today()).await?;
     let end = period_end.unwrap_or(today);
@@ -494,6 +496,26 @@ pub async fn push_period(
     let hours_total = batch.hours_total;
     let log_id = app
         .write(move |tx| {
+            // Ask before a second push of the same provider and period. The pending log is the
+            // mark saved before the call, so a second click or a crash cannot make two payrolls
+            // without a clear yes.
+            let existing: Option<(i64, String)> = tx
+                .query_row(
+                    "SELECT id, status FROM payroll_sync_logs
+                     WHERE provider = ?1 AND period_start = ?2 AND period_end = ?3
+                       AND status IN ('success', 'pending')
+                     ORDER BY id DESC LIMIT 1",
+                    params![provider_c, start_c, end_c],
+                    |x| Ok((x.get(0)?, x.get(1)?)),
+                )
+                .optional()?;
+            if existing.is_some() && !confirm {
+                return Err(Error::new(
+                    twb_core::axum::http::StatusCode::CONFLICT,
+                    "payroll_already_pushed",
+                    "A payroll for this period was already pushed. Send it again only if you are sure.",
+                ));
+            }
             let now = tx.now();
             tx.execute(
                 "INSERT INTO payroll_sync_logs (provider, integration_id, period_start, period_end, status,
@@ -778,7 +800,7 @@ pub async fn sync_push(
     integration: &Integration,
     creds: Option<&Credentials>,
 ) -> SyncResult {
-    match push_period(app, provider, integration, creds, None, None, None).await {
+    match push_period(app, provider, integration, creds, None, None, None, false).await {
         Ok(result) => SyncResult {
             success: result.success,
             message: result.message,

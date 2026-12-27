@@ -15,7 +15,7 @@ ADP API `https://api.adp.com`, OAuth 2.0 authorize `https://accounts.adp.com/aut
 ## What we use
 
 - Authorize with `client_id`, `response_type=code`, `redirect_uri`, `scope=openid`, `state`; exchange with form body; refresh with refresh_token (fall back to client_credentials when no refresh token).
-- Connection test reads workers with `$top=1`; 200 is OK, 401/403 is reported as reachable with a scope hint.
+- Connection test reads workers with `$top=1`; 200 is OK, 401/403 is a failed test (token or scopes).
 - Payroll push sends `POST /events/payroll/v1/pay-data-input.add` with `events[0].data.eventContext` (`payrollGroupCode: {codeValue}`, `payrollProcessingJobID`) and `events[0].data.transform.payDataInput.payeePayInputs[]` (`associateOID`, `payNumber`, `payrollProfilePayInputs[].payrollFileNumber`, `payInputs[].earningInputs[]` with `earningCode`, `modifierCode`, `numberOfHours`). The old `pay-data-input.modify` call was wrong for new entries and its fields were refused.
 - The office sets `employee_mapping` as JSON: user id -> `{associate_oid, payroll_file_number}`, and `payroll_processing_job_id` for the open pay data batch. Without them the push stops with a clear error.
 

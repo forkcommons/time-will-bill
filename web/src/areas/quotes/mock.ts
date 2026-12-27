@@ -42,6 +42,25 @@ const defaultTemplateJson = (size: string) => ({
   styles: { default: { font: "Helvetica", size: 10, color: "#000000" } },
 });
 
+/** The small client portal view of a quote: no internal notes or staff fields. */
+function portalQuote(q: Quote) {
+  return {
+    id: q.id, quote_number: q.quote_number, client_name: q.client_name, client_email: q.client_email,
+    title: q.title, description: q.description, status: q.status, subtotal: q.subtotal,
+    discount_type: q.discount_type, discount_amount: q.discount_amount, discount_value: q.discount_value,
+    subtotal_after_discount: q.subtotal_after_discount, tax_rate: q.tax_rate, tax_amount: q.tax_amount,
+    total_amount: q.total_amount, currency_code: q.currency_code, valid_until: q.valid_until,
+    created_at: q.created_at, payment_terms: q.payment_terms, terms: q.terms,
+    signature_data: q.signature_data, signed_at: q.signed_at, signed_by_name: q.signed_by_name,
+    signed_by_email: q.signed_by_email, is_signed: q.is_signed, is_expired: q.is_expired,
+    items: q.items.map((item) => ({
+      id: item.id, line_kind: item.line_kind, display_name: item.display_name, category: item.category,
+      description: item.description, quantity: item.quantity, unit_price: item.unit_price,
+      total_amount: item.total_amount, unit: item.unit, sku: item.sku,
+    })),
+  };
+}
+
 export function mock(): MockRoute[] {
   let nextQuote = 10;
   let nextItem = 100;
@@ -592,7 +611,6 @@ export function mock(): MockRoute[] {
         uploaded_at: NOW,
         file_extension: ".png",
         is_image: true,
-        file_path: "quote_images/mark.png",
       };
       images[quote.id] = [...(images[quote.id] ?? []), created];
       return ok({ success: true, image: created }, 201);
@@ -700,18 +718,18 @@ export function mock(): MockRoute[] {
       const size = query.get("size") ?? "A4";
       return ok({ message: "Template imported successfully", template: layoutOf(size) });
     }],
-    ["GET", "/api/v1/client-portal/quotes", () => ok({ quotes: quotes.filter((q) => q.visible_to_client) })],
+    ["GET", "/api/v1/client-portal/quotes", () => ok({ quotes: quotes.filter((q) => q.visible_to_client).map(portalQuote) })],
     ["GET", "/api/v1/client-portal/quotes/:id", ({ params }) => {
       const quote = find(params.id);
       if (!quote || !quote.visible_to_client) return missing();
-      return ok({ quote, attachments: (attachments[quote.id] ?? []).filter((a) => a.is_visible_to_client) });
+      return ok({ quote: portalQuote(quote), attachments: (attachments[quote.id] ?? []).filter((a) => a.is_visible_to_client) });
     }],
     ["POST", "/api/v1/client-portal/quotes/:id/accept", ({ params }) => {
       const quote = find(params.id);
       if (!quote) return missing();
       const updated = totals({ ...quote, status: "accepted", accepted_at: NOW, accepted_by: null });
       quotes = quotes.map((q) => (q.id === quote.id ? updated : q));
-      return ok({ message: "Quote accepted successfully. We will contact you shortly.", quote: updated });
+      return ok({ message: "Quote accepted successfully. We will contact you shortly.", quote: portalQuote(updated) });
     }],
     ["POST", "/api/v1/client-portal/quotes/:id/sign", ({ params, body }) => {
       const quote = find(params.id);
@@ -733,7 +751,7 @@ export function mock(): MockRoute[] {
         is_signed: true,
       });
       quotes = quotes.map((q) => (q.id === quote.id ? updated : q));
-      return ok({ message: "Quote signed and accepted.", quote: updated });
+      return ok({ message: "Quote signed and accepted.", quote: portalQuote(updated) });
     }],
     ["POST", "/api/v1/client-portal/quotes/:id/reject", ({ params, body }) => {
       const quote = find(params.id);
@@ -741,7 +759,7 @@ export function mock(): MockRoute[] {
       const reason = ((body as { reason?: string } | null)?.reason ?? "").trim();
       const updated = totals({ ...quote, status: "rejected", rejected_at: NOW, rejection_reason: reason || null });
       quotes = quotes.map((q) => (q.id === quote.id ? updated : q));
-      return ok({ message: "Quote rejected. We appreciate your feedback.", quote: updated });
+      return ok({ message: "Quote rejected. We appreciate your feedback.", quote: portalQuote(updated) });
     }],
     // Fallbacks for standalone tests; the clients, stock and notes areas have their own in the program.
     ["GET", "/api/v1/clients/options", () =>

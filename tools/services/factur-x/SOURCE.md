@@ -37,5 +37,8 @@ Not a network service: no limits or error replies. The official check is a Schem
   InvoiceXML reference and the public rule text of FX-SCH-A-000556.
 - Factur-X 1.10 changes the XML syntax base to CII D25A-1 from 2027-01-04; this program still
   writes the EN 16931 CII 100 namespace used by the old program.
-- The official XSLT was not run again after the guideline id change; the rule text is quoted
-  above and the test suite checks the new value.
+- The official check was run again on 2026-12-26 (FIXLIST 132): Factur-X 1.09.2 files from
+  `https://raw.githubusercontent.com/akretion/factur-x/master/src/facturx/xsd_and_schematron/facturx-en16931/`
+  (Factur-X_EN16931.xsd, FACTUR-X_EN16931.xslt, codedb and the three 1.09 XSDs). Result on
+  `cii.xml`: XSD PASS; XSLT with Saxon-HE 12.5: 0 error asserts, one warning
+  PEPPOL-EN16931-R008 (empty ApplicableHeaderTradeDelivery, as the old program writes it).

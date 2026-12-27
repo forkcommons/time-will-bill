@@ -20,10 +20,13 @@ Xero Accounting API 2.0 (`https://api.xero.com/api.xro/2.0`), Xero Projects API 
 - All API calls send `Authorization: Bearer` and `Xero-tenant-id`.
 - `GET /api.xro/2.0/Organisation` for the connection test; `GET /api.xro/2.0/Users` gives the `UserID` needed by expense claims.
 - `POST /api.xro/2.0/Invoices` with `Invoices[].Type: ACCREC`, `Contact` (ContactID or Name), `Date`, `DueDate` and `LineItems[]` (`Description`, `Quantity`, `UnitAmount`, `LineAmount`, optional `ItemCode`).
+- `Idempotency-Key` header (max 128 characters; the OpenAPI file lists the parameter on createInvoices, createReceipt, createExpenseClaims and createTimeEntry) so a retry after a lost reply cannot make a second row. We send `twb-{integration_id}-xero-{entity}-{entity_id}`.
 - Expenses: Xero creates expense claims from draft receipts. The client first does `PUT /api.xro/2.0/Receipts` with `Receipts[]` (`Date`, `Contact`, `LineItems[]` with `AccountCode`, `User.UserID`), reads `Receipts[0].ReceiptID`, then does `PUT /api.xro/2.0/ExpenseClaims` with `ExpenseClaims[]` (`Status: SUBMITTED`, `User.UserID`, `Receipts[].ReceiptID`). The claim id is `ExpenseClaims[0].ExpenseClaimID`. `POST /ExpenseClaims` is not a documented method and is refused by the stand-in.
 - `POST /projects.xro/2.0/Projects/{projectId}/Time` with `userId`, `dateUtc`, `duration` (minutes), `description`; `timeEntryId` is saved.
 
 ## Limits and error replies
+
+- `Idempotency-Key`: 128 characters maximum; the same key on a retry returns the first result without a second row.
 
 Errors use the HTTP status and a JSON `Message` or OAuth `error` field. A 401 means the access token is expired or has no tenant; refresh and retry. 429 may include `Retry-After`. Xero access tokens last about 30 minutes; refresh tokens last longer and rotate.
 

@@ -1,7 +1,7 @@
 //! The daily job `generate_recurring_invoices`: makes the bills of the templates whose date has
 //! come (old `app/utils/scheduled_tasks.py::generate_recurring_invoices`).
 
-use twb_core::{App, Change, Mail, Result, Tx};
+use twb_core::{App, Change, Error, Mail, Result, Tx};
 
 use crate::rules;
 use crate::store;
@@ -49,20 +49,23 @@ fn process_one(tx: &Tx, id: i64) -> Result<Option<Made>> {
     }))
 }
 
-/// `send_invoice_email` of the job: the bill goes out with its PDF and is marked as sent.
+/// `send_invoice_email` of the job: the bill is numbered and its PDF is made first; the status
+/// `sent`, the mail, its history row and the kept file are written in one transaction. If the
+/// PDF cannot be made the bill stays `issued`, so the office sees it and it is never `sent`
+/// without its mail.
 async fn auto_send(app: &App, invoice_id: i64, to: &str, creator_id: i64) -> Result<()> {
     let actor = twb_core::Actor::user(creator_id);
     let (number, client, total, currency, due) = {
         let app = app.clone();
         app.write_as(actor.clone(), move |tx| {
             let inv = twb_bills::store::get(tx, invoice_id)?;
-            // The bill leaves draft with its final number before the PDF is made.
-            let inv = if matches!(inv.status().name(), "draft" | "issued") {
+            // The bill leaves draft and gets its final number before the PDF is made.
+            let inv = if inv.status == "draft" {
                 twb_bills::status::set(
                     tx,
                     invoice_id,
                     &twb_bills::status::StatusChange {
-                        new_status: "sent".into(),
+                        new_status: "issued".into(),
                         ..Default::default()
                     },
                 )?
@@ -94,6 +97,18 @@ async fn auto_send(app: &App, invoice_id: i64, to: &str, creator_id: i64) -> Res
     let number_log = number.clone();
     app.write_as(actor, move |tx| {
         let inv = twb_bills::store::get(tx, invoice_id)?;
+        let inv = if matches!(inv.status.as_str(), "draft" | "issued") {
+            twb_bills::status::set(
+                tx,
+                invoice_id,
+                &twb_bills::status::StatusChange {
+                    new_status: "sent".into(),
+                    ..Default::default()
+                },
+            )?
+        } else {
+            inv
+        };
         tx.mail(&Mail {
             to: vec![to.clone()],
             subject: subject.clone(),
@@ -133,6 +148,7 @@ async fn auto_send(app: &App, invoice_id: i64, to: &str, creator_id: i64) -> Res
 pub async fn generate_due(app: App) -> Result<()> {
     let today = app.read(|r| r.today()).await?;
     let ids = app.read(move |r| store::due_ids(r, today)).await?;
+    let mut failures: Vec<String> = Vec::new();
     for id in ids {
         if app.stopping() {
             break;
@@ -142,6 +158,7 @@ pub async fn generate_due(app: App) -> Result<()> {
             Ok(made) => made,
             Err(error) => {
                 tracing::warn!("recurring invoice {id}: {error}");
+                failures.push(format!("template {id}: {}", error.message));
                 continue;
             }
         };
@@ -153,7 +170,19 @@ pub async fn generate_due(app: App) -> Result<()> {
                 "recurring invoice {id}: bill {} was made but not sent: {error}",
                 made.invoice_id
             );
+            failures.push(format!(
+                "template {id}: bill {} was made but not sent: {}",
+                made.invoice_id, error.message
+            ));
         }
     }
-    Ok(())
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(Error::internal(format!(
+            "{} recurring invoice task(s) failed: {}",
+            failures.len(),
+            failures.join("; ")
+        )))
+    }
 }

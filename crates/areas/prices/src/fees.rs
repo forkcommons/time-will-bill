@@ -10,8 +10,8 @@ use twb_core::{Change, Date, Dec4, Error, Instant, Reader, Result, Tx};
 
 const MAX_NAME: usize = 200;
 const MAX_MONTHS: i64 = 60;
-/// 99999999.99, as the old columns.
-const MAX_AMOUNT: Dec4 = Dec4::from_raw(999_999_999_900);
+/// 9999999999.99, as the old program (`MAX_FEE_AMOUNT`).
+const MAX_AMOUNT: Dec4 = Dec4::from_raw(99_999_999_999_900);
 
 #[derive(Debug, Clone, Serialize, TS)]
 pub struct Fee {

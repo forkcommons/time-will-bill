@@ -54,8 +54,8 @@ const uninvoiced = {
     { project_id: 2, project_name: "Report", client_id: 2, client_name: "Beta", entry_count: 1, hours: 1, hourly_rate: 50, amount: 50, entry_ids: [3] },
   ],
   entries: [
-    { id: 1, work_date: "2026-03-02", start_time: "2026-03-02T09:00:00Z", end_time: "2026-03-02T11:00:00Z", user_id: 1, user_name: "Sam Example", project_id: 1, project_name: "Website", task_id: 1, task_name: "Design", client_id: 1, client_name: "Acme", notes: "First pass", hours: 2, rate: 100, amount: 200, pending_approval: false },
-    { id: 2, work_date: "2026-03-03", start_time: "2026-03-03T09:00:00Z", end_time: "2026-03-03T10:30:00Z", user_id: 2, user_name: "Alex Example", project_id: 1, project_name: "Website", task_id: 1, task_name: "Design", client_id: 1, client_name: "Acme", notes: null, hours: 1.5, rate: 120, amount: 180, pending_approval: true },
+    { id: 1, work_date: "2026-03-02", start_time: "2026-03-02T09:00:00Z", end_time: "2026-03-02T11:00:00Z", user_id: 1, user_name: "Sam Example", project_id: 1, project_name: "Website", task_id: 1, task_name: "Design", client_id: 1, client_name: "Acme", notes: "First pass", hours: 2, hourly_rate: 100, amount: 200, pending_approval: false },
+    { id: 2, work_date: "2026-03-03", start_time: "2026-03-03T09:00:00Z", end_time: "2026-03-03T10:30:00Z", user_id: 2, user_name: "Alex Example", project_id: 1, project_name: "Website", task_id: 1, task_name: "Design", client_id: 1, client_name: "Acme", notes: null, hours: 1.5, hourly_rate: 120, amount: 180, pending_approval: true },
   ],
   total_hours: 4.5,
   total_amount: 430,
@@ -168,7 +168,7 @@ const unpaidReport = {
       total_hours: 3.5,
       billable_hours: 3.5,
       estimated_amount: 380,
-      projects: [{ project_id: 1, project_name: "Website", hours: 3.5, amount: 380, show_rate: false, rate: 100 }],
+      projects: [{ project_id: 1, project_name: "Website", hours: 3.5, amount: 380, show_rate: false, hourly_rate: 100 }],
       entries: [
         { id: 1, user_name: "Sam Example", project_name: "Website", task_name: "Design", work_date: "2026-03-02", start_time: "2026-03-02T09:00:00Z", end_time: "2026-03-02T11:00:00Z", hours: 2, notes: "First pass" },
       ],

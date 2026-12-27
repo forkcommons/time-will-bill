@@ -260,6 +260,7 @@ fn builtin_simple_prints_the_old_text_and_sums() {
             compound: false,
             taxable: None,
             label: None,
+            kind: None,
         },
         TaxLine {
             rate: Some("5".into()),
@@ -267,6 +268,7 @@ fn builtin_simple_prints_the_old_text_and_sums() {
             compound: true,
             taxable: None,
             label: None,
+            kind: None,
         },
     ];
     doc.total = "252.00".into();

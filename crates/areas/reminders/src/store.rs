@@ -212,9 +212,11 @@ fn bool_value(value: Option<&Value>, default: bool) -> Result<bool> {
 
 fn whole_value(value: &Value) -> Option<i64> {
     match value {
-        Value::Number(n) => n
-            .as_i64()
-            .or_else(|| n.as_f64().filter(|f| f.fract() == 0.0).map(|f| f as i64)),
+        Value::Number(n) => n.as_i64().or_else(|| {
+            n.as_f64()
+                .filter(|f| f.fract() == 0.0 && *f >= i64::MIN as f64 && *f <= i64::MAX as f64)
+                .map(|f| f as i64)
+        }),
         Value::String(text) => text.trim().parse::<i64>().ok(),
         _ => None,
     }
@@ -553,12 +555,11 @@ pub fn recipient(r: &Reader, bill: &Bill) -> Result<Option<String>> {
         .filter(|e| !e.is_empty()))
 }
 
-fn base_url(r: &Reader) -> String {
-    r.setting::<String>("app_base_url")
-        .unwrap_or_default()
+fn base_url(r: &Reader) -> Result<String> {
+    Ok(r.setting::<String>("app_base_url")?
         .trim()
         .trim_end_matches('/')
-        .to_owned()
+        .to_owned())
 }
 
 fn escape_html(text: &str) -> String {
@@ -680,7 +681,7 @@ pub fn apply_level(
     let subject = rules::reminder_subject(&bill.display_number, level.days_offset);
     if let Some(to) = to.as_deref() {
         let amount_due = outstanding(tx, bill)?;
-        let base = base_url(tx);
+        let base = base_url(tx)?;
         let url = if base.is_empty() {
             None
         } else {
@@ -872,7 +873,7 @@ pub async fn process_due(app: &App, today: Date) -> Result<usize> {
 
 /// The people who get the office's overdue mail for a bill: its creator and every active admin
 /// who asked for those mails (old `check_overdue_invoices`).
-pub fn overdue_recipients(r: &Reader, bill_id: i64, creator_id: i64) -> Result<Vec<String>> {
+pub fn overdue_recipients(r: &Reader, _bill_id: i64, creator_id: i64) -> Result<Vec<String>> {
     let mut q = r.prepare(
         "SELECT email FROM users u
          WHERE u.is_active = 1 AND u.email IS NOT NULL AND trim(u.email) <> ''
@@ -882,7 +883,6 @@ pub fn overdue_recipients(r: &Reader, bill_id: i64, creator_id: i64) -> Result<V
                             WHERE ro.name IN ('admin', 'super_admin')))
          ORDER BY u.id",
     )?;
-    let _ = bill_id;
     let rows = q.query_map([creator_id], |x| x.get(0))?;
     Ok(rows.collect::<twb_core::rusqlite::Result<_>>()?)
 }
@@ -905,7 +905,7 @@ pub fn send_overdue_notification(
         "Invoice {} is {days_overdue} days overdue",
         bill.invoice_number
     );
-    let base = base_url(tx);
+    let base = base_url(tx)?;
     let url = if base.is_empty() {
         None
     } else {

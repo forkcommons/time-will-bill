@@ -68,7 +68,8 @@ pub async fn quote_available(app: App, event: Event) -> Result<()> {
                 link_url: Some(link),
                 link_text: Some("View Quote".to_owned()),
                 metadata: json!({"quote_id": quote_id}),
-                send_email: true,
+                // The quotes area sends the "New Quote" mail to the contacts itself.
+                send_email: false,
             },
         )?;
         Ok(())

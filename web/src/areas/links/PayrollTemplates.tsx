@@ -1,12 +1,14 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   api,
+  ApiError,
   Badge,
   Button,
   Card,
   ConfirmDelete,
   Data,
   DateText,
+  Dialog,
   ErrorBox,
   Facts,
   Form,
@@ -34,6 +36,7 @@ export default function PayrollTemplates() {
   const client = useQueryClient();
   const toast = useToast();
   const [deleting, setDeleting] = useState<PayrollTemplate | null>(null);
+  const [confirmPush, setConfirmPush] = useState<Values | null>(null);
   const [busy, setBusy] = useState(false);
   const query = useQuery({
     queryKey: ["links", "payroll_templates"],
@@ -162,6 +165,10 @@ export default function PayrollTemplates() {
               await refresh();
               toast(reply.message, { tone: reply.success ? "good" : "bad" });
             } catch (error) {
+              if (error instanceof ApiError && error.code === "payroll_already_pushed") {
+                setConfirmPush(values);
+                return;
+              }
               toast((error as Error).message, { tone: "bad" });
             } finally {
               setBusy(false);
@@ -192,6 +199,38 @@ export default function PayrollTemplates() {
           ))
         )}
       </Stack>
+      <Dialog
+        open={confirmPush !== null}
+        title={t("Push this period again?")}
+        onClose={() => setConfirmPush(null)}
+        actions={
+          <>
+            <Button onClick={() => setConfirmPush(null)}>{t("Cancel")}</Button>
+            <Button
+              variant="danger"
+              disabled={busy}
+              onClick={() => {
+                const values = confirmPush;
+                setConfirmPush(null);
+                if (!values) return;
+                setBusy(true);
+                void api
+                  .post<{ success: boolean; synced: number; message: string }>("/api/v1/payroll-sync", { ...values, confirm: true })
+                  .then(async (reply) => {
+                    await refresh();
+                    toast(reply.message, { tone: reply.success ? "good" : "bad" });
+                  })
+                  .catch((error: unknown) => toast((error as Error).message, { tone: "bad" }))
+                  .finally(() => setBusy(false));
+              }}
+            >
+              {t("Push again")}
+            </Button>
+          </>
+        }
+      >
+        <p>{t("A payroll for this period was already pushed. Push it again only if you are sure.")}</p>
+      </Dialog>
       <ConfirmDelete
         open={deleting !== null}
         title={t("Delete this template?")}

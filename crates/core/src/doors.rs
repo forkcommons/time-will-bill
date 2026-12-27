@@ -902,18 +902,29 @@ async fn login(c: Ctx, headers: HeaderMap, Json(input): Json<Login>) -> Result<R
         }
         (id, two_step)
     } else {
-        let hash = found.as_ref().and_then(|f| f.1.clone());
-        let password = input.password.clone();
-        let right =
-            tokio::task::spawn_blocking(move || auth::verify_password(&password, hash.as_deref()))
-                .await
-                .map_err(Error::internal)?;
+        // The rules of the office sign-in for a local account (shared with the client page).
+        let local = match found.as_ref() {
+            Some((id, hash, active, two_step, provider, is_admin)) => {
+                let account = auth::AccountSignIn {
+                    user_id: *id,
+                    password_hash: hash.as_deref(),
+                    is_active: *active,
+                    auth_provider: provider.as_str(),
+                    two_factor_enabled: *two_step,
+                    is_admin: *is_admin,
+                };
+                auth::check_account_sign_in(&c.app, method, &account, &input.password, None).await?
+            }
+            None => auth::SignInOutcome::Refused,
+        };
         let includes_local = matches!(method, "local" | "both" | "all");
         // Only a local account signs in with a local password. Outside accounts never do.
-        let local_id = found
-            .as_ref()
-            .filter(|f| includes_local && right && f.2 && f.4 == "local")
-            .map(|f| f.0);
+        let local_id = match local {
+            auth::SignInOutcome::SignedIn | auth::SignInOutcome::SecondStep => {
+                found.as_ref().map(|f| f.0)
+            }
+            _ => None,
+        };
         // Another way of signing in (LDAP) may check the name and password.
         let mut outside: Option<i64> = None;
         if let Some(check) = c.app.registry().login_check {
@@ -998,14 +1009,7 @@ async fn login(c: Ctx, headers: HeaderMap, Json(input): Json<Login>) -> Result<R
             return Ok(Json(json!({"second_step": true})).into_response());
         };
         // Never a session with the password alone.
-        let Some(check) = c.app.registry().second_step else {
-            return Err(Error::new(
-                StatusCode::NOT_IMPLEMENTED,
-                "not_available",
-                "This program cannot check the second step yet. Ask your office administrator.",
-            ));
-        };
-        if !c.write(move |tx| check(tx, id, &code)).await? {
+        if !auth::check_second_step_code(&c.app, id, &code).await? {
             return Err(Error::new(
                 StatusCode::UNAUTHORIZED,
                 "wrong_code",

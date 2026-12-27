@@ -110,32 +110,35 @@ async fn handle_one(
             if !payload.is_object() {
                 return (false, "Invalid webhook payload".to_owned());
             }
-            if let Some(secret) = integration
+            // An unsigned webhook is never trusted, also when no secret was configured yet.
+            let secret = integration
                 .config
                 .get("webhook_secret")
                 .and_then(Value::as_str)
-                .filter(|s| !s.is_empty())
-            {
-                let signature = headers
-                    .get("x-hub-signature-256")
-                    .or_else(|| headers.get("x-atlassian-webhook-signature"))
-                    .or_else(|| headers.get("x-hub-signature"))
-                    .unwrap_or("")
-                    .trim();
-                if signature.is_empty() {
-                    return (false, "Webhook signature required".to_owned());
-                }
-                let hash = if let Some(rest) = signature.strip_prefix("sha256=") {
-                    rest
-                } else if let Some((_, rest)) = signature.split_once('=') {
-                    rest.trim()
-                } else {
-                    signature
-                };
-                let expected = crate::slack::hmac_hex(secret, raw_body);
-                if !crate::slack::constant_eq(&expected, hash) {
-                    return (false, "Webhook signature verification failed".to_owned());
-                }
+                .map(str::trim)
+                .unwrap_or("");
+            if secret.is_empty() {
+                return (false, "Webhook secret not configured".to_owned());
+            }
+            let signature = headers
+                .get("x-hub-signature-256")
+                .or_else(|| headers.get("x-atlassian-webhook-signature"))
+                .or_else(|| headers.get("x-hub-signature"))
+                .unwrap_or("")
+                .trim();
+            if signature.is_empty() {
+                return (false, "Webhook signature required".to_owned());
+            }
+            let hash = if let Some(rest) = signature.strip_prefix("sha256=") {
+                rest
+            } else if let Some((_, rest)) = signature.split_once('=') {
+                rest.trim()
+            } else {
+                signature
+            };
+            let expected = crate::slack::hmac_hex(secret, raw_body);
+            if !crate::slack::constant_eq(&expected, hash) {
+                return (false, "Webhook signature verification failed".to_owned());
             }
             let event = payload
                 .get("webhookEvent")

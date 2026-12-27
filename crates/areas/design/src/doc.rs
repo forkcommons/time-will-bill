@@ -151,13 +151,34 @@ pub fn document_date_pattern(format: &str) -> &'static str {
     }
 }
 
+/// True when chrono can print a date with this strftime pattern without an error.
+pub fn valid_date_format(pattern: &str) -> bool {
+    use chrono::format::{Item, StrftimeItems};
+    StrftimeItems::new(pattern).all(|item| !matches!(item, Item::Error))
+}
+
 /// The date text a design prints: the template's strftime format, else the office format.
+/// The factory default `%d.%m.%Y` counts as unset, as the old program did.
 pub fn date_pattern(r: &Reader, template_format: Option<&str>) -> Result<String> {
-    if let Some(fmt) = template_format.map(str::trim).filter(|f| !f.is_empty()) {
+    if let Some(fmt) = template_format
+        .map(str::trim)
+        .filter(|f| !f.is_empty() && *f != "%d.%m.%Y")
+        && valid_date_format(fmt)
+    {
         return Ok(fmt.to_owned());
     }
     let office: String = r.setting("date_format")?;
     Ok(document_date_pattern(&office).to_owned())
+}
+
+/// A date printed with a safe pattern: a stored pattern that chrono rejects falls back.
+fn formatted(date: Date, pattern: &str) -> String {
+    let safe = if valid_date_format(pattern) {
+        pattern
+    } else {
+        "%Y-%m-%d"
+    };
+    date.format(safe)
 }
 
 fn seller(r: &Reader, inv: &InvoiceRow) -> Result<(Party, Option<String>)> {
@@ -487,8 +508,10 @@ fn attachments(r: &Reader, inv: &InvoiceRow) -> Result<Vec<(String, Option<Strin
 fn status_of(text: &str) -> Option<BillStatus> {
     match text {
         "draft" => Some(BillStatus::Draft),
+        "sent" => Some(BillStatus::Sent),
         "paid" => Some(BillStatus::Paid),
         "overdue" => Some(BillStatus::Overdue),
+        "cancelled" => Some(BillStatus::Cancelled),
         "written_off" => Some(BillStatus::WrittenOff),
         _ => None,
     }
@@ -522,17 +545,21 @@ pub fn collect(r: &Reader, id: i64, date_format: &str, as_sent: bool) -> Result<
     let money = |v: Dec4| money(v, decimals);
     let (from, logo) = seller(r, &inv)?;
     let mut doc = BillDoc::invoice(inv.display_number(), from.clone(), buyer(r, &inv)?);
-    doc.issue_date = inv.issue_date.format(date_format);
-    doc.due_date = Some(inv.due_date.format(date_format));
+    doc.issue_date = formatted(inv.issue_date, date_format);
+    doc.due_date = Some(formatted(inv.due_date, date_format));
     doc.currency = inv.currency_code.clone();
-    doc.status = status_of(&inv.status);
+    doc.status = if as_sent && inv.status == "draft" {
+        None
+    } else {
+        status_of(&inv.status)
+    };
     doc.raw_number = Some(inv.invoice_number.clone());
     doc.issue_date_iso = Some(inv.issue_date.to_string());
     doc.due_date_iso = Some(inv.due_date.to_string());
     doc.payment_date_iso = inv.payment_date.map(|d| d.to_string());
     doc.payment_date = inv
         .payment_date
-        .map(|d| d.format(date_format))
+        .map(|d| formatted(d, date_format))
         .filter(|t| !t.is_empty());
     doc.payment_method = inv.payment_method.clone().filter(|s| !s.trim().is_empty());
     doc.payment_status = Some(inv.payment_status.clone());
@@ -542,11 +569,11 @@ pub fn collect(r: &Reader, id: i64, date_format: &str, as_sent: bool) -> Result<
         .filter(|s| !s.trim().is_empty());
     doc.payment_notes = inv.payment_notes.clone().filter(|s| !s.trim().is_empty());
     let office_zone = r.office_zone()?;
-    doc.created_at = Some(inv.created_at.date_in(office_zone).format(date_format));
-    doc.updated_at = Some(inv.updated_at.date_in(office_zone).format(date_format));
+    doc.created_at = Some(formatted(inv.created_at.date_in(office_zone), date_format));
+    doc.updated_at = Some(formatted(inv.updated_at.date_in(office_zone), date_format));
     let today = r.today()?;
     doc.today_iso = Some(today.to_string());
-    doc.today = Some(today.format(date_format));
+    doc.today = Some(formatted(today, date_format));
     if let Some(project) = inv.project_id {
         doc.project_id = Some(project);
         doc.project = r
@@ -627,12 +654,19 @@ pub fn collect(r: &Reader, id: i64, date_format: &str, as_sent: bool) -> Result<
             continue;
         }
         let second = row.kind == math::Kind::Second;
+        let mut taxable = Dec4::ZERO;
+        for line in &totals.tax_lines {
+            if line.kind == row.kind && line.rate == row.rate {
+                taxable = taxable.add(line.taxable)?;
+            }
+        }
         doc.taxes.push(TaxLine {
             label: second.then(|| doc.labels.second_tax.clone()),
             rate: Some(twb_taxes::words::rate_text(row.rate)),
             amount: money(row.amount),
-            taxable: None,
+            taxable: Some(money(taxable)),
             compound: row.compound,
+            kind: Some(if second { "second" } else { "first" }.to_owned()),
         });
     }
     doc.total = money(inv.total_amount);
@@ -774,11 +808,11 @@ pub fn sample(date_format: &str, today: Date) -> (BillDoc, Option<String>) {
         },
     );
     doc.raw_number = Some("SAMPLE-0001".into());
-    doc.issue_date = today.format(date_format);
+    doc.issue_date = formatted(today, date_format);
     doc.issue_date_iso = Some(today.to_string());
-    doc.due_date = Some(today.add_days(30).format(date_format));
+    doc.due_date = Some(formatted(today.add_days(30), date_format));
     doc.due_date_iso = Some(today.add_days(30).to_string());
-    doc.today = Some(today.format(date_format));
+    doc.today = Some(formatted(today, date_format));
     doc.today_iso = Some(today.to_string());
     doc.currency = "EUR".into();
     doc.status = Some(BillStatus::Draft);
@@ -808,7 +842,8 @@ pub fn sample(date_format: &str, today: Date) -> (BillDoc, Option<String>) {
         rate: Some("20".into()),
         amount: money(tax, 2),
         compound: false,
-        taxable: None,
+        taxable: Some(money(subtotal, 2)),
+        kind: Some("first".into()),
     });
     doc.total = money(total, 2);
     doc.outstanding = Some(money(total, 2));

@@ -41,12 +41,12 @@ fn add_group(map: &mut BTreeMap<String, StatGroup>, key: String, amount: Dec4) -
     Ok(())
 }
 
-/// `GET /api/v1/payments/stats`: the old `/api/payments/stats`.
+/// `GET /api/v1/payments/stats`: the old `/api/payments/stats`, with the same scope as the
+/// payment list (admin or the bill's creator) and its filters.
 pub fn payment_stats(
     r: &Reader,
     user: &User,
-    date_from: Option<Date>,
-    date_to: Option<Date>,
+    filter: &crate::store::ListFilter,
 ) -> Result<PaymentStats> {
     let mut sql = String::from(
         "SELECT p.amount, coalesce(p.gateway_fee, 0), coalesce(p.net_amount, p.amount), p.status,
@@ -55,15 +55,26 @@ pub fn payment_stats(
     );
     let mut values: Vec<Sql> = Vec::new();
     if !user.is_admin {
-        sql.push_str(&format!(" AND {}", user_payment_scope()));
-        values.push(Sql::Integer(user.id));
+        sql.push_str(" AND i.created_by = ?");
         values.push(Sql::Integer(user.id));
     }
-    if let Some(from) = date_from {
+    if let Some(status) = filter.status.as_deref().filter(|s| !s.trim().is_empty()) {
+        sql.push_str(" AND p.status = ?");
+        values.push(Sql::Text(status.trim().to_owned()));
+    }
+    if let Some(method) = filter.method.as_deref().filter(|s| !s.trim().is_empty()) {
+        sql.push_str(" AND p.method = ?");
+        values.push(Sql::Text(method.trim().to_owned()));
+    }
+    if let Some(invoice_id) = filter.invoice_id {
+        sql.push_str(" AND p.invoice_id = ?");
+        values.push(Sql::Integer(invoice_id));
+    }
+    if let Some(from) = filter.date_from {
         sql.push_str(" AND p.payment_date >= ?");
         values.push(Sql::Text(from.to_string()));
     }
-    if let Some(to) = date_to {
+    if let Some(to) = filter.date_to {
         sql.push_str(" AND p.payment_date <= ?");
         values.push(Sql::Text(to.to_string()));
     }
