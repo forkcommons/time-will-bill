@@ -20,4 +20,13 @@ ts-rs.workspace = true
 [dev-dependencies]
 twb-core = { workspace = true, features = ["testing"] }
 twb-settings = { path = "../settings" }
+twb-bills = { path = "../bills" }
+twb-users = { path = "../users" }
+twb-taxes = { path = "../taxes" }
+twb-entities = { path = "../entities" }
+twb-approvals = { path = "../approvals" }
+twb-clients = { path = "../clients" }
+twb-prices = { path = "../prices" }
+twb-expenses = { path = "../expenses" }
+twb-stock = { path = "../stock" }
 tokio.workspace = true

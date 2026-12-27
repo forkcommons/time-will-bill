@@ -1006,5 +1006,89 @@
     "old": "10.00",
     "new": "0.00",
     "reason": "MONEY.md line 11: a cancelled or written-off bill owes nothing, its outstanding amount is 0; its stored totals stay as printed."
+  },
+  {
+    "scenario": "prepaid_cancel_release",
+    "path": "report.clients[0].estimated_total_cost",
+    "old": "900.00",
+    "new": "500.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_cancel_release",
+    "path": "report.projects[0].budget_consumed_amount",
+    "old": "900.00",
+    "new": "500.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_cancel_release",
+    "path": "report.projects[0].estimated_cost",
+    "old": "900.00",
+    "new": "500.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_cancel_release",
+    "path": "report.projects[0].total_project_value",
+    "old": "900.00",
+    "new": "500.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_full_partial",
+    "path": "report.clients[0].estimated_total_cost",
+    "old": "2300.00",
+    "new": "900.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_full_partial",
+    "path": "report.projects[0].budget_consumed_amount",
+    "old": "2300.00",
+    "new": "900.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_full_partial",
+    "path": "report.projects[0].estimated_cost",
+    "old": "2300.00",
+    "new": "900.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_full_partial",
+    "path": "report.projects[0].total_project_value",
+    "old": "2300.00",
+    "new": "900.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_reset_cross_month",
+    "path": "report.clients[0].estimated_total_cost",
+    "old": "400.00",
+    "new": "100.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_reset_cross_month",
+    "path": "report.projects[0].budget_consumed_amount",
+    "old": "400.00",
+    "new": "100.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_reset_cross_month",
+    "path": "report.projects[0].estimated_cost",
+    "old": "400.00",
+    "new": "100.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_reset_cross_month",
+    "path": "report.projects[0].total_project_value",
+    "old": "400.00",
+    "new": "100.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
   }
 ]

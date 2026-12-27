@@ -1,7 +1,7 @@
 //! Builds the bill data (`BillDoc`) that the PDF crate prints from the bill tables.
 
 use twb_core::rusqlite::OptionalExtension;
-use twb_core::{Date, Dec4, Reader, Result};
+use twb_core::{Date, Dec4, Instant, Reader, Result};
 use twb_entities::store::{BuyerSnapshot, SellerSnapshot};
 use twb_pdf::{
     AmountLine, BillDoc, BillLine, BillStatus, ImageData, Party, PaymentQr, ProjectInfo, TaxLine,
@@ -42,6 +42,13 @@ struct InvoiceRow {
     terms: Option<String>,
     attach_receipts: bool,
     attach_bills: bool,
+    payment_date: Option<Date>,
+    payment_method: Option<String>,
+    payment_reference: Option<String>,
+    payment_notes: Option<String>,
+    payment_status: String,
+    created_at: Instant,
+    updated_at: Instant,
 }
 
 impl InvoiceRow {
@@ -64,7 +71,9 @@ fn load_invoice(r: &Reader, id: i64) -> Result<InvoiceRow> {
                 vat_category, seller_snapshot, buyer_snapshot, currency_code, subtotal, tax_rate,
                 tax_amount, tax2_rate, tax2_compound, tax2_amount, total_amount,
                 coalesce(discount_percent, 0), coalesce(discount_amount, 0), coalesce(amount_paid, 0),
-                coalesce(late_fee_amount, 0), notes, terms, attach_receipts, attach_bills
+                coalesce(late_fee_amount, 0), notes, terms, attach_receipts, attach_bills,
+                payment_date, payment_method, payment_reference, payment_notes,
+                coalesce(payment_status, 'unpaid'), created_at, updated_at
          FROM invoices WHERE id = ?1",
         [id],
         |row| {
@@ -101,6 +110,13 @@ fn load_invoice(r: &Reader, id: i64) -> Result<InvoiceRow> {
                 terms: row.get(29)?,
                 attach_receipts: row.get(30)?,
                 attach_bills: row.get(31)?,
+                payment_date: row.get(32)?,
+                payment_method: row.get(33)?,
+                payment_reference: row.get(34)?,
+                payment_notes: row.get(35)?,
+                payment_status: row.get(36)?,
+                created_at: row.get(37)?,
+                updated_at: row.get(38)?,
             })
         },
     )?)
@@ -164,10 +180,13 @@ fn seller(r: &Reader, inv: &InvoiceRow) -> Result<(Party, Option<String>)> {
         return Ok((party, some(snapshot.logo_filename)));
     }
     let text = |key: &str| r.setting::<String>(key);
+    let tax_id = some(text("company_tax_id")?);
     let party = Party {
         name: text("company_name")?,
         address: text("company_address")?,
-        tax_id: some(text("company_tax_id")?),
+        tax_id: tax_id.clone(),
+        vat_number: tax_id.clone(),
+        registration_number: tax_id,
         email: some(text("company_email")?),
         phone: some(text("company_phone")?),
         website: some(text("company_website")?),
@@ -178,7 +197,48 @@ fn seller(r: &Reader, inv: &InvoiceRow) -> Result<(Party, Option<String>)> {
     Ok((party, some(text("company_logo_filename")?)))
 }
 
+/// The client's own fields the buyer block uses next to the bill's snapshot: phone,
+/// contact person and the custom field `bank_details`.
+fn client_extra(
+    r: &Reader,
+    client_id: i64,
+) -> Result<(Option<String>, Option<String>, Option<String>)> {
+    let row = r
+        .query_row(
+            "SELECT phone, contact_person, custom_fields FROM clients WHERE id = ?1",
+            [client_id],
+            |row| {
+                Ok((
+                    row.get::<_, Option<String>>(0)?,
+                    row.get::<_, Option<String>>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                ))
+            },
+        )
+        .optional()?;
+    let Some((phone, contact, custom)) = row else {
+        return Ok((None, None, None));
+    };
+    let bank = custom
+        .as_deref()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(text).ok())
+        .and_then(|value| {
+            value
+                .get("bank_details")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+        });
+    Ok((
+        some(phone.unwrap_or_default()),
+        some(contact.unwrap_or_default()),
+        bank,
+    ))
+}
+
 fn buyer(r: &Reader, inv: &InvoiceRow) -> Result<Party> {
+    let (phone, contact_person, bank_details) = client_extra(r, inv.client_id)?;
     if let Some(snapshot) = inv
         .buyer_snapshot
         .as_deref()
@@ -191,6 +251,9 @@ fn buyer(r: &Reader, inv: &InvoiceRow) -> Result<Party> {
             registration_number: some(snapshot.registration_number),
             country: some(snapshot.country),
             email: some(snapshot.email),
+            phone,
+            contact_person,
+            bank_details,
             ..Party::default()
         });
     }
@@ -212,7 +275,7 @@ fn buyer(r: &Reader, inv: &InvoiceRow) -> Result<Party> {
             },
         )
         .optional()?;
-    let (name, address, email, vat, cf, country, phone) = client.unwrap_or_default();
+    let (name, address, email, vat, cf, country, client_phone) = client.unwrap_or_default();
     Ok(Party {
         name: if inv.client_name.trim().is_empty() {
             name
@@ -223,9 +286,15 @@ fn buyer(r: &Reader, inv: &InvoiceRow) -> Result<Party> {
         email: inv.client_email.clone().or(email),
         vat_number: vat.or(cf),
         country,
-        phone,
+        phone: inv_phone(phone, client_phone),
+        contact_person,
+        bank_details,
         ..Party::default()
     })
+}
+
+fn inv_phone(from_extra: Option<String>, from_client: Option<String>) -> Option<String> {
+    some(from_extra.unwrap_or_default()).or_else(|| some(from_client.unwrap_or_default()))
 }
 
 fn payment_details(r: &Reader, inv: &InvoiceRow, seller: &Party) -> Result<Option<String>> {
@@ -377,6 +446,18 @@ pub struct Collected {
     pub doc: BillDoc,
     pub logo: Option<String>,
     pub attachments: Vec<(String, Option<String>)>,
+    pub pictures: Vec<DecorPicture>,
+}
+
+/// A decorative picture on the bill page (old `invoice_images`).
+pub struct DecorPicture {
+    pub file_path: String,
+    pub original_filename: String,
+    pub position_x: Dec4,
+    pub position_y: Dec4,
+    pub width: Option<Dec4>,
+    pub height: Option<Dec4>,
+    pub opacity: Dec4,
 }
 
 fn attachments(r: &Reader, inv: &InvoiceRow) -> Result<Vec<(String, Option<String>)>> {
@@ -445,7 +526,29 @@ pub fn collect(r: &Reader, id: i64, date_format: &str, as_sent: bool) -> Result<
     doc.due_date = Some(inv.due_date.format(date_format));
     doc.currency = inv.currency_code.clone();
     doc.status = status_of(&inv.status);
+    doc.raw_number = Some(inv.invoice_number.clone());
+    doc.issue_date_iso = Some(inv.issue_date.to_string());
+    doc.due_date_iso = Some(inv.due_date.to_string());
+    doc.payment_date_iso = inv.payment_date.map(|d| d.to_string());
+    doc.payment_date = inv
+        .payment_date
+        .map(|d| d.format(date_format))
+        .filter(|t| !t.is_empty());
+    doc.payment_method = inv.payment_method.clone().filter(|s| !s.trim().is_empty());
+    doc.payment_status = Some(inv.payment_status.clone());
+    doc.payment_reference = inv
+        .payment_reference
+        .clone()
+        .filter(|s| !s.trim().is_empty());
+    doc.payment_notes = inv.payment_notes.clone().filter(|s| !s.trim().is_empty());
+    let office_zone = r.office_zone()?;
+    doc.created_at = Some(inv.created_at.date_in(office_zone).format(date_format));
+    doc.updated_at = Some(inv.updated_at.date_in(office_zone).format(date_format));
+    let today = r.today()?;
+    doc.today_iso = Some(today.to_string());
+    doc.today = Some(today.format(date_format));
     if let Some(project) = inv.project_id {
+        doc.project_id = Some(project);
         doc.project = r
             .query_row(
                 "SELECT name, code, description, billing_ref FROM projects WHERE id = ?1",
@@ -539,12 +642,13 @@ pub fn collect(r: &Reader, id: i64, date_format: &str, as_sent: bool) -> Result<
             amount: money(inv.late_fee_amount),
         });
     }
+    let open = inv
+        .total_amount
+        .add(inv.late_fee_amount)?
+        .sub(inv.amount_paid)?
+        .sub(credited(r, inv.id)?)?;
+    doc.outstanding = Some(money(open));
     if !inv.amount_paid.is_zero() {
-        let open = inv
-            .total_amount
-            .add(inv.late_fee_amount)?
-            .sub(inv.amount_paid)?
-            .sub(credited(r, inv.id)?)?;
         doc.amount_paid = Some(AmountLine {
             label: None,
             amount: money(inv.amount_paid),
@@ -562,12 +666,41 @@ pub fn collect(r: &Reader, id: i64, date_format: &str, as_sent: bool) -> Result<
         doc.payment_qr = Some(qr);
     }
     doc.notes = inv.notes.clone().filter(|n| !n.trim().is_empty());
-    doc.terms = inv.terms.clone().filter(|t| !t.trim().is_empty());
+    doc.terms = inv
+        .terms
+        .clone()
+        .filter(|t| !t.trim().is_empty())
+        .or_else(|| {
+            r.setting::<String>("invoice_terms")
+                .ok()
+                .map(|t| t.trim().to_owned())
+                .filter(|t| !t.is_empty())
+        });
     Ok(Collected {
         doc,
         logo,
         attachments: attachments(r, &inv)?,
+        pictures: pictures(r, &inv)?,
     })
+}
+
+fn pictures(r: &Reader, inv: &InvoiceRow) -> Result<Vec<DecorPicture>> {
+    let mut q = r.prepare(
+        "SELECT file_path, original_filename, position_x, position_y, width, height, opacity
+         FROM invoice_images WHERE invoice_id = ?1 ORDER BY z_index ASC, uploaded_at ASC, id ASC",
+    )?;
+    let rows = q.query_map([inv.id], |row| {
+        Ok(DecorPicture {
+            file_path: row.get(0)?,
+            original_filename: row.get(1)?,
+            position_x: row.get(2)?,
+            position_y: row.get(3)?,
+            width: row.get(4)?,
+            height: row.get(5)?,
+            opacity: row.get(6)?,
+        })
+    })?;
+    Ok(rows.collect::<twb_core::rusqlite::Result<_>>()?)
 }
 
 /// EPC QR from "IBAN: ..." and "BIC: ..." lines in the payment details.
@@ -640,8 +773,13 @@ pub fn sample(date_format: &str, today: Date) -> (BillDoc, Option<String>) {
             ..Party::default()
         },
     );
+    doc.raw_number = Some("SAMPLE-0001".into());
     doc.issue_date = today.format(date_format);
+    doc.issue_date_iso = Some(today.to_string());
     doc.due_date = Some(today.add_days(30).format(date_format));
+    doc.due_date_iso = Some(today.add_days(30).to_string());
+    doc.today = Some(today.format(date_format));
+    doc.today_iso = Some(today.to_string());
     doc.currency = "EUR".into();
     doc.status = Some(BillStatus::Draft);
     let mut subtotal = Dec4::ZERO;
@@ -673,6 +811,7 @@ pub fn sample(date_format: &str, today: Date) -> (BillDoc, Option<String>) {
         taxable: None,
     });
     doc.total = money(total, 2);
+    doc.outstanding = Some(money(total, 2));
     doc.notes = Some("Services under the agreement of 1 January 2026".into());
     doc.terms = Some("Payment within 30 days.".into());
     doc.payment_details = Some("IBAN: GB29 NWBK 6016 1331 9268 19\nBIC: NWBKGB2L".into());

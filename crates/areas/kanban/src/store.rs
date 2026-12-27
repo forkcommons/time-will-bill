@@ -905,6 +905,16 @@ pub fn board(r: &Reader, user: &User, project_ids: &[i64], user_ids: &[i64]) -> 
         None
     };
     let columns = columns_with_global_fallback(r, column_project)?;
+    let complete_keys: HashSet<String> = {
+        let mut set: HashSet<String> = ["done".to_owned()].into_iter().collect();
+        let mut q = r.prepare(
+            "SELECT \"key\" FROM kanban_columns WHERE is_active = 1 AND is_complete_state = 1",
+        )?;
+        for row in q.query_map([], |row| row.get::<_, String>(0))? {
+            set.insert(row?);
+        }
+        set
+    };
 
     let mut clauses: Vec<String> = Vec::new();
     let mut values: Vec<SqlValue> = Vec::new();
@@ -915,6 +925,13 @@ pub fn board(r: &Reader, user: &User, project_ids: &[i64], user_ids: &[i64]) -> 
         );
         values.push(SqlValue::Integer(user.id));
         values.push(SqlValue::Integer(user.id));
+    } else {
+        // As the task list: a person with view_all_tasks sees only the tasks of the projects
+        // they may open.
+        let condition = user.scope(r)?.projects("t.project_id");
+        if condition != "1=1" {
+            clauses.push(condition);
+        }
     }
     if !project_ids.is_empty() {
         clauses.push(format!(
@@ -993,7 +1010,7 @@ pub fn board(r: &Reader, user: &User, project_ids: &[i64], user_ids: &[i64]) -> 
     for t in tasks.drain(..) {
         let total = twb_tasks::rules::hours(t.11)?;
         let progress = twb_tasks::rules::progress_percentage(total, t.9)?;
-        let closed = t.6 == "done" || t.6 == "cancelled";
+        let closed = complete_keys.contains(&t.6) || t.6 == "cancelled";
         let mine = assignees.remove(&t.0).unwrap_or_default();
         out.push(BoardTask {
             id: t.0,

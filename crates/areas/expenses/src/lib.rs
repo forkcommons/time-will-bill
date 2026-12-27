@@ -98,7 +98,10 @@ pub fn area() -> Area {
             )
             .post(
                 "/api/v1/expenses",
-                Need::signed_in().shows(OWN_MONEY).token("write:expenses"),
+                Need::signed_in()
+                    .shows(OWN_MONEY)
+                    .takes(OWN_MONEY)
+                    .token("write:expenses"),
                 api::create,
             )
             .get(
@@ -163,12 +166,18 @@ pub fn area() -> Area {
             )
             .put(
                 "/api/v1/expenses/{id}",
-                Need::signed_in().shows(OWN_MONEY).token("write:expenses"),
+                Need::signed_in()
+                    .shows(OWN_MONEY)
+                    .takes(OWN_MONEY)
+                    .token("write:expenses"),
                 api::update,
             )
             .patch(
                 "/api/v1/expenses/{id}",
-                Need::signed_in().shows(OWN_MONEY).token("write:expenses"),
+                Need::signed_in()
+                    .shows(OWN_MONEY)
+                    .takes(OWN_MONEY)
+                    .token("write:expenses"),
                 api::update,
             )
             .delete(

@@ -1104,3 +1104,10 @@ F06242,screen:/invoices/:id,
 F06249,screen:/invoices/new,
 F06572,test:twb-prices::the_invoice_total_is_converted_into_every_active_currency,
 F06596,route:GET /api/v1/invoices/{id}/export/csv;test:twb-bills::one_bill_exports_as_an_excel_file,
+F06517,test:twb-design::saved_builtin_copied_uploaded_and_checked_templates,InvoiceHtmlTemplate.active
+F06518,test:twb-design::saved_builtin_copied_uploaded_and_checked_templates,InvoiceHtmlTemplate.free_name
+F06519,column:invoice_html_templates.deleted_at;test:twb-design::saved_builtin_copied_uploaded_and_checked_templates,InvoiceHtmlTemplate.is_deleted
+F06520,test:twb-design::saved_builtin_copied_uploaded_and_checked_templates,InvoiceHtmlTemplate.name_taken
+F06521,route:GET /api/v1/invoice-look-templates/{id};test:twb-design::saved_builtin_copied_uploaded_and_checked_templates,InvoiceHtmlTemplate.ref
+F06522,test:twb-design::saved_builtin_copied_uploaded_and_checked_templates,InvoiceHtmlTemplate.save_version
+F06523,test:twb-design::saved_builtin_copied_uploaded_and_checked_templates,InvoiceHtmlTemplate.version_number
