@@ -13,7 +13,7 @@ export async function seed(o: WalkOffice) {
     iban: "DE89370400440532013000",
     bank_name: "Walk Bank",
     details_text: "IBAN: {IBAN}",
-  }, "account", "id");
+  }, "payment_account", "id");
   const series = await o.make("the number series", `/api/v1/legal-entities/${entity}/series`, {
     client_id: o.ids.client2,
     number_format: "WALK-{SEQ}",
@@ -25,7 +25,7 @@ export async function seed(o: WalkOffice) {
         legal_name: "Walk Client Entity Ltd",
         country: "GB",
         vat_number: "GB000000000",
-      }, "legal_entity", "id")
+      }, "client_entity", "id")
     : null;
   o.sample("/legal-entities/1", entity);
   o.sample("/legal-entities/1/accounts/new", entity);
