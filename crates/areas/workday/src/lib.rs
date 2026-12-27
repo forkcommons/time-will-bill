@@ -148,6 +148,7 @@ pub fn area() -> Area {
             15 * 60,
             notify::check_working_time_limits,
         ))
+        .listen("timesheet_period.closed", store::on_timesheet_period_closed)
 }
 
 twb_core::export_types!(
