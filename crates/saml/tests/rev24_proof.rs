@@ -182,7 +182,7 @@ fn rev24_unpadded_and_line_broken_base64_ecdsa_answer_is_read() {
     let mut broken_padded = String::new();
     for (index, chunk) in padded.as_bytes().chunks(40).enumerate() {
         if index > 0 {
-            broken_padded.push_str("\n");
+            broken_padded.push('\n');
         }
         broken_padded.push_str(std::str::from_utf8(chunk).expect("base64 text"));
     }
