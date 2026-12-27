@@ -306,6 +306,19 @@ pub async fn list(
     Ok(Json(reply))
 }
 
+/// `GET /api/v1/clients/{id}/email-threads`: the synced mail threads linked to this client (old
+/// `EmailSyncService.threads_for_client`).
+pub async fn client_email_threads(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
+    let user = c.user()?;
+    let threads = c
+        .read(move |r| {
+            let _ = store::visible_client(r, &user, id)?;
+            store::client_email_threads(r, id, 20)
+        })
+        .await?;
+    Ok(Json(json!({"email_threads": threads})))
+}
+
 pub async fn get(c: Ctx, Path(id): Path<i64>) -> Result<Json<ClientDetail>> {
     let user = c.user()?;
     let detail = c
@@ -509,6 +522,10 @@ pub async fn bulk_status(c: Ctx, Json(input): Json<BulkStatusInput>) -> Result<J
     }
     let status = ClientStatus::parse(&input.new_status)
         .map_err(|_| Error::field("new_status", "Invalid status"))?;
+    if status == ClientStatus::Archived {
+        // The old bulk-status screen offered only active and inactive.
+        return Err(Error::field("new_status", "Invalid status"));
+    }
     let ids = input.client_ids;
     let result = c
         .write(move |tx| store::bulk_status(tx, &user, &ids, status))

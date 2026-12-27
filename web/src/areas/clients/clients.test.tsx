@@ -61,6 +61,13 @@ it("shows the client with contacts, projects, notes and attachments", async () =
   expect(screen.getByRole("link", { name: "Acme Ltd" }).getAttribute("href")).toBe("/clients/1/legal-entities/1");
 });
 
+it("shows the synced email threads on the client page", async () => {
+  show(<Detail />, "/clients/1", "/clients/:id");
+  expect(await screen.findByText("Synced Emails")).toBeTruthy();
+  expect(await screen.findByText("Invoice question")).toBeTruthy();
+  expect(await screen.findByText("gmail")).toBeTruthy();
+});
+
 it("adds a note on the client page", async () => {
   show(<Detail />, "/clients/1", "/clients/:id");
   fireEvent.click(await screen.findByRole("button", { name: "Add Note" }));

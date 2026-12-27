@@ -2,7 +2,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { mockFetch } from "../../../mock/handle.ts";
+import { mockFetch, ok, type MockRoute } from "../../../mock/handle.ts";
+import Customization from "./Customization.tsx";
 import Dashboard from "./Dashboard.tsx";
 import Survey from "./Survey.tsx";
 import { mock } from "./mock.ts";
@@ -66,4 +67,48 @@ it("takes the portal colours and fonts from the customization and refuses unsafe
   const bad = portalStyle("", { primary_color: "red; background: url(https://example.test/x)", heading_font: "Lato; } body { display: none" });
   expect(bad["--portal-primary-color"]).toBeUndefined();
   expect(bad["--display"]).toBeUndefined();
+});
+
+it("names the line of a saved custom look that is not allowed and refuses to save it", async () => {
+  const routes: MockRoute[] = mock().map((route) => {
+    if (route[0] === "GET" && route[1] === "/api/v1/clients/:id/portal-customization") {
+      const answer = route[2];
+      return [
+        "GET",
+        route[1],
+        (input) => {
+          const reply = answer(input);
+          const body = reply.body as { client: unknown; customization: Record<string, unknown> };
+          return ok({
+            ...body,
+            customization: {
+              ...body.customization,
+              custom_css: ".a { color: red }\n\n.b { position: fixed }",
+            },
+          });
+        },
+      ];
+    }
+    return route;
+  });
+  vi.stubGlobal("fetch", mockFetch(routes));
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <RouterProvider
+        router={createMemoryRouter([{ path: "/clients/:id/portal-customization", element: <Customization /> }], {
+          initialEntries: ["/clients/1/portal-customization"],
+        })}
+      />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("The custom style is not used as it is")).toBeTruthy();
+  expect(
+    await screen.findByText('Line 3: the position value "fixed" could cover the whole screen and is not allowed.'),
+  ).toBeTruthy();
+  expect((screen.getByLabelText(/Custom CSS/) as HTMLTextAreaElement).value).toContain("position: fixed");
+  fireEvent.click(screen.getByRole("button", { name: "Save Customization" }));
+  expect(await screen.findByText("Some entries are not right. Please check them.")).toBeTruthy();
+  expect(
+    (await screen.findAllByText('Line 3: the position value "fixed" could cover the whole screen and is not allowed.')).length,
+  ).toBeGreaterThan(1);
 });

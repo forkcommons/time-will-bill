@@ -534,6 +534,7 @@ async fn the_queue_is_sent_by_smtp() {
     app.write(move |tx| {
         tx.set_setting("mail_enabled", "true")?;
         tx.set_setting("mail_server", "127.0.0.1")?;
+        tx.set_setting("allow_private_addresses", "true")?;
         tx.set_setting("mail_port", &port.to_string())?;
         tx.set_setting("mail_use_tls", "false")?;
         tx.set_setting("mail_default_sender", "office@example.test")?;
@@ -556,6 +557,44 @@ async fn the_queue_is_sent_by_smtp() {
         "{got}"
     );
     assert_eq!(mail::send_queue(&app).await.unwrap(), 0);
+    drop(app);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn a_mail_server_with_a_private_address_needs_the_private_setting() {
+    let dir = std::env::temp_dir().join(format!("twb-smtp-guard-{}", std::process::id()));
+    let app = App::open(
+        Options {
+            data_dir: dir.clone(),
+            trusted_proxies: vec![],
+        },
+        vec![],
+    )
+    .await
+    .unwrap();
+    app.write(|tx| {
+        tx.set_setting("mail_enabled", "true")?;
+        tx.set_setting("mail_server", "127.0.0.1")?;
+        tx.set_setting("mail_use_tls", "false")?;
+        tx.set_setting("mail_default_sender", "office@example.test")?;
+        Ok(())
+    })
+    .await
+    .unwrap();
+    let mail = Mail::to("someone@example.test", "Your bill", "See the file.");
+    let refused = mail::send_now(&app, &mail).await;
+    let err = refused.expect_err("a private mail server is refused without the setting");
+    assert_eq!(err.code, "private_address", "{}", err.message);
+    app.write(|tx| {
+        tx.set_setting("mail_server", "localhost")?;
+        Ok(())
+    })
+    .await
+    .unwrap();
+    let refused = mail::send_now(&app, &mail).await;
+    let err = refused.expect_err("localhost is a private address too");
+    assert_eq!(err.code, "private_address", "{}", err.message);
     drop(app);
     let _ = std::fs::remove_dir_all(dir);
 }

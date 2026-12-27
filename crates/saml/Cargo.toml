@@ -12,7 +12,6 @@ publish = false
 # no OpenSSL, no xmlsec1, no PKCS#11, no post-quantum, no legacy algorithms.
 saml-rs = { version = "=0.11.0", default-features = false, features = ["crypto-rustcrypto", "serde"] }
 thiserror = "2"
-
-[dev-dependencies]
-base64 = "0.23"
+base64.workspace = true
 flate2 = "1"
+roxmltree = "0.21"

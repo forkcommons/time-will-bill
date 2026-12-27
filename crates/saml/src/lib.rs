@@ -10,8 +10,9 @@
 //! asks the caller for a one-use store.
 //!
 //! Security policy (all responses):
-//! - XML signatures: RSA-SHA256/384/512, SHA-256/384/512 digests, exclusive
-//!   canonicalization, RSA keys of at least 2048 bits. SHA-1 is refused.
+//! - XML signatures: RSA-SHA256/384/512 or ECDSA-SHA256/384/512 (P-256,
+//!   P-384, P-521), SHA-256/384/512 digests, exclusive canonicalization.
+//!   RSA keys of at least 2048 bits. SHA-1 and every other algorithm are refused.
 //! - A signature on the Response or on the Assertion is accepted. When
 //!   [`Settings::want_assertions_signed`] is true (the old default), each
 //!   assertion must have its own signature.
@@ -69,12 +70,105 @@ pub(crate) struct Context {
     pub(crate) sp_slo: Option<saml_rs::EndpointUrl>,
 }
 
+/// The XML-DSig namespace and the algorithms the ECDSA profile allows.
+const DSIG_NS: &str = "http://www.w3.org/2000/09/xmldsig#";
+const RSA_SHA2: &[&str] = &[
+    "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256",
+    "http://www.w3.org/2001/04/xmldsig-more#rsa-sha384",
+    "http://www.w3.org/2001/04/xmldsig-more#rsa-sha512",
+];
+const ECDSA_SHA2: &[&str] = &[
+    "http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha256",
+    "http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha384",
+    "http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha512",
+];
+const SHA2_DIGESTS: &[&str] = &[
+    "http://www.w3.org/2001/04/xmlenc#sha256",
+    "http://www.w3.org/2001/04/xmldsig-more#sha384",
+    "http://www.w3.org/2001/04/xmlenc#sha512",
+];
+const EXCLUSIVE_C14N: &[&str] = &[
+    "http://www.w3.org/2001/10/xml-exc-c14n#",
+    "http://www.w3.org/2001/10/xml-exc-c14n#WithComments",
+];
+const ENVELOPED_TRANSFORM: &str = "http://www.w3.org/2000/09/xmldsig#enveloped-signature";
+
+fn unsupported_algorithm() -> Error {
+    Error::Saml(saml_rs::SamlError::AlgorithmUnsupported)
+}
+
+/// Choose the signature profile of one inbound SAML message.
+///
+/// RSA-only messages keep the strict RSA-SHA2 profile. A message with an
+/// ECDSA-SHA2 signature uses the provider's wider profile, but only after this
+/// scan has found every signature, digest, canonicalization and transform
+/// algorithm inside the allowed SHA-2 and exclusive-canonicalization set.
+pub(crate) fn profile_for(xml: Option<&str>) -> Result<XmlSignatureProfile, Error> {
+    let Some(xml) = xml else {
+        return Ok(XmlSignatureProfile::StrictRsaSha2);
+    };
+    // Malformed XML, DOCTYPE and entities are refused by saml-rs under the
+    // strict profile; only a readable document is scanned here.
+    let Ok(doc) = roxmltree::Document::parse(xml) else {
+        return Ok(XmlSignatureProfile::StrictRsaSha2);
+    };
+    let mut ecdsa = false;
+    for node in doc.descendants().filter(|node| node.is_element()) {
+        if node.tag_name().namespace() != Some(DSIG_NS) {
+            continue;
+        }
+        match node.tag_name().name() {
+            "SignatureMethod" => {
+                let Some(algorithm) = node.attribute("Algorithm") else {
+                    return Err(unsupported_algorithm());
+                };
+                if ECDSA_SHA2.contains(&algorithm) {
+                    ecdsa = true;
+                } else if !RSA_SHA2.contains(&algorithm) {
+                    return Err(unsupported_algorithm());
+                }
+            }
+            "DigestMethod" => {
+                let Some(algorithm) = node.attribute("Algorithm") else {
+                    return Err(unsupported_algorithm());
+                };
+                if !SHA2_DIGESTS.contains(&algorithm) {
+                    return Err(unsupported_algorithm());
+                }
+            }
+            "CanonicalizationMethod" => {
+                let Some(algorithm) = node.attribute("Algorithm") else {
+                    return Err(unsupported_algorithm());
+                };
+                if !EXCLUSIVE_C14N.contains(&algorithm) {
+                    return Err(unsupported_algorithm());
+                }
+            }
+            "Transform" => {
+                let Some(algorithm) = node.attribute("Algorithm") else {
+                    return Err(unsupported_algorithm());
+                };
+                if !EXCLUSIVE_C14N.contains(&algorithm) && algorithm != ENVELOPED_TRANSFORM {
+                    return Err(unsupported_algorithm());
+                }
+            }
+            _ => {}
+        }
+    }
+    if ecdsa {
+        Ok(XmlSignatureProfile::ExcludeWeakAlgorithms)
+    } else {
+        Ok(XmlSignatureProfile::StrictRsaSha2)
+    }
+}
+
 /// Build the SP configuration, optionally with a signed-AuthnRequest policy
 /// and with SLO endpoint when configured.
 pub(crate) fn build_sp(
     settings: &Settings,
     sign_authn_requests: bool,
     now: SystemTime,
+    profile: XmlSignatureProfile,
 ) -> Result<
     (
         ServiceProvider,
@@ -123,7 +217,7 @@ pub(crate) fn build_sp(
     } else {
         AssertionSignaturePolicy::AllowUnsigned
     };
-    policy.xml_signatures = XmlSignatureProfile::StrictRsaSha2;
+    policy.xml_signatures = profile;
     policy.audience = AudienceValidationPolicy::RequireRestriction;
     policy.authn_request_signing = if sign_authn_requests {
         AuthnRequestSigningPolicy::Sign
@@ -163,6 +257,7 @@ pub(crate) fn build_context(
     settings: &Settings,
     sign_authn_requests: bool,
     now: SystemTime,
+    profile: XmlSignatureProfile,
 ) -> Result<Context, Error> {
     settings.check_idp_sso()?;
     let certs: Vec<String> = settings
@@ -171,7 +266,7 @@ pub(crate) fn build_context(
         .map(|cert| settings::certificate_base64(cert))
         .filter(|cert| !cert.is_empty())
         .collect();
-    let (sp, acs, sp_slo) = build_sp(settings, sign_authn_requests, now)?;
+    let (sp, acs, sp_slo) = build_sp(settings, sign_authn_requests, now, profile)?;
 
     let metadata = build_idp_metadata(settings, &certs)?;
     let idp_entity = settings.idp_entity_id.trim().to_string();

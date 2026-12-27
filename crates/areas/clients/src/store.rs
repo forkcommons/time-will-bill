@@ -950,7 +950,7 @@ fn apply_status(
         "UPDATE clients SET status = ?1, updated_at = ?2 WHERE id = ?3",
         params![status, tx.now(), stored.id],
     )?;
-    if status == ClientStatus::Inactive {
+    if matches!(status, ClientStatus::Inactive | ClientStatus::Archived) {
         twb_core::auth::end_client_sessions(tx, stored.id)?;
     }
     let after =
@@ -962,7 +962,7 @@ fn apply_status(
     )?;
     let name = match status {
         ClientStatus::Active => "client.activated",
-        ClientStatus::Inactive => "client.archived",
+        ClientStatus::Inactive | ClientStatus::Archived => "client.archived",
     };
     tx.event_for(
         name,
@@ -2529,6 +2529,54 @@ pub fn import_contact(tx: &Tx, new: ImportContact) -> Result<i64> {
             .after(&json!({"client_id": new.client_id})),
     )?;
     Ok(id)
+}
+
+/// One synced mail thread linked to a client (old `EmailThread.to_dict` of the CRM e-mail sync).
+#[derive(Debug, Clone, Serialize, TS)]
+pub struct EmailThread {
+    pub id: i64,
+    pub provider: String,
+    pub external_thread_id: String,
+    pub subject: Option<String>,
+    pub snippet: Option<String>,
+    pub participants: Vec<String>,
+    pub client_id: Option<i64>,
+    pub lead_id: Option<i64>,
+    pub deal_id: Option<i64>,
+    pub last_message_at: Option<Instant>,
+    pub message_count: i64,
+}
+
+/// The synced email threads of a client, newest message first (old `threads_for_client`, limit 20).
+pub fn client_email_threads(r: &Reader, client_id: i64, limit: i64) -> Result<Vec<EmailThread>> {
+    let mut q = r.prepare(
+        "SELECT t.id, t.provider, t.external_thread_id, t.subject, t.snippet, t.participants, t.client_id,
+                t.lead_id, t.deal_id, t.last_message_at,
+                (SELECT count(*) FROM email_messages m WHERE m.thread_id = t.id)
+         FROM email_threads t WHERE t.client_id = ?1
+         ORDER BY t.last_message_at DESC LIMIT ?2",
+    )?;
+    let rows = q.query_map(params![client_id, limit], |x| {
+        let participants: Option<String> = x.get(5)?;
+        let participants: Vec<String> = participants
+            .as_deref()
+            .and_then(|text| serde_json::from_str(text).ok())
+            .unwrap_or_default();
+        Ok(EmailThread {
+            id: x.get(0)?,
+            provider: x.get(1)?,
+            external_thread_id: x.get(2)?,
+            subject: x.get(3)?,
+            snippet: x.get(4)?,
+            participants,
+            client_id: x.get(6)?,
+            lead_id: x.get(7)?,
+            deal_id: x.get(8)?,
+            last_message_at: x.get(9)?,
+            message_count: x.get(10)?,
+        })
+    })?;
+    Ok(rows.collect::<twb_core::rusqlite::Result<_>>()?)
 }
 
 #[cfg(test)]

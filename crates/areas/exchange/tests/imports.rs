@@ -59,6 +59,19 @@ Second Client,,second@example.test,archived,ERP-2,10,Bob,Example,bob@example.tes
     assert_eq!(status, "active");
     assert_eq!(contacts, 1);
     assert_eq!(active, 2);
+    let archived: String = app
+        .read(|r| {
+            Ok(r.query_row(
+                "SELECT status FROM clients WHERE name = 'Second Client'",
+                [],
+                |x| x.get(0),
+            )?)
+        })
+        .await;
+    assert_eq!(
+        archived, "archived",
+        "the old status archived is kept as it was"
+    );
 
     let again = upload(
         &admin,

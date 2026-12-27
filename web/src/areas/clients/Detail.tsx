@@ -18,6 +18,7 @@ import {
   Hours,
   LinkButton,
   Loading,
+  Num,
   PageHead,
   Row,
   Stack,
@@ -28,7 +29,7 @@ import {
   type Values,
 } from "../../kit";
 import { contactRoles, contactsApi, clientsApi, notesApi, StatusBadge } from "./parts.tsx";
-import type { Attachment, ClientDetail, ClientNote, Contact } from "./types/index.ts";
+import type { Attachment, ClientDetail, ClientNote, Contact, EmailThread } from "./types/index.ts";
 import type { ClientEntitiesReply } from "../entities/types/index.ts";
 
 const contactFields = () => [
@@ -82,6 +83,11 @@ export default function ClientDetailPage() {
   const notes = useQuery({
     queryKey: ["clients", "notes", id],
     queryFn: () => api.get<{ notes: ClientNote[] }>(`${clientsApi}/${encodeURIComponent(id)}/notes`, { per_page: 100, order_by_important: false }),
+  });
+  const threads = useQuery({
+    queryKey: ["clients", "email-threads", id],
+    queryFn: () => api.get<{ email_threads: EmailThread[] }>(`${clientsApi}/${encodeURIComponent(id)}/email-threads`),
+    enabled: id !== "",
   });
   // The Legal entities card of the client page (module client_entities); hidden when off.
   const legal = useQuery({
@@ -456,6 +462,35 @@ export default function ClientDetailPage() {
           </Card>
         </Stack>
       </div>
+
+      {(threads.data?.email_threads.length ?? 0) > 0 && (
+        <Card title={t("Synced Emails")}>
+          <table className="cards">
+            <thead>
+              <tr>
+                <th scope="col">{t("Subject")}</th>
+                <th scope="col">{t("Provider")}</th>
+                <th scope="col">{t("Last Message")}</th>
+                <th scope="col" className="end">{t("Messages")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {threads.data!.email_threads.map((thread) => (
+                <tr key={thread.id}>
+                  <td data-label={t("Subject")}>
+                    <span data-raw="">{thread.subject ?? t("(no subject)")}</span>
+                    {thread.snippet && <div className="muted" data-raw="">{thread.snippet}</div>}
+                    {thread.participants.length > 0 && <div className="muted" data-raw="">{thread.participants.join(", ")}</div>}
+                  </td>
+                  <td data-label={t("Provider")}><span data-raw="">{thread.provider}</span></td>
+                  <td data-label={t("Last Message")}><DateText value={thread.last_message_at} /></td>
+                  <td data-label={t("Messages")} className="end"><Num value={thread.message_count} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Card>
+      )}
 
       <Card title={t("Internal Notes")} actions={canEdit ? <Button onClick={() => setAddNote(true)}>{t("Add Note")}</Button> : undefined}>
         {notesList.length === 0 && (

@@ -1416,6 +1416,11 @@ async fn a_receipt_is_scanned_and_suggested() {
     if !twb_expenses::ocr::is_ocr_available() {
         assert_eq!(reply.status, 503, "{}", reply.json);
         assert_eq!(reply.json["code"], "ocr_unavailable");
+        let text = reply.json["error"].as_str().unwrap_or_default();
+        assert!(
+            !text.contains("Tesseract") && !text.contains("pytesseract"),
+            "the text for a non-technical person: {text}"
+        );
         return;
     }
     assert_eq!(reply.status, 200, "{}", reply.json);

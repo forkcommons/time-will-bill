@@ -1094,7 +1094,7 @@ pub async fn scan_receipt(c: Ctx, req: Request) -> Result<Json<Value>> {
         return Err(Error::new(
             StatusCode::SERVICE_UNAVAILABLE,
             "ocr_unavailable",
-            "OCR not available. Please install Tesseract OCR and pytesseract.",
+            "Receipt reading is not set up on this computer. Add the expense by hand, or ask the person who installed the program.",
         ));
     }
     let Some(file) = find_file(&upload.files, "receipt_file") else {
