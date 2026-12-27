@@ -512,12 +512,17 @@ fn client_builder(guarded: bool) -> reqwest::ClientBuilder {
     }
 }
 
-fn client(guarded: bool, cert: Option<&ClientCertificate>) -> Result<reqwest::Client> {
-    if let Some(cert) = cert {
-        return client_builder(guarded)
-            .identity(cert.identity()?)
-            .build()
-            .map_err(Error::internal);
+fn client(app: &App, guarded: bool, cert: Option<&ClientCertificate>) -> Result<reqwest::Client> {
+    let roots = app.test_roots();
+    if cert.is_some() || !roots.is_empty() {
+        let mut builder = client_builder(guarded);
+        for root in roots {
+            builder = builder.add_root_certificate(root);
+        }
+        if let Some(cert) = cert {
+            builder = builder.identity(cert.identity()?);
+        }
+        return builder.build().map_err(Error::internal);
     }
     static CLIENTS: [OnceLock<reqwest::Client>; 2] = [OnceLock::new(), OnceLock::new()];
     let slot = &CLIENTS[guarded as usize];
@@ -833,7 +838,7 @@ async fn send_once(app: &App, request: Request) -> Result<Reply> {
     }
     let client = match request.pinned_certificate.as_deref() {
         Some(fingerprint) => pinned_client(fingerprint, guarded)?,
-        None => client(guarded, request.client_certificate.as_ref())?,
+        None => client(app, guarded, request.client_certificate.as_ref())?,
     };
     loop {
         let target = stand_in_target(&current, stand_in.as_deref())?;
