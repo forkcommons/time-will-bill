@@ -220,7 +220,10 @@ async fn the_old_message_stream_stops_when_the_right_is_taken_away() {
         .await;
     assert!(told(&mut screen).await.contains("first-word"));
     app.write(move |tx| {
-        tx.execute("UPDATE users SET client_portal_enabled = 0 WHERE id = ?1", [id])?;
+        tx.execute(
+            "UPDATE users SET client_portal_enabled = 0 WHERE id = ?1",
+            [id],
+        )?;
         Ok(())
     })
     .await;
@@ -275,5 +278,9 @@ async fn quote_attachments_of_an_archived_client_are_closed_to_portal_persons() 
         .await;
     assert_eq!(archived.status, 200, "{}", archived.json);
     assert_eq!(person.get(&path).await.status, 404);
-    assert_eq!(admin.get(&path).await.status, 200, "the office keeps the file");
+    assert_eq!(
+        admin.get(&path).await.status,
+        200,
+        "the office keeps the file"
+    );
 }

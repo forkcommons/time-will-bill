@@ -258,7 +258,6 @@ pub async fn preview_pdf_template(
     Path(page_size): Path<String>,
     Json(input): Json<DesignPreviewInput>,
 ) -> Result<twb_core::axum::response::Response> {
-    require_prices(&c, "design preview")?;
     let size = store::checked_page_size(&page_size)?;
     let text = design_text(Some(&input.template_json));
     let bytes = render::render_design_preview(&c.app, &size, &text, input.invoice_id).await?;
@@ -295,7 +294,6 @@ pub async fn preview_look(
     c: Ctx,
     Json(input): Json<LookPreviewInput>,
 ) -> Result<twb_core::axum::response::Response> {
-    require_prices(&c, "look preview")?;
     let size = input
         .size
         .or(input.page_size)
@@ -510,7 +508,6 @@ pub async fn preview_html_source(
 
 /// Build the PDF of a template source in strict mode (old preview.pdf).
 pub async fn preview_html_pdf(c: Ctx, Json(input): Json<HtmlSourceInput>) -> Result<Response> {
-    require_prices(&c, "template preview")?;
     let size = input.size.unwrap_or_else(|| "A4".to_owned());
     let bytes = render::preview_source_pdf(
         &c.app,

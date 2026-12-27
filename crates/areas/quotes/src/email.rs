@@ -127,16 +127,35 @@ fn header(title: &str, color: &str) -> String {
     )
 }
 
-fn details(quote: &Quote, extra: &[(&str, String)]) -> String {
+/// The price rule for a mail to a person of the office: the amounts only with `see_prices`, asked
+/// when the mail is made. Mails to clients always have them.
+fn may_see(r: &Reader, user_id: i64) -> Result<bool> {
+    Ok(twb_core::user::User::load(r, user_id)?.is_some_and(|u| u.see_prices()))
+}
+
+/// The total as a line of the text part of an office mail, empty without the right.
+fn total_line(quote: &Quote, amounts: bool, label: &str) -> String {
+    if !amounts {
+        return String::new();
+    }
+    format!(
+        "{label}{}\n",
+        money(quote.total_amount, &quote.currency_code)
+    )
+}
+
+fn details(quote: &Quote, extra: &[(&str, String)], amounts: bool) -> String {
     let mut rows = vec![
         ("Quote Number", quote.quote_number.clone()),
         ("Title", quote.title.clone()),
         ("Client", quote.client_name.clone()),
-        (
+    ];
+    if amounts {
+        rows.push((
             "Total Amount",
             money(quote.total_amount, &quote.currency_code),
-        ),
-    ];
+        ));
+    }
     for (label, value) in extra {
         rows.push((label, value.clone()));
     }
@@ -188,18 +207,19 @@ fn sent_at_text(instant: Option<twb_core::Instant>) -> String {
 pub fn quote_sent(tx: &Tx, quote: &Quote) -> Result<()> {
     let url = quote_url(tx, quote);
     for person in creator_and_admins(tx, quote, true)? {
+        let amounts = may_see(tx, person.id)?;
         let subject = format!(
             "Quote {} has been sent to {}",
             quote.quote_number, quote.client_name
         );
         let text = format!(
-            "Hello {},\n\nQuote {} has been sent to the client.\n\nQuote Details:\n- Quote Number: {}\n- Title: {}\n- Client: {}\n- Total Amount: {}\n- Sent At: {}\n{}\n---\nTime Will Bill - Time Tracking & Project Management\n",
+            "Hello {},\n\nQuote {} has been sent to the client.\n\nQuote Details:\n- Quote Number: {}\n- Title: {}\n- Client: {}\n{}- Sent At: {}\n{}\n---\nTime Will Bill - Time Tracking & Project Management\n",
             person.name,
             quote.quote_number,
             quote.quote_number,
             quote.title,
             quote.client_name,
-            money(quote.total_amount, &quote.currency_code),
+            total_line(quote, amounts, "- Total Amount: "),
             sent_at_text(quote.sent_at),
             if url.is_empty() {
                 String::new()
@@ -215,7 +235,7 @@ pub fn quote_sent(tx: &Tx, quote: &Quote) -> Result<()> {
                 "",
                 esc(&person.name),
                 esc(&quote.quote_number),
-                details(quote, &[("Sent At", sent_at_text(quote.sent_at))]),
+                details(quote, &[("Sent At", sent_at_text(quote.sent_at))], amounts),
                 button(&url, "View Quote", "#667eea")
             ),
         );
@@ -227,15 +247,16 @@ pub fn quote_sent(tx: &Tx, quote: &Quote) -> Result<()> {
 pub fn quote_accepted(tx: &Tx, quote: &Quote) -> Result<()> {
     let url = quote_url(tx, quote);
     for person in creator_and_admins(tx, quote, true)? {
+        let amounts = may_see(tx, person.id)?;
         let subject = format!("Quote {} has been accepted", quote.quote_number);
         let text = format!(
-            "Hello {},\n\nGreat news! Quote {} has been accepted by the client.\n\nQuote Details:\n- Quote Number: {}\n- Title: {}\n- Client: {}\n- Total Amount: {}\n- Accepted At: {}\n- Project: {}\n{}\n---\nTime Will Bill - Time Tracking & Project Management\n",
+            "Hello {},\n\nGreat news! Quote {} has been accepted by the client.\n\nQuote Details:\n- Quote Number: {}\n- Title: {}\n- Client: {}\n{}- Accepted At: {}\n- Project: {}\n{}\n---\nTime Will Bill - Time Tracking & Project Management\n",
             person.name,
             quote.quote_number,
             quote.quote_number,
             quote.title,
             quote.client_name,
-            money(quote.total_amount, &quote.currency_code),
+            total_line(quote, amounts, "- Total Amount: "),
             sent_at_text(quote.accepted_at),
             if quote.has_project {
                 "Created"
@@ -265,7 +286,8 @@ pub fn quote_accepted(tx: &Tx, quote: &Quote) -> Result<()> {
                                 "Not yet created".into()
                             }
                         ),
-                    ]
+                    ],
+                    amounts
                 )
             ),
         );
@@ -278,15 +300,16 @@ pub fn quote_accepted(tx: &Tx, quote: &Quote) -> Result<()> {
 pub fn quote_rejected(tx: &Tx, quote: &Quote) -> Result<()> {
     let url = quote_url(tx, quote);
     for person in creator_and_admins(tx, quote, true)? {
+        let amounts = may_see(tx, person.id)?;
         let subject = format!("Quote {} has been rejected", quote.quote_number);
         let text = format!(
-            "Hello {},\n\nQuote {} has been rejected by the client.\n\nQuote Details:\n- Quote Number: {}\n- Title: {}\n- Client: {}\n- Total Amount: {}\n- Rejected At: {}\n{}\n---\nTime Will Bill - Time Tracking & Project Management\n",
+            "Hello {},\n\nQuote {} has been rejected by the client.\n\nQuote Details:\n- Quote Number: {}\n- Title: {}\n- Client: {}\n{}- Rejected At: {}\n{}\n---\nTime Will Bill - Time Tracking & Project Management\n",
             person.name,
             quote.quote_number,
             quote.quote_number,
             quote.title,
             quote.client_name,
-            money(quote.total_amount, &quote.currency_code),
+            total_line(quote, amounts, "- Total Amount: "),
             sent_at_text(quote.rejected_at),
             if url.is_empty() {
                 String::new()
@@ -299,7 +322,11 @@ pub fn quote_rejected(tx: &Tx, quote: &Quote) -> Result<()> {
             &format!(
                 "<p>The client has rejected quote <strong>{}</strong>.</p>{}",
                 esc(&quote.quote_number),
-                details(quote, &[("Rejected Date", sent_at_text(quote.rejected_at))])
+                details(
+                    quote,
+                    &[("Rejected Date", sent_at_text(quote.rejected_at))],
+                    amounts
+                )
             ),
         );
         queue(tx, &person, &subject, text, html)?;
@@ -310,15 +337,16 @@ pub fn quote_rejected(tx: &Tx, quote: &Quote) -> Result<()> {
 pub fn quote_expired(tx: &Tx, quote: &Quote) -> Result<()> {
     let url = quote_url(tx, quote);
     for person in creator_and_admins(tx, quote, true)? {
+        let amounts = may_see(tx, person.id)?;
         let subject = format!("Quote {} has expired", quote.quote_number);
         let text = format!(
-            "Hello {},\n\nQuote {} has expired.\n\nQuote Details:\n- Quote Number: {}\n- Title: {}\n- Client: {}\n- Total Amount: {}\n- Valid Until: {}\n\nYou may want to follow up with the client or create a new quote.\n{}\n---\nTime Will Bill - Time Tracking & Project Management\n",
+            "Hello {},\n\nQuote {} has expired.\n\nQuote Details:\n- Quote Number: {}\n- Title: {}\n- Client: {}\n{}- Valid Until: {}\n\nYou may want to follow up with the client or create a new quote.\n{}\n---\nTime Will Bill - Time Tracking & Project Management\n",
             person.name,
             quote.quote_number,
             quote.quote_number,
             quote.title,
             quote.client_name,
-            money(quote.total_amount, &quote.currency_code),
+            total_line(quote, amounts, "- Total Amount: "),
             date_text(quote.valid_until),
             if url.is_empty() {
                 String::new()
@@ -334,7 +362,11 @@ pub fn quote_expired(tx: &Tx, quote: &Quote) -> Result<()> {
                 "",
                 esc(&person.name),
                 esc(&quote.quote_number),
-                details(quote, &[("Valid Until", date_text(quote.valid_until))]),
+                details(
+                    quote,
+                    &[("Valid Until", date_text(quote.valid_until))],
+                    amounts
+                ),
                 button(&url, "View Quote", "#f59e0b")
             ),
         );
@@ -349,6 +381,7 @@ fn quote_expiring_reminder(
     person: &Person,
     days_remaining: i64,
 ) -> Result<()> {
+    let amounts = may_see(tx, person.id)?;
     let url = quote_url(tx, quote);
     let day_label = if days_remaining == 1 { "day" } else { "days" };
     let subject = format!(
@@ -356,7 +389,7 @@ fn quote_expiring_reminder(
         quote.quote_number, days_remaining, day_label
     );
     let text = format!(
-        "Hello {},\n\nQuote {} will expire in {} {}.\n\nQuote Details:\n- Quote Number: {}\n- Title: {}\n- Client: {}\n- Total Amount: {}\n- Valid Until: {}\n- Days Remaining: {}\n\nYou may want to follow up with the client before the quote expires.\n{}\n---\nTime Will Bill - Time Tracking & Project Management\n",
+        "Hello {},\n\nQuote {} will expire in {} {}.\n\nQuote Details:\n- Quote Number: {}\n- Title: {}\n- Client: {}\n{}- Valid Until: {}\n- Days Remaining: {}\n\nYou may want to follow up with the client before the quote expires.\n{}\n---\nTime Will Bill - Time Tracking & Project Management\n",
         person.name,
         quote.quote_number,
         days_remaining,
@@ -364,7 +397,7 @@ fn quote_expiring_reminder(
         quote.quote_number,
         quote.title,
         quote.client_name,
-        money(quote.total_amount, &quote.currency_code),
+        total_line(quote, amounts, "- Total Amount: "),
         date_text(quote.valid_until),
         days_remaining,
         if url.is_empty() {
@@ -388,7 +421,8 @@ fn quote_expiring_reminder(
                 &[
                     ("Valid Until", date_text(quote.valid_until)),
                     ("Days Remaining", days_remaining.to_string())
-                ]
+                ],
+                amounts
             ),
             button(&url, "View Quote", "#f59e0b")
         ),
@@ -408,14 +442,15 @@ pub fn quote_approval_request(tx: &Tx, quote: &Quote) -> Result<()> {
         if user_person(tx, admin.id, true)?.is_none() {
             continue;
         }
+        let amounts = may_see(tx, admin.id)?;
         let subject = format!("Approval requested: Quote {}", quote.quote_number);
         let text = format!(
-            "Hello {},\n\nA quote requires your approval.\n\nQuote Details:\n- Quote Number: {}\n- Title: {}\n- Client: {}\n- Total Amount: {}\n- Requested By: {}\n{}\n---\nTime Will Bill - Time Tracking & Project Management\n",
+            "Hello {},\n\nA quote requires your approval.\n\nQuote Details:\n- Quote Number: {}\n- Title: {}\n- Client: {}\n{}- Requested By: {}\n{}\n---\nTime Will Bill - Time Tracking & Project Management\n",
             admin.name,
             quote.quote_number,
             quote.title,
             quote.client_name,
-            money(quote.total_amount, &quote.currency_code),
+            total_line(quote, amounts, "- Total Amount: "),
             requester,
             if url.is_empty() {
                 String::new()
@@ -430,7 +465,7 @@ pub fn quote_approval_request(tx: &Tx, quote: &Quote) -> Result<()> {
                 header("Approval Requested", "#f59e0b"),
                 "",
                 esc(&admin.name),
-                details(quote, &[("Requested By", requester.clone())]),
+                details(quote, &[("Requested By", requester.clone())], amounts),
                 button(&url, "Review Quote", "#f59e0b")
             ),
         );
@@ -443,6 +478,7 @@ pub fn quote_approved(tx: &Tx, quote: &Quote) -> Result<()> {
     let Some(creator) = user_person(tx, quote.created_by, true)? else {
         return Ok(());
     };
+    let amounts = may_see(tx, creator.id)?;
     let url = quote_url(tx, quote);
     let approver = quote
         .approver_name
@@ -450,12 +486,12 @@ pub fn quote_approved(tx: &Tx, quote: &Quote) -> Result<()> {
         .unwrap_or_else(|| "N/A".to_owned());
     let subject = format!("Quote {} has been approved", quote.quote_number);
     let text = format!(
-        "Hello {},\n\nGreat news! Your quote has been approved and is ready to be sent.\n\nQuote Details:\n- Quote Number: {}\n- Title: {}\n- Client: {}\n- Total Amount: {}\n- Approved By: {}\n{}\n---\nTime Will Bill - Time Tracking & Project Management\n",
+        "Hello {},\n\nGreat news! Your quote has been approved and is ready to be sent.\n\nQuote Details:\n- Quote Number: {}\n- Title: {}\n- Client: {}\n{}- Approved By: {}\n{}\n---\nTime Will Bill - Time Tracking & Project Management\n",
         creator.name,
         quote.quote_number,
         quote.title,
         quote.client_name,
-        money(quote.total_amount, &quote.currency_code),
+        total_line(quote, amounts, "- Total Amount: "),
         approver,
         if url.is_empty() {
             String::new()
@@ -475,7 +511,8 @@ pub fn quote_approved(tx: &Tx, quote: &Quote) -> Result<()> {
                 &[
                     ("Approved By", approver.clone()),
                     ("Approved At", sent_at_text(quote.approved_at))
-                ]
+                ],
+                amounts
             ),
             button(&url, "View Quote", "#10b981")
         ),
@@ -487,6 +524,7 @@ pub fn quote_approval_rejected(tx: &Tx, quote: &Quote) -> Result<()> {
     let Some(creator) = user_person(tx, quote.created_by, true)? else {
         return Ok(());
     };
+    let amounts = may_see(tx, creator.id)?;
     let url = quote_url(tx, quote);
     let rejecter = quote
         .rejecter_name
@@ -498,12 +536,12 @@ pub fn quote_approval_rejected(tx: &Tx, quote: &Quote) -> Result<()> {
         .unwrap_or_else(|| "N/A".to_owned());
     let subject = format!("Quote {} approval rejected", quote.quote_number);
     let text = format!(
-        "Hello {},\n\nYour quote approval request has been rejected.\n\nQuote Details:\n- Quote Number: {}\n- Title: {}\n- Client: {}\n- Total Amount: {}\n- Rejected By: {}\n- Reason: {}\n{}\n---\nTime Will Bill - Time Tracking & Project Management\n",
+        "Hello {},\n\nYour quote approval request has been rejected.\n\nQuote Details:\n- Quote Number: {}\n- Title: {}\n- Client: {}\n{}- Rejected By: {}\n- Reason: {}\n{}\n---\nTime Will Bill - Time Tracking & Project Management\n",
         creator.name,
         quote.quote_number,
         quote.title,
         quote.client_name,
-        money(quote.total_amount, &quote.currency_code),
+        total_line(quote, amounts, "- Total Amount: "),
         rejecter,
         reason,
         if url.is_empty() {
@@ -519,7 +557,7 @@ pub fn quote_approval_rejected(tx: &Tx, quote: &Quote) -> Result<()> {
             header("Quote Approval Rejected", "#ef4444"),
             "",
             esc(&creator.name),
-            details(quote, &[("Rejected By", rejecter)]),
+            details(quote, &[("Rejected By", rejecter)], amounts),
             esc(&reason),
             button(&url, "View Quote", "#ef4444")
         ),
@@ -668,6 +706,7 @@ pub fn send_quote_email(
 pub fn client_accepted(tx: &Tx, quote: &Quote, client_name: &str, action: &str) -> Result<()> {
     let subject = format!("Quote {} {action} by Client", quote.quote_number);
     for admin in admins(tx)? {
+        let amounts = may_see(tx, admin.id)?;
         let html = page(
             "Quote Accepted",
             &format!(
@@ -680,14 +719,15 @@ pub fn client_accepted(tx: &Tx, quote: &Quote, client_name: &str, action: &str) 
                     &[
                         ("Client", client_name.to_owned()),
                         ("Accepted Date", sent_at_text(quote.accepted_at))
-                    ]
+                    ],
+                    amounts
                 )
             ),
         );
         let text = format!(
-            "Quote {} was accepted by {client_name}.\nTotal: {}\n",
+            "Quote {} was accepted by {client_name}.\n{}",
             quote.quote_number,
-            money(quote.total_amount, &quote.currency_code)
+            total_line(quote, amounts, "Total: ")
         );
         queue(tx, &admin, &subject, text, html)?;
     }
@@ -703,6 +743,7 @@ pub fn client_rejected(
 ) -> Result<()> {
     let subject = format!("Quote {} Rejected by Client", quote.quote_number);
     for admin in admins(tx)? {
+        let amounts = may_see(tx, admin.id)?;
         let reason_html = match reason.map(str::trim).filter(|r| !r.is_empty()) {
             Some(reason) => format!(
                 "<div style=\"background-color: #fff3cd; border-left: 4px solid #ffc107; padding: 15px; margin: 20px 0;\"><p><strong>Reason provided by client:</strong></p><p>{}</p></div>",
@@ -722,7 +763,8 @@ pub fn client_rejected(
                     &[
                         ("Client", client_name.to_owned()),
                         ("Rejected Date", sent_at_text(quote.rejected_at))
-                    ]
+                    ],
+                    amounts
                 )
                 .to_owned()
                     + &reason_html
@@ -744,13 +786,18 @@ pub fn quote_rejected_to_user(tx: &Tx, quote: &Quote, user_id: i64) -> Result<()
     let Some(person) = user_person(tx, user_id, true)? else {
         return Ok(());
     };
+    let amounts = may_see(tx, person.id)?;
     let subject = format!("Quote {} has been rejected", quote.quote_number);
     let html = page(
         "Quote Rejected",
         &format!(
             "<p>The client has rejected quote <strong>{}</strong>.</p>{}",
             esc(&quote.quote_number),
-            details(quote, &[("Rejected At", sent_at_text(quote.rejected_at))])
+            details(
+                quote,
+                &[("Rejected At", sent_at_text(quote.rejected_at))],
+                amounts
+            )
         ),
     );
     let text = format!("Quote {} was rejected.\n", quote.quote_number);
@@ -762,13 +809,18 @@ pub fn quote_expired_to_user(tx: &Tx, quote: &Quote, user_id: i64) -> Result<()>
     let Some(person) = user_person(tx, user_id, true)? else {
         return Ok(());
     };
+    let amounts = may_see(tx, person.id)?;
     let subject = format!("Quote {} has expired", quote.quote_number);
     let html = page(
         "Quote Expired",
         &format!(
             "<p>Quote <strong>{}</strong> has expired.</p>{}",
             esc(&quote.quote_number),
-            details(quote, &[("Valid Until", date_text(quote.valid_until))])
+            details(
+                quote,
+                &[("Valid Until", date_text(quote.valid_until))],
+                amounts
+            )
         ),
     );
     let text = format!("Quote {} has expired.\n", quote.quote_number);

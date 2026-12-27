@@ -10,7 +10,7 @@ pub mod rules;
 pub mod store;
 pub mod xml;
 
-use twb_core::{Area, Need, Setting};
+use twb_core::{Area, Money, Need, Setting};
 
 /// The amount that a person types here is taken, also when this person may not see prices.
 const TYPED: &[&str] = &["amount"];
@@ -57,11 +57,19 @@ pub fn area() -> Area {
                 )
                 .delete("/api/v1/credit-notes/{id}", write(), api::delete)
                 .post("/api/v1/credit-notes/{id}/issue", write(), api::issue)
-                .get("/api/v1/credit-notes/{id}/pdf", read(), api::pdf_download)
-                .get("/api/v1/credit-notes/{id}/ubl", read(), api::ubl_download)
+                .get(
+                    "/api/v1/credit-notes/{id}/pdf",
+                    read().file_money(Money::Prices),
+                    api::pdf_download,
+                )
+                .get(
+                    "/api/v1/credit-notes/{id}/ubl",
+                    read().file_money(Money::Prices),
+                    api::ubl_download,
+                )
                 .get(
                     "/api/v1/credit-notes/{id}/fatturapa",
-                    read(),
+                    read().file_money(Money::Prices),
                     api::fatturapa_download,
                 )
         })

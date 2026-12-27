@@ -18,9 +18,7 @@ pub mod snapshot;
 
 use twb_core::{Area, Date, Dec4, Job, Need, Result, Tx};
 
-pub use rules::{
-    currency_for, default_currency_for_client, entry_rate, office_currency,
-};
+pub use rules::{currency_for, default_currency_for_client, entry_rate, office_currency};
 
 /// The money keys of a project cost that stay visible on doors that give the person's own rows.
 const OWN_COST_MONEY: &[&str] = &["amount", "total_costs", "billable_costs", "total_amount"];

@@ -19,7 +19,7 @@ pub mod teams_auth;
 pub mod webhooks;
 pub mod zapier;
 
-use twb_core::{App, Area, Event, Job, Need, Permission, Result, Setting};
+use twb_core::{App, Area, Event, Job, Money, Need, Permission, Result, Setting};
 
 const OFFICE: &[Setting] = &[
     Setting::text("asana_client_id", "", "Asana OAuth client ID"),
@@ -228,7 +228,7 @@ pub fn area() -> Area {
                 )
                 .get(
                     "/api/v1/integrations/{id}/export/download",
-                    signed(),
+                    signed().file_money(Money::Prices),
                     api::download_export,
                 )
                 .get("/api/v1/integrations/{id}/connect", signed(), api::connect)

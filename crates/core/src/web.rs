@@ -1018,6 +1018,12 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
             }
         }
     }
+    // The one rule for files with money inside (`Need::file_money`).
+    if let (Some(money), Some(person)) = (need.file_money, &user)
+        && !need.file_money_in_handler
+    {
+        money.check(person)?;
+    }
     if let Some(id) = need.module {
         // Also for open doors: without a person, the module must be on for everybody.
         let who = match user.as_deref() {

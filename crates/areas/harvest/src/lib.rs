@@ -9,7 +9,7 @@ pub mod load;
 pub mod money;
 pub mod report;
 
-use twb_core::{Area, Need};
+use twb_core::{Area, Money, Need};
 
 pub fn area() -> Area {
     Area::new("harvest")
@@ -44,7 +44,7 @@ pub fn area() -> Area {
                 )
                 .get(
                     "/api/v1/harvest-move-in/bill-pdfs.zip",
-                    Need::admin(),
+                    Need::admin().file_money(Money::Prices),
                     api::bill_pdfs,
                 )
                 .post(

@@ -82,14 +82,6 @@ fn refuse_second_tax(inv: &twb_bills::store::Invoice) -> Result<()> {
 // ---------------------------------------------------------------------------
 
 pub async fn export_ubl(c: Ctx, Path(id): Path<i64>) -> Result<Response> {
-    let user = c.user()?;
-    if !user.see_prices() {
-        return Err(Error::new(
-            StatusCode::FORBIDDEN,
-            "forbidden",
-            "You may not see prices, so the invoice XML cannot be downloaded.",
-        ));
-    }
     seen(&c, id).await?;
     let ctx = service::invoice_context(&c.app, id).await?;
     refuse_second_tax(&ctx.invoice)?;
@@ -106,14 +98,6 @@ pub async fn export_ubl(c: Ctx, Path(id): Path<i64>) -> Result<Response> {
 }
 
 pub async fn export_xrechnung(c: Ctx, Path(id): Path<i64>) -> Result<Response> {
-    let user = c.user()?;
-    if !user.see_prices() {
-        return Err(Error::new(
-            StatusCode::FORBIDDEN,
-            "forbidden",
-            "You may not see prices, so the invoice XML cannot be downloaded.",
-        ));
-    }
     seen(&c, id).await?;
     let ctx = service::invoice_context(&c.app, id).await?;
     refuse_second_tax(&ctx.invoice)?;
@@ -135,14 +119,6 @@ pub async fn export_xrechnung(c: Ctx, Path(id): Path<i64>) -> Result<Response> {
 }
 
 pub async fn export_fatturapa(c: Ctx, Path(id): Path<i64>) -> Result<Response> {
-    let user = c.user()?;
-    if !user.see_prices() {
-        return Err(Error::new(
-            StatusCode::FORBIDDEN,
-            "forbidden",
-            "You may not see prices, so the invoice XML cannot be downloaded.",
-        ));
-    }
     seen(&c, id).await?;
     let ctx = service::invoice_context(&c.app, id).await?;
     refuse_second_tax(&ctx.invoice)?;
@@ -394,14 +370,6 @@ pub async fn inbox_get(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
 }
 
 pub async fn inbox_ubl(c: Ctx, Path(id): Path<i64>) -> Result<Response> {
-    let user = c.user()?;
-    if !user.see_prices() {
-        return Err(Error::new(
-            StatusCode::FORBIDDEN,
-            "forbidden",
-            "You may not see prices, so the document XML cannot be downloaded.",
-        ));
-    }
     let found = c.read(move |r| records::inbound_ubl(r, id)).await?;
     let Some((number, xml)) = found else {
         return Err(Error::not_found("Inbound document not found"));
@@ -944,13 +912,6 @@ pub struct DatevQuery {
 
 pub async fn datev_export(c: Ctx, Query(q): Query<DatevQuery>) -> Result<Response> {
     let user = c.user()?;
-    if !user.see_prices() {
-        return Err(Error::new(
-            StatusCode::FORBIDDEN,
-            "forbidden",
-            "You may not see prices, so the DATEV export cannot be downloaded.",
-        ));
-    }
     let (consultant, client_nr, revenue, receivable, fiscal_start) = c
         .read(move |r| {
             let consultant = q
