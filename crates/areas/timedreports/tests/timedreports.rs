@@ -1167,3 +1167,45 @@ async fn a_split_schedule_takes_the_custom_field_values_of_the_owners_scope() {
     assert!(mails[0].text.contains("BOBVAL"), "{}", mails[0].text);
     assert!(!html.contains("SECRET"), "{html}");
 }
+
+#[tokio::test]
+async fn the_default_end_date_of_a_schedule_is_the_owners_local_today() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let bob = app.member().await;
+    let _admin_id = admin.user_id;
+    let bob_id = bob.user_id;
+    app.set_now("2026-03-04T02:00:00Z");
+    app.write(move |tx| {
+        tx.execute(
+            "UPDATE users SET timezone = 'America/New_York' WHERE id = ?1",
+            [bob_id],
+        )?;
+        Ok(())
+    })
+    .await;
+    let client = add_client(&app, "Acme", true, None).await;
+    let project = add_project(&app, "Website", client).await;
+    add_entry(&app, bob_id, project, "2026-03-03", 1, true).await;
+    add_entry(&app, bob_id, project, "2026-03-04", 2, true).await;
+    let view = add_view(
+        &app,
+        bob_id,
+        "Bob time",
+        r#"{"report":"time-entries","filters":{}}"#,
+    )
+    .await;
+    let id = create_schedule(
+        &bob,
+        json!({"saved_view_id": view, "recipients": "bob@example.test", "cadence": "daily"}),
+    )
+    .await;
+    let reply = bob.post(&format!("{API}/{id}/trigger"), json!({})).await;
+    assert_eq!(reply.status, 200, "{}", reply.json);
+    let mails = app.mails().await;
+    assert_eq!(mails.len(), 1);
+    let html = mails[0].html.clone().unwrap_or_default();
+    // Office date is 4 March; Bob's local date in New York is 3 March.
+    assert!(html.contains("<td>2026-03-03</td>"), "{html}");
+    assert!(!html.contains("<td>2026-03-04</td>"), "{html}");
+}
