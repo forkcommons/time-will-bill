@@ -27,6 +27,7 @@ pub fn area() -> Area {
     Area::new("credits")
         .price_keys(TYPED)
         .module("invoices")
+        .price_keys(&["taxable"])
         .settings(&[Setting::text(
             "credit_note_prefix",
             "CN",

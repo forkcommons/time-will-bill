@@ -1,12 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { api, Card, DateText, EmptyState, ErrorBox, LinkButton, Loading, Money, PageHead, Stack, t } from "../../kit";
 import { portalApi, StatusBadge } from "./parts.tsx";
-import type { Quote } from "./types/index.ts";
+import type { PortalQuote } from "./types/index.ts";
 
 export default function ClientPortalQuotes() {
   const query = useQuery({
     queryKey: ["quotes", "portal"],
-    queryFn: () => api.get<{ quotes: Quote[] }>(portalApi),
+    queryFn: () => api.get<{ quotes: PortalQuote[] }>(portalApi),
   });
   const quotes = query.data?.quotes ?? [];
   return (

@@ -7,13 +7,23 @@ use crate::model::{BillDoc, BillKind, BillStatus, PaymentQr};
 fn status_text(doc: &BillDoc) -> &'static str {
     match doc.status {
         Some(BillStatus::Draft) => "draft",
+        Some(BillStatus::Sent) => "sent",
         Some(BillStatus::Paid) => "paid",
         Some(BillStatus::Overdue) => "overdue",
+        Some(BillStatus::Cancelled) => "cancelled",
         Some(BillStatus::WrittenOff) => "written off",
         None => match doc.kind {
             BillKind::Quote => "draft",
             _ => "issued",
         },
+    }
+}
+
+/// True when a printed tax row is the second tax (falls back to position for old callers).
+pub(crate) fn tax_is_second(t: &crate::model::TaxLine, index: usize) -> bool {
+    match t.kind.as_deref() {
+        Some(kind) => kind.eq_ignore_ascii_case("second"),
+        None => index == 1,
     }
 }
 
@@ -104,9 +114,10 @@ pub(crate) fn build_context(doc: &BillDoc) -> Value {
         .iter()
         .enumerate()
         .map(|(i, t)| {
+            let second = tax_is_second(t, i);
             json!({
-                "kind": if i == 0 { "first" } else { "second" },
-                "label": t.label.clone().unwrap_or_else(|| if i == 0 { doc.labels.tax.clone() } else { doc.labels.second_tax.clone() }),
+                "kind": if second { "second" } else { "first" },
+                "label": t.label.clone().unwrap_or_else(|| if second { doc.labels.second_tax.clone() } else { doc.labels.tax.clone() }),
                 "rate": t.rate,
                 "compound": t.compound,
                 "taxable": t.taxable.clone().unwrap_or_else(|| doc.subtotal.clone().unwrap_or_default()),
@@ -126,18 +137,23 @@ pub(crate) fn build_context(doc: &BillDoc) -> Value {
             }
         })
         .unwrap_or_default();
-    let tax2_amount = doc
+    let second_tax = doc
         .taxes
-        .get(1)
-        .map(|t| t.amount.clone())
-        .unwrap_or_default();
+        .iter()
+        .enumerate()
+        .find(|(i, t)| tax_is_second(t, *i))
+        .map(|(_, t)| t);
+    let tax2_amount = second_tax.map(|t| t.amount.clone()).unwrap_or_default();
     let tax_rate = doc
         .taxes
-        .first()
-        .and_then(|t| t.rate.clone())
+        .iter()
+        .enumerate()
+        .find(|(i, t)| !tax_is_second(t, *i))
+        .or_else(|| doc.taxes.first().map(|t| (0, t)))
+        .and_then(|(_, t)| t.rate.clone())
         .unwrap_or_default();
-    let tax2_rate = doc.taxes.get(1).and_then(|t| t.rate.clone());
-    let has_second_tax = doc.taxes.len() > 1;
+    let tax2_rate = second_tax.and_then(|t| t.rate.clone());
+    let has_second_tax = second_tax.is_some();
     let show_hours = doc.lines.iter().any(|l| l.is_hours());
     let discount_amount = doc
         .discount
@@ -173,7 +189,7 @@ pub(crate) fn build_context(doc: &BillDoc) -> Value {
         "subtotal": doc.subtotal,
         "tax_rate": tax_rate,
         "tax2_rate": tax2_rate,
-        "tax2_compound": has_second_tax && doc.taxes[1].compound,
+        "tax2_compound": second_tax.is_some_and(|t| t.compound),
         "tax_amount": tax_amount,
         "tax2_amount": tax2_amount,
         "total_amount": doc.total,

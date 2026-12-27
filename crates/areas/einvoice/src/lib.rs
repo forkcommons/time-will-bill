@@ -22,7 +22,8 @@ pub mod xml;
 pub mod xrechnung;
 pub mod zugferd;
 
-use twb_core::{Area, Job, Need, Setting};
+use twb_core::serde_json::Value;
+use twb_core::{Area, Error, Job, Need, Setting};
 
 const fn inv_read() -> Need {
     Need::signed_in().token("read:invoices").module("invoices")
@@ -254,12 +255,21 @@ pub fn area() -> Area {
                 )
         })
         .job(Job::every("poll_peppol_inbox", 600, |app| async move {
-            let _ = inbound::poll_and_import(&app, 100).await;
-            Ok(())
+            let result = inbound::poll_and_import(&app, 100).await;
+            if result.get("ok").and_then(Value::as_bool) == Some(true) {
+                Ok(())
+            } else {
+                Err(Error::internal(format!(
+                    "Peppol inbox poll failed: {}",
+                    result
+                        .get("error")
+                        .and_then(Value::as_str)
+                        .unwrap_or("one or more documents failed")
+                )))
+            }
         }))
         .job(Job::every("poll_sdi_status", 900, |app| async move {
-            let _ = service::poll_pending_sdi(&app, 30).await;
-            Ok(())
+            service::poll_pending_sdi(&app, 30).await.map(|_| ())
         }))
 }
 

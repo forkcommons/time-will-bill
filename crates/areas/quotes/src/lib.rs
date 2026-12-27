@@ -23,6 +23,10 @@ const fn edit() -> Need {
     Need::admin_or("edit_quotes").token("write:quotes")
 }
 
+/// Price keys that a quote change still takes from a person without `see_prices`, as the old
+/// program's quote form did.
+const TYPED: &[&str] = &["unit_price", "discount_amount"];
+
 /// Price keys of a quote that the client portal shows to the client (their own quote).
 const PORTAL_PRICE: &[&str] = &[
     "subtotal",
@@ -75,6 +79,7 @@ pub fn area() -> Area {
         .settings(&[Setting::bool("ui_show_quotes", true, "Show Quotes").person()])
         .settings_page("quotes", &["ui_show_quotes"])
         .price_keys(&[
+            "discount_amount",
             "discount_value",
             "subtotal_after_discount",
             "accepted_value",
@@ -310,6 +315,8 @@ twb_core::export_types!(
     "quotes",
     store::Quote,
     store::QuoteItem,
+    store::PortalQuote,
+    store::PortalQuoteItem,
     store::QuoteTemplate,
     store::QuoteTemplateItem,
     store::QuoteVersion,

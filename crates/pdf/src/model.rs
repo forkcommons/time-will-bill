@@ -314,8 +314,10 @@ pub enum BillKind {
 #[serde(rename_all = "snake_case")]
 pub enum BillStatus {
     Draft,
+    Sent,
     Paid,
     Overdue,
+    Cancelled,
     #[serde(alias = "written-off", alias = "writtenoff")]
     WrittenOff,
 }
@@ -398,6 +400,8 @@ pub struct TaxLine {
     pub taxable: Option<String>,
     /// Second tax on top of the first (compound).
     pub compound: bool,
+    /// `first` or `second`; `None` means by position (older callers).
+    pub kind: Option<String>,
 }
 
 /// Payment QR code content: EPC/GiroCode bank transfer or a web address.
@@ -703,11 +707,12 @@ impl BillDoc {
     }
 
     pub fn stamp_text(&self) -> Option<&str> {
-        self.status.map(|s| match s {
-            BillStatus::Draft => self.labels.draft.as_str(),
-            BillStatus::Paid => self.labels.paid_stamp.as_str(),
-            BillStatus::Overdue => self.labels.overdue.as_str(),
-            BillStatus::WrittenOff => self.labels.written_off.as_str(),
+        self.status.and_then(|s| match s {
+            BillStatus::Draft => Some(self.labels.draft.as_str()),
+            BillStatus::Paid => Some(self.labels.paid_stamp.as_str()),
+            BillStatus::Overdue => Some(self.labels.overdue.as_str()),
+            BillStatus::WrittenOff => Some(self.labels.written_off.as_str()),
+            BillStatus::Sent | BillStatus::Cancelled => None,
         })
     }
 }
@@ -1571,7 +1576,10 @@ impl DesignCode {
                 _ => {}
             }
         }
-        for flag in [&self.mode, &self.barcode_type].into_iter().flatten() {
+        for flag in [&self.mode, &self.barcode_type, &self.data_field]
+            .into_iter()
+            .flatten()
+        {
             if matches!(
                 flag.trim().to_ascii_lowercase().as_str(),
                 "epc" | "sepa" | "girocode" | "epc_sepa"
@@ -1684,6 +1692,7 @@ pub fn sample_bill(
         compound: false,
         taxable: None,
         label: None,
+        kind: None,
     });
     doc.total = "79704.00".into();
     doc.outstanding = Some("79704.00".into());

@@ -215,7 +215,8 @@ pub fn check_signature(secret: &str, header: Option<&str>, payload: &[u8], now_u
     let Some(timestamp) = timestamp else {
         return false;
     };
-    if signatures.is_empty() || (now_unix - timestamp).abs() > TOLERANCE_SECONDS {
+    let difference = (i128::from(now_unix) - i128::from(timestamp)).abs();
+    if signatures.is_empty() || difference > i128::from(TOLERANCE_SECONDS) {
         return false;
     }
     let Ok(mut mac) = Hmac::<Sha256>::new_from_slice(secret.as_bytes()) else {

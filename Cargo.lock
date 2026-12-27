@@ -6746,6 +6746,7 @@ dependencies = [
 name = "twb-design"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "rusqlite",
  "serde",
  "serde_json",
@@ -6775,10 +6776,13 @@ dependencies = [
  "lopdf 0.38.0",
  "roxmltree 0.21.3",
  "rusqlite",
+ "rustls",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "tokio",
+ "tokio-rustls",
+ "tracing",
  "ts-rs",
  "twb-approvals",
  "twb-bills",
@@ -7296,6 +7300,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "tracing",
  "ts-rs",
  "twb-core",
  "twb-pdf",

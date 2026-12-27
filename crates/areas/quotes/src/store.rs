@@ -640,7 +640,7 @@ fn normalise(input: &ItemInput) -> Option<ItemInput> {
                 .quantity
                 .unwrap_or_else(|| Dec4::from_int(1).unwrap_or(Dec4::ZERO)),
         ),
-        unit_price: Some(input.unit_price.unwrap_or(Dec4::ZERO)),
+        unit_price: input.unit_price,
         unit: norm_opt(input.unit.clone()),
         line_kind: Some(kind.to_owned()),
         display_name,
@@ -706,7 +706,14 @@ fn update_item_row(
     let quantity = input
         .quantity
         .unwrap_or_else(|| Dec4::from_int(1).unwrap_or(Dec4::ZERO));
-    let price = input.unit_price.unwrap_or(Dec4::ZERO);
+    let price = match input.unit_price {
+        Some(price) => price,
+        None => tx.query_row(
+            "SELECT unit_price FROM quote_items WHERE id = ?1 AND quote_id = ?2",
+            params![item_id, quote_id],
+            |x| x.get::<_, Dec4>(0),
+        )?,
+    };
     let total = quantity.mul_round(price, decimals)?;
     let changed = tx.execute(
         "UPDATE quote_items SET description = ?1, quantity = ?2, unit_price = ?3, total_amount = ?4,
@@ -1065,6 +1072,7 @@ pub fn update(
         .filter(|s| !s.is_empty());
     let amount_val: Option<Dec4> = match change.discount_amount {
         None => Some(old.discount_amount),
+        Some(None) if !user.see_prices() => Some(old.discount_amount),
         Some(v) => v,
     };
     let (discount_type, discount_amount) = rules::check_discount(kind_text.as_deref(), amount_val)?;
@@ -1523,6 +1531,108 @@ pub fn visible_to_client(r: &Reader, client_id: i64, id: i64) -> Result<Quote> {
         return Err(Error::not_found("Quote not found"));
     }
     Ok(quote)
+}
+
+/// One line of a quote as the client portal shows it.
+#[derive(Debug, Clone, Serialize, TS)]
+pub struct PortalQuoteItem {
+    pub id: i64,
+    pub line_kind: String,
+    pub display_name: Option<String>,
+    pub category: Option<String>,
+    pub description: String,
+    pub quantity: Dec4,
+    pub unit_price: Dec4,
+    pub total_amount: Dec4,
+    pub unit: Option<String>,
+    pub sku: Option<String>,
+}
+
+impl From<QuoteItem> for PortalQuoteItem {
+    fn from(item: QuoteItem) -> Self {
+        Self {
+            id: item.id,
+            line_kind: item.line_kind,
+            display_name: item.display_name,
+            category: item.category,
+            description: item.description,
+            quantity: item.quantity,
+            unit_price: item.unit_price,
+            total_amount: item.total_amount,
+            unit: item.unit,
+            sku: item.sku,
+        }
+    }
+}
+
+/// A quote as the client portal shows it: only the fields of the client's quote page, never
+/// internal notes, approval or staff data.
+#[derive(Debug, Clone, Serialize, TS)]
+pub struct PortalQuote {
+    pub id: i64,
+    pub quote_number: String,
+    pub client_name: String,
+    pub client_email: Option<String>,
+    pub title: String,
+    pub description: Option<String>,
+    pub status: Status,
+    pub subtotal: Dec4,
+    pub discount_type: Option<String>,
+    pub discount_amount: Dec4,
+    pub discount_value: Dec4,
+    pub subtotal_after_discount: Dec4,
+    pub tax_rate: Dec4,
+    pub tax_amount: Dec4,
+    pub total_amount: Dec4,
+    pub currency_code: String,
+    pub valid_until: Option<Date>,
+    pub created_at: Instant,
+    pub payment_terms: Option<String>,
+    pub terms: Option<String>,
+    pub signature_data: Option<String>,
+    pub signed_at: Option<Instant>,
+    pub signed_by_name: Option<String>,
+    pub signed_by_email: Option<String>,
+    pub is_signed: bool,
+    pub is_expired: bool,
+    pub items: Vec<PortalQuoteItem>,
+}
+
+/// Turns a quote into the small client portal reply.
+pub fn portal_view(r: &Reader, quote: &Quote) -> Result<PortalQuote> {
+    let items = items_of(r, quote.id)?
+        .into_iter()
+        .map(PortalQuoteItem::from)
+        .collect();
+    Ok(PortalQuote {
+        id: quote.id,
+        quote_number: quote.quote_number.clone(),
+        client_name: quote.client_name.clone(),
+        client_email: quote.client_email.clone(),
+        title: quote.title.clone(),
+        description: quote.description.clone(),
+        status: quote.status,
+        subtotal: quote.subtotal,
+        discount_type: quote.discount_type.clone(),
+        discount_amount: quote.discount_amount,
+        discount_value: quote.discount_value,
+        subtotal_after_discount: quote.subtotal_after_discount,
+        tax_rate: quote.tax_rate,
+        tax_amount: quote.tax_amount,
+        total_amount: quote.total_amount,
+        currency_code: quote.currency_code.clone(),
+        valid_until: quote.valid_until,
+        created_at: quote.created_at,
+        payment_terms: quote.payment_terms.clone(),
+        terms: quote.terms.clone(),
+        signature_data: quote.signature_data.clone(),
+        signed_at: quote.signed_at,
+        signed_by_name: quote.signed_by_name.clone(),
+        signed_by_email: quote.signed_by_email.clone(),
+        is_signed: quote.is_signed,
+        is_expired: quote.is_expired,
+        items,
+    })
 }
 
 /// Quotes of one client that are visible in the portal.
@@ -2347,6 +2457,9 @@ pub struct QuoteImage {
     pub uploaded_at: Instant,
     pub file_extension: String,
     pub is_image: bool,
+    /// Server storage path; never part of a reply.
+    #[serde(skip_serializing)]
+    #[ts(skip)]
     pub file_path: String,
 }
 

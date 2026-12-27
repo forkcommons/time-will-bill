@@ -44,12 +44,14 @@ export default function Templates() {
   const showPreview = async (template: LookTemplate) => {
     setPreview({ template, url: null, error: null, busy: true });
     try {
-      const blob = await postPdf("/api/v1/bill-design/preview", {
-        preset: template.look.preset ?? "",
-        accent: template.look.accent ?? "",
-        font: template.look.font ?? "",
-        size: "A4",
-      });
+      const blob = template.html.trim()
+        ? await postPdf("/api/v1/invoice-look-templates/preview-pdf", { html: template.html, size: "A4" })
+        : await postPdf("/api/v1/bill-design/preview", {
+            preset: template.look.preset ?? "",
+            accent: template.look.accent ?? "",
+            font: template.look.font ?? "",
+            size: "A4",
+          });
       setPreview((old) => {
         if (old.url) URL.revokeObjectURL(old.url);
         return { ...old, url: URL.createObjectURL(blob), busy: false };

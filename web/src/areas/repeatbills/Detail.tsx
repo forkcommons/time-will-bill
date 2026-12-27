@@ -2,7 +2,7 @@ import { useState, type CSSProperties, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router";
 import { api, Badge, Button, Card, Data, DateText, Dialog, EmptyState, ErrorBox, Facts, LinkButton, Loading, Money, Num, PageHead, Stack, t, tn, useLive, useToast } from "../../kit";
-import { API, scheduleText, StatusBadge } from "./parts.tsx";
+import { API, billStatusLabel, scheduleText, StatusBadge } from "./parts.tsx";
 import type { GeneratedBill, RecurringInvoice } from "./types/index.ts";
 
 export default function RecurringInvoiceDetail() {
@@ -123,7 +123,7 @@ export default function RecurringInvoiceDetail() {
                   <td data-label={t("Invoice Number")}><LinkButton to={`/invoices/${bill.id}`} small>{bill.invoice_number}</LinkButton></td>
                   <td data-label={t("Issue Date")}><DateText value={bill.issue_date} /></td>
                   <td data-label={t("Amount")} className="end"><Money value={bill.total_amount} currency={bill.currency_code} /></td>
-                  <td data-label={t("Status")}><Badge tone="info">{bill.status}</Badge></td>
+                  <td data-label={t("Status")}><Badge tone="info">{billStatusLabel(bill.status)}</Badge></td>
                   <td data-label={t("Actions")}><LinkButton to={`/invoices/${bill.id}`} small>{t("View")}</LinkButton></td>
                 </tr>
               ))}

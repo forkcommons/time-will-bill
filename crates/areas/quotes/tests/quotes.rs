@@ -1023,7 +1023,7 @@ async fn attachments_and_images_are_kept_downloaded_and_removed() {
 
     let detail = admin.get(&format!("{BASE}/{id}")).await;
     assert_eq!(detail.json["images"].as_array().unwrap().len(), 1);
-    assert!(detail.json["images"][0]["file_path"].as_str().is_some());
+    assert!(detail.json["images"][0].get("file_path").is_none());
 
     assert_eq!(
         admin
@@ -1604,8 +1604,8 @@ async fn the_client_portal_shows_signs_and_rejects_visible_quotes() {
     assert_eq!(reply.status, 200, "{}", reply.json);
     let quote = &reply.json["quote"];
     assert_eq!(quote["status"], "accepted");
-    assert_eq!(quote["accepted_by"], Value::Null);
-    assert!(quote["accepted_at"].is_string());
+    assert!(quote.get("accepted_by").is_none());
+    assert!(quote.get("created_by").is_none());
     let mails = app.mails().await.split_off(before);
     assert!(
         mails
@@ -1643,7 +1643,7 @@ async fn the_client_portal_shows_signs_and_rejects_visible_quotes() {
     assert_eq!(quote["is_signed"], true);
     assert_eq!(quote["signed_by_name"], "Pat Client");
     assert_eq!(quote["signed_by_email"], "client@example.test");
-    assert!(quote["signed_ip"].is_string());
+    assert!(quote.get("signed_ip").is_none());
     assert_eq!(quote["signature_data"], "data:image/png;base64,AAAA");
 
     // Signing an expired quote is refused.
@@ -1691,7 +1691,9 @@ async fn the_client_portal_shows_signs_and_rejects_visible_quotes() {
         .await;
     assert_eq!(reply.status, 200, "{}", reply.json);
     assert_eq!(reply.json["quote"]["status"], "rejected");
-    assert_eq!(reply.json["quote"]["rejection_reason"], "Too expensive");
+    assert!(reply.json["quote"].get("rejection_reason").is_none());
+    let stored = admin.get(&format!("{BASE}/{id3}")).await;
+    assert_eq!(stored.json["quote"]["rejection_reason"], "Too expensive");
     let mails = app.mails().await.split_off(before);
     let mail = mails
         .iter()

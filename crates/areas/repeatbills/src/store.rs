@@ -256,6 +256,25 @@ pub fn page(
 }
 
 /// What a new template needs.
+/// The interval must be a sensible number of periods.
+fn checked_interval(interval: i64) -> Result<i64> {
+    if (1..=1000).contains(&interval) {
+        Ok(interval)
+    } else {
+        Err(Error::invalid("Invalid interval").and_field("interval", "Use 1 to 1000."))
+    }
+}
+
+/// The due date days must be a sensible number of days.
+fn checked_due_days(days: i64) -> Result<i64> {
+    if (0..=3650).contains(&days) {
+        Ok(days)
+    } else {
+        Err(Error::invalid("Invalid due_date_days")
+            .and_field("due_date_days", "Use 0 to 3650 days."))
+    }
+}
+
 pub fn create(tx: &Tx, user: &User, body: &Value) -> Result<RecurringInvoice> {
     if !body.is_object() {
         return Err(Error::invalid("Invalid input"));
@@ -356,12 +375,14 @@ pub fn create(tx: &Tx, user: &User, body: &Value) -> Result<RecurringInvoice> {
             Error::invalid("Invalid interval").and_field("interval", "Invalid value.")
         })?,
     };
+    let interval = checked_interval(interval)?;
     let due_date_days = match body.get("due_date_days") {
         None | Some(Value::Null) => 30,
         Some(value) => rules::whole_of(value).map_err(|_| {
             Error::invalid("Invalid due_date_days").and_field("due_date_days", "Invalid value.")
         })?,
     };
+    let due_date_days = checked_due_days(due_date_days)?;
     let currency_code = match optional_text(body, "currency_code") {
         Some(code) => code.to_ascii_uppercase(),
         None => {
@@ -507,12 +528,14 @@ pub fn update(tx: &Tx, user: &User, id: i64, body: &Value) -> Result<RecurringIn
     let auto_include_time_entries =
         bool_change("auto_include_time_entries", old.auto_include_time_entries)?;
     let is_active = bool_change("is_active", old.is_active)?;
+    let interval = checked_interval(interval)?;
     let due_date_days = match body.get("due_date_days") {
         None | Some(Value::Null) => old.due_date_days,
         Some(value) => rules::whole_of(value).map_err(|_| {
             Error::invalid("Invalid due_date_days").and_field("due_date_days", "Invalid value.")
         })?,
     };
+    let due_date_days = checked_due_days(due_date_days)?;
     let tax_rate = match body.get("tax_rate") {
         None | Some(Value::Null) => old.tax_rate,
         Some(value) => rules::tax_rate_of(value).map_err(|_| {
@@ -585,9 +608,7 @@ fn announce(tx: &Tx, name: &str, ri: &RecurringInvoice) -> Result<()> {
     tx.event_for(
         name,
         serde_json::json!({ "id": ri.id, "user_id": ri.created_by }),
-        &Audience::new()
-            .user(ri.created_by)
-            .or_can("view_all_invoices"),
+        &Audience::new().user(ri.created_by),
     )
 }
 
@@ -620,9 +641,7 @@ pub fn delete(tx: &Tx, user: &User, id: i64) -> Result<()> {
     tx.event_for(
         "recurring_invoice.deleted",
         serde_json::json!({ "id": id, "user_id": old.created_by }),
-        &Audience::new()
-            .user(old.created_by)
-            .or_can("view_all_invoices"),
+        &Audience::new().user(old.created_by),
     )
 }
 
@@ -637,10 +656,14 @@ pub fn generate(tx: &Tx, caller: &User, id: i64, force: bool) -> Result<Option<I
     }
     let creator = User::load(tx, ri.created_by)?
         .ok_or_else(|| Error::internal("the creator of the repeating bill is missing"))?;
+    // The old service did not check the creator's current scope again: a repeating bill that
+    // was set up correctly keeps running, with the creator as the bill's person.
+    let mut bill_owner = creator.clone();
+    bill_owner.is_admin = true;
     let due_date = today.add_days(ri.due_date_days);
     let invoice = twb_bills::create_bill(
         tx,
-        &creator,
+        &bill_owner,
         NewBill {
             client_id: ri.client_id,
             project_id: Some(ri.project_id),
