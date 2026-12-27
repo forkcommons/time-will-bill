@@ -511,16 +511,33 @@ async fn sync_integrations(app: App) -> Result<()> {
         if string_interval == "manual" || string_interval.is_empty() {
             continue;
         }
+        let last_scheduled = config
+            .get("last_scheduled_sync_at")
+            .and_then(Value::as_str)
+            .and_then(|t| twb_core::Instant::parse(t).ok());
         if let Ok(minutes) = string_interval.parse::<i64>() {
-            if let Some(last) = config
-                .get("last_scheduled_sync_at")
-                .and_then(Value::as_str)
-                .and_then(|t| twb_core::Instant::parse(t).ok())
+            if let Some(last) = last_scheduled
                 && now.seconds_since(last) < minutes.max(1) * 60
             {
                 continue;
             }
-        } else if string_interval == "daily" && now.chrono().format("%H").to_string() != "02" {
+        } else if string_interval == "daily" {
+            if now.chrono().format("%H").to_string() != "02" {
+                continue;
+            }
+        } else if string_interval == "hourly" {
+            if let Some(last) = last_scheduled
+                && now.seconds_since(last) < 3600
+            {
+                continue;
+            }
+        } else if string_interval == "weekly" {
+            if let Some(last) = last_scheduled
+                && now.seconds_since(last) < 7 * 86_400
+            {
+                continue;
+            }
+        } else {
             continue;
         }
         let result = sync::run(&app, &integration, "incremental").await;
@@ -577,7 +594,17 @@ async fn on_billing_event(app: App, event: Event) -> Result<()> {
         if !wanted {
             continue;
         }
-        let _ = sync::run(&app, &integration, "incremental").await;
+        let result = sync::run(&app, &integration, "incremental").await;
+        if !result.success || !result.errors.is_empty() {
+            return Err(twb_core::Error::internal(format!(
+                "{provider} sync after a billing event failed: {}",
+                if result.errors.is_empty() {
+                    result.message
+                } else {
+                    result.errors.join("; ")
+                }
+            )));
+        }
     }
     Ok(())
 }

@@ -36,16 +36,40 @@ pub struct ActivityWatchRule {
     pub updated_at: Instant,
 }
 
+fn opt_int<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Option<i64>, D::Error> {
+    use serde::de::Error;
+    match Option::<Value>::deserialize(d)? {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Number(n)) => n
+            .as_i64()
+            .map(Some)
+            .ok_or_else(|| D::Error::custom("Enter a whole number.")),
+        Some(Value::String(text)) if text.trim().is_empty() => Ok(None),
+        Some(Value::String(text)) => text
+            .trim()
+            .parse::<i64>()
+            .map(Some)
+            .map_err(|_| D::Error::custom("Enter a whole number.")),
+        Some(_) => Err(D::Error::custom("Enter a whole number.")),
+    }
+}
+
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct RuleInput {
     pub name: Option<String>,
     pub pattern_type: Option<String>,
     pub pattern_value: Option<String>,
+    #[serde(default, deserialize_with = "opt_int")]
     pub project_id: Option<i64>,
+    #[serde(default, deserialize_with = "opt_int")]
     pub task_id: Option<i64>,
     pub tags: Option<Value>,
     pub billable: Option<bool>,
+    #[serde(default, deserialize_with = "opt_int")]
     pub min_duration_seconds: Option<i64>,
+    #[serde(default, deserialize_with = "opt_int")]
     pub priority: Option<i64>,
     pub is_active: Option<bool>,
 }
@@ -150,6 +174,7 @@ pub fn create_rule(tx: &Tx, user: &User, input: &RuleInput) -> Result<ActivityWa
             "This is not a valid pattern.",
         ));
     }
+    let scope = user.scope(tx)?;
     if let Some(project_id) = input.project_id {
         let active: Option<String> = tx
             .query_row(
@@ -158,7 +183,7 @@ pub fn create_rule(tx: &Tx, user: &User, input: &RuleInput) -> Result<ActivityWa
                 |x| x.get(0),
             )
             .optional()?;
-        if active.as_deref() != Some("active") {
+        if active.as_deref() != Some("active") || !scope.allows_project(project_id) {
             return Err(Error::field(
                 "project_id",
                 "Selected project not found or is not active.",
@@ -166,12 +191,17 @@ pub fn create_rule(tx: &Tx, user: &User, input: &RuleInput) -> Result<ActivityWa
         }
     }
     if let Some(task_id) = input.task_id {
-        let exists: Option<i64> = tx
-            .query_row("SELECT id FROM tasks WHERE id = ?1", [task_id], |x| {
-                x.get(0)
-            })
+        let task: Option<Option<i64>> = tx
+            .query_row(
+                "SELECT project_id FROM tasks WHERE id = ?1",
+                [task_id],
+                |x| x.get(0),
+            )
             .optional()?;
-        if exists.is_none() {
+        let Some(task_project) = task else {
+            return Err(Error::field("task_id", "Selected task was not found."));
+        };
+        if task_project.is_some_and(|pid| !scope.allows_project(pid)) {
             return Err(Error::field("task_id", "Selected task was not found."));
         }
     }
@@ -289,6 +319,14 @@ pub fn approve_pending(tx: &Tx, user: &User, id: i64) -> Result<PendingActivity>
     }
     let owner = User::load(tx, item.user_id)?
         .ok_or_else(|| Error::not_found("The person of this activity was not found."))?;
+    if let Some(project_id) = item.suggested_project_id
+        && !owner.scope(tx)?.allows_project(project_id)
+    {
+        return Err(Error::field(
+            "project_id",
+            "Selected project not found or is not active.",
+        ));
+    }
     let start = item.started_at;
     let end = start.add_seconds(item.duration_seconds.max(0));
     let mut entry = twb_time::store::NewEntry::new(start);
@@ -397,17 +435,19 @@ pub async fn save_setup(
             .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
     });
     if let Some(pid) = default_project_id {
-        let active: Option<String> = app
+        let user_c = user.clone();
+        let ok = app
             .read(move |r| {
-                Ok(
-                    r.query_row("SELECT status FROM projects WHERE id = ?1", [pid], |x| {
+                let active: Option<String> = r
+                    .query_row("SELECT status FROM projects WHERE id = ?1", [pid], |x| {
                         x.get(0)
                     })
-                    .optional()?,
-                )
+                    .optional()?;
+                let scope = user_c.scope(r)?;
+                Ok(active.as_deref() == Some("active") && scope.allows_project(pid))
             })
             .await?;
-        if active.as_deref() != Some("active") {
+        if !ok {
             return Err(Error::field(
                 "default_project_id",
                 "Selected project not found or is not active.",
@@ -502,6 +542,19 @@ struct ParsedEvent {
     notes: String,
     external_uid: String,
     merge_key: String,
+    /// The raw uid of this event, cut to 255 characters (the old form).
+    raw_uid: String,
+    /// The full identity of the first event of a merged run; a stable run uid comes from it.
+    first_identity: String,
+    /// The old uid of the first event (for links saved before the stable run uid).
+    first_raw_uid: String,
+    /// True when this run has more than one raw event.
+    merged: bool,
+}
+
+/// A stable uid of a merged run: it does not change when the run grows, and it is short.
+fn run_uid(first_identity: &str) -> String {
+    format!("awrun-{}", hash16(first_identity))
 }
 
 pub async fn sync(app: &App, integration: &Integration, sync_type: &str) -> SyncResult {
@@ -645,10 +698,8 @@ pub async fn sync(app: &App, integration: &Integration, sync_type: &str) -> Sync
             };
             let data_str = format!("{app_name}|{title}|{url_value}");
             let hash = hash16(&data_str);
-            let external_uid: String = format!("{bucket_id}|{ts}|{dur_sec}|{hash}")
-                .chars()
-                .take(255)
-                .collect();
+            let first_identity = format!("{bucket_id}|{ts}|{dur_sec}|{hash}");
+            let external_uid: String = first_identity.chars().take(255).collect();
             let merge_key = {
                 let source = if !app_name.is_empty() {
                     app_name.clone()
@@ -667,8 +718,12 @@ pub async fn sync(app: &App, integration: &Integration, sync_type: &str) -> Sync
                 title,
                 url: url_value,
                 notes,
+                raw_uid: external_uid.clone(),
                 external_uid,
                 merge_key,
+                first_identity,
+                first_raw_uid: String::new(),
+                merged: false,
             });
         }
     }
@@ -682,9 +737,13 @@ pub async fn sync(app: &App, integration: &Integration, sync_type: &str) -> Sync
                 && prev.merge_key == ev.merge_key
                 && (0..=merge_gap).contains(&gap)
             {
+                if !prev.merged {
+                    prev.first_raw_uid = prev.raw_uid.clone();
+                }
+                prev.merged = true;
                 prev.dur_sec = (ev.start.unix() + ev.dur_sec - prev.start.unix()).max(prev.dur_sec);
-                let joined = format!("{}+{}", prev.external_uid, ev.external_uid);
-                prev.external_uid = joined.chars().take(255).collect();
+                // The run keeps the uid of its first event, so a longer run does not import twice.
+                prev.external_uid = run_uid(&prev.first_identity);
                 continue;
             }
         }
@@ -696,20 +755,84 @@ pub async fn sync(app: &App, integration: &Integration, sync_type: &str) -> Sync
         let start_at = ev.start;
         let end_at = start_at.add_seconds(duration);
         let uid = ev.external_uid.clone();
+        let legacy_prefix = if ev.merged {
+            format!("{}+", ev.first_raw_uid)
+        } else {
+            String::new()
+        };
+        let legacy_uid = if ev.merged {
+            ev.first_raw_uid.clone()
+        } else {
+            String::new()
+        };
+        let merged_run = ev.merged;
         let integration_id = integration.id;
         let notes = ev.notes.chars().take(5000).collect::<String>();
         let result: Result<bool> = app
             .write(move |tx| {
+                let Some(owner) = User::load(tx, user_id)? else {
+                    return Err(Error::not_found(
+                        "The person of this integration was not found.",
+                    ));
+                };
                 // Idempotency by the external link, and (in review mode) by a queued item.
-                let linked: Option<i64> = tx
+                // A run saved under the old joined uid is found by its first event.
+                let linked: Option<(i64, i64)> = tx
                     .query_row(
-                        "SELECT id FROM integration_external_event_links
-                         WHERE integration_id = ?1 AND external_uid = ?2",
-                        params![integration_id, uid],
-                        |x| x.get(0),
+                        "SELECT id, time_entry_id FROM integration_external_event_links
+                         WHERE integration_id = ?1
+                           AND (external_uid = ?2
+                                OR (?3 <> '' AND substr(external_uid, 1, length(?3)) = ?3)
+                                OR (?4 <> '' AND external_uid = ?4))
+                         ORDER BY id LIMIT 1",
+                        params![integration_id, uid, legacy_prefix, legacy_uid],
+                        |x| Ok((x.get(0)?, x.get(1)?)),
                     )
                     .optional()?;
-                if linked.is_some() {
+                if let Some((link_id, entry_id)) = linked {
+                    tx.execute(
+                        "UPDATE integration_external_event_links SET external_uid = ?1
+                         WHERE id = ?2 AND external_uid <> ?1",
+                        params![uid, link_id],
+                    )?;
+                    // A longer run extends its entry instead of importing the overlap again.
+                    if merged_run {
+                        let old_dur: Option<i64> = tx
+                            .query_row(
+                                "SELECT duration_seconds FROM time_entries WHERE id = ?1",
+                                [entry_id],
+                                |x| x.get(0),
+                            )
+                            .optional()?;
+                        if let Some(old_dur) = old_dur
+                            && duration > old_dur
+                        {
+                            let mut actor = owner.clone();
+                            if !twb_time::rules::may_edit_schedule(&actor, actor.id)
+                                && let Some(admin_id) = tx
+                                    .query_row(
+                                        "SELECT id FROM users WHERE is_active = 1 AND role = 'admin' ORDER BY id LIMIT 1",
+                                        [],
+                                        |x| x.get::<_, i64>(0),
+                                    )
+                                    .optional()?
+                                && let Some(admin) = User::load(tx, admin_id)?
+                            {
+                                actor = admin;
+                            }
+                            twb_time::store::change_entry(
+                                tx,
+                                &actor,
+                                entry_id,
+                                twb_time::store::EntryPatch {
+                                    end_time: Some(end_at),
+                                    skip_requirements: true,
+                                    skip_overlap: true,
+                                    ..Default::default()
+                                },
+                            )?;
+                        }
+                    }
                     return Ok(false);
                 }
                 let rule = match_rule(tx, user_id, &ev.app, &ev.title, &ev.url)?;
@@ -723,6 +846,11 @@ pub async fn sync(app: &App, integration: &Integration, sync_type: &str) -> Sync
                     .as_ref()
                     .and_then(|r| r.project_id)
                     .or(default_project_id);
+                if let Some(pid) = project_id
+                    && !owner.scope(tx)?.allows_project(pid)
+                {
+                    return Ok(false);
+                }
                 let task_id = rule.as_ref().and_then(|r| r.task_id);
                 let billable = rule
                     .as_ref()
@@ -765,11 +893,6 @@ pub async fn sync(app: &App, integration: &Integration, sync_type: &str) -> Sync
                     )?;
                     return Ok(queued);
                 }
-                let Some(owner) = User::load(tx, user_id)? else {
-                    return Err(Error::not_found(
-                        "The person of this integration was not found.",
-                    ));
-                };
                 let mut entry = twb_time::store::NewEntry::new(start_at);
                 entry.user_id = Some(user_id);
                 entry.project_id = project_id;

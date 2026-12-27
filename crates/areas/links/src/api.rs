@@ -27,7 +27,11 @@ pub async fn list(c: Ctx) -> Result<Json<Value>> {
         let user = user.clone();
         c.read(move |r| {
             let list = store::list(r, &user, false)?;
-            let mut q = r.prepare("SELECT id, name FROM projects WHERE status = 'active' ORDER BY name COLLATE NOCASE")?;
+            let scope = user.scope(r)?;
+            let mut q = r.prepare(&format!(
+                "SELECT id, name FROM projects WHERE status = 'active' AND {} ORDER BY name COLLATE NOCASE",
+                scope.projects("id")
+            ))?;
             let rows = q.query_map([], |x| Ok(json!({"id": x.get::<_, i64>(0)?, "name": x.get::<_, String>(1)?})))?;
             let projects = rows.collect::<std::result::Result<Vec<_>, _>>()?;
             Ok((list, projects))
@@ -146,7 +150,7 @@ pub async fn retry_sync_error(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>
         ));
     };
     let result = sync::run(&c.app, &integration, "incremental").await;
-    if result.success {
+    if result.success && result.errors.is_empty() {
         c.write(move |tx| {
             tx.execute(
                 "UPDATE integration_sync_errors SET resolved = 1, updated_at = ?2 WHERE id = ?1",
@@ -157,7 +161,12 @@ pub async fn retry_sync_error(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>
         .await?;
         Ok(Json(json!({"success": true, "message": "Retry triggered"})))
     } else {
-        Ok(Json(json!({"success": false, "message": result.message})))
+        let message = if result.errors.is_empty() {
+            result.message
+        } else {
+            result.errors.join("; ")
+        };
+        Ok(Json(json!({"success": false, "message": message})))
     }
 }
 
@@ -964,12 +973,29 @@ async fn save_manage(c: Ctx, provider: String, body: Value, wizard: bool) -> Res
     let schema = providers::config_schema(&provider);
     let user_c = user.clone();
     let body_in = body.clone();
+    // The wizard sends the client id and secret as plain fields, without an action.
+    let has_credentials_field = action == "update_credentials"
+        || body.get("credentials").is_some()
+        || body.as_object().is_some_and(|m| {
+            m.keys().any(|k| {
+                store::CREDENTIAL_SETTINGS
+                    .iter()
+                    .any(|(p, id_key, secret_key)| {
+                        *p == provider && (k == id_key || k == secret_key)
+                    })
+                    || (provider == "trello"
+                        && matches!(
+                            k.as_str(),
+                            "trello_api_key" | "trello_api_secret" | "trello_token"
+                        ))
+            })
+        });
 
     let outcome = c
         .write(move |tx| {
             let body = &body_in;
             let existing = integration_for_provider(tx, &user, &provider_c)?;
-            let needs_row = action == "update_credentials"
+            let needs_row = has_credentials_field
                 || action == "update_linear_api_key"
                 || action == "update_config"
                 || body.get("wizard_step").is_some()
@@ -1002,7 +1028,7 @@ async fn save_manage(c: Ctx, provider: String, body: Value, wizard: bool) -> Res
                 save_linear_key(tx, &integration, &key)?;
                 message =
                     Some("Linear API key saved. Use Sync to import issues as tasks.".to_owned());
-            } else if (action == "update_credentials" || body.get("credentials").is_some())
+            } else if has_credentials_field
                 && let Some(msg) =
                     save_provider_credentials(tx, &user_c, &provider_c, body, &integration)?
             {
@@ -1359,7 +1385,11 @@ pub async fn aw_setup_get(c: Ctx) -> Result<Json<Value>> {
     let (integration, projects) = c
         .read(move |r| {
             let integration = store::find_by_provider(r, "activitywatch", Some(user_id), false)?;
-            let mut q = r.prepare("SELECT id, name FROM projects WHERE status = 'active' ORDER BY name COLLATE NOCASE")?;
+            let scope = user.scope(r)?;
+            let mut q = r.prepare(&format!(
+                "SELECT id, name FROM projects WHERE status = 'active' AND {} ORDER BY name COLLATE NOCASE",
+                scope.projects("id")
+            ))?;
             let rows = q.query_map([], |x| Ok(json!({"id": x.get::<_, i64>(0)?, "name": x.get::<_, String>(1)?})))?;
             let projects = rows.collect::<std::result::Result<Vec<_>, _>>()?;
             Ok((integration, projects))
@@ -1406,7 +1436,11 @@ pub async fn aw_rules_list(c: Ctx) -> Result<Json<Value>> {
     let (rules, projects) = c
         .read(move |r| {
             let rules = activitywatch::list_rules(r, user_id)?;
-            let mut q = r.prepare("SELECT id, name FROM projects WHERE status = 'active' ORDER BY name COLLATE NOCASE")?;
+            let scope = user.scope(r)?;
+            let mut q = r.prepare(&format!(
+                "SELECT id, name FROM projects WHERE status = 'active' AND {} ORDER BY name COLLATE NOCASE",
+                scope.projects("id")
+            ))?;
             let rows = q.query_map([], |x| Ok(json!({"id": x.get::<_, i64>(0)?, "name": x.get::<_, String>(1)?})))?;
             let projects = rows.collect::<std::result::Result<Vec<_>, _>>()?;
             Ok((rules, projects))
@@ -1546,6 +1580,9 @@ pub struct PayrollPushInput {
     provider: Option<String>,
     start_date: Option<String>,
     end_date: Option<String>,
+    /// True after the person said yes to a second push of a period that was pushed before.
+    #[serde(default)]
+    confirm: Option<bool>,
 }
 
 pub async fn payroll_sync(c: Ctx, Json(body): Json<PayrollPushInput>) -> Result<Json<Value>> {
@@ -1600,6 +1637,7 @@ pub async fn payroll_sync(c: Ctx, Json(body): Json<PayrollPushInput>) -> Result<
         Some(start),
         Some(end),
         Some(user.id),
+        body.confirm.unwrap_or(false),
     )
     .await?;
     Ok(Json(json!({
