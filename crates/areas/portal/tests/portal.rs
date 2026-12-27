@@ -658,6 +658,109 @@ async fn a_paid_bill_notifies_and_sends_one_survey() {
 }
 
 #[tokio::test]
+async fn a_new_bill_is_told_once_and_never_again_after_it_was_noticed_before() {
+    let app = app().await;
+    let acme = make_client(&app, "Acme").await;
+    let admin = app.admin().await;
+    add_prefs_and_contact(&app, acme, "pat@acme.test").await;
+    let invoice = make_invoice(&admin, acme, "draft").await;
+    let before: i64 = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT count(*) FROM client_notifications WHERE client_id = ?1 AND type = 'invoice_created'",
+                [acme],
+                |x| x.get(0),
+            )?)
+        })
+        .await;
+    assert_eq!(before, 0, "a draft tells nobody");
+    let sent = admin
+        .post(
+            &format!("/api/v1/invoices/{invoice}/status"),
+            json!({"new_status": "sent"}),
+        )
+        .await;
+    assert_eq!(sent.status, 200, "{}", sent.json);
+    let rows: Vec<(String, Option<String>, Option<String>)> = app
+        .read(move |r| {
+            let mut q = r.prepare(
+                "SELECT type, link_url, extra_data FROM client_notifications WHERE client_id = ?1",
+            )?;
+            let rows = q.query_map([acme], |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?)))?;
+            Ok(rows.collect::<twb_core::rusqlite::Result<_>>()?)
+        })
+        .await;
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0].0, "invoice_created");
+    assert_eq!(
+        rows[0].1.as_deref(),
+        Some(&format!("/client-portal/invoices/{invoice}")[..])
+    );
+    assert_eq!(
+        serde_json::from_str::<Value>(rows[0].2.as_deref().unwrap_or("{}")).unwrap()["invoice_id"],
+        invoice
+    );
+    // The same event again does not tell the client a second time.
+    app.write(move |tx| {
+        tx.event(
+            "invoice.sent",
+            json!({"id": invoice, "invoice_id": invoice, "client_id": acme}),
+        )?;
+        tx.event(
+            "invoice.created",
+            json!({"id": invoice, "invoice_id": invoice, "client_id": acme}),
+        )?;
+        Ok(())
+    })
+    .await;
+    let _ = app.anonymous().get("/api/v1/health").await;
+    let after: i64 = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT count(*) FROM client_notifications WHERE client_id = ?1 AND type = 'invoice_created'",
+                [acme],
+                |x| x.get(0),
+            )?)
+        })
+        .await;
+    assert_eq!(after, 1);
+
+    // A notification from before, matched by its link only (no invoice id in its data), stops a new one.
+    let second = make_invoice(&admin, acme, "draft").await;
+    let link = format!("/client-portal/invoices/{second}");
+    let link_for_row = link.clone();
+    app.write(move |tx| {
+        tx.execute(
+            "INSERT INTO client_notifications (client_id, type, title, message, link_url, is_read, created_at)
+             VALUES (?1, 'invoice_created', 'New Invoice: old', 'from before', ?2, 0, ?3)",
+            params![acme, link_for_row, tx.now()],
+        )?;
+        Ok(())
+    })
+    .await;
+    let sent = admin
+        .post(
+            &format!("/api/v1/invoices/{second}/status"),
+            json!({"new_status": "sent"}),
+        )
+        .await;
+    assert_eq!(sent.status, 200, "{}", sent.json);
+    let rows_for_second: i64 = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT count(*) FROM client_notifications WHERE client_id = ?1 AND type = 'invoice_created' AND link_url = ?2",
+                params![acme, link],
+                |x| x.get(0),
+            )?)
+        })
+        .await;
+    assert_eq!(
+        rows_for_second, 1,
+        "the earlier notice of the same link counts"
+    );
+}
+
+#[tokio::test]
 async fn a_budget_alert_and_a_closed_project_reach_the_client() {
     let app = app().await;
     let acme = make_client(&app, "Acme").await;
