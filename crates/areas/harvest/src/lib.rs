@@ -15,7 +15,6 @@ pub fn area() -> Area {
     Area::new("harvest")
         // Money keys of the move-in comparison report (old `_report_view`).
         .price_keys(&[
-            "total",
             "tax",
             "paid",
             "owed",

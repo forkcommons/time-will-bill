@@ -6,7 +6,7 @@ use twb_core::axum::response::Response;
 use twb_core::serde_json::Value;
 use twb_core::{Ctx, Error, Json, Result};
 
-use crate::jobs::{self, StatusReply};
+use crate::jobs;
 
 #[derive(Debug, Deserialize)]
 pub struct FetchInput {
@@ -31,13 +31,17 @@ fn job_status_code(reply: &Value) -> StatusCode {
 }
 
 /// `GET /api/v1/harvest-move-in/status` and the old `GET /api/harvest-move-in/status`.
-pub async fn status(c: Ctx) -> Result<Json<StatusReply>> {
+pub async fn status(c: Ctx) -> Result<Json<Value>> {
     let user = c.user()?;
     let mut reply = jobs::status_reply(&c.app)?;
     if !user.see_prices() {
         reply.hide_prices();
     }
-    Ok(Json(reply))
+    let mut value = serde_json::to_value(reply)?;
+    if !user.see_prices() {
+        jobs::null_keys(&mut value, &["total"]);
+    }
+    Ok(Json(value))
 }
 
 /// `POST /api/v1/harvest-move-in/fetch`: copy the Harvest data with the account number and token.

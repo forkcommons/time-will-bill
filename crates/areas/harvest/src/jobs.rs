@@ -118,6 +118,27 @@ impl StatusReply {
     }
 }
 
+/// Sets the named keys to null everywhere in a JSON value (money keys that are too common to register).
+pub fn null_keys(value: &mut Value, keys: &[&str]) {
+    match value {
+        Value::Object(map) => {
+            for (key, item) in map.iter_mut() {
+                if keys.contains(&key.as_str()) {
+                    *item = Value::Null;
+                } else {
+                    null_keys(item, keys);
+                }
+            }
+        }
+        Value::Array(list) => {
+            for item in list {
+                null_keys(item, keys);
+            }
+        }
+        _ => {}
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Step {
     Fetch,
@@ -791,6 +812,9 @@ fn job_reply_from_status(app: &App, started: bool, see_prices: bool) -> Value {
         status_value.hide_prices();
     }
     let mut reply = serde_json::to_value(status_value).unwrap_or_else(|_| json!({}));
+    if !see_prices {
+        null_keys(&mut reply, &["total"]);
+    }
     let status = reply
         .get("status")
         .and_then(Value::as_str)

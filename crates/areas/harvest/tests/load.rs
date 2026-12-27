@@ -560,8 +560,11 @@ async fn harvest_import_stores_both_taxes_in_tax_amount() {
 async fn harvest_declares_its_money_price_keys() {
     let app = app().await;
     let keys = app.app.registry().price_keys();
+    assert!(
+        !keys.contains(&"total"),
+        "short common names are not price keys"
+    );
     for key in [
-        "total",
         "tax",
         "paid",
         "owed",
