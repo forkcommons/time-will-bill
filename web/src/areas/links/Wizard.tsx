@@ -22,12 +22,14 @@ import {
 } from "../../kit";
 import type { ManageReply } from "./Manage.tsx";
 import {
+  applyPayrollMapping,
   configBody,
-  formValuesFor,
   integrationConfig,
   integrationsApi,
+  prepareConfig,
   providerLabel,
   toField,
+  type MappingUser,
 } from "./parts.tsx";
 import type { TestResult } from "./types/index.ts";
 
@@ -77,12 +79,15 @@ export default function IntegrationWizard() {
   if (query.isPending) return <Loading />;
   if (query.error) return <ErrorBox error={query.error} retry={() => void query.refetch()} />;
   const info = query.data!;
-  const schema = info.config_schema;
+  const users: MappingUser[] = info.users ?? [];
+  const baseConfig = integrationConfig(info.integration);
+  const prepared = prepareConfig(info.config_schema, info.provider, users, baseConfig);
+  const schema = prepared.schema;
   const showCredentials =
     info.can_edit_credentials && (info.auth_kind === "oauth" || info.auth_kind === "trello" || info.provider === "linear");
   const creds = info.credentials;
   const initial: Values = (() => {
-    const base = formValuesFor(schema, integrationConfig(info.integration));
+    const base = prepared.values;
     if (!showCredentials) return base;
     if (info.provider === "trello") {
       return { ...base, trello_api_key: creds.api_key ?? creds.client_id ?? "", trello_api_secret: "", trello_token: "" };
@@ -121,7 +126,7 @@ export default function IntegrationWizard() {
     setBusy(true);
     try {
       const body: Record<string, unknown> = {
-        ...configBody(schema, allValues),
+        ...applyPayrollMapping(configBody(schema, allValues), info.provider, users, baseConfig),
         wizard_final_step: true,
         wizard_step: total,
       };

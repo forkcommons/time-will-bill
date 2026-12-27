@@ -3425,6 +3425,53 @@ async fn payroll_templates_seed_builtin_and_are_admin_only() {
 }
 
 #[tokio::test]
+async fn payroll_settings_are_saved_from_named_form_fields() {
+    let app = app().await;
+    let boss = app.admin().await;
+    let manage = boss.get(&format!("{INTEGRATIONS}/gusto/manage")).await;
+    assert_eq!(manage.status, 200, "{}", manage.json);
+    let users = manage.json["users"]
+        .as_array()
+        .expect("people for the mapping");
+    assert!(
+        users.iter().any(|u| u["id"].as_i64() == Some(boss.user_id)),
+        "{users:?}"
+    );
+    // The screen sends the mapping built from its named fields as an object.
+    let saved = boss
+        .post(
+            &format!("{INTEGRATIONS}/gusto/manage"),
+            json!({
+                "action": "update_config",
+                "company_uuid": "COMP1",
+                "employee_mapping": {"2": {"employee_uuid": "E-1", "job_uuid": "J-1"}},
+            }),
+        )
+        .await;
+    assert_eq!(saved.status, 200, "{}", saved.json);
+    let after = boss.get(&format!("{INTEGRATIONS}/gusto/manage")).await;
+    let config = &after.json["integration"]["config"];
+    assert_eq!(config["company_uuid"], "COMP1");
+    assert_eq!(
+        config["employee_mapping"],
+        json!({"2": {"employee_uuid": "E-1", "job_uuid": "J-1"}})
+    );
+    // A clear mapping is kept as an empty object.
+    let cleared = boss
+        .post(
+            &format!("{INTEGRATIONS}/gusto/manage"),
+            json!({"action": "update_config", "employee_mapping": {}}),
+        )
+        .await;
+    assert_eq!(cleared.status, 200, "{}", cleared.json);
+    let after = boss.get(&format!("{INTEGRATIONS}/gusto/manage")).await;
+    assert_eq!(
+        after.json["integration"]["config"]["employee_mapping"],
+        json!({})
+    );
+}
+
+#[tokio::test]
 async fn payroll_push_posts_hours_and_writes_a_log() {
     let app = app().await;
     let mock = Arc::new(Mutex::new(Mock::default()));

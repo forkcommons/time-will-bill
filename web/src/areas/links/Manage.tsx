@@ -21,14 +21,16 @@ import {
   type Values,
 } from "../../kit";
 import {
+  applyPayrollMapping,
   authKindLabel,
   configBody,
   connectProvider,
-  formValuesFor,
   integrationConfig,
   integrationsApi,
+  prepareConfig,
   providerLabel,
   toField,
+  type MappingUser,
 } from "./parts.tsx";
 import type { ConfigSchema, Integration, SyncResult, TestResult } from "./types/index.ts";
 
@@ -46,6 +48,7 @@ export interface ManageReply {
   linear_api_key_set: boolean;
   redirect_uri: string;
   can_edit_credentials: boolean;
+  users?: MappingUser[];
 }
 
 function credentialFields(info: ManageReply): Field[] {
@@ -114,6 +117,8 @@ export default function IntegrationManage() {
   const refresh = () => client.invalidateQueries({ queryKey: ["links"] });
   const schema = info.config_schema;
   const config = integrationConfig(info.integration);
+  const users = info.users ?? [];
+  const prepared = prepareConfig(schema, info.provider, users, config);
   const showCredentials =
     info.can_edit_credentials && (info.auth_kind === "oauth" || info.auth_kind === "trello" || info.provider === "linear");
   const creds = info.credentials;
@@ -264,18 +269,21 @@ export default function IntegrationManage() {
         </Card>
       )}
       <Card title={t("Configuration")}>
-        {schema.fields.length === 0 ? (
+        {prepared.schema.fields.length === 0 ? (
           <p className="muted">{t("This service has no extra settings.")}</p>
         ) : (
           <Form
-            fields={schema.fields.map(toField)}
-            values={formValuesFor(schema, config)}
+            fields={prepared.schema.fields.map(toField)}
+            values={prepared.values}
             submitLabel={t("Save configuration")}
             onSubmit={async (values: Values) => {
-              await api.post(`${integrationsApi}/${info.provider}/manage`, {
-                ...configBody(schema, values),
-                action: "update_config",
-              });
+              const body = applyPayrollMapping(
+                { ...configBody(prepared.schema, values), action: "update_config" },
+                info.provider,
+                users,
+                config,
+              );
+              await api.post(`${integrationsApi}/${info.provider}/manage`, body);
               await refresh();
               toast(t("Configuration saved"));
             }}

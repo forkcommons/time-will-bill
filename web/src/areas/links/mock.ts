@@ -94,6 +94,50 @@ function schemaFor(provider: string): ConfigSchema {
       steps: ["OAuth", "Company", "Sync Config", "Mappings", "Review"],
     };
   }
+  if (provider === "gusto") {
+    return {
+      fields: [
+        field("company_uuid", "text", "Company UUID", "Company", { required: true }),
+        field("api_version", "text", "API version", "Company"),
+        field("employee_mapping", "json", "Employee mapping", "Company"),
+      ],
+      required: ["company_uuid"],
+      sections: [
+        { title: "Company", description: "The Gusto company to push hours to", fields: ["company_uuid", "api_version", "employee_mapping"] },
+      ],
+      sync_settings: {},
+      steps: ["OAuth", "Company", "Review"],
+    };
+  }
+  if (provider === "adp") {
+    return {
+      fields: [
+        field("payroll_group_code", "text", "Payroll group code", "Payroll group"),
+        field("payroll_processing_job_id", "text", "Payroll processing job ID", "Payroll group"),
+        field("employee_mapping", "json", "Employee mapping", "Payroll group"),
+      ],
+      required: [],
+      sections: [
+        { title: "Payroll group", description: "ADP payroll group code", fields: ["payroll_group_code", "payroll_processing_job_id", "employee_mapping"] },
+      ],
+      sync_settings: {},
+      steps: ["OAuth", "Payroll group", "Review"],
+    };
+  }
+  if (provider === "sage") {
+    return {
+      fields: [
+        field("sync_invoices", "boolean", "Push Invoices", "Sync Settings", { default: true }),
+        field("auto_sync", "boolean", "Auto Sync", "Sync Settings", { default: false }),
+      ],
+      required: [],
+      sections: [
+        { title: "Sync Settings", description: "Configure what and how to sync", fields: ["sync_invoices", "auto_sync"] },
+      ],
+      sync_settings: {},
+      steps: ["OAuth", "Sync options", "Review"],
+    };
+  }
   const sync = field("sync_direction", "select", "Sync Direction", "Sync Settings", {
     default: "provider_to_timetracker",
     options: [
@@ -544,6 +588,10 @@ export function mock(): MockRoute[] {
         linear_api_key_set: false,
         redirect_uri: `https://time.example.test/api/v1/integrations/${provider}/callback`,
         can_edit_credentials: true,
+        users: [
+          { id: 1, username: "sam", name: "Sam Example" },
+          { id: 2, username: "ada", name: "Ada Lovelace" },
+        ],
       });
     }],
     ["POST", "/api/v1/integrations/:provider/manage", ({ params, body }) => {
