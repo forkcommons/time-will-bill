@@ -127,11 +127,8 @@ pub fn load_stored(r: &Reader, id: i64) -> Result<Option<StoredClient>> {
     .optional()?)
 }
 
-fn custom_fields_of(stored: &StoredClient) -> CustomFields {
-    stored
-        .custom_fields
-        .as_deref()
-        .and_then(|text| serde_json::from_str::<BTreeMap<String, Value>>(text).ok())
+fn parse_custom_fields_json(text: Option<&str>) -> CustomFields {
+    text.and_then(|text| serde_json::from_str::<BTreeMap<String, Value>>(text).ok())
         .map(|map| {
             map.into_iter()
                 .filter_map(|(k, v)| match v {
@@ -142,6 +139,28 @@ fn custom_fields_of(stored: &StoredClient) -> CustomFields {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+fn custom_fields_of(stored: &StoredClient) -> CustomFields {
+    parse_custom_fields_json(stored.custom_fields.as_deref())
+}
+
+/// The old create/edit check: every active mandatory definition of the client must have a value.
+fn check_mandatory_fields(r: &Reader, fields: &CustomFields) -> Result<()> {
+    for definition in custom_field_definitions(r)? {
+        if definition.is_mandatory
+            && fields
+                .get(&definition.field_key)
+                .map(|v| v.trim().is_empty())
+                .unwrap_or(true)
+        {
+            return Err(Error::field(
+                "custom_fields",
+                format!("Custom field '{}' is required", definition.label),
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn fields_json(fields: &CustomFields) -> Option<String> {
@@ -226,11 +245,13 @@ pub fn build_client(r: &Reader, s: &StoredClient, user: &User) -> Result<Client>
         let cost = Dec4::sum(rows.iter().map(|e| e.amount))?;
         let fees: i64 = r.query_row(
             "SELECT coalesce(sum(f.amount), 0) FROM project_fees f JOIN projects p ON p.id = f.project_id
-             WHERE p.client_id = ?1 AND p.billable = 1",
+             WHERE p.client_id = ?1 AND p.billable = 1 AND p.is_fixed_fee = 1",
             [s.id],
             |x| x.get(0),
         )?;
-        cost.add(Dec4::from_raw(fees))?.round_to(2)?
+        let currency: String = r.setting("currency")?;
+        let decimals = twb_core::currency_decimals(&currency);
+        cost.add(Dec4::from_raw(fees))?.round_to(decimals)?
     };
 
     Ok(Client {
@@ -373,7 +394,7 @@ pub fn export_clients(
         values.push(like);
         let n = values.len();
         clauses.push(format!(
-            "(c.name LIKE ?{n} ESCAPE '\\' OR c.description LIKE ?{n} ESCAPE '\\' OR c.contact_person LIKE ?{n} ESCAPE '\\' OR c.email LIKE ?{n} ESCAPE '\\' OR coalesce(c.custom_fields, '') LIKE ?{n} ESCAPE '\\')"
+            "(twb_lower(c.name) LIKE twb_lower(?{n}) ESCAPE '\\' OR twb_lower(coalesce(c.description, '')) LIKE twb_lower(?{n}) ESCAPE '\\' OR twb_lower(coalesce(c.contact_person, '')) LIKE twb_lower(?{n}) ESCAPE '\\' OR twb_lower(coalesce(c.email, '')) LIKE twb_lower(?{n}) ESCAPE '\\' OR twb_lower(coalesce(c.custom_fields, '')) LIKE twb_lower(?{n}) ESCAPE '\\')"
         ));
     }
     let sql = format!(
@@ -477,6 +498,7 @@ pub fn create(tx: &Tx, user: &User, new: NewClient) -> Result<Client> {
     let reset_day = rules::check_reset_day(new.prepaid_reset_day.unwrap_or(1))?;
     let billable = new.billable.unwrap_or(true);
     let fields = new.custom_fields.unwrap_or_default();
+    check_mandatory_fields(tx, &fields)?;
     let now = tx.now();
     tx.execute(
         "INSERT INTO clients (name, description, contact_person, email, phone, address, street, postcode, city,
@@ -487,20 +509,20 @@ pub fn create(tx: &Tx, user: &User, new: NewClient) -> Result<Client> {
              ?19, ?20, ?21, ?22, ?22, 0, 1, ?23)",
         params![
             name,
-            rules::clean(new.description.as_deref().unwrap_or("")),
-            rules::clean(new.contact_person.as_deref().unwrap_or("")),
+            rules::clean_max(new.description.as_deref().unwrap_or(""), 2000),
+            rules::clean_max(new.contact_person.as_deref().unwrap_or(""), 200),
             email,
-            rules::clean(new.phone.as_deref().unwrap_or("")),
-            rules::clean(new.address.as_deref().unwrap_or("")),
-            rules::clean(new.street.as_deref().unwrap_or("")),
-            rules::clean(new.postcode.as_deref().unwrap_or("")),
-            rules::clean(new.city.as_deref().unwrap_or("")),
+            rules::clean_max(new.phone.as_deref().unwrap_or(""), 50),
+            rules::clean_max(new.address.as_deref().unwrap_or(""), 500),
+            rules::clean_max(new.street.as_deref().unwrap_or(""), 255),
+            rules::clean_max(new.postcode.as_deref().unwrap_or(""), 32),
+            rules::clean_max(new.city.as_deref().unwrap_or(""), 100),
             rules::two_letters(new.country.as_deref().unwrap_or("")),
-            rules::clean(new.vat_id.as_deref().unwrap_or("")),
-            rules::clean(new.leitweg_id.as_deref().unwrap_or("")),
-            rules::clean_upper(new.sdi_codice_destinatario.as_deref().unwrap_or("")),
-            rules::clean(new.pec_email.as_deref().unwrap_or("")),
-            rules::clean_upper(new.codice_fiscale.as_deref().unwrap_or("")),
+            rules::clean_max(new.vat_id.as_deref().unwrap_or(""), 50),
+            rules::clean_max(new.leitweg_id.as_deref().unwrap_or(""), 100),
+            rules::clean_upper_max(new.sdi_codice_destinatario.as_deref().unwrap_or(""), 7),
+            rules::clean_max(new.pec_email.as_deref().unwrap_or(""), 200),
+            rules::clean_upper_max(new.codice_fiscale.as_deref().unwrap_or(""), 16),
             rules::two_letters(new.provincia.as_deref().unwrap_or("")),
             new.default_hourly_rate,
             billable,
@@ -565,11 +587,35 @@ fn pick_text(old: Option<String>, change: Option<Option<String>>) -> Option<Stri
     }
 }
 
+fn pick_text_max(
+    old: Option<String>,
+    change: Option<Option<String>>,
+    max: usize,
+) -> Option<String> {
+    match change {
+        None => old,
+        Some(None) => None,
+        Some(Some(text)) => rules::clean_max(&text, max),
+    }
+}
+
 fn pick_upper(old: Option<String>, change: Option<Option<String>>) -> Option<String> {
     match change {
         None => old,
         Some(None) => None,
         Some(Some(text)) => rules::clean_upper(&text),
+    }
+}
+
+fn pick_upper_max(
+    old: Option<String>,
+    change: Option<Option<String>>,
+    max: usize,
+) -> Option<String> {
+    match change {
+        None => old,
+        Some(None) => None,
+        Some(Some(text)) => rules::clean_upper_max(&text, max),
     }
 }
 
@@ -673,6 +719,7 @@ pub fn update(tx: &Tx, user: &User, id: i64, edit: ClientEdit) -> Result<(Client
         Some(None) => None,
         Some(Some(fields)) => fields_json(&fields),
     };
+    check_mandatory_fields(tx, &parse_custom_fields_json(custom_fields.as_deref()))?;
     let token = match edit.password_setup_token {
         None => stored.password_setup_token.clone(),
         Some(v) => v,
@@ -695,23 +742,24 @@ pub fn update(tx: &Tx, user: &User, id: i64, edit: ClientEdit) -> Result<(Client
          WHERE id = ?31",
         params![
             name,
-            pick_text(stored.description.clone(), edit.description),
-            pick_text(stored.contact_person.clone(), edit.contact_person),
+            pick_text_max(stored.description.clone(), edit.description, 2000),
+            pick_text_max(stored.contact_person.clone(), edit.contact_person, 200),
             email,
-            pick_text(stored.phone.clone(), edit.phone),
-            pick_text(stored.address.clone(), edit.address),
-            pick_text(stored.street.clone(), edit.street),
-            pick_text(stored.postcode.clone(), edit.postcode),
-            pick_text(stored.city.clone(), edit.city),
+            pick_text_max(stored.phone.clone(), edit.phone, 50),
+            pick_text_max(stored.address.clone(), edit.address, 500),
+            pick_text_max(stored.street.clone(), edit.street, 255),
+            pick_text_max(stored.postcode.clone(), edit.postcode, 32),
+            pick_text_max(stored.city.clone(), edit.city, 100),
             pick_two(stored.country.clone(), edit.country),
-            pick_text(stored.vat_id.clone(), edit.vat_id),
-            pick_text(stored.leitweg_id.clone(), edit.leitweg_id),
-            pick_upper(
+            pick_text_max(stored.vat_id.clone(), edit.vat_id, 50),
+            pick_text_max(stored.leitweg_id.clone(), edit.leitweg_id, 100),
+            pick_upper_max(
                 stored.sdi_codice_destinatario.clone(),
-                edit.sdi_codice_destinatario
+                edit.sdi_codice_destinatario,
+                7
             ),
-            pick_text(stored.pec_email.clone(), edit.pec_email),
-            pick_upper(stored.codice_fiscale.clone(), edit.codice_fiscale),
+            pick_text_max(stored.pec_email.clone(), edit.pec_email, 200),
+            pick_upper_max(stored.codice_fiscale.clone(), edit.codice_fiscale, 16),
             pick_two(stored.provincia.clone(), edit.provincia),
             edit.default_hourly_rate.unwrap_or(stored.default_hourly_rate),
             billable,
@@ -761,35 +809,10 @@ pub fn cascade_projects_non_billable(tx: &Tx, client_id: i64) -> Result<usize> {
 
 pub fn set_status(tx: &Tx, user: &User, id: i64, status: ClientStatus) -> Result<Client> {
     let stored = editable_client(tx, user, id)?;
-    if stored.status == status {
-        return build_client(tx, &stored, user);
+    match apply_status(tx, user, &stored, status)? {
+        Some(client) => Ok(client),
+        None => build_client(tx, &stored, user),
     }
-    let before = build_client(tx, &stored, user)?;
-    tx.execute(
-        "UPDATE clients SET status = ?1, updated_at = ?2 WHERE id = ?3",
-        params![status, tx.now(), id],
-    )?;
-    let after = read_client(tx, id, user)?.ok_or_else(|| Error::internal("client vanished"))?;
-    tx.log(
-        Change::updated("client", id, &after.name)
-            .before(&before)
-            .after(&after),
-    )?;
-    let name = match status {
-        ClientStatus::Active => "client.activated",
-        ClientStatus::Inactive => "client.archived",
-    };
-    tx.event_for(
-        name,
-        json!({"id": id, "client_id": id, "user_id": user.id, "status": status.as_str()}),
-        &Audience::new().client(id),
-    )?;
-    tx.event_for(
-        "client.updated",
-        json!({"id": id, "client_id": id, "user_id": user.id}),
-        &Audience::new().client(id),
-    )?;
-    Ok(after)
 }
 
 /// Deletes a client that has no projects or invoices. Returns the stored file paths of its attachments.
@@ -860,10 +883,15 @@ pub struct BulkResult {
 pub fn bulk_delete(tx: &Tx, user: &User, ids: &[i64]) -> Result<(BulkResult, Vec<String>)> {
     let mut out = BulkResult::default();
     let mut files = Vec::new();
+    let scope = user.scope(tx)?;
     for &id in ids {
+        // A client this person may not see counts as not found: no name in a message.
         let Some(stored) = load_stored(tx, id)? else {
             continue;
         };
+        if !scope.allows_client(id) {
+            continue;
+        }
         if !rules::can_delete_client(user, stored.created_by) {
             out.skipped += 1;
             out.errors
@@ -893,43 +921,79 @@ pub fn bulk_delete(tx: &Tx, user: &User, ids: &[i64]) -> Result<(BulkResult, Vec
             ));
             continue;
         }
-        files.extend(delete(tx, user, id)?);
-        out.deleted += 1;
+        // The single door's steps; one bad row must not undo the rows already deleted.
+        match delete(tx, user, id) {
+            Ok(paths) => {
+                files.extend(paths);
+                out.deleted += 1;
+            }
+            Err(e) => {
+                out.skipped += 1;
+                out.errors.push(format!("'{}': {}", stored.name, e.message));
+            }
+        }
     }
     Ok((out, files))
 }
 
+/// The status change of one client: the same steps for the single and the bulk door.
+fn apply_status(
+    tx: &Tx,
+    user: &User,
+    stored: &StoredClient,
+    status: ClientStatus,
+) -> Result<Option<Client>> {
+    if stored.status == status {
+        return Ok(None);
+    }
+    let before = build_client(tx, stored, user)?;
+    tx.execute(
+        "UPDATE clients SET status = ?1, updated_at = ?2 WHERE id = ?3",
+        params![status, tx.now(), stored.id],
+    )?;
+    let after = read_client(tx, stored.id, user)?
+        .ok_or_else(|| Error::internal("client vanished"))?;
+    tx.log(
+        Change::updated("client", stored.id, &after.name)
+            .before(&before)
+            .after(&after),
+    )?;
+    let name = match status {
+        ClientStatus::Active => "client.activated",
+        ClientStatus::Inactive => "client.archived",
+    };
+    tx.event_for(
+        name,
+        json!({"id": stored.id, "client_id": stored.id, "user_id": user.id, "status": status.as_str()}),
+        &Audience::new().client(stored.id),
+    )?;
+    tx.event_for(
+        "client.updated",
+        json!({"id": stored.id, "client_id": stored.id, "user_id": user.id, "status": status.as_str()}),
+        &Audience::new().client(stored.id),
+    )?;
+    Ok(Some(after))
+}
+
 pub fn bulk_status(tx: &Tx, user: &User, ids: &[i64], status: ClientStatus) -> Result<BulkResult> {
     let mut out = BulkResult::default();
+    let scope = user.scope(tx)?;
     for &id in ids {
         let Some(stored) = load_stored(tx, id)? else {
             continue;
         };
+        if !scope.allows_client(id) {
+            continue;
+        }
         if !rules::can_edit_client(user, stored.created_by) {
+            out.skipped += 1;
             out.errors
                 .push(format!("'{}': Permission denied", stored.name));
             continue;
         }
-        if stored.status != status {
-            let before = build_client(tx, &stored, user)?;
-            tx.execute(
-                "UPDATE clients SET status = ?1, updated_at = ?2 WHERE id = ?3",
-                params![status, tx.now(), id],
-            )?;
-            let after =
-                read_client(tx, id, user)?.ok_or_else(|| Error::internal("client vanished"))?;
-            tx.log(
-                Change::updated("client", id, &after.name)
-                    .before(&before)
-                    .after(&after),
-            )?;
-            tx.event_for(
-                "client.updated",
-                json!({"id": id, "client_id": id, "user_id": user.id, "status": status.as_str()}),
-                &Audience::new().client(id),
-            )?;
+        if apply_status(tx, user, &stored, status)?.is_some() {
+            out.updated += 1;
         }
-        out.updated += 1;
     }
     Ok(out)
 }
@@ -1269,12 +1333,18 @@ pub struct UnbilledPreview {
 }
 
 pub fn unbilled_preview(r: &Reader, client_id: i64) -> Result<UnbilledPreview> {
+    // The bills rule (bills/src/hours.rs UNBILLED): billable, finished, not marked paid, on no
+    // active invoice link, not on a fixed-fee project.
     let (count, seconds, direct): (i64, i64, i64) = r.query_row(
         "SELECT count(*), coalesce(sum(t.duration_seconds), 0),
                 coalesce(sum(CASE WHEN t.project_id IS NULL THEN 1 ELSE 0 END), 0)
          FROM time_entries t
          WHERE t.end_time IS NOT NULL AND t.billable = 1
-           AND (t.invoice_number IS NULL OR t.invoice_number = '')
+           AND coalesce(t.paid, 0) = 0
+           AND NOT EXISTS (SELECT 1 FROM invoice_time_links l
+                           WHERE l.time_entry_id = t.id AND l.released_at IS NULL)
+           AND NOT EXISTS (SELECT 1 FROM projects f
+                           WHERE f.id = t.project_id AND f.is_fixed_fee = 1)
            AND (t.client_id = ?1 OR t.project_id IN (SELECT id FROM projects WHERE client_id = ?1))",
         [client_id],
         |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?)),

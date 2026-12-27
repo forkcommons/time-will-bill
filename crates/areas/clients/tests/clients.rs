@@ -1782,7 +1782,29 @@ async fn custom_fields_and_links_and_search_helpers() {
         .await;
     assert_eq!(found.len(), 1);
 
-    // A custom field can be removed again by sending an empty map.
+    // A mandatory custom field cannot be cleared.
+    let refused = boss
+        .patch(
+            &format!("{CLIENTS}/{client_id}"),
+            json!({"custom_fields": {}}),
+        )
+        .await;
+    assert_eq!(refused.status, 400, "{}", refused.json);
+    assert!(
+        refused.json["error"]
+            .as_str()
+            .unwrap()
+            .contains("ERP number")
+    );
+    // A custom field that is not mandatory can be removed again by sending an empty map.
+    app.write(|tx| {
+        tx.execute(
+            "UPDATE custom_field_definitions SET is_mandatory = 0 WHERE field_key = 'erp'",
+            [],
+        )?;
+        Ok(())
+    })
+    .await;
     let cleared = boss
         .patch(
             &format!("{CLIENTS}/{client_id}"),
