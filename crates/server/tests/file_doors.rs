@@ -228,6 +228,10 @@ const ANSWERS_NO_FILE: &[(&str, &str)] = &[
         "takes an upload",
     ),
     (
+        "POST /api/v1/public/bills/{token}/pay",
+        "sends the payer to the gateway; a browser error page carries no bill data",
+    ),
+    (
         "POST /api/v1/calendar-integrations/{id}/test",
         "reads an outside calendar",
     ),
