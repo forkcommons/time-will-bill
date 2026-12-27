@@ -189,7 +189,11 @@ export function GridBoard({
     const el = root.current?.querySelector<GridItemHTMLElement>(`.grid-stack-item[gs-id="${id}"]`);
     if (!el) return;
     const min = minOf(id);
-    let { x, y, w, h } = cell;
+    const node = el.gridstackNode;
+    let x = node?.x ?? cell.x;
+    let y = node?.y ?? cell.y;
+    let w = node?.w ?? cell.w;
+    const h = node?.h ?? cell.h;
     const resize = event.shiftKey;
     switch (event.key) {
       case "ArrowLeft":
@@ -198,15 +202,15 @@ export function GridBoard({
         break;
       case "ArrowRight":
         if (resize) w = Math.min(GRID_COLUMNS - x, w + 1);
-        else x = Math.min(GRID_COLUMNS - cell.w, x + 1);
+        else x = Math.min(GRID_COLUMNS - w, x + 1);
         break;
       case "ArrowUp":
-        if (resize) h = Math.max(min.minH, h - 1);
-        else y = Math.max(0, y - 1);
+        if (resize) return;
+        y = Math.max(0, y - 1);
         break;
       case "ArrowDown":
-        if (resize) h += 1;
-        else y += 1;
+        if (resize) return;
+        y += 1;
         break;
       default:
         return;
@@ -219,7 +223,7 @@ export function GridBoard({
     const name = labelOf(id);
     setAnnounce(
       resize
-        ? t("Resized {name} to {columns} columns and {rows} rows", { name, columns: placed.w, rows: placed.h })
+        ? t("Resized {name} to {columns} columns wide", { name, columns: placed.w })
         : t("Moved {name} to column {column}, row {row}", { name, column: placed.x + 1, row: placed.y + 1 }),
     );
     layoutRef.current(saved);
