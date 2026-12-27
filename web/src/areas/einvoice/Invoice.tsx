@@ -168,7 +168,7 @@ export default function InvoiceEInvoice() {
             <div className="row">
               <Button
                 variant="primary"
-                disabled={busy !== null || !data.peppol_enabled}
+                disabled={busy !== null || !data.peppol_enabled} title={data.peppol_enabled ? undefined : t("Peppol is not switched on")}
                 onClick={() => void act("peppol", () => api.post(`${base(id)}/send-peppol`, {}), t("Invoice sent via Peppol"))}
               >
                 {t("Send via Peppol")}
@@ -188,7 +188,7 @@ export default function InvoiceEInvoice() {
             <div className="row">
               <Button
                 variant="primary"
-                disabled={busy !== null || !data.sdi_enabled}
+                disabled={busy !== null || !data.sdi_enabled} title={data.sdi_enabled ? undefined : t("SDI is not switched on")}
                 onClick={() => void act("sdi", () => api.post(`${base(id)}/send-sdi`, {}), t("Invoice sent via SDI"))}
               >
                 {t("Send via SDI")}

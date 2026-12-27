@@ -1027,6 +1027,7 @@ export default function CalendarView() {
               aria-label={t("Task")}
               value={taskFilter}
               disabled={!projectFilter}
+              title={projectFilter ? undefined : t("Choose a project first")}
               onChange={(e) => setTaskFilter(e.target.value)}
             >
               <option value="">{t("All Tasks")}</option>

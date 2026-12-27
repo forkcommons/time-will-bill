@@ -185,7 +185,7 @@ export default function HarvestMoveIn() {
           <p>{t("Compare the copied data with what is here. Nothing is saved yet.")}</p>
           <Row>
             <Button
-              disabled={!status?.can_check || actionOff}
+              disabled={!status?.can_check || actionOff} title={status?.can_check ? undefined : t("Copy the data from Harvest first")}
               onClick={() => void act("check", t("Checking..."))}
             >
               {t("Check")}
@@ -206,7 +206,7 @@ export default function HarvestMoveIn() {
           <Row>
             <Button
               variant="primary"
-              disabled={!status?.can_load || actionOff}
+              disabled={!status?.can_load || actionOff} title={status?.can_load ? undefined : t("Check the copied data first")}
               onClick={() => setConfirmOpen(true)}
             >
               {t("Bring it in")}

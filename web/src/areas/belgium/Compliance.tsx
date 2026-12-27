@@ -214,7 +214,7 @@ export default function Compliance() {
                 onSubmit={saveSlack}
               />
               <div className="row">
-                <Button disabled={!slack.connected} onClick={() => void testSlack()}>
+                <Button disabled={!slack.connected} title={slack.connected ? undefined : t("Connect Slack first")} onClick={() => void testSlack()}>
                   {t("Send test message")}
                 </Button>
               </div>

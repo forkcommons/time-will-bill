@@ -1,7 +1,7 @@
 import { lazy, useEffect, useMemo, useRef, type CSSProperties, type ComponentType, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router";
-import { api, Badge, Button, ErrorBox, Loading, MeContext, t, type LiveEvent, type Me, type Tone } from "../../kit";
+import { api, ApiError, Badge, Button, EmptyState, ErrorBox, LinkButton, Loading, MeContext, t, type LiveEvent, type Me, type Tone } from "../../kit";
 import { portalStyle, sanitizeHtml, scopeCss } from "./brand.ts";
 import type { LoginInfo, PortalProfile } from "./types/index.ts";
 import "./portal.css";
@@ -179,6 +179,13 @@ export function PortalLayout({ children, publicPage = false }: { children?: Reac
       await navigate("/client-portal/login");
     }
   };
+  // Someone of the office who follows a link here is signed in, but not as a client.
+  if (!publicPage && profile.error instanceof ApiError && profile.error.status === 403)
+    return (
+      <EmptyState page title={t("These pages are for clients")} text={t("Sign in as a client to see them.")}>
+        <LinkButton to="/client-portal/login" variant="primary">{t("Sign in as a client")}</LinkButton>
+      </EmptyState>
+    );
   if (!publicPage && profile.isError) return <ErrorBox error={profile.error} retry={() => void profile.refetch()} />;
   if (!publicPage && !profile.data) return <div className="portal-root"><Loading /></div>;
   return (

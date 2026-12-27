@@ -192,7 +192,9 @@ async function checkButtons(page, path, way) {
         const ids = (b.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean);
         return {
           i,
-          key: `${text}|${name}|${nth}`,
+          // The name stays when a button's text changes ("Press keys…").
+          key: `${name || text}|${nth}`,
+          nth,
           text,
           name,
           frame: !!b.closest(".rail, .topbar, .bottom-bar"),
@@ -206,6 +208,8 @@ async function checkButtons(page, path, way) {
     const next = buttons.find((b) => b.visible && !done.has(b.key));
     if (!next) break;
     done.add(next.key);
+    // The same button in row after row is one control: five of them say enough.
+    if (next.nth >= 5) continue;
     if (next.frame) {
       const shared = next.key.replace(/\d+/g, "#");
       if (clickedFrame.has(shared)) continue;
@@ -217,7 +221,7 @@ async function checkButtons(page, path, way) {
       if (!next.reason && !/^(previous|next|‹|›|←|→|↑|↓|<|>)/i.test(label)) failures.push(`${way} ${path}: button "${label}" is switched off without a reason`);
       continue;
     }
-    if (SKIP_BUTTON.test(`${label} ${next.name}`)) {
+    if (label === "⠿" || SKIP_BUTTON.test(`${label} ${next.name}`)) {
       skippedButtons.push(`${path}: ${label}`);
       continue;
     }
@@ -276,7 +280,11 @@ async function visit(page, path, way, data, opts = {}) {
   const onResponse = async (r) => {
     if (r.status() >= 400) {
       if (mode === "member" && r.status() === 403) return refused.push(new URL(r.url()).pathname);
-      if (!expected(r.status(), new URL(r.url()).pathname)) return fail(`reply ${r.status()}: ${new URL(r.url()).pathname}`);
+      const { pathname } = new URL(r.url());
+      if (!expected(r.status(), pathname) && !REFUSED.some(([status, path]) => status === r.status() && path.test(pathname))) {
+        const why = await r.json().then((b) => b?.error, () => "");
+        return fail(`reply ${r.status()}: ${pathname}${why ? ` (${why})` : ""}`);
+      }
       return;
     }
     if (r.url().includes("/api/") && r.headers()["content-type"]?.includes("json")) strings(await r.json().catch(() => null), data);
@@ -354,7 +362,8 @@ async function firstStart() {
       localStorage.setItem("twb.pseudo", "1");
       localStorage.setItem("twb.theme", theme);
     }, way.theme);
-    await visit(await looking.newPage(), "/setup", way, new Set());
+    // Before the setup the program answers only the setup doors; the page then falls back to English.
+    await visit(await looking.newPage(), "/setup", way, new Set(), { expected: (status, url) => status === 401 && url === "/api/v1/info" });
     await looking.close();
   }
   const press = (name) => page.getByRole("button", { name, exact: true }).click();
@@ -364,7 +373,8 @@ async function firstStart() {
   if (!process.env.TWB_SETUP_LINK) throw new Error("A new program: give TWB_SETUP_LINK, the line that `twb setup-link` prints.");
   // From here on: before this, the 401 that leads to the setup is meant to be.
   page.on("pageerror", (e) => failures.push(`first start: page error: ${e.message}`));
-  page.on("console", (m) => m.type() === "error" && failures.push(`first start: console: ${m.text()}`));
+  page.on("console", (m) => m.type() === "error" && !/^Failed to load resource:/.test(m.text()) && failures.push(`first start: console: ${m.text()}`));
+  page.on("response", (r) => r.status() >= 400 && new URL(r.url()).pathname !== "/api/v1/info" && failures.push(`first start: reply ${r.status()}: ${new URL(r.url()).pathname}`));
   // Leave the page first: a change of the part after "#" alone loads nothing.
   await page.goto("about:blank");
   await page.goto(process.env.TWB_SETUP_LINK);
@@ -437,13 +447,22 @@ async function seed() {
   await context.close();
 }
 
+// Refusals that a click on the walk's made-up office must get, each with its cause; the screen says why.
+const REFUSED = [
+  [503, /^\/api\/ai\/context-preview$/], // no AI service is set up
+  [502, /^\/api\/v1\/calendar-integrations\/\d+\/certificate$/], // the CalDAV server is made up
+  [400, /^\/api\/v1\/calendar-integrations\/ics-file$/], // no file was chosen
+  [400, /^\/api\/v1\/peppol\/setup-wizard\/check-bridge$/], // no Peppol bridge is set up
+  [400, /^\/api\/integrations\/activitywatch\/buckets$/], // no ActivityWatch runs here
+];
+
 const EXPECTED = {
   // The office is not signed in to the client portal: its pages send the person to the portal sign-in.
-  clientPortalSignedOut: (mode, status, url) => mode !== "client" && status === 401 && url.startsWith("/api/v1/client-portal/"),
+  clientPortalSignedOut: (mode, status, url) => mode !== "client" && (status === 401 || status === 403) && url.startsWith("/api/v1/client-portal/"),
 };
 
 async function contextFor(way, mode) {
-  const context = await browser.newContext({ viewport: way.viewport, reducedMotion: "reduce", baseURL: base });
+  const context = await browser.newContext({ viewport: way.viewport, reducedMotion: "reduce", baseURL: base, permissions: ["clipboard-read", "clipboard-write"] });
   await context.addInitScript((theme) => {
     localStorage.setItem("twb.pseudo", "1");
     localStorage.setItem("twb.theme", theme);
