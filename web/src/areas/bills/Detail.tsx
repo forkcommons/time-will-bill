@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router";
-import {
+import { useSees,
   api, ApiError, Button, Card, ConfirmDelete, DateText, Dialog, ErrorBox, Facts, Form, Grid, LinkButton, Loading, Menu, Money, PageHead,
   Row, Stack, StatTile, t, tn, toFormData, useLive, useMe, useToast, type Field, type Page, type Values,
 } from "../../kit";
@@ -54,6 +54,7 @@ function AskApproval({ close, ask }: { close: () => void; ask: (ids: number[]) =
 }
 
 export default function InvoiceDetail() {
+  const sees = useSees();
   const { id } = useParams();
   const base = `${invoicesApi}/${id}`;
   const navigate = useNavigate();
@@ -188,13 +189,13 @@ export default function InvoiceDetail() {
             {(draft || bill.status === "issued") && <Button onClick={() => void status("sent")}>{t("Mark sent")}</Button>}
             {bill.status !== "cancelled" && <Button variant="primary" onClick={() => setAsked("send")}>{t("Send by email")}</Button>}
             {draft && <Button onClick={() => setAsked("stepOne")}>{t("Back to step 1")}</Button>}
-            <a className="btn" href={`${base}/pdf`} download>{t("PDF")}</a>
+            {sees.prices && <a className="btn" href={`${base}/pdf`} download>{t("PDF")}</a>}
             <a className="btn" href={`${base}/export/csv`} download>{t("CSV")}</a>
             <a className="btn" href={`${base}/export/csv?format=xlsx`} download>{t("Excel")}</a>
             {Boolean(payOnline.data?.gateway) && !["paid", "cancelled", "written_off"].includes(bill.status) && (
               <LinkButton to={`/invoices/${bill.id}/pay`}>{t("Pay Online")}</LinkButton>
             )}
-            {einvoice.data && einvoice.data.peppol_recipient_ready && (einvoice.data.peppol_compliant || einvoice.data.peppol_enabled) && (
+            {sees.prices && einvoice.data && einvoice.data.peppol_recipient_ready && (einvoice.data.peppol_compliant || einvoice.data.peppol_enabled) && (
               <a className="btn" href={`${base}/ubl`} download>{t("Download UBL")}</a>
             )}
             {einvoice.data?.peppol_enabled && (
@@ -270,7 +271,7 @@ export default function InvoiceDetail() {
           {bill.sent_copies.map((copy) => (
             <Row key={copy.id} between>
               <span><DateText value={copy.created_at} /> · <span data-raw="">{copy.number}</span> · <Money value={copy.total_amount} currency={copy.currency_code} /></span>
-              <a href={`${base}/sent-copies/${copy.id}`} download>{t("PDF")}</a>
+              {sees.prices && <a href={`${base}/sent-copies/${copy.id}`} download>{t("PDF")}</a>}
             </Row>
           ))}
         </Card>

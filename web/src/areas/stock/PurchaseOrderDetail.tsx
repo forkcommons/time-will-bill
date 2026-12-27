@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router";
-import { api, Button, Card, ConfirmDelete, Facts, Form, LinkButton, Loading, Money, Num, PageHead, Stack, t, today, useCan, useSettings, useToast, type Values } from "../../kit";
+import { useSees, api, Button, Card, ConfirmDelete, Facts, Form, LinkButton, Loading, Money, Num, PageHead, Stack, t, today, useCan, useSettings, useToast, type Values } from "../../kit";
 import { Name, PoStatusBadge, ordersApi, useChoices } from "./parts.tsx";
 import type { PurchaseOrder } from "./types/index.ts";
 
 export default function PurchaseOrderDetailPage() {
+  const sees = useSees();
   const params = useParams();
   const id = params.id ?? "";
   const navigate = useNavigate();
@@ -68,7 +69,7 @@ export default function PurchaseOrderDetailPage() {
         back={{ to: "/inventory/purchase-orders", label: t("Purchase Orders") }}
         actions={
           <>
-            <a className="btn plain" href={`${ordersApi}/${o.id}/pdf`} download>{t("PDF")}</a>
+            {sees.costs && <a className="btn plain" href={`${ordersApi}/${o.id}/pdf`} download>{t("PDF")}</a>}
             {canManage && <Button onClick={() => void email()}>{t("Email PDF")}</Button>}
             {canManage && o.status === "draft" && <LinkButton to={`/inventory/purchase-orders/${o.id}/edit`} variant="primary">{t("Edit")}</LinkButton>}
             {canManage && o.status === "draft" && <Button onClick={() => void send()}>{t("Send")}</Button>}

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useId, useReducer, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useBlocker } from "react-router";
-import {
+import { useSees,
   api,
   Button,
   Card,
@@ -176,6 +176,7 @@ function snapPosition(
 }
 
 export default function Designer() {
+  const sees = useSees();
   const toast = useToast();
   const client = useQueryClient();
   const [pageSize, setPageSize] = useState<PageSize>("A4");
@@ -811,7 +812,7 @@ export default function Designer() {
         back={{ to: "/bill-design", label: t("Bill design") }}
         actions={
           <>
-            <Button onClick={generatePreview}>{t("Generate preview")}</Button>
+            {sees.prices && <Button onClick={generatePreview}>{t("Generate preview")}</Button>}
             <Button variant="primary" onClick={() => void save()}>{t("Save design")}</Button>
           </>
         }

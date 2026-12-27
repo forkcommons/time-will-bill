@@ -48,7 +48,7 @@ pub use hooks::{HookFuture, Hooks, OutsideCall, ReplyHeaders, RequestInfo, Serve
 pub use list::{Filter, ListQuery, ListSpec, Page, list};
 pub use mail::Mail;
 pub use registry::{
-    Area, BillPrintHook, Job, JobSummary, LoginCheck, Need, Permission, PrintedBill, Routes,
+    Area, BillPrintHook, Job, JobSummary, LoginCheck, Money, Need, Permission, PrintedBill, Routes,
     Schedule, SecondStep, SettingsPage,
 };
 pub use settings::Setting;

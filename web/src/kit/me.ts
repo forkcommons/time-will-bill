@@ -51,6 +51,15 @@ export function useMe(): Me {
 
 export const useSettings = (): Settings => useContext(MeContext)?.settings ?? {};
 
+/** What money this person may see. A file with that money inside is refused without the right, so
+ * a screen offers its download only when this says yes. The permissions count, also for an admin. */
+export function useSees(): { prices: boolean; costs: boolean } {
+  const me = useContext(MeContext);
+  // Without a person or a list of permissions nothing is known here: the program decides.
+  const has = (name: string) => !me || me.permissions.includes(name) || (me.user.is_admin && me.permissions.length === 0);
+  return { prices: has("see_prices"), costs: has("see_costs") };
+}
+
 export function useCan(): (access: Access | string) => boolean {
   const me = useMe();
   return (access) => allowed(me, typeof access === "string" ? { permission: access } : access);

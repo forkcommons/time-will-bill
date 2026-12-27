@@ -1,7 +1,7 @@
 // The saved bill templates: their names, the look each prints with and who uses them.
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
+import { useSees,
   api,
   Badge,
   Button,
@@ -21,6 +21,7 @@ import { PdfFrame, postPdf } from "./parts.tsx";
 import type { LookTemplate, LookTemplateList, LookTemplateReply } from "./types/index.ts";
 
 export default function Templates() {
+  const sees = useSees();
   const client = useQueryClient();
   const toast = useToast();
   const q = useQuery({ queryKey: ["design", "templates"], queryFn: () => api.get<LookTemplateList>("/api/v1/invoice-look-templates") });
@@ -124,7 +125,7 @@ export default function Templates() {
                 </p>
                 <p className="muted">{t("Updated")}: <DateText value={template.updated_at} /></p>
                 <div className="row">
-                  <Button small onClick={() => void showPreview(template)}>{t("Preview PDF")}</Button>
+                  {sees.prices && <Button small onClick={() => void showPreview(template)}>{t("Preview PDF")}</Button>}
                   <a className="btn small" href={`/api/v1/invoice-look-templates/${template.id}/download`}>{t("Download")}</a>
                 </div>
               </Stack>

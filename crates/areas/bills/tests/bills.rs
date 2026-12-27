@@ -210,14 +210,13 @@ async fn another_persons_bill_is_not_found_and_prices_are_hidden() {
         .with_permissions(&["view_clients", "view_projects"])
         .await;
     let inv = id(&make(&admin, two_lines()).await);
-    for path in [
-        "",
-        "/pdf",
-        "/addable",
-        "/email-history",
-        "/link",
-        "/export/csv",
-    ] {
+    // The PDF is a file with prices: without `see_prices` it is refused for every bill alike, with
+    // the right it is as unseen as the bill.
+    let pdf = format!("{BASE}/{inv}/pdf");
+    assert_eq!(member.get(&pdf).await.status, 403);
+    let sees = app.with_permissions(&["view_clients", "see_prices"]).await;
+    assert_eq!(sees.get(&pdf).await.status, 404);
+    for path in ["", "/addable", "/email-history", "/link", "/export/csv"] {
         let reply = member.get(&format!("{BASE}/{inv}{path}")).await;
         assert_eq!(reply.status, 404, "{path}: {}", reply.json);
     }
@@ -2074,4 +2073,27 @@ async fn from_pay_to_and_bill_to_are_offered_on_the_bill_form_and_frozen_when_se
         )
         .await;
     assert_eq!(change.status, 409, "{}", change.json);
+}
+
+#[tokio::test]
+async fn a_rate_keeps_its_decimals_until_hours_times_rate() {
+    let app = app().await;
+    let admin = app.admin().await;
+    app.write(|tx| {
+        tx.execute("UPDATE projects SET hourly_rate = 333333 WHERE id = 1", [])?;
+        Ok(())
+    })
+    .await;
+    entry(&app, admin.user_id, 1, "2026-02-10", 10800).await;
+    let reply = admin
+        .post(
+            &format!("{BASE}/from-work"),
+            json!({ "client_id": 1, "hours_layout": "project", "tax_rate": "0" }),
+        )
+        .await;
+    assert_eq!(reply.status, 201, "{}", reply.json);
+    let inv = reply.json["invoice"].clone();
+    // 3 hours x 33.3333 = 99.9999, rounded once: 100.00 (33.33 first would give 99.99).
+    assert_eq!(money(&inv["subtotal"]), 100.0, "{inv}");
+    assert_eq!(money(&inv["items"][0]["unit_price"]), 33.3333, "{inv}");
 }

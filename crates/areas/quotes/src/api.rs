@@ -409,13 +409,6 @@ pub struct PdfQuery {
 
 pub async fn pdf(c: Ctx, Path(id): Path<i64>, Query(q): Query<PdfQuery>) -> Result<Response> {
     let user = c.user()?;
-    if !user.see_prices() {
-        return Err(Error::new(
-            StatusCode::FORBIDDEN,
-            "forbidden",
-            "You may not see prices, so the quote PDF cannot be downloaded.",
-        ));
-    }
     let currency = c
         .read(move |r| {
             let quote = store::visible(r, &user, id)?;
@@ -597,14 +590,21 @@ pub async fn download_attachment(c: Ctx, Path(attachment_id): Path<i64>) -> Resu
         .read(move |r| {
             let (attachment, path) = store::attachment_get(r, attachment_id)?;
             let quote = store::get(r, attachment.quote_id)?;
-            let allowed = user.is_admin
-                || quote.created_by == user.id
-                || (user.client_portal_enabled
-                    && user.client_id == Some(quote.client_id)
+            let office = user.is_admin || quote.created_by == user.id;
+            // In only through portal access: the same rule as every portal door, so the client
+            // must be active. This is the client's view of the file.
+            let portal =
+                twb_core::auth::portal_client_of(r, twb_core::auth::PortalWho::Person(user.id))?
+                    == Some(quote.client_id)
                     && quote.visible_to_client
-                    && attachment.is_visible_to_client);
-            if !allowed {
+                    && attachment.is_visible_to_client;
+            if !office && !portal {
                 return Err(Error::not_found("Attachment not found"));
+            }
+            // The office's view: an attachment of a quote may show prices. Checked here and not
+            // on the door, which the client's view passes too.
+            if !portal {
+                twb_core::Money::Prices.check(&user)?;
             }
             Ok((attachment, path))
         })
@@ -1183,14 +1183,6 @@ pub struct PreviewInput {
 }
 
 pub async fn layout_preview(c: Ctx, Json(input): Json<PreviewInput>) -> Result<Response> {
-    let user = c.user()?;
-    if !user.see_prices() {
-        return Err(Error::new(
-            StatusCode::FORBIDDEN,
-            "forbidden",
-            "You may not see prices, so the quote preview cannot be made.",
-        ));
-    }
     let size = rules::page_size(
         input
             .page_size

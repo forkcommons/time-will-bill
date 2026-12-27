@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
+import { useSees,
   api, Badge, Button, Card, Data, DataTable, DateText, Dialog, ErrorBox, Facts, LinkButton, Loading, Money, PageHead,
   Stack, t, useCan, type Page, type Tone,
 } from "../../kit";
@@ -29,6 +29,7 @@ function TypeText({ value }: { value: string | null }) {
 }
 
 function DocumentDialog({ id, onClose }: { id: number | null; onClose: () => void }) {
+  const sees = useSees();
   const query = useQuery({
     queryKey: ["einvoice-inbox", "one", id],
     queryFn: () => api.get<{ document: InboundDocument }>(`${inboxApi}/${id}`),
@@ -69,7 +70,7 @@ function DocumentDialog({ id, onClose }: { id: number | null; onClose: () => voi
           )}
           <div className="row">
             {doc.has_ubl ? (
-              <a className="btn primary" href={`${inboxApi}/${doc.id}/ubl`} download>{t("Download UBL")}</a>
+              sees.prices && <a className="btn primary" href={`${inboxApi}/${doc.id}/ubl`} download>{t("Download UBL")}</a>
             ) : (
               <span className="muted">{t("No UBL XML is stored for this document.")}</span>
             )}

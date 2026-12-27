@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
+import { useSees,
   api,
   ApiError,
   Button,
@@ -34,6 +34,7 @@ function startDownload(url: string, name = "") {
 }
 
 export default function BackupsPage() {
+  const sees = useSees();
   const client = useQueryClient();
   const toast = useToast();
   const me = useMe();
@@ -52,7 +53,7 @@ export default function BackupsPage() {
       const reply = await api.post<BackupCreated>(backupsApi);
       await client.invalidateQueries({ queryKey: ["backups"] });
       toast(t("Backup created successfully"));
-      startDownload(reply.download_url);
+      if (sees.prices && sees.costs) startDownload(reply.download_url);
     } catch (error) {
       toast((error as Error).message, { tone: "bad" });
     } finally {
@@ -150,6 +151,7 @@ export default function BackupsPage() {
               label: t("Actions"),
               render: (row) => (
                 <span className="row">
+                  {sees.prices && sees.costs && (
                   <a
                     className="btn quiet small"
                     href={`${backupsApi}/${encodeURIComponent(row.filename)}/download`}
@@ -157,6 +159,7 @@ export default function BackupsPage() {
                   >
                     {t("Download")}
                   </a>
+                  )}
                   <Button small onClick={() => setRestoring(row.filename)}>{t("Restore")}</Button>
                   <Button small variant="danger" onClick={() => setDeleting(row.filename)}>{t("Delete")}</Button>
                 </span>

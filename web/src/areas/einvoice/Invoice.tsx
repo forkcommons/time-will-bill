@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useParams } from "react-router";
-import {
+import { useSees,
   api, ApiError, Badge, Button, Card, Data, DateText, EmptyState, ErrorBox, Facts, Grid, LinkButton, Loading, PageHead, Stack, t, useToast,
   type Tone,
 } from "../../kit";
@@ -91,6 +91,7 @@ function SdiHistory({ rows, onRefresh, busy }: { rows: SdiTransmission[]; onRefr
 }
 
 export default function InvoiceEInvoice() {
+  const sees = useSees();
   const { id = "" } = useParams();
   const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
@@ -131,9 +132,9 @@ export default function InvoiceEInvoice() {
         back={{ to: `/invoices/${id}`, label: t("Bill") }}
         actions={
           <>
-            <a className="btn" href={`${base(id)}/ubl`} download>{t("Download UBL")}</a>
-            <a className="btn" href={`${base(id)}/xrechnung`} download>{t("Download XRechnung")}</a>
-            <a className="btn" href={`${base(id)}/fatturapa`} download>{t("Download FatturaPA")}</a>
+            {sees.prices && <a className="btn" href={`${base(id)}/ubl`} download>{t("Download UBL")}</a>}
+            {sees.prices && <a className="btn" href={`${base(id)}/xrechnung`} download>{t("Download XRechnung")}</a>}
+            {sees.prices && <a className="btn" href={`${base(id)}/fatturapa`} download>{t("Download FatturaPA")}</a>}
           </>
         }
       />
