@@ -532,34 +532,106 @@ pub async fn push_period(
                     .get("api_version")
                     .and_then(Value::as_str)
                     .filter(|s| !s.trim().is_empty())
-                    .unwrap_or("2026-06-15")
+                    .unwrap_or("2026-12-01")
                     .to_owned();
-                let payload = json!({
+                let mapping = integration
+                    .config
+                    .get("employee_mapping")
+                    .and_then(Value::as_object)
+                    .cloned()
+                    .unwrap_or_default();
+                let mut employee_uuids: Vec<String> = Vec::new();
+                let mut compensations: Vec<Value> = Vec::new();
+                for employee in &batch.employees {
+                    let entry = mapping
+                        .get(&employee.user_id.to_string())
+                        .and_then(Value::as_object)
+                        .ok_or_else(|| {
+                            Error::invalid(format!(
+                                "Missing Gusto employee mapping for user {}",
+                                employee.user_id
+                            ))
+                        })?;
+                    let employee_uuid = entry
+                        .get("employee_uuid")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .ok_or_else(|| {
+                            Error::invalid(format!(
+                                "Missing Gusto employee_uuid for user {}",
+                                employee.user_id
+                            ))
+                        })?
+                        .to_owned();
+                    let job_uuid = entry
+                        .get("job_uuid")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .ok_or_else(|| {
+                            Error::invalid(format!(
+                                "Missing Gusto job_uuid for user {}",
+                                employee.user_id
+                            ))
+                        })?
+                        .to_owned();
+                    employee_uuids.push(employee_uuid.clone());
+                    compensations.push(json!({
+                        "employee_uuid": employee_uuid,
+                        "job_uuid": job_uuid,
+                        "hourly_compensations": [{
+                            "name": "Regular Hours",
+                            "hours": employee.hours.to_string(),
+                            "job_uuid": job_uuid,
+                        }],
+                    }));
+                }
+                let create_payload = json!({
+                    "off_cycle": true,
+                    "off_cycle_reason": "Correction",
                     "start_date": batch.period_start.to_string(),
                     "end_date": batch.period_end.to_string(),
-                    "employee_compensations": batch.employees,
+                    "employee_uuids": employee_uuids,
                 });
                 let req = http::Request::post(format!(
                     "https://api.gusto.com/v1/companies/{company}/payrolls"
                 ))
                 .header("authorization", format!("Bearer {token}"))
-                .header("x-gusto-api-version", version)
+                .header("x-gusto-api-version", version.clone())
                 .header("accept", "application/json")
-                .json(&payload)?;
+                .json(&create_payload)?;
                 let reply = providers::send(app, req).await?;
-                if reply.status == 200 || reply.status == 201 {
-                    let data: Value = reply.json().unwrap_or(Value::Null);
-                    let id = providers::json_text(&data, "uuid")
-                        .or_else(|| providers::json_text(&data, "id"))
-                        .unwrap_or_default();
-                    Ok(Some(id))
-                } else {
-                    Err(Error::invalid(format!(
+                if reply.status != 200 && reply.status != 201 {
+                    return Err(Error::invalid(format!(
                         "HTTP {}: {}",
                         reply.status,
                         reply.text().chars().take(300).collect::<String>()
-                    )))
+                    )));
                 }
+                let data: Value = reply.json().unwrap_or(Value::Null);
+                let payroll_id = providers::json_text(&data, "uuid")
+                    .or_else(|| providers::json_text(&data, "payroll_uuid"))
+                    .or_else(|| providers::json_text(&data, "id"))
+                    .ok_or_else(|| Error::invalid("Gusto payroll reply has no uuid"))?;
+                let update_payload = json!({"employee_compensations": compensations});
+                let req = http::Request::new(
+                    http::Method::PUT,
+                    format!("https://api.gusto.com/v1/companies/{company}/payrolls/{payroll_id}"),
+                )
+                .header("authorization", format!("Bearer {token}"))
+                .header("x-gusto-api-version", version)
+                .header("accept", "application/json")
+                .json(&update_payload)?;
+                let reply = providers::send(app, req).await?;
+                if reply.status != 200 && reply.status != 201 {
+                    return Err(Error::invalid(format!(
+                        "HTTP {}: {}",
+                        reply.status,
+                        reply.text().chars().take(300).collect::<String>()
+                    )));
+                }
+                Ok(Some(payroll_id))
             }
             "adp" => {
                 let group = integration
@@ -569,25 +641,87 @@ pub async fn push_period(
                     .filter(|s| !s.trim().is_empty())
                     .unwrap_or("DEFAULT")
                     .to_owned();
+                let job_id = integration
+                    .config
+                    .get("payroll_processing_job_id")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| Error::invalid("Missing ADP payroll_processing_job_id"))?
+                    .to_owned();
+                let mapping = integration
+                    .config
+                    .get("employee_mapping")
+                    .and_then(Value::as_object)
+                    .cloned()
+                    .unwrap_or_default();
+                let mut payees: Vec<Value> = Vec::new();
+                for employee in &batch.employees {
+                    let entry = mapping
+                        .get(&employee.user_id.to_string())
+                        .and_then(Value::as_object)
+                        .ok_or_else(|| {
+                            Error::invalid(format!(
+                                "Missing ADP employee mapping for user {}",
+                                employee.user_id
+                            ))
+                        })?;
+                    let associate_oid = entry
+                        .get("associate_oid")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .ok_or_else(|| {
+                            Error::invalid(format!(
+                                "Missing ADP associate_oid for user {}",
+                                employee.user_id
+                            ))
+                        })?
+                        .to_owned();
+                    let file_number = entry
+                        .get("payroll_file_number")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or("1")
+                        .to_owned();
+                    payees.push(json!({
+                        "associateOID": associate_oid,
+                        "payNumber": "1",
+                        "payrollProfilePayInputs": [{
+                            "payrollFileNumber": file_number,
+                            "payInputs": [{
+                                "payAllocation": {
+                                    "allocationID": "1",
+                                    "allocationTypeCode": {"codeValue": "ALNUM"},
+                                },
+                                "earningInputs": [{
+                                    "earningCode": {"codeValue": "REG"},
+                                    "modifierCode": {"codeValue": "1"},
+                                    "numberOfHours": employee.hours,
+                                }],
+                            }],
+                        }],
+                    }));
+                }
                 let payload = json!({"events": [{"data": {
-                    "eventContext": {"payrollGroupCode": group},
-                    "transform": {"payDataInput": {
-                        "payrollPeriodStartDate": batch.period_start.to_string(),
-                        "payrollPeriodEndDate": batch.period_end.to_string(),
-                        "workers": batch.employees,
-                    }}
+                    "eventContext": {
+                        "payrollGroupCode": {"codeValue": group},
+                        "payrollProcessingJobID": job_id,
+                    },
+                    "transform": {"payDataInput": {"payeePayInputs": payees}},
                 }}]});
-                let req = http::Request::post(
-                    "https://api.adp.com/events/payroll/v1/pay-data-input.modify",
-                )
-                .header("authorization", format!("Bearer {token}"))
-                .header("accept", "application/json")
-                .json(&payload)?;
+                let req =
+                    http::Request::post("https://api.adp.com/events/payroll/v1/pay-data-input.add")
+                        .header("authorization", format!("Bearer {token}"))
+                        .header("accept", "application/json")
+                        .json(&payload)?;
                 let reply = providers::send(app, req).await?;
                 if matches!(reply.status, 200..=202) {
                     let data: Value = reply.json().unwrap_or(Value::Null);
                     let id = data
                         .pointer("/events/0/eventID")
+                        .or_else(|| data.pointer("/events/0/eventId"))
                         .and_then(Value::as_str)
                         .unwrap_or("")
                         .to_owned();

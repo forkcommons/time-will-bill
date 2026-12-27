@@ -1,0 +1,17 @@
+{
+  "name": "time-will-bill-zapier",
+  "version": "1.0.0",
+  "description": "Zapier app definition for Time Will Bill (cannot be published without a Zapier account).",
+  "private": true,
+  "main": "index.js",
+  "scripts": {
+    "build": "tsc --build",
+    "test": "zapier-platform test"
+  },
+  "dependencies": {
+    "zapier-platform-core": "^19.0.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.0"
+  }
+}
