@@ -51,6 +51,7 @@ pub struct PayInvoice {
     pub total_amount: Dec4,
     pub amount_paid: Dec4,
     pub outstanding: Dec4,
+    pub overpaid_amount: Dec4,
     pub currency_code: String,
     pub due_date: Date,
     pub status: String,
@@ -178,6 +179,7 @@ pub async fn pay_page(c: Ctx, Path(id): Path<i64>) -> Result<Json<PayInfo>> {
             let invoice = store::invoice_visible(r, &user, id)?;
             let open = twb_bills::calc::open_amount(r, &invoice)?;
             let outstanding = twb_bills::math::owed(invoice.status(), open);
+            let overpaid = twb_bills::math::overpaid(invoice.status(), open);
             let gateway = checkout::get_checkout_gateway(r, None)?;
             Ok(PayInfo {
                 invoice: PayInvoice {
@@ -187,6 +189,7 @@ pub async fn pay_page(c: Ctx, Path(id): Path<i64>) -> Result<Json<PayInfo>> {
                     total_amount: invoice.total_amount,
                     amount_paid: invoice.amount_paid,
                     outstanding,
+                    overpaid_amount: overpaid,
                     currency_code: invoice.currency_code.clone(),
                     due_date: invoice.due_date,
                     status: invoice.status.clone(),
@@ -419,21 +422,32 @@ pub async fn public_return(
         .get("token")
         .map(|t| t.trim().to_owned())
         .filter(|t| !t.is_empty());
-    let mut paid = true;
+    let mut outcome: Option<checkout::WebhookOutcome> = None;
     if let Some(order_id) = order_id {
-        paid = false;
         let paypal = c
             .read(|r| twb_payments::gateway::active_gateway_with_config(r, "paypal"))
             .await?;
         if let Some((gateway, config)) = paypal {
-            let outcome =
+            outcome = Some(
                 checkout::capture_paypal_return(&c.app, &gateway, &config, &order_id, invoice_id)
-                    .await?;
-            paid = outcome.success;
+                    .await?,
+            );
         }
     }
-    let target = if paid {
+    // The notice follows what the bill shows, not the address: money is booked only by the
+    // gateway, and a Stripe return waits for its signed webhook.
+    let confirmed = outcome.as_ref().is_some_and(|o| o.success);
+    let showing = if confirmed {
+        true
+    } else {
+        c.read(move |r| Ok(twb_bills::store::get(r, invoice_id)?.amount_paid > Dec4::ZERO))
+            .await?
+    };
+    let waiting = outcome.as_ref().is_none_or(|o| o.waiting);
+    let target = if showing {
         format!("/public/bills/{token}?paid=1")
+    } else if waiting {
+        format!("/public/bills/{token}?paid=waiting")
     } else {
         format!("/public/bills/{token}?paid=failed")
     };

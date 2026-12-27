@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
-import { api, Badge, Button, Card, Data, DateText, Dialog, ErrorBox, Facts, Grid, Hours, LinkButton, Loading, Money, Num, PageHead, Row, Stack, StatTile, t, useToast } from "../../kit";
+import { api, Badge, Button, Card, Data, DateText, Dialog, ErrorBox, Facts, Grid, Hours, LinkButton, Loading, Money, Num, PageHead, Row, Stack, StatTile, formatMoney, t, useToast } from "../../kit";
 import { PortalNav, invoiceStatusLabel, invoiceTone, portalApi, usePortalLive as useLive } from "./parts.tsx";
 import type { Dashboard as DashboardData, PortalProfile } from "./types/index.ts";
 
@@ -96,7 +96,8 @@ export default function PortalDashboard() {
       )}
 
       {shown("stats") && (
-        <Grid min={10}>
+        <>
+          <Grid min={10}>
           <StatTile label={t("Projects")} value={<Num value={data.total_projects} />} />
           <StatTile label={t("Invoices")} value={<Num value={data.total_invoices} />} />
           <StatTile label={t("Time Entries")} value={<Num value={data.total_time_entries} />} />
@@ -104,7 +105,11 @@ export default function PortalDashboard() {
           <StatTile label={t("Total Invoiced")} value={<Money value={data.total_invoice_amount} currency={data.display_currency} />} />
           <StatTile tone="good" label={t("Paid")} value={<Money value={data.paid_invoice_amount} currency={data.display_currency} />} />
           <StatTile tone="warn" label={t("Outstanding")} value={<Money value={data.unpaid_invoice_amount} currency={data.display_currency} />} />
-        </Grid>
+          </Grid>
+          {data.overpaid_invoice_amount > 0 && (
+            <p role="status">{t("Paid more than the bill: {amount}", { amount: formatMoney(data.overpaid_invoice_amount, data.display_currency) })}</p>
+          )}
+        </>
       )}
 
       {shown("pending_actions") && (

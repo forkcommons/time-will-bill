@@ -9,3 +9,4 @@ The old program is the reference, except for these faults that tools/compare fou
 7. Time rounded down to zero stays as the old one does it (0 hours, not on a bill), but the timesheet says so.
 8. Clock change nights: hours are the time that really passed. 01:30 to 03:30 in the night the clock goes forward is 1 hour, in the night it goes back 3 hours. (Old: 2 hours both; a running timer and a typed entry must agree.)
 9. A cancelled or written-off bill owes nothing: its outstanding amount is 0. Its stored totals stay as they were printed. (Old: kept the old amount in its reply.)
+10. A bill never shows a negative amount to pay: show 0 to pay and say "Paid more than the bill: X" to the office and the client (bill, list, totals, client page, portal, PDF); totals of open money never go down because of it. (Old: an overpaid bill showed a negative outstanding amount.)

@@ -148,7 +148,7 @@ pub struct InvoiceTotals {
     pub count: i64,
     pub total: Dec4,
     pub tax: Dec4,
-    pub paid: Dec4,
+    pub harvest_paid: Dec4,
     pub owed: Dec4,
 }
 
@@ -435,7 +435,7 @@ pub struct InvoiceRowView {
     pub count: i64,
     pub total: Dec4,
     pub tax: Dec4,
-    pub paid: Dec4,
+    pub harvest_paid: Dec4,
     pub owed: Dec4,
 }
 
@@ -592,7 +592,7 @@ fn invoice_rows(groups: &InvoiceGroups) -> Vec<InvoiceRowView> {
                 count: bucket.count,
                 total: bucket.total,
                 tax: bucket.tax,
-                paid: bucket.paid,
+                harvest_paid: bucket.harvest_paid,
                 owed: bucket.owed,
             });
         }

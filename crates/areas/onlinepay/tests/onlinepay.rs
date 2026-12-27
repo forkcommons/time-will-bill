@@ -630,25 +630,19 @@ async fn stripe_webhook_refuses_a_bad_signature_time_amount_and_currency() {
         "The payment currency does not match the invoice currency."
     );
 
-    // More than the outstanding amount.
+    // More than the outstanding amount: confirmed money is booked in full as overpaid (rule B).
     let event = base_event(
         "evt_too_much",
         "checkout.session.completed",
         good_object(12000, "eur"),
     );
     let reply = stripe_event(&app, &event, "whsec_example", now).await;
-    assert_eq!(reply.status, 400, "{}", reply.json);
-    assert_eq!(
-        reply.json["error"],
-        "The payment amount is more than the invoice outstanding balance."
-    );
+    assert_eq!(reply.status, 200, "{}", reply.json);
 
-    // Zero amount.
-    let event = base_event(
-        "evt_zero",
-        "checkout.session.completed",
-        good_object(0, "eur"),
-    );
+    // Zero amount (a fresh charge, not the same transaction as the one booked above).
+    let mut zero_object = good_object(0, "eur");
+    zero_object["payment_intent"] = json!("pi_reject_zero");
+    let event = base_event("evt_zero", "checkout.session.completed", zero_object);
     let reply = stripe_event(&app, &event, "whsec_example", now).await;
     assert_eq!(reply.status, 400, "{}", reply.json);
     assert_eq!(reply.json["error"], "The payment amount is not valid.");
@@ -679,7 +673,9 @@ async fn stripe_webhook_refuses_a_bad_signature_time_amount_and_currency() {
     assert_eq!(reply.status, 200, "{}", reply.json);
 
     let inv = admin.get(&format!("/api/v1/invoices/{invoice}")).await.json["invoice"].clone();
-    assert_eq!(inv["payment_status"], "unpaid");
+    assert_eq!(inv["payment_status"], "overpaid");
+    assert_eq!(inv["amount_paid"], 120);
+    assert_eq!(inv["overpaid_amount"], 20);
     let payments: i64 = app
         .read(move |r| {
             Ok(r.query_row(
@@ -689,7 +685,7 @@ async fn stripe_webhook_refuses_a_bad_signature_time_amount_and_currency() {
             )?)
         })
         .await;
-    assert_eq!(payments, 0);
+    assert_eq!(payments, 1);
 }
 
 #[tokio::test]
@@ -760,7 +756,7 @@ async fn part_payments_count_up_to_a_paid_bill() {
     assert_eq!(count, 2);
     assert_eq!(sum, Dec4::parse("100").unwrap().raw());
 
-    // Nothing is owed any more: another payment is refused.
+    // A third confirmed payment is booked too (rule B): money taken by the gateway is never lost.
     let third = json!({
         "id": "evt_part_3",
         "type": "checkout.session.completed",
@@ -773,7 +769,12 @@ async fn part_payments_count_up_to_a_paid_bill() {
         }}
     });
     let reply = stripe_event(&app, &third, "whsec_example", now).await;
-    assert_eq!(reply.status, 400, "{}", reply.json);
+    assert_eq!(reply.status, 200, "{}", reply.json);
+    let inv = admin.get(&format!("/api/v1/invoices/{invoice}")).await.json["invoice"].clone();
+    assert_eq!(inv["payment_status"], "overpaid");
+    assert_eq!(inv["amount_paid"], 200);
+    assert_eq!(inv["outstanding"], 0);
+    assert_eq!(inv["overpaid_amount"], 100);
 }
 
 // ---------------------------------------------------------------------------------------------

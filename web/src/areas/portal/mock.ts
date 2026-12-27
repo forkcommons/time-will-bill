@@ -72,8 +72,9 @@ const entries: PortalTimeEntry[] = [
 ];
 
 const invoices: PortalInvoice[] = [
-  { id: 1, invoice_number: "INV-2026-001", display_number: "INV-2026-001", status: "sent", payment_status: "unpaid", is_overdue: false, days_overdue: 0, issue_date: "2026-03-01", due_date: "2026-03-31", total_amount: 100, outstanding_amount: 100, currency_code: "EUR", client_name: "Harbour Works" },
-  { id: 2, invoice_number: "INV-2026-002", display_number: "INV-2026-002", status: "paid", payment_status: "fully_paid", is_overdue: false, days_overdue: 0, issue_date: "2026-02-01", due_date: "2026-02-28", total_amount: 250, outstanding_amount: 0, currency_code: "EUR", client_name: "Harbour Works" },
+  { id: 1, invoice_number: "INV-2026-001", display_number: "INV-2026-001", status: "sent", payment_status: "unpaid", is_overdue: false, days_overdue: 0, issue_date: "2026-03-01", due_date: "2026-03-31", total_amount: 100, amount_paid: 0, outstanding_amount: 100, overpaid_amount: 0, currency_code: "EUR", client_name: "Harbour Works" },
+  { id: 2, invoice_number: "INV-2026-002", display_number: "INV-2026-002", status: "paid", payment_status: "fully_paid", is_overdue: false, days_overdue: 0, issue_date: "2026-02-01", due_date: "2026-02-28", total_amount: 250, amount_paid: 250, outstanding_amount: 0, overpaid_amount: 0, currency_code: "EUR", client_name: "Harbour Works" },
+  { id: 3, invoice_number: "INV-2026-003", display_number: "INV-2026-003", status: "paid", payment_status: "overpaid", is_overdue: false, days_overdue: 0, issue_date: "2026-01-15", due_date: "2026-02-14", total_amount: 150, amount_paid: 200, outstanding_amount: 0, overpaid_amount: 50, currency_code: "EUR", client_name: "Harbour Works" },
 ];
 
 function invoiceDetail(id: number): PortalInvoiceDetail | null {
@@ -96,8 +97,9 @@ function invoiceDetail(id: number): PortalInvoiceDetail | null {
     payment_method: null,
     subtotal: 100,
     total_amount: found.total_amount,
-    amount_paid: found.payment_status === "fully_paid" ? found.total_amount : 0,
+    amount_paid: found.amount_paid,
     outstanding_amount: found.outstanding_amount,
+    overpaid_amount: found.overpaid_amount,
     late_fee_amount: 0,
     discount_amount: 0,
     tax_rate: 0,
@@ -186,7 +188,7 @@ function report(days: number): ReportData {
       { project: { id: 1, name: "Harbour lease", status: "active" }, hours: 2.5, billable_hours: 1.5, estimated_hours: 10, budget_amount: null },
       { project: { id: 2, name: "Pier works", status: "active" }, hours: 1.5, billable_hours: 1.5, estimated_hours: null, budget_amount: null },
     ],
-    invoice_summary: { total: 350, paid_amount: 250, unpaid: 100, overdue: 0, currency: "EUR" },
+    invoice_summary: { total: 500, paid_amount: 450, unpaid: 100, overdue: 0, overpaid_amount: 50, currency: "EUR" },
     task_summary: { by_status: { todo: 1, done: 1 }, total: 2, by_project: [{ project_id: 1, by_status: { todo: 1, done: 1 } }] },
     time_by_date: [
       { date: "2026-03-03", hours: 2.5 },
@@ -255,9 +257,10 @@ export function mock(): MockRoute[] {
     total_invoices: invoices.length,
     total_time_entries: entries.length,
     total_hours: 4,
-    total_invoice_amount: 350,
-    paid_invoice_amount: 250,
+    total_invoice_amount: 500,
+    paid_invoice_amount: 450,
     unpaid_invoice_amount: 100,
+    overpaid_invoice_amount: 50,
     display_currency: "EUR",
     projects,
     invoices,

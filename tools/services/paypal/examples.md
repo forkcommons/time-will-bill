@@ -177,3 +177,33 @@ Unprocessable (422):
 ```json
 {"name": "UNPROCESSABLE_ENTITY", "message": "The requested action could not be performed.", "debug_id": "debug-example-2", "details": []}
 ```
+
+## Capture reply with a status that is not completed
+
+Reply (201), pending (booked later by the signed webhook when it becomes COMPLETED):
+
+```json
+{
+  "id": "5O190127TN364715T",
+  "status": "COMPLETED",
+  "purchase_units": [
+    {
+      "reference_id": "7",
+      "custom_id": "7",
+      "payments": {
+        "captures": [
+          {
+            "id": "3C679366HH908993F",
+            "status": "PENDING",
+            "custom_id": "7",
+            "amount": {"currency_code": "EUR", "value": "19.99"}
+          }
+        ]
+      }
+    }
+  ]
+}
+```
+
+The same shape with `"status": "DECLINED"` or `"status": "FAILED"` is a capture that is not
+booked.

@@ -25,8 +25,10 @@ pub struct StartResult {
     pub message: Option<String>,
 }
 
-/// How long a checkout session may be reused: Stripe's default lifetime of a Checkout Session.
+/// How long an open checkout session may be reused: Stripe's default lifetime of a Checkout Session.
 const SESSION_TTL_SECONDS: i64 = 24 * 3600;
+/// A reservation whose gateway call never answered blocks the bill for at most two minutes.
+const START_TTL_SECONDS: i64 = 120;
 /// Wait for a request that is starting the one open session for a bill (about 6 seconds).
 const START_WAIT_STEPS: u32 = 240;
 
@@ -43,11 +45,19 @@ enum ReserveStep {
     },
     Reuse(StartResult),
     Wait,
+    /// The older open checkout is a Stripe Checkout Session: expire it at Stripe first.
+    Close {
+        row_id: i64,
+        session_id: String,
+        api_key: String,
+    },
     Done(StartResult),
 }
 
 /// One transaction that checks the bill, finds the one open checkout session or reserves the slot
 /// before any call to the gateway goes out. Two requests at once cannot both call the gateway.
+/// A new checkout replaces an older open one (same provider and no higher amount reuses it); a
+/// reservation that died half way is free again after two minutes.
 async fn reserve(
     app: &App,
     invoice_id: i64,
@@ -82,16 +92,22 @@ async fn reserve(
         };
         let now = tx.now();
         if let Some(existing) = store::open_session(tx, invoice_id)? {
-            if existing.expires_at <= now {
-                store::expire_session(tx, existing.id, now)?;
-            } else if existing.gateway_id == gateway.id
-                && existing.provider == provider_name
-                && existing.amount == outstanding
-                && existing.currency == currency
-                && existing.success_url == success_url
-                && existing.cancel_url == cancel_url
-            {
-                if existing.status == "open" && existing.url.is_some() {
+            if existing.status == "starting" {
+                let died = existing.expires_at <= now
+                    || existing.created_at.add_seconds(START_TTL_SECONDS) <= now;
+                if !died {
+                    return Ok(ReserveStep::Wait);
+                }
+                store::mark_session_failed(tx, existing.id, now)?;
+            } else {
+                let same_checkout = existing.gateway_id == gateway.id
+                    && existing.provider == provider_name
+                    && existing.currency == currency
+                    && existing.url.is_some();
+                // The same checkout for an amount that is still open (a part payment is always
+                // allowed) is reused from every entry point; an amount above the open amount is
+                // never left open at the gateway.
+                if same_checkout && existing.expires_at > now && existing.amount <= outstanding {
                     return Ok(ReserveStep::Reuse(StartResult {
                         success: true,
                         url: existing.url,
@@ -100,28 +116,31 @@ async fn reserve(
                         message: None,
                     }));
                 }
-                if existing.status == "starting" {
-                    return Ok(ReserveStep::Wait);
+                let old_config = twb_payments::gateway::gateway_config(tx, existing.gateway_id)?;
+                if existing.provider == "stripe" {
+                    let api_key = old_config
+                        .get("api_key")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .trim()
+                        .to_owned();
+                    if let Some(session_id) = existing
+                        .session_id
+                        .clone()
+                        .filter(|id| !id.trim().is_empty())
+                        && !api_key.is_empty()
+                    {
+                        return Ok(ReserveStep::Close {
+                            row_id: existing.id,
+                            session_id,
+                            api_key,
+                        });
+                    }
                 }
-                return Ok(ReserveStep::Done(StartResult {
-                    success: false,
-                    gateway: Some(gateway),
-                    message: Some(
-                        "A payment for this invoice is already open. Finish it or try again shortly."
-                            .to_owned(),
-                    ),
-                    ..StartResult::default()
-                }));
-            } else {
-                return Ok(ReserveStep::Done(StartResult {
-                    success: false,
-                    gateway: Some(gateway),
-                    message: Some(
-                        "A payment for this invoice is already open. Finish it or try again shortly."
-                            .to_owned(),
-                    ),
-                    ..StartResult::default()
-                }));
+                // PayPal and Mollie have no documented cancel call: the old row is no longer the
+                // current checkout, and a PayPal order that is not the current one is not
+                // captured when its return comes back.
+                store::expire_session(tx, existing.id, now)?;
             }
         }
         let config = twb_payments::gateway::gateway_config(tx, gateway.id)?;
@@ -135,7 +154,7 @@ async fn reserve(
             &success_url,
             &cancel_url,
             now,
-            now.add_seconds(SESSION_TTL_SECONDS),
+            now.add_seconds(START_TTL_SECONDS),
         )?;
         Ok(ReserveStep::Reserved {
             row_id,
@@ -153,7 +172,8 @@ async fn reserve(
 
 /// Old `CheckoutService.start_checkout`: the outstanding amount of the bill, a Checkout Session
 /// at the active provider, and the URL to send the payer to. One bill has at most one open
-/// session; a second request before payment reuses it.
+/// session: the same provider for an amount that is still open reuses it; a new checkout for
+/// another provider or a lower open amount replaces it, closing the old one at the gateway first.
 pub async fn start_checkout(
     app: &App,
     invoice_id: i64,
@@ -179,6 +199,18 @@ pub async fn start_checkout(
         .await?
         {
             ReserveStep::Done(result) | ReserveStep::Reuse(result) => return Ok(result),
+            ReserveStep::Close {
+                row_id,
+                session_id,
+                api_key,
+            } => {
+                // Close the older checkout at the gateway first, then free the slot locally. A
+                // gateway error must not block the payer: money confirmed for either checkout is
+                // booked in full (an overpayment is shown, never lost).
+                let _ = stripe::expire_checkout_session(app, &api_key, &session_id).await;
+                app.write(move |tx| store::expire_session(tx, row_id, tx.now()))
+                    .await?;
+            }
             ReserveStep::Wait => {
                 waits += 1;
                 if waits > START_WAIT_STEPS {
@@ -263,16 +295,39 @@ pub async fn start_checkout(
                         let url = res.url.clone().unwrap_or_default();
                         let session_id = res.session_id.clone();
                         let saved_url = url.clone();
-                        app.write(move |tx| {
-                            store::mark_session_open(
-                                tx,
-                                row_id,
-                                session_id.as_deref(),
-                                &saved_url,
-                                tx.now(),
+                        let opened = app
+                            .write(move |tx| {
+                                let now = tx.now();
+                                store::mark_session_open(
+                                    tx,
+                                    row_id,
+                                    session_id.as_deref(),
+                                    &saved_url,
+                                    now,
+                                    now.add_seconds(SESSION_TTL_SECONDS),
+                                )
+                            })
+                            .await?;
+                        if !opened {
+                            // A payment (or another checkout) won while the gateway call was out:
+                            // close what was just opened, so the payer is not sent to a paid bill.
+                            close_new_session(
+                                app,
+                                &provider_name,
+                                &config,
+                                res.session_id.as_deref(),
                             )
-                        })
-                        .await?;
+                            .await;
+                            return Ok(StartResult {
+                                success: false,
+                                gateway: Some(gateway),
+                                message: Some(
+                                    "The payment was already completed or replaced. Please try again."
+                                        .to_owned(),
+                                ),
+                                ..StartResult::default()
+                            });
+                        }
                         return Ok(StartResult {
                             success: true,
                             url: res.url,
@@ -304,13 +359,35 @@ pub async fn start_checkout(
     }
 }
 
+/// Best effort to close a checkout that was opened just as the row stopped being `starting`:
+/// Stripe has an expire call; PayPal and Mollie have none, and a PayPal order is only captured
+/// when it is the current order.
+async fn close_new_session(app: &App, provider: &str, config: &Value, session_id: Option<&str>) {
+    if provider != "stripe" {
+        return;
+    }
+    let Some(session_id) = session_id.map(str::trim).filter(|id| !id.is_empty()) else {
+        return;
+    };
+    let api_key = config
+        .get("api_key")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    if api_key.is_empty() {
+        return;
+    }
+    let _ = stripe::expire_checkout_session(app, api_key, session_id).await;
+}
+
 /// What `complete_webhook` and `capture_paypal_return` give back: old `success`, `message`,
-/// `status`.
+/// `status`. `waiting` is a capture the gateway has not confirmed yet.
 #[derive(Debug, Clone)]
 pub struct WebhookOutcome {
     pub success: bool,
     pub message: Option<String>,
     pub status: u16,
+    pub waiting: bool,
 }
 
 impl WebhookOutcome {
@@ -319,6 +396,7 @@ impl WebhookOutcome {
             success: true,
             message: None,
             status: 200,
+            waiting: false,
         }
     }
 
@@ -327,12 +405,23 @@ impl WebhookOutcome {
             success: true,
             message: Some("ignored".to_owned()),
             status: 200,
+            waiting: false,
+        }
+    }
+
+    fn waiting(message: impl Into<String>) -> WebhookOutcome {
+        WebhookOutcome {
+            success: false,
+            message: Some(message.into()),
+            status: 202,
+            waiting: true,
         }
     }
 
     fn failed(status: u16, message: impl Into<String>) -> WebhookOutcome {
         WebhookOutcome {
             success: false,
+            waiting: false,
             message: Some(message.into()),
             status,
         }
@@ -405,9 +494,10 @@ pub async fn complete_webhook(
     }
 }
 
-/// Applies a completed payment: checks the invoice, currency and amount (a part payment is
-/// allowed, more than the outstanding balance or another currency is refused), makes the
-/// transaction row when it is missing, marks it completed and writes the payment ledger row.
+/// Applies a completed payment: checks the invoice, currency and a positive amount (another
+/// currency or a zero amount is refused), makes the transaction row when it is missing, marks it
+/// completed and writes the payment ledger row. Confirmed money is booked in full also when it
+/// is more than the open amount (the bill then shows the excess as paid more than the bill).
 /// The event key and the ledger row keep a repeated delivery to one payment.
 pub fn apply_completed_webhook(
     tx: &Tx,
@@ -460,30 +550,8 @@ pub fn apply_completed_webhook(
     if amount <= Dec4::ZERO {
         return Err(Error::invalid("The payment amount is not valid."));
     }
-    let open = twb_bills::calc::open_amount(tx, &invoice)?;
-    let outstanding = twb_bills::math::owed(invoice.status(), open);
-    if amount > outstanding {
-        // A second confirmed payment for a bill that already has a completed payment is booked
-        // as an overpayment instead of being dropped; a first payment above the open amount is
-        // still refused.
-        let has_prior: bool = tx.query_row(
-            "SELECT EXISTS (SELECT 1 FROM payments WHERE invoice_id = ?1
-               AND coalesce(status, 'completed') = 'completed')",
-            [invoice.id],
-            |x| x.get(0),
-        )?;
-        let paid_through_checkout: bool = tx.query_row(
-            "SELECT EXISTS (SELECT 1 FROM onlinepay_checkout_sessions
-               WHERE invoice_id = ?1 AND status = 'paid')",
-            [invoice.id],
-            |x| x.get(0),
-        )?;
-        if !has_prior || !paid_through_checkout {
-            return Err(Error::invalid(
-                "The payment amount is more than the invoice outstanding balance.",
-            ));
-        }
-    }
+    // Confirmed money is never refused and never lost: also when it is more than the open
+    // amount it is booked in full, and the bill shows the excess as paid more than the bill.
     twb_payments::gateway::ensure_transaction(
         tx,
         gateway.id,
@@ -525,7 +593,8 @@ pub fn apply_completed_webhook(
 }
 
 /// Old `CheckoutService.capture_paypal_return`: the payer came back from PayPal, so capture the
-/// order and record the capture as a completed payment of the bill.
+/// order and record the capture as a completed payment of the bill. Only the current open order
+/// is captured; a capture that is not COMPLETED is not booked (PENDING waits for the webhook).
 pub async fn capture_paypal_return(
     app: &App,
     gateway: &PaymentGateway,
@@ -535,6 +604,28 @@ pub async fn capture_paypal_return(
 ) -> Result<WebhookOutcome> {
     if !gateway.provider.trim().eq_ignore_ascii_case("paypal") {
         return Ok(WebhookOutcome::failed(400, "Not a PayPal gateway"));
+    }
+    let order_key = order_id.trim().to_owned();
+    let current = app
+        .read(move |r| {
+            let open = store::open_session(r, invoice_id)?;
+            let any = store::has_sessions(r, invoice_id)?;
+            Ok((open, any))
+        })
+        .await?;
+    let (open, any_sessions) = current;
+    if any_sessions {
+        let is_current = open.as_ref().is_some_and(|session| {
+            session.provider.eq_ignore_ascii_case("paypal")
+                && session.status == "open"
+                && session.session_id.as_deref() == Some(order_key.as_str())
+        });
+        if !is_current {
+            return Ok(WebhookOutcome::failed(
+                409,
+                "This PayPal order is not the current payment.",
+            ));
+        }
     }
     // The bill is the one the order was made for, never an id taken from the address. PayPal is
     // asked first, so that no money is taken for an order of another bill.
@@ -585,6 +676,34 @@ pub async fn capture_paypal_return(
         .and_then(|captures| captures.first())
         .cloned()
         .unwrap_or(Value::Null);
+    let capture_status = capture_row
+        .get("status")
+        .and_then(Value::as_str)
+        .map(|s| s.trim().to_ascii_uppercase())
+        .unwrap_or_default();
+    if capture_status == "PENDING" {
+        return Ok(WebhookOutcome::waiting(
+            "We are waiting for the payment service",
+        ));
+    }
+    if capture_status != "COMPLETED" {
+        return Ok(WebhookOutcome::failed(
+            400,
+            if capture_status.is_empty() {
+                "PayPal did not report a capture status.".to_owned()
+            } else {
+                format!("PayPal did not complete the payment ({capture_status}).")
+            },
+        ));
+    }
+    if let Some(id) = crate::rules::id_field(capture_row.get("custom_id"))
+        && id != invoice_id
+    {
+        return Ok(WebhookOutcome::failed(
+            400,
+            "The PayPal capture belongs to another invoice.",
+        ));
+    }
     let amount_value = capture_row
         .get("amount")
         .and_then(|amount| amount.get("value"))
@@ -596,6 +715,13 @@ pub async fn capture_paypal_return(
         .and_then(Value::as_str)
         .unwrap_or("EUR")
         .to_uppercase();
+    let amount = crate::rules::parse_major_units(amount_value);
+    if amount <= Dec4::ZERO {
+        return Ok(WebhookOutcome::failed(
+            400,
+            "The PayPal capture has no valid amount.",
+        ));
+    }
     let transaction_id = capture_row
         .get("id")
         .and_then(Value::as_str)
@@ -603,7 +729,6 @@ pub async fn capture_paypal_return(
         .filter(|id| !id.is_empty())
         .unwrap_or(order_id)
         .to_owned();
-    let amount = crate::rules::parse_major_units(amount_value);
     let webhook = WebhookResult {
         valid: true,
         event_key: format!("paypal:capture:{transaction_id}"),

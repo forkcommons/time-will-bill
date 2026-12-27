@@ -39,6 +39,8 @@ it("lists the invoices with their sums", async () => {
   show("/invoices", "/invoices", <List />);
   expect(await screen.findByText("Total Invoices")).toBeTruthy();
   expect(await screen.findByText("INV-000002")).toBeTruthy();
+  // An overpaid bill shows 0 to pay and names the excess.
+  expect((await screen.findAllByText(/Paid more than the bill/)).length).toBeGreaterThan(0);
 });
 
 it("lets a draft be edited and keeps a sent one closed", async () => {

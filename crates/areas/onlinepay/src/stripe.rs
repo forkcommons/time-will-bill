@@ -161,6 +161,52 @@ pub async fn create_checkout_session(
     }
 }
 
+/// `POST /v1/checkout/sessions/{id}/expire` (docs read 2026-12-27): a Checkout Session that is
+/// `open` can be expired so it can no longer be paid. True when the session is expired now;
+/// false when Stripe says it was already expired or not in an expireable state (it can no
+/// longer be paid either).
+pub async fn expire_checkout_session(app: &App, api_key: &str, session_id: &str) -> Result<bool> {
+    let id: String = session_id
+        .trim()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+        .collect();
+    if id.is_empty() || id != session_id.trim() {
+        return Ok(false);
+    }
+    let url = format!("{STRIPE_BASE}/v1/checkout/sessions/{id}/expire");
+    let request = request(http::Method::POST, url, api_key, None);
+    let reply = app.send(request).await?;
+    if reply.ok() {
+        return Ok(true);
+    }
+    if reply.status == 429 {
+        let wait = reply
+            .headers
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case("retry-after"))
+            .and_then(|(_, value)| value.trim().parse::<u64>().ok())
+            .unwrap_or(1);
+        return Err(Error::too_many(wait.max(1)));
+    }
+    if matches!(reply.status, 400 | 404 | 409) {
+        // Already expired, complete or unknown: no open checkout can be paid there any more.
+        return Ok(false);
+    }
+    let value: Value = serde_json::from_slice(&reply.body).unwrap_or(Value::Null);
+    let error = value.get("error").cloned().unwrap_or(Value::Null);
+    let message = error
+        .get("message")
+        .and_then(Value::as_str)
+        .unwrap_or("The payment service refused the request.");
+    let code = error
+        .get("code")
+        .and_then(Value::as_str)
+        .unwrap_or("stripe_error");
+    Err(Error::new(StatusCode::BAD_GATEWAY, "stripe_error", message)
+        .with("error_code", code.to_owned()))
+}
+
 fn hex_decode(text: &str) -> Option<Vec<u8>> {
     if !text.len().is_multiple_of(2) {
         return None;

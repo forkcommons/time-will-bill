@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useParams } from "react-router";
 import {
-  api, Badge, Button, Card, Data, DateText, ErrorBox, Facts, Loading, Money, Num, PageHead, Row, Stack, t, useToast,
+  api, Badge, Button, Card, Data, DateText, ErrorBox, Facts, Loading, Money, Num, PageHead, Row, Stack, formatMoney, t, useToast,
 } from "../../kit";
 import { PortalNav, invoiceStatusLabel, invoiceTone, portalApi } from "./parts.tsx";
 import type { InvoiceReply, PayInfo } from "./types/index.ts";
@@ -109,6 +109,11 @@ export default function PortalInvoiceDetail() {
           ))}
           <Row between><strong>{t("Total")}</strong><strong>{money(inv.total_amount)}</strong></Row>
           {inv.amount_paid > 0 && <Row between><span>{t("Paid")}</span><span>{money(inv.amount_paid)}</span></Row>}
+          {inv.overpaid_amount > 0 && (
+            <Row between>
+              <strong>{t("Paid more than the bill: {amount}", { amount: formatMoney(inv.overpaid_amount, inv.currency_code) })}</strong>
+            </Row>
+          )}
           {inv.payment_status !== "fully_paid" && (
             <Row between><strong>{t("Outstanding")}</strong><strong>{money(inv.outstanding_amount)}</strong></Row>
           )}

@@ -3,4 +3,4 @@
 /**
  * The sums above the list, one set per currency: money of two currencies is never added.
  */
-export type Summary = { currency_code: string, total_invoices: number, total_amount: number, paid_amount: number, fully_paid_amount: number, partially_paid_amount: number, overdue_amount: number, outstanding_amount: number, };
+export type Summary = { currency_code: string, total_invoices: number, total_amount: number, paid_amount: number, fully_paid_amount: number, partially_paid_amount: number, overdue_amount: number, outstanding_amount: number, overpaid_amount: number, };

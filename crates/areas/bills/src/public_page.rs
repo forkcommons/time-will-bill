@@ -151,6 +151,14 @@ pub fn html(
     };
     let number = escape(&bill.number);
     let token = escape(token);
+    let overpaid_html = if bill.overpaid_amount > Dec4::ZERO {
+        format!(
+            "<p class=notice>Paid more than the bill: {} {currency}</p>",
+            money(bill.overpaid_amount)
+        )
+    } else {
+        String::new()
+    };
     let payable = bill.outstanding > Dec4::ZERO
         && !matches!(
             bill.status.as_str(),
@@ -185,6 +193,7 @@ pub fn html(
 <script src=/public/bill.js defer></script></head><body><main>\
 <p>{company}</p><h1>Invoice {number}</h1><p>{client}<br>Issued {issued} · Due {due} · {status}</p>{notice}\
 <p class=due>To pay: {outstanding} {currency}</p>\
+{overpaid}\
 <p class=actions><a class=button href=\"/api/v1/public/bills/{token}/pdf\">Download PDF</a>{pay_buttons}</p>\
 <table><thead><tr><th>Description</th><th class=n>Quantity</th><th class=n>Price</th><th class=n>Amount</th></tr></thead>\
 <tbody>{lines}</tbody><tfoot>{sums}</tfoot></table>{pay}{notes}{terms}</main></body></html>",
@@ -195,6 +204,7 @@ pub fn html(
         due = bill.due_date,
         status = status_word(&bill.status),
         outstanding = money(bill.outstanding),
+        overpaid = overpaid_html,
         pay = block("How to pay", &bill.payment_details),
         notes = block("Notes", &bill.notes),
         terms = block("Terms", &bill.terms),

@@ -37,14 +37,14 @@ export function PortalNav() {
 }
 
 export function invoiceTone(invoice: { payment_status: string; is_overdue: boolean }): Tone {
-  if (invoice.payment_status === "fully_paid") return "good";
+  if (invoice.payment_status === "fully_paid" || invoice.payment_status === "overpaid") return "good";
   if (invoice.is_overdue) return "bad";
   if (invoice.payment_status === "partially_paid") return "warn";
   return "neutral";
 }
 
 export function invoiceStatusLabel(invoice: { payment_status: string; is_overdue: boolean }): string {
-  if (invoice.payment_status === "fully_paid") return t("Paid");
+  if (invoice.payment_status === "fully_paid" || invoice.payment_status === "overpaid") return t("Paid");
   if (invoice.is_overdue) return t("Overdue");
   if (invoice.payment_status === "partially_paid") return t("Partially paid");
   return t("Unpaid");

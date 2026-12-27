@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useSearchParams } from "react-router";
 import {
-  api, Card, DataTable, DateText, Grid, LinkButton, Money, PageHead, Row, Stack, StatTile, t, tn, useLive, useToast,
+  api, Card, DataTable, DateText, Grid, LinkButton, Money, PageHead, Row, Stack, StatTile, formatMoney, t, tn, useLive, useToast,
   type Page,
 } from "../../kit";
 import { useQueryClient } from "@tanstack/react-query";
@@ -37,6 +37,7 @@ export default function InvoiceList() {
           <StatTile label={t("Paid")} tone="good" value={<Money value={sum.paid_amount} currency={sum.currency_code} />} />
           <StatTile label={t("Outstanding")} tone="warn" value={<Money value={sum.outstanding_amount} currency={sum.currency_code} />} />
           <StatTile label={t("Overdue")} tone="bad" value={<Money value={sum.overdue_amount} currency={sum.currency_code} />} />
+          {sum.overpaid_amount > 0 && <p role="status">{t("Paid more than the bill: {amount}", { amount: formatMoney(sum.overpaid_amount, sum.currency_code) })}</p>}
         </Grid>
       ))}
       {skipped.length > 0 && (
@@ -82,7 +83,17 @@ export default function InvoiceList() {
           { id: "due", label: t("Due"), sort: true, render: (b) => <DateText value={b.due_date} /> },
           { id: "status", label: t("Status"), sort: true, render: (b) => <StatusBadge status={b.is_overdue ? "overdue" : b.status} /> },
           { id: "total", label: t("Total"), sort: true, end: true, render: (b) => <Money value={b.total_amount} currency={b.currency_code} /> },
-          { id: "outstanding", label: t("Outstanding"), end: true, render: (b) => <Money value={b.outstanding} currency={b.currency_code} /> },
+          {
+            id: "outstanding",
+            label: t("Outstanding"),
+            end: true,
+            render: (b) => (
+              <Stack gap="small">
+                <Money value={b.outstanding} currency={b.currency_code} />
+                {b.overpaid_amount > 0 && <span className="muted">{t("Paid more than the bill: {amount}", { amount: formatMoney(b.overpaid_amount, b.currency_code) })}</span>}
+              </Stack>
+            ),
+          },
         ]}
         actions={[
           { label: t("Mark sent"), run: status("sent") },

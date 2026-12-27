@@ -376,11 +376,22 @@ pub fn open_amount(total: Dec4, late_fee: Dec4, paid: Dec4, credited: Dec4) -> R
     total.add(late_fee)?.sub(paid)?.sub(credited)
 }
 
-/// What counts as money owed: nothing for a written off or cancelled bill.
+/// What counts as money owed: nothing for a written off or cancelled bill, and never less
+/// than zero (money paid over the bill is shown by [`overpaid`], not as a negative amount to pay).
 pub fn owed(status: Status, open: Dec4) -> Dec4 {
     match status {
         Status::Cancelled | Status::WrittenOff => Dec4::ZERO,
+        _ if open.is_negative() => Dec4::ZERO,
         _ => open,
+    }
+}
+
+/// The part of the payments that is more than the bill (zero on a cancelled or written off bill).
+pub fn overpaid(status: Status, open: Dec4) -> Dec4 {
+    match status {
+        Status::Cancelled | Status::WrittenOff => Dec4::ZERO,
+        _ if open.is_negative() => open.neg().unwrap_or(Dec4::ZERO),
+        _ => Dec4::ZERO,
     }
 }
 

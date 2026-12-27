@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router";
 import { useSees,
-  api, ApiError, Button, Card, ConfirmDelete, DateText, Dialog, ErrorBox, Facts, Form, Grid, LinkButton, Loading, Menu, Money, PageHead,
+  api, ApiError, Button, Card, ConfirmDelete, DateText, Dialog, ErrorBox, Facts, Form, Grid, LinkButton, Loading, Menu, Money, PageHead, formatMoney,
   Row, Stack, StatTile, t, tn, toFormData, useLive, useMe, useToast, type Field, type Page, type Values,
 } from "../../kit";
 import { hoursText, invoicesApi, StatusBadge, vatCategories } from "./parts.tsx";
@@ -217,6 +217,7 @@ export default function InvoiceDetail() {
         <StatTile label={t("Paid")} value={money(bill.amount_paid)} />
         <StatTile label={t("Outstanding")} tone={bill.is_overdue ? "bad" : "neutral"} value={money(bill.outstanding)} />
       </Grid>
+      {bill.overpaid_amount > 0 && <p role="status">{t("Paid more than the bill: {amount}", { amount: formatMoney(bill.overpaid_amount, bill.currency_code) })}</p>}
       <Card>
         <Facts items={[
           [t("Issue date"), <DateText value={bill.issue_date} />],

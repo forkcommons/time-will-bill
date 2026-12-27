@@ -84,11 +84,12 @@ pub struct CheckoutSession {
     pub session_id: Option<String>,
     pub url: Option<String>,
     pub status: String,
+    pub created_at: Instant,
     pub expires_at: Instant,
 }
 
 const SESSION_COLUMNS: &str = "id, gateway_id, provider, amount, currency, success_url, cancel_url,
-  session_id, url, status, expires_at";
+  session_id, url, status, created_at, expires_at";
 
 fn read_session(row: &Row) -> twb_core::rusqlite::Result<CheckoutSession> {
     Ok(CheckoutSession {
@@ -102,7 +103,8 @@ fn read_session(row: &Row) -> twb_core::rusqlite::Result<CheckoutSession> {
         session_id: row.get(7)?,
         url: row.get(8)?,
         status: row.get(9)?,
-        expires_at: row.get(10)?,
+        created_at: row.get(10)?,
+        expires_at: row.get(11)?,
     })
 }
 
@@ -117,6 +119,15 @@ pub fn open_session(r: &Reader, invoice_id: i64) -> Result<Option<CheckoutSessio
         read_session,
     )
     .optional()?)
+}
+
+/// True when the bill has any checkout session row (open, replaced, paid or failed).
+pub fn has_sessions(r: &Reader, invoice_id: i64) -> Result<bool> {
+    Ok(r.query_row(
+        "SELECT EXISTS (SELECT 1 FROM onlinepay_checkout_sessions WHERE invoice_id = ?1)",
+        [invoice_id],
+        |row| row.get(0),
+    )?)
 }
 
 /// Reserves the one open checkout slot of a bill before the gateway is called.
@@ -162,20 +173,22 @@ pub fn expire_session(tx: &Tx, id: i64, now: Instant) -> Result<()> {
     Ok(())
 }
 
-/// The gateway gave a checkout URL: the session is open and may be reused.
+/// The gateway gave a checkout URL: the session is open and may be reused. False when the row
+/// was no longer `starting` (a payment arrived while the gateway call was out).
 pub fn mark_session_open(
     tx: &Tx,
     id: i64,
     session_id: Option<&str>,
     url: &str,
     now: Instant,
-) -> Result<()> {
-    tx.execute(
+    expires_at: Instant,
+) -> Result<bool> {
+    let changed = tx.execute(
         "UPDATE onlinepay_checkout_sessions SET status = 'open', session_id = ?1, url = ?2,
-           updated_at = ?3 WHERE id = ?4 AND status = 'starting'",
-        params![session_id, url, now, id],
+           updated_at = ?3, expires_at = ?4 WHERE id = ?5 AND status = 'starting'",
+        params![session_id, url, now, expires_at, id],
     )?;
-    Ok(())
+    Ok(changed > 0)
 }
 
 /// The gateway call failed: the slot is free again for a new try.

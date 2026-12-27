@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router";
-import { api, ApiError, Button, Card, Data, DateText, ErrorBox, Facts, LinkButton, Loading, Money, PageHead, Stack, t } from "../../kit";
+import { api, ApiError, Button, Card, Data, DateText, ErrorBox, Facts, LinkButton, Loading, Money, PageHead, Stack, formatMoney, t } from "../../kit";
 import { providerLabel } from "./parts.tsx";
 import type { PayInfo, StartCheckoutReply } from "./types/index.ts";
 
@@ -46,6 +46,9 @@ export default function PayInvoice() {
           ]}
         />
       </Card>
+      {invoice.overpaid_amount > 0 && (
+        <p role="status">{t("Paid more than the bill: {amount}", { amount: formatMoney(invoice.overpaid_amount, invoice.currency_code) })}</p>
+      )}
       {!gateway && (
         <Card title={t("Online payment is not available")}>
           <Stack>

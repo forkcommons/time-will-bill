@@ -167,3 +167,63 @@ Reply (200): `{"status": "success"}`
 Duplicate of the same event id: reply (200) `{"status": "success"}` without counting it again.
 
 Wrong signature or bad payload (400): `{"error": "Invalid Stripe webhook signature"}`
+
+## Expire a Checkout Session
+
+Request:
+
+```
+POST /v1/checkout/sessions/cs_test_example_1/expire
+Authorization: Basic c2tfdGVzdF9leGFtcGxlOg==
+Stripe-Version: 2026-12-16.endive
+```
+
+Reply (200):
+
+```json
+{
+  "id": "cs_test_example_1",
+  "object": "checkout.session",
+  "amount_total": 1999,
+  "currency": "eur",
+  "expires_at": 1774520400,
+  "metadata": {"invoice_id": "7"},
+  "mode": "payment",
+  "payment_status": "unpaid",
+  "status": "expired",
+  "url": null
+}
+```
+
+Already expired or not open (400):
+
+```json
+{"error": {"type": "invalid_request_error", "code": "checkout_session_not_expirable", "message": "You can only expire a Checkout Session that is open."}}
+```
+
+## Retrieve a Checkout Session
+
+Request:
+
+```
+GET /v1/checkout/sessions/cs_test_example_1
+Authorization: Basic c2tfdGVzdF9leGFtcGxlOg==
+Stripe-Version: 2026-12-16.endive
+```
+
+Reply (200):
+
+```json
+{
+  "id": "cs_test_example_1",
+  "object": "checkout.session",
+  "amount_total": 1999,
+  "currency": "eur",
+  "expires_at": 1774520400,
+  "metadata": {"invoice_id": "7"},
+  "mode": "payment",
+  "payment_status": "unpaid",
+  "status": "open",
+  "url": "https://checkout.stripe.com/c/pay/cs_test_example_1"
+}
+```

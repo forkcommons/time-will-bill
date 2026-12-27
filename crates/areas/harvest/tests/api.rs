@@ -443,6 +443,15 @@ async fn fetch_check_load_and_zip_work_against_a_stand_in_harvest() {
     );
     assert_eq!(view["invoice_rows_harvest"], view["invoice_rows_here"]);
     assert_eq!(view["invoice_rows_harvest"].as_array().unwrap().len(), 2);
+    let row = &view["invoice_rows_harvest"][0];
+    assert!(
+        row.get("harvest_paid").is_some(),
+        "the money column is harvest_paid: {row}"
+    );
+    assert!(
+        row.get("paid").is_none(),
+        "a generic key named paid collides with the yes/no paid field of time entries: {row}"
+    );
     assert_eq!(view["amount_rows"][0]["year"], "2024");
 
     let load = admin.post("/api/v1/harvest-move-in/load", json!({})).await;
@@ -795,6 +804,7 @@ async fn harvest_status_hides_money_rows_from_a_person_without_see_prices() {
     assert_eq!(report["rate_examples"].as_array().unwrap().len(), 0);
     assert_eq!(report["different_rows"].as_array().unwrap().len(), 0);
     assert_eq!(report["invoice_rows_here"][0]["total"], Value::Null);
+    assert_eq!(report["invoice_rows_here"][0]["harvest_paid"], Value::Null);
     assert_eq!(report["wrong_total"], Value::Null);
     assert_eq!(report["uninvoiced_hours"]["file"], json!(28));
 }

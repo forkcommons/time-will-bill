@@ -34,6 +34,10 @@
 - `POST /v2/checkout/orders/{id}/capture`: `Authorization: Bearer`, `Content-Type:
   application/json`, optional body (we send `{}`), header `Prefer: return=representation`, so
   the reply includes `purchase_units[].payments.captures[]` with `id`, `status`, `amount`.
+  The Payments v2 OpenAPI lists the capture statuses `COMPLETED`, `PENDING`, `DECLINED` and
+  `FAILED` (and `PARTIALLY_REFUNDED`, `REFUNDED`, `VOIDED` after capture). Only `COMPLETED`
+  means the money is taken: `PENDING` is booked later by the `PAYMENT.CAPTURE.COMPLETED`
+  webhook, and `PENDING`, `DECLINED` and `FAILED` are never booked on the return.
 - `POST /v1/notifications/verify-webhook-signature` (200): `Authorization: Bearer`,
   `Content-Type: application/json`. All seven body fields are required: `auth_algo`,
   `cert_url`, `transmission_id`, `transmission_sig`, `transmission_time`, `webhook_id`,
@@ -62,6 +66,10 @@
 
 ## Doubts
 
+- The documented Orders v2 set has no call to cancel or void a created order that the payer has
+  not approved (void is a Payments v2 authorization action). So a new checkout simply makes a new
+  order; only the current open order is captured when a return comes back, and an old order is not
+  captured.
 - `application_context` is marked deprecated in the current create-order docs; the docs point
   to `payment_source.paypal.experience_context`. The old program sent `application_context`.
   We send `payment_source` as the docs say and look for both link names.

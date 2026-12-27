@@ -1754,7 +1754,27 @@ struct PayrollBucket {
     billable_seconds: i64,
     rate: Option<Dec4>,
     places: u32,
-    amount: Dec4,
+    /// Sum of `hours.raw() * rate.raw()` (scale 10^-8), rounded once when written out.
+    amount_product: i128,
+}
+
+/// Rounds a product of a four-decimal quantity and a four-decimal price (scale 10^-8) once,
+/// half away from zero, to the decimals of the currency (MONEY.md rule 2).
+fn round_product(product: i128, decimals: u32) -> Result<Dec4> {
+    let places = decimals.min(4);
+    let step = 10i128.pow(8 - places);
+    let q = product / step;
+    let r = product % step;
+    let rounded = if r.unsigned_abs() * 2 >= step.unsigned_abs() {
+        q + product.signum()
+    } else {
+        q
+    };
+    let raw = rounded
+        .checked_mul(10i128.pow(4 - places))
+        .ok_or_else(|| Error::invalid("This number is too large."))?;
+    let raw = i64::try_from(raw).map_err(|_| Error::invalid("This number is too large."))?;
+    Ok(Dec4::from_raw(raw))
 }
 
 pub fn payroll(r: &Reader, user: &User, query: &HashMap<String, String>) -> Result<ReportExport> {
@@ -1889,11 +1909,14 @@ pub fn payroll(r: &Reader, user: &User, query: &HashMap<String, String>) -> Resu
         )?;
         let places =
             twb_core::currency_decimals(&twb_prices::currency_for(r, project_id, client_id)?);
-        let amount = match rate {
-            // MONEY.md rule 2: the hours quantity keeps four decimals; round the amount once,
-            // to the currency's decimals, when the bucket is written out.
-            Some(rate) => Dec4::hours_from_seconds(seconds.max(0))?.mul_round(rate, 4)?,
-            None => Dec4::ZERO,
+        // MONEY.md rule 2: the hours quantity keeps four decimals; the product is summed
+        // unrounded per bucket and rounded once, to the currency's decimals, when written out.
+        let product = match rate {
+            Some(rate) => {
+                let hours = Dec4::hours_from_seconds(seconds.max(0))?;
+                i128::from(hours.raw()) * i128::from(rate.raw())
+            }
+            None => 0,
         };
         if approved_only || closed_only {
             let status = period_status(uid, day)?;
@@ -1974,7 +1997,7 @@ pub fn payroll(r: &Reader, user: &User, query: &HashMap<String, String>) -> Resu
                         None
                     },
                     places,
-                    amount: Dec4::ZERO,
+                    amount_product: 0,
                 },
             ));
             pos
@@ -1983,7 +2006,10 @@ pub fn payroll(r: &Reader, user: &User, query: &HashMap<String, String>) -> Resu
         if bucket.rate.is_none() {
             bucket.rate = rate;
         }
-        bucket.amount = bucket.amount.add(amount)?;
+        bucket.amount_product = bucket
+            .amount_product
+            .checked_add(product)
+            .ok_or_else(|| Error::invalid("This number is too large."))?;
         bucket.seconds += seconds;
         if billable {
             bucket.billable_seconds += seconds;
@@ -1996,7 +2022,7 @@ pub fn payroll(r: &Reader, user: &User, query: &HashMap<String, String>) -> Resu
         let non_billable = rules::hours(bucket.seconds - bucket.billable_seconds);
         let rate = if sees_prices { bucket.rate } else { None };
         let amount = if sees_prices {
-            bucket.amount.round_to(bucket.places)?
+            round_product(bucket.amount_product, bucket.places)?
         } else {
             Dec4::ZERO
         };

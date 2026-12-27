@@ -8,7 +8,7 @@ use twb_pdf::{
     Receipt, TaxLine,
 };
 
-use crate::math::Status;
+use crate::math::{self, Status};
 use crate::store::{self, Invoice};
 
 /// Everything the PDF needs that the database knows.
@@ -251,8 +251,16 @@ pub fn collect(r: &Reader, id: i64, as_sent: bool) -> Result<Collected> {
             amount: money(inv.late_fee_amount),
         });
     }
-    let open = crate::calc::open_amount(r, &inv)?;
+    let raw_open = crate::calc::open_amount(r, &inv)?;
+    let open = math::owed(inv.status(), raw_open);
+    let overpaid = math::overpaid(inv.status(), raw_open);
     doc.outstanding = Some(money(open));
+    if !overpaid.is_zero() {
+        doc.payments.push(AmountLine {
+            label: Some("Paid more than the bill:".into()),
+            amount: money(overpaid),
+        });
+    }
     if !inv.amount_paid.is_zero() {
         doc.amount_paid = Some(AmountLine {
             label: None,

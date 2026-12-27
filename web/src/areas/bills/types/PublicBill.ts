@@ -5,4 +5,4 @@ import type { TaxRowView } from "./TaxRowView";
 /**
  * What a client reads on the private link: the bill and nothing of the office.
  */
-export type PublicBill = { number: string, client_name: string, company_name: string, issue_date: string, due_date: string, status: string, currency_code: string, subtotal: number, tax_lines: Array<TaxRowView>, total_amount: number, amount_paid: number, outstanding: number, lines: Array<PublicLine>, notes: string | null, terms: string | null, payment_details: string | null, };
+export type PublicBill = { number: string, client_name: string, company_name: string, issue_date: string, due_date: string, status: string, currency_code: string, subtotal: number, tax_lines: Array<TaxRowView>, total_amount: number, amount_paid: number, outstanding: number, overpaid_amount: number, lines: Array<PublicLine>, notes: string | null, terms: string | null, payment_details: string | null, };

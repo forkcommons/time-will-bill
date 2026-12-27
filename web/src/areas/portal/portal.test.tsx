@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { mockFetch, ok, type MockRoute } from "../../../mock/handle.ts";
 import Customization from "./Customization.tsx";
 import Dashboard from "./Dashboard.tsx";
+import Invoices from "./Invoices.tsx";
 import Survey from "./Survey.tsx";
 import { mock } from "./mock.ts";
 import { portalStyle, sanitizeHtml, scopeCss } from "./brand.ts";
@@ -28,6 +29,13 @@ it("shows the client dashboard with totals and projects", async () => {
   expect(await screen.findByText("Harbour portal")).toBeTruthy();
   expect(await screen.findByText("Total Invoiced")).toBeTruthy();
   expect((await screen.findAllByText("Harbour lease")).length).toBeGreaterThan(0);
+  expect(await screen.findAllByText(/Paid more than the bill/)).toBeTruthy();
+});
+
+it("shows an overpaid bill with nothing left to pay and the excess named", async () => {
+  show(<Invoices />, "/client-portal/invoices");
+  expect(await screen.findByText("INV-2026-003")).toBeTruthy();
+  expect((await screen.findAllByText(/Paid more than the bill: .*50/)).length).toBeGreaterThan(0);
 });
 
 it("refuses a feedback score outside 0 to 10 and accepts a score", async () => {

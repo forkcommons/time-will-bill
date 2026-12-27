@@ -1377,13 +1377,13 @@ fn add_invoice_totals(
             count: 0,
             total: Dec4::ZERO,
             tax: Dec4::ZERO,
-            paid: Dec4::ZERO,
+            harvest_paid: Dec4::ZERO,
             owed: Dec4::ZERO,
         });
     bucket.count += 1;
     bucket.total = bucket.total.add(total)?;
     bucket.tax = bucket.tax.add(tax)?;
-    bucket.paid = bucket.paid.add(paid)?;
+    bucket.harvest_paid = bucket.harvest_paid.add(paid)?;
     bucket.owed = bucket.owed.add(owed)?;
     Ok(())
 }

@@ -3,4 +3,4 @@
 /**
  * The bill as the pay page shows it (old `pay.html`: number, amount due, due date).
  */
-export type PayInvoice = { id: number, invoice_number: string, display_number: string, total_amount: number, amount_paid: number, outstanding: number, currency_code: string, due_date: string, status: string, payment_status: string, };
+export type PayInvoice = { id: number, invoice_number: string, display_number: string, total_amount: number, amount_paid: number, outstanding: number, overpaid_amount: number, currency_code: string, due_date: string, status: string, payment_status: string, };

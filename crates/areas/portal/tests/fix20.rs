@@ -86,7 +86,7 @@ async fn a_portal_person_keeps_taxable_and_paid_of_the_clients_own_bill_and_repo
     let bill = created.json["invoice"]["id"].as_i64().unwrap();
     app.write(move |tx| {
         tx.execute(
-            "UPDATE invoices SET payment_status = 'fully_paid', status = 'paid' WHERE id = ?1",
+            "UPDATE invoices SET amount_paid = total_amount, payment_status = 'fully_paid', status = 'paid' WHERE id = ?1",
             [bill],
         )?;
         Ok(())

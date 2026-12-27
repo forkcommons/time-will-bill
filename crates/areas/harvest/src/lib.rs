@@ -16,7 +16,7 @@ pub fn area() -> Area {
         // Money keys of the move-in comparison report (old `_report_view`).
         .price_keys(&[
             "tax",
-            "paid",
+            "harvest_paid",
             "owed",
             "wrong_total",
             "rate_difference_money",

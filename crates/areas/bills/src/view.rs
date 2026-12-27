@@ -28,6 +28,7 @@ pub struct Row {
     pub total_amount: Dec4,
     pub amount_paid: Dec4,
     pub outstanding: Dec4,
+    pub overpaid_amount: Dec4,
     pub is_overdue: bool,
     pub days_overdue: i64,
 }
@@ -91,12 +92,16 @@ fn scope(user: &User, filter: &mut Filter, asked: &ListFilter) {
     }
 }
 
-fn outstanding(status: &str, total: Dec4, late: Dec4, paid: Dec4, credited: Dec4) -> Result<Dec4> {
+fn amounts(
+    status: &str,
+    total: Dec4,
+    late: Dec4,
+    paid: Dec4,
+    credited: Dec4,
+) -> Result<(Dec4, Dec4)> {
     let status = Status::parse(status).unwrap_or(Status::Draft);
-    Ok(math::owed(
-        status,
-        math::open_amount(total, late, paid, credited)?,
-    ))
+    let open = math::open_amount(total, late, paid, credited)?;
+    Ok((math::owed(status, open), math::overpaid(status, open)))
 }
 
 pub fn page(r: &Reader, user: &User, query: &ListQuery, asked: &ListFilter) -> Result<Page<Row>> {
@@ -114,9 +119,9 @@ pub fn page(r: &Reader, user: &User, query: &ListQuery, asked: &ListFilter) -> R
         let payment: String = x.get(10)?;
         let total: Dec4 = x.get(12)?;
         let paid: Dec4 = x.get(13)?;
-        let open = outstanding(&status, total, x.get(14)?, paid, x.get(15)?)
+        let (open, overpaid) = amounts(&status, total, x.get(14)?, paid, x.get(15)?)
             .map_err(|e| failed = Some(e))
-            .unwrap_or(Dec4::ZERO);
+            .unwrap_or((Dec4::ZERO, Dec4::ZERO));
         let overdue = matches!(status.as_str(), "issued" | "sent" | "overdue")
             && payment != "fully_paid"
             && due < today;
@@ -136,6 +141,7 @@ pub fn page(r: &Reader, user: &User, query: &ListQuery, asked: &ListFilter) -> R
             total_amount: total,
             amount_paid: paid,
             outstanding: open,
+            overpaid_amount: overpaid,
             is_overdue: overdue,
             days_overdue: if overdue { today.days_since(due) } else { 0 },
         })
@@ -157,6 +163,7 @@ pub struct Summary {
     pub partially_paid_amount: Dec4,
     pub overdue_amount: Dec4,
     pub outstanding_amount: Dec4,
+    pub overpaid_amount: Dec4,
 }
 
 pub fn summary(r: &Reader, user: &User) -> Result<Vec<Summary>> {
@@ -176,7 +183,7 @@ pub fn summary(r: &Reader, user: &User) -> Result<Vec<Summary>> {
         let payment: String = x.get(2)?;
         let total: Dec4 = x.get(3)?;
         let paid: Dec4 = x.get(4)?;
-        let open = outstanding(&status, total, x.get(5)?, paid, x.get(6)?)?;
+        let (open, overpaid) = amounts(&status, total, x.get(5)?, paid, x.get(6)?)?;
         let due: Date = x.get(7)?;
         let s = out.entry(code.clone()).or_insert_with(|| Summary {
             currency_code: code,
@@ -196,6 +203,7 @@ pub fn summary(r: &Reader, user: &User) -> Result<Vec<Summary>> {
             _ => {}
         }
         s.outstanding_amount = s.outstanding_amount.add(open)?;
+        s.overpaid_amount = s.overpaid_amount.add(overpaid)?;
         let late =
             status == "overdue" || (matches!(status.as_str(), "issued" | "sent") && due < today);
         if late {
@@ -253,6 +261,7 @@ pub struct Detail {
     pub goods: Vec<twb_prices::goods::Good>,
     pub tax_lines: Vec<TaxRowView>,
     pub outstanding: Dec4,
+    pub overpaid_amount: Dec4,
     pub is_overdue: bool,
     pub days_overdue: i64,
     pub approval: Option<approve::Approval>,
@@ -375,7 +384,9 @@ pub fn detail(r: &Reader, id: i64) -> Result<Detail> {
     let inv = store::get(r, id)?;
     let today = r.today()?;
     let overdue = math::is_overdue(inv.status(), inv.due_date, today);
-    let open = math::owed(inv.status(), calc::open_amount(r, &inv)?);
+    let raw_open = calc::open_amount(r, &inv)?;
+    let open = math::owed(inv.status(), raw_open);
+    let overpaid_amount = math::overpaid(inv.status(), raw_open);
     let project_name = match inv.project_id {
         Some(p) => r
             .query_row("SELECT name FROM projects WHERE id = ?1", [p], |x| x.get(0))
@@ -428,6 +439,7 @@ pub fn detail(r: &Reader, id: i64) -> Result<Detail> {
         goods,
         tax_lines: tax_rows(r, &inv)?,
         outstanding: open,
+        overpaid_amount,
         is_overdue: overdue,
         days_overdue: if overdue {
             today.days_since(inv.due_date)
@@ -460,6 +472,7 @@ pub struct PublicBill {
     pub total_amount: Dec4,
     pub amount_paid: Dec4,
     pub outstanding: Dec4,
+    pub overpaid_amount: Dec4,
     pub lines: Vec<PublicLine>,
     pub notes: Option<String>,
     pub terms: Option<String>,
@@ -496,6 +509,7 @@ pub fn public(r: &Reader, token: &str) -> Result<PublicBill> {
         .as_deref()
         .and_then(|t| twb_core::serde_json::from_str::<twb_entities::store::SellerSnapshot>(t).ok())
         .map(|s| s.legal_name);
+    let raw_open = calc::open_amount(r, &inv)?;
     Ok(PublicBill {
         number: inv.display_number().to_owned(),
         client_name: inv.client_name.clone(),
@@ -511,7 +525,8 @@ pub fn public(r: &Reader, token: &str) -> Result<PublicBill> {
         tax_lines: tax_rows(r, &inv)?,
         total_amount: inv.total_amount,
         amount_paid: inv.amount_paid,
-        outstanding: math::owed(inv.status(), calc::open_amount(r, &inv)?),
+        outstanding: math::owed(inv.status(), raw_open),
+        overpaid_amount: math::overpaid(inv.status(), raw_open),
         lines,
         notes: inv.notes.clone(),
         terms: inv.terms.clone(),
@@ -534,6 +549,7 @@ pub fn table(r: &Reader, user: &User, asked: &ListFilter) -> Result<Table> {
             Column::new("total_amount", "Total Amount").price(),
             Column::new("amount_paid", "Paid").price(),
             Column::new("outstanding", "Outstanding").price(),
+            Column::new("overpaid_amount", "Paid more than the bill").price(),
         ],
     );
     let mut query = ListQuery {
@@ -558,6 +574,7 @@ pub fn table(r: &Reader, user: &User, asked: &ListFilter) -> Result<Table> {
                 Cell::Number(row.total_amount),
                 Cell::Number(row.amount_paid),
                 Cell::Number(row.outstanding),
+                Cell::Number(row.overpaid_amount),
             ]);
         }
         if last {

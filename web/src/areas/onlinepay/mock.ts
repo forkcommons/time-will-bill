@@ -18,6 +18,7 @@ export function mock(): MockRoute[] {
       total_amount: 120,
       amount_paid: 0,
       outstanding: 120,
+      overpaid_amount: 0,
       currency_code: "EUR",
       due_date: "2026-03-31",
       status: "sent",

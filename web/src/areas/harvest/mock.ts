@@ -45,12 +45,12 @@ function sampleReport(saved: boolean): ReportView {
     rate_difference_money: 0,
     rate_examples: [],
     invoice_rows_harvest: [
-      { currency: "USD", state: "paid", count: 2, total: 706.3, tax: 0, paid: 706.3, owed: 0 },
-      { currency: "USD", state: "open", count: 1, total: 115.5, tax: 15.5, paid: 0, owed: 115.5 },
+      { currency: "USD", state: "paid", count: 2, total: 706.3, tax: 0, harvest_paid: 706.3, owed: 0 },
+      { currency: "USD", state: "open", count: 1, total: 115.5, tax: 15.5, harvest_paid: 0, owed: 115.5 },
     ],
     invoice_rows_here: [
-      { currency: "USD", state: "paid", count: 2, total: 706.3, tax: 0, paid: 706.3, owed: 0 },
-      { currency: "USD", state: "open", count: 1, total: 115.5, tax: 15.5, paid: 0, owed: 115.5 },
+      { currency: "USD", state: "paid", count: 2, total: 706.3, tax: 0, harvest_paid: 706.3, owed: 0 },
+      { currency: "USD", state: "open", count: 1, total: 115.5, tax: 15.5, harvest_paid: 0, owed: 115.5 },
     ],
     invoices_ok: true,
     expense_rows_harvest: [{ currency: "USD", count: 1, total: 42.5 }],

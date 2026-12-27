@@ -1,11 +1,14 @@
 # Stripe API (payments and refunds)
 
-- Read: 2026-12-26.
+- Read: 2026-12-26; Checkout Session expire, retrieve and object read 2026-12-27.
 - Docs:
   - `https://docs.stripe.com/api/payment_intents/create`
   - `https://docs.stripe.com/api/refunds/create`
   - `https://docs.stripe.com/api/errors`
   - `https://docs.stripe.com/api/checkout/sessions/create`
+  - `https://docs.stripe.com/api/checkout/sessions/expire`
+  - `https://docs.stripe.com/api/checkout/sessions/retrieve`
+  - `https://docs.stripe.com/api/checkout/sessions/object`
   - `https://docs.stripe.com/webhooks/signatures` (also the "Receive Stripe events" page)
 - Base address: `https://api.stripe.com`.
 - API version sent in `Stripe-Version`: `2026-12-16.endive` (the version shown in the doc curl
@@ -33,6 +36,15 @@
   `success_url`, `cancel_url`, `metadata[invoice_id]`, `allowed_payment_method_types[0]=card`, and
   `payment_intent_data[metadata][invoice_id]` so the PaymentIntent carries the same invoice id.
   Reply: a Checkout Session object with `id` and `url`.
+- `POST /v1/checkout/sessions/{id}/expire`: no body, same auth and `Stripe-Version`.
+  A Checkout Session can be expired only when its `status` is `open`; after it expires a customer
+  cannot complete it (`status` `expired`, `url` null). The docs say it returns an error when the
+  session has already expired or is not in an expireable state (400 with the error shape; we treat
+  400/404/409 as "no longer payable" and go on). We call it before opening a new checkout for a
+  bill so an old open session cannot still be paid.
+- `GET /v1/checkout/sessions/{id}` (retrieve): same auth; reply is the Checkout Session object with
+  `status` (`open`, `complete`, `expired`) and `payment_status` (`paid`, `unpaid`,
+  `no_payment_required`). We do not call it in the program yet; the stand-in serves it.
 - Webhook signature (`Stripe-Signature` header): comma-separated entries. Use only `t` and every
   `v1` entry; ignore `v0` and the debug entries `secret`, `destination`, `payload`. The signed
   payload is the `t` text, a `.`, then the exact raw request body. Key: the `whsec_` secret.
@@ -64,6 +76,9 @@
 - The refund `reason` list only allows three values; for any other text the old program sends
   `requested_by_customer` and keeps the text in `metadata[reason]`. We do the same.
 - The document did not show a `Retry-After` example; we accept the standard header when present.
+- The expire page says only that it returns an error when the session has already expired or is
+  not expireable; it does not list the error code or status. We use 400/404/409 as "not payable now"
+  and any other non-2xx as a gateway error.
 - The Checkout Session doc lists both `allowed_payment_method_types` (filter) and
   `payment_method_types` (static list). The old program used `allowed_payment_method_types`; we keep
   it. The doc does not state in the read part whether session `metadata` is copied to the

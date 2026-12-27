@@ -36,6 +36,8 @@ pub const PORTAL_MONEY: &[&str] = &[
     "amount_paid",
     "paid_amount",
     "outstanding_amount",
+    "overpaid_amount",
+    "overpaid_invoice_amount",
     "late_fee_amount",
     "discount_amount",
     "unit_price",
@@ -1006,12 +1008,15 @@ pub async fn payment_success(
         .await?;
     let has_paypal = paypal.is_some();
     let mut ledger_written = false;
+    let mut waiting = false;
     if let (Some(token), Some((gateway, config))) = (token.clone(), paypal) {
         let outcome = twb_onlinepay::checkout::capture_paypal_return(
             &c.app, &gateway, &config, &token, invoice_id,
         )
         .await?;
-        if !outcome.success {
+        if outcome.waiting {
+            waiting = true;
+        } else if !outcome.success {
             return Err(Error::new(
                 StatusCode::BAD_GATEWAY,
                 "payment_capture_failed",
@@ -1019,8 +1024,9 @@ pub async fn payment_success(
                     "Payment capture failed. Please contact support.".to_owned()
                 }),
             ));
+        } else {
+            ledger_written = true;
         }
-        ledger_written = true;
     }
     let use_ledger = token.is_some() && !ledger_written && !has_paypal;
     let ledger_written = if use_ledger {
@@ -1082,6 +1088,8 @@ pub async fn payment_success(
     let is_paid = status == "fully_paid" || status == "overpaid";
     let message = if is_paid {
         "Thank you! Your payment has been received."
+    } else if waiting {
+        "We are waiting for the payment service"
     } else {
         "Your payment is being processed. We will confirm once it is complete."
     };
@@ -1736,6 +1744,12 @@ fn reports_csv(client_name: &str, data: &ReportData) -> String {
     ]);
     row(&["Paid".to_owned(), money(data.invoice_summary.paid_amount)]);
     row(&["Outstanding".to_owned(), money(data.invoice_summary.unpaid)]);
+    if !data.invoice_summary.overpaid_amount.is_zero() {
+        row(&[
+            "Paid more than the bill".to_owned(),
+            money(data.invoice_summary.overpaid_amount),
+        ]);
+    }
     row(&[]);
     row(&["Hours by Project".to_owned()]);
     row(&[
@@ -2119,6 +2133,8 @@ pub async fn token_invoices(
                     "issue_date": view.issue_date,
                     "payment_status": view.payment_status,
                     "outstanding_amount": view.outstanding_amount,
+                    "overpaid_amount": view.overpaid_amount,
+                    "amount_paid": view.amount_paid,
                 }));
             }
             Ok(out)
@@ -2204,6 +2220,8 @@ pub async fn token_invoice_get(
             "items": items,
             "payment_status": detail.payment_status,
             "outstanding_amount": detail.outstanding_amount,
+            "overpaid_amount": detail.overpaid_amount,
+            "amount_paid": detail.amount_paid,
         }
     })))
 }

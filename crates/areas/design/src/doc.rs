@@ -677,12 +677,29 @@ pub fn collect(r: &Reader, id: i64, date_format: &str, as_sent: bool) -> Result<
             amount: money(inv.late_fee_amount),
         });
     }
-    let open = inv
+    let raw_open = inv
         .total_amount
         .add(inv.late_fee_amount)?
         .sub(inv.amount_paid)?
         .sub(credited(r, inv.id)?)?;
+    let closed = matches!(inv.status.as_str(), "cancelled" | "written_off");
+    let open = if closed || raw_open.is_negative() {
+        Dec4::ZERO
+    } else {
+        raw_open
+    };
+    let overpaid = if closed || !raw_open.is_negative() {
+        Dec4::ZERO
+    } else {
+        raw_open.neg().unwrap_or(Dec4::ZERO)
+    };
     doc.outstanding = Some(money(open));
+    if !overpaid.is_zero() {
+        doc.payments.push(AmountLine {
+            label: Some("Paid more than the bill:".into()),
+            amount: money(overpaid),
+        });
+    }
     if !inv.amount_paid.is_zero() {
         doc.amount_paid = Some(AmountLine {
             label: None,

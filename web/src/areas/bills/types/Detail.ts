@@ -25,7 +25,7 @@ expenses: Array<Expense>,
 /**
  * The goods of this bill (its own and those moved from its projects), by id.
  */
-goods: Array<Good>, tax_lines: Array<TaxRowView>, outstanding: number, is_overdue: boolean, days_overdue: number, approval: Approval | null, approval_block: string | null, link: Link | null, emails: Array<SentMail>, sent_copies: Array<SentCopy>, 
+goods: Array<Good>, tax_lines: Array<TaxRowView>, outstanding: number, overpaid_amount: number, is_overdue: boolean, days_overdue: number, approval: Approval | null, approval_block: string | null, link: Link | null, emails: Array<SentMail>, sent_copies: Array<SentCopy>, 
 /**
  * The new draft that replaced this cancelled bill.
  */

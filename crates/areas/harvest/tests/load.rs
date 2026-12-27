@@ -566,7 +566,7 @@ async fn harvest_declares_its_money_price_keys() {
     );
     for key in [
         "tax",
-        "paid",
+        "harvest_paid",
         "owed",
         "wrong_total",
         "harvest_value",
@@ -578,6 +578,10 @@ async fn harvest_declares_its_money_price_keys() {
     ] {
         assert!(keys.contains(&key), "missing price key {key}");
     }
+    assert!(
+        !keys.contains(&"paid"),
+        "paid is the yes/no field of time entries and must not be a money key"
+    );
     let cost = app.app.registry().cost_keys();
     assert!(!cost.contains(&"harvest_value"));
 }

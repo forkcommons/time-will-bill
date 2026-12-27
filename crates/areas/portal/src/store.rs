@@ -601,7 +601,9 @@ pub struct PortalInvoice {
     pub issue_date: Date,
     pub due_date: Date,
     pub total_amount: Dec4,
+    pub amount_paid: Dec4,
     pub outstanding_amount: Dec4,
+    pub overpaid_amount: Dec4,
     pub currency_code: String,
     pub client_name: String,
 }
@@ -612,7 +614,9 @@ pub fn portal_invoice(
     today: Date,
 ) -> Result<PortalInvoice> {
     let overdue = twb_bills::math::is_overdue(inv.status(), inv.due_date, today);
-    let open = twb_bills::math::owed(inv.status(), twb_bills::calc::open_amount(r, inv)?);
+    let raw_open = twb_bills::calc::open_amount(r, inv)?;
+    let open = twb_bills::math::owed(inv.status(), raw_open);
+    let overpaid = twb_bills::math::overpaid(inv.status(), raw_open);
     Ok(PortalInvoice {
         id: inv.id,
         invoice_number: inv.invoice_number.clone(),
@@ -628,7 +632,9 @@ pub fn portal_invoice(
         issue_date: inv.issue_date,
         due_date: inv.due_date,
         total_amount: inv.total_amount,
+        amount_paid: inv.amount_paid,
         outstanding_amount: open,
+        overpaid_amount: overpaid,
         currency_code: inv.currency_code.clone(),
         client_name: inv.client_name.clone(),
     })
@@ -692,6 +698,7 @@ pub struct PortalInvoiceDetail {
     pub total_amount: Dec4,
     pub amount_paid: Dec4,
     pub outstanding_amount: Dec4,
+    pub overpaid_amount: Dec4,
     pub late_fee_amount: Dec4,
     pub discount_amount: Dec4,
     pub tax_rate: Dec4,
@@ -713,7 +720,9 @@ pub fn invoice_detail(r: &Reader, client_id: i64, invoice_id: i64) -> Result<Por
         .ok_or_else(|| Error::not_found("Invoice not found."))?;
     let today = r.today()?;
     let overdue = twb_bills::math::is_overdue(inv.status(), inv.due_date, today);
-    let open = twb_bills::math::owed(inv.status(), twb_bills::calc::open_amount(r, &inv)?);
+    let raw_open = twb_bills::calc::open_amount(r, &inv)?;
+    let open = twb_bills::math::owed(inv.status(), raw_open);
+    let overpaid = twb_bills::math::overpaid(inv.status(), raw_open);
     let totals = twb_bills::calc::totals(r, &inv)?;
     let items = twb_bills::store::items(r, inv.id)?
         .into_iter()
@@ -764,6 +773,7 @@ pub fn invoice_detail(r: &Reader, client_id: i64, invoice_id: i64) -> Result<Por
         total_amount: inv.total_amount,
         amount_paid: inv.amount_paid,
         outstanding_amount: open,
+        overpaid_amount: overpaid,
         late_fee_amount: inv.late_fee_amount,
         discount_amount: inv.discount_amount,
         tax_rate: inv.tax_rate,
@@ -1979,6 +1989,7 @@ pub struct InvoiceSummary {
     pub paid_amount: Dec4,
     pub unpaid: Dec4,
     pub overdue: Dec4,
+    pub overpaid_amount: Dec4,
     pub currency: String,
 }
 
@@ -2073,12 +2084,7 @@ pub fn report_data(r: &Reader, client_id: i64, days: i64) -> Result<ReportData> 
         .unwrap_or_else(|| r.setting("currency").unwrap_or_else(|_| "EUR".to_owned()));
     let invoice_summary = InvoiceSummary {
         total: Dec4::sum(invoices.iter().map(|i| i.total_amount))?,
-        paid_amount: Dec4::sum(
-            invoices
-                .iter()
-                .filter(|i| i.payment_status == "fully_paid" || i.payment_status == "overpaid")
-                .map(|i| i.total_amount),
-        )?,
+        paid_amount: Dec4::sum(invoices.iter().map(|i| i.amount_paid))?,
         unpaid: Dec4::sum(
             invoices
                 .iter()
@@ -2091,6 +2097,7 @@ pub fn report_data(r: &Reader, client_id: i64, days: i64) -> Result<ReportData> 
                 .filter(|i| i.is_overdue)
                 .map(|i| i.outstanding_amount),
         )?,
+        overpaid_amount: Dec4::sum(invoices.iter().map(|i| i.overpaid_amount))?,
         currency: currency.clone(),
     };
     let project_ids: Vec<i64> = project_hours.iter().map(|p| p.project.id).collect();
@@ -2562,6 +2569,7 @@ pub struct Dashboard {
     pub total_invoice_amount: Dec4,
     pub paid_invoice_amount: Dec4,
     pub unpaid_invoice_amount: Dec4,
+    pub overpaid_invoice_amount: Dec4,
     pub display_currency: String,
     pub projects: Vec<PortalProject>,
     pub invoices: Vec<PortalInvoice>,
@@ -2601,6 +2609,7 @@ pub fn dashboard(r: &Reader, client_id: i64, user_id: Option<i64>) -> Result<Das
             .filter(|i| i.payment_status == "unpaid" || i.payment_status == "partially_paid")
             .map(|i| i.outstanding_amount),
     )?;
+    let overpaid_invoice_amount = Dec4::sum(invoices.iter().map(|i| i.overpaid_amount))?;
     let currency = invoices
         .first()
         .map(|i| i.currency_code.clone())
@@ -2641,6 +2650,7 @@ pub fn dashboard(r: &Reader, client_id: i64, user_id: Option<i64>) -> Result<Das
         total_invoice_amount,
         paid_invoice_amount,
         unpaid_invoice_amount,
+        overpaid_invoice_amount,
         display_currency: currency,
         projects,
         invoices,

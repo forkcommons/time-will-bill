@@ -1046,17 +1046,21 @@ pub async fn public_bill_page(
 ) -> Result<Response> {
     let address = token.clone();
     let hook = c.app.registry().bill_pay().cloned();
-    let notice = match q.get("paid").map(String::as_str) {
-        Some("failed") => {
-            Some("Your payment was not confirmed. Please try again or contact the office.")
-        }
-        Some("1") => Some("Payment received. Thank you!"),
-        _ => None,
-    };
+    let asked = q.contains_key("paid");
     let page = c
         .read(move |r| {
             let decimals = send::by_token(r, &token)?.decimals();
             let bill = view::public(r, &token)?;
+            // The address never decides the notice: only the bill showing the payment does.
+            let notice = if asked {
+                if bill.amount_paid > twb_core::Dec4::ZERO || bill.status == "paid" {
+                    Some("Payment received. Thank you!")
+                } else {
+                    Some("We are waiting for the payment service")
+                }
+            } else {
+                None
+            };
             let gateways = match &hook {
                 Some(hook) => (hook.gateways)(r)?,
                 None => Vec::new(),

@@ -7,12 +7,12 @@ const day = (offset: number) => new Date(Date.now() + offset * 86400000).toISOSt
 export function mock(): MockRoute[] {
   const row = (id: number, client_name: string, status: string, total: number, paid: number, due: number, printed: string | null = null): Row => ({
     id, invoice_number: `INV-00000${id}`, printed_number: printed, client_id: id, client_name, project_id: id, project_name: "Harbour lease",
-    issue_date: day(due - 30), due_date: day(due), status, payment_status: paid ? "fully_paid" : "unpaid", currency_code: "EUR",
-    total_amount: total, amount_paid: paid, outstanding: status === "draft" || status === "paid" ? 0 : total - paid,
+    issue_date: day(due - 30), due_date: day(due), status, payment_status: paid && paid > total ? "overpaid" : paid ? "fully_paid" : "unpaid", currency_code: "EUR",
+    total_amount: total, amount_paid: paid, outstanding: Math.max(0, status === "draft" || status === "paid" ? 0 : total - paid), overpaid_amount: Math.max(0, paid - total),
     is_overdue: status === "overdue", days_overdue: status === "overdue" ? -due : 0,
   });
-  const rows = [row(1, "Example Client", "draft", 1190, 0, 30), row(2, "Second Client with a rather long company name", "sent", 4820.5, 0, 12), row(3, "Example Client", "overdue", 260, 0, -20), row(4, "Third Client", "paid", 990, 990, -3), row(5, "Print Client", "draft", 300, 0, 20, "2026-007")];
-  const sums: Summary[] = [{ currency_code: "EUR", total_invoices: 4, total_amount: 7260.5, paid_amount: 990, fully_paid_amount: 990, partially_paid_amount: 0, overdue_amount: 260, outstanding_amount: 5080.5 }];
+  const rows = [row(1, "Example Client", "draft", 1190, 0, 30), row(2, "Second Client with a rather long company name", "sent", 4820.5, 0, 12), row(3, "Example Client", "overdue", 260, 0, -20), row(4, "Third Client", "paid", 990, 1190, -3), row(5, "Print Client", "draft", 300, 0, 20, "2026-007")];
+  const sums: Summary[] = [{ currency_code: "EUR", total_invoices: 4, total_amount: 7260.5, paid_amount: 1190, fully_paid_amount: 990, partially_paid_amount: 0, overdue_amount: 260, outstanding_amount: 5080.5, overpaid_amount: 200 }];
   const detail = (bill: Row): Detail => ({
     ...bill, project_name: bill.project_name, printed_number_edited: false, client_email: "billing@example.com", client_address: "1 Example Street",
     client_entity_id: null, buyer_reference: null, quote_id: null, recurring_invoice_id: null, subtotal: bill.total_amount / 1.19, tax_rate: 19,

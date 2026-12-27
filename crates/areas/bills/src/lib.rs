@@ -70,6 +70,7 @@ pub fn area() -> Area {
             "partially_paid_amount",
             "overdue_amount",
             "outstanding_amount",
+            "overpaid_amount",
         ])
         .routes(|r| {
             r.get("/api/v1/invoices", read(), api::list)

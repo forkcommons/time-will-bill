@@ -65,7 +65,7 @@ function InvoiceTable({ rows }: { rows: ReportView["invoice_rows_harvest"] }) {
               <td><Num value={row.count} /></td>
               <td><Num value={row.total} decimals={2} /></td>
               <td><Num value={row.tax} decimals={2} /></td>
-              <td><Num value={row.paid} decimals={2} /></td>
+              <td><Num value={row.harvest_paid} decimals={2} /></td>
               <td><Num value={row.owed} decimals={2} /></td>
             </tr>
           ))}

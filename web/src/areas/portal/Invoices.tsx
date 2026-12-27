@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router";
-import { api, Badge, Card, Data, DateText, ErrorBox, Loading, Money, PageHead, Stack, Tabs, t } from "../../kit";
+import { api, Badge, Card, Data, DateText, ErrorBox, Loading, Money, PageHead, Stack, Tabs, formatMoney, t } from "../../kit";
 import { PortalNav, invoiceStatusLabel, invoiceTone, portalApi, usePortalLive as useLive } from "./parts.tsx";
 import type { InvoicesReply } from "./types/index.ts";
 
@@ -55,7 +55,12 @@ export default function PortalInvoices() {
                       <DateText value={invoice.due_date} />
                       {invoice.is_overdue && <span className="muted"> ({t("{days} days overdue", { days: invoice.days_overdue })})</span>}
                     </td>
-                    <td data-label={t("Amount")} className="end"><Money value={invoice.total_amount} currency={invoice.currency_code} /></td>
+                    <td data-label={t("Amount")} className="end">
+                      <Money value={invoice.total_amount} currency={invoice.currency_code} />
+                      {invoice.overpaid_amount > 0 && (
+                        <div className="muted">{t("Paid more than the bill: {amount}", { amount: formatMoney(invoice.overpaid_amount, invoice.currency_code) })}</div>
+                      )}
+                    </td>
                     <td data-label={t("Status")}><Badge tone={invoiceTone(invoice)}>{invoiceStatusLabel(invoice)}</Badge></td>
                     <td data-label={t("Actions")}><Link to={`/client-portal/invoices/${invoice.id}`} className="btn small">{t("View")}</Link></td>
                   </tr>

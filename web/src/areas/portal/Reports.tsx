@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router";
 import {
-  api, Card, Data, DateText, ErrorBox, Grid, Hours, Loading, Money, Num, PageHead, Stack, StatTile, Tabs, t,
+  api, Card, Data, DateText, ErrorBox, Grid, Hours, Loading, Money, Num, PageHead, Stack, StatTile, Tabs, formatMoney, t,
 } from "../../kit";
 import { PortalNav, portalApi } from "./parts.tsx";
 import type { ReportData } from "./types/index.ts";
@@ -42,6 +42,9 @@ export default function PortalReports() {
             <StatTile tone="good" label={t("Paid")} value={<Money value={data.invoice_summary.paid_amount} currency={data.currency} />} />
             <StatTile tone="warn" label={t("Outstanding")} value={<Money value={data.invoice_summary.unpaid} currency={data.currency} />} />
           </Grid>
+          {data.invoice_summary.overpaid_amount > 0 && (
+            <p role="status">{t("Paid more than the bill: {amount}", { amount: formatMoney(data.invoice_summary.overpaid_amount, data.currency) })}</p>
+          )}
           <Card title={t("Project progress")}>
             {data.project_hours.length === 0 ? (
               <p className="muted">{t("No project hours data available.")}</p>
