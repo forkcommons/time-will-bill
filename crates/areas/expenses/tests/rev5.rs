@@ -70,9 +70,7 @@ async fn rev5_limited_admin_soft_deletes_hidden_expense() {
     let path = format!("{BASE}/{id}");
     assert_eq!(admin.get(&path).await.status, 404);
     let deleted = admin.delete(&path).await;
-    let after = app
-        .read(move |r| twb_expenses::store::get(r, id))
-        .await;
+    let after = app.read(move |r| twb_expenses::store::get(r, id)).await;
     assert_eq!(
         deleted.status, 404,
         "hidden expense was changed by delete (status {}, now {:?})",
@@ -93,9 +91,7 @@ async fn rev5_limited_admin_bulk_status_hidden_expense() {
             json!({"expense_ids": [id], "status": "reimbursed"}),
         )
         .await;
-    let after = app
-        .read(move |r| twb_expenses::store::get(r, id))
-        .await;
+    let after = app.read(move |r| twb_expenses::store::get(r, id)).await;
     assert_ne!(
         after.status,
         twb_expenses::rules::Status::Reimbursed,
@@ -122,9 +118,7 @@ async fn rev5_bulk_status_reimbursed_skips_metadata_and_event() {
         .await;
     assert_eq!(refused.status, 200, "{}", refused.json);
     assert_eq!(refused.json["updated_count"], 0, "{}", refused.json);
-    let approved = admin
-        .post(&format!("{BASE}/{id}/approve"), json!({}))
-        .await;
+    let approved = admin.post(&format!("{BASE}/{id}/approve"), json!({})).await;
     assert_eq!(approved.status, 200, "{}", approved.json);
     let reply = admin
         .post(
@@ -134,9 +128,7 @@ async fn rev5_bulk_status_reimbursed_skips_metadata_and_event() {
         .await;
     assert_eq!(reply.status, 200, "{}", reply.json);
     assert_eq!(reply.json["updated_count"], 1, "{}", reply.json);
-    let after = app
-        .read(move |r| twb_expenses::store::get(r, id))
-        .await;
+    let after = app.read(move |r| twb_expenses::store::get(r, id)).await;
     let events: Vec<String> = app.events().await.into_iter().map(|(n, _)| n).collect();
     let announced = events.iter().any(|n| n == "expense.reimbursed");
     assert!(
@@ -187,7 +179,12 @@ async fn rev5_search_ignores_non_ascii_case_in_total() {
     assert_eq!(made.status, 201, "{}", made.json);
     let listed = ann.get(&format!("{BASE}?q=CAFÉ")).await;
     assert_eq!(listed.status, 200, "{}", listed.json);
-    assert_eq!(listed.json["items"].as_array().unwrap().len(), 1, "{}", listed.json);
+    assert_eq!(
+        listed.json["items"].as_array().unwrap().len(),
+        1,
+        "{}",
+        listed.json
+    );
     assert_eq!(listed.json["total_amount"], json!(42.5), "{}", listed.json);
 
     let cat = admin
@@ -197,5 +194,8 @@ async fn rev5_search_ignores_non_ascii_case_in_total() {
     let found = app
         .read(|r| twb_expenses::categories::find_by_key(r, "BÜRO"))
         .await;
-    assert!(found.is_some(), "category key lookup ignored a non-ASCII letter in another case");
+    assert!(
+        found.is_some(),
+        "category key lookup ignored a non-ASCII letter in another case"
+    );
 }

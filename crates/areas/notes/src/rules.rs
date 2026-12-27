@@ -128,9 +128,7 @@ pub fn sanitize_attachment_url(url: Option<&str>) -> Option<String> {
         if scheme == "http" || scheme == "https" {
             let rest = &candidate[end + 1..];
             // A web address needs "//" and a host, as urllib.parse.urlparse saw it.
-            let Some(after_slashes) = rest.strip_prefix("//") else {
-                return None;
-            };
+            let after_slashes = rest.strip_prefix("//")?;
             let authority = after_slashes.split(['/', '?', '#']).next().unwrap_or("");
             if authority.contains('@') {
                 return None;

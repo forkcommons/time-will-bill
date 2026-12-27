@@ -2,8 +2,8 @@
 
 use twb_core::Date;
 use twb_core::axum::http::Method;
-use twb_core::serde_json::Value;
 use twb_core::rusqlite::params;
+use twb_core::serde_json::Value;
 use twb_core::serde_json::json;
 use twb_core::testing::TestApp;
 
@@ -178,7 +178,8 @@ async fn rev5_default_series_is_logged_and_announced() {
     // #43: the admin events have an audience, not everyone signed in.
     let audiences: Vec<Option<String>> = app
         .read(|r| {
-            let mut q = r.prepare("SELECT audience FROM core_events WHERE name LIKE 'billing_entity.%'")?;
+            let mut q =
+                r.prepare("SELECT audience FROM core_events WHERE name LIKE 'billing_entity.%'")?;
             let rows = q.query_map([], |x| x.get(0))?;
             Ok(rows.collect::<twb_core::rusqlite::Result<_>>()?)
         })
@@ -219,10 +220,7 @@ async fn rev5_entity_file_and_series_errors_are_clear() {
     assert_eq!(missing.status, 404, "{}", missing.text());
 
     let made = admin
-        .post(
-            "/api/v1/legal-entities",
-            json!({"short_name": "Acme Ltd"}),
-        )
+        .post("/api/v1/legal-entities", json!({"short_name": "Acme Ltd"}))
         .await;
     let id = made.json["billing_entity"]["id"].as_i64().unwrap();
     let (boundary, body) = upload("logo.gif", b"GIF89a....");
@@ -235,7 +233,10 @@ async fn rev5_entity_file_and_series_errors_are_clear() {
         )
         .await;
     assert_eq!(gif.status, 400, "{}", gif.text());
-    assert_eq!(gif.json["fields"]["logo"], "Logo must be a PNG or JPG image");
+    assert_eq!(
+        gif.json["fields"]["logo"],
+        "Logo must be a PNG or JPG image"
+    );
 
     let series = admin
         .post(

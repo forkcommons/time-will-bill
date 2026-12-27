@@ -810,7 +810,11 @@ fn split_request_hours(
     for year in start.year()..=end.year() {
         let year_start = Date::new(year, 1, 1)?;
         let year_end = Date::new(year, 12, 31)?;
-        let portion_start = if year_start < start { start } else { year_start };
+        let portion_start = if year_start < start {
+            start
+        } else {
+            year_start
+        };
         let portion_end = if year_end > end { end } else { year_end };
         let halves = rules::request_halves(
             portion_start,

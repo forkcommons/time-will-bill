@@ -404,7 +404,9 @@ async fn mileage_editing_bulk_actions_and_delete() {
     let bobs = create_mileage(&bob, mileage_body()).await;
     // Only an admin may approve; the bulk door does what the single door does.
     let bulk = json!({"mileage_ids": [id, second, bobs], "status": "approved"});
-    let reply = ann.post(&format!("{MILEAGE}/bulk-status"), bulk.clone()).await;
+    let reply = ann
+        .post(&format!("{MILEAGE}/bulk-status"), bulk.clone())
+        .await;
     assert_eq!(reply.status, 200, "{}", reply.json);
     assert_eq!(reply.json["updated"], 0);
     assert_eq!(reply.json["skipped"], 3);

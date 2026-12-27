@@ -1950,8 +1950,9 @@ pub fn apply_time_off_attendance(tx: &Tx, work: TimeOffAttendance) -> Result<usi
                 q.query_map([uid], |row| row.get(0))?
                     .collect::<rusqlite::Result<_>>()?
             } else {
-                let mut q = tx
-                    .prepare("SELECT id FROM time_off_requests WHERE status = 'approved' ORDER BY id")?;
+                let mut q = tx.prepare(
+                    "SELECT id FROM time_off_requests WHERE status = 'approved' ORDER BY id",
+                )?;
                 q.query_map([], |row| row.get(0))?
                     .collect::<rusqlite::Result<_>>()?
             };

@@ -55,21 +55,6 @@ fn check_user(r: &Reader, id: i64) -> Result<()> {
     }
 }
 
-fn check_exists(r: &Reader, table: &str, id: i64, field: &'static str, text: &str) -> Result<()> {
-    let sql = match table {
-        "clients" | "contacts" | "leads" | "projects" | "quotes" => {
-            format!("SELECT id FROM {table} WHERE id = ?1")
-        }
-        _ => return Err(Error::internal("unknown table for a check")),
-    };
-    let found: Option<i64> = r.query_row(&sql, [id], |x| x.get(0)).optional()?;
-    if found.is_some() {
-        Ok(())
-    } else {
-        Err(Error::field(field, text))
-    }
-}
-
 // ==================== Leads ====================
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -855,11 +840,51 @@ pub fn find_deal(r: &Reader, id: i64) -> Result<Option<Deal>> {
 }
 
 /// The deal when this person may see it: an admin, or the owner. Not visible is "not found".
+/// Hide the names of a client, contact or lead that the reader may not see.
+fn redact_deal_refs(r: &Reader, user: &User, deal: &mut Deal) -> Result<()> {
+    if user.is_admin {
+        return Ok(());
+    }
+    let scope = user.scope(r)?;
+    if let Some(client_id) = deal.client_id
+        && !scope.allows_client(client_id)
+    {
+        deal.client_name = None;
+        deal.contact_name = None;
+    } else if let Some(contact_id) = deal.contact_id {
+        let contact_client: Option<Option<i64>> = r
+            .query_row(
+                "SELECT client_id FROM contacts WHERE id = ?1",
+                [contact_id],
+                |x| x.get(0),
+            )
+            .optional()?;
+        if contact_client
+            .flatten()
+            .is_some_and(|c| !scope.allows_client(c))
+        {
+            deal.contact_name = None;
+        }
+    }
+    if let Some(lead_id) = deal.lead_id {
+        let owner: Option<Option<i64>> = r
+            .query_row("SELECT owner_id FROM leads WHERE id = ?1", [lead_id], |x| {
+                x.get(0)
+            })
+            .optional()?;
+        if owner.flatten() != Some(user.id) {
+            deal.lead_name = None;
+        }
+    }
+    Ok(())
+}
+
 pub fn visible_deal(r: &Reader, user: &User, id: i64) -> Result<Deal> {
-    let deal = find_deal(r, id)?.ok_or_else(|| Error::not_found("Deal not found"))?;
+    let mut deal = find_deal(r, id)?.ok_or_else(|| Error::not_found("Deal not found"))?;
     if !user.is_admin && deal.owner_id != Some(user.id) {
         return Err(Error::not_found("Deal not found"));
     }
+    redact_deal_refs(r, user, &mut deal)?;
     Ok(deal)
 }
 
@@ -916,7 +941,11 @@ pub fn deal_page(
         rules::check_stage(&stage)?;
         clauses.bind("d.stage = ?", stage);
     }
-    list(r, user, &spec, query, clauses, deal_from_row)
+    let mut page = list(r, user, &spec, query, clauses, deal_from_row)?;
+    for deal in &mut page.items {
+        redact_deal_refs(r, user, deal)?;
+    }
+    Ok(page)
 }
 
 /// The old `pipeline_view`: open deals and the ones closed in the last 30 days.
@@ -935,7 +964,11 @@ pub fn pipeline_deals(r: &Reader, user: &User, owner: Option<i64>) -> Result<Vec
     );
     let mut q = r.prepare(&sql)?;
     let rows = q.query_map(params![cutoff, cutoff_date, owner_id], deal_from_row)?;
-    Ok(rows.collect::<twb_core::rusqlite::Result<_>>()?)
+    let mut deals: Vec<Deal> = rows.collect::<twb_core::rusqlite::Result<_>>()?;
+    for deal in &mut deals {
+        redact_deal_refs(r, user, deal)?;
+    }
+    Ok(deals)
 }
 
 pub struct NewDeal {
@@ -983,11 +1016,9 @@ fn check_deal_refs(
     }
     if let Some(id) = contact_id {
         let found: Option<Option<i64>> = r
-            .query_row(
-                "SELECT client_id FROM contacts WHERE id = ?1",
-                [id],
-                |x| x.get(0),
-            )
+            .query_row("SELECT client_id FROM contacts WHERE id = ?1", [id], |x| {
+                x.get(0)
+            })
             .optional()?;
         let visible = match found {
             Some(Some(client)) => scope.allows_client(client),
@@ -1000,11 +1031,9 @@ fn check_deal_refs(
     }
     if let Some(id) = lead_id {
         let found: Option<Option<i64>> = r
-            .query_row(
-                "SELECT owner_id FROM leads WHERE id = ?1",
-                [id],
-                |x| x.get(0),
-            )
+            .query_row("SELECT owner_id FROM leads WHERE id = ?1", [id], |x| {
+                x.get(0)
+            })
             .optional()?;
         let visible = match found {
             Some(owner) => user.is_admin || owner == Some(user.id),
@@ -1017,16 +1046,12 @@ fn check_deal_refs(
     if let Some(id) = quote_id {
         // The quotes visibility rule: admin or edit_quotes, else own quote.
         let found: Option<i64> = r
-            .query_row(
-                "SELECT created_by FROM quotes WHERE id = ?1",
-                [id],
-                |x| x.get(0),
-            )
+            .query_row("SELECT created_by FROM quotes WHERE id = ?1", [id], |x| {
+                x.get(0)
+            })
             .optional()?;
         let visible = match found {
-            Some(created_by) => {
-                user.is_admin || user.can("edit_quotes") || created_by == user.id
-            }
+            Some(created_by) => user.is_admin || user.can("edit_quotes") || created_by == user.id,
             None => false,
         };
         if !visible {

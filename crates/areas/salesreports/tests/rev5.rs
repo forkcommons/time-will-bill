@@ -43,12 +43,18 @@ async fn rev5_mapping_initial_can_be_changed() {
     let app = app().await;
     let admin = app.admin().await;
     let made = admin
-        .post(MAPPINGS, json!({"salesman_initial": "MM", "email_address": "mm@example.test"}))
+        .post(
+            MAPPINGS,
+            json!({"salesman_initial": "MM", "email_address": "mm@example.test"}),
+        )
         .await;
     assert_eq!(made.status, 200, "{}", made.json);
     let id = made.json["mapping"]["id"].as_i64().unwrap();
     admin
-        .post(MAPPINGS, json!({"salesman_initial": "PB", "email_address": "pb@example.test"}))
+        .post(
+            MAPPINGS,
+            json!({"salesman_initial": "PB", "email_address": "pb@example.test"}),
+        )
         .await;
     let changed = admin
         .put(
@@ -65,7 +71,10 @@ async fn rev5_mapping_initial_can_be_changed() {
         )
         .await;
     assert_eq!(taken.status, 400, "{}", taken.json);
-    assert_eq!(taken.json["fields"]["salesman_initial"], "Mapping for this initial already exists");
+    assert_eq!(
+        taken.json["fields"]["salesman_initial"],
+        "Mapping for this initial already exists"
+    );
 }
 
 /// #46: an empty field name matches no field, and a numeric zero is unassigned, as in Python.
@@ -95,7 +104,10 @@ async fn rev5_mailed_report_shows_the_date_range() {
     let ann = app.member().await;
     seed(&app, ann.user_id, r#"{"salesman":"MM"}"#).await;
     admin
-        .post(MAPPINGS, json!({"salesman_initial": "MM", "email_address": "mm@example.test"}))
+        .post(
+            MAPPINGS,
+            json!({"salesman_initial": "MM", "email_address": "mm@example.test"}),
+        )
         .await;
     let reply = admin
         .post(

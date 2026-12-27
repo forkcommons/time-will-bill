@@ -47,11 +47,7 @@ async fn rev5_mention_mails_a_person_who_cannot_see_the_project() {
     let bob = app.member().await;
     let ids = seed(&app, ann.user_id).await;
     let mention = format!("@{} the price is 999", bob.username);
-    let id = post_comment(
-        &ann,
-        json!({"content": mention, "project_id": ids.project}),
-    )
-    .await;
+    let id = post_comment(&ann, json!({"content": mention, "project_id": ids.project})).await;
     // Bob cannot read the comment.
     assert_eq!(bob.get(&format!("{COMMENTS}/{id}")).await.status, 404);
     let mails = app.mails().await;
@@ -104,14 +100,16 @@ async fn rev5_scheme_without_slashes_is_accepted() {
     );
 }
 
-
 /// Definition and template search must ignore case in every language.
 #[tokio::test]
 async fn rev5_search_ignores_non_ascii_case() {
     let app = app().await;
     let admin = app.admin().await;
     let made = admin
-        .post(DEFINITIONS, json!({"field_key": "cafe", "label": "Café", "description": "Büro"}))
+        .post(
+            DEFINITIONS,
+            json!({"field_key": "cafe", "label": "Café", "description": "Büro"}),
+        )
         .await;
     assert_eq!(made.status, 201, "{}", made.json);
     let found = admin.get(&format!("{DEFINITIONS}?q=CAFÉ")).await;

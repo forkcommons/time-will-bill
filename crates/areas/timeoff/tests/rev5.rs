@@ -75,7 +75,9 @@ async fn rev5_request_across_new_year_is_charged_to_the_wrong_year() {
         .await;
     assert_eq!(approved.status, 200, "{}", approved.json);
 
-    let reply = admin.get(&format!("{BASE}/balances?as_of=2026-01-15")).await;
+    let reply = admin
+        .get(&format!("{BASE}/balances?as_of=2026-01-15"))
+        .await;
     let b = reply.json["balances"]
         .as_array()
         .unwrap()

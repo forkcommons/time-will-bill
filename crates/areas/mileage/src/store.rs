@@ -486,7 +486,10 @@ fn insert_expense(tx: &Tx, new: NewExpense<'_>) -> Result<i64> {
 }
 
 /// The expense linked to a claim, when it still exists.
-fn linked_expense(r: &Reader, expense_id: Option<i64>) -> Result<Option<twb_expenses::store::Expense>> {
+fn linked_expense(
+    r: &Reader,
+    expense_id: Option<i64>,
+) -> Result<Option<twb_expenses::store::Expense>> {
     match expense_id {
         Some(id) => twb_expenses::store::find(r, id),
         None => Ok(None),
@@ -505,6 +508,7 @@ fn billed_text(what: &str) -> Error {
     ))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn linked_values(
     old: &twb_expenses::store::Expense,
     title: &str,
@@ -545,7 +549,10 @@ fn same_money(a: Dec4, b: Dec4) -> bool {
     matches!((a.round_to(2), b.round_to(2)), (Ok(x), Ok(y)) if x == y)
 }
 
-fn same_expense(old: &twb_expenses::store::Expense, new: &twb_expenses::store::ExpenseValues) -> bool {
+fn same_expense(
+    old: &twb_expenses::store::Expense,
+    new: &twb_expenses::store::ExpenseValues,
+) -> bool {
     old.title == new.title
         && old.description == new.description
         && same_money(old.amount, new.amount)
@@ -564,7 +571,11 @@ fn sync_mileage_expense(
     let Some(old) = old else {
         return Ok(());
     };
-    let total = rules::total_amount(entry.calculated_amount, entry.is_round_trip, &entry.currency_code)?;
+    let total = rules::total_amount(
+        entry.calculated_amount,
+        entry.is_round_trip,
+        &entry.currency_code,
+    )?;
     if total <= Dec4::ZERO {
         twb_expenses::store::hard_delete(tx, &old)?;
         tx.execute(

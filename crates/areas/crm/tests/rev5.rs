@@ -36,7 +36,10 @@ async fn rev5_deal_contacts_leak_another_clients_contacts() {
         )
         .await;
     assert_eq!(contact.status, 201, "{}", contact.json);
-    assert_eq!(ann.get(&format!("/api/v1/clients/{client}")).await.status, 404);
+    assert_eq!(
+        ann.get(&format!("/api/v1/clients/{client}")).await.status,
+        404
+    );
 
     // A member cannot attach another client's id, and the refusal does not name the client.
     let deal = ann
@@ -45,7 +48,8 @@ async fn rev5_deal_contacts_leak_another_clients_contacts() {
     assert!(
         deal.status == 400 || deal.status == 404,
         "member could attach another client's id: {} {}",
-        deal.status, deal.json
+        deal.status,
+        deal.json
     );
     assert!(
         !deal.json.to_string().contains("Secret Client"),
@@ -54,16 +58,26 @@ async fn rev5_deal_contacts_leak_another_clients_contacts() {
     );
     // A deal that already points at that client (made by the admin) still hides its contacts.
     let admin_deal = admin
-        .post(DEALS, json!({"name": "Admin deal", "client_id": client, "owner_id": ann.user_id}))
+        .post(
+            DEALS,
+            json!({"name": "Admin deal", "client_id": client, "owner_id": ann.user_id}),
+        )
         .await;
     assert_eq!(admin_deal.status, 201, "{}", admin_deal.json);
     let deal_id = admin_deal.json["deal"]["id"].as_i64().unwrap();
+    let read = ann.get(&format!("{DEALS}/{deal_id}")).await;
+    assert!(
+        !read.json.to_string().contains("Secret Client"),
+        "deal reply leaked the hidden client name: {}",
+        read.json
+    );
     let contacts = ann.get(&format!("/api/deals/{deal_id}/contacts")).await;
     let text = contacts.json.to_string();
     assert!(
         contacts.status == 404 || !text.contains("ada@example.test"),
         "deal contacts returned another client's contact (status {}): {}",
-        contacts.status, text
+        contacts.status,
+        text
     );
 }
 
@@ -80,7 +94,8 @@ async fn rev5_deal_create_leaks_hidden_client_name() {
     assert!(
         !deal.json.to_string().contains("Secret Client"),
         "deal reply leaked an out-of-scope client name (status {}): {}",
-        deal.status, deal.json
+        deal.status,
+        deal.json
     );
 }
 
@@ -162,12 +177,18 @@ async fn rev5_deal_and_lead_values_are_visible_to_their_owner_as_in_the_old_prog
     let app = app().await;
     let ann = app.member().await;
     let lead = ann
-        .post(LEADS, json!({"first_name": "A", "last_name": "B", "estimated_value": "500"}))
+        .post(
+            LEADS,
+            json!({"first_name": "A", "last_name": "B", "estimated_value": "500"}),
+        )
         .await;
     assert_eq!(lead.status, 201, "{}", lead.json);
     assert_eq!(lead.json["lead"]["estimated_value"], json!(500));
     let deal = ann
-        .post(DEALS, json!({"name": "D", "value": "1000", "probability": 50}))
+        .post(
+            DEALS,
+            json!({"name": "D", "value": "1000", "probability": 50}),
+        )
         .await;
     assert_eq!(deal.status, 201, "{}", deal.json);
     assert_eq!(deal.json["deal"]["value"], json!(1000));
@@ -218,7 +239,10 @@ async fn rev5_forecast_totals_skip_closed_stages() {
     let app = app().await;
     let admin = app.admin().await;
     let open = admin
-        .post(DEALS, json!({"name": "Open", "value": "100", "stage": "proposal", "probability": 50}))
+        .post(
+            DEALS,
+            json!({"name": "Open", "value": "100", "stage": "proposal", "probability": 50}),
+        )
         .await;
     assert_eq!(open.status, 201, "{}", open.json);
     let admin_id = admin.user_id;
@@ -234,7 +258,12 @@ async fn rev5_forecast_totals_skip_closed_stages() {
     .await;
     let reply = admin.get("/api/v1/deals/forecast").await;
     assert_eq!(reply.status, 200, "{}", reply.json);
-    assert_eq!(reply.json["forecast"]["total_open_value"], json!(100), "{}", reply.json);
+    assert_eq!(
+        reply.json["forecast"]["total_open_value"],
+        json!(100),
+        "{}",
+        reply.json
+    );
     let stage_sum: f64 = reply.json["forecast"]["by_stage"]
         .as_object()
         .unwrap()

@@ -774,7 +774,13 @@ pub fn mention_push(
         let Some(target) = User::load(r, id)? else {
             continue;
         };
-        if can_access(r, &target, comment.project_id, comment.task_id, comment.quote_id)? {
+        if can_access(
+            r,
+            &target,
+            comment.project_id,
+            comment.task_id,
+            comment.quote_id,
+        )? {
             allowed.push(id);
         }
     }

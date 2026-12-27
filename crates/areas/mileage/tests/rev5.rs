@@ -193,8 +193,16 @@ async fn rev5_negative_meal_count_inflates_per_diem() {
             reply.json["per_diem"]
         );
     } else {
-        assert_eq!(reply.status, 400, "expected 400 or amount <= 50, got {}", reply.json);
-        assert!(reply.json["fields"]["breakfast_provided"].is_string(), "{}", reply.json);
+        assert_eq!(
+            reply.status, 400,
+            "expected 400 or amount <= 50, got {}",
+            reply.json
+        );
+        assert!(
+            reply.json["fields"]["breakfast_provided"].is_string(),
+            "{}",
+            reply.json
+        );
     }
 }
 
@@ -232,7 +240,10 @@ async fn rev5_claim_changes_keep_the_linked_expense_in_step() {
         })
         .await;
     let amount = amount / 10_000.0;
-    assert!((amount - 6.0).abs() < 0.001, "linked expense amount was {amount}");
+    assert!(
+        (amount - 6.0).abs() < 0.001,
+        "linked expense amount was {amount}"
+    );
 
     // Put the expense on a bill: changing or deleting the claim is refused with a clear text.
     let owner = ann.user_id;
@@ -265,9 +276,7 @@ async fn rev5_claim_changes_keep_the_linked_expense_in_step() {
         "{}",
         changed.json
     );
-    let deleted = ann
-        .post(&format!("{MILEAGE}/{id}/delete"), json!({}))
-        .await;
+    let deleted = ann.post(&format!("{MILEAGE}/{id}/delete"), json!({})).await;
     assert_eq!(deleted.status, 409, "{}", deleted.json);
     assert_eq!(ann.get(&format!("{MILEAGE}/{id}")).await.status, 200);
 
@@ -308,5 +317,8 @@ async fn rev5_claim_changes_keep_the_linked_expense_in_step() {
         })
         .await;
     let amount = amount / 10_000.0;
-    assert!((amount - 100.0).abs() < 0.001, "linked per diem expense amount was {amount}");
+    assert!(
+        (amount - 100.0).abs() < 0.001,
+        "linked per diem expense amount was {amount}"
+    );
 }

@@ -853,7 +853,6 @@ pub async fn bulk_delete(c: Ctx, req: Request) -> Result<Json<BulkReply>> {
             "No expenses selected for deletion",
         ));
     }
-    let uid = user.id;
     let is_admin = user.is_admin;
     let (deleted, skipped, errors, receipts) = c
         .write(move |tx| {

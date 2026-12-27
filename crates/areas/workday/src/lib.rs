@@ -149,8 +149,14 @@ pub fn area() -> Area {
             notify::check_working_time_limits,
         ))
         .listen("timesheet_period.closed", store::on_timesheet_period_closed)
-        .listen("time_off.request.approved", store::on_time_off_request_changed)
-        .listen("time_off.request.cancelled", store::on_time_off_request_changed)
+        .listen(
+            "time_off.request.approved",
+            store::on_time_off_request_changed,
+        )
+        .listen(
+            "time_off.request.cancelled",
+            store::on_time_off_request_changed,
+        )
 }
 
 twb_core::export_types!(

@@ -1110,11 +1110,9 @@ pub fn save_series(
 ) -> Result<crate::numbering::CheckOutcome> {
     let entity = get_entity(tx, entity_id)?;
     let client_exists: Option<i64> = tx
-        .query_row(
-            "SELECT id FROM clients WHERE id = ?1",
-            [client_id],
-            |x| x.get(0),
-        )
+        .query_row("SELECT id FROM clients WHERE id = ?1", [client_id], |x| {
+            x.get(0)
+        })
         .optional()?;
     if client_exists.is_none() {
         return Ok(crate::numbering::CheckOutcome {

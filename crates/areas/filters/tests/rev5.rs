@@ -18,7 +18,10 @@ async fn rev5_private_saved_filter_event_is_broadcast_to_everyone() {
     let ann = app.member().await;
     let bob = app.member().await;
     let made = ann
-        .post(BASE, json!({"name": "Secret client list", "scope": "reports"}))
+        .post(
+            BASE,
+            json!({"name": "Secret client list", "scope": "reports"}),
+        )
         .await;
     assert_eq!(made.status, 201, "{}", made.json);
     let id = made.json["filter"]["id"].as_i64().unwrap();
@@ -95,7 +98,12 @@ async fn rev5_tag_search_ignores_non_ascii_case() {
             Ok(ids)
         })
         .await;
-    assert_eq!(found, vec![1], "tag 'über' should find the entry tagged 'Über'; SQL: {}", "LIKE");
+    assert_eq!(
+        found,
+        vec![1],
+        "tag 'über' should find the entry tagged 'Über'; SQL: {}",
+        "LIKE"
+    );
 }
 
 /// A tag value is put into LIKE without escaping: % and _ act as wildcards.
