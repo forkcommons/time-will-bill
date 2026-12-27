@@ -14,6 +14,7 @@ export type { Quote } from "./Quote.ts";
 export type { QuoteAnalytics } from "./QuoteAnalytics.ts";
 export type { QuoteAttachment } from "./QuoteAttachment.ts";
 export type { QuoteChange } from "./QuoteChange.ts";
+export type { QuoteChoice } from "./QuoteChoice.ts";
 export type { QuoteClientTotal } from "./QuoteClientTotal.ts";
 export type { QuoteCounts } from "./QuoteCounts.ts";
 export type { QuoteImage } from "./QuoteImage.ts";

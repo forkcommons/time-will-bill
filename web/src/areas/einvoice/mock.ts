@@ -117,6 +117,7 @@ export function mock(): MockRoute[] {
     currency_code: "EUR",
     peppol_enabled: true,
     peppol_recipient_ready: true,
+    peppol_compliant: false,
     sdi_enabled: true,
     sdi_recipient_ready: true,
     peppol_history: [

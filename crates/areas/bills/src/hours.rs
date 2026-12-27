@@ -40,11 +40,6 @@ const ENTRY_SELECT: &str =
   FROM time_entries t JOIN users u ON u.id = t.user_id
   LEFT JOIN projects p ON p.id = t.project_id LEFT JOIN tasks k ON k.id = t.task_id";
 
-/// Billable, finished, not marked paid, on no bill, not on a fixed fee project.
-const UNBILLED: &str = "t.billable = 1 AND t.end_time IS NOT NULL AND coalesce(t.paid, 0) = 0
-  AND NOT EXISTS (SELECT 1 FROM invoice_time_links l WHERE l.time_entry_id = t.id AND l.released_at IS NULL)
-  AND NOT EXISTS (SELECT 1 FROM projects f WHERE f.id = t.project_id AND f.is_fixed_fee = 1)";
-
 fn read_entry(x: &twb_core::rusqlite::Row) -> twb_core::rusqlite::Result<BillEntry> {
     Ok(BillEntry {
         id: x.get(0)?,
@@ -95,25 +90,33 @@ pub struct Reach {
     pub to: Option<Date>,
 }
 
-/// The unbilled hours in reach, oldest first.
+/// The unbilled hours in reach, oldest first. The query lives in the time area.
 pub fn unbilled(r: &Reader, reach: &Reach) -> Result<Vec<BillEntry>> {
-    let mut q = r.prepare(&format!(
-        "{ENTRY_SELECT} WHERE {UNBILLED}
-           AND (t.project_id IN (SELECT value FROM json_each(?1))
-                OR (?2 IS NOT NULL AND t.project_id IS NULL AND t.client_id = ?2))
-           AND (?3 IS NULL OR t.work_date >= ?3) AND (?4 IS NULL OR t.work_date <= ?4)
-         ORDER BY t.start_time, t.id"
-    ))?;
-    let rows = q.query_map(
-        params![
-            twb_core::serde_json::to_string(&reach.project_ids)?,
-            reach.client_entries,
-            reach.from,
-            reach.to
-        ],
-        read_entry,
-    )?;
-    Ok(rows.collect::<twb_core::rusqlite::Result<_>>()?)
+    let filter = twb_time::open::OpenFilter {
+        project_ids: Some(reach.project_ids.clone()),
+        client_entries: reach.client_entries,
+        from: reach.from,
+        to: reach.to,
+        user_id: None,
+    };
+    Ok(twb_time::open::open_entries(r, &filter)?
+        .into_iter()
+        .map(|e| BillEntry {
+            id: e.id,
+            user_id: e.user_id,
+            person: e.person,
+            project_id: e.project_id,
+            project: e.project,
+            task_id: e.task_id,
+            task: e.task,
+            client_id: e.client_id,
+            date: e.date,
+            start_time: e.start_time,
+            notes: e.notes,
+            duration_seconds: e.duration_seconds,
+            saved_rate: e.saved_rate,
+        })
+        .collect())
 }
 
 /// The projects of a client that this person may bill.

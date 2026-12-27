@@ -6717,6 +6717,7 @@ dependencies = [
  "twb-calendar",
  "twb-clients",
  "twb-core",
+ "twb-quotes",
  "twb-time",
 ]
 
@@ -7392,6 +7393,7 @@ dependencies = [
  "tokio",
  "ts-rs",
  "twb-core",
+ "twb-time",
 ]
 
 [[package]]

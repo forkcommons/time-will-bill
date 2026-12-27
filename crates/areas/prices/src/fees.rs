@@ -98,7 +98,9 @@ pub fn total(fees: &[Fee]) -> Result<Dec4> {
     Dec4::sum(fees.iter().map(|f| f.amount))
 }
 
-fn clean(input: &FeeInput) -> Result<(String, Date, Dec4)> {
+/// A fee's fields. `old_amount`: what a change keeps when the screen sent no amount (a person
+/// who may not see prices leaves the field empty).
+fn clean_with(input: &FeeInput, old_amount: Option<Dec4>) -> Result<(String, Date, Dec4)> {
     let name = input.name.trim();
     if name.is_empty() {
         return Err(refuse("invalid_name", "A fee needs a name."));
@@ -113,6 +115,18 @@ fn clean(input: &FeeInput) -> Result<(String, Date, Dec4)> {
         .map_err(|_| refuse("invalid_date", "A fee needs a date."))?;
     let wrong = || refuse("invalid_amount", "A fee needs an amount of zero or more.");
     let text = match &input.amount {
+        serde_json::Value::Null => {
+            return match old_amount {
+                Some(amount) => Ok((name.to_owned(), date, amount)),
+                None => Err(wrong()),
+            };
+        }
+        serde_json::Value::String(s) if s.trim().is_empty() => {
+            return match old_amount {
+                Some(amount) => Ok((name.to_owned(), date, amount)),
+                None => Err(wrong()),
+            };
+        }
         serde_json::Value::String(s) => s.trim().to_owned(),
         serde_json::Value::Number(n) => n.to_string(),
         _ => return Err(wrong()),
@@ -125,6 +139,10 @@ fn clean(input: &FeeInput) -> Result<(String, Date, Dec4)> {
         return Err(refuse("invalid_amount", "This amount is too large."));
     }
     Ok((name.to_owned(), date, amount.round_to(2)?))
+}
+
+fn clean(input: &FeeInput) -> Result<(String, Date, Dec4)> {
+    clean_with(input, None)
 }
 
 fn insert(
@@ -187,7 +205,7 @@ pub fn update(tx: &Tx, id: i64, input: &FeeInput) -> Result<Fee> {
             "This fee is on a bill. Take it off the draft bill to change it.",
         ));
     }
-    let (name, date, amount) = clean(input)?;
+    let (name, date, amount) = clean_with(input, Some(old.amount))?;
     tx.execute(
         "UPDATE project_fees SET name = ?1, fee_date = ?2, amount = ?3 WHERE id = ?4",
         params![name, date, amount, id],
