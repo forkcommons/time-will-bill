@@ -613,7 +613,6 @@ impl App {
             .clone()
     }
 
-    #[cfg(any(test, feature = "testing"))]
     /// Trusts one more CA certificate (PEM) for outside calls in this test program only. There is
     /// no office setting that does this.
     #[cfg(any(test, feature = "testing"))]
@@ -642,6 +641,7 @@ impl App {
         Vec::new()
     }
 
+    #[cfg(any(test, feature = "testing"))]
     pub(crate) fn set_stand_in(&self, url: String) {
         *self.0.stand_in.lock().unwrap_or_else(|e| e.into_inner()) = Some(url);
     }
