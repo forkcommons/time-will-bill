@@ -1046,15 +1046,19 @@ pub async fn public_bill_page(
 ) -> Result<Response> {
     let address = token.clone();
     let hook = c.app.registry().bill_pay().cloned();
-    let asked = q.contains_key("paid");
+    let paid_param = q.get("paid").map(String::as_str).map(str::to_owned);
     let page = c
         .read(move |r| {
-            let decimals = send::by_token(r, &token)?.decimals();
+            let inv = send::by_token(r, &token)?;
+            let decimals = inv.decimals();
             let bill = view::public(r, &token)?;
-            // The address never decides the notice: only the bill showing the payment does.
-            let notice = if asked {
-                if bill.amount_paid > twb_core::Dec4::ZERO || bill.status == "paid" {
+            // The address never decides "Payment received": only a booked payment of this checkout
+            // does (never an older payment of the bill). Failed returns keep a clear failure note.
+            let notice = if let Some(paid_state) = paid_param.as_deref() {
+                if view::checkout_payment_booked(r, &inv)? {
                     Some("Payment received. Thank you!")
+                } else if paid_state == "failed" {
+                    Some("Payment failed. Please try again.")
                 } else {
                     Some("We are waiting for the payment service")
                 }

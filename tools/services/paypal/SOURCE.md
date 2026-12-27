@@ -38,6 +38,19 @@
   `FAILED` (and `PARTIALLY_REFUNDED`, `REFUNDED`, `VOIDED` after capture). Only `COMPLETED`
   means the money is taken: `PENDING` is booked later by the `PAYMENT.CAPTURE.COMPLETED`
   webhook, and `PENDING`, `DECLINED` and `FAILED` are never booked on the return.
+- Definite amounts: `amount.value` is a string with two decimal places for currencies that
+  have cents (EUR `"19.99"`); a zero-decimal currency such as JPY is sent as a whole number
+  (`"1000"`). PayPal's supported currencies have no three-decimal currency, so a three-decimal
+  currency (TND) cannot be charged exactly and is refused before an order or refund call.
+  (Orders v2 `amount` schema and currency list, read 2026-12-27.)
+- Capture when the order was already captured: `POST /v2/checkout/orders/{id}/capture` answers
+  422 with `details[].issue` `"ORDER_ALREADY_CAPTURED"`. We then re-read
+  `GET /v2/checkout/orders/{id}` with `Prefer: return=representation` and book the COMPLETED
+  capture from `purchase_units[0].payments.captures[]` (also after a cut-off capture reply).
+  Capture replies may carry statuses `COMPLETED`, `PENDING`, `DECLINED`, `FAILED`; only
+  `COMPLETED` is booked. (Orders v2 errors and order object, read 2026-12-27.)
+- Our PayPal gateway configuration requires `webhook_id`: without it PayPal's
+  `PAYMENT.CAPTURE.COMPLETED` webhook cannot be verified and money would be lost.
 - `POST /v1/notifications/verify-webhook-signature` (200): `Authorization: Bearer`,
   `Content-Type: application/json`. All seven body fields are required: `auth_algo`,
   `cert_url`, `transmission_id`, `transmission_sig`, `transmission_time`, `webhook_id`,

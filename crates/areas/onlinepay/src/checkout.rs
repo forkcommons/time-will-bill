@@ -78,6 +78,15 @@ async fn reserve(
                 ..StartResult::default()
             }));
         };
+        let problem = crate::api::gateway_problem(tx, &gateway)?;
+        if let Some(problem) = problem {
+            return Ok(ReserveStep::Done(StartResult {
+                success: false,
+                gateway: Some(gateway),
+                message: Some(problem),
+                ..StartResult::default()
+            }));
+        }
         if outstanding <= Dec4::ZERO {
             return Ok(ReserveStep::Done(StartResult {
                 success: false,
@@ -524,12 +533,6 @@ pub fn apply_completed_webhook(
         .invoice_id
         .ok_or_else(|| Error::invalid("The webhook has no invoice id."))?;
     let invoice: Invoice = twb_bills::store::get(tx, invoice_id)?;
-    if matches!(invoice.status.as_str(), "cancelled" | "written_off") {
-        return Err(Error::conflict(format!(
-            "Invoice is {}; payments cannot be recorded on it.",
-            invoice.status.replace('_', " ")
-        )));
-    }
     let transaction_id = webhook.transaction_id.clone().unwrap_or_default();
     let transaction_id = transaction_id.trim();
     if transaction_id.is_empty() {
@@ -600,13 +603,75 @@ pub fn apply_completed_webhook(
         provider,
         webhook.event_type.as_deref(),
     )?;
-    store::close_open_sessions(tx, invoice.id, tx.now())?;
+    let now = tx.now();
+    let session_ref: Option<&str> = match provider {
+        "stripe" if webhook.event_type.as_deref() == Some("checkout.session.completed") => webhook
+            .raw
+            .pointer("/data/object/id")
+            .and_then(Value::as_str),
+        "mollie" => webhook.raw.get("id").and_then(Value::as_str),
+        "paypal" => webhook
+            .raw
+            .pointer("/resource/supplementary_data/related_ids/order_id")
+            .and_then(Value::as_str)
+            .or_else(|| {
+                webhook
+                    .raw
+                    .get("purchase_units")
+                    .and_then(|_| webhook.raw.get("id"))
+                    .and_then(Value::as_str)
+            }),
+        _ => None,
+    }
+    .map(str::trim)
+    .filter(|id| !id.is_empty());
+    let matched = match session_ref {
+        Some(session_id) => store::mark_session_paid_by_ref(tx, invoice.id, session_id, now)?,
+        None => 0,
+    };
+    let updated_invoice = twb_bills::store::get(tx, invoice.id)?;
+    let open_after = twb_bills::calc::open_amount(tx, &updated_invoice)?;
+    let owed_after = twb_bills::math::owed(
+        updated_invoice.status(),
+        open_after,
+        updated_invoice.amount_paid,
+    );
+    if matched > 0 {
+        if owed_after <= Dec4::ZERO {
+            store::expire_open_sessions(tx, invoice.id, now)?;
+        }
+    } else if owed_after <= Dec4::ZERO {
+        store::close_open_sessions(tx, invoice.id, now)?;
+    } else {
+        store::close_open_sessions_for_provider(tx, invoice.id, provider, now)?;
+    }
     Ok(())
+}
+
+/// The capture row of a PayPal order: the completed capture when there is one, else the first.
+fn order_capture_row(data: &Value) -> Option<Value> {
+    let captures = data
+        .pointer("/purchase_units/0/payments/captures")
+        .and_then(Value::as_array)?;
+    let status = |capture: &Value| {
+        capture
+            .get("status")
+            .and_then(Value::as_str)
+            .map(|s| s.trim().to_ascii_uppercase())
+            .unwrap_or_default()
+    };
+    captures
+        .iter()
+        .find(|capture| status(capture) == "COMPLETED")
+        .or_else(|| captures.first())
+        .cloned()
 }
 
 /// Old `CheckoutService.capture_paypal_return`: the payer came back from PayPal, so capture the
 /// order and record the capture as a completed payment of the bill. Only the current open order
 /// is captured; a capture that is not COMPLETED is not booked (PENDING waits for the webhook).
+/// When the capture call fails or its reply is lost, the order is read back: money PayPal has
+/// already captured is never left unbooked.
 pub async fn capture_paypal_return(
     app: &App,
     gateway: &PaymentGateway,
@@ -665,29 +730,58 @@ pub async fn capture_paypal_return(
         }
         Some(_) => {}
     }
-    let capture = paypal::capture_order(app, config, gateway.is_test_mode, order_id).await?;
-    if !capture.ok {
-        return Ok(WebhookOutcome::failed(
-            502,
-            capture
+    let capture_call = paypal::capture_order(app, config, gateway.is_test_mode, order_id).await;
+    let data = match capture_call {
+        Ok(capture) if capture.ok => capture.data,
+        Ok(capture) => {
+            let message = capture
                 .message
-                .unwrap_or_else(|| "PayPal capture failed".to_owned()),
-        ));
-    }
-    let data = capture.data;
+                .unwrap_or_else(|| "PayPal capture failed".to_owned());
+            match paypal::show_order(app, config, gateway.is_test_mode, order_id).await {
+                Ok(back) if back.ok && order_capture_row(&back.data).is_some() => {
+                    if let Some(id) = paypal::order_invoice(&back.data)
+                        && id != invoice_id
+                    {
+                        return Ok(WebhookOutcome::failed(
+                            400,
+                            "The PayPal order belongs to another invoice.",
+                        ));
+                    }
+                    back.data
+                }
+                _ => return Ok(WebhookOutcome::failed(502, message)),
+            }
+        }
+        Err(_) => {
+            // The capture reply was lost or cut off: PayPal may have taken the money already.
+            match paypal::show_order(app, config, gateway.is_test_mode, order_id).await {
+                Ok(back) if back.ok && order_capture_row(&back.data).is_some() => {
+                    if let Some(id) = paypal::order_invoice(&back.data)
+                        && id != invoice_id
+                    {
+                        return Ok(WebhookOutcome::failed(
+                            400,
+                            "The PayPal order belongs to another invoice.",
+                        ));
+                    }
+                    back.data
+                }
+                _ => return Ok(WebhookOutcome::failed(502, "PayPal capture failed")),
+            }
+        }
+    };
     let purchase_unit = data
         .get("purchase_units")
         .and_then(Value::as_array)
         .and_then(|units| units.first())
         .cloned()
         .unwrap_or(Value::Null);
-    let capture_row = purchase_unit
-        .get("payments")
-        .and_then(|payments| payments.get("captures"))
-        .and_then(Value::as_array)
-        .and_then(|captures| captures.first())
-        .cloned()
-        .unwrap_or(Value::Null);
+    let Some(capture_row) = order_capture_row(&data) else {
+        return Ok(WebhookOutcome::failed(
+            400,
+            "PayPal did not report a capture status.",
+        ));
+    };
     let capture_status = capture_row
         .get("status")
         .and_then(Value::as_str)
@@ -717,13 +811,15 @@ pub async fn capture_paypal_return(
             "The PayPal capture belongs to another invoice.",
         ));
     }
-    let amount_value = capture_row
+    let amount_obj = capture_row
         .get("amount")
+        .filter(|value| value.is_object())
+        .or_else(|| purchase_unit.get("amount"));
+    let amount_value = amount_obj
         .and_then(|amount| amount.get("value"))
         .and_then(Value::as_str)
         .unwrap_or("0");
-    let currency = capture_row
-        .get("amount")
+    let currency = amount_obj
         .and_then(|amount| amount.get("currency_code"))
         .and_then(Value::as_str)
         .unwrap_or("EUR")

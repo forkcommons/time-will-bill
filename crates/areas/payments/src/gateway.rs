@@ -164,6 +164,19 @@ pub fn create_gateway(
     if !known_provider(&provider) {
         return Err(Error::field("provider", "Choose stripe, paypal or mollie."));
     }
+    if provider == "paypal" {
+        let webhook_id = config
+            .get("webhook_id")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim();
+        if webhook_id.is_empty() {
+            return Err(Error::field(
+                "webhook_id",
+                "Enter the PayPal webhook ID. It is needed so payments are not lost.",
+            ));
+        }
+    }
     let exists: bool = tx.query_row(
         "SELECT EXISTS (SELECT 1 FROM payment_gateways WHERE name = ?1)",
         [name],
@@ -450,7 +463,7 @@ pub fn update_transaction_status(
             }),
             &invoice_audience(&inv),
         )?;
-        if inv.status != "cancelled"
+        if !matches!(inv.status.as_str(), "cancelled" | "written_off")
             && matches!(inv.payment_status.as_str(), "fully_paid" | "overpaid")
         {
             tx.event_for(
@@ -519,6 +532,7 @@ pub fn ensure_payment_ledger(
             status: Some("completed".into()),
             gateway_transaction_id: Some(webhook_transaction_id.to_owned()),
             received_by: Some(inv.created_by),
+            allow_closed_bill: true,
             ..NewPayment::default()
         },
     )?;

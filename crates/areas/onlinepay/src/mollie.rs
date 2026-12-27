@@ -56,6 +56,10 @@ pub async fn create_checkout_session(
     } else {
         currency.trim()
     };
+    let value = match major_units(amount, currency) {
+        Ok(value) => value,
+        Err(error) => return Ok(CheckoutResult::failed(error.message)),
+    };
     let description = if description.trim().is_empty() {
         format!("Invoice #{invoice_id}")
     } else {
@@ -64,7 +68,7 @@ pub async fn create_checkout_session(
     let payload = json!({
         "amount": {
             "currency": currency.to_uppercase(),
-            "value": major_units(amount)?
+            "value": value
         },
         "description": description,
         "redirectUrl": success_url,
@@ -245,9 +249,13 @@ pub async fn refund(
     } else {
         currency.trim()
     };
+    let value = match major_units(amount, currency) {
+        Ok(value) => value,
+        Err(error) => return Ok(RefundOutcome::failed(error.message)),
+    };
     let mut payload = json!({
         "amount": {
-            "value": major_units(amount)?,
+            "value": value,
             "currency": currency.to_uppercase()
         }
     });

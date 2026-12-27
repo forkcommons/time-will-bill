@@ -896,12 +896,23 @@ pub async fn invoice_pay(c: Ctx, Path(id): Path<i64>) -> Result<Json<PayInfo>> {
                             .to_owned(),
                     ),
                 }),
-                Some(gateway) => Ok(PayInfo {
-                    invoice_id: id,
-                    payable: true,
-                    provider: Some(gateway.provider),
-                    message: None,
-                }),
+                Some(gateway) => {
+                    if let Some(problem) = twb_onlinepay::api::gateway_problem(r, &gateway)? {
+                        Ok(PayInfo {
+                            invoice_id: id,
+                            payable: false,
+                            provider: None,
+                            message: Some(problem),
+                        })
+                    } else {
+                        Ok(PayInfo {
+                            invoice_id: id,
+                            payable: true,
+                            provider: Some(gateway.provider),
+                            message: None,
+                        })
+                    }
+                }
             }
         })
         .await?;

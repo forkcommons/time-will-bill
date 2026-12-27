@@ -21,11 +21,17 @@ use twb_core::{Area, Need, Setting};
 const MODULE: &str = "payment_gateways";
 
 fn public_gateways(r: &twb_core::Reader) -> twb_core::Result<Vec<(String, String)>> {
-    Ok(twb_payments::gateway::list_gateways(r)?
-        .into_iter()
-        .filter(|g| g.is_active)
-        .map(|g| (g.provider, g.name))
-        .collect())
+    let mut out = Vec::new();
+    for gateway in twb_payments::gateway::list_gateways(r)? {
+        if !gateway.is_active {
+            continue;
+        }
+        if api::gateway_problem(r, &gateway)?.is_some() {
+            continue;
+        }
+        out.push((gateway.provider, gateway.name));
+    }
+    Ok(out)
 }
 
 pub fn area() -> Area {

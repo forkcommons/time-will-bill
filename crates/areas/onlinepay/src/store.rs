@@ -201,10 +201,54 @@ pub fn mark_session_failed(tx: &Tx, id: i64, now: Instant) -> Result<()> {
     Ok(())
 }
 
+/// Marks the checkout session of a bill that the confirmed payment belongs to by its gateway
+/// id (a Stripe Checkout Session id, a Mollie payment id or a PayPal order id). Returns how many
+/// rows matched; zero means the event names no checkout session we know.
+pub fn mark_session_paid_by_ref(
+    tx: &Tx,
+    invoice_id: i64,
+    session_id: &str,
+    now: Instant,
+) -> Result<usize> {
+    let changed = tx.execute(
+        "UPDATE onlinepay_checkout_sessions SET status = 'paid', updated_at = ?1
+         WHERE invoice_id = ?2 AND session_id = ?3",
+        params![now, invoice_id, session_id],
+    )?;
+    Ok(changed)
+}
+
 /// A payment was confirmed on the bill: its open checkout session is no longer open.
 pub fn close_open_sessions(tx: &Tx, invoice_id: i64, now: Instant) -> Result<()> {
     tx.execute(
         "UPDATE onlinepay_checkout_sessions SET status = 'paid', updated_at = ?1
+         WHERE invoice_id = ?2 AND status IN ('starting', 'open')",
+        params![now, invoice_id],
+    )?;
+    Ok(())
+}
+
+/// Closes open checkout sessions for a specific provider when a webhook without a session id
+/// (such as Stripe `payment_intent.succeeded`) confirms payment.
+pub fn close_open_sessions_for_provider(
+    tx: &Tx,
+    invoice_id: i64,
+    provider: &str,
+    now: Instant,
+) -> Result<()> {
+    tx.execute(
+        "UPDATE onlinepay_checkout_sessions SET status = 'paid', updated_at = ?1
+         WHERE invoice_id = ?2 AND provider = ?3 AND status IN ('starting', 'open')",
+        params![now, invoice_id, provider],
+    )?;
+    Ok(())
+}
+
+/// Marks any remaining open checkout sessions expired after the bill is fully paid by another
+/// session.
+pub fn expire_open_sessions(tx: &Tx, invoice_id: i64, now: Instant) -> Result<()> {
+    tx.execute(
+        "UPDATE onlinepay_checkout_sessions SET status = 'expired', updated_at = ?1
          WHERE invoice_id = ?2 AND status IN ('starting', 'open')",
         params![now, invoice_id],
     )?;

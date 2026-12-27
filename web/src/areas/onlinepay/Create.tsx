@@ -65,7 +65,8 @@ const fields = (): Field[] => [
     name: "webhook_id",
     label: t("Webhook ID"),
     type: "text",
-    help: t("PayPal webhook ID for signature verification (from PayPal Developer Dashboard)"),
+    required: true,
+    help: t("PayPal webhook ID for signature verification (from PayPal Developer Dashboard). It is needed so payments are not lost."),
     showIf: (values: Values) => values.provider === "paypal",
   },
   {
