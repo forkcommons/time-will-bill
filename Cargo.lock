@@ -6052,6 +6052,7 @@ dependencies = [
  "twb-frame",
  "twb-portal",
  "twb-prices",
+ "twb-quotes",
  "twb-settings",
  "twb-stock",
  "twb-tasks",

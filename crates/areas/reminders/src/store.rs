@@ -946,8 +946,19 @@ pub fn send_overdue_notification(
 }
 
 /// The in-app notice of the client portal (old `notify_invoice_overdue`). The portal area owns
-/// `client_notifications`; its public function writes the row.
+/// `client_notifications`; its public function writes the row, and its listener for
+/// `invoice.overdue` may already have done so (checked once per bill).
 pub fn notify_invoice_overdue(tx: &Tx, bill: &Bill, days_overdue: i64) -> Result<()> {
+    if twb_portal::store::already_notified(
+        tx,
+        bill.client_id,
+        "invoice_overdue",
+        "invoice_id",
+        bill.id,
+        None,
+    )? {
+        return Ok(());
+    }
     let amount = outstanding(tx, bill)?;
     let amount_text = money_text(amount, &bill.currency_code)?;
     let title = format!("Overdue Invoice: {}", bill.display_number);
@@ -955,18 +966,17 @@ pub fn notify_invoice_overdue(tx: &Tx, bill: &Bill, days_overdue: i64) -> Result
         "Invoice {} is {days_overdue} days overdue. Amount: {amount_text} {}.",
         bill.display_number, bill.currency_code
     );
-    let link = format!("/client-portal/invoices/{}", bill.id);
-    let extra = json!({ "invoice_id": bill.id, "days_overdue": days_overdue }).to_string();
-    twb_portal::notifications::add(
+    twb_portal::store::notify(
         tx,
-        &twb_portal::notifications::NewNotification {
+        twb_portal::store::NewNotification {
             client_id: bill.client_id,
-            kind: "invoice_overdue",
-            title: &title,
-            message: &message,
-            link_url: Some(&link),
-            link_text: Some("View Invoice"),
-            extra_data: Some(&extra),
+            kind: "invoice_overdue".to_owned(),
+            title,
+            message,
+            link_url: Some(format!("/client-portal/invoices/{}", bill.id)),
+            link_text: Some("View Invoice".to_owned()),
+            metadata: json!({ "invoice_id": bill.id, "days_overdue": days_overdue }),
+            send_email: true,
         },
     )?;
     Ok(())
