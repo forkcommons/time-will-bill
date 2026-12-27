@@ -187,6 +187,13 @@ async function checkButtons(page, path, way) {
   const done = new Set();
   const retried = new Set();
   let rounds = 0;
+  // The chat popup is remembered as open across loads; left so, it lies over the whole page.
+  const fresh = async () => {
+    await page.evaluate(() => localStorage.removeItem("twb.chat.widget"));
+    await page.goto(base + path);
+    await settle(page);
+  };
+  if (await page.evaluate(() => !!localStorage.getItem("twb.chat.widget"))) await fresh();
   while (rounds < 250) {
     const buttons = await page.evaluate(() => {
       const seen = new Map();
@@ -264,14 +271,12 @@ async function checkButtons(page, path, way) {
         else failures.push(`${way} ${path}: button "${label}" opens nothing`);
       }
       if (after.href !== before.href) {
-        await page.goto(base + path);
-        await settle(page);
+        await fresh();
       } else if (after.dialogs > before.dialogs) {
         await page.keyboard.press("Escape");
         await page.waitForTimeout(80);
         if ((await snapshot(page)).dialogs > before.dialogs) {
-          await page.goto(base + path);
-          await settle(page);
+          await fresh();
         }
       }
     } catch (e) {
@@ -281,13 +286,12 @@ async function checkButtons(page, path, way) {
         retried.add(next.key);
         done.delete(next.key);
         clickedFrame.delete(next.key.replace(/\d+/g, "#"));
-        await page.goto(base + path);
-        await settle(page);
+        await fresh();
         continue;
       }
-      failures.push(`${way} ${path}: button "${label}" could not be clicked (${String(e.message).split("\n")[0]} ${/.*(intercepts pointer events|not visible|not stable|not enabled|outside of the viewport).*/.exec(String(e.message))?.[0] ?? ""})`);
-      await page.goto(base + path);
-      await settle(page);
+      const over = await page.evaluate(() => document.querySelector("dialog[open]")?.textContent?.slice(0, 80) ?? "").catch(() => "");
+      failures.push(`${way} ${path}: ${over ? `[open dialog: ${over}] ` : ""}button "${label}" could not be clicked (${String(e.message).split("\n")[0]} ${/.*(intercepts pointer events|not visible|not stable|not enabled|outside of the viewport).*/.exec(String(e.message))?.[0] ?? ""})`);
+      await fresh();
     } finally {
       for (const event of events) page.off(event, mark);
       page.off("dialog", native);
