@@ -46,6 +46,8 @@ pub struct Ctx {
     user: Option<Arc<User>>,
     /// The client of a client session (or of a client API key). `None` for an office person.
     client_id: Option<i64>,
+    /// On a client door, the client of an office person with portal access.
+    person_client: Option<i64>,
     pub ip: Option<IpAddr>,
     pub user_agent: Option<String>,
     /// The browser runs on this computer (no proxy in between).
@@ -76,17 +78,11 @@ impl Ctx {
     }
 
     /// The client of a client door: a client session, or an office person with portal access.
+    /// See [`auth::portal_client_of`]: the middleware asks it before the handler runs.
     pub fn portal_client_id(&self) -> Result<i64> {
-        if let Some(id) = self.client_id {
-            return Ok(id);
-        }
-        let user = self.user()?;
-        if user.client_portal_enabled
-            && let Some(id) = user.client_id
-        {
-            return Ok(id);
-        }
-        Err(Error::forbidden())
+        self.client_id
+            .or(self.person_client)
+            .ok_or_else(Error::forbidden)
     }
 
     /// The office person behind a client door, when there is one (a client session has no users row).
@@ -1046,6 +1042,14 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
         }
     }
 
+    // A client door and an office person: which client, asked at every request.
+    let person_client = match &user {
+        Some(person) if matches!(need.rule, Rule::Client) => {
+            Some(person_client(&app, person.id).await?)
+        }
+        _ => None,
+    };
+
     // A person who may not see a price or cost must not set it. A null value leaves the saved
     // value. Only the keys the door `takes` keep a value; any other hidden key with a value that
     // is not what is saved is refused before the handler reads the body.
@@ -1166,6 +1170,7 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
         app: app.clone(),
         user: user.clone(),
         client_id,
+        person_client,
         ip: Some(ip),
         user_agent,
         local,
@@ -1343,6 +1348,31 @@ fn append_vary(headers: &mut HeaderMap, value: &'static str) {
     }
 }
 
+/// The client of an office person on a client door; 403 when the portal is closed to them.
+async fn person_client(app: &App, user_id: i64) -> Result<i64> {
+    app.read(move |r| {
+        if let Some(id) = auth::portal_client_of(r, auth::PortalWho::Person(user_id))? {
+            return Ok(id);
+        }
+        let inactive: bool = r.query_row(
+            "SELECT EXISTS (SELECT 1 FROM users u JOIN clients c ON c.id = u.client_id
+                 WHERE u.id = ?1 AND u.client_portal_enabled = 1 AND c.status <> 'active')",
+            [user_id],
+            |x| x.get(0),
+        )?;
+        Err(if inactive {
+            Error::new(
+                StatusCode::FORBIDDEN,
+                "inactive_client",
+                "Your client account is inactive.",
+            )
+        } else {
+            Error::forbidden()
+        })
+    })
+    .await
+}
+
 /// Runs the hooks of the registry and the core slow-request log after every request. The hooks
 /// that work run in a task of their own, so a slow or failing hook never holds up or changes the
 /// reply. With no hook and no limit on slow requests, the cost is one check.
@@ -1376,7 +1406,8 @@ pub async fn client_live(app: &App, token: String, client_id: i64) -> Response {
                     let still = match auth::session_user(r, &token)? {
                         Some(auth::SessionWho::Client { client_id: id, .. }) => id == client_id,
                         Some(auth::SessionWho::User { user, .. }) => {
-                            user.client_portal_enabled && user.client_id == Some(client_id)
+                            auth::portal_client_of(r, auth::PortalWho::Person(user.id))?
+                                == Some(client_id)
                         }
                         None => false,
                     };

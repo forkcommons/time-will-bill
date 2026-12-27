@@ -60,31 +60,95 @@ export function portalStyle(cssVariables: string | null | undefined, look?: Port
   return style;
 }
 
-/** Scopes custom CSS to `.portal-root`. Unbalanced or import-based CSS is dropped, never leaked. */
-export function scopeCss(css: string | null | undefined): string {
-  if (!css) return "";
-  let text = css.replace(/\/\*[\s\S]*?\*\//g, "");
-  text = text.replace(/@(import|charset|namespace)\b[^;]*;?/gi, "");
+/** An address on this program, or a picture written into the text itself. */
+function isLocal(address: string): boolean {
+  const text = address.toLowerCase().replace(/[\u0000-\u0020]+/g, "");
+  if (text.startsWith("data:image/")) return true;
+  return !/^[a-z][a-z0-9+.-]*:/.test(text) && !text.startsWith("//") && !text.includes("\\");
+}
+
+// A string in quotes, on one line, without braces.
+const STRING = /^(?:"[^"{}\r\n\f]*"|'[^'{}\r\n\f]*')/;
+const DROPPED_RULE = /^@(?:import|charset|namespace)\b(?:"[^"{}\r\n]*"|'[^'{}\r\n]*'|[^;{}"'])*;?/i;
+const URL_CALL = /^url\(\s*(?:"([^"{}\r\n\f]*)"|'([^'{}\r\n\f]*)'|([^\s"'(){}]*))\s*\)/i;
+/** These take addresses as plain strings. */
+const OTHER_PICTURES = /^(?:image-set|image|cross-fade|element|src)\(/i;
+const POSITION = /(?<![\w.#-])position\s*:\s*([^;{}]*)/gi;
+const ALLOWED_POSITION = /^(?:static|relative|absolute|sticky)\s*(?:!\s*important)?\s*$/i;
+
+/**
+ * Reads the CSS once, with its comments and strings. Returns it without comments, or `null` when
+ * it is not simple: escapes, braces in strings, open comments or strings, unbalanced braces,
+ * addresses outside this program, `position` that could be fixed, or `@` rules other than media.
+ */
+function simpleCss(css: string): string | null {
+  if (css.includes("\\")) return null;
+  let out = "";
+  let bare = ""; // the same without the content of strings
   let depth = 0;
-  for (const ch of text) {
-    if (ch === "{") depth += 1;
-    else if (ch === "}") {
-      depth -= 1;
-      if (depth < 0) return "";
+  let i = 0;
+  while (i < css.length) {
+    const ch = css[i]!;
+    const rest = css.slice(i);
+    let take = ch;
+    let shown = ch;
+    if (rest.startsWith("/*")) {
+      const end = css.indexOf("*/", i + 2);
+      if (end < 0) return null;
+      out += " ";
+      bare += " ";
+      i = end + 2;
+      continue;
     }
+    if (ch === '"' || ch === "'") {
+      const found = STRING.exec(rest);
+      if (!found) return null;
+      take = found[0];
+      shown = '""';
+    } else if (ch === "@") {
+      const dropped = DROPPED_RULE.exec(rest);
+      if (dropped) {
+        i += dropped[0].length;
+        continue;
+      }
+      if (!/^@media(?![\w-])/i.test(rest)) return null;
+    } else if (OTHER_PICTURES.test(rest)) {
+      return null;
+    } else if (/^url\(/i.test(rest)) {
+      const found = URL_CALL.exec(rest);
+      if (!found || !isLocal(found[1] ?? found[2] ?? found[3] ?? "")) return null;
+      take = found[0];
+      shown = "url()";
+    } else if (ch === "{") {
+      depth += 1;
+    } else if (ch === "}") {
+      depth -= 1;
+      if (depth < 0) return null;
+    }
+    out += take;
+    bare += shown;
+    i += take.length;
   }
-  if (depth !== 0) return "";
-  text = text.trim();
+  if (depth !== 0) return null;
+  for (const match of bare.matchAll(POSITION)) {
+    if (!ALLOWED_POSITION.test(match[1]!.trim())) return null;
+  }
+  return out;
+}
+
+/** Scopes custom CSS to `.portal-root`. CSS that is not simple is dropped whole, never leaked. */
+export function scopeCss(css: string | null | undefined): string {
+  const text = css ? simpleCss(css)?.trim() : "";
   return text ? `@scope (.portal-root) {\n${text}\n}` : "";
 }
 
 const FORBIDDEN_TAGS = new Set([
   "SCRIPT", "NOSCRIPT", "IFRAME", "FRAME", "FRAMESET", "OBJECT", "EMBED", "APPLET",
-  "BASE", "META", "LINK", "STYLE", "FORM", "INPUT", "BUTTON", "TEXTAREA", "SELECT", "OPTION",
+  "BASE", "META", "LINK", "STYLE", "TEMPLATE", "FORM", "INPUT", "BUTTON", "TEXTAREA", "SELECT", "OPTION",
 ]);
 const URL_ATTRS = new Set(["href", "src", "xlink:href", "action", "formaction", "poster", "background", "data"]);
 
-/** Header and footer HTML without scripts, forms or dangerous links. */
+/** Header and footer HTML without scripts, forms, dangerous links, outside pictures or overlays. */
 export function sanitizeHtml(html: string | null | undefined): string {
   if (!html) return "";
   if (typeof DOMParser === "undefined") return "";
@@ -98,9 +162,14 @@ export function sanitizeHtml(html: string | null | undefined): string {
       for (const attr of Array.from(child.attributes)) {
         const name = attr.name.toLowerCase();
         const compact = attr.value.trim().toLowerCase().replace(/[\u0000-\u0020]+/g, "");
+        // A link may lead anywhere; everything that is loaded stays on this program.
+        const loads = name !== "href" || !["A", "AREA"].includes(child.tagName.toUpperCase());
         if (
           name.startsWith("on") ||
           name === "srcdoc" ||
+          name === "srcset" ||
+          (name === "style" && (/[{}]/.test(attr.value) || !scopeCss(`a{${attr.value}}`))) ||
+          (URL_ATTRS.has(name) && loads && !isLocal(attr.value)) ||
           (URL_ATTRS.has(name) &&
             (compact.startsWith("javascript:") || compact.startsWith("vbscript:") || compact.startsWith("data:text/html")))
         ) {
