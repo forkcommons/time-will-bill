@@ -115,6 +115,35 @@ pub fn check_url(text: &str, allow_private: bool) -> Result<Url> {
     Ok(url)
 }
 
+/// The host of a call that is not HTTP (for example an SMTP mail server): an address or name
+/// inside this computer or network is refused unless the office allows private addresses
+/// (`allow_private_addresses`), the same setting as for every other outside call.
+pub async fn check_outbound_host(host: &str, allow_private: bool) -> Result<()> {
+    let host = host.trim().trim_start_matches('[').trim_end_matches(']');
+    if host.is_empty() || allow_private {
+        return Ok(());
+    }
+    let lowered = host.trim_end_matches('.').to_ascii_lowercase();
+    if let Ok(ip) = lowered.parse::<IpAddr>() {
+        return if is_private(ip) {
+            Err(private_error())
+        } else {
+            Ok(())
+        };
+    }
+    if lowered == "localhost" || lowered.ends_with(".localhost") {
+        return Err(private_error());
+    }
+    let found: Vec<SocketAddr> = tokio::net::lookup_host((host, 0))
+        .await
+        .map(|addresses| addresses.collect())
+        .unwrap_or_default();
+    if found.iter().any(|address| is_private(address.ip())) {
+        return Err(private_error());
+    }
+    Ok(())
+}
+
 fn private_error() -> Error {
     Error::new(
         StatusCode::BAD_REQUEST,
