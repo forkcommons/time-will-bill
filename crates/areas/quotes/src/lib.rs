@@ -23,6 +23,10 @@ const fn edit() -> Need {
     Need::admin_or("edit_quotes").token("write:quotes")
 }
 
+/// Price keys that a quote change still takes from a person without `see_prices`, as the old
+/// program's quote form did.
+const TYPED: &[&str] = &["unit_price", "discount_amount"];
+
 /// Price keys of a quote that the client portal shows to the client (their own quote).
 const PORTAL_PRICE: &[&str] = &[
     "subtotal",
@@ -33,8 +37,7 @@ const PORTAL_PRICE: &[&str] = &[
     "unit_price",
 ];
 
-/// Price keys that a quote form and a quote template take from a person who may not see prices.
-const TYPED: &[&str] = &["discount_amount", "unit_price"];
+/// Price keys that a quote template takes from a person who may not see prices.
 const TEMPLATE_MONEY: &[&str] = &["unit_price"];
 /// Keys of the quote PDF layout JSON: a layout has a page margin and price placeholders.
 const LAYOUT_MONEY: &[&str] = &["margin", "unit_price", "total_amount"];
@@ -75,6 +78,7 @@ pub fn area() -> Area {
         .settings(&[Setting::bool("ui_show_quotes", true, "Show Quotes").person()])
         .settings_page("quotes", &["ui_show_quotes"])
         .price_keys(&[
+            "discount_amount",
             "discount_value",
             "subtotal_after_discount",
             "accepted_value",
@@ -310,6 +314,8 @@ twb_core::export_types!(
     "quotes",
     store::Quote,
     store::QuoteItem,
+    store::PortalQuote,
+    store::PortalQuoteItem,
     store::QuoteTemplate,
     store::QuoteTemplateItem,
     store::QuoteVersion,

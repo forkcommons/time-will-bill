@@ -103,15 +103,16 @@ export default function TemplateEdit() {
 
   const showPreview = async () => {
     const current = draft ?? values;
-    const look = template?.look ?? {};
     setPreview({ open: true, url: null, error: null, busy: true });
     try {
-      const blob = await postPdf("/api/v1/bill-design/preview", {
-        preset: String(current.preset ?? look.preset ?? ""),
-        accent: String(current.accent ?? look.accent ?? ""),
-        font: String(current.font ?? look.font ?? ""),
-        size: "A4",
-      });
+      const blob = template?.html.trim()
+        ? await postPdf("/api/v1/invoice-look-templates/preview-pdf", { html: template.html, size: "A4" })
+        : await postPdf("/api/v1/bill-design/preview", {
+            preset: String(current.preset ?? ""),
+            accent: String(current.accent ?? ""),
+            font: String(current.font ?? ""),
+            size: "A4",
+          });
       setPreview((old) => {
         if (old.url) URL.revokeObjectURL(old.url);
         return { ...old, url: URL.createObjectURL(blob), busy: false };

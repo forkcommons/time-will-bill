@@ -153,6 +153,8 @@ export default function QuoteDetail() {
   const [attachmentOpen, setAttachmentOpen] = useState(false);
   const [imageOpen, setImageOpen] = useState(false);
   const [editingImage, setEditingImage] = useState<QuoteImage | null>(null);
+  const [removingAttachment, setRemovingAttachment] = useState<QuoteAttachment | null>(null);
+  const [removingImage, setRemovingImage] = useState<QuoteImage | null>(null);
 
   if (!query.data) return query.error ? <ErrorBox error={query.error} /> : <Loading />;
   const { quote, attachments, images, versions } = query.data;
@@ -192,7 +194,6 @@ export default function QuoteDetail() {
   const sendEmail = async (values: Values) => {
     await api.post(`${base}/send-email`, {
       recipient_email: values.recipient_email || null,
-      subject: values.subject || null,
       custom_message: values.custom_message || null,
     });
     setEmailOpen(false);
@@ -344,7 +345,7 @@ export default function QuoteDetail() {
                   </span>
                   <Row>
                     <a className="btn small" href={attachment.download_url} download>{t("Download")}</a>
-                    <Button small variant="danger" onClick={() => void act(() => api.del(`/api/v1/quotes/attachments/${attachment.id}`), t("Attachment deleted successfully"))}>{t("Delete")}</Button>
+                    <Button small variant="danger" onClick={() => setRemovingAttachment(attachment)}>{t("Delete")}</Button>
                   </Row>
                 </Row>
               ))}
@@ -369,7 +370,7 @@ export default function QuoteDetail() {
                   </Row>
                   <Row>
                     <Button small onClick={() => setEditingImage(image)}>{t("Edit")}</Button>
-                    <Button small variant="danger" onClick={() => void act(() => api.del(`${base}/images/${image.id}`), t("Image deleted successfully"))}>{t("Delete")}</Button>
+                    <Button small variant="danger" onClick={() => setRemovingImage(image)}>{t("Delete")}</Button>
                   </Row>
                 </Row>
               ))}
@@ -453,10 +454,9 @@ export default function QuoteDetail() {
           <Form
             fields={[
               { name: "recipient_email", label: t("Recipient Email"), type: "text", required: true },
-              { name: "subject", label: t("Subject"), type: "text" },
               { name: "custom_message", label: t("Custom Message (Optional)"), type: "textarea", placeholder: t("Add a custom message to the email...") },
             ]}
-            values={{ recipient_email: quote.client_email ?? "", subject: t("Quote {quote_number}", { quote_number: quote.quote_number }), custom_message: "" }}
+            values={{ recipient_email: quote.client_email ?? "", custom_message: "" }}
             submitLabel={t("Send Email")}
             onCancel={() => setEmailOpen(false)}
             onSubmit={sendEmail}
@@ -521,6 +521,25 @@ export default function QuoteDetail() {
           />
         )}
       </Dialog>
+
+      <ConfirmDelete
+        open={removingAttachment !== null}
+        title={t("Delete attachment")}
+        lost={t("The attachment is removed from the quote and its file is deleted. This cannot be undone.")}
+        onClose={() => setRemovingAttachment(null)}
+        onDelete={() => (removingAttachment
+          ? act(() => api.del(`/api/v1/quotes/attachments/${removingAttachment.id}`), t("Attachment deleted successfully")).then(() => setRemovingAttachment(null))
+          : Promise.resolve())}
+      />
+      <ConfirmDelete
+        open={removingImage !== null}
+        title={t("Delete image")}
+        lost={t("The decorative image is removed from the quote and its file is deleted. This cannot be undone.")}
+        onClose={() => setRemovingImage(null)}
+        onDelete={() => (removingImage
+          ? act(() => api.del(`${base}/images/${removingImage.id}`), t("Image deleted successfully")).then(() => setRemovingImage(null))
+          : Promise.resolve())}
+      />
 
       <Dialog title={t("Upload Attachment")} open={attachmentOpen} onClose={() => setAttachmentOpen(false)}>
         {attachmentOpen && (

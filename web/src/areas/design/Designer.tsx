@@ -192,12 +192,13 @@ export default function Designer() {
   const [search, setSearch] = useState("");
   const [resetOpen, setResetOpen] = useState(false);
   const [clearOpen, setClearOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const [preview, setPreview] = useState<PreviewState>({ open: false, url: null, loading: false, error: null, zoom: 1 });
   const [warningTick, bumpWarnings] = useReducer((n: number) => n + 1, 0);
   const [, bumpHistory] = useReducer((n: number) => n + 1, 0);
   const past = useRef<DesignData[]>([]);
   const future = useRef<DesignData[]>([]);
-  const clipboard = useRef<DesignElement | null>(null);
+  const [clipboard, setClipboard] = useState<DesignElement | null>(null);
   const loadedSize = useRef<string | null>(null);
   const fittedSize = useRef<string | null>(null);
   const drag = useRef<DragState | null>(null);
@@ -317,20 +318,20 @@ export default function Designer() {
   const copySelected = useCallback(() => {
     if (!design || selected === null) return;
     const element = design.elements[selected];
-    if (element) clipboard.current = clone(element);
+    if (element) setClipboard(clone(element));
   }, [design, selected]);
 
   const pasteClipboard = useCallback(() => {
-    if (!design || !clipboard.current) return;
-    const element = clone(clipboard.current);
+    if (!design || !clipboard) return;
+    const element = clone(clipboard);
     element.x = numOf(element.x) + 12;
     element.y = numOf(element.y) + 12;
-    clipboard.current = clone(element);
+    setClipboard(clone(element));
     const next = clone(design);
     next.elements.push(element);
     commit(next);
     setSelected(next.elements.length - 1);
-  }, [design, commit]);
+  }, [design, clipboard, commit]);
 
   const duplicateSelected = useCallback(() => {
     if (!design || selected === null) return;
@@ -434,7 +435,7 @@ export default function Designer() {
       if (selected === null) return;
       if (e.key === "Delete" || e.key === "Backspace") {
         e.preventDefault();
-        removeSelected();
+        setDeleteOpen(true);
         return;
       }
       const step = e.shiftKey ? 10 : 1;
@@ -524,29 +525,37 @@ export default function Designer() {
 
   const save = async () => {
     if (!design) return;
-    const saved = await api.put<PdfTemplateReply>(`/api/v1/invoice-pdf-templates/${pageSize}`, {
-      template_json: design,
-      date_format: dateFormat,
-    });
-    setDirty(false);
-    loadedSize.current = saved.template.page_size;
-    setDesign(parseDesign(saved.template.template_json, saved.template.page_size));
-    await client.invalidateQueries({ queryKey: ["design", "template", pageSize] });
-    toast(t("Design saved"));
+    try {
+      const saved = await api.put<PdfTemplateReply>(`/api/v1/invoice-pdf-templates/${pageSize}`, {
+        template_json: design,
+        date_format: dateFormat,
+      });
+      setDirty(false);
+      loadedSize.current = saved.template.page_size;
+      setDesign(parseDesign(saved.template.template_json, saved.template.page_size));
+      await client.invalidateQueries({ queryKey: ["design", "template", pageSize] });
+      toast(t("Design saved"));
+    } catch (error) {
+      toast(error instanceof Error ? error.message : t("The design could not be saved."), { tone: "bad" });
+    }
   };
 
   const reset = async () => {
-    const saved = await api.post<PdfTemplateReply>(`/api/v1/invoice-pdf-templates/${pageSize}/reset`, {});
-    loadedSize.current = saved.template.page_size;
-    setDesign(parseDesign(saved.template.template_json, saved.template.page_size));
-    setDateFormat(saved.template.date_format || "%d.%m.%Y");
-    setSelected(null);
-    past.current = [];
-    future.current = [];
-    setDirty(false);
-    bumpHistory();
-    await client.invalidateQueries({ queryKey: ["design", "template", pageSize] });
-    toast(t("Design reset to the default"));
+    try {
+      const saved = await api.post<PdfTemplateReply>(`/api/v1/invoice-pdf-templates/${pageSize}/reset`, {});
+      loadedSize.current = saved.template.page_size;
+      setDesign(parseDesign(saved.template.template_json, saved.template.page_size));
+      setDateFormat(saved.template.date_format || "%d.%m.%Y");
+      setSelected(null);
+      past.current = [];
+      future.current = [];
+      setDirty(false);
+      bumpHistory();
+      await client.invalidateQueries({ queryKey: ["design", "template", pageSize] });
+      toast(t("Design reset to the default"));
+    } catch (error) {
+      toast(error instanceof Error ? error.message : t("The design could not be reset."), { tone: "bad" });
+    }
   };
 
   const importJson = async (file: File) => {
@@ -866,9 +875,9 @@ export default function Designer() {
             <Button small onClick={undo} disabled={past.current.length === 0}>{t("Undo")}</Button>
             <Button small onClick={redo} disabled={future.current.length === 0}>{t("Redo")}</Button>
             <Button small onClick={copySelected} disabled={selected === null}>{t("Copy")}</Button>
-            <Button small onClick={pasteClipboard} disabled={!clipboard.current}>{t("Paste")}</Button>
+            <Button small onClick={pasteClipboard} disabled={!clipboard}>{t("Paste")}</Button>
             <Button small onClick={duplicateSelected} disabled={selected === null}>{t("Duplicate")}</Button>
-            <Button small variant="danger" onClick={removeSelected} disabled={selected === null}>{t("Delete selected")}</Button>
+            <Button small variant="danger" onClick={() => setDeleteOpen(true)} disabled={selected === null}>{t("Delete selected")}</Button>
           </div>
           <div className="row">
             <Button small onClick={() => fit("out")}>{t("Zoom out")}</Button>
@@ -1098,6 +1107,20 @@ export default function Designer() {
           </Stack>
         </Card>
       </div>
+
+      <Dialog
+        open={deleteOpen}
+        onClose={() => setDeleteOpen(false)}
+        title={t("Delete the chosen element?")}
+        actions={
+          <>
+            <Button onClick={() => setDeleteOpen(false)}>{t("Cancel")}</Button>
+            <Button variant="danger" onClick={() => { setDeleteOpen(false); removeSelected(); }}>{t("Delete")}</Button>
+          </>
+        }
+      >
+        <p>{t("The chosen element is removed from the page. You can undo this.")}</p>
+      </Dialog>
 
       <Dialog
         open={resetOpen}

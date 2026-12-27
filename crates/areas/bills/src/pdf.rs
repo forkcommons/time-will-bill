@@ -167,8 +167,10 @@ pub fn collect(r: &Reader, id: i64, as_sent: bool) -> Result<Collected> {
     doc.today = Some(today.format(pattern));
     doc.status = match inv.status() {
         Status::Draft if !as_sent => Some(BillStatus::Draft),
+        Status::Sent => Some(BillStatus::Sent),
         Status::Paid => Some(BillStatus::Paid),
         Status::Overdue => Some(BillStatus::Overdue),
+        Status::Cancelled => Some(BillStatus::Cancelled),
         Status::WrittenOff => Some(BillStatus::WrittenOff),
         _ => None,
     };
@@ -226,12 +228,19 @@ pub fn collect(r: &Reader, id: i64, as_sent: bool) -> Result<Collected> {
             continue;
         }
         let second = row.kind == twb_taxes::math::Kind::Second;
+        let mut taxable = Dec4::ZERO;
+        for line in &totals.tax_lines {
+            if line.kind == row.kind && line.rate == row.rate {
+                taxable = taxable.add(line.taxable)?;
+            }
+        }
         doc.taxes.push(TaxLine {
             label: second.then(|| doc.labels.second_tax.clone()),
             rate: Some(twb_taxes::words::rate_text(row.rate)),
             amount: money(row.amount),
-            taxable: None,
+            taxable: Some(money(taxable)),
             compound: row.compound,
+            kind: Some(if second { "second" } else { "first" }.to_owned()),
         });
     }
     doc.total = money(inv.total_amount);

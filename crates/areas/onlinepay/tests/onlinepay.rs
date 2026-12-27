@@ -895,6 +895,23 @@ fn paypal_stand_in(seen: Arc<Mutex<Vec<Value>>>) -> Router {
             }),
         )
         .route(
+            "/v2/checkout/orders/{id}",
+            get(|AxumPath(id): AxumPath<String>, headers: HeaderMap| async move {
+                if header(&headers, "authorization") != "Bearer A21_example_token" {
+                    return paypal_error(StatusCode::UNAUTHORIZED, "Invalid token.");
+                }
+                if id != "ORDER1" {
+                    return paypal_error(StatusCode::NOT_FOUND, "Order not found.");
+                }
+                Json(json!({
+                    "id": "ORDER1",
+                    "status": "APPROVED",
+                    "purchase_units": [{"reference_id": "1", "custom_id": "1"}]
+                }))
+                .into_response()
+            }),
+        )
+        .route(
             "/v2/checkout/orders/{id}/capture",
             post({
                 let seen = seen.clone();

@@ -194,11 +194,12 @@ fn build_doc(r: &Reader, quote: &Quote, with_currency: bool) -> Result<BillDoc> 
     doc.kind = BillKind::Quote;
     doc.currency = quote.currency_code.clone();
     let tz = r.office_zone()?;
-    let pattern = r
-        .setting::<String>("date_format")
-        .ok()
-        .filter(|p| !p.trim().is_empty())
-        .unwrap_or_else(|| "%Y-%m-%d".to_owned());
+    let office_format: String = r.setting("date_format")?;
+    let pattern = if office_format.trim().is_empty() {
+        "%Y-%m-%d".to_owned()
+    } else {
+        office_format
+    };
     let issue = quote.created_at.date_in(tz);
     // The date format of the chosen template wins when it is the usual strftime form.
     doc.issue_date = format_date(issue, &pattern);
@@ -272,8 +273,9 @@ fn build_doc(r: &Reader, quote: &Quote, with_currency: bool) -> Result<BillDoc> 
             label: None,
             rate: Some(rules::format_tax_rate(quote.tax_rate)),
             amount: money(quote.tax_amount),
-            taxable: None,
+            taxable: Some(money(quote.subtotal)),
             compound: false,
+            kind: Some("first".into()),
         });
     }
     doc.total = money(quote.total_amount);

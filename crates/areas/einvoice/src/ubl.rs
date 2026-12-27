@@ -44,13 +44,7 @@ pub struct PaymentMeans {
     pub payment_id: Option<String>,
 }
 
-fn party(
-    x: &mut Xml,
-    kind: &str,
-    party: &Party,
-    _options: &UblOptions,
-    contact_name: Option<&str>,
-) {
+fn party(x: &mut Xml, kind: &str, party: &Party, options: &UblOptions, contact_name: Option<&str>) {
     x.open(&format!("cac:{kind}"), &[]);
     x.open("cac:Party", &[]);
     x.leaf(
@@ -95,19 +89,25 @@ fn party(
         {
             x.leaf("cbc:PostalZone", postcode, &[]);
         }
+        let street = party
+            .street
+            .as_deref()
+            .map(str::trim)
+            .filter(|v| !v.is_empty());
         let address_line = party
             .address_line
             .as_deref()
             .map(str::trim)
             .filter(|v| !v.is_empty())
-            .or_else(|| {
-                party
-                    .street
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|v| !v.is_empty())
-            });
-        if let Some(line) = address_line {
+            .or(street);
+        // A structured address (XRechnung) keeps the extra AddressLine of the old builder;
+        // a plain Peppol address prints the street once, in StreetName.
+        let emit_line = match address_line {
+            Some(line) if options.structured_address => Some(line),
+            Some(line) if street != Some(line) => Some(line),
+            _ => None,
+        };
+        if let Some(line) = emit_line {
             x.open("cac:AddressLine", &[]);
             x.leaf("cbc:Line", line, &[]);
             x.close("cac:AddressLine");

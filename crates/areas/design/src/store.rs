@@ -181,7 +181,10 @@ pub fn save_pdf_template(tx: &Tx, size: &str, input: &PdfTemplateInput) -> Resul
                 .map(|t| t.date_format.clone())
                 .unwrap_or_else(|| "%d.%m.%Y".to_owned())
         });
-    if date_format.chars().count() > 50 || date_format.contains('\n') {
+    if date_format.chars().count() > 50
+        || date_format.contains('\n')
+        || !crate::doc::valid_date_format(&date_format)
+    {
         return Err(Error::field(
             "date_format",
             "Use a short date format, like %d.%m.%Y.",
@@ -224,11 +227,14 @@ pub fn save_pdf_template(tx: &Tx, size: &str, input: &PdfTemplateInput) -> Resul
         }
     };
     let saved = find_pdf_template(tx, &size)?.ok_or_else(|| Error::internal("template missing"))?;
-    tx.log(
-        Change::updated("invoice_pdf_template", id, &size)
-            .before(&old)
-            .after(&saved),
-    )?;
+    match &old {
+        Some(_) => tx.log(
+            Change::updated("invoice_pdf_template", id, &size)
+                .before(&old)
+                .after(&saved),
+        )?,
+        None => tx.log(Change::created("invoice_pdf_template", id, &size).after(&saved))?,
+    }
     if size == "A4" {
         // The old editor kept the A4 sources in Settings too.
         tx.set_setting("invoice_pdf_template_html", &saved.template_html)?;
@@ -323,7 +329,7 @@ const LOOK_COLUMNS: &str = "t.id, t.name, t.description, coalesce(t.html, ''), t
     coalesce((SELECT v.number FROM invoice_html_template_versions v WHERE v.id = t.current_version_id), 0),
     t.created_at, t.updated_at";
 
-fn parse_look(text: Option<String>) -> LookConfig {
+pub(crate) fn parse_look(text: Option<String>) -> LookConfig {
     text.and_then(|t| {
         if t.trim().is_empty() {
             None
@@ -486,19 +492,27 @@ fn clean_look(look: Option<LookConfig>) -> Result<Option<String>> {
     }
 }
 
-/// Adds a version when the HTML differs from the current one. Returns the version id.
-fn save_version(tx: &Tx, template_id: i64, html: &str, user_id: Option<i64>) -> Result<i64> {
-    let current: Option<(i64, String)> = tx
+/// Adds a version when the HTML or the look differs from the current one. Returns the version id.
+/// The look is kept on the version, so a frozen bill keeps the look it was sent with.
+fn save_version(
+    tx: &Tx,
+    template_id: i64,
+    html: &str,
+    look: Option<&str>,
+    user_id: Option<i64>,
+) -> Result<i64> {
+    let current: Option<(i64, String, Option<String>)> = tx
         .query_row(
-            "SELECT v.id, v.html FROM invoice_html_templates t
+            "SELECT v.id, v.html, v.look_json FROM invoice_html_templates t
                  JOIN invoice_html_template_versions v ON v.id = t.current_version_id
              WHERE t.id = ?1",
             [template_id],
-            |x| Ok((x.get(0)?, x.get(1)?)),
+            |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?)),
         )
         .optional()?;
-    if let Some((id, old_html)) = &current
+    if let Some((id, old_html, old_look)) = &current
         && old_html == html
+        && old_look.as_deref() == look
     {
         return Ok(*id);
     }
@@ -508,9 +522,9 @@ fn save_version(tx: &Tx, template_id: i64, html: &str, user_id: Option<i64>) -> 
         |x| x.get(0),
     )?;
     tx.execute(
-        "INSERT INTO invoice_html_template_versions (template_id, number, html, created_by, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![template_id, number, html, user_id, tx.now()],
+        "INSERT INTO invoice_html_template_versions (template_id, number, html, look_json, created_by, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![template_id, number, html, look, user_id, tx.now()],
     )?;
     let version_id = tx.last_insert_rowid();
     tx.execute(
@@ -551,7 +565,7 @@ pub fn create_look_template(
         ],
     )?;
     let id = tx.last_insert_rowid();
-    save_version(tx, id, &html, user_id)?;
+    save_version(tx, id, &html, look.as_deref(), user_id)?;
     let saved = get_look_template(tx, id)?;
     tx.log(Change::created("invoice_html_template", id, &name).after(&saved))?;
     Ok(saved)
@@ -601,7 +615,7 @@ pub fn update_look_template(
              updated_by = ?5, updated_at = ?6 WHERE id = ?7",
         params![name, description, html, look, user_id, tx.now(), id],
     )?;
-    save_version(tx, id, &html, user_id)?;
+    save_version(tx, id, &html, look.as_deref(), user_id)?;
     let saved = get_look_template(tx, id)?;
     tx.log(
         Change::updated("invoice_html_template", id, &saved.name)

@@ -8,6 +8,20 @@ use twb_core::serde_json::Value;
 use twb_core::{Ctx, Error, Json, Path, Result, Upload, files};
 
 use crate::render;
+
+/// A PDF or HTML preview shows the bill's prices: it needs `see_prices`.
+fn require_prices(c: &Ctx, what: &str) -> Result<()> {
+    let user = c.user()?;
+    if user.see_prices() {
+        Ok(())
+    } else {
+        Err(Error::new(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            format!("You may not see prices, so the {what} cannot be made."),
+        ))
+    }
+}
 use crate::store::{
     self, LookConfig, LookTemplate, LookTemplateInput, PdfTemplate, PdfTemplateInput,
 };
@@ -244,6 +258,7 @@ pub async fn preview_pdf_template(
     Path(page_size): Path<String>,
     Json(input): Json<DesignPreviewInput>,
 ) -> Result<twb_core::axum::response::Response> {
+    require_prices(&c, "design preview")?;
     let size = store::checked_page_size(&page_size)?;
     let text = design_text(Some(&input.template_json));
     let bytes = render::render_design_preview(&c.app, &size, &text, input.invoice_id).await?;
@@ -280,6 +295,7 @@ pub async fn preview_look(
     c: Ctx,
     Json(input): Json<LookPreviewInput>,
 ) -> Result<twb_core::axum::response::Response> {
+    require_prices(&c, "look preview")?;
     let size = input
         .size
         .or(input.page_size)
@@ -480,6 +496,7 @@ pub async fn preview_html_source(
     c: Ctx,
     Json(input): Json<HtmlSourceInput>,
 ) -> Result<Json<HtmlPreviewReply>> {
+    require_prices(&c, "template preview")?;
     let html = render::preview_source_html(
         &c.app,
         input.html.as_deref().unwrap_or(""),
@@ -493,6 +510,7 @@ pub async fn preview_html_source(
 
 /// Build the PDF of a template source in strict mode (old preview.pdf).
 pub async fn preview_html_pdf(c: Ctx, Json(input): Json<HtmlSourceInput>) -> Result<Response> {
+    require_prices(&c, "template preview")?;
     let size = input.size.unwrap_or_else(|| "A4".to_owned());
     let bytes = render::preview_source_pdf(
         &c.app,

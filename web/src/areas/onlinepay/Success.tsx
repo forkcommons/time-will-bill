@@ -7,10 +7,10 @@ export default function PaymentSuccess() {
   const invoicePath = `/invoices/${Number.isFinite(id) && id > 0 ? id : invoice_id}`;
   return (
     <Stack gap="large">
-      <PageHead title={t("Payment processed successfully.")} />
+      <PageHead title={t("Payment is being confirmed.")} />
       <Card>
         <Stack>
-          <p>{t("Thank you. The payment was received and the invoice shows it.")}</p>
+          <p>{t("Thank you. Your payment is waiting for confirmation. The invoice shows it as paid when the payment is confirmed.")}</p>
           <div>
             <LinkButton to={invoicePath} variant="primary">{t("Open invoice")}</LinkButton>
           </div>

@@ -73,29 +73,73 @@ pub async fn list(
     Ok(Json(out))
 }
 
-#[derive(Debug, Deserialize)]
-struct CreateInput {
-    invoice_id: Option<i64>,
-    amount: Option<Dec4>,
-    currency: Option<String>,
-    payment_date: Option<Date>,
-    method: Option<String>,
-    reference: Option<String>,
-    notes: Option<String>,
-    status: Option<String>,
-    gateway_transaction_id: Option<String>,
-    gateway_fee: Option<Dec4>,
+fn int_field(object: &Map<String, Value>, field: &'static str) -> Result<Option<i64>> {
+    match object.get(field) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Number(n)) => n
+            .as_i64()
+            .map(Some)
+            .ok_or_else(|| Error::field(field, "Enter a whole number.")),
+        Some(Value::String(text)) => {
+            let text = text.trim();
+            if text.is_empty() {
+                Ok(None)
+            } else {
+                text.parse::<i64>()
+                    .map(Some)
+                    .map_err(|_| Error::field(field, "Enter a whole number."))
+            }
+        }
+        Some(_) => Err(Error::field(field, "Enter a whole number.")),
+    }
+}
+
+fn opt_dec_field(object: &Map<String, Value>, field: &'static str) -> Result<Option<Dec4>> {
+    match object.get(field) {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => serde_json::from_value::<Dec4>(value.clone())
+            .map(Some)
+            .map_err(|_| Error::field(field, "Invalid amount")),
+    }
+}
+
+fn opt_text_field(object: &Map<String, Value>, field: &'static str) -> Result<Option<String>> {
+    match object.get(field) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(text)) => Ok(Some(text.clone())),
+        Some(_) => Err(Error::field(field, "Invalid value.")),
+    }
+}
+
+fn opt_date_field(object: &Map<String, Value>, field: &'static str) -> Result<Option<Date>> {
+    match object.get(field) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(text)) => {
+            let text = text.trim();
+            if text.is_empty() {
+                Ok(None)
+            } else {
+                Date::parse(text)
+                    .map(Some)
+                    .map_err(|_| Error::field(field, "Invalid payment date"))
+            }
+        }
+        Some(_) => Err(Error::field(field, "Invalid payment date")),
+    }
 }
 
 pub async fn create(c: Ctx, Json(body): Json<Value>) -> Result<(StatusCode, Json<Value>)> {
     let user = c.user()?;
-    let input: CreateInput = serde_json::from_value(body)
-        .map_err(|e| Error::field("amount", format!("Invalid value: {e}")))?;
+    let object = body
+        .as_object()
+        .ok_or_else(|| Error::invalid("The body must be a JSON object."))?;
+    let invoice_id = int_field(object, "invoice_id")?;
+    let amount = opt_dec_field(object, "amount")?;
     let mut missing = Vec::new();
-    if input.invoice_id.is_none() {
+    if invoice_id.is_none() {
         missing.push("invoice_id");
     }
-    if input.amount.is_none() {
+    if amount.is_none() {
         missing.push("amount");
     }
     if !missing.is_empty() {
@@ -105,18 +149,18 @@ pub async fn create(c: Ctx, Json(body): Json<Value>) -> Result<(StatusCode, Json
         }
         return Err(error);
     }
-    let invoice_id = input.invoice_id.unwrap_or_default();
+    let invoice_id = invoice_id.unwrap_or_default();
     let new = store::NewPayment {
         invoice_id,
-        amount: input.amount.unwrap_or(Dec4::ZERO),
-        currency: input.currency,
-        payment_date: input.payment_date,
-        method: input.method,
-        reference: input.reference,
-        notes: input.notes,
-        status: input.status,
-        gateway_transaction_id: input.gateway_transaction_id,
-        gateway_fee: input.gateway_fee,
+        amount: amount.unwrap_or(Dec4::ZERO),
+        currency: opt_text_field(object, "currency")?,
+        payment_date: opt_date_field(object, "payment_date")?,
+        method: opt_text_field(object, "method")?,
+        reference: opt_text_field(object, "reference")?,
+        notes: opt_text_field(object, "notes")?,
+        status: opt_text_field(object, "status")?,
+        gateway_transaction_id: opt_text_field(object, "gateway_transaction_id")?,
+        gateway_fee: opt_dec_field(object, "gateway_fee")?,
         received_by: None,
     };
     let created = c
@@ -250,15 +294,9 @@ pub async fn refund(
         .map(str::to_owned);
     let id_for_read = id;
     let user_for_read = user.clone();
-    let (payment, maybe_gateway) = c
+    let maybe_gateway = c
         .read(move |r| {
             let (payment, _inv) = store::visible(r, &user_for_read, id_for_read)?;
-            if payment.status == "refunded" {
-                return Err(Error::conflict("This payment has already been refunded"));
-            }
-            if payment.status != "completed" {
-                return Err(Error::conflict("Only completed payments can be refunded"));
-            }
             let gateway = match payment.gateway_transaction_id.as_deref() {
                 Some(txn) if !txn.trim().is_empty() => match payment.method.as_deref() {
                     Some(provider) if !provider.trim().is_empty() => {
@@ -268,18 +306,23 @@ pub async fn refund(
                 },
                 _ => None,
             };
-            Ok((payment, gateway))
+            Ok(gateway)
         })
         .await?;
-    if let Some((gw, config)) = &maybe_gateway {
-        gateway::provider_refund(&c.app, gw, config, &payment, reason.as_deref()).await?;
-    }
+    // The status moves to refunded inside one write transaction, so a second click finds it.
+    let user_for_tx = user.clone();
     let payment = c
         .write(move |tx| {
-            store::visible(tx, &user, id)?;
+            let (current, _inv) = store::visible(tx, &user_for_tx, id)?;
+            if current.status == "refunded" {
+                return Err(Error::conflict("This payment has already been refunded"));
+            }
+            if current.status != "completed" {
+                return Err(Error::conflict("Only completed payments can be refunded"));
+            }
             store::update(
                 tx,
-                &user,
+                &user_for_tx,
                 id,
                 store::PaymentChange {
                     status: Some("refunded".into()),
@@ -288,6 +331,38 @@ pub async fn refund(
             )
         })
         .await?;
+    if let Some((gw, config)) = &maybe_gateway
+        && let Err(error) =
+            gateway::provider_refund(&c.app, gw, config, &payment, reason.as_deref()).await
+    {
+        // The provider refused: put the payment back and tell the caller.
+        let user_for_revert = user.clone();
+        let revert = c
+            .write(move |tx| {
+                let current = store::get(tx, id)?;
+                if current.status == "refunded" {
+                    store::update(
+                        tx,
+                        &user_for_revert,
+                        id,
+                        store::PaymentChange {
+                            status: Some("completed".into()),
+                            ..store::PaymentChange::default()
+                        },
+                    )
+                } else {
+                    Ok(current)
+                }
+            })
+            .await;
+        if let Err(revert_error) = revert {
+            return Err(Error::internal(format!(
+                "{}; the payment could not be put back: {}",
+                error.message, revert_error.message
+            )));
+        }
+        return Err(error);
+    }
     Ok(Json(json!({
         "success": true,
         "message": "Payment refunded successfully",
@@ -374,16 +449,29 @@ pub async fn bulk_status(c: Ctx, Json(body): Json<Value>) -> Result<Json<Value>>
 
 #[derive(Debug, Deserialize)]
 pub struct StatsQuery {
+    status: Option<String>,
+    method: Option<String>,
     date_from: Option<String>,
     date_to: Option<String>,
+    invoice_id: Option<i64>,
 }
 
 pub async fn stats(c: Ctx, Query(q): Query<StatsQuery>) -> Result<Json<report::PaymentStats>> {
     let user = c.user()?;
-    let from = date_of(q.date_from.as_deref());
-    let to = date_of(q.date_to.as_deref());
+    let asked = ListFilter {
+        status: q.status,
+        method: q.method,
+        date_from: date_of(q.date_from.as_deref()),
+        date_to: date_of(q.date_to.as_deref()),
+        invoice_id: q.invoice_id,
+    };
     let stats = c
-        .read(move |r| report::payment_stats(r, &user, from, to))
+        .read(move |r| {
+            if let Some(invoice_id) = asked.invoice_id {
+                store::invoice_for(r, &user, invoice_id)?;
+            }
+            report::payment_stats(r, &user, &asked)
+        })
         .await?;
     Ok(Json(stats))
 }
@@ -418,7 +506,7 @@ pub struct DaysQuery {
 
 pub async fn payments_over_time(c: Ctx, Query(q): Query<DaysQuery>) -> Result<Json<Value>> {
     let user = c.user()?;
-    let days = q.days.unwrap_or(30);
+    let days = q.days.unwrap_or(30).clamp(1, 3650);
     let value = c
         .read(move |r| report::payments_over_time(r, &user, days))
         .await?;
@@ -427,7 +515,7 @@ pub async fn payments_over_time(c: Ctx, Query(q): Query<DaysQuery>) -> Result<Js
 
 pub async fn payments_by_status(c: Ctx, Query(q): Query<DaysQuery>) -> Result<Json<Value>> {
     let user = c.user()?;
-    let days = q.days.unwrap_or(30);
+    let days = q.days.unwrap_or(30).clamp(1, 3650);
     let value = c
         .read(move |r| report::payments_by_status(r, &user, days))
         .await?;
@@ -436,7 +524,7 @@ pub async fn payments_by_status(c: Ctx, Query(q): Query<DaysQuery>) -> Result<Js
 
 pub async fn payments_by_method(c: Ctx, Query(q): Query<DaysQuery>) -> Result<Json<Value>> {
     let user = c.user()?;
-    let days = q.days.unwrap_or(30);
+    let days = q.days.unwrap_or(30).clamp(1, 3650);
     let value = c
         .read(move |r| report::payments_by_method(r, &user, days))
         .await?;
@@ -445,7 +533,7 @@ pub async fn payments_by_method(c: Ctx, Query(q): Query<DaysQuery>) -> Result<Js
 
 pub async fn payment_summary(c: Ctx, Query(q): Query<DaysQuery>) -> Result<Json<Value>> {
     let user = c.user()?;
-    let days = q.days.unwrap_or(30);
+    let days = q.days.unwrap_or(30).clamp(1, 3650);
     let value = c
         .read(move |r| report::payment_summary(r, &user, days))
         .await?;
@@ -454,7 +542,7 @@ pub async fn payment_summary(c: Ctx, Query(q): Query<DaysQuery>) -> Result<Json<
 
 pub async fn revenue_vs_payments(c: Ctx, Query(q): Query<DaysQuery>) -> Result<Json<Value>> {
     let user = c.user()?;
-    let days = q.days.unwrap_or(30);
+    let days = q.days.unwrap_or(30).clamp(1, 3650);
     let value = c
         .read(move |r| report::revenue_vs_payments(r, &user, days))
         .await?;

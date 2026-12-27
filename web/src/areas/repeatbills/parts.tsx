@@ -23,6 +23,27 @@ export function frequencyOptions() {
   return FREQUENCIES.map((value) => ({ value, label: frequencyLabel(value) }));
 }
 
+export function billStatusLabel(status: string): string {
+  switch (status) {
+    case "draft":
+      return t("Draft");
+    case "issued":
+      return t("Issued");
+    case "sent":
+      return t("Sent");
+    case "overdue":
+      return t("Overdue");
+    case "paid":
+      return t("Paid");
+    case "cancelled":
+      return t("Cancelled");
+    case "written_off":
+      return t("Written off");
+    default:
+      return status;
+  }
+}
+
 export function StatusBadge({ active }: { active: boolean }) {
   return <Badge tone={active ? "good" : "neutral"}>{active ? t("Active") : t("Inactive")}</Badge>;
 }

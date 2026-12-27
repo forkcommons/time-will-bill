@@ -313,7 +313,7 @@ async fn a_full_credit_cancels_a_paid_bill_too() {
 }
 
 #[tokio::test]
-async fn a_credit_note_can_be_issued_changed_and_deleted() {
+async fn a_draft_credit_note_can_be_changed_and_deleted_but_an_issued_one_cannot() {
     let app = app().await;
     let admin = app.admin().await;
     let invoice = sent_bill(
@@ -337,6 +337,22 @@ async fn a_credit_note_can_be_issued_changed_and_deleted() {
     )
     .await;
     let cn_id = id(&reply["credit_note"]);
+    // A draft can be changed: the sums follow.
+    let changed = admin
+        .patch(
+            &format!("{BASE}/{cn_id}"),
+            json!({ "reason": "Changed", "tax_rate": "5" }),
+        )
+        .await;
+    assert_eq!(changed.status, 200, "{}", changed.json);
+    assert_eq!(changed.json["credit_note"]["reason"], "Changed");
+    assert_eq!(num(&changed.json["credit_note"]["tax_amount"]), 5.0);
+    assert_eq!(num(&changed.json["credit_note"]["total_amount"]), 105.0);
+    // Wrong tax rate is refused.
+    let bad = admin
+        .patch(&format!("{BASE}/{cn_id}"), json!({ "tax_rate": "-1" }))
+        .await;
+    assert_eq!(bad.status, 400, "{}", bad.json);
     let issued = admin
         .post(&format!("{BASE}/{cn_id}/issue"), json!({}))
         .await;
@@ -349,32 +365,39 @@ async fn a_credit_note_can_be_issued_changed_and_deleted() {
         .await;
     assert_eq!(again.status, 200, "{}", again.json);
     assert_eq!(again.json["credit_note"]["status"], "issued");
-    // Change the tax rate: the sums follow.
+    // An issued credit note is neither changed nor deleted.
     let changed = admin
-        .patch(
-            &format!("{BASE}/{cn_id}"),
-            json!({ "reason": "Changed", "tax_rate": "20" }),
-        )
+        .patch(&format!("{BASE}/{cn_id}"), json!({ "reason": "Too late" }))
         .await;
-    assert_eq!(changed.status, 200, "{}", changed.json);
-    assert_eq!(changed.json["credit_note"]["reason"], "Changed");
-    assert_eq!(num(&changed.json["credit_note"]["tax_amount"]), 20.0);
-    assert_eq!(num(&changed.json["credit_note"]["total_amount"]), 120.0);
-    // Wrong tax rate is refused.
-    let bad = admin
-        .patch(&format!("{BASE}/{cn_id}"), json!({ "tax_rate": "-1" }))
-        .await;
-    assert_eq!(bad.status, 400, "{}", bad.json);
+    assert_eq!(changed.status, 409, "{}", changed.json);
+    let deleted = admin.delete(&format!("{BASE}/{cn_id}")).await;
+    assert_eq!(deleted.status, 409, "{}", deleted.json);
+    assert_eq!(admin.get(&format!("{BASE}/{cn_id}")).await.status, 200);
     // List shows it.
     let list = admin.get(&format!("{BASE}?invoice_id={invoice}")).await;
     assert_eq!(list.status, 200, "{}", list.json);
     assert_eq!(list.json["pagination"]["total"], 1);
     assert_eq!(list.json["credit_notes"][0]["id"], cn_id);
-    let deleted = admin.delete(&format!("{BASE}/{cn_id}")).await;
+
+    // A draft amount credit note can be deleted.
+    let other = sent_bill(
+        &admin,
+        json!({
+            "client_id": 1,
+            "tax_rate": "0",
+            "lines": [{ "description": "Work", "quantity": "1", "unit_price": "50" }],
+        }),
+    )
+    .await;
+    let (_, draft) = credit(
+        &admin,
+        json!({ "invoice_id": other, "kind": "amount", "amount": "10", "auto_issue": false }),
+    )
+    .await;
+    let draft_id = id(&draft["credit_note"]);
+    let deleted = admin.delete(&format!("{BASE}/{draft_id}")).await;
     assert_eq!(deleted.status, 200, "{}", deleted.json);
-    assert_eq!(admin.get(&format!("{BASE}/{cn_id}")).await.status, 404);
-    let list = admin.get(BASE).await;
-    assert_eq!(list.json["pagination"]["total"], 0);
+    assert_eq!(admin.get(&format!("{BASE}/{draft_id}")).await.status, 404);
 }
 
 #[tokio::test]

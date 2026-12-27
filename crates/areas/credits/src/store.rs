@@ -197,11 +197,16 @@ pub fn page(
         from: "credit_notes c JOIN invoices i ON i.id = c.invoice_id",
         sort: &[
             ("number", "c.credit_number"),
+            ("credit_number", "c.credit_number"),
             ("created", "c.created_at"),
             ("status", "c.status"),
             ("invoice", "i.invoice_number"),
+            ("issue_date", "c.issue_date"),
         ],
-        price_sort: &[("total", "c.total_amount")],
+        price_sort: &[
+            ("total", "c.total_amount"),
+            ("total_amount", "c.total_amount"),
+        ],
         cost_sort: &[],
         default_sort: "-created",
         search: &[
@@ -337,6 +342,16 @@ fn billed_lines(r: &Reader, inv: &Invoice) -> Result<Vec<BilledLine>> {
         }
     }
     Ok(out)
+}
+
+/// The total of every credit note of a bill (draft ones too).
+fn credited_amount(r: &Reader, invoice_id: i64) -> Result<Dec4> {
+    let value: Dec4 = r.query_row(
+        "SELECT coalesce(sum(total_amount), 0) FROM credit_notes WHERE invoice_id = ?1",
+        [invoice_id],
+        |x| x.get(0),
+    )?;
+    Ok(value)
 }
 
 /// How much of one bill line is already credited on this bill (draft credit notes too).
@@ -564,6 +579,12 @@ pub fn create(tx: &Tx, user: &User, new: NewCreditNote) -> Result<CreditNoteView
             return Err(over_amount());
         }
     }
+    // All credit notes of a bill together never go over its total.
+    let already = credited_amount(tx, inv.id)?;
+    let room = inv.total_amount.round_to(d)?.sub(already)?;
+    if totals.total_amount > room {
+        return Err(over_amount());
+    }
     note.subtotal = totals.subtotal;
     note.tax_amount = totals.tax_amount;
     note.tax2_amount = totals.tax2_amount;
@@ -695,13 +716,31 @@ pub struct Edit {
 
 pub fn update(tx: &Tx, user: &User, id: i64, edit: Edit) -> Result<CreditNoteView> {
     let (before, inv) = visible(tx, user, id)?;
+    if before.status != "draft" {
+        return Err(Error::conflict("An issued credit note cannot be changed."));
+    }
     let d = inv.decimals();
     let mut note = before.clone();
     if let Some(reason) = edit.reason {
         note.reason = reason;
     }
+    let mut amount_changed = false;
     if let Some(amount) = edit.amount {
-        note.amount = amount;
+        if amount <= Dec4::ZERO {
+            return Err(Error::field("amount", "Amount must be greater than zero"));
+        }
+        note.amount = amount.round_to(d)?;
+        amount_changed = true;
+    }
+    if amount_changed {
+        let old_items = items(tx, id)?;
+        // A free amount credit note has one line that carries its amount.
+        if old_items.len() == 1 && old_items[0].invoice_item_id.is_none() {
+            tx.execute(
+                "UPDATE credit_note_items SET unit_price = ?1, total_amount = ?2 WHERE id = ?3",
+                params![note.amount, note.amount, old_items[0].id],
+            )?;
+        }
     }
     let mut taxes_changed = false;
     if let Some(rate) = edit.tax_rate {
@@ -716,7 +755,7 @@ pub fn update(tx: &Tx, user: &User, id: i64, edit: Edit) -> Result<CreditNoteVie
         note.tax2_compound = compound;
         taxes_changed = true;
     }
-    if taxes_changed {
+    if taxes_changed || amount_changed {
         let items = items(tx, id)?;
         let totals = rules::totals_for(&note, &items, None, d)?;
         note.subtotal = totals.subtotal;
@@ -724,6 +763,12 @@ pub fn update(tx: &Tx, user: &User, id: i64, edit: Edit) -> Result<CreditNoteVie
         note.tax2_amount = totals.tax2_amount;
         note.total_amount = totals.total_amount;
         note.amount = totals.total_amount;
+    }
+    // The credit notes of the bill together stay within its total.
+    let others = credited_amount(tx, inv.id)?.sub(before.total_amount)?;
+    let room = inv.total_amount.round_to(d)?.sub(others)?;
+    if note.total_amount > room {
+        return Err(over_amount());
     }
     note.updated_at = tx.now();
     tx.execute(
@@ -755,6 +800,9 @@ pub fn update(tx: &Tx, user: &User, id: i64, edit: Edit) -> Result<CreditNoteVie
 
 pub fn delete(tx: &Tx, user: &User, id: i64) -> Result<()> {
     let (note, _inv) = visible(tx, user, id)?;
+    if note.status != "draft" {
+        return Err(Error::conflict("An issued credit note cannot be deleted."));
+    }
     tx.execute(
         "DELETE FROM credit_note_items WHERE credit_note_id = ?1",
         [id],

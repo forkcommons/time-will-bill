@@ -38,7 +38,8 @@ pub async fn start_checkout(
     let read = app
         .read(move |r| {
             let invoice = twb_bills::store::get(r, invoice_id)?;
-            let outstanding = twb_bills::calc::open_amount(r, &invoice)?;
+            let open = twb_bills::calc::open_amount(r, &invoice)?;
+            let outstanding = twb_bills::math::owed(invoice.status(), open);
             let gateway = get_checkout_gateway(r, provider_filter.as_deref())?;
             let config = match &gateway {
                 Some(gateway) => twb_payments::gateway::gateway_config(r, gateway.id)?,
@@ -265,10 +266,11 @@ pub fn apply_completed_webhook(
         .invoice_id
         .ok_or_else(|| Error::invalid("The webhook has no invoice id."))?;
     let invoice: Invoice = twb_bills::store::get(tx, invoice_id)?;
-    if invoice.status == "cancelled" {
-        return Err(Error::conflict(
-            "Invoice is cancelled; payments cannot be recorded on it.",
-        ));
+    if matches!(invoice.status.as_str(), "cancelled" | "written_off") {
+        return Err(Error::conflict(format!(
+            "Invoice is {}; payments cannot be recorded on it.",
+            invoice.status.replace('_', " ")
+        )));
     }
     let transaction_id = webhook.transaction_id.clone().unwrap_or_default();
     let transaction_id = transaction_id.trim();
@@ -302,7 +304,8 @@ pub fn apply_completed_webhook(
     if amount <= Dec4::ZERO {
         return Err(Error::invalid("The payment amount is not valid."));
     }
-    let outstanding = twb_bills::calc::open_amount(tx, &invoice)?;
+    let open = twb_bills::calc::open_amount(tx, &invoice)?;
+    let outstanding = twb_bills::math::owed(invoice.status(), open);
     if amount > outstanding {
         return Err(Error::invalid(
             "The payment amount is more than the invoice outstanding balance.",
@@ -358,6 +361,32 @@ pub async fn capture_paypal_return(
 ) -> Result<WebhookOutcome> {
     if !gateway.provider.trim().eq_ignore_ascii_case("paypal") {
         return Ok(WebhookOutcome::failed(400, "Not a PayPal gateway"));
+    }
+    // The bill is the one the order was made for, never an id taken from the address. PayPal is
+    // asked first, so that no money is taken for an order of another bill.
+    let order = paypal::show_order(app, config, gateway.is_test_mode, order_id).await?;
+    if !order.ok {
+        return Ok(WebhookOutcome::failed(
+            502,
+            order
+                .message
+                .unwrap_or_else(|| "The PayPal order was not found".to_owned()),
+        ));
+    }
+    match paypal::order_invoice(&order.data) {
+        None => {
+            return Ok(WebhookOutcome::failed(
+                400,
+                "The PayPal order has no invoice reference.",
+            ));
+        }
+        Some(id) if id != invoice_id => {
+            return Ok(WebhookOutcome::failed(
+                400,
+                "The PayPal order belongs to another invoice.",
+            ));
+        }
+        Some(_) => {}
     }
     let capture = paypal::capture_order(app, config, gateway.is_test_mode, order_id).await?;
     if !capture.ok {

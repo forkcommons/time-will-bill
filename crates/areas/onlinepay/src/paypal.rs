@@ -174,6 +174,16 @@ pub struct CaptureOutcome {
     pub data: Value,
 }
 
+/// `GET /v2/checkout/orders/{id}`: the order as PayPal knows it, before any money is taken.
+pub async fn show_order(
+    app: &App,
+    config: &Value,
+    is_test_mode: bool,
+    order_id: &str,
+) -> Result<CaptureOutcome> {
+    order_call(app, config, is_test_mode, order_id, false).await
+}
+
 /// Old `PayPalProvider.capture_order`.
 pub async fn capture_order(
     app: &App,
@@ -181,42 +191,58 @@ pub async fn capture_order(
     is_test_mode: bool,
     order_id: &str,
 ) -> Result<CaptureOutcome> {
+    order_call(app, config, is_test_mode, order_id, true).await
+}
+
+/// The bill an order was made for. `create_order` sets both numbers; PayPal gives back
+/// `custom_id` in the purchase unit or in its capture, and `reference_id` in the purchase unit.
+pub fn order_invoice(order: &Value) -> Option<i64> {
+    let unit = order.get("purchase_units")?.as_array()?.first()?;
+    id_field(unit.get("custom_id"))
+        .or_else(|| id_field(unit.pointer("/payments/captures/0/custom_id")))
+        .or_else(|| id_field(unit.get("reference_id")))
+}
+
+async fn order_call(
+    app: &App,
+    config: &Value,
+    is_test_mode: bool,
+    order_id: &str,
+    capture: bool,
+) -> Result<CaptureOutcome> {
+    let refused = |message: String| CaptureOutcome {
+        ok: false,
+        message: Some(message),
+        data: Value::Null,
+    };
     let Some(token) = access_token(app, config, is_test_mode).await? else {
-        return Ok(CaptureOutcome {
-            ok: false,
-            message: Some("PayPal credentials not configured".to_owned()),
-            data: Value::Null,
-        });
+        return Ok(refused("PayPal credentials not configured".to_owned()));
     };
     let order_id = order_id.trim();
     if !safe_id(order_id) {
-        return Ok(CaptureOutcome {
-            ok: false,
-            message: Some("Invalid PayPal order id".to_owned()),
-            data: Value::Null,
-        });
+        return Ok(refused("Invalid PayPal order id".to_owned()));
     }
     let url = format!(
-        "{}/v2/checkout/orders/{order_id}/capture",
+        "{}/v2/checkout/orders/{order_id}",
         api_base(config, is_test_mode)
     );
-    let request = http::Request::post(url)
-        .header("authorization", format!("Bearer {token}"))
-        .header("prefer", "return=representation")
-        .json(&json!({}))?;
+    let bearer = format!("Bearer {token}");
+    let request = if capture {
+        http::Request::post(format!("{url}/capture"))
+            .header("authorization", bearer)
+            .header("prefer", "return=representation")
+            .json(&json!({}))?
+    } else {
+        http::Request::get(url).header("authorization", bearer)
+    };
     let reply = app.send(request).await?;
     if !reply.ok() {
-        return Ok(CaptureOutcome {
-            ok: false,
-            message: Some(reply.text()),
-            data: Value::Null,
-        });
+        return Ok(refused(reply.text()));
     }
-    let data: Value = reply.json()?;
     Ok(CaptureOutcome {
         ok: true,
         message: None,
-        data,
+        data: reply.json()?,
     })
 }
 

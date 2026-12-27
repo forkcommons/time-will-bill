@@ -41,7 +41,7 @@ export default function PayInvoice() {
         <Facts
           items={[
             [t("Invoice Number"), <Data>#{invoice.display_number}</Data>],
-            [t("Amount Due"), <Money value={invoice.total_amount} currency={invoice.currency_code} />],
+            [t("Amount Due"), <Money value={invoice.outstanding} currency={invoice.currency_code} />],
             [t("Due Date"), <DateText value={invoice.due_date} />],
           ]}
         />
@@ -66,7 +66,7 @@ export default function PayInvoice() {
             </p>
             <div className="row end">
               <Button onClick={() => void navigate(back.to)}>{t("Cancel")}</Button>
-              <Button variant="primary" disabled={starting} onClick={() => void start()}>
+              <Button variant="primary" disabled={starting || invoice.outstanding <= 0 || invoice.status === "cancelled" || invoice.status === "written_off"} onClick={() => void start()}>
                 {t("Continue to Payment")}
               </Button>
             </div>
