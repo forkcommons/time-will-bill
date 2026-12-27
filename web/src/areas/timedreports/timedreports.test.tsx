@@ -95,9 +95,9 @@ it("creates a schedule from a saved view and refuses an empty form", async () =>
   fireEvent.click(screen.getByRole("button", { name: "Create Schedule" }));
   expect((await screen.findAllByText("Please fill in this field.")).length).toBeGreaterThan(0);
 
-  fireEvent.change(screen.getByLabelText(/Report View/), { target: { value: "1" } });
+  fireEvent.change(screen.getByRole("combobox", { name: /Report View/ }), { target: { value: "1" } });
   fireEvent.change(screen.getByLabelText(/Email Recipients/), { target: { value: "me@example.test" } });
-  fireEvent.change(screen.getByLabelText(/Frequency/), { target: { value: "weekly" } });
+  fireEvent.change(screen.getByRole("combobox", { name: /Frequency/ }), { target: { value: "weekly" } });
   fireEvent.click(screen.getByRole("button", { name: "Create Schedule" }));
   expect(await screen.findByText("Scheduled report created successfully.")).toBeTruthy();
   expect(await screen.findByText("List page")).toBeTruthy();

@@ -9,6 +9,7 @@ import {
   Data,
   ErrorBox,
   Facts,
+  HelpBox,
   Grid,
   HeatMap,
   Hours,
@@ -125,7 +126,20 @@ export default function Productivity() {
         title={t("My productivity")}
         sub={t("Your personal time tracking patterns, focus, and streaks.")}
         back={{ to: "/", label: t("Dashboard") }}
-        actions={<Button onClick={() => void query.refetch()}>{t("Refresh")}</Button>}
+        actions={
+          <Row>
+            <HelpBox
+              title={t("Analytics Help")}
+              points={[
+                t("Overview shows the patterns in your tracked time."),
+                t("Trends show how your time changes over time."),
+                t("Project analytics shows where your time goes."),
+                t("Productivity shows your own numbers."),
+              ]}
+            />
+            <Button onClick={() => void query.refetch()}>{t("Refresh")}</Button>
+          </Row>
+        }
       />
       <ErrorBox error={query.error} retry={() => void query.refetch()} />
       {query.isPending && <Loading />}

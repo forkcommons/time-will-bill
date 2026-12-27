@@ -23,7 +23,7 @@ const cadences = (): Field["options"] => [
   { value: "daily", label: t("Daily") },
   { value: "weekly", label: t("Weekly") },
   { value: "monthly", label: t("Monthly") },
-  { value: "custom-cron", label: t("Custom (Cron)") },
+  { value: "custom-cron", label: t("Chosen days and time") },
 ];
 
 const modes = (): Field["options"] => [
@@ -31,6 +31,33 @@ const modes = (): Field["options"] => [
   { value: "mapping", label: t("Per value: from Salesman Email Mappings") },
   { value: "template", label: t("Per value: from an email template") },
 ];
+
+const days = (): Field["options"] => [
+  { value: "1", label: t("Monday") },
+  { value: "2", label: t("Tuesday") },
+  { value: "3", label: t("Wednesday") },
+  { value: "4", label: t("Thursday") },
+  { value: "5", label: t("Friday") },
+  { value: "6", label: t("Saturday") },
+  { value: "0", label: t("Sunday") },
+];
+
+const hours = (): Field["options"] =>
+  Array.from({ length: 24 }, (_, hour) => ({
+    value: String(hour),
+    label: `${String(hour).padStart(2, "0")}:00`,
+  }));
+
+const ALL_DAYS = ["1", "2", "3", "4", "5", "6", "0"];
+
+/** The cron line for the chosen days and hour (the API keeps the cron form). */
+export function cronOf(chosenDays: string[], hour: string): string {
+  const unique = [...new Set(chosenDays.filter((day) => ALL_DAYS.includes(day)))];
+  const order = ALL_DAYS.filter((day) => unique.includes(day));
+  const weekday = order.length === 0 || order.length === ALL_DAYS.length ? "*" : order.join(",");
+  const h = Math.max(0, Math.min(23, Number(hour) || 0));
+  return `0 ${h} * * ${weekday}`;
+}
 
 export default function CreateScheduledReport() {
   const navigate = useNavigate();
@@ -49,6 +76,7 @@ export default function CreateScheduledReport() {
       required: true,
       options: list.map((v) => ({ value: String(v.id), label: v.name })),
       help: t("Select a saved report view to schedule"),
+      tip: t("Pick the report you want to send at the chosen time."),
     },
     {
       name: "recipients",
@@ -58,13 +86,38 @@ export default function CreateScheduledReport() {
       placeholder: t("name@example.test, other@example.test"),
       help: t("Enter one or more email addresses, separated by commas. When using Mapping or Template, these are the fallback recipients."),
     },
-    { name: "cadence", label: t("Frequency"), type: "choice", required: true, options: cadences() },
     {
-      name: "cron",
-      label: t("Cron Expression"),
-      type: "text",
-      placeholder: "0 8 * * *",
-      help: t("Cron format: minute hour day month weekday"),
+      name: "cadence",
+      label: t("Frequency"),
+      type: "choice",
+      required: true,
+      options: cadences(),
+      helpBox: {
+        title: t("When the report is sent"),
+        points: [
+          t("Daily sends the report every day at 08:00."),
+          t("Weekly sends it every Monday at 08:00."),
+          t("Monthly sends it on the first day of each month at 08:00."),
+          t("Chosen days and time sends it on the days and at the hour you pick."),
+        ],
+      },
+    },
+    {
+      name: "days",
+      label: t("Days"),
+      type: "multi",
+      required: true,
+      options: days(),
+      help: t("Choose the days when the report is sent."),
+      showIf: (v) => v.cadence === "custom-cron",
+    },
+    {
+      name: "hour",
+      label: t("Hour"),
+      type: "choice",
+      required: true,
+      options: hours(),
+      help: t("The report is sent at this hour in the time zone of the office."),
       showIf: (v) => v.cadence === "custom-cron",
     },
     {
@@ -84,8 +137,8 @@ export default function CreateScheduledReport() {
       name: "custom_field_name",
       label: t("Custom Field Name"),
       type: "text",
-      placeholder: "salesman",
-      help: t("The custom field of the client to split on (for example salesman)."),
+      placeholder: t("For example, salesman"),
+      help: t("The custom field of the client to split on."),
       showIf: (v) => Boolean(v.split_by_custom_field),
     },
     {
@@ -99,18 +152,21 @@ export default function CreateScheduledReport() {
       name: "recipient_email_template",
       label: t("Recipient email template"),
       type: "text",
-      placeholder: "{value}@example.test",
+      placeholder: t("name@example.test"),
       help: t("Use {value} for the value, or {value_lower} for it in small letters."),
       showIf: (v) => Boolean(v.split_by_custom_field) && v.email_distribution_mode === "template",
     },
   ];
 
   const save = async (values: Values) => {
+    const cadence = String(values.cadence);
+    const chosenDays = Array.isArray(values.days) ? values.days.map(String) : [];
+    const cron = cadence === "custom-cron" ? cronOf(chosenDays, String(values.hour ?? "8")) : null;
     await api.post(SCHEDULES, {
       saved_view_id: Number(values.saved_view_id),
       recipients: values.recipients,
-      cadence: values.cadence,
-      cron: values.cron ?? null,
+      cadence,
+      cron,
       timezone: null,
       split_by_custom_field: Boolean(values.split_by_custom_field),
       custom_field_name: values.custom_field_name ?? null,
@@ -146,12 +202,16 @@ export default function CreateScheduledReport() {
         <Card>
           <Form
             fields={fields}
-            values={{ cadence: "daily", email_distribution_mode: "single", split_by_custom_field: false }}
+            values={{ cadence: "daily", email_distribution_mode: "single", split_by_custom_field: false, days: ALL_DAYS, hour: "8" }}
             submitLabel={t("Create Schedule")}
             cancelLabel={t("Cancel")}
             onCancel={() => void navigate("/reports/scheduled")}
             onSubmit={save}
-          />
+          >
+            <p className="help">
+              {t("An emailed report shows amounts and costs only when the person who made this schedule may see prices at the moment it is sent.")}
+            </p>
+          </Form>
         </Card>
       )}
     </Stack>

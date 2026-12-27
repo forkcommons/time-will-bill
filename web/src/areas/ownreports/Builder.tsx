@@ -12,6 +12,7 @@ import {
   ErrorBox,
   Form,
   Grid,
+  HelpBox,
   LinkButton,
   Loading,
   PageHead,
@@ -219,7 +220,20 @@ export default function Builder() {
         title={editing ? t("Edit Report") : t("Custom Report Builder")}
         sub={editing ? <Data>{existing.data?.saved_view.name ?? ""}</Data> : t("Create custom reports")}
         back={{ to: "/reports", label: t("Reports") }}
-        actions={<LinkButton to="/reports/builder/saved">{t("Saved Views")}</LinkButton>}
+        actions={
+          <Row>
+            <HelpBox
+              title={t("Reports Help")}
+              points={[
+                t("Pick a date range to narrow the report."),
+                t("Download a report as a PDF or CSV file to share it."),
+                t("Use the filters to show only the rows you need."),
+                t("Charts show your time at a glance."),
+              ]}
+            />
+            <LinkButton to="/reports/builder/saved">{t("Saved Views")}</LinkButton>
+          </Row>
+        }
       />
       <ErrorBox error={options.error} retry={() => void options.refetch()} />
       <Grid min={20}>
