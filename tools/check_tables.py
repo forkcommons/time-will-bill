@@ -240,7 +240,7 @@ def main():
             print(f"{p}: {t} x{count}: {why}")
         return 0
     found = list(cases())
-    used = set()
+    used = {}
     bad = 0
     for rel, line, table, owner, kind in found:
         if allowed(rel, line, table, used):
