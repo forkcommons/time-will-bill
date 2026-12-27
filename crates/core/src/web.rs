@@ -1042,14 +1042,6 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
         }
     }
 
-    // A client door and an office person: which client, asked at every request.
-    let person_client = match &user {
-        Some(person) if matches!(need.rule, Rule::Client) => {
-            Some(person_client(&app, person.id).await?)
-        }
-        _ => None,
-    };
-
     // A person who may not see a price or cost must not set it. A null value leaves the saved
     // value. Only the keys the door `takes` keep a value; any other hidden key with a value that
     // is not what is saved is refused before the handler reads the body.
@@ -1165,6 +1157,14 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
             IdempotencyStart::Proceed => {}
         }
     }
+
+    // A client door and an office person: which client, asked at every request.
+    let person_client = match &user {
+        Some(person) if matches!(need.rule, Rule::Client) => {
+            Some(person_client(&app, person.id).await?)
+        }
+        _ => None,
+    };
 
     let ctx = Ctx {
         app: app.clone(),
