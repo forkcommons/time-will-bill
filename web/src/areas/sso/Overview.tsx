@@ -47,6 +47,11 @@ export default function SsoOverviewPage() {
             [t("Password sign-in"), state(data.includes_local, t("On"), t("Off"))],
           ]}
         />
+        {!data.includes_local && (
+          <p className="muted">
+            {t("With a company sign-in service only, a local password does not sign in. If the sign-in service cannot be reached, an administrator can make a one-time sign-in link on the computer that runs Time Will Bill with the setup-link command. The link works once and signs in one active administrator.")}
+          </p>
+        )}
       </Card>
       <Grid min={18}>
         <Card

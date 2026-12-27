@@ -661,7 +661,7 @@ pub fn area() -> Area {
         })
         .job(Job::every(
             "process_remind_to_log",
-            3600,
+            900,
             store::process_remind_to_log,
         ))
 }

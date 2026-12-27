@@ -29,6 +29,15 @@ struct LdapState {
     bind_password: String,
     users: Vec<TestUser>,
     groups: HashMap<String, Vec<String>>,
+    /// Binds that arrived on a connection before StartTLS upgraded it.
+    cleartext_binds: usize,
+}
+
+fn message_op_tag(content: &[u8]) -> Option<u8> {
+    let mut cursor = Cursor::new(content);
+    let _id = cursor.int().ok()?;
+    let (tag, _) = cursor.tlv().ok()?;
+    Some(tag)
 }
 
 impl LdapState {
@@ -370,10 +379,16 @@ async fn handle_plain(
     state: Arc<Mutex<LdapState>>,
     tls: Option<TlsAcceptor>,
 ) -> std::io::Result<()> {
+    let refuse_plain_bind = tls.is_some();
     loop {
         let Some(content) = read_message(&mut tcp).await? else {
             return Ok(());
         };
+        if refuse_plain_bind && message_op_tag(&content) == Some(0x60) {
+            // A StartTLS server never takes a bind before the TLS upgrade.
+            state.lock().unwrap().cleartext_binds += 1;
+            return Err(std::io::Error::other("clear text bind refused"));
+        }
         let reply = {
             let state = state.lock().unwrap();
             handle_op(&content, &state)?
@@ -491,6 +506,7 @@ fn base_state() -> LdapState {
             },
         ],
         groups,
+        cleartext_binds: 0,
     }
 }
 
@@ -935,7 +951,8 @@ async fn ldap_uses_tls_for_ldaps_and_starttls_and_checks_the_certificate() {
     assert_eq!(result["user_count"], Value::Null);
     assert!(result["message"].as_str().unwrap().contains("LDAP"));
 
-    // Sign-in over StartTLS also works with the CA file.
+    // Sign-in over StartTLS also works with the CA file, and the bind of the person goes over TLS
+    // too: the stand-in refuses a bind that arrives before the upgrade.
     set(&app, "ldap_tls_ca_cert_file", &ca_path).await;
     set(&app, "auth_method", "ldap").await;
     let reply = app
@@ -946,6 +963,27 @@ async fn ldap_uses_tls_for_ldaps_and_starttls_and_checks_the_certificate() {
         )
         .await;
     assert_eq!(reply.status, 200, "{}", reply.text());
+    assert_eq!(
+        starttls.state.lock().unwrap().cleartext_binds,
+        0,
+        "no bind may go out in clear text when StartTLS is set"
+    );
+
+    // StartTLS set but the TLS check fails: stop, never bind in clear text.
+    set(&app, "ldap_tls_ca_cert_file", "").await;
+    let reply = app
+        .anonymous()
+        .post(
+            "/api/v1/auth/ldap",
+            json!({"username": "bob", "password": "pw"}),
+        )
+        .await;
+    assert_eq!(reply.status, 401, "{}", reply.text());
+    assert_eq!(
+        starttls.state.lock().unwrap().cleartext_binds,
+        0,
+        "never go on without TLS when StartTLS is set and fails"
+    );
 }
 
 #[tokio::test]

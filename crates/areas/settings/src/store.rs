@@ -747,6 +747,8 @@ pub async fn process_remind_to_log(app: App) -> Result<()> {
             })?;
             rows.collect::<twb_core::rusqlite::Result<_>>()?
         };
+        let midnight = chrono::NaiveTime::from_hms_opt(0, 0, 0)
+            .ok_or_else(|| Error::internal("midnight"))?;
         for (id, username, full_name, email, timezone, reminder_time) in users {
             let tz = timezone
                 .as_deref()
@@ -754,18 +756,27 @@ pub async fn process_remind_to_log(app: App) -> Result<()> {
                 .unwrap_or(office);
             let local = now.local(tz);
             let hour: u32 = local.format("%H").to_string().parse().unwrap_or(99);
-            let minute: u32 = local.format("%M").to_string().parse().unwrap_or(99);
             let Some((wanted_hour, _)) = rules::parse_time(&reminder_time) else {
                 continue;
             };
-            if hour != wanted_hour || minute >= 30 {
+            // The whole hour counts: the job may run at any minute of it.
+            if hour != wanted_hour {
                 continue;
             }
             let today: Date = now.date_in(tz);
-            let midnight = chrono::NaiveTime::from_hms_opt(0, 0, 0)
-                .ok_or_else(|| Error::internal("midnight"))?;
+            // One mail for a person on a day, also over a clock change or when the wanted time moved.
+            let already: bool = tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM remind_to_log_runs WHERE user_id = ?1 AND local_date = ?2)",
+                params![id, today],
+                |x| x.get(0),
+            )?;
+            if already {
+                continue;
+            }
+            // The local day on a clock change is not 86,400 seconds long: the next local midnight
+            // is the true end of the day.
             let start = Instant::from_local(today, midnight, tz)?;
-            let end = start.add_seconds(86_400);
+            let end = Instant::from_local(today.add_days(1), midnight, tz)?;
             let seconds: i64 = tx.query_row(
                 "SELECT coalesce(sum(duration_seconds), 0) FROM time_entries
                  WHERE user_id = ?1 AND end_time IS NOT NULL AND start_time >= ?2 AND start_time < ?3",

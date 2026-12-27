@@ -93,8 +93,9 @@ fn order_by(sort: Option<&str>) -> Result<String> {
     Ok(format!(" ORDER BY {column} {direction}, t.id DESC"))
 }
 
-/// One page of keys, newest first unless `?sort=` says else.
-pub fn page(r: &Reader, query: &ListQuery) -> Result<Page<ApiTokenRow>> {
+/// One page of keys, newest first unless `?sort=` says else. `hide_admin_owners` hides the keys
+/// of administrators from a person who is not an administrator.
+pub fn page(r: &Reader, query: &ListQuery, hide_admin_owners: bool) -> Result<Page<ApiTokenRow>> {
     let page = query.page.unwrap_or(1).max(1);
     let per_page = query
         .per_page
@@ -102,6 +103,13 @@ pub fn page(r: &Reader, query: &ListQuery) -> Result<Page<ApiTokenRow>> {
         .clamp(1, twb_core::list::MAX_PER_PAGE);
     let mut where_sql = String::from("1=1");
     let mut values: Vec<Sql> = Vec::new();
+    if hide_admin_owners {
+        where_sql.push_str(
+            " AND NOT EXISTS (SELECT 1 FROM users ou WHERE ou.id = t.user_id AND (ou.role = 'admin' OR EXISTS (
+                 SELECT 1 FROM user_roles ur JOIN roles ro ON ro.id = ur.role_id
+                 WHERE ur.user_id = ou.id AND ro.name IN ('admin', 'super_admin'))))",
+        );
+    }
     if let Some(q) = query.q.as_deref().map(str::trim).filter(|q| !q.is_empty()) {
         let like = format!(
             "%{}%",
@@ -185,6 +193,9 @@ pub fn create(tx: &Tx, actor: &User, new: NewToken) -> Result<(ApiTokenRow, Stri
 
 pub fn toggle(tx: &Tx, actor: &User, id: i64) -> Result<ApiTokenRow> {
     let old = get(tx, id)?;
+    if !actor.is_admin && User::load(tx, old.user_id)?.is_some_and(|owner| owner.is_admin) {
+        return Err(Error::forbidden());
+    }
     let active = !old.is_active;
     tx.execute(
         "UPDATE api_tokens SET is_active = ?1 WHERE id = ?2",
@@ -202,6 +213,9 @@ pub fn toggle(tx: &Tx, actor: &User, id: i64) -> Result<ApiTokenRow> {
 
 pub fn delete(tx: &Tx, actor: &User, id: i64) -> Result<()> {
     let old = get(tx, id)?;
+    if !actor.is_admin && User::load(tx, old.user_id)?.is_some_and(|owner| owner.is_admin) {
+        return Err(Error::forbidden());
+    }
     tx.execute("DELETE FROM api_tokens WHERE id = ?1", [id])?;
     tx.log(
         Change::deleted("api_token", id, &old.name)
@@ -345,13 +359,21 @@ pub fn rotate(tx: &Tx, actor: &User, id: i64) -> Result<Rotated> {
     })
 }
 
-/// Active keys that end in the next `days` days, nearest end first.
-pub fn expiring(r: &Reader, days: i64) -> Result<Vec<ApiTokenRow>> {
+/// Active keys that end in the next `days` days, nearest end first. `hide_admin_owners` hides
+/// the keys of administrators from a person who is not an administrator.
+pub fn expiring(r: &Reader, days: i64, hide_admin_owners: bool) -> Result<Vec<ApiTokenRow>> {
     let now = r.now();
     let until = now.add_seconds(days.max(0).saturating_mul(86_400));
+    let hidden = if hide_admin_owners {
+        "AND NOT EXISTS (SELECT 1 FROM users ou WHERE ou.id = t.user_id AND (ou.role = 'admin' OR EXISTS (
+            SELECT 1 FROM user_roles ur JOIN roles ro ON ro.id = ur.role_id
+            WHERE ur.user_id = ou.id AND ro.name IN ('admin', 'super_admin'))))"
+    } else {
+        ""
+    };
     let mut q = r.prepare(&format!(
         "{SELECT} WHERE t.is_active = 1 AND t.expires_at IS NOT NULL
-         AND t.expires_at > ?1 AND t.expires_at <= ?2 ORDER BY t.expires_at, t.id"
+         AND t.expires_at > ?1 AND t.expires_at <= ?2 {hidden} ORDER BY t.expires_at, t.id"
     ))?;
     let rows = q.query_map(params![now, until], |row| read_row(row, now))?;
     Ok(rows.collect::<twb_core::rusqlite::Result<_>>()?)

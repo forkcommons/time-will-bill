@@ -18,7 +18,7 @@ import {
   type Values,
 } from "../../kit";
 import type { EnvConfigOutput, OidcWizardConfig, OidcWizardTestResult, WizardValidation } from "./types/index.ts";
-import { ConfigOutput, FieldErrors, MetadataBlock, oidcFields, ssoApi , Wrap } from "./parts.tsx";
+import { ConfigOutput, FieldErrors, MetadataBlock, oidcFields, ssoApi , useNoneConfirm, Wrap } from "./parts.tsx";
 
 const STEPS = [
   "Basic configuration",
@@ -60,6 +60,7 @@ function toValues(config: OidcWizardConfig): Values {
 export default function OidcWizard() {
   const client = useQueryClient();
   const toast = useToast();
+  const none = useNoneConfirm();
   const [step, setStep] = useState(0);
   const [values, setValues] = useState<Values>({});
   const [tested, setTested] = useState<OidcWizardTestResult | null>(null);
@@ -72,6 +73,7 @@ export default function OidcWizard() {
   const allFields = oidcFields();
   const stepFields = (names: string[]): Field[] => allFields.filter((field) => names.includes(field.name));
   const save = async (input: Values) => {
+    if (input.auth_method !== undefined && !(await none.ask(current.auth_method, input.auth_method))) return false;
     await api.put("/api/v1/settings/sso_oidc", input);
     const merged: Values = { ...current, ...input };
     if (!input.oidc_client_secret) merged.oidc_client_secret = current.oidc_client_secret ?? "";
@@ -81,6 +83,7 @@ export default function OidcWizard() {
       client.invalidateQueries({ queryKey: ["me"] }),
     ]);
     toast(t("Saved"));
+    return true;
   };
   const validate = async (input: Values) => {
     try {
@@ -149,7 +152,7 @@ export default function OidcWizard() {
             onSubmit={async (input) => {
               const ok = await validate({ ...current, ...input });
               if (!ok) return;
-              await save(input);
+              if (!(await save(input))) return;
               setStep(1);
             }}
           >
@@ -199,7 +202,7 @@ export default function OidcWizard() {
             values={current}
             submitLabel={t("Next")}
             onSubmit={async (input) => {
-              await save(input);
+              if (!(await save(input))) return;
               setStep(3);
             }}
             onCancel={() => setStep(1)}
@@ -214,7 +217,7 @@ export default function OidcWizard() {
             values={current}
             submitLabel={t("Next")}
             onSubmit={async (input) => {
-              await save(input);
+              if (!(await save(input))) return;
               setStep(4);
             }}
             onCancel={() => setStep(2)}
@@ -245,6 +248,7 @@ export default function OidcWizard() {
           </Stack>
         )}
       </Card>
+      {none.dialog}
     </Stack>
   );
 }

@@ -979,11 +979,22 @@ pub async fn authenticate(cfg: &LdapConfig, username: &str, password: &str) -> O
     }
     svc.unbind().await;
 
-    // Bind as the person to check the password.
+    // Bind as the person to check the password. StartTLS first when it is set; if the TLS
+    // handshake fails, stop: never send the password in clear text.
     let mut user_conn = match Conn::open(cfg).await {
         Ok(conn) => conn,
         Err(_) => return None,
     };
+    if cfg.use_tls && !cfg.use_ssl {
+        if user_conn.start_tls().await.is_err() {
+            user_conn.unbind().await;
+            return None;
+        }
+        user_conn = match user_conn.upgrade_tls(cfg).await {
+            Ok(conn) => conn,
+            Err(_) => return None,
+        };
+    }
     if user_conn.bind(&user_dn, password).await.is_err() {
         user_conn.unbind().await;
         return None;
