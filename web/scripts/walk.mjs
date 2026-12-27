@@ -491,7 +491,7 @@ const REFUSED = [
   [409, /^\/api\/v1\/focus-sessions\/start$/, /already exists/],
   [400, /^\/api\/v1\/timer\/(pause|stop|adjust|resume)$/, /No active timer/],
   [409, /^\/api\/v1\/timer\/(start|resume\/\d+)$/, /already have an active timer/],
-  [400, /^\/api\/v1\/workday\/(end|break\/start)$/, /No active workday|Start work before/],
+  [400, /^\/api\/v1\/workday\/(end|break\/(start|end))$/, /No active workday|No active break|Start work before/],
   [409, /^\/api\/chat\/channels\/\d+\/leave$/, /only admin/],
   [400, /^\/api\/v1\/roles$/, /name is required/],
   [400, /^\/api\/v1\/timer\/start$/, /project or client must be selected/],
