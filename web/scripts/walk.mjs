@@ -44,8 +44,6 @@ failures.push = (line) => {
 const skippedButtons = [];
 const closedPages = [];
 const quietButtons = [];
-let watched = false;
-let lastClick = "";
 // The menu and top bar are the same on every page: each of their buttons is clicked once per person.
 const clickedFrame = new Set();
 const browser = await chromium.launch();
@@ -243,13 +241,6 @@ async function checkButtons(page, path, way) {
       skippedButtons.push(`${path}: ${label}`);
       continue;
     }
-    if (process.env.TWB_WATCH && office?.ids.project) {
-      const state = await page.request.get(`${base}/api/v1/projects/${office.ids.project}`).then((r) => r.json(), () => null);
-      const now = state?.project?.status ?? state?.status;
-      if (now && now !== "active" && !watched) console.log(`WATCH the project is ${now} before ${path}: ${label}; last click was ${lastClick}`);
-      watched ||= !!now && now !== "active";
-    }
-    lastClick = `${path}: ${label}`;
     if (process.env.TWB_TRACE) console.log(`CLICK ${new Date().toISOString()} ${path}: ${label}`);
     rounds += 1;
     const before = await snapshot(page);
