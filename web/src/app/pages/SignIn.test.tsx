@@ -1,3 +1,4 @@
+import { StrictMode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
@@ -103,11 +104,16 @@ it("signs an administrator in with the one-time link from the setup-link command
   });
   const router = createMemoryRouter([{ path: "*", element: <SignIn /> }], { initialEntries: ["/sign-in"] });
   render(
-    <QueryClientProvider client={new QueryClient()}>
-      <RouterProvider router={router} />
-    </QueryClientProvider>,
+    <StrictMode>
+      <QueryClientProvider client={new QueryClient()}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    </StrictMode>,
   );
   await waitFor(() => expect(posted).toEqual({ code: "one-time-code" }));
+  await waitFor(() =>
+    expect(calls.filter((c) => c.includes("/api/v1/auth/recovery")).length).toBe(1),
+  );
   // The code is taken out of the address bar.
   expect(window.location.hash).not.toContain("recovery");
   expect(calls.some((c) => c.includes("/api/v1/auth/recovery"))).toBe(true);

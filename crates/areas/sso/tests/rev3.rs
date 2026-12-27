@@ -222,7 +222,38 @@ async fn forgot_password_does_not_send_links_when_local_passwords_are_off() {
         .anonymous()
         .post("/api/v1/auth/forgot", json!({"identifier": "member"}))
         .await;
-    assert_eq!(app.mails().await.len(), 1);
+    let mails = app.mails().await;
+    assert_eq!(mails.len(), 1);
+    // A reset link that was mailed before the office turned local passwords off stops working too.
+    let start = mails[0].text.find("/reset-password/").unwrap() + "/reset-password/".len();
+    let token: String = mails[0].text[start..]
+        .chars()
+        .take_while(|c| c.is_ascii_hexdigit())
+        .collect();
+    assert!(!token.is_empty());
+    set(&app, "auth_method", "oidc").await;
+    let checked = app
+        .anonymous()
+        .get(&format!("/api/v1/auth/reset/{token}"))
+        .await;
+    assert_eq!(checked.status, 400, "{}", checked.json);
+    let posted = app
+        .anonymous()
+        .post(
+            &format!("/api/v1/auth/reset/{token}"),
+            json!({"new_password": "a-new-password", "confirm_password": "a-new-password"}),
+        )
+        .await;
+    assert_eq!(posted.status, 400, "{}", posted.json);
+    set(&app, "auth_method", "local").await;
+    let ok = app
+        .anonymous()
+        .post(
+            &format!("/api/v1/auth/reset/{token}"),
+            json!({"new_password": "a-new-password", "confirm_password": "a-new-password"}),
+        )
+        .await;
+    assert_eq!(ok.status, 200, "{}", ok.json);
 }
 
 #[tokio::test]

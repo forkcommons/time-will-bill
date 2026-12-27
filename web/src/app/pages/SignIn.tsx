@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Navigate, useNavigate, useSearchParams } from "react-router";
 import { api, ApiError } from "../../kit/api.ts";
@@ -114,26 +114,23 @@ export default function SignIn() {
   });
   const [recovering, setRecovering] = useState(Boolean(recovery));
   const [recoveryError, setRecoveryError] = useState<string | null>(null);
+  const recoveryStarted = useRef(false);
   useEffect(() => {
-    if (!recovery) return;
-    let cancelled = false;
+    // The link works once: send it once, also when React runs the effect twice in development.
+    if (!recovery || recoveryStarted.current) return;
+    recoveryStarted.current = true;
     (async () => {
       try {
         await api.postOpen("/api/v1/auth/recovery", { code: recovery });
-        if (cancelled) return;
         client.clear();
         await navigate("/", { replace: true });
       } catch (e) {
-        if (cancelled) return;
         setRecoveryError(
           e instanceof Error ? e.message : t("This sign-in link is not valid or has expired. Ask an administrator to make a new one on the computer that runs Time Will Bill."),
         );
         setRecovering(false);
       }
     })();
-    return () => {
-      cancelled = true;
-    };
   }, [recovery, client, navigate]);
   const setup = useQuery({ queryKey: ["setup"], queryFn: () => api.get<{ needed: boolean }>("/api/v1/setup/state") });
   const ready = useOfficeLanguage();
