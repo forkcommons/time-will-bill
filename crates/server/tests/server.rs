@@ -1292,5 +1292,4 @@ async fn setup_link_makes_a_one_time_admin_link_after_setup() {
         .post("/api/v1/auth/recovery", serde_json::json!({"code": code}))
         .await;
     assert_eq!(again.status, 401, "the link works once");
-
 }
