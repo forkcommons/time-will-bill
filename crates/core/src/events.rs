@@ -93,7 +93,8 @@ pub(crate) enum Signal {
 
 /// Whether this person is told. `None`: the session is over, the stream must end.
 pub(crate) fn may_hear(r: &Reader, token: &str, signal: Option<&Signal>) -> Result<Option<bool>> {
-    let Some((user, _)) = auth::session_user(r, token)? else {
+    let Some(auth::SessionWho::User { user, .. }) = auth::session_user(r, token)? else {
+        // A client session (or an ended session) has no office live stream.
         return Ok(None);
     };
     let must_change: bool = r.query_row(
@@ -131,7 +132,7 @@ pub(crate) fn may_hear(r: &Reader, token: &str, signal: Option<&Signal>) -> Resu
             Rule::Permission(p) => user.can(p),
             Rule::AnyPermission(list) => user.can_any(list),
             Rule::AdminOrPermission(p) => user.can(p),
-            Rule::Admin | Rule::Public(_) => false,
+            Rule::Admin | Rule::Public(_) | Rule::Client => false,
         });
     let mut may = uses
         && audience.permission.as_deref().is_none_or(|p| user.can(p))
@@ -150,6 +151,43 @@ pub(crate) fn may_hear(r: &Reader, token: &str, signal: Option<&Signal>) -> Resu
             && audience.client_id.is_none_or(|id| scope.allows_client(id));
     }
     Ok(Some(may))
+}
+
+/// Whether a client of the client portal is told about an event on the portal live stream: the
+/// event belongs to an area with a client door (`Rule::Client`), its module is on, and its audience
+/// is that client alone.
+pub(crate) fn client_may_hear(
+    r: &Reader,
+    client_id: i64,
+    message: &LiveMessage,
+    audience: &Audience,
+) -> Result<bool> {
+    let Some(area) = r.registry().event_areas.get(message.event.as_str()) else {
+        return Ok(false);
+    };
+    if !area.readers.iter().any(|rule| matches!(rule, Rule::Client)) {
+        return Ok(false);
+    }
+    if let Some(module) = area.module {
+        let disabled: String = r.setting("disabled_module_ids")?;
+        let who = modules::Who {
+            is_admin: false,
+            is_super_admin: false,
+            hidden_by_role: &[],
+        };
+        if !modules::is_enabled(
+            module,
+            &serde_json::from_str(&disabled).unwrap_or_default(),
+            &who,
+        ) {
+            return Ok(false);
+        }
+    }
+    if audience.permission.is_some() || audience.user_id.is_some() || audience.project_id.is_some()
+    {
+        return Ok(false);
+    }
+    Ok(audience.client_id == Some(client_id))
 }
 
 /// The waits after a failed try, in seconds: growing from seconds to hours, about two days in all.

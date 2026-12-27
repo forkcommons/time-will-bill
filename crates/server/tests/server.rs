@@ -547,10 +547,19 @@ fn the_doors_that_show_money_without_see_prices_are_the_own_and_approve_doors() 
         "GET /api/v1/client-portal/profile",
         "GET /api/v1/client-portal/projects",
         "GET /api/v1/client-portal/projects/{id}/comments",
-        "GET /api/v1/client-portal/quotes",
-        "GET /api/v1/client-portal/quotes/{id}",
         "GET /api/v1/client-portal/reports",
         "GET /api/v1/client-portal/time-entries",
+        "POST /api/v1/client-portal/approvals/{id}/approve",
+        "POST /api/v1/client-portal/approvals/{id}/reject",
+        "POST /api/v1/client-portal/dashboard/preferences",
+        "POST /api/v1/client-portal/invoices/{id}/checkout",
+        "POST /api/v1/client-portal/issues",
+        "POST /api/v1/client-portal/messages",
+        "POST /api/v1/client-portal/notifications/mark-all-read",
+        "POST /api/v1/client-portal/notifications/{id}/read",
+        "POST /api/v1/client-portal/projects/{id}/comments",
+        "GET /api/v1/client-portal/quotes",
+        "GET /api/v1/client-portal/quotes/{id}",
         "GET /api/v1/expense-categories",
         "GET /api/v1/expense-categories/{id}",
         "GET /api/v1/expenses",
@@ -574,15 +583,6 @@ fn the_doors_that_show_money_without_see_prices_are_the_own_and_approve_doors() 
         "PATCH /api/v1/mileage/{id}",
         "PATCH /api/v1/per-diems/{id}",
         "PATCH /api/v1/project-costs/{id}",
-        "POST /api/v1/client-portal/approvals/{id}/approve",
-        "POST /api/v1/client-portal/approvals/{id}/reject",
-        "POST /api/v1/client-portal/dashboard/preferences",
-        "POST /api/v1/client-portal/invoices/{id}/checkout",
-        "POST /api/v1/client-portal/issues",
-        "POST /api/v1/client-portal/messages",
-        "POST /api/v1/client-portal/notifications/mark-all-read",
-        "POST /api/v1/client-portal/notifications/{id}/read",
-        "POST /api/v1/client-portal/projects/{id}/comments",
         "POST /api/v1/client-portal/quotes/{id}/accept",
         "POST /api/v1/client-portal/quotes/{id}/reject",
         "POST /api/v1/client-portal/quotes/{id}/sign",
@@ -1138,6 +1138,144 @@ fn restore_refuses_while_a_server_uses_the_folder() {
         String::from_utf8_lossy(&done.stderr)
     );
     let _ = std::fs::remove_dir_all(&base);
+}
+
+/// Closed unless opened: a client session is refused with 403 by every door of the program except
+/// the client doors (`Need::client()` / marked open to clients) and sign-out.
+#[tokio::test]
+async fn a_client_session_gets_403_on_every_door_that_does_not_open_to_clients() {
+    use twb_core::rusqlite::params;
+    use twb_core::serde_json::json;
+
+    let app = TestApp::new(twb_server::areas()).await;
+    let _admin = app.admin().await;
+    let hash = twb_core::auth::hash_password("clientpass1").expect("hash");
+    app.write(move |tx| {
+        tx.execute(
+            "INSERT INTO clients (name, email, status, portal_enabled, portal_username,
+                 portal_password_hash, created_at, updated_at)
+             VALUES ('Acme', 'client@example.test', 'active', 1, 'acme-portal', ?1, ?2, ?2)",
+            params![hash, tx.now()],
+        )?;
+        Ok(())
+    })
+    .await;
+    let login = app
+        .anonymous()
+        .post(
+            "/api/v1/client-portal/login",
+            json!({"username": "ACME-PORTAL", "password": "clientpass1"}),
+        )
+        .await;
+    assert_eq!(login.status, 200, "{}", login.json);
+    let cookie = login
+        .headers
+        .get_all("set-cookie")
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .find_map(|text| {
+            text.split(';')
+                .next()?
+                .strip_prefix("twb_session=")
+                .map(str::to_owned)
+        })
+        .expect("a session cookie");
+    let client = app
+        .anonymous()
+        .with_header("cookie", format!("twb_session={cookie}"));
+    // The client doors work for this session.
+    assert_eq!(
+        client.get("/api/v1/client-portal/profile").await.status,
+        200
+    );
+    // A client-bound API key has the same rule: closed on office doors, the MCP door and web push.
+    let hash = twb_core::auth::hash_password("keypass123").unwrap();
+    let key_token = app
+        .write(move |tx| {
+            let admin_id: i64 =
+                tx.query_row("SELECT id FROM users ORDER BY id LIMIT 1", [], |x| x.get(0))?;
+            tx.execute(
+                "INSERT INTO clients (name, email, status, portal_enabled, portal_username,
+                     portal_password_hash, created_at, updated_at)
+                 VALUES ('Key Client', 'key@example.test', 'active', 1, 'key-portal', ?1, ?2, ?2)",
+                params![hash, tx.now()],
+            )?;
+            let cid = tx.last_insert_rowid();
+            let (_, token) = twb_core::auth::create_api_token(
+                tx,
+                admin_id,
+                "Client key",
+                &["portal:read", "read:users"],
+                None,
+            )?;
+            tx.execute(
+                "UPDATE api_tokens SET client_id = ?1 WHERE id = (SELECT max(id) FROM api_tokens)",
+                [cid],
+            )?;
+            Ok(token)
+        })
+        .await;
+    let key = app
+        .anonymous()
+        .with_header("authorization", format!("Bearer {key_token}"));
+    for (method, path, body) in [
+        ("GET", "/api/v1/invoices", twb_core::serde_json::Value::Null),
+        (
+            "GET",
+            "/api/v1/push/config",
+            twb_core::serde_json::Value::Null,
+        ),
+        ("GET", "/api/v1/live", twb_core::serde_json::Value::Null),
+        (
+            "POST",
+            "/mcp",
+            json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
+        ),
+    ] {
+        let reply = if method == "GET" {
+            key.get(path).await
+        } else {
+            key.post(path, body).await
+        };
+        assert_eq!(reply.status, 403, "{method} {path}: {}", reply.json);
+    }
+
+    let described = twb_core::describe::describe(twb_server::areas()).expect("describe");
+    let routes = described["routes"].as_array().expect("routes");
+    let mut checked = 0;
+    for route in routes {
+        if route["client"].as_bool() == Some(true) {
+            continue;
+        }
+        let method = route["method"].as_str().expect("method");
+        let path = route["path"].as_str().expect("path");
+        let concrete = path
+            .split('/')
+            .map(|part| {
+                if part.starts_with('{') && part.ends_with('}') {
+                    "1"
+                } else {
+                    part
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("/");
+        let reply = match method {
+            "GET" => client.get(&concrete).await,
+            "POST" => client.post(&concrete, json!({})).await,
+            "PUT" => client.put(&concrete, json!({})).await,
+            "PATCH" => client.patch(&concrete, json!({})).await,
+            "DELETE" => client.delete(&concrete).await,
+            other => panic!("unexpected method {other}"),
+        };
+        assert_eq!(
+            reply.status, 403,
+            "{method} {path} answered {}: {}",
+            reply.status, reply.json
+        );
+        checked += 1;
+    }
+    assert!(checked > 100, "only {checked} doors checked");
 }
 
 #[twb_core::tokio::test]

@@ -1,7 +1,8 @@
 // Pieces that the dashboard screens share: the data hooks, the timer types and small helpers.
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { api, t } from "../../kit";
+import { api, t, type ShownWidget } from "../../kit";
+import type { GridCell } from "./GridBoard.tsx";
 import type { DashboardOverview, PreferencesReply, ValueDashboard } from "./types/index.ts";
 
 export const dashboardApi = "/api/v1/dashboard";
@@ -32,6 +33,93 @@ export function prefToWidgetId(id: string): string {
 /** The preference id for a widget id. */
 export function widgetToPrefId(id: string): string {
   return id === "activity_feed" ? "recent_activity" : id;
+}
+
+/** The default freeform placement of the old program (12 columns). */
+export const DEFAULT_GRID: GridCell[] = [
+  { id: "workday", x: 0, y: 0, w: 12, h: 2 },
+  { id: "today_progress", x: 0, y: 2, w: 8, h: 3 },
+  { id: "quick_start", x: 8, y: 2, w: 4, h: 3 },
+  { id: "recent_entries", x: 0, y: 5, w: 12, h: 5 },
+  { id: "insights", x: 0, y: 10, w: 12, h: 6 },
+  { id: "quick_log", x: 0, y: 16, w: 8, h: 5 },
+  { id: "weekly_goal", x: 8, y: 16, w: 4, h: 4 },
+  { id: "tasks_due_today", x: 8, y: 20, w: 4, h: 4 },
+  { id: "upcoming_deadlines", x: 8, y: 24, w: 4, h: 4 },
+  { id: "time_by_project", x: 0, y: 28, w: 8, h: 5 },
+  { id: "top_projects", x: 0, y: 33, w: 8, h: 5 },
+  { id: "recent_activity", x: 0, y: 38, w: 8, h: 5 },
+  { id: "support", x: 8, y: 38, w: 4, h: 4 },
+];
+
+/** The smallest cell of each widget in the 12-column grid (old WIDGET_MIN_SIZE). */
+export const GRID_MIN_SIZE: Record<string, { minW: number; minH: number }> = {
+  workday: { minW: 4, minH: 2 },
+  today_progress: { minW: 4, minH: 3 },
+  quick_start: { minW: 3, minH: 3 },
+  recent_entries: { minW: 6, minH: 4 },
+  insights: { minW: 6, minH: 5 },
+  quick_log: { minW: 4, minH: 4 },
+  weekly_goal: { minW: 3, minH: 3 },
+  tasks_due_today: { minW: 3, minH: 3 },
+  upcoming_deadlines: { minW: 3, minH: 3 },
+  time_by_project: { minW: 4, minH: 4 },
+  top_projects: { minW: 4, minH: 4 },
+  recent_activity: { minW: 4, minH: 4 },
+  support: { minW: 3, minH: 3 },
+};
+
+export function sizeOf(widgetId: string): { minW: number; minH: number } {
+  return GRID_MIN_SIZE[widgetToPrefId(widgetId)] ?? { minW: 3, minH: 3 };
+}
+
+/** The widgets of the dashboard that this person shows, in their reading order. */
+export function visibleWidgetIds(prefs: PreferencesReply, widgets: ShownWidget[]): string[] {
+  const wanted = (prefs.widget_order ?? []).map(prefToWidgetId);
+  const isDefault = JSON.stringify(prefs.widget_ids) === JSON.stringify(DEFAULT_WIDGET_ORDER);
+  const list: string[] = [];
+  for (const id of wanted) {
+    if (widgets.some((w) => w.id === id) && !list.includes(id)) list.push(id);
+  }
+  if (isDefault) {
+    for (const widget of widgets) if (!list.includes(widget.id)) list.push(widget.id);
+  }
+  return list;
+}
+
+/** The cells of the grid for the visible widgets: saved places first, default places for the rest. */
+export function layoutCells(prefs: PreferencesReply, widgets: ShownWidget[]): GridCell[] {
+  const visible = visibleWidgetIds(prefs, widgets);
+  const cells: GridCell[] = [];
+  for (const item of prefs.grid ?? []) {
+    const id = prefToWidgetId(item.id);
+    if (!visible.includes(id) || cells.some((cell) => cell.id === id)) continue;
+    cells.push({ id, x: item.x, y: item.y, w: item.w, h: item.h });
+  }
+  let bottom = cells.reduce((max, cell) => Math.max(max, cell.y + cell.h), 0);
+  for (const id of visible) {
+    if (cells.some((cell) => cell.id === id)) continue;
+    const preset = DEFAULT_GRID.find((cell) => cell.id === widgetToPrefId(id));
+    if (preset) {
+      cells.push({ ...preset, id });
+    } else {
+      const size = sizeOf(id);
+      const w = Math.max(size.minW, 4);
+      const h = Math.max(size.minH, 3);
+      cells.push({ id, x: 0, y: bottom, w, h });
+      bottom += h;
+    }
+  }
+  return cells;
+}
+
+/** The cell for a widget that is added back during edit. */
+export function newCellFor(id: string, cells: GridCell[]): GridCell {
+  const preset = DEFAULT_GRID.find((cell) => cell.id === widgetToPrefId(id));
+  const size = sizeOf(id);
+  const bottom = cells.reduce((max, cell) => Math.max(max, cell.y + cell.h), 0);
+  if (preset) return { ...preset, id, y: bottom };
+  return { id, x: 0, y: bottom, w: Math.max(size.minW, 4), h: Math.max(size.minH, 3) };
 }
 
 export interface TimerEntry {

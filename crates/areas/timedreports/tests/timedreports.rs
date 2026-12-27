@@ -769,3 +769,114 @@ async fn monthly_unpaid_hours_mail_goes_to_mapped_salesmen_once() {
     app.run_job("send_monthly_unpaid_hours_reports").await;
     assert_eq!(app.mails().await.len(), 1);
 }
+
+async fn add_expense(
+    app: &TestApp,
+    user_id: i64,
+    project_id: i64,
+    title: &str,
+    amount: &str,
+    tax: &str,
+) {
+    let title = title.to_owned();
+    let amount = twb_core::Dec4::parse(amount).unwrap();
+    let tax = twb_core::Dec4::parse(tax).unwrap();
+    app.write(move |tx| {
+        let now = tx.now();
+        tx.execute(
+            "INSERT INTO expenses (user_id, project_id, client_id, title, category, amount, tax_amount,
+                 currency_code, status, expense_date, created_at, updated_at)
+             VALUES (?1, ?2, (SELECT client_id FROM projects WHERE id = ?2), ?3, 'office', ?4, ?5,
+                 'EUR', 'approved', '2026-03-02', ?6, ?6)",
+            twb_core::rusqlite::params![user_id, project_id, title, amount, tax, now],
+        )?;
+        Ok(())
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_mail_shows_amounts_only_while_the_schedule_owner_may_see_prices() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let admin_id = admin.user_id;
+    let client = add_client(&app, "Cost client", true, None).await;
+    let project = add_project(&app, "Cost project", client).await;
+    add_expense(&app, admin_id, project, "Paper", "10", "2").await;
+    let view = add_view(
+        &app,
+        admin_id,
+        "Expenses march",
+        r#"{"data_source":"expenses","filters":{"start_date":"2026-03-01","end_date":"2026-03-04"}}"#,
+    )
+    .await;
+    let id = create_schedule(
+        &admin,
+        json!({"saved_view_id": view, "recipients": "costs@example.test", "cadence": "daily"}),
+    )
+    .await;
+
+    // The admin owns the schedule and sees prices: the mail has the amounts.
+    let first = admin.post(&format!("{API}/{id}/trigger"), json!({})).await;
+    assert_eq!(first.status, 200, "{}", first.json);
+    let mails = app.mails().await;
+    assert_eq!(mails.len(), 1);
+    let html = mails[0].html.as_deref().unwrap();
+    assert!(html.contains("Total Amount:</strong> 12.00"), "{html}");
+    assert!(html.contains("<th>Amount</th>"));
+    assert!(html.contains("<th>Total Amount</th>"));
+    assert!(html.contains("Paper"));
+
+    // Take `see_prices` away from the owner: the next mail of the same schedule has no amounts.
+    app.write(|tx| {
+        tx.execute(
+            "DELETE FROM role_permissions
+             WHERE role_id = (SELECT id FROM roles WHERE name = 'admin')
+               AND permission_id = (SELECT id FROM permissions WHERE name = 'see_prices')",
+            [],
+        )?;
+        Ok(())
+    })
+    .await;
+    let second = admin.post(&format!("{API}/{id}/trigger"), json!({})).await;
+    assert_eq!(second.status, 200, "{}", second.json);
+    let mails = app.mails().await;
+    assert_eq!(mails.len(), 2);
+    let html = mails[1].html.as_deref().unwrap();
+    assert!(!html.contains("Total Amount"), "{html}");
+    assert!(!html.contains("<th>Amount</th>"), "{html}");
+    assert!(!html.contains("12.00"), "{html}");
+    assert!(html.contains("Paper"));
+}
+
+#[tokio::test]
+async fn a_chosen_day_and_hour_sets_the_next_run_of_a_schedule() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let admin_id = admin.user_id;
+    let view = add_view(
+        &app,
+        admin_id,
+        "Chosen days",
+        r#"{"report":"time-entries"}"#,
+    )
+    .await;
+    let reply = admin
+        .post(
+            API,
+            json!({
+                "saved_view_id": view,
+                "recipients": "days@example.test",
+                "cadence": "custom-cron",
+                "cron": "0 9 * * 1,3"
+            }),
+        )
+        .await;
+    assert_eq!(reply.status, 200, "{}", reply.json);
+    assert_eq!(reply.json["schedule"]["cadence"], "custom-cron");
+    // Wednesday 4 March 2026 at 10:00: Monday 9 March at 09:00 is the next chosen time.
+    assert_eq!(
+        reply.json["schedule"]["next_run_at"],
+        "2026-03-09T09:00:00Z"
+    );
+}

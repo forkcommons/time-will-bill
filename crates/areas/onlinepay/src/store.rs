@@ -1,12 +1,9 @@
-//! Reads and writes for online payment: the gateway list, the table of webhook events already
-//! counted, and the transaction row that the old `CheckoutService._ensure_transaction` made.
+//! Reads and writes for online payment: the gateway list and the table of webhook events already
+//! counted.
 
 use twb_bills::store::Invoice;
 use twb_core::rusqlite::{OptionalExtension, Row, params};
-use twb_core::serde_json::Value;
-use twb_core::{
-    Change, Dec4, Error, Filter, ListQuery, ListSpec, Page, Reader, Result, Tx, User, list,
-};
+use twb_core::{Filter, ListQuery, ListSpec, Page, Reader, Result, Tx, User, list};
 use twb_payments::gateway::PaymentGateway;
 
 /// One page of the gateway configurations (old `GET /payment-gateways`).
@@ -72,53 +69,4 @@ pub fn remember_event(
         params![key, gateway_id, provider, event_type, tx.now()],
     )?;
     Ok(())
-}
-
-/// Old `CheckoutService._ensure_transaction`: makes the transaction row for a webhook when the
-/// checkout had not made one. Returns true when it made a new row.
-///
-/// The `payment_transactions` table belongs to the `payments` area. Its public functions cannot
-/// make this row without also bumping the bill's paid amount, which the payment row does later.
-/// So this inserts the row itself, as the old service did, with no amount change on the bill.
-#[allow(clippy::too_many_arguments)]
-pub fn ensure_transaction(
-    tx: &Tx,
-    gateway_id: i64,
-    provider: &str,
-    invoice_id: i64,
-    transaction_id: &str,
-    amount: Dec4,
-    currency: &str,
-    raw: &Value,
-) -> Result<bool> {
-    let invoice = twb_bills::store::find(tx, invoice_id)?
-        .ok_or_else(|| Error::not_found("Invoice not found"))?;
-    if twb_payments::gateway::transaction_by_ref(tx, transaction_id)?.is_some() {
-        return Ok(false);
-    }
-    let now = tx.now();
-    let response = (!raw.is_null()).then(|| raw.to_string());
-    tx.execute(
-        "INSERT INTO payment_transactions (invoice_id, gateway_id, transaction_id, amount, currency,
-           status, payment_method, gateway_response, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, 'processing', ?6, ?7, ?8, ?8)",
-        params![
-            invoice.id,
-            gateway_id,
-            transaction_id,
-            amount,
-            currency.to_uppercase(),
-            provider,
-            response,
-            now
-        ],
-    )?;
-    let id = tx.last_insert_rowid();
-    // No gateway_response in the log: it can carry payer details.
-    tx.log(Change::created(
-        "payment_transaction",
-        id,
-        format!("Transaction {transaction_id}"),
-    ))?;
-    Ok(true)
 }

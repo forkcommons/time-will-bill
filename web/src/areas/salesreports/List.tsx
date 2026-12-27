@@ -121,11 +121,12 @@ export default function SalesmanEmailMappings() {
       notes: values.notes ?? null,
       is_active: Boolean(values.is_active),
     };
+    const body = { ...payload, salesman_initial: values.salesman_initial };
     if (editing) {
-      await api.put(`${mappingsApi}/${editing.id}`, payload);
+      await api.put(`${mappingsApi}/${editing.id}`, body);
       toast(t("Mapping updated successfully"));
     } else {
-      await api.post(mappingsApi, { ...payload, salesman_initial: values.salesman_initial });
+      await api.post(mappingsApi, body);
       toast(t("Mapping created successfully"));
     }
     await refresh();

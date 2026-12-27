@@ -20,6 +20,8 @@ function GoodDialog({ projectId, good, onClose }: { projectId: number; good?: Go
   const client = useQueryClient();
   const settings = useSettings();
   const toast = useToast();
+  const me = useMe();
+  const seePrices = me.user.is_admin || me.permissions.includes("see_prices");
   return (
     <Dialog open title={good ? t("Edit Extra Good") : t("Add Extra Good")} onClose={onClose} wide>
       <Form
@@ -28,7 +30,7 @@ function GoodDialog({ projectId, good, onClose }: { projectId: number; good?: Go
           { name: "description", label: t("Description"), type: "textarea" },
           { name: "category", label: t("Category"), type: "choice", required: true, options: categories() },
           { name: "quantity", label: t("Quantity"), type: "number", required: true },
-          { name: "unit_price", label: t("Unit Price"), type: "money", required: true },
+          { name: "unit_price", label: t("Unit Price"), type: "money", required: seePrices },
           { name: "sku", label: t("SKU"), type: "text", maxLength: 100 },
           { name: "billable", label: t("Billable"), type: "switch" },
           { name: "currency_code", label: t("Currency"), type: "text", maxLength: 3 },

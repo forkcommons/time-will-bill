@@ -1242,6 +1242,39 @@ async fn paypal_checkout_capture_webhook_and_refund_follow_the_documented_shape(
         assert_eq!(call["body"]["amount"]["currency_code"], "EUR");
         assert_eq!(call["body"]["note_to_payer"], "Returned");
     }
+    // The staff refund door refunds the PayPal capture too.
+    let payment_id: i64 = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT id FROM payments WHERE invoice_id = ?1 AND gateway_transaction_id = 'CAP1'",
+                [invoice],
+                |x| x.get(0),
+            )?)
+        })
+        .await;
+    let staff = admin
+        .post(
+            &format!("/api/v1/payments/{payment_id}/refund"),
+            json!({"reason": "Returned"}),
+        )
+        .await;
+    assert_eq!(staff.status, 200, "{}", staff.json);
+    assert_eq!(staff.json["payment"]["status"], "refunded");
+    {
+        let requests = seen.lock().unwrap().clone();
+        let calls: Vec<&Value> = requests
+            .iter()
+            .filter(|r| r["path"] == "/v2/payments/captures/CAP1/refund")
+            .collect();
+        assert!(calls.len() >= 2, "{calls:?}");
+        assert!(
+            calls
+                .iter()
+                .any(|c| c["body"]["amount"]["value"] == "100.00"
+                    && c["body"]["note_to_payer"] == "Returned"),
+            "{calls:?}"
+        );
+    }
     let no_creds = twb_onlinepay::paypal::refund(
         &app.app,
         &json!({}),
@@ -1540,6 +1573,38 @@ async fn mollie_checkout_webhook_and_refund_follow_the_documented_shape() {
         assert_eq!(call["body"]["amount"]["value"], "25.50");
         assert_eq!(call["body"]["amount"]["currency"], "EUR");
         assert_eq!(call["body"]["description"], "Part back");
+    }
+    // The staff refund door refunds the Mollie payment too.
+    let payment_id: i64 = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT id FROM payments WHERE invoice_id = ?1 AND gateway_transaction_id = 'tr_test1'",
+                [invoice],
+                |x| x.get(0),
+            )?)
+        })
+        .await;
+    let staff = admin
+        .post(
+            &format!("/api/v1/payments/{payment_id}/refund"),
+            json!({"reason": "Part back"}),
+        )
+        .await;
+    assert_eq!(staff.status, 200, "{}", staff.json);
+    assert_eq!(staff.json["payment"]["status"], "refunded");
+    {
+        let requests = seen.lock().unwrap().clone();
+        let calls: Vec<&Value> = requests
+            .iter()
+            .filter(|r| r["path"] == "/v2/payments/tr_test1/refunds")
+            .collect();
+        assert!(calls.len() >= 2, "{calls:?}");
+        assert!(
+            calls
+                .iter()
+                .any(|c| c["body"]["amount"]["value"] == "100.00"),
+            "{calls:?}"
+        );
     }
 }
 

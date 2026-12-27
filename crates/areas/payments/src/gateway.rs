@@ -6,8 +6,10 @@
 //! `tools/services/stripe/SOURCE.md`): form-encoded `POST /v1/payment_intents`, `GET
 //! /v1/payment_intents/{id}` and form-encoded `POST /v1/refunds` at `https://api.stripe.com`.
 
+use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::{Mutex, OnceLock};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -25,7 +27,6 @@ use crate::store::{self, NewPayment, Payment};
 
 const STRIPE_BASE: &str = "https://api.stripe.com";
 const STRIPE_VERSION: &str = "2026-12-16.endive";
-const PROVIDERS: [&str; 3] = ["stripe", "paypal", "mollie"];
 
 #[derive(Debug, Clone, Serialize, TS)]
 pub struct PaymentGateway {
@@ -124,7 +125,7 @@ pub fn create_gateway(
         return Err(Error::field("name", "Enter a name for the gateway."));
     }
     let provider = provider.trim().to_lowercase();
-    if !PROVIDERS.contains(&provider.as_str()) {
+    if !known_provider(&provider) {
         return Err(Error::field("provider", "Choose stripe, paypal or mollie."));
     }
     let exists: bool = tx.query_row(
@@ -275,6 +276,52 @@ pub fn process_payment(
         &invoice_audience(&settled),
     )?;
     get_transaction(tx, id)?.ok_or_else(|| Error::internal("transaction not found"))
+}
+
+/// Old `CheckoutService._ensure_transaction`: makes the transaction row for a webhook when the
+/// checkout had not made one, without moving the bill's paid amount (the ledger row does that).
+/// Returns true when it made a new row.
+#[allow(clippy::too_many_arguments)]
+pub fn ensure_transaction(
+    tx: &Tx,
+    gateway_id: i64,
+    provider: &str,
+    invoice_id: i64,
+    transaction_id: &str,
+    amount: Dec4,
+    currency: &str,
+    raw: &Value,
+) -> Result<bool> {
+    let invoice =
+        bills_store::find(tx, invoice_id)?.ok_or_else(|| Error::not_found("Invoice not found"))?;
+    if transaction_by_ref(tx, transaction_id)?.is_some() {
+        return Ok(false);
+    }
+    let now = tx.now();
+    let response = (!raw.is_null()).then(|| raw.to_string());
+    tx.execute(
+        "INSERT INTO payment_transactions (invoice_id, gateway_id, transaction_id, amount, currency,
+           status, payment_method, gateway_response, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, 'processing', ?6, ?7, ?8, ?8)",
+        params![
+            invoice.id,
+            gateway_id,
+            transaction_id,
+            amount,
+            currency.to_uppercase(),
+            provider,
+            response,
+            now
+        ],
+    )?;
+    let id = tx.last_insert_rowid();
+    // No gateway_response in the log: it can carry payer details.
+    tx.log(Change::created(
+        "payment_transaction",
+        id,
+        format!("Transaction {transaction_id}"),
+    ))?;
+    Ok(true)
 }
 
 /// Updates a gateway transaction (typically from a webhook). Old
@@ -477,32 +524,29 @@ impl PaymentProvider for StripeProvider {
     }
 }
 
-/// PayPal and Mollie keep the default refund of the base interface: not supported.
-pub struct BasicProvider {
-    name: String,
-    test_mode: bool,
+/// Makes a provider from its name and the opened configuration (registered by areas above
+/// `payments`, such as `onlinepay` for PayPal and Mollie).
+pub type ProviderFactory = fn(&Value, bool) -> Result<Box<dyn PaymentProvider>>;
+
+fn extra_providers() -> &'static Mutex<HashMap<String, ProviderFactory>> {
+    static EXTRA: OnceLock<Mutex<HashMap<String, ProviderFactory>>> = OnceLock::new();
+    EXTRA.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-impl PaymentProvider for BasicProvider {
-    fn provider_name(&self) -> &str {
-        &self.name
-    }
+/// Adds a provider to the registry. The area that owns the provider calls this when it is set up.
+pub fn register_provider(name: &str, factory: ProviderFactory) {
+    extra_providers()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(name.trim().to_lowercase(), factory);
+}
 
-    fn is_test_mode(&self) -> bool {
-        self.test_mode
-    }
-
-    fn refund<'a>(
-        &'a self,
-        _app: &'a App,
-        _gateway_transaction_id: &'a str,
-        _amount: Dec4,
-        _currency: &'a str,
-        _reason: Option<&'a str>,
-    ) -> ProviderFuture<'a> {
-        let message = format!("Refunds are not supported by provider '{}'", self.name);
-        Box::pin(async move { Err(Error::invalid(message)) })
-    }
+fn known_provider(name: &str) -> bool {
+    name == "stripe"
+        || extra_providers()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains_key(name)
 }
 
 /// The payment provider registry: a provider from its name and the opened configuration.
@@ -511,21 +555,26 @@ pub fn get_provider(
     config: &Value,
     is_test_mode: bool,
 ) -> Result<Box<dyn PaymentProvider>> {
-    match name.trim().to_lowercase().as_str() {
-        "stripe" => Ok(Box::new(StripeProvider {
+    let name = name.trim().to_lowercase();
+    if name == "stripe" {
+        return Ok(Box::new(StripeProvider {
             api_key: config
                 .get("api_key")
                 .and_then(Value::as_str)
                 .unwrap_or("")
                 .to_owned(),
             test_mode: is_test_mode,
-        })),
-        "paypal" | "mollie" => Ok(Box::new(BasicProvider {
-            name: name.trim().to_lowercase(),
-            test_mode: is_test_mode,
-        })),
-        other => Err(Error::invalid(format!(
-            "Unsupported payment provider: {other}"
+        }));
+    }
+    let factory = extra_providers()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&name)
+        .copied();
+    match factory {
+        Some(factory) => factory(config, is_test_mode),
+        None => Err(Error::invalid(format!(
+            "Unsupported payment provider: {name}"
         ))),
     }
 }

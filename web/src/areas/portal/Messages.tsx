@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, Badge, Card, DateText, ErrorBox, Form, Loading, PageHead, Stack, t, useLive, useToast, type Values } from "../../kit";
-import { PortalNav, portalApi } from "./parts.tsx";
+import { api, Badge, Card, DateText, ErrorBox, Form, Loading, PageHead, Stack, t, useToast, type Values } from "../../kit";
+import { PortalNav, portalApi, usePortalLive as useLive } from "./parts.tsx";
 import type { MessagesReply } from "./types/index.ts";
 
 export default function PortalMessages() {

@@ -30,11 +30,36 @@ const cadenceLabel = (cadence: string): string => {
     case "monthly":
       return t("Monthly");
     case "custom-cron":
-      return t("Custom (Cron)");
+      return t("Chosen days and time");
     default:
       return cadence;
   }
 };
+
+const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+/** A simple cron line (minute hour * * weekday) in plain words, or the saved time named. */
+function cronPlain(cron: string | null): string | null {
+  if (!cron || !cron.trim()) return null;
+  const fields = cron.trim().split(/\s+/);
+  if (fields.length !== 5 || !/^\d+$/.test(fields[0]!) || !/^\d+$/.test(fields[1]!) || fields[2] !== "*" || fields[3] !== "*") {
+    return t("Saved custom time");
+  }
+  const minute = Number(fields[0]);
+  const hour = Number(fields[1]);
+  if (minute > 59 || hour > 23) return t("Saved custom time");
+  const time = `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+  if (fields[4] === "*") return t("Every day at {time}", { time });
+  const names: string[] = [];
+  for (const part of fields[4]!.split(",")) {
+    if (!/^\d+$/.test(part)) return t("Saved custom time");
+    const day = Number(part) % 7;
+    const name = t(DAY_NAMES[day]!);
+    if (!names.includes(name)) names.push(name);
+  }
+  if (names.length === 0) return t("Saved custom time");
+  return t("{days} at {time}", { days: names.join(", "), time });
+}
 
 const modeLabel = (mode: string | null): string => {
   switch (mode) {
@@ -163,6 +188,9 @@ export default function ScheduledReports() {
                     </td>
                     <td data-label={t("Frequency")}>
                       <Badge tone="info">{cadenceLabel(schedule.cadence)}</Badge>
+                      {schedule.cadence === "custom-cron" && cronPlain(schedule.cron) && (
+                        <div className="muted">{cronPlain(schedule.cron)}</div>
+                      )}
                     </td>
                     <td data-label={t("Next Run")}>
                       {schedule.next_run_at ? <DateText value={schedule.next_run_at} /> : <span className="muted">{t("Not scheduled")}</span>}

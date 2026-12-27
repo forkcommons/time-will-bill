@@ -36,6 +36,12 @@ export function actionLabel(value: string): string | null {
   return actionTypes().find((o) => o.value === value)?.label ?? null;
 }
 
+export function toList(value: JsonValue | unknown): JsonValue[] {
+  if (Array.isArray(value)) return value;
+  if (value === null || value === undefined || value === false || value === "") return [];
+  return [value as JsonValue];
+}
+
 export function asObjects(value: JsonValue | unknown): Record<string, JsonValue>[] {
   if (!Array.isArray(value)) return [];
   return value.filter(

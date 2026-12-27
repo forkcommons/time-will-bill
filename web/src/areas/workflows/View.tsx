@@ -18,17 +18,8 @@ import {
   t,
   useToast,
 } from "../../kit";
-import {
-  actionLabel,
-  actionSummary,
-  asObjects,
-  conditionText,
-  pretty,
-  testMessage,
-  triggerLabel,
-  V1,
-  WORKFLOWS,
-} from "./parts.tsx";
+import { actionLabel, asObjects, testMessage, toList, triggerLabel, V1, WORKFLOWS } from "./parts.tsx";
+import { actionPlain, conditionPlain, ruleSentence } from "./RuleEditor.tsx";
 import type { Execution, Rule } from "./types/index.ts";
 
 interface TestResult {
@@ -62,6 +53,8 @@ export default function WorkflowView() {
       <Loading />
     );
   }
+  const conditionList = toList(rule.trigger_conditions);
+  const actionList = toList(rule.actions);
   const conditions = asObjects(rule.trigger_conditions);
   const actions = asObjects(rule.actions);
   const trigger = triggerLabel(rule.trigger_type);
@@ -121,6 +114,10 @@ export default function WorkflowView() {
           }
         >
           <Stack>
+            <div className="rule-sentence">
+              <strong>{t("What this step will do")}</strong>
+              <p>{ruleSentence(rule.trigger_type, conditionList, actionList)}</p>
+            </div>
             <div>
               <h3>{t("Conditions")}</h3>
               {conditions.length === 0 ? (
@@ -128,9 +125,7 @@ export default function WorkflowView() {
               ) : (
                 <ul>
                   {conditions.map((condition, index) => (
-                    <li key={index}>
-                      <Data>{conditionText(condition)}</Data>
-                    </li>
+                    <li key={index}>{conditionPlain(condition, rule.trigger_type)}</li>
                   ))}
                 </ul>
               )}
@@ -143,16 +138,14 @@ export default function WorkflowView() {
                 <ul>
                   {actions.map((action, index) => {
                     const type = typeof action.type === "string" ? action.type : "";
-                    const summary = actionSummary(action);
+                    const sentence = actionPlain(action, rule.trigger_type);
                     return (
                       <li key={index}>
                         <strong>{actionLabel(type) ?? <Data>{type}</Data>}</strong>
-                        {summary && (
+                        {sentence && (
                           <>
                             {" "}
-                            <span className="muted">
-                              <Data>{summary}</Data>
-                            </span>
+                            <span className="muted">{sentence}</span>
                           </>
                         )}
                       </li>
@@ -161,12 +154,6 @@ export default function WorkflowView() {
                 </ul>
               )}
             </div>
-            <details>
-              <summary>{t("Show the raw conditions and actions")}</summary>
-              <pre data-raw style={{ overflowX: "auto", margin: 0 }}>
-                {pretty({ trigger_conditions: rule.trigger_conditions, actions: rule.actions })}
-              </pre>
-            </details>
             {test && (
               <div role="status">
                 <p>

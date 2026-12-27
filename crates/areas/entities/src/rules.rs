@@ -11,8 +11,8 @@ pub const STATUSES: [&str; 2] = ["active", "archived"];
 /// VAT categories the entity defaults accept (as the old route).
 pub const VAT_CATEGORIES: [&str; 9] = ["S", "Z", "E", "AE", "K", "G", "O", "L", "M"];
 
-/// Logo file endings the upload accepts.
-pub const LOGO_EXTENSIONS: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
+/// Logo file endings the upload accepts: the two formats the PDF prints.
+pub const LOGO_EXTENSIONS: [&str; 3] = ["png", "jpg", "jpeg"];
 
 /// Tokens a number format may hold.
 pub const SERIES_TOKENS: [&str; 5] = ["YYYY", "YY", "MM", "DD", "SEQ"];

@@ -195,15 +195,8 @@ pub fn calculate_scores(
                 scores.push((user_id, Dec4::from_int(count)?));
             }
         }
-        other => {
-            return Err(Error::field(
-                "leaderboard_type",
-                format!(
-                    "There is no leaderboard type {other}. Choose {}.",
-                    rules::LEADERBOARD_TYPES.join(", ")
-                ),
-            ));
-        }
+        // As the old `_calculate_scores`: an unknown board type has no scores.
+        _ => {}
     }
     Ok(scores)
 }
@@ -286,11 +279,16 @@ pub async fn recalculate_job(app: App) -> Result<()> {
         if app.stopping() {
             break;
         }
-        app.write(move |tx| {
-            calculate_leaderboard(tx, id)?;
-            Ok(())
-        })
-        .await?;
+        // One bad board must not stop the boards after it (old job caught each board).
+        if let Err(error) = app
+            .write(move |tx| {
+                calculate_leaderboard(tx, id)?;
+                Ok(())
+            })
+            .await
+        {
+            tracing::warn!("leaderboard {id} was not recalculated: {error}");
+        }
     }
     Ok(())
 }

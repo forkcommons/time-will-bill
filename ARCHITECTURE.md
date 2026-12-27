@@ -84,8 +84,8 @@ An area may call only areas on a lower line (add the crate in its own Cargo.toml
 3. time (`save_entry`, `release_billed`), expenses, budgets, stock, workday, hourtemplates, projecttemplates, repeattasks, kanban, gantt, issues, planning
 4. mileage, timerules, calendar, bills (`math`, `create_bill`), design
 5. quotes, credits, payments, repeatbills, einvoice, bank, crm, goals, belgium
-6. onlinepay, reminders, reports, portal, exchange, harvest, calsync, links, chat, kiosk, sso
-7. dashboard, ownreports, timedreports, salesreports, leaderboard, ai, workflows, mcp, search, activity, backup, monitoring
+6. portal, reports, exchange, harvest, calsync, links, chat, kiosk, sso
+7. onlinepay, reminders, dashboard, ownreports, timedreports, salesreports, leaderboard, ai, workflows, mcp, search, activity, backup, monitoring
 
 `bills` does not depend on `design` (both are on line 4). `design` gives `bills` its printing
 hook through the registry (`BillPrintHook`): print a bill with its chosen design, and freeze that
@@ -94,4 +94,6 @@ with its own built-in layout.
 
 Mileage is on line 4 and expenses on line 3 on purpose: a mileage entry or a per diem claim can
 make an expense (`create_expense`), and expenses never calls mileage. The call goes one way only,
-so there is no circle.
+so there is no circle. `portal` is on line 6 and `onlinepay` on line 7 because the portal starts
+the online payment of a bill through `twb_onlinepay::checkout`. `reminders` is on line 7 because
+an overdue client notice goes through the portal's notify function.

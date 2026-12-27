@@ -3,7 +3,6 @@
 //! Calendar views use `store::get_holidays_for_calendar` and `store::get_time_off_for_calendar`.
 
 pub mod api;
-pub mod attendance;
 pub mod holidays;
 pub mod pdf;
 pub mod rules;

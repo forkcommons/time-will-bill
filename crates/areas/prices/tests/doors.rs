@@ -1540,3 +1540,93 @@ async fn cost_category_lookup_ignores_case_outside_a_to_z() {
     assert_eq!(made.json["cost"]["category_id"], 2, "{}", made.json);
     assert_eq!(made.json["cost"]["category"], "café");
 }
+
+#[tokio::test]
+async fn a_person_without_see_prices_saves_other_fields_of_goods_fees_and_rates_without_a_price() {
+    let (app, _) = world().await;
+    let maker = app
+        .with_permissions(&["view_projects", "edit_projects", "view_clients"])
+        .await;
+    let uid = maker.user_id;
+    sql(
+        &app,
+        format!(
+            "UPDATE projects SET is_fixed_fee = 1, created_by = {uid} WHERE id = 1;
+             INSERT INTO extra_goods (id, project_id, name, category, quantity, unit_price, total_amount, currency_code, billable, created_by, created_at, updated_at)
+             VALUES (1, 1, 'Paper', 'other', 20000, 50000, 100000, 'EUR', 1, {uid}, '{NOW}', '{NOW}');
+             INSERT INTO project_fees (id, project_id, name, fee_date, amount, created_by, created_at)
+             VALUES (1, 1, 'Setup', '2026-03-10', 25000, {uid}, '{NOW}');
+             INSERT INTO rate_overrides (id, project_id, user_id, hourly_rate, effective_from, created_at, updated_at)
+             VALUES (1, 1, NULL, 900000, '2026-01-01', '{NOW}', '{NOW}');"
+        ),
+    )
+    .await;
+
+    // The price fields are hidden from this person.
+    let goods = maker.get("/api/v1/projects/1/goods").await;
+    assert_eq!(goods.status, 200, "{}", goods.json);
+    assert_eq!(goods.json["goods"][0]["unit_price"], Value::Null);
+    let rates = maker.get("/api/v1/projects/1/rate-overrides").await;
+    assert_eq!(rates.status, 200, "{}", rates.json);
+    assert_eq!(rates.json["rate_overrides"][0]["hourly_rate"], Value::Null);
+
+    // A good keeps its unit price; the new quantity changes only the total.
+    let good = maker
+        .put(
+            "/api/v1/projects/1/goods/1",
+            json!({"name": "Paper 2", "quantity": 3, "unit_price": null}),
+        )
+        .await;
+    assert_eq!(good.status, 200, "{}", good.json);
+    assert_eq!(good.json["good"]["name"], "Paper 2");
+    let (price, total): (i64, i64) = app
+        .read(|r| {
+            Ok(r.query_row(
+                "SELECT unit_price, total_amount FROM extra_goods WHERE id = 1",
+                [],
+                |x| Ok((x.get(0)?, x.get(1)?)),
+            )?)
+        })
+        .await;
+    assert_eq!((price, total), (50000, 150000));
+
+    // A fee keeps its amount when the amount is null or empty.
+    let fee = maker
+        .put(
+            "/api/v1/projects/1/fees/1",
+            json!({"name": "Setup 2", "fee_date": "2026-03-11", "amount": null}),
+        )
+        .await;
+    assert_eq!(fee.status, 200, "{}", fee.json);
+    assert_eq!(fee.json["fee"]["name"], "Setup 2");
+    let blank = maker
+        .put(
+            "/api/v1/projects/1/fees/1",
+            json!({"name": "Setup 3", "fee_date": "2026-03-12", "amount": ""}),
+        )
+        .await;
+    assert_eq!(blank.status, 200, "{}", blank.json);
+    let amount: i64 = value(&app, "SELECT amount FROM project_fees WHERE id = 1".into()).await;
+    assert_eq!(amount, 25000);
+
+    // A rate keeps its hourly rate and takes the new end date.
+    let rate = maker
+        .patch(
+            "/api/v1/rate-overrides/1",
+            json!({"hourly_rate": null, "effective_to": "2026-12-31"}),
+        )
+        .await;
+    assert_eq!(rate.status, 200, "{}", rate.json);
+    let rate_now: i64 = value(
+        &app,
+        "SELECT hourly_rate FROM rate_overrides WHERE id = 1".into(),
+    )
+    .await;
+    assert_eq!(rate_now, 900000);
+    let end: Option<String> = value(
+        &app,
+        "SELECT effective_to FROM rate_overrides WHERE id = 1".into(),
+    )
+    .await;
+    assert_eq!(end.as_deref(), Some("2026-12-31"));
+}

@@ -15,46 +15,33 @@ import {
   type Field,
   type Values,
 } from "../../kit";
-import { actionTypes, triggerTypes, WORKFLOWS } from "./parts.tsx";
+import { triggerTypes, WORKFLOWS } from "./parts.tsx";
+import { RuleBody, ruleProblems } from "./RuleEditor.tsx";
 import type { Rule } from "./types/index.ts";
 import type { JsonValue } from "./types/serde_json/JsonValue.ts";
 
-const EXAMPLE_ACTIONS = [
+const EXAMPLE_ACTIONS: JsonValue[] = [
   { type: "send_notification", title: "Workflow triggered", message: "A workflow rule was triggered." },
 ];
-
-function parseList(value: string, field: "trigger_conditions" | "actions"): JsonValue {
-  const text = value.trim();
-  if (!text) return [];
-  let parsed: JsonValue;
-  try {
-    parsed = JSON.parse(text) as JsonValue;
-  } catch {
-    throw new ApiError(422, t("Some entries are not right. Please check them."), "", {
-      [field]: t("Enter valid JSON."),
-    });
-  }
-  if (Array.isArray(parsed)) return parsed;
-  if (parsed === null || parsed === false || parsed === "") return [];
-  if (typeof parsed === "object") return [parsed];
-  throw new ApiError(422, t("Some entries are not right. Please check them."), "", {
-    [field]: t("Enter a list, like an array with square brackets."),
-  });
-}
 
 function WorkflowEditor({ rule }: { rule: Rule | undefined }) {
   const navigate = useNavigate();
   const client = useQueryClient();
   const toast = useToast();
   const editing = rule !== undefined;
-  const [conditionsText, setConditionsText] = useState(() =>
-    JSON.stringify(rule?.trigger_conditions ?? [], null, 2),
-  );
-  const [actionsText, setActionsText] = useState(() =>
-    JSON.stringify(rule?.actions ?? EXAMPLE_ACTIONS, null, 2),
-  );
-  const [conditionError, setConditionError] = useState("");
-  const [actionError, setActionError] = useState("");
+  const [trigger, setTrigger] = useState(rule?.trigger_type ?? "task_status_change");
+  const [conditions, setConditions] = useState<JsonValue[]>(() => {
+    const raw = rule?.trigger_conditions;
+    if (Array.isArray(raw)) return raw;
+    if (raw === null || raw === undefined || raw === false || raw === "") return [];
+    return [raw];
+  });
+  const [actions, setActions] = useState<JsonValue[]>(() => {
+    const raw = rule?.actions;
+    const list = Array.isArray(raw) ? raw : raw === null || raw === undefined || raw === false || raw === "" ? [] : [raw];
+    return list.length ? list : EXAMPLE_ACTIONS;
+  });
+  const [ruleError, setRuleError] = useState("");
 
   const fields: Field[] = [
     {
@@ -66,7 +53,14 @@ function WorkflowEditor({ rule }: { rule: Rule | undefined }) {
       placeholder: t("For example, Notify on task completion"),
     },
     { name: "description", label: t("Description"), type: "textarea", placeholder: t("Optional description") },
-    { name: "trigger_type", label: t("Trigger"), type: "choice", required: true, options: triggerTypes() },
+    {
+      name: "trigger_type",
+      label: t("Trigger"),
+      type: "choice",
+      required: true,
+      options: triggerTypes(),
+      tip: t("Choose what starts this step."),
+    },
     {
       name: "priority",
       label: t("Priority"),
@@ -93,28 +87,18 @@ function WorkflowEditor({ rule }: { rule: Rule | undefined }) {
       };
 
   const save = async (input: Values) => {
-    setConditionError("");
-    setActionError("");
-    let trigger_conditions: JsonValue;
-    let actions: JsonValue;
-    try {
-      trigger_conditions = parseList(conditionsText, "trigger_conditions");
-    } catch (error) {
-      setConditionError(error instanceof ApiError ? (error.fields.trigger_conditions ?? error.message) : String(error));
-      throw error;
-    }
-    try {
-      actions = parseList(actionsText, "actions");
-    } catch (error) {
-      setActionError(error instanceof ApiError ? (error.fields.actions ?? error.message) : String(error));
-      throw error;
+    setRuleError("");
+    const problems = ruleProblems(String(input.trigger_type ?? trigger), conditions, actions);
+    if (problems.length) {
+      setRuleError(problems.join(" "));
+      throw new ApiError(422, problems.join(" "));
     }
     const description = String(input.description ?? "").trim();
     const payload = {
       name: input.name,
       description: description === "" ? null : description,
       trigger_type: input.trigger_type,
-      trigger_conditions,
+      trigger_conditions: conditions,
       actions,
       enabled: Boolean(input.enabled),
       priority: Number(input.priority) || 0,
@@ -149,44 +133,26 @@ function WorkflowEditor({ rule }: { rule: Rule | undefined }) {
           submitLabel={editing ? t("Save") : t("Create Workflow")}
           cancelLabel={t("Cancel")}
           onCancel={() => void navigate(editing && rule ? `/workflows/${rule.id}` : "/workflows")}
+          onChange={(next) => setTrigger(String(next.trigger_type ?? ""))}
           onSubmit={save}
         >
-          <div className="field">
-            <label htmlFor="workflow-conditions">{t("Trigger Conditions (JSON)")}</label>
-            <textarea
-              id="workflow-conditions"
-              data-raw=""
-              rows={4}
-              value={conditionsText}
-              aria-describedby="workflow-conditions-help"
-              onChange={(event) => {
-                setConditionsText(event.target.value);
-                setConditionError("");
-              }}
-            />
-            <p className="help" id="workflow-conditions-help">
-              {t("Leave empty [] to run on every matching trigger")}
+          <div className="stack">
+            <h3>{t("Conditions and actions")}</h3>
+            <p className="help">
+              {t("Add conditions and actions with the lists and fields. The sentence says in plain words what the step will do.")}
             </p>
-            {conditionError && <p className="field-error">{conditionError}</p>}
-          </div>
-          <div className="field">
-            <label htmlFor="workflow-actions">{t("Actions (JSON)")}</label>
-            <textarea
-              id="workflow-actions"
-              data-raw=""
-              rows={8}
-              required
-              value={actionsText}
-              aria-describedby="workflow-actions-help"
-              onChange={(event) => {
-                setActionsText(event.target.value);
-                setActionError("");
-              }}
+            {ruleError && (
+              <p className="error-text" role="alert">
+                {ruleError}
+              </p>
+            )}
+            <RuleBody
+              trigger={trigger}
+              conditions={conditions}
+              actions={actions}
+              onConditions={setConditions}
+              onActions={setActions}
             />
-            <p className="help" id="workflow-actions-help">
-              {t("Available action types: {types}", { types: actionTypes().map((a) => a.value).join(", ") })}
-            </p>
-            {actionError && <p className="field-error">{actionError}</p>}
           </div>
         </Form>
       </Card>

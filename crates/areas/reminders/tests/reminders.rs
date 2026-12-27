@@ -462,6 +462,7 @@ async fn the_overdue_job_marks_bills_tells_the_office_and_the_portal_once() {
         .map(|(name, _)| name)
         .collect();
     assert_eq!(events[0], "invoice.overdue");
+    // The portal notice goes through the portal function: one for each bill, never twice.
     assert_eq!(
         events
             .iter()

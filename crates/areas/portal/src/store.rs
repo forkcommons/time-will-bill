@@ -336,11 +336,15 @@ fn widget_list(text: Option<String>) -> Option<Vec<String>> {
     text.and_then(|t| serde_json::from_str::<Vec<String>>(&t).ok())
 }
 
-pub fn effective_widgets(r: &Connection, client_id: i64, user_id: i64) -> Result<DashboardPrefs> {
+pub fn effective_widgets(
+    r: &Connection,
+    client_id: i64,
+    user_id: Option<i64>,
+) -> Result<DashboardPrefs> {
     let saved: Option<(Option<String>, Option<String>)> = r
         .query_row(
             "SELECT widget_ids, widget_order FROM client_portal_dashboard_preferences
-             WHERE client_id = ?1 AND user_id = ?2",
+             WHERE client_id = ?1 AND user_id IS ?2",
             params![client_id, user_id],
             |x| Ok((x.get(0)?, x.get(1)?)),
         )
@@ -367,7 +371,7 @@ pub fn effective_widgets(r: &Connection, client_id: i64, user_id: i64) -> Result
 pub fn save_widgets(
     tx: &Tx,
     client_id: i64,
-    user_id: i64,
+    user_id: Option<i64>,
     widget_ids: Vec<String>,
     widget_order: Option<Vec<String>>,
 ) -> Result<DashboardPrefs> {
@@ -388,7 +392,7 @@ pub fn save_widgets(
     };
     let existing: Option<i64> = tx
         .query_row(
-            "SELECT id FROM client_portal_dashboard_preferences WHERE client_id = ?1 AND user_id = ?2",
+            "SELECT id FROM client_portal_dashboard_preferences WHERE client_id = ?1 AND user_id IS ?2",
             params![client_id, user_id],
             |x| x.get(0),
         )
@@ -2498,11 +2502,60 @@ pub fn admin_surveys(r: &Connection) -> Result<SurveyAdminReply> {
 // Profile and dashboard
 // ---------------------------------------------------------------------------
 
+/// How the portal prints money, dates and hours: the office settings (no user settings row for a client).
+#[derive(Debug, Clone, Serialize, TS)]
+pub struct PortalSettings {
+    pub office_name: String,
+    pub currency: String,
+    pub timezone: String,
+    pub date_format: String,
+    pub time_format: String,
+    pub week_start_day: i64,
+    pub hours_format: String,
+    pub language: String,
+}
+
+pub fn portal_settings(r: &Reader) -> PortalSettings {
+    let language = if r.registry().settings.contains_key("default_locale") {
+        let value = r
+            .setting::<String>("default_locale")
+            .unwrap_or_else(|_| String::new());
+        if value.trim().is_empty() {
+            "en".to_owned()
+        } else {
+            value
+        }
+    } else {
+        "en".to_owned()
+    };
+    PortalSettings {
+        office_name: r
+            .setting::<String>("company_name")
+            .unwrap_or_else(|_| String::new()),
+        currency: r
+            .setting::<String>("currency")
+            .unwrap_or_else(|_| "EUR".to_owned()),
+        timezone: r
+            .setting::<String>("timezone")
+            .unwrap_or_else(|_| "UTC".to_owned()),
+        date_format: r
+            .setting::<String>("date_format")
+            .unwrap_or_else(|_| "YYYY-MM-DD".to_owned()),
+        time_format: r
+            .setting::<String>("time_format")
+            .unwrap_or_else(|_| "24h".to_owned()),
+        week_start_day: 1,
+        hours_format: "decimal".to_owned(),
+        language,
+    }
+}
+
 #[derive(Debug, Clone, Serialize, TS)]
 pub struct PortalProfile {
     pub client: ClientInfo,
     pub customization: Customization,
     pub css_variables: String,
+    pub settings: PortalSettings,
     pub unread_notifications: i64,
     pub pending_approvals: i64,
     pub unread_messages: i64,
@@ -2510,7 +2563,7 @@ pub struct PortalProfile {
     pub widgets: DashboardPrefs,
 }
 
-pub fn profile(r: &Reader, client_id: i64, user_id: i64) -> Result<PortalProfile> {
+pub fn profile(r: &Reader, client_id: i64, user_id: Option<i64>) -> Result<PortalProfile> {
     let client = client_info(r, client_id)?;
     let customization = customization_or_default(r, client_id)?;
     let css = rules::css_variables(
@@ -2534,6 +2587,7 @@ pub fn profile(r: &Reader, client_id: i64, user_id: i64) -> Result<PortalProfile
         client,
         customization,
         css_variables: css,
+        settings: portal_settings(r),
         unread_notifications: unread_notifications(r, client_id)?,
         pending_approvals: pending_count(r, client_id)?,
         unread_messages: unread_for_client(r, client_id)?,
@@ -2573,7 +2627,7 @@ pub struct Dashboard {
     pub widgets: DashboardPrefs,
 }
 
-pub fn dashboard(r: &Reader, client_id: i64, user_id: i64) -> Result<Dashboard> {
+pub fn dashboard(r: &Reader, client_id: i64, user_id: Option<i64>) -> Result<Dashboard> {
     let client = client_info(r, client_id)?;
     let customization = customization_or_default(r, client_id)?;
     let css = rules::css_variables(

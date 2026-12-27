@@ -31,6 +31,8 @@ use crate::time::Date;
 pub enum Rule {
     Public(&'static str),
     SignedIn,
+    /// A signed-in person or a client of the client portal. The handler checks the client.
+    Client,
     Admin,
     Permission(&'static str),
     AnyPermission(&'static [&'static str]),
@@ -57,6 +59,11 @@ pub struct Need {
     pub idempotency: Option<&'static str>,
     /// No 20 MB body limit. The handler reads the body itself and limits it.
     pub(crate) streamed_body: bool,
+    /// An open door that never uses the session or an API key: every visitor gets the same reply
+    /// as a person who is not signed in.
+    pub(crate) no_session: bool,
+    /// This door is open to a client of the client portal. Every other door is closed to a client.
+    pub client: bool,
 }
 
 impl Need {
@@ -70,6 +77,8 @@ impl Need {
             takes: &[],
             idempotency: None,
             streamed_body: false,
+            no_session: false,
+            client: false,
         }
     }
 
@@ -80,6 +89,21 @@ impl Need {
 
     pub const fn signed_in() -> Self {
         Self::new(Rule::SignedIn)
+    }
+
+    /// A client door: a signed-in person or a client of the client portal. Closed to clients
+    /// everywhere else, and opened here only.
+    pub const fn client() -> Self {
+        let mut need = Self::new(Rule::Client);
+        need.client = true;
+        need
+    }
+
+    /// Also lets a client of the client portal use this door (sign-out, the public portal doors,
+    /// the portal API with its client token).
+    pub const fn allows_client(mut self) -> Self {
+        self.client = true;
+        self
     }
 
     pub const fn admin() -> Self {
@@ -140,6 +164,13 @@ impl Need {
     /// The handler reads the body itself (streaming to disk), so the router does not stop it at 20 MB.
     pub const fn streamed_body(mut self) -> Self {
         self.streamed_body = true;
+        self
+    }
+
+    /// An open door that is read without the session: a signed-in visitor sees exactly what a
+    /// visitor without a session sees. Only for doors that are open to the public.
+    pub const fn without_session(mut self) -> Self {
+        self.no_session = true;
         self
     }
 }
@@ -907,6 +938,12 @@ impl Registry {
             if !route.need.shows.is_empty() && matches!(route.need.rule, Rule::Public(_)) {
                 errors.push(format!(
                     "{area}: {} {} is public and cannot show prices",
+                    route.method, route.path
+                ));
+            }
+            if route.need.no_session && !matches!(route.need.rule, Rule::Public(_)) {
+                errors.push(format!(
+                    "{area}: {} {} is read without the session but is not public",
                     route.method, route.path
                 ));
             }

@@ -139,9 +139,32 @@ pub fn collect(r: &Reader, id: i64, as_sent: bool) -> Result<Collected> {
     let money = |v: Dec4| v.format(d).unwrap_or_else(|_| v.to_string());
     let (from, logo) = seller(r, &inv)?;
     let mut doc = BillDoc::invoice(inv.display_number(), from, buyer(&inv));
+    let date_format: String = r.setting("date_format")?;
+    let pattern = crate::lines::date_pattern(&date_format);
     doc.issue_date = date_text(r, inv.issue_date)?;
     doc.due_date = Some(date_text(r, inv.due_date)?);
     doc.currency = inv.currency_code.clone();
+    doc.raw_number = Some(inv.invoice_number.clone());
+    doc.issue_date_iso = Some(inv.issue_date.to_string());
+    doc.due_date_iso = Some(inv.due_date.to_string());
+    doc.payment_date_iso = inv.payment_date.map(|day| day.to_string());
+    doc.payment_date = inv
+        .payment_date
+        .map(|day| day.format(pattern))
+        .filter(|t| !t.is_empty());
+    doc.payment_method = inv.payment_method.clone().filter(|s| !s.trim().is_empty());
+    doc.payment_status = Some(inv.payment_status.clone());
+    doc.payment_reference = inv
+        .payment_reference
+        .clone()
+        .filter(|s| !s.trim().is_empty());
+    doc.payment_notes = inv.payment_notes.clone().filter(|s| !s.trim().is_empty());
+    let office_zone = r.office_zone()?;
+    doc.created_at = Some(inv.created_at.date_in(office_zone).format(pattern));
+    doc.updated_at = Some(inv.updated_at.date_in(office_zone).format(pattern));
+    let today = r.today()?;
+    doc.today_iso = Some(today.to_string());
+    doc.today = Some(today.format(pattern));
     doc.status = match inv.status() {
         Status::Draft if !as_sent => Some(BillStatus::Draft),
         Status::Paid => Some(BillStatus::Paid),
@@ -150,6 +173,7 @@ pub fn collect(r: &Reader, id: i64, as_sent: bool) -> Result<Collected> {
         _ => None,
     };
     if let Some(project) = inv.project_id {
+        doc.project_id = Some(project);
         doc.project = r
             .query_row(
                 "SELECT name, code, description, billing_ref FROM projects WHERE id = ?1",
@@ -218,6 +242,7 @@ pub fn collect(r: &Reader, id: i64, as_sent: bool) -> Result<Collected> {
         });
     }
     let open = crate::calc::open_amount(r, &inv)?;
+    doc.outstanding = Some(money(open));
     if !inv.amount_paid.is_zero() {
         doc.amount_paid = Some(AmountLine {
             label: None,

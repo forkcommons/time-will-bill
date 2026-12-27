@@ -69,6 +69,7 @@ pub fn area() -> Area {
                     api::list_executions,
                 )
                 // Doors of the screens.
+                .post("/api/v1/workflows/try", Need::signed_in(), api::try_rule)
                 .post(
                     "/api/v1/workflows/{workflow_id}/toggle",
                     Need::signed_in(),
@@ -119,4 +120,11 @@ pub fn area() -> Area {
         )
 }
 
-twb_core::export_types!("workflows", store::Rule, store::Template, store::Execution,);
+twb_core::export_types!(
+    "workflows",
+    store::Rule,
+    store::Template,
+    store::Execution,
+    api::TryAction,
+    api::TryReply,
+);

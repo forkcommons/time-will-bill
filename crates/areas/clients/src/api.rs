@@ -245,6 +245,7 @@ pub struct ClientChange {
 pub struct Which {
     pub status: Option<String>,
     pub search: Option<String>,
+    pub q: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -665,12 +666,16 @@ fn export_csv(
 
 pub async fn export(c: Ctx, Query(which): Query<Which>) -> Result<Response> {
     let user = c.user()?;
+    // Same default as the list: no status means all clients.
     let status = match which.status.as_deref().map(str::trim) {
-        None | Some("") | Some("active") => Some(ClientStatus::Active),
-        Some("all") => None,
+        None | Some("") | Some("all") => None,
         Some(other) => Some(ClientStatus::parse(other)?),
     };
-    let search = which.search;
+    let search = which
+        .q
+        .or(which.search)
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty());
     let (csv, filename) = c
         .read(move |r| export_csv(r, &user, status, search.as_deref()))
         .await?;

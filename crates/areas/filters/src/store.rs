@@ -6,7 +6,8 @@ use twb_core::rusqlite::types::Value as Sql;
 use twb_core::rusqlite::{OptionalExtension, Row, params};
 use twb_core::serde_json::{Value, json};
 use twb_core::{
-    Change, Error, Filter, Instant, ListQuery, ListSpec, Page, Reader, Result, Tx, User, list,
+    Audience, Change, Error, Filter, Instant, ListQuery, ListSpec, Page, Reader, Result, Tx, User,
+    list,
 };
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -192,7 +193,7 @@ pub fn create(tx: &Tx, user: &User, new: NewFilter) -> Result<SavedFilter> {
             ))
             .after(&filter),
     )?;
-    tx.event(
+    tx.event_for(
         "saved_filter.created",
         json!({
             "id": id,
@@ -200,6 +201,7 @@ pub fn create(tx: &Tx, user: &User, new: NewFilter) -> Result<SavedFilter> {
             "name": filter.name,
             "scope": filter.scope,
         }),
+        &filter_audience(&filter),
     )?;
     Ok(filter)
 }
@@ -242,7 +244,7 @@ pub fn update(tx: &Tx, user: &User, id: i64, edit: EditFilter) -> Result<SavedFi
             .before(&old)
             .after(&filter),
     )?;
-    tx.event(
+    tx.event_for(
         "saved_filter.updated",
         json!({
             "id": id,
@@ -250,6 +252,7 @@ pub fn update(tx: &Tx, user: &User, id: i64, edit: EditFilter) -> Result<SavedFi
             "name": filter.name,
             "scope": filter.scope,
         }),
+        &filter_audience(&filter),
     )?;
     Ok(filter)
 }
@@ -262,7 +265,7 @@ pub fn delete(tx: &Tx, user: &User, id: i64) -> Result<()> {
             .describe(format!("Deleted saved filter \"{}\"", old.name))
             .before(&old),
     )?;
-    tx.event(
+    tx.event_for(
         "saved_filter.deleted",
         json!({
             "id": id,
@@ -270,7 +273,17 @@ pub fn delete(tx: &Tx, user: &User, id: i64) -> Result<()> {
             "name": old.name,
             "scope": old.scope,
         }),
+        &filter_audience(&old),
     )
+}
+
+/// A private filter is heard only by its owner; a shared one by everyone who may use the area.
+fn filter_audience(filter: &SavedFilter) -> Audience {
+    if filter.is_shared {
+        Audience::new()
+    } else {
+        Audience::new().user(filter.user_id)
+    }
 }
 
 /// One saved filter in the "all my data" export, for the export area.
@@ -339,9 +352,15 @@ fn truthy(value: &Value) -> bool {
     }
 }
 
-/// The `tags LIKE ?` text the old program used.
+/// The escaped `%tag%` text for the case-insensitive tag search (`twb_lower(...)`).
 pub fn tag_like(tag: &str) -> String {
-    format!("%{}%", tag.trim())
+    format!(
+        "%{}%",
+        tag.trim()
+            .replace('\\', "\\\\")
+            .replace('%', "\\%")
+            .replace('_', "\\_")
+    )
 }
 
 /// The choices of the old time entries door that saved filters and tags add.
@@ -401,7 +420,10 @@ pub fn entry_filter(
         if let Some(Value::String(tag)) = payload.get("tag")
             && !tag.trim().is_empty()
         {
-            out.bind("tags LIKE ?", Sql::Text(tag_like(tag)));
+            out.bind(
+                "twb_lower(coalesce(tags, '')) LIKE twb_lower(?) ESCAPE '\\'",
+                Sql::Text(tag_like(tag)),
+            );
         }
     }
     if can_view_all {
@@ -415,7 +437,10 @@ pub fn entry_filter(
         out.bind("project_id = ?", Sql::Integer(project));
     }
     if let Some(tag) = q.tag.map(str::trim).filter(|t| !t.is_empty()) {
-        out.bind("tags LIKE ?", Sql::Text(tag_like(tag)));
+        out.bind(
+            "twb_lower(coalesce(tags, '')) LIKE twb_lower(?) ESCAPE '\\'",
+            Sql::Text(tag_like(tag)),
+        );
     }
     Ok(out)
 }

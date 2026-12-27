@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 use ts_rs::TS;
 use twb_core::rusqlite::{OptionalExtension, Row, params};
-use twb_core::serde_json::{Map, Value};
+use twb_core::serde_json::{Map, Value, json};
 use twb_core::{Change, Error, Instant, ListQuery, Page, Reader, Result, Tx, User};
 
 use crate::rules;
@@ -174,7 +174,7 @@ pub fn page(
                 .replace('_', "\\_")
         );
         clauses.push(
-            "(field_key LIKE ? ESCAPE '\\' OR label LIKE ? ESCAPE '\\' OR coalesce(description, '') LIKE ? ESCAPE '\\')"
+            "(twb_lower(field_key) LIKE twb_lower(?) ESCAPE '\\' OR twb_lower(label) LIKE twb_lower(?) ESCAPE '\\' OR twb_lower(coalesce(description, '')) LIKE twb_lower(?) ESCAPE '\\')"
                 .to_owned(),
         );
         values.push(like.clone());
@@ -199,13 +199,14 @@ pub fn page(
         Some(n) => (n, true),
         None => (wanted, false),
     };
-    let column = match name {
-        "field_key" => "field_key",
-        "label" => "label",
-        "entity_type" => "entity_type",
-        "order" => "\"order\", label",
-        "created_at" => "created_at",
-        "updated_at" => "updated_at",
+    let direction = if desc { "DESC" } else { "ASC" };
+    let order_by = match name {
+        "field_key" => format!("field_key {direction}"),
+        "label" => format!("label {direction}"),
+        "entity_type" => format!("entity_type {direction}"),
+        "order" => format!("\"order\" {direction}, label {direction}"),
+        "created_at" => format!("created_at {direction}"),
+        "updated_at" => format!("updated_at {direction}"),
         _ => {
             return Err(Error::field(
                 "sort",
@@ -213,14 +214,13 @@ pub fn page(
             ));
         }
     };
-    let direction = if desc { "DESC" } else { "ASC" };
     let total: i64 = r.query_row(
         &format!("SELECT count(*) FROM custom_field_definitions WHERE {condition}"),
         twb_core::rusqlite::params_from_iter(&values),
         |row| row.get(0),
     )?;
     let mut q = r.prepare(&format!(
-        "SELECT {COLUMNS} FROM custom_field_definitions WHERE {condition} ORDER BY {column} {direction}, id ASC LIMIT {per_page} OFFSET {}",
+        "SELECT {COLUMNS} FROM custom_field_definitions WHERE {condition} ORDER BY {order_by}, id ASC LIMIT {per_page} OFFSET {}",
         (page as u64 - 1) * per_page as u64
     ))?;
     let rows = q.query_map(twb_core::rusqlite::params_from_iter(&values), |row| {
@@ -404,17 +404,14 @@ pub fn delete(tx: &Tx, id: i64) -> Result<i64> {
             }
         }
     }
-    let now = tx.now();
     let removed = clients.len() as i64;
-    for (client_id, mut map) in clients {
-        map.remove(&old.field_key);
-        let text = Value::Object(map).to_string();
-        tx.execute(
-            "UPDATE clients SET custom_fields = ?1, updated_at = ?2 WHERE id = ?3",
-            params![text, now, client_id],
-        )?;
-    }
     tx.execute("DELETE FROM custom_field_definitions WHERE id = ?1", [id])?;
+    // The clients area owns the clients table: it hears this and removes the value there.
+    tx.event_for(
+        "custom_field_definition.deleted",
+        json!({"id": id, "field_key": old.field_key}),
+        &twb_core::Audience::new().permission("manage_settings"),
+    )?;
     tx.log(
         Change::deleted("custom_field_definition", id, &old.label)
             .before(&old)

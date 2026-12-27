@@ -15,13 +15,105 @@ fn at_eight(date: Date, tz: Tz) -> Result<Instant> {
     Instant::from_local(date, eight, tz)
 }
 
-/// The old `_calculate_next_run`: daily, weekly and monthly at 08:00 of the office time zone;
-/// a custom cron or an unknown cadence runs the next day at 08:00 (the old program did the same).
+/// A simple cron line of the form `minute hour day month weekday`, as the screen builds it from
+/// chosen days and an hour (for example `0 9 * * 1,3`). Anything else is `None`.
+struct SimpleCron {
+    minute: u32,
+    hour: u32,
+    day: Option<u32>,
+    month: Option<u32>,
+    /// 0 = Sunday, 1 = Monday, ..., 6 = Saturday.
+    weekdays: Option<Vec<u32>>,
+}
+
+fn single_number(text: &str) -> Option<u32> {
+    if text.is_empty() || !text.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    text.parse::<u32>().ok()
+}
+
+fn parse_simple_cron(cron: &str) -> Option<SimpleCron> {
+    let fields: Vec<&str> = cron.split_whitespace().collect();
+    if fields.len() != 5 {
+        return None;
+    }
+    let minute = single_number(fields[0]).filter(|v| *v <= 59)?;
+    let hour = single_number(fields[1]).filter(|v| *v <= 23)?;
+    let day = if fields[2] == "*" {
+        None
+    } else {
+        Some(single_number(fields[2]).filter(|v| (1..=31).contains(v))?)
+    };
+    let month = if fields[3] == "*" {
+        None
+    } else {
+        Some(single_number(fields[3]).filter(|v| (1..=12).contains(v))?)
+    };
+    let weekdays = if fields[4] == "*" {
+        None
+    } else {
+        let mut days: Vec<u32> = Vec::new();
+        for part in fields[4].split(',') {
+            let value = single_number(part).filter(|v| *v <= 7)? % 7;
+            if !days.contains(&value) {
+                days.push(value);
+            }
+        }
+        if days.is_empty() {
+            return None;
+        }
+        Some(days)
+    };
+    Some(SimpleCron {
+        minute,
+        hour,
+        day,
+        month,
+        weekdays,
+    })
+}
+
+/// The first moment after `now` that a simple cron matches, in the office time zone.
+fn next_simple(cron: &SimpleCron, now: Instant, office: Tz) -> Option<Instant> {
+    let local = now.local(office);
+    let today = Date::from_chrono(local.date());
+    let time = NaiveTime::from_hms_opt(cron.hour, cron.minute, 0)?;
+    for offset in 0..(366 * 4) {
+        let date = today.add_days(offset);
+        if let Some(month) = cron.month
+            && date.month() != month
+        {
+            continue;
+        }
+        if let Some(day) = cron.day
+            && date.day() != day
+        {
+            continue;
+        }
+        if let Some(weekdays) = &cron.weekdays {
+            let weekday = (date.weekday_from_monday() + 1) % 7;
+            if !weekdays.contains(&weekday) {
+                continue;
+            }
+        }
+        let instant = Instant::from_local(date, time, office).ok()?;
+        if instant > now {
+            return Some(instant);
+        }
+    }
+    None
+}
+
+/// The old `_calculate_next_run`: daily, weekly and monthly at 08:00 of the office time zone.
+/// A custom cron line of the simple form (`minute hour day month weekday`) runs at its chosen
+/// time; a cron line the program cannot read and an unknown cadence run the next day at 08:00, as
+/// the old program did.
 pub fn calculate_next_run(
     now: Instant,
     office: Tz,
     cadence: &str,
-    _cron: Option<&str>,
+    cron: Option<&str>,
 ) -> Result<Instant> {
     let local = now.local(office);
     let date = Date::from_chrono(local.date());
@@ -42,7 +134,15 @@ pub fn calculate_next_run(
             };
             at_eight(Date::new(year, month, 1)?, office)
         }
-        // daily, custom-cron and anything else: the next day at 08:00.
+        "custom-cron" => {
+            if let Some(parsed) = cron.and_then(parse_simple_cron)
+                && let Some(next) = next_simple(&parsed, now, office)
+            {
+                return Ok(next);
+            }
+            at_eight(date.add_days(1), office)
+        }
+        // daily and anything else: the next day at 08:00.
         _ => at_eight(date.add_days(1), office),
     }
 }
@@ -216,6 +316,53 @@ mod tests {
                 .unwrap()
                 .to_string(),
             "2026-03-06T07:00:00Z"
+        );
+    }
+
+    #[test]
+    fn a_chosen_day_and_hour_decides_the_next_custom_run() {
+        let utc = zone("UTC").unwrap();
+        // Wednesday 4 March 2026, 10:00 UTC. Monday and Wednesday at 09:00: Wednesday is past,
+        // so the next run is Monday 9 March.
+        let now = at("2026-03-04T10:00:00Z");
+        assert_eq!(
+            calculate_next_run(now, utc, "custom-cron", Some("0 9 * * 1,3"))
+                .unwrap()
+                .to_string(),
+            "2026-03-09T09:00:00Z"
+        );
+        // Later the same Wednesday: 14:00 is still ahead.
+        assert_eq!(
+            calculate_next_run(now, utc, "custom-cron", Some("0 14 * * 3"))
+                .unwrap()
+                .to_string(),
+            "2026-03-04T14:00:00Z"
+        );
+        // Sunday is 0 (and 7 is the same day).
+        assert_eq!(
+            calculate_next_run(now, utc, "custom-cron", Some("30 7 * * 0"))
+                .unwrap()
+                .to_string(),
+            "2026-03-08T07:30:00Z"
+        );
+        assert_eq!(
+            calculate_next_run(now, utc, "custom-cron", Some("30 7 * * 7"))
+                .unwrap()
+                .to_string(),
+            "2026-03-08T07:30:00Z"
+        );
+        // A line the program cannot read keeps the old next day at 08:00.
+        assert_eq!(
+            calculate_next_run(now, utc, "custom-cron", Some("*/5 * * * *"))
+                .unwrap()
+                .to_string(),
+            "2026-03-05T08:00:00Z"
+        );
+        assert_eq!(
+            calculate_next_run(now, utc, "custom-cron", None)
+                .unwrap()
+                .to_string(),
+            "2026-03-05T08:00:00Z"
         );
     }
 

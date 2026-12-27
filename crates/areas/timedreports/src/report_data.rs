@@ -1,7 +1,7 @@
-//! The report data that a scheduled email carries. Saved views live in `ownreports`
-//! (`saved_report_views`, read here with SQL because that crate is still empty). The reports
-//! themselves come from `twb_reports`; the old custom-builder sources (projects, expenses,
-//! invoices) read their tables with SQL, as the old `custom_reports.generate_report_data` did.
+//! The report data that a scheduled email carries. The reports themselves come from
+//! `twb_reports`; the old custom-builder sources (projects, expenses, invoices) read their
+//! tables with SQL, as the old `custom_reports.generate_report_data` did. Amounts are put in
+//! only when the owner of the schedule may see prices at the moment of sending.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -11,7 +11,7 @@ use twb_core::{Date, Dec4, Error, Reader, Result, User};
 
 use crate::rules;
 
-/// Money is never put in a mail (hidden price rule), so rows carry hours, counts and names only.
+/// The rows and summary of one mail. Price fields are left out when the owner may not see prices.
 pub struct ReportData {
     pub summary: Map<String, Value>,
     pub data: Vec<Map<String, Value>>,
@@ -342,7 +342,8 @@ fn old_expenses(
     values.push(twb_core::rusqlite::types::Value::Integer(LIMIT as i64));
     let sql = format!(
         "SELECT e.id, e.expense_date, e.title, e.category, e.status, e.billable, e.vendor, e.notes,
-                coalesce(p.name, ''), coalesce(c.name, ''), coalesce(u.username, '')
+                coalesce(p.name, ''), coalesce(c.name, ''), coalesce(u.username, ''),
+                e.amount, e.tax_amount, e.currency_code
          FROM expenses e
          LEFT JOIN projects p ON p.id = e.project_id
          LEFT JOIN clients c ON c.id = e.client_id
@@ -351,31 +352,80 @@ fn old_expenses(
         values.len()
     );
     let mut q = r.prepare(&sql)?;
-    let rows = q.query_map(params_from_iter(values), |x| {
-        Ok(row(vec![
-            ("id", json!(x.get::<_, i64>(0)?)),
-            ("date", json!(x.get::<_, String>(1)?)),
-            ("title", json!(x.get::<_, String>(2)?)),
-            ("category", json!(x.get::<_, String>(3)?)),
-            ("status", json!(x.get::<_, String>(4)?)),
-            ("billable", json!(x.get::<_, bool>(5)?)),
-            (
-                "vendor",
-                json!(x.get::<_, Option<String>>(6)?.unwrap_or_default()),
-            ),
-            (
-                "notes",
-                json!(x.get::<_, Option<String>>(7)?.unwrap_or_default()),
-            ),
-            ("project", json!(x.get::<_, String>(8)?)),
-            ("client", json!(x.get::<_, String>(9)?)),
-            ("user", json!(x.get::<_, String>(10)?)),
-        ]))
-    })?;
-    let data = rows.collect::<twb_core::rusqlite::Result<Vec<_>>>()?;
+    let rows = q
+        .query_map(params_from_iter(values), |x| {
+            Ok((
+                x.get::<_, i64>(0)?,
+                x.get::<_, String>(1)?,
+                x.get::<_, String>(2)?,
+                x.get::<_, String>(3)?,
+                x.get::<_, String>(4)?,
+                x.get::<_, bool>(5)?,
+                x.get::<_, Option<String>>(6)?.unwrap_or_default(),
+                x.get::<_, Option<String>>(7)?.unwrap_or_default(),
+                x.get::<_, String>(8)?,
+                x.get::<_, String>(9)?,
+                x.get::<_, String>(10)?,
+                x.get::<_, Dec4>(11)?,
+                x.get::<_, Option<Dec4>>(12)?.unwrap_or(Dec4::ZERO),
+                x.get::<_, String>(13)?,
+            ))
+        })?
+        .collect::<twb_core::rusqlite::Result<Vec<_>>>()?;
+    // Amounts go into the mail only when the owner of the schedule may see prices now.
+    let show_money = owner.see_prices();
+    let mut data = Vec::with_capacity(rows.len());
+    let mut total_amount = Dec4::ZERO;
+    for (
+        id,
+        day,
+        title,
+        category,
+        status,
+        billable,
+        vendor,
+        notes,
+        project,
+        client,
+        user,
+        amount,
+        tax,
+        currency,
+    ) in rows
+    {
+        let total = amount.add(tax)?;
+        if show_money {
+            total_amount = total_amount.add(total)?;
+        }
+        let mut fields: Vec<(&str, Value)> = vec![
+            ("id", json!(id)),
+            ("date", json!(day)),
+            ("title", json!(title)),
+            ("category", json!(category)),
+        ];
+        if show_money {
+            fields.push(("amount", json!(amount)));
+            fields.push(("total_amount", json!(total)));
+        }
+        fields.push(("currency_code", json!(currency)));
+        fields.extend([
+            ("status", json!(status)),
+            ("project", json!(project)),
+            ("client", json!(client)),
+            ("user", json!(user)),
+            ("billable", json!(billable)),
+            ("vendor", json!(vendor)),
+            ("notes", json!(notes)),
+        ]);
+        data.push(row(fields));
+    }
     let count = data.len();
+    let mut summary = vec![("total_expenses", json!(count))];
+    if show_money {
+        summary.push(("total_amount", json!(total_amount.round_to(2)?)));
+    }
     Ok(ReportData {
-        summary: row(vec![("total_expenses", json!(count))]),
+        summary: row(summary),
         data,
         truncated: false,
         limit: LIMIT,
@@ -409,7 +459,7 @@ fn old_invoices(
     let sql = format!(
         "SELECT i.id, i.invoice_number, i.issue_date, i.due_date,
                 coalesce(c.name, i.client_name), i.status, i.payment_status, i.currency_code,
-                coalesce(p.name, '')
+                coalesce(p.name, ''), i.total_amount
          FROM invoices i
          LEFT JOIN clients c ON c.id = i.client_id
          LEFT JOIN projects p ON p.id = i.project_id
@@ -417,24 +467,67 @@ fn old_invoices(
         values.len()
     );
     let mut q = r.prepare(&sql)?;
-    let rows = q.query_map(params_from_iter(values), |x| {
-        let payment_status: String = x.get(6)?;
-        Ok(row(vec![
-            ("id", json!(x.get::<_, i64>(0)?)),
-            ("invoice_number", json!(x.get::<_, String>(1)?)),
-            ("issue_date", json!(x.get::<_, String>(2)?)),
-            ("due_date", json!(x.get::<_, String>(3)?)),
-            ("client_name", json!(x.get::<_, String>(4)?)),
-            ("status", json!(x.get::<_, String>(5)?)),
+    let rows = q
+        .query_map(params_from_iter(values), |x| {
+            Ok((
+                x.get::<_, i64>(0)?,
+                x.get::<_, String>(1)?,
+                x.get::<_, String>(2)?,
+                x.get::<_, String>(3)?,
+                x.get::<_, String>(4)?,
+                x.get::<_, String>(5)?,
+                x.get::<_, String>(6)?,
+                x.get::<_, String>(7)?,
+                x.get::<_, String>(8)?,
+                x.get::<_, Dec4>(9)?,
+            ))
+        })?
+        .collect::<twb_core::rusqlite::Result<Vec<_>>>()?;
+    // Amounts go into the mail only when the owner of the schedule may see prices now.
+    let show_money = owner.see_prices();
+    let mut data = Vec::with_capacity(rows.len());
+    let mut total_amount = Dec4::ZERO;
+    for (
+        id,
+        invoice_number,
+        issue_date,
+        due_date,
+        client_name,
+        status,
+        payment_status,
+        currency,
+        project,
+        amount,
+    ) in rows
+    {
+        if show_money {
+            total_amount = total_amount.add(amount)?;
+        }
+        let mut fields: Vec<(&str, Value)> = vec![
+            ("id", json!(id)),
+            ("invoice_number", json!(invoice_number)),
+            ("issue_date", json!(issue_date)),
+            ("due_date", json!(due_date)),
+            ("client_name", json!(client_name)),
+            ("status", json!(status)),
+        ];
+        if show_money {
+            fields.push(("total_amount", json!(amount)));
+        }
+        fields.extend([
+            ("currency_code", json!(currency)),
+            ("project", json!(project)),
             ("is_paid", json!(payment_status == "fully_paid")),
-            ("currency_code", json!(x.get::<_, String>(7)?)),
-            ("project", json!(x.get::<_, String>(8)?)),
-        ]))
-    })?;
-    let data = rows.collect::<twb_core::rusqlite::Result<Vec<_>>>()?;
+        ]);
+        data.push(row(fields));
+    }
     let count = data.len();
+    let mut summary = vec![("total_invoices", json!(count))];
+    if show_money {
+        summary.push(("total_amount", json!(total_amount.round_to(2)?)));
+    }
     Ok(ReportData {
-        summary: row(vec![("total_invoices", json!(count))]),
+        summary: row(summary),
         data,
         truncated: false,
         limit: LIMIT,

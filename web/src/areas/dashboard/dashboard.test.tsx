@@ -92,21 +92,40 @@ it("shows the timer, the alerts and the widgets, and starts a timer", async () =
   expect(await screen.findByText("Timer started successfully")).toBeTruthy();
 });
 
-it("customizes the layout: removes a widget, saves and confirms a reset", async () => {
+it("customizes the layout: removes, adds back, saves and confirms a reset", async () => {
   show(<Dashboard />, "/", "/", true);
   await screen.findByRole("heading", { name: "Dashboard", level: 1 });
   fireEvent.click(await screen.findByRole("button", { name: "Customize layout" }));
-  const dialog = await screen.findByRole("dialog", { name: "Customize layout" });
-  expect(within(dialog).getByRole("list", { name: "Widgets on the dashboard" })).toBeTruthy();
-  fireEvent.click(within(dialog).getAllByRole("button", { name: "Remove" })[0]!);
-  fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+  const toolbar = await screen.findByRole("toolbar", { name: "Dashboard layout" });
+  expect(within(toolbar).getByText("Editing layout")).toBeTruthy();
+  // Remove a widget, then add it back from the list.
+  fireEvent.click(await screen.findByRole("button", { name: "Remove Top projects" }));
+  expect(screen.queryByText("Top Projects (30 days)")).toBeNull();
+  fireEvent.click(within(toolbar).getByRole("button", { name: "Add" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Add Top projects" }));
+  expect(await screen.findByText("Top Projects (30 days)")).toBeTruthy();
+  // Remove it again and save.
+  fireEvent.click(await screen.findByRole("button", { name: "Remove Top projects" }));
+  fireEvent.click(within(toolbar).getByRole("button", { name: "Save changes" }));
   expect(await screen.findByText("Dashboard layout saved")).toBeTruthy();
+  // Reset from the edit bar and confirm.
   fireEvent.click(await screen.findByRole("button", { name: "Customize layout" }));
-  const again = await screen.findByRole("dialog", { name: "Customize layout" });
+  const again = await screen.findByRole("toolbar", { name: "Dashboard layout" });
   fireEvent.click(within(again).getByRole("button", { name: "Reset" }));
   const confirm = await screen.findByRole("dialog", { name: "Reset dashboard layout to defaults?" });
-  fireEvent.click(within(confirm).getAllByRole("button", { name: "Reset" })[0]!);
+  fireEvent.click(within(confirm).getByRole("button", { name: "Reset" }));
   expect(await screen.findByText("Dashboard layout reset")).toBeTruthy();
+});
+
+it("moves and resizes a widget with the keyboard", async () => {
+  show(<Dashboard />, "/", "/", true);
+  await screen.findByRole("heading", { name: "Dashboard", level: 1 });
+  fireEvent.click(await screen.findByRole("button", { name: "Customize layout" }));
+  const handle = await screen.findByRole("button", { name: /^Move Today's progress/ });
+  fireEvent.keyDown(handle, { key: "ArrowRight" });
+  expect(await screen.findByText(/Moved Today's progress to column 2, row \d+/)).toBeTruthy();
+  fireEvent.keyDown(handle, { key: "ArrowLeft", shiftKey: true });
+  expect(await screen.findByText(/Resized Today's progress to 7 columns/)).toBeTruthy();
 });
 
 it("logs time from the quick log widget", async () => {
