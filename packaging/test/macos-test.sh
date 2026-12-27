@@ -117,6 +117,63 @@ sudo /usr/sbin/installer -pkg "$OLD_PKG" -target / || fail "installer 0.1.0"
 ensure_running "0.1.0" || fail "health 0.1.0 after install"
 [ -d "$DATA" ] || fail "data folder was not made"
 
+echo "== verify 0600 file modes"
+[ -f "$DATA/twb.db" ] || fail "twb.db missing in $DATA"
+[ -f "$DATA/secret.key" ] || fail "secret.key missing in $DATA"
+DB_MODE="$(/usr/bin/stat -f '%Lp' "$DATA/twb.db")"
+KEY_MODE="$(/usr/bin/stat -f '%Lp' "$DATA/secret.key")"
+[ "$DB_MODE" = "600" ] || fail "twb.db mode is $DB_MODE, expected 600"
+[ "$KEY_MODE" = "600" ] || fail "secret.key mode is $KEY_MODE, expected 600"
+
+echo "== verify backup mode 0600 and restore round-trip"
+"$APP/Contents/MacOS/twb" backup --data "$DATA" --to "$WORK/test.zip" > "$WORK/backup.log" 2>&1 || { cat "$WORK/backup.log" >&2; fail "twb backup failed"; }
+[ -f "$WORK/test.zip" ] || fail "backup archive missing"
+BAK_MODE="$(/usr/bin/stat -f '%Lp' "$WORK/test.zip")"
+[ "$BAK_MODE" = "600" ] || fail "backup archive mode is $BAK_MODE, expected 600"
+mkdir -p "$WORK/restore-test"
+"$APP/Contents/MacOS/twb" restore --data "$WORK/restore-test" --secret-key "$DATA/secret.key" "$WORK/test.zip" > "$WORK/restore.log" 2>&1 || { cat "$WORK/restore.log" >&2; fail "twb restore failed"; }
+[ -s "$WORK/restore-test/twb.db" ] || fail "restored twb.db missing or empty"
+RESTORED_MODE="$(/usr/bin/stat -f '%Lp' "$WORK/restore-test/twb.db")"
+[ "$RESTORED_MODE" = "600" ] || fail "restored twb.db mode is $RESTORED_MODE, expected 600"
+
+echo "== verify trial invoice PDF on isolated temp port"
+mkdir -p "$WORK/pdf-test"
+"$APP/Contents/MacOS/twb" --data "$WORK/pdf-test" --listen 127.0.0.1 --port 18089 --no-browser > "$WORK/pdf.log" 2>&1 &
+PDF_PID=$!
+python3 - "$WORK/pdf-test/setup.code" <<'PY' || { kill "$PDF_PID" >/dev/null 2>&1 || true; cat "$WORK/pdf.log" >&2; fail "trial invoice PDF check failed"; }
+import http.cookiejar, json, pathlib, sys, time, urllib.request
+base = "http://127.0.0.1:18089"
+for _ in range(60):
+    try:
+        with urllib.request.urlopen(f"{base}/api/v1/health", timeout=2) as r:
+            if r.status == 200:
+                break
+    except Exception:
+        time.sleep(0.5)
+else:
+    raise RuntimeError("isolated twb did not start")
+code = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8").strip()
+cj = http.cookiejar.CookieJar()
+op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
+def req(method, path, body=None):
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    headers = {"x-twb": "1"}
+    if data is not None:
+        headers["content-type"] = "application/json"
+    r = urllib.request.Request(base + path, data=data, headers=headers, method=method)
+    with op.open(r, timeout=15) as resp:
+        return resp.read()
+req("POST", "/api/v1/setup", {"office_name": "macOS Test Office", "username": "admin", "password": "TestPassword123!", "currency": "USD", "timezone": "UTC", "code": code})
+client = json.loads(req("POST", "/api/v1/clients", {"name": "Test Client"}))["client"]
+invoice = json.loads(req("POST", "/api/v1/invoices", {"client_id": client["id"], "lines": [{"description": "Trial work", "quantity": "2", "unit_price": "100.00"}]}))["invoice"]
+pdf = req("GET", f"/api/v1/invoices/{invoice['id']}/pdf")
+assert pdf.startswith(b"%PDF-"), f"not a PDF: {pdf[:16]!r}"
+print(f"PDF OK: {len(pdf)} bytes")
+PY
+kill "$PDF_PID" >/dev/null 2>&1 || true
+wait "$PDF_PID" >/dev/null 2>&1 || true
+PDF_PID=""
+
 echo "keep" > "$DATA/keep.txt"
 
 echo "== restart"

@@ -9,6 +9,8 @@ OLD_TAR="${3:?old .tar.gz is required}"
 PORT="8088"
 DATA_DIR="/var/lib/twb"
 
+PDF_PID=""
+
 fail() {
   echo "FAIL: $*" >&2
   echo "--- twb service state" >&2
@@ -20,10 +22,13 @@ fail() {
 
 cleanup() {
   set +e
+  if [ -n "$PDF_PID" ] && kill -0 "$PDF_PID" 2>/dev/null; then
+    kill "$PDF_PID" >/dev/null 2>&1 || true
+  fi
   systemctl stop twb >/dev/null 2>&1
   systemctl disable twb >/dev/null 2>&1
   DEBIAN_FRONTEND=noninteractive apt-get remove -y twb >/dev/null 2>&1
-  rm -rf "$DATA_DIR" /usr/bin/twb /usr/bin/twb-configure /lib/systemd/system/twb.service /etc/systemd/system/cloudflared.service /etc/cloudflared /var/backups/twb-test 2>/dev/null
+  rm -rf "$DATA_DIR" /usr/bin/twb /usr/bin/twb-configure /lib/systemd/system/twb.service /etc/systemd/system/cloudflared.service /etc/cloudflared /var/backups/twb-test /tmp/twb-restore-test /tmp/twb-pdf-test 2>/dev/null
   userdel twb >/dev/null 2>&1
   groupdel twb >/dev/null 2>&1
   systemctl daemon-reload >/dev/null 2>&1
@@ -71,6 +76,66 @@ bash -n /usr/bin/twb-configure || fail "twb-configure has a syntax error"
 twb-configure --help >/dev/null || fail "twb-configure --help failed"
 systemctl show twb -p User --value | grep -qx 'twb' || fail "service does not run as user twb"
 systemctl show twb -p NoNewPrivileges --value | grep -qx 'yes' || fail "NoNewPrivileges is not set"
+
+echo "== verify 0600 file modes (FIXLIST #98)"
+[ -f "$DATA_DIR/twb.db" ] || fail "twb.db missing in $DATA_DIR"
+[ -f "$DATA_DIR/secret.key" ] || fail "secret.key missing in $DATA_DIR"
+DB_MODE="$(stat -c '%a' "$DATA_DIR/twb.db")"
+KEY_MODE="$(stat -c '%a' "$DATA_DIR/secret.key")"
+[ "$DB_MODE" = "600" ] || fail "twb.db mode is $DB_MODE, expected 600"
+[ "$KEY_MODE" = "600" ] || fail "secret.key mode is $KEY_MODE, expected 600"
+
+echo "== verify backup mode 0600 and restore round-trip"
+install -d -m 0700 -o twb -g twb /var/backups/twb-test
+sudo -u twb /usr/bin/twb backup --data "$DATA_DIR" --to /var/backups/twb-test/test.zip >/tmp/twb-backup.log 2>&1 || { cat /tmp/twb-backup.log >&2; fail "twb backup failed"; }
+[ -f /var/backups/twb-test/test.zip ] || fail "backup archive missing"
+BAK_MODE="$(stat -c '%a' /var/backups/twb-test/test.zip)"
+[ "$BAK_MODE" = "600" ] || fail "backup archive mode is $BAK_MODE, expected 600"
+install -d -m 0700 -o twb -g twb /tmp/twb-restore-test
+sudo -u twb /usr/bin/twb restore --data /tmp/twb-restore-test --secret-key "$DATA_DIR/secret.key" /var/backups/twb-test/test.zip >/tmp/twb-restore.log 2>&1 || { cat /tmp/twb-restore.log >&2; fail "twb restore failed"; }
+[ -s /tmp/twb-restore-test/twb.db ] || fail "restored twb.db missing or empty"
+RESTORED_MODE="$(stat -c '%a' /tmp/twb-restore-test/twb.db)"
+[ "$RESTORED_MODE" = "600" ] || fail "restored twb.db mode is $RESTORED_MODE, expected 600"
+rm -rf /tmp/twb-restore-test
+
+echo "== verify trial invoice PDF on isolated temp port"
+install -d -m 0700 -o twb -g twb /tmp/twb-pdf-test
+sudo -u twb /usr/bin/twb --data /tmp/twb-pdf-test --listen 127.0.0.1 --port 18089 --no-browser >/tmp/twb-pdf.log 2>&1 &
+PDF_PID=$!
+python3 - <<'PY' || { cat /tmp/twb-pdf.log >&2; fail "trial invoice PDF check failed"; }
+import http.cookiejar, json, pathlib, time, urllib.request
+base = "http://127.0.0.1:18089"
+for _ in range(60):
+    try:
+        with urllib.request.urlopen(f"{base}/api/v1/health", timeout=2) as r:
+            if r.status == 200:
+                break
+    except Exception:
+        time.sleep(0.5)
+else:
+    raise RuntimeError("isolated twb did not start")
+code = pathlib.Path("/tmp/twb-pdf-test/setup.code").read_text(encoding="utf-8").strip()
+cj = http.cookiejar.CookieJar()
+op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
+def req(method, path, body=None):
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    headers = {"x-twb": "1"}
+    if data is not None:
+        headers["content-type"] = "application/json"
+    r = urllib.request.Request(base + path, data=data, headers=headers, method=method)
+    with op.open(r, timeout=15) as resp:
+        return resp.read()
+req("POST", "/api/v1/setup", {"office_name": "Linux Test Office", "username": "admin", "password": "TestPassword123!", "currency": "USD", "timezone": "UTC", "code": code})
+client = json.loads(req("POST", "/api/v1/clients", {"name": "Test Client"}))["client"]
+invoice = json.loads(req("POST", "/api/v1/invoices", {"client_id": client["id"], "lines": [{"description": "Trial work", "quantity": "2", "unit_price": "100.00"}]}))["invoice"]
+pdf = req("GET", f"/api/v1/invoices/{invoice['id']}/pdf")
+assert pdf.startswith(b"%PDF-"), f"not a PDF: {pdf[:16]!r}"
+print(f"PDF OK: {len(pdf)} bytes")
+PY
+kill "$PDF_PID" >/dev/null 2>&1 || true
+wait "$PDF_PID" >/dev/null 2>&1 || true
+PDF_PID=""
+rm -rf /tmp/twb-pdf-test
 
 echo "keep" > "$DATA_DIR/keep.txt"
 
