@@ -666,9 +666,6 @@ fn the_doors_that_take_prices_without_see_prices_are_the_own_row_doors() {
         "POST /api/v1/expenses",
         "PUT /api/v1/expenses/{id}",
         "PATCH /api/v1/expenses/{id}",
-        // A person without see_prices records the payment of their own bill:
-        // `twb-payments::another_persons_payment_is_not_found_and_prices_are_hidden`.
-        "POST /api/v1/payments",
         "POST /api/v1/mileage",
         "PUT /api/v1/mileage/{id}",
         "PATCH /api/v1/mileage/{id}",
