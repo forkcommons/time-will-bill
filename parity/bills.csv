@@ -1098,7 +1098,7 @@ F07053,route:GET /api/v1/invoices/{id}/costs/{cost}/bill;route:POST /api/v1/invo
 F07055,route:GET /api/v1/invoices/{id}/expenses/{expense}/receipt;route:POST /api/v1/invoices/{id}/expenses/{expense}/receipt,GET/POST /invoices/<int:invoice_id>/expenses/<int:expense_id>/receipt
 F07057,route:GET /api/v1/invoices/{id}/step-1;route:POST /api/v1/invoices/{id}/step-1,GET/POST /invoices/<int:invoice_id>/step-1
 F07073,screen:/invoices/{id};merged:F10564,view.html
-F07074,merged:F02038,INVOICE_SRGB_ICC_PATH
+F07074,"none:PDF/A-3 ICC profile (PDF only, in the pdf crate)",INVOICE_SRGB_ICC_PATH
 F06227,screen:/invoices/new,
 F06242,screen:/invoices/:id,
 F06249,screen:/invoices/new,

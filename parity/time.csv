@@ -469,7 +469,7 @@ F04417,merged:F06030,invoicing of hours is the bills area
 F04418,merged:F06030,prepaid hours are the bills area
 F04419,merged:F08928,Harvest move-in is the harvest area
 F04420,route:GET /api/v1/time-entries/export/pdf,
-F04421,merged:F01151,dev seed data is the settings area
+F04421,none:development seed only,dev seed data is the settings area
 F04422,route:POST /api/v1/time-entry-approvals/{approval_id}/approve,one owner: the approvals area
 F04423,route:PUT /api/v1/tasks/{id};test:twb-time::moving_a_task_moves_only_open_hours_and_reprices_them,moving a task's hours; the tasks area calls twb_time::store::move_task_hours
 F04424,merged:F08929,Harvest move-in is the harvest area

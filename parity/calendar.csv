@@ -66,7 +66,7 @@ F02208,route:GET /api/v1/calendar/options;test:twb-calendar::snap_minutes_follow
 F02209,route:GET /api/calendar/data;test:twb-calendar::the_calendar_data_shows_events_tasks_entries_holidays_and_time_off,
 F02210,route:GET /api/calendar/data;test:twb-calendar::the_calendar_data_shows_events_tasks_entries_holidays_and_time_off,
 F02211,setting:calendar_default_view;test:twb-calendar::each_person_keeps_the_own_calendar_settings,
-F02212,merged:F10380,calendar integration service; built in the calsync area
+F02212,route:POST /api/v1/calendar-integrations/{id}/sync;test:twb-calsync::caldav_sync_proposes_meetings_and_accept_creates_one_time_entry_never_twice,calendar integration service; built in the calsync area
 F02213,screen:/calendar;setting:calendar_default_view,
 F02214,screen:/calendar/new;route:GET /api/v1/calendar/options,eventTypes choice list
 F02215,screen:/calendar/new;route:GET /api/v1/calendar/options,reminderChoices choice list
@@ -96,7 +96,7 @@ F02238,test:twb-calendar::the_duration_and_the_project_colours_follow_the_old_ru
 F02239,route:GET /api/calendar/data;test:twb-calendar::the_calendar_data_shows_events_tasks_entries_holidays_and_time_off,
 F02240,screen:/calendar,
 F02241,route:GET /api/v1/calendar/options;test:twb-calendar::snap_minutes_follows_the_rounding_of_the_person,
-F02242,merged:F10380,calendar integration service; built in the calsync area
+F02242,route:POST /api/v1/calendar-integrations/{id}/sync;test:twb-calsync::caldav_sync_proposes_meetings_and_accept_creates_one_time_entry_never_twice,calendar integration service; built in the calsync area
 F02243,route:GET /api/calendar/data;test:twb-calendar::the_calendar_data_shows_events_tasks_entries_holidays_and_time_off,
 F02244,screen:/calendar/new,
 F02245,screen:/calendar/new,
@@ -120,18 +120,18 @@ F02262,screen:/calendar,
 F02263,route:POST /api/calendar/events;route:PUT /api/calendar/events/{id};screen:/calendar/new,
 F02264,route:POST /api/calendar/events/{id};screen:/calendar/:id,
 F02265,route:GET /api/v1/calendar/events/{id};test:twb-calendar::event_v1_api_creates_lists_changes_and_deletes,
-F02266,merged:F10380,google calendar integration; built in the calsync area
-F02267,merged:F10380,outlook calendar integration; built in the calsync area
-F02268,merged:F10380,google calendar integration; built in the calsync area
+F02266,route:GET /api/v1/calendar-integrations/google/connect;test:twb-calsync::google_oauth_connect_callback_sync_refresh_and_disconnect,google calendar integration; built in the calsync area
+F02267,route:GET /api/v1/calendar-integrations/outlook/connect;test:twb-calsync::outlook_oauth_graph_sync_leave_export_and_refresh,outlook calendar integration; built in the calsync area
+F02268,route:GET /api/v1/calendar-integrations/google/callback;test:twb-calsync::google_oauth_connect_callback_sync_refresh_and_disconnect,google calendar integration; built in the calsync area
 F02269,test:twb-calendar::the_calendar_data_shows_events_tasks_entries_holidays_and_time_off,
-F02270,merged:F10380,google calendar integration; built in the calsync area
+F02270,route:GET /api/v1/calendar-integrations/google/connect;test:twb-calsync::google_oauth_connect_callback_sync_refresh_and_disconnect,google calendar integration; built in the calsync area
 F02271,test:twb-calendar::session_events_create_move_resize_update_and_delete,instants are sent as UTC text in core::Instant
 F02272,test:twb-calendar::a_time_without_a_zone_is_the_office_wall_clock,
-F02273,merged:F10380,caldav integration; built in the calsync area
-F02274,merged:F10380,caldav integration; built in the calsync area
-F02275,merged:F10380,google calendar integration; built in the calsync area
-F02276,merged:F10380,outlook calendar integration; built in the calsync area
-F02277,merged:F10380,google calendar integration; built in the calsync area
+F02273,route:POST /api/v1/calendar-integrations/caldav;test:twb-calsync::caldav_setup_validates_input_and_saves_secrets_sealed,caldav integration; built in the calsync area
+F02274,route:POST /api/v1/calendar-integrations/{id}/test;test:twb-calsync::caldav_test_connection_and_export_with_redirect_and_leave_removal,caldav integration; built in the calsync area
+F02275,route:POST /api/v1/calendar-integrations/{id}/sync;test:twb-calsync::google_oauth_connect_callback_sync_refresh_and_disconnect,google calendar integration; built in the calsync area
+F02276,route:POST /api/v1/calendar-integrations/{id}/sync;test:twb-calsync::outlook_oauth_graph_sync_leave_export_and_refresh,outlook calendar integration; built in the calsync area
+F02277,route:POST /api/v1/calendar-integrations/{id}/sync;test:twb-calsync::google_oauth_connect_callback_sync_refresh_and_disconnect,google calendar integration; built in the calsync area
 F02278,screen:/calendar,module calendar is declared in the calendar crate
 F02279,screen:/calendar,
 F02280,screen:/calendar/:id,

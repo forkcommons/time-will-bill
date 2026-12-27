@@ -488,6 +488,7 @@ const REFUSED = [
   [400, /^\/api\/v1\/timer\/start$/, /project or client must be selected/],
   [400, /^\/api\/v1\/timesheet\/copy$/, /no entries|overlaps with an existing entry/],
   [404, /^\/api\/v1\/client-portal\/survey\/demo-token$/], // no door gives a survey link
+  [404, /^\/api\/v1\/client-portal\/approvals\/1$/], // no door creates a client time approval
   [503, /^\/api\/ai\/context-preview$/], // no AI service is set up
   [502, /^\/api\/v1\/calendar-integrations\/\d+\/certificate$/], // the CalDAV server is made up
   [400, /^\/api\/v1\/calendar-integrations\/ics-file$/], // no file was chosen
@@ -581,8 +582,9 @@ try {
       paths = paths.filter((path) => !path.includes(":"));
       // In the real program the sample address of a route is exchanged for that of a row the walk made.
       if (!server) {
+        const unseeded = new Set(["/client-portal/approvals/1", "/client-portal/survey/demo-token"]);
         paths = paths.map((path) => {
-          if (!/\/(\d+|demo-token)(\/|$)/.test(path)) return path;
+          if (!/\/(\d+|demo-token)(\/|$)/.test(path) || unseeded.has(path)) return path;
           const real = office.samples.get(path);
           if (!real) failures.push(`seed: no row was made for the page ${path}`);
           return real ?? path;

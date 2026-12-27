@@ -37,10 +37,10 @@ F03305,route:GET /api/v1/search;test:twb-search::global_search_finds_projects_ta
 F03306,route:GET /api/v1/settings/keyboard-shortcuts;test:twb-frame::shortcut_keys_are_validated_and_kept_for_each_person,
 F03307,test:twb-search::the_old_search_utility_still_answers,
 F03308,screen:/search,
-F03309,"none:LDAP group search base helper, LDAP belongs to the sso area (not built)",
+F03309,setting:ldap_group_dn;test:twb-sso::ldap_sign_in_syncs_users_groups_and_attributes,built in twb-sso
 F03310,route:GET /api/v1/settings/keyboard-shortcuts;test:twb-frame::shortcut_keys_are_validated_and_kept_for_each_person,
 F03311,test:twb-search::the_types_and_the_limit_follow_the_old_rules;route:GET /api/v1/search,
-F03312,"none:LDAP user search base helper, LDAP belongs to the sso area (not built)",
+F03312,setting:ldap_user_dn;test:twb-sso::ldap_sign_in_syncs_users_groups_and_attributes,built in twb-sso
 F03313,route:GET /api/v1/settings/keyboard-shortcuts;test:twb-frame::shortcut_keys_are_validated_and_kept_for_each_person,ctrl+k opens the search dialog in the frame
 F03314,route:GET /api/v1/settings/keyboard-shortcuts;test:twb-frame::shortcut_keys_are_validated_and_kept_for_each_person,
 F03315,route:GET /api/v1/settings/keyboard-shortcuts;test:twb-frame::shortcut_keys_are_validated_and_kept_for_each_person,

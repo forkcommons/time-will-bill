@@ -1491,6 +1491,42 @@ async fn planning_board_counts_real_hours_leave_holidays_milestones_and_open_pla
 }
 
 #[tokio::test]
+async fn planning_board_flags_a_person_who_has_too_much_work() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let manager = app.manager().await;
+    let ann = app.member().await;
+    let project = simple_project(&app, "Overloaded", Some(admin.user_id), None).await;
+
+    let created = manager
+        .post(
+            "/api/v1/planning/assignments",
+            json!({
+                "user_id": ann.user_id,
+                "project_id": project,
+                "title": "Crunch",
+                "start_date": "2026-03-02",
+                "end_date": "2026-03-02",
+                "hours_per_day": 10
+            }),
+        )
+        .await;
+    assert_eq!(created.status, 201, "{}", created.json);
+
+    let board = manager
+        .get("/api/v1/planning/schedule?week_of=2026-03-02")
+        .await;
+    assert_eq!(board.status, 200, "{}", board.json);
+    let lanes = board.json["lanes"].as_array().unwrap();
+    let ann_lane = lanes.iter().find(|l| l["user_id"] == ann.user_id).unwrap();
+    let monday = &ann_lane["cells"][0];
+    assert_eq!(monday["planned_hours"], json!(10));
+    assert_eq!(monday["capacity_hours"], json!(8));
+    assert_eq!(monday["busy_percent"], 125);
+    assert_eq!(monday["over_capacity"], true);
+}
+
+#[tokio::test]
 async fn planning_assignments_are_made_moved_assigned_and_deleted_by_planners_only() {
     let app = app().await;
     let admin = app.admin().await;

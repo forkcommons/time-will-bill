@@ -43,9 +43,9 @@ F10369,column:calendar_sync_events.integration_id,
 F10370,column:calendar_sync_events.status,"synced, partial, failed"
 F10371,column:calendar_sync_events.synced_at,
 F10372,column:calendar_sync_events.time_entry_id,set by an accepted meeting and by export history
-F10373,none: file lock of the old Harvest move job scripts. harvest is not built and core jobs run inside the program with app.stopping(),
+F10373,none: file lock of the old Harvest move job scripts - harvest is built in twb-harvest and core jobs run inside the program with app.stopping(),
 F10374,none: Flask static bundle URL helper of the old pages. the new screens are built by Vite and loaded by the app frame,
-F10375,none: JSON scratch file writer of the old Harvest move scripts. the harvest area is not built and the new program keeps data in SQLite transactions,
+F10375,none: JSON scratch file writer of the old Harvest move scripts - harvest is built in twb-harvest and SQLite transactions replace JSON scratch files,
 F10376,screen:/settings/office;test:twb-calsync::calendar_settings_are_admin_only_and_secrets_never_come_back,the time zone list comes from the browser (Intl.supportedValuesOf) in the settings screen
 F10377,route:GET /api/v1/exchange-rates,exchange rates history lives in the prices area
 F10378,job:sync_calendar_integrations;test:twb-calsync::the_clock_job_syncs_due_connections_only,"now every provider, due by auto_sync and sync_interval (15 minutes at the least)"

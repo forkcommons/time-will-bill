@@ -3,8 +3,8 @@ F00252,route:GET /api/v1/notifications;test:twb-frame::a_long_running_timer_make
 F00253,route:POST /api/v1/uploads/images;test:twb-frame::editor_pictures_are_saved_checked_and_served,"old /api/uploads/images, field image"
 F00254,route:POST /api/v1/uploads/images/bulk;test:twb-frame::editor_pictures_are_saved_checked_and_served,"old /api/uploads/images/bulk, field images"
 F00255,route:POST /api/v1/notifications/dismiss;test:twb-frame::a_dismissed_notice_stays_away_for_that_day_and_person,kind and local_date
-F00256,merged:F01634,"focus sessions interrupt, in the users area"
-F00257,merged:F01622,"focus sessions summary, in the users area"
+F00256,route:POST /api/v1/focus-sessions/{id}/interrupt;test:twb-time::focus_session_runs_cycles_and_stops_its_entry,"focus sessions interrupt, in the time area (twb-time)"
+F00257,route:GET /api/v1/focus-sessions/summary;test:twb-time::focus_session_runs_cycles_and_stops_its_entry,"focus sessions summary, in the time area (twb-time)"
 F00258,merged:F03340,"tags API, in the notes area"
 F00259,merged:F14179,"stock transfers API, in the stock area"
 F00260,"none:old pagination input, new list doors take page and per_page through core::list",

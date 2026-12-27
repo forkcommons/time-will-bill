@@ -131,7 +131,7 @@ F09084,route:GET /api/productivity/stats;test:twb-reports::stats_productivity_an
 F09085,route:GET /api/v1/reports/project;test:twb-reports::report_pages_overview_week_compare_user_task_project_and_entries,
 F09086,route:GET /api/v1/reports/estimates-vs-actuals;test:twb-reports::old_report_doors_keep_their_shapes_and_numbers,
 F09087,route:GET /api/v1/reports/overview;test:twb-reports::report_pages_overview_week_compare_user_task_project_and_entries,
-F09088,merged:F01618,
+F09088,route:GET /api/v1/focus-sessions/summary;test:twb-time::focus_session_runs_cycles_and_stops_its_entry,"focus sessions summary, in the time area (twb-time)"
 F09089,route:GET /api/productivity/stats;test:twb-reports::stats_productivity_and_week_comparison_follow_the_old_shapes,
 F09090,route:GET /api/analytics/hours-by-project;test:twb-reports::old_report_doors_keep_their_shapes_and_numbers,
 F09091,route:GET /api/v1/reports/summary;test:twb-reports::old_report_doors_keep_their_shapes_and_numbers,
@@ -186,7 +186,7 @@ F09139,route:GET /api/v1/reports/project;test:twb-reports::report_pages_overview
 F09140,none:Flask and SQLAlchemy query counter - the new program reads SQLite with rusqlite and logs with tracing,
 F09141,route:GET /api/v1/reports/estimates-vs-actuals;test:twb-reports::old_report_doors_keep_their_shapes_and_numbers,
 F09142,route:GET /api/v1/reports/overview;test:twb-reports::report_pages_overview_week_compare_user_task_project_and_entries,
-F09143,merged:F01618,focus session summary is built in the users area
+F09143,route:GET /api/v1/focus-sessions/summary;test:twb-time::focus_session_runs_cycles_and_stops_its_entry,"focus sessions summary, in the time area (twb-time)"
 F09144,route:GET /api/productivity/stats;test:twb-reports::stats_productivity_and_week_comparison_follow_the_old_shapes,
 F09145,route:GET /api/productivity/stats;test:twb-reports::stats_productivity_and_week_comparison_follow_the_old_shapes,
 F09146,route:GET /api/analytics/hours-by-project;test:twb-reports::old_report_doors_keep_their_shapes_and_numbers,

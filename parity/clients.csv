@@ -419,7 +419,7 @@ F02711,route:POST /api/v1/contacts/{contact_id}/set-primary,
 F02712,merged:F11401,OAuth server client check; in sso
 F02713,merged:F05832,PDF client section; in design
 F02714,merged:F05832,PDF client section; in design
-F02715,merged:F10422,CalDAV client; in calsync
+F02715,route:POST /api/v1/calendar-integrations/caldav;test:twb-calsync::caldav_test_connection_and_export_with_redirect_and_leave_removal,CalDAV client; in calsync
 F02716,merged:F07421,legal entity client check; in entities
 F02717,merged:F08799,client rows of the data export; in exchange
 F02718,merged:F10605,UBL customer party; in einvoice
@@ -491,8 +491,8 @@ F02783,screen:/clients,
 F02784,screen:/clients/:id,
 F02785,merged:F11359,Gmail client id; in links
 F02786,merged:F11360,Gmail client secret; in links
-F02787,merged:F10429,Outlook email client id; in calsync
-F02788,merged:F10430,Outlook email client secret; in calsync
+F02787,setting:outlook_email_client_id,Outlook email client id; in calsync
+F02788,setting:outlook_email_client_secret,Outlook email client secret; in calsync
 F02789,merged:F01583,VAPID push setting; in settings/phone
 F02790,column:client_attachments.client_id,
 F02791,column:client_notes.id,
