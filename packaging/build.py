@@ -163,6 +163,7 @@ def build_program(target: str, version: str, args: argparse.Namespace) -> Path:
 
     env = dict(os.environ)
     env["CARGO_TARGET_DIR"] = str(TARGET_DIR)
+    env["TWB_BUILD_VERSION"] = version
 
     real_server = (ROOT / "Cargo.toml").is_file() and (ROOT / "crates" / "server" / "Cargo.toml").is_file()
     if real_server and not args.standin:
@@ -173,7 +174,6 @@ def build_program(target: str, version: str, args: argparse.Namespace) -> Path:
         manifest = PACKAGING_DIR / "standin" / "Cargo.toml"
         package = []
         binary_name = "twb"
-        env["TWB_BUILD_VERSION"] = version
 
     cargo_command(manifest, target, package, env)
     return find_binary(target, binary_name)

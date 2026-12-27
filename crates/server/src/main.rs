@@ -88,7 +88,7 @@ fn parse(
             "restore" => restore = true,
             "mcp" => mcp = true,
             "--help" | "-h" => print = Some(HELP),
-            "--version" | "-V" => print = Some(concat!("twb ", env!("CARGO_PKG_VERSION"))),
+            "--version" | "-V" => print = Some(concat!("twb ", env!("TWB_BUILD_VERSION"))),
             other if !other.starts_with('-') && archive.is_none() => {
                 archive = Some(PathBuf::from(other))
             }

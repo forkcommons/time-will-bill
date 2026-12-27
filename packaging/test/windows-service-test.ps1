@@ -27,7 +27,7 @@ function Wait-Health([string]$PortNumber, [string]$ExpectedVersion, [int]$Second
         try {
             $reply = Invoke-RestMethod -UseBasicParsing -TimeoutSec 3 -Uri "http://127.0.0.1:$PortNumber/api/v1/health"
             $last = ($reply | ConvertTo-Json -Compress)
-            if ($reply.ok -eq $true -and $reply.version -eq $ExpectedVersion) {
+            if (($reply.ok -eq $true -or $reply.status -eq 'healthy') -and $reply.version -eq $ExpectedVersion) {
                 return $reply
             }
         } catch {

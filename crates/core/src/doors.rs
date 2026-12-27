@@ -171,7 +171,7 @@ async fn health(c: Ctx) -> Result<Json<Value>> {
         .await?;
     // `status` and `timestamp` as the old program.
     Ok(Json(
-        json!({"status": "healthy", "timestamp": now, "version": env!("CARGO_PKG_VERSION"),
+        json!({"status": "healthy", "timestamp": now, "version": env!("TWB_BUILD_VERSION"),
                "failed_events": failed}),
     ))
 }
