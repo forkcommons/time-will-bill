@@ -291,60 +291,41 @@ struct RawEntry {
     custom_fields: Option<String>,
 }
 
-/// The old `UnpaidHoursService.get_unpaid_time_entries`: billable, finished entries that no
-/// invoice bills and that are not marked paid, on projects that are not fixed fee.
+/// The old `UnpaidHoursService.get_unpaid_time_entries`: the open hours from the time area's
+/// one query (billable, finished, not paid, on no bill, not fixed fee).
 fn unpaid_entries(r: &Reader, start: Option<Date>, end: Option<Date>) -> Result<Vec<RawEntry>> {
-    let mut q = r.prepare(
-        "SELECT t.id, t.work_date, t.duration_seconds, t.notes,
-                p.id, p.name, pc.name, ec.name, u.username, cc.custom_fields
-         FROM time_entries t
-         LEFT JOIN projects p ON p.id = t.project_id
-         LEFT JOIN clients pc ON pc.id = p.client_id
-         LEFT JOIN clients ec ON ec.id = t.client_id
-         LEFT JOIN users u ON u.id = t.user_id
-         LEFT JOIN clients cc ON cc.id = coalesce(p.client_id, t.client_id)
-         WHERE t.billable = 1 AND t.end_time IS NOT NULL AND t.paid = 0
-           AND NOT EXISTS (SELECT 1 FROM invoice_time_links l
-                           WHERE l.time_entry_id = t.id AND l.released_at IS NULL)
-           AND (t.project_id IS NULL OR coalesce(p.is_fixed_fee, 0) = 0)
-           AND (?1 IS NULL OR t.work_date >= ?1)
-           AND (?2 IS NULL OR t.work_date <= ?2)
-         ORDER BY t.id",
-    )?;
-    let rows = q.query_map(params![start, end], |x| {
-        let work_date: Date = x.get(1)?;
-        let seconds: Option<i64> = x.get(2)?;
-        let notes: Option<String> = x.get(3)?;
-        let project_id: Option<i64> = x.get(4)?;
-        let project_name: Option<String> = x.get(5)?;
-        let project_client_name: Option<String> = x.get(6)?;
-        let entry_client_name: Option<String> = x.get(7)?;
-        let username: Option<String> = x.get(8)?;
-        let custom_fields: Option<String> = x.get(9)?;
-        let client = project_client_name
+    let filter = twb_time::open::OpenFilter {
+        project_ids: None,
+        client_entries: None,
+        from: start,
+        to: end,
+        user_id: None,
+    };
+    let mut out = Vec::new();
+    for e in twb_time::open::open_entries(r, &filter)? {
+        let client = e
+            .project_client_name
             .clone()
-            .or_else(|| entry_client_name.clone())
+            .or_else(|| e.entry_client_name.clone())
             .unwrap_or_else(|| "Unknown".to_owned());
-        Ok(RawEntry {
+        out.push(RawEntry {
             entry: UnpaidEntry {
-                id: x.get(0)?,
-                date: work_date.to_string(),
-                project: project_name.clone().unwrap_or_default(),
+                id: e.id,
+                date: e.date.to_string(),
+                project: e.project.clone().unwrap_or_default(),
                 client,
-                user: username.unwrap_or_default(),
-                duration: Dec4::hours_from_seconds(seconds.unwrap_or(0))
-                    .and_then(|h| h.round_to(2))
-                    .map_err(|e| twb_core::rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?,
-                notes: notes.unwrap_or_default(),
+                user: e.username,
+                duration: Dec4::hours_from_seconds(e.duration_seconds)?.round_to(2)?,
+                notes: e.notes.unwrap_or_default(),
             },
-            project_id,
-            project_name,
-            project_client_name,
-            entry_client_name,
-            custom_fields,
-        })
-    })?;
-    Ok(rows.collect::<twb_core::rusqlite::Result<_>>()?)
+            project_id: e.project_id,
+            project_name: e.project,
+            project_client_name: e.project_client_name,
+            entry_client_name: e.entry_client_name,
+            custom_fields: e.client_custom_fields,
+        });
+    }
+    Ok(out)
 }
 
 fn custom_field_initial(custom_fields: Option<&str>, field_name: &str) -> Option<String> {

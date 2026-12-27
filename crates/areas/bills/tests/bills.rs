@@ -1833,3 +1833,245 @@ async fn removing_a_fee_line_in_step_one_frees_the_fee() {
         "the fee is free again, not left pointing at the draft"
     );
 }
+
+async fn reserved_quantity(app: &TestApp, inv: i64) -> i64 {
+    app.read(move |r| {
+        Ok(r.query_row(
+            "SELECT coalesce(sum(quantity), 0) FROM stock_reservations WHERE reservation_type = 'invoice'
+             AND reservation_id = ?1 AND status = 'reserved'",
+            [inv],
+            |x| x.get::<_, i64>(0),
+        )?)
+    })
+    .await
+}
+
+async fn stock_on_hand(app: &TestApp) -> i64 {
+    app.read(|r| {
+        Ok(r.query_row(
+            "SELECT quantity_on_hand FROM warehouse_stock WHERE warehouse_id = 1 AND stock_item_id = 1",
+            [],
+            |x| x.get::<_, i64>(0),
+        )?)
+    })
+    .await
+}
+
+async fn make_chair_bill(admin: &Client) -> (i64, i64) {
+    let bill = make(
+        admin,
+        json!({ "client_id": 1, "project_id": 1, "tax_rate": "0", "lines": [
+            { "description": "Chair", "quantity": "2", "unit_price": "50" }
+        ] }),
+    )
+    .await;
+    let inv = id(&bill);
+    let line = bill["items"][0]["id"].as_i64().unwrap();
+    let put = admin
+        .put(
+            &format!("{BASE}/{inv}/lines/{line}"),
+            json!({ "stock_item_id": 1, "warehouse_id": 1, "quantity": "2" }),
+        )
+        .await;
+    assert_eq!(put.status, 200, "{}", put.json);
+    (inv, line)
+}
+
+#[tokio::test]
+async fn stock_is_reserved_and_taken_once_across_changes_cancel_delete_and_repeat_send() {
+    let app = app().await;
+    let admin = app.admin().await;
+    app.write(|tx| {
+        tx.set_setting("inventory_auto_reserve_on_invoice", "true")?;
+        tx.set_setting("inventory_reduce_on_invoice_sent", "true")?;
+        tx.set_setting("inventory_reduce_on_invoice_paid", "true")?;
+        tx.execute(
+            "INSERT INTO stock_items (id, sku, name, unit, is_active, is_trackable, currency_code, created_at, updated_at, created_by)
+             VALUES (1, 'CHAIR-1', 'Chair', 'pcs', 1, 1, 'EUR', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', 1)",
+            [],
+        )?;
+        tx.execute(
+            "INSERT INTO warehouses (id, name, code, is_active, created_at, updated_at, created_by)
+             VALUES (1, 'Main', 'MAIN', 1, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', 1)",
+            [],
+        )?;
+        tx.execute(
+            "INSERT INTO warehouse_stock (warehouse_id, stock_item_id, quantity_on_hand, quantity_reserved, created_at, updated_at)
+             VALUES (1, 1, 100000, 0, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+            [],
+        )?;
+        Ok(())
+    })
+    .await;
+
+    // Changing the line changes the one hold, never adds a second one.
+    let (first, line) = make_chair_bill(&admin).await;
+    assert_eq!(reserved_quantity(&app, first).await, 20000);
+    let more = admin
+        .put(
+            &format!("{BASE}/{first}/lines/{line}"),
+            json!({ "quantity": "3" }),
+        )
+        .await;
+    assert_eq!(more.status, 200, "{}", more.json);
+    assert_eq!(reserved_quantity(&app, first).await, 30000);
+    // Cancelling the draft frees the hold.
+    let (code, body) = status(&admin, first, "cancelled").await;
+    assert_eq!(code, 200, "{body}");
+    assert_eq!(reserved_quantity(&app, first).await, 0);
+    assert_eq!(stock_on_hand(&app).await, 100000);
+
+    // Deleting a draft frees its hold too.
+    let (second, _) = make_chair_bill(&admin).await;
+    assert_eq!(reserved_quantity(&app, second).await, 20000);
+    let deleted = admin
+        .post(&format!("{BASE}/{second}/delete"), json!({}))
+        .await;
+    assert_eq!(deleted.status, 200, "{}", deleted.json);
+    let left = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT count(*) FROM stock_reservations WHERE reservation_type = 'invoice' AND reservation_id = ?1 AND status = 'reserved'",
+                [second],
+                |x| x.get::<_, i64>(0),
+            )?)
+        })
+        .await;
+    assert_eq!(left, 0);
+    assert_eq!(stock_on_hand(&app).await, 100000);
+
+    // Sending takes the stock once; paying and sending again do not take it a second time.
+    let (third, _) = make_chair_bill(&admin).await;
+    let (code, body) = status(&admin, third, "sent").await;
+    assert_eq!(code, 200, "{body}");
+    assert_eq!(stock_on_hand(&app).await, 80000);
+    let (code, body) = status(&admin, third, "paid").await;
+    assert_eq!(code, 200, "{body}");
+    assert_eq!(
+        stock_on_hand(&app).await,
+        80000,
+        "paid after sent takes stock once"
+    );
+    let again = status(&admin, third, "sent").await;
+    assert_ne!(again.0, 200);
+    assert_eq!(stock_on_hand(&app).await, 80000);
+    let (sales, fulfilled): (i64, i64) = app
+        .read(move |r| {
+            Ok((
+                r.query_row(
+                    "SELECT count(*) FROM stock_movements WHERE movement_type = 'sale' AND reference_type = 'invoice'
+                     AND reference_id = ?1",
+                    [third],
+                    |x| x.get(0),
+                )?,
+                r.query_row(
+                    "SELECT count(*) FROM stock_reservations WHERE reservation_type = 'invoice'
+                     AND reservation_id = ?1 AND status = 'fulfilled'",
+                    [third],
+                    |x| x.get(0),
+                )?,
+            ))
+        })
+        .await;
+    assert_eq!(sales, 1, "one sale movement for the bill");
+    assert_eq!(fulfilled, 1);
+}
+
+#[tokio::test]
+async fn from_pay_to_and_bill_to_are_offered_on_the_bill_form_and_frozen_when_sent() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let entity = admin
+        .post(
+            "/api/v1/legal-entities",
+            json!({"short_name": "Acme Ltd", "legal_name": "Acme Ltd", "address": "1 Road", "vat_number": "GB1"}),
+        )
+        .await;
+    assert_eq!(entity.status, 201, "{}", entity.json);
+    let entity_id = entity.json["billing_entity"]["id"].as_i64().unwrap();
+    let account = admin
+        .post(
+            &format!("/api/v1/legal-entities/{entity_id}/accounts"),
+            json!({"currency": "EUR", "iban": "GB82WEST12345698765432", "bank_name": "Bank", "details_text": "IBAN: {IBAN}"}),
+        )
+        .await;
+    assert_eq!(account.status, 201, "{}", account.json);
+    let account_id = account.json["payment_account"]["id"].as_i64().unwrap();
+    let bill_to = admin
+        .post(
+            "/api/v1/clients/1/legal-entities",
+            json!({"legal_name": "Acme GmbH", "vat_number": "DE9", "country": "DE"}),
+        )
+        .await;
+    assert_eq!(bill_to.status, 201, "{}", bill_to.json);
+    let bill_to_id = bill_to.json["client_entity"]["id"].as_i64().unwrap();
+
+    // The form offers our legal entity and its account (From / Pay to) and the client's entity (Bill to).
+    let context = admin.get("/api/v1/invoices/form-context?client_id=1").await;
+    assert_eq!(context.status, 200, "{}", context.json);
+    assert_eq!(context.json["seller"]["billing_enabled"], true);
+    assert!(
+        context.json["seller"]["billing_entities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["id"] == entity_id),
+        "{}",
+        context.json
+    );
+    assert_eq!(
+        context.json["seller"]["billing_entity_data"][entity_id.to_string()]["accounts"][0]["id"],
+        account_id,
+        "{}",
+        context.json
+    );
+    assert_eq!(context.json["bill_to"]["client_entities_enabled"], true);
+    assert_eq!(
+        context.json["bill_to"]["client_entity_data"]["byClient"]["1"][0]["legal_name"],
+        "Acme GmbH",
+        "{}",
+        context.json
+    );
+
+    // A new draft keeps the chosen From, Pay to and Bill to with their snapshots.
+    let bill = make(
+        &admin,
+        json!({
+            "client_id": 1,
+            "project_id": 1,
+            "tax_rate": "0",
+            "billing_entity_id": entity_id,
+            "payment_account_id": account_id,
+            "client_entity_id": bill_to_id,
+            "lines": [{ "description": "Work", "quantity": "1", "unit_price": "100" }],
+        }),
+    )
+    .await;
+    let inv = id(&bill);
+    assert_eq!(bill["billing_entity_id"], entity_id);
+    assert_eq!(bill["payment_account_id"], account_id);
+    assert_eq!(bill["client_entity_id"], bill_to_id);
+    assert_eq!(bill["payment_details_text"], "IBAN: GB82WEST12345698765432");
+    let (seller, buyer): (Option<String>, Option<String>) = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT seller_snapshot, buyer_snapshot FROM invoices WHERE id = ?1",
+                [inv],
+                |x| Ok((x.get(0)?, x.get(1)?)),
+            )?)
+        })
+        .await;
+    assert!(seller.unwrap_or_default().contains("Acme Ltd"));
+    assert!(buyer.unwrap_or_default().contains("Acme GmbH"));
+
+    // A sent bill keeps its sender.
+    let (code, body) = status(&admin, inv, "sent").await;
+    assert_eq!(code, 200, "{body}");
+    let change = admin
+        .put(
+            &format!("{BASE}/{inv}"),
+            json!({ "billing_entity_id": entity_id, "confirm_change": true }),
+        )
+        .await;
+    assert_eq!(change.status, 409, "{}", change.json);
+}

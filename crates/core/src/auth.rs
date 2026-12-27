@@ -322,26 +322,55 @@ pub fn record_failure(tx: &Tx, ip: Option<IpAddr>, username: &str) -> Result<()>
 const FORGOT_NAME: &str = "__forgot__";
 const FORGOT_WINDOW_SECONDS: i64 = 60;
 const FORGOT_MAX: i64 = 5;
+/// The name the browser's `/csp-report` posts are counted under.
+const CSP_NAME: &str = "__csp_report__";
+const CSP_WINDOW_SECONDS: i64 = 60;
+const CSP_MAX: i64 = 60;
 
-/// 429 after 5 forgotten-password asks in a minute from one address.
-pub fn check_forgot_limit(r: &Reader, ip: Option<IpAddr>) -> Result<()> {
-    let since = r.now().add_seconds(-FORGOT_WINDOW_SECONDS);
+/// 429 when one address sent `max` calls of `name` in the last `window_seconds`.
+pub fn check_ip_limit(
+    r: &Reader,
+    ip: Option<IpAddr>,
+    name: &str,
+    window_seconds: i64,
+    max: i64,
+) -> Result<()> {
+    let since = r.now().add_seconds(-window_seconds);
     let address = ip.map(|i| i.to_string()).unwrap_or_default();
     let count: i64 = r.query_row(
         "SELECT count(*) FROM core_login_attempts
          WHERE created_at > ?1 AND ip_address = ?2 AND username = ?3",
-        (since, address, FORGOT_NAME),
+        (since, address, name),
         |x| x.get(0),
     )?;
-    if count >= FORGOT_MAX {
-        Err(Error::too_many(FORGOT_WINDOW_SECONDS as u64))
+    if count >= max {
+        Err(Error::too_many(window_seconds as u64))
     } else {
         Ok(())
     }
 }
 
+/// Counts one call of a limited open door for this address.
+pub fn record_ip_limit(tx: &Tx, ip: Option<IpAddr>, name: &str) -> Result<()> {
+    record_failure(tx, ip, name)
+}
+
+/// 429 after 5 forgotten-password asks in a minute from one address.
+pub fn check_forgot_limit(r: &Reader, ip: Option<IpAddr>) -> Result<()> {
+    check_ip_limit(r, ip, FORGOT_NAME, FORGOT_WINDOW_SECONDS, FORGOT_MAX)
+}
+
 pub fn record_forgot_attempt(tx: &Tx, ip: Option<IpAddr>) -> Result<()> {
-    record_failure(tx, ip, FORGOT_NAME)
+    record_ip_limit(tx, ip, FORGOT_NAME)
+}
+
+/// 429 after 60 Content-Security-Policy reports in a minute from one address.
+pub fn check_csp_limit(r: &Reader, ip: Option<IpAddr>) -> Result<()> {
+    check_ip_limit(r, ip, CSP_NAME, CSP_WINDOW_SECONDS, CSP_MAX)
+}
+
+pub fn record_csp_report(tx: &Tx, ip: Option<IpAddr>) -> Result<()> {
+    record_ip_limit(tx, ip, CSP_NAME)
 }
 
 /// Makes an API key `tt_...`. Only its hash is stored: show the text once.

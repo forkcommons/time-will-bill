@@ -9,6 +9,7 @@ import { hoursText, invoicesApi, StatusBadge, vatCategories } from "./parts.tsx"
 import { useAct } from "./act.ts";
 import { Lines } from "./Lines.tsx";
 import type { FormContext } from "./context.ts";
+import type { InvoiceEinvoice } from "../einvoice/types/index.ts";
 import type { Detail, Image as BillImage } from "./types/index.ts";
 
 type Asked = "edit" | "send" | "pay" | "writeOff" | "cancel" | "reissue" | "approval" | "delete" | "stepOne" | null;
@@ -59,6 +60,7 @@ export default function InvoiceDetail() {
   const { run, error } = useAct();
   const [asked, setAsked] = useState<Asked>(null);
   const [unlinking, setUnlinking] = useState(false);
+  const [sendingElectronic, setSendingElectronic] = useState<"peppol" | "sdi" | null>(null);
   // A printed number the client already has: the program asks before it goes out a second time.
   const [repeat, setRepeat] = useState<{ printed: string; other: string; again: () => Promise<unknown> } | null>(null);
   const query = useQuery({ queryKey: ["invoices", "one", id], queryFn: () => api.get<{ invoice: Detail }>(base) });
@@ -80,6 +82,21 @@ export default function InvoiceDetail() {
     queryKey: ["invoices", "pay", id],
     queryFn: () => api.get<{ gateway: unknown | null }>(`/api/v1/invoices/${encodeURIComponent(id ?? "")}/pay`),
     enabled: me.modules.includes("payment_gateways"),
+    retry: false,
+  });
+  // The e-invoice flags and actions of the bill (Peppol, SDI). A small program without the
+  // e-invoice area answers 404: then the bill page shows none of these buttons.
+  const einvoice = useQuery({
+    queryKey: ["invoices", "einvoice", id],
+    queryFn: async () => {
+      try {
+        return await api.get<InvoiceEinvoice>(`/api/v1/invoices/${id}/einvoice`);
+      } catch (problem) {
+        if (problem instanceof ApiError && problem.status === 404) return null;
+        throw problem;
+      }
+    },
+    enabled: Boolean(id),
     retry: false,
   });
   if (!query.data) return query.error ? <ErrorBox error={query.error} /> : <Loading />;
@@ -173,8 +190,17 @@ export default function InvoiceDetail() {
             <a className="btn" href={`${base}/pdf`} download>{t("PDF")}</a>
             <a className="btn" href={`${base}/export/csv`} download>{t("CSV")}</a>
             <a className="btn" href={`${base}/export/csv?format=xlsx`} download>{t("Excel")}</a>
-            {Boolean(payOnline.data?.gateway) && !["paid", "cancelled"].includes(bill.status) && (
+            {Boolean(payOnline.data?.gateway) && !["paid", "cancelled", "written_off"].includes(bill.status) && (
               <LinkButton to={`/invoices/${bill.id}/pay`}>{t("Pay Online")}</LinkButton>
+            )}
+            {einvoice.data && einvoice.data.peppol_recipient_ready && (einvoice.data.peppol_compliant || einvoice.data.peppol_enabled) && (
+              <a className="btn" href={`${base}/ubl`} download>{t("Download UBL")}</a>
+            )}
+            {einvoice.data?.peppol_enabled && (
+              <Button disabled={!einvoice.data.peppol_recipient_ready} onClick={() => setSendingElectronic("peppol")}>{t("Send via Peppol")}</Button>
+            )}
+            {einvoice.data?.sdi_enabled && (
+              <Button disabled={!einvoice.data.sdi_recipient_ready} onClick={() => setSendingElectronic("sdi")}>{t("Send via SDI")}</Button>
             )}
             <Button onClick={() => setAsked("edit")}>{t("Edit")}</Button>
             <Menu label={t("More actions")} items={menu} />
@@ -408,6 +434,34 @@ export default function InvoiceDetail() {
           await run(async () => undefined, t("Link switched off"));
         }}
       />
+      <Dialog
+        title={sendingElectronic === "peppol" ? t("Send via Peppol") : t("Send via SDI")}
+        open={sendingElectronic !== null}
+        onClose={() => setSendingElectronic(null)}
+      >
+        {sendingElectronic && (
+          <Stack>
+            <p>{sendingElectronic === "peppol" ? t("Send this invoice via Peppol?") : t("Send this invoice via SDI?")}</p>
+            <Row>
+              <Button
+                variant="primary"
+                onClick={() => {
+                  const kind = sendingElectronic;
+                  setSendingElectronic(null);
+                  void run(async () => {
+                    const reply = await api.post(`${base}/send-${kind}`, {});
+                    await einvoice.refetch();
+                    return reply;
+                  }, kind === "peppol" ? t("Invoice sent via Peppol") : t("Invoice sent via SDI"));
+                }}
+              >
+                {t("Send")}
+              </Button>
+              <Button onClick={() => setSendingElectronic(null)}>{t("Cancel")}</Button>
+            </Row>
+          </Stack>
+        )}
+      </Dialog>
     </Stack>
   );
 }

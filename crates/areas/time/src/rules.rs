@@ -566,18 +566,14 @@ pub fn may_delete(user: &User, owner_id: i64) -> bool {
     user.can("delete_all_time_entries")
 }
 
-/// The allowed `source` values of the API.
-pub const SOURCES: &[&str] = &["manual", "auto", "api", "template", "bulk", "agent"];
-
-/// Every stored `source`, also the ones the old imports wrote: `data_import.py` used `import`
-/// and `toggl`, `harvest_move/load.py` used `harvest`. Imported hours keep their source.
-pub const STORED_SOURCES: &[&str] = &[
+/// The allowed `source` values. `import`, `toggl` and `harvest` are kept on imported hours.
+pub const SOURCES: &[&str] = &[
     "manual", "auto", "api", "template", "bulk", "agent", "import", "toggl", "harvest",
 ];
 
 pub fn source_or_manual(source: Option<&str>) -> String {
     match source.map(str::trim) {
-        Some(s) if STORED_SOURCES.contains(&s) => s.to_owned(),
+        Some(s) if SOURCES.contains(&s) => s.to_owned(),
         _ => "manual".to_owned(),
     }
 }

@@ -1642,29 +1642,16 @@ pub struct QuoteChoice {
     pub title: String,
 }
 
-/// The sent quotes of the deal form that this person may see (the quotes visibility rule).
+/// The sent quotes of the deal form that this person may see: the quotes area knows the rule.
 pub fn quote_choices(r: &Reader, user: &User) -> Result<Vec<QuoteChoice>> {
-    let sql = if user.is_admin || user.can("edit_quotes") {
-        "SELECT id, quote_number, title FROM quotes WHERE status = 'sent' ORDER BY created_at DESC, id DESC".to_owned()
-    } else {
-        "SELECT id, quote_number, title FROM quotes WHERE status = 'sent' AND created_by = ?1 ORDER BY created_at DESC, id DESC".to_owned()
-    };
-    let mut q = r.prepare(&sql)?;
-    let read = |x: &Row| -> twb_core::rusqlite::Result<QuoteChoice> {
-        Ok(QuoteChoice {
-            id: x.get(0)?,
-            quote_number: x.get(1)?,
-            title: x.get(2)?,
+    Ok(twb_quotes::store::sent_choices(r, user)?
+        .into_iter()
+        .map(|quote| QuoteChoice {
+            id: quote.id,
+            quote_number: quote.quote_number,
+            title: quote.title,
         })
-    };
-    let rows = if user.is_admin || user.can("edit_quotes") {
-        q.query_map([], read)?
-            .collect::<twb_core::rusqlite::Result<Vec<_>>>()?
-    } else {
-        q.query_map([user.id], read)?
-            .collect::<twb_core::rusqlite::Result<Vec<_>>>()?
-    };
-    Ok(rows)
+        .collect())
 }
 
 // ==================== Activities ====================

@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { mockFetch, type MockRoute } from "../../../mock/handle.ts";
+import { mockFetch, ok, type MockRoute } from "../../../mock/handle.ts";
 import { MeContext, ToastProvider, type Me } from "../../kit";
 import Approvals from "./Approvals.tsx";
 import Detail from "./Detail.tsx";
@@ -155,4 +155,23 @@ it("shows the real stage number and offers approval to the current approver", as
   show("/invoice-approvals", "/invoice-approvals", <Approvals />);
   expect(await screen.findByText(/Stage 1 of 1/)).toBeTruthy();
   expect(await screen.findByRole("button", { name: "Approve" })).toBeTruthy();
+});
+
+it("offers the UBL file and the electronic bill send buttons of the e-invoice settings", async () => {
+  const einvoice = {
+    invoice_id: 2, number: "INV-000002", status: "sent", currency_code: "EUR",
+    peppol_enabled: true, peppol_recipient_ready: true, peppol_compliant: false,
+    sdi_enabled: true, sdi_recipient_ready: true, peppol_history: [], sdi_history: [], peppol_compliance_warnings: [],
+  };
+  const routes: MockRoute[] = [
+    ["GET", "/api/v1/invoices/:id/einvoice", () => ok(einvoice)],
+    ["POST", "/api/v1/invoices/:id/send-peppol", () => ok({ success: true, message: "Invoice sent via Peppol" })],
+    ...mock(),
+  ];
+  show("/invoices/:id", "/invoices/2", <Detail />, routes);
+  expect(await screen.findByText("Download UBL")).toBeTruthy();
+  fireEvent.click(await screen.findByRole("button", { name: "Send via Peppol" }));
+  expect(await screen.findByText("Send this invoice via Peppol?")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  expect(await screen.findByText("Invoice sent via Peppol")).toBeTruthy();
 });

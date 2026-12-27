@@ -597,12 +597,27 @@ where
     opt_id(d).map(Some)
 }
 
+/// A price sent as a number or text; null and an empty text mean "not sent" (the screen of a
+/// person who may not see prices leaves a hidden price empty).
+fn optional_dec<'de, D>(d: D) -> std::result::Result<Option<Dec4>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    match Option::<Value>::deserialize(d)? {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) if s.trim().is_empty() => Ok(None),
+        Some(value) => serde_json::from_value::<Dec4>(value)
+            .map(Some)
+            .map_err(serde::de::Error::custom),
+    }
+}
+
 #[derive(Debug, Deserialize, TS)]
 pub struct RateOverrideInput {
     #[serde(default, deserialize_with = "opt_id")]
     #[ts(type = "number | null")]
     pub user_id: Option<i64>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "optional_dec")]
     pub hourly_rate: Option<Dec4>,
     #[serde(default)]
     pub effective_from: Option<String>,
@@ -615,7 +630,7 @@ pub struct RateOverrideChange {
     #[serde(default, deserialize_with = "sent_opt_id")]
     #[ts(optional, type = "number | null")]
     pub user_id: Option<Option<i64>>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "optional_dec")]
     pub hourly_rate: Option<Dec4>,
     #[serde(default, deserialize_with = "sent")]
     #[ts(optional)]
