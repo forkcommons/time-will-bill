@@ -480,7 +480,7 @@ const REFUSED = [
   // Empty forms and second tries of the walk's own clicks.
   [409, /^\/api\/v1\/weekly-goals$/, /already exists/],
   [409, /^\/api\/v1\/focus-sessions\/start$/, /already exists/],
-  [400, /^\/api\/v1\/timer\/(pause|stop|adjust|resume)$/, /No active timer/],
+  [400, /^\/api\/v1\/timer\/(heartbeat|pause|stop|adjust|resume)$/, /No active timer/],
   [409, /^\/api\/v1\/timer\/(start|resume\/\d+)$/, /already have an active timer/],
   [400, /^\/api\/v1\/workday\/(end|break\/(start|end))$/, /No active workday|No active break|Start work before/],
   [409, /^\/api\/chat\/channels\/\d+\/leave$/, /only admin/],

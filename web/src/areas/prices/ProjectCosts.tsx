@@ -303,11 +303,11 @@ export default function ProjectCosts() {
           toast(t("Cost deleted"));
         }}
       />
-      {recurringDialog && summary && (
+      {recurringDialog && (
         <RecurringDialog
           projectId={projectId}
           item={recurringDialog.item}
-          categories={(summary.categories ?? []).filter((c) => c.is_active || c.id === recurringDialog.item?.category_id)}
+          categories={(summary?.categories ?? []).filter((c) => c.is_active || c.id === recurringDialog.item?.category_id)}
           onClose={() => setRecurringDialog(null)}
         />
       )}
