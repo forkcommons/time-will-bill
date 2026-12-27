@@ -581,6 +581,154 @@ impl RateLimit {
     }
 }
 
+/// One existing account, as the sign-in rules see it.
+pub struct AccountSignIn<'a> {
+    pub user_id: i64,
+    pub password_hash: Option<&'a str>,
+    pub is_active: bool,
+    pub auth_provider: &'a str,
+    pub two_factor_enabled: bool,
+    pub is_admin: bool,
+}
+
+/// What the shared sign-in rules say about an account that offered a local password.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignInOutcome {
+    /// Not allowed: disabled, outside account, company sign-in only, or wrong password.
+    Refused,
+    /// The password is right and the second step of sign-in is on. No session before its code.
+    SecondStep,
+    /// The second step code was wrong.
+    WrongCode,
+    /// All checks passed.
+    SignedIn,
+}
+
+/// Check the second step of sign-in through the registry hook. `false`: wrong code.
+pub async fn check_second_step_code(app: &crate::App, user_id: i64, code: &str) -> Result<bool> {
+    let Some(check) = app.registry().second_step else {
+        return Err(Error::new(
+            crate::axum::http::StatusCode::NOT_IMPLEMENTED,
+            "not_available",
+            "This program cannot check the second step yet. Ask your office administrator.",
+        ));
+    };
+    let code = code.to_owned();
+    app.write(move |tx| check(tx, user_id, &code)).await
+}
+
+/// The rules of the office sign-in, shared by the office door and the client page door:
+/// - company sign-in only (`oidc`, `saml`, `ldap`) never opens a session with a local password;
+/// - a disabled account is refused;
+/// - an account from outside (`auth_provider` not `local`) never signs in with a local password;
+/// - `none` signs in a person without a password (an administrator still needs one);
+/// - with two-step sign-in the code is checked through the registry hook before the sign-in is
+///   right (`SecondStep` when no code was sent).
+pub async fn check_account_sign_in(
+    app: &crate::App,
+    method: &str,
+    account: &AccountSignIn<'_>,
+    password: &str,
+    code: Option<&str>,
+) -> Result<SignInOutcome> {
+    if !account.is_active {
+        return Ok(SignInOutcome::Refused);
+    }
+    if method == "none" {
+        if account.is_admin {
+            let hash = account.password_hash.map(str::to_owned);
+            let password = password.to_owned();
+            let right = tokio::task::spawn_blocking(move || {
+                verify_password(&password, hash.as_deref())
+            })
+            .await
+            .map_err(Error::internal)?;
+            if !right {
+                return Ok(SignInOutcome::Refused);
+            }
+        }
+    } else {
+        if !matches!(method, "local" | "both" | "all") {
+            return Ok(SignInOutcome::Refused);
+        }
+        if account.auth_provider != "local" {
+            return Ok(SignInOutcome::Refused);
+        }
+        let hash = account.password_hash.map(str::to_owned);
+        let password = password.to_owned();
+        let right = tokio::task::spawn_blocking(move || {
+            verify_password(&password, hash.as_deref())
+        })
+        .await
+        .map_err(Error::internal)?;
+        if !right {
+            return Ok(SignInOutcome::Refused);
+        }
+    }
+    if !account.two_factor_enabled {
+        return Ok(SignInOutcome::SignedIn);
+    }
+    let Some(code) = code.map(str::trim).filter(|c| !c.is_empty()) else {
+        return Ok(SignInOutcome::SecondStep);
+    };
+    if check_second_step_code(app, account.user_id, code).await? {
+        Ok(SignInOutcome::SignedIn)
+    } else {
+        Ok(SignInOutcome::WrongCode)
+    }
+}
+
+/// An API key of a token door that takes its client from the key, checked with the rules of the
+/// API doors: active, not expired, address whitelist, active person or client, and the rate
+/// limit and usage count when a limit is taken here.
+pub struct PortalKey {
+    pub key_id: Option<i64>,
+    /// The client when the key is bound to one (or belongs to a portal-only account).
+    pub client_id: Option<i64>,
+    pub scopes: String,
+    /// True for a key of an office person, which may name a client only with `admin:all`.
+    pub office_user: bool,
+}
+
+/// Check a portal API token with the same rules as the API doors. `take_limit` takes one call
+/// from the key's rate limit and counts the use.
+pub async fn check_portal_key(
+    app: &crate::App,
+    token: &str,
+    ip: Option<IpAddr>,
+    take_limit: bool,
+) -> Result<Option<PortalKey>> {
+    let token = token.to_owned();
+    let key = app
+        .read(move |r| key_user(r, &token, ip))
+        .await?;
+    let Some(key) = key else {
+        return Ok(None);
+    };
+    if take_limit
+        && let Some(id) = key.key_id
+    {
+        let limits = app.read(|r| Ok(api_rate_limits(r))).await?;
+        let now = app.now();
+        app.limit()
+            .take(id, now, limits.0, limits.1)?;
+        app.write(move |tx| {
+            tx.execute(
+                "UPDATE api_tokens SET last_used_at = ?1, usage_count = usage_count + 1 WHERE id = ?2",
+                (now, id),
+            )?;
+            Ok(())
+        })
+        .await?;
+    }
+    Ok(Some(PortalKey {
+        key_id: key.key_id,
+        client_id: key.client_id,
+        scopes: key.scopes,
+        office_user: key.user.is_some(),
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

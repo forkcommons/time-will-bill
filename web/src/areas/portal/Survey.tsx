@@ -18,8 +18,10 @@ export default function PortalSurvey() {
       nps_score: values.nps_score,
       comment: values.comment || null,
     });
-    setMessage(reply.message ?? t("Thank you for your feedback!"));
-    toast(reply.message ?? t("Thank you for your feedback!"));
+    if (reply.message) {
+      setMessage(reply.message);
+      toast(reply.message);
+    }
     await query.refetch();
   };
   if (query.isError) return <ErrorBox error={query.error} retry={() => void query.refetch()} />;

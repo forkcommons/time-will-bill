@@ -25,6 +25,12 @@ async fn app() -> TestApp {
         twb_users::area(),
         twb_onlinepay::area(),
         twb_portal::area(),
+        twb_core::Area::new("authmethod").settings(&[twb_core::Setting::choice(
+            "auth_method",
+            &["none", "local", "oidc", "ldap", "saml", "both", "all"],
+            "local",
+            "Sign-in method",
+        )]),
     ])
     .await
 }
@@ -1946,7 +1952,18 @@ async fn set_password_and_the_survey_work_without_a_session() {
             json!({"nps_score": 1}),
         )
         .await;
-    assert_eq!(again.json["survey"]["nps_score"], 9);
+    assert_eq!(again.status, 409, "{}", again.json);
+    assert_eq!(again.json["code"], "survey_completed");
+    let stored: Option<i64> = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT nps_score FROM client_surveys WHERE token = ?1",
+                [survey_token],
+                |x| x.get(0),
+            )?)
+        })
+        .await;
+    assert_eq!(stored, Some(9));
     let expired_token = "survey-token-2";
     app.write(move |tx| {
         let now = tx.now();
@@ -1970,7 +1987,18 @@ async fn set_password_and_the_survey_work_without_a_session() {
             json!({"nps_score": 10}),
         )
         .await;
-    assert_eq!(late.json["survey"]["nps_score"], Value::Null);
+    assert_eq!(late.status, 409, "{}", late.json);
+    assert_eq!(late.json["code"], "survey_expired");
+    let late_score: Option<i64> = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT nps_score FROM client_surveys WHERE token = ?1",
+                [expired_token],
+                |x| x.get(0),
+            )?)
+        })
+        .await;
+    assert_eq!(late_score, None);
 }
 
 #[tokio::test]
@@ -2885,4 +2913,542 @@ async fn a_client_api_key_is_closed_out_of_office_doors_and_open_on_its_portal_a
     assert_eq!(bound.get("/api/v1/invoices").await.status, 403);
     let invoices = bound.get("/api/v1/portal/invoices").await;
     assert_eq!(invoices.status, 200, "{}", invoices.json);
+}
+
+
+// ------------------------------------------------------------------- repair tests (review 8)
+
+async fn set_setting(app: &TestApp, key: &'static str, value: &'static str) {
+    app.write(move |tx| tx.set_setting(key, value)).await;
+}
+
+async fn active_gateway(app: &TestApp, provider: &str, config: &str) {
+    let provider = provider.to_owned();
+    let config = config.to_owned();
+    app.write(move |tx| {
+        let now = tx.now();
+        tx.execute(
+            "INSERT INTO payment_gateways (name, provider, config, is_active, is_test_mode, created_at, updated_at)
+             VALUES (?1, ?2, ?3, 1, 0, ?4, ?4)",
+            params![provider, provider, config, now],
+        )?;
+        Ok(())
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_cancelled_or_written_off_invoice_is_not_offered_for_online_payment() {
+    let app = app().await;
+    let acme = make_client(&app, "Acme").await;
+    let a = portal_user(&app, acme).await;
+    let admin = app.admin().await;
+    active_gateway(&app, "stripe", "{}").await;
+    let invoice = make_invoice(&admin, acme, "sent").await;
+    let cancelled = admin
+        .post(
+            &format!("/api/v1/invoices/{invoice}/status"),
+            json!({"new_status": "cancelled"}),
+        )
+        .await;
+    assert_eq!(cancelled.status, 200, "{}", cancelled.json);
+    let pay_info = a.get(&format!("{BASE}/invoices/{invoice}/pay")).await;
+    assert_eq!(pay_info.status, 200, "{}", pay_info.json);
+    assert_eq!(pay_info.json["payable"], false);
+    let checkout = a
+        .post(&format!("{BASE}/invoices/{invoice}/checkout"), json!({}))
+        .await;
+    assert_eq!(checkout.status, 409, "{}", checkout.json);
+
+    let written = make_invoice(&admin, acme, "sent").await;
+    let off = admin
+        .post(
+            &format!("/api/v1/invoices/{written}/write-off"),
+            json!({"reason": "Uncollectable", "date": "2026-03-04"}),
+        )
+        .await;
+    assert_eq!(off.status, 200, "{}", off.json);
+    let pay_written = a.get(&format!("{BASE}/invoices/{written}/pay")).await;
+    assert_eq!(pay_written.json["payable"], false);
+    let checkout_written = a
+        .post(&format!("{BASE}/invoices/{written}/checkout"), json!({}))
+        .await;
+    assert_eq!(checkout_written.status, 409, "{}", checkout_written.json);
+}
+
+#[tokio::test]
+async fn an_overpaid_invoice_is_paid_in_the_portal_dashboard_tab_and_pay_info() {
+    let app = app().await;
+    let acme = make_client(&app, "Acme").await;
+    let a = portal_user(&app, acme).await;
+    let admin = app.admin().await;
+    active_gateway(&app, "stripe", "{}").await;
+    let invoice = make_invoice(&admin, acme, "sent").await;
+    let pay = admin
+        .post(
+            "/api/v1/payments",
+            json!({"invoice_id": invoice, "amount": "120", "payment_date": "2026-03-04"}),
+        )
+        .await;
+    assert_eq!(pay.status, 201, "{}", pay.json);
+    let status: String = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT payment_status FROM invoices WHERE id = ?1",
+                [invoice],
+                |x| x.get(0),
+            )?)
+        })
+        .await;
+    assert_eq!(status, "overpaid");
+    let dash = a.get(&format!("{BASE}/dashboard")).await;
+    assert_eq!(dash.json["paid_invoice_amount"], json!(100));
+    assert_eq!(dash.json["unpaid_invoice_amount"], json!(0));
+    let paid_tab = a.get(&format!("{BASE}/invoices?status=paid")).await;
+    assert_eq!(paid_tab.json["invoices"].as_array().unwrap().len(), 1);
+    let pay_info = a.get(&format!("{BASE}/invoices/{invoice}/pay")).await;
+    assert_eq!(pay_info.json["payable"], false);
+    let checkout = a
+        .post(&format!("{BASE}/invoices/{invoice}/checkout"), json!({}))
+        .await;
+    assert_eq!(checkout.status, 409, "{}", checkout.json);
+}
+
+#[tokio::test]
+async fn a_tax_line_amount_is_visible_to_a_portal_client() {
+    let app = app().await;
+    let acme = make_client(&app, "Acme").await;
+    let a = portal_user(&app, acme).await;
+    let admin = app.admin().await;
+    let inv = admin
+        .post(
+            "/api/v1/invoices",
+            json!({
+                "client_id": acme,
+                "tax_rate": "21",
+                "lines": [{"description": "Work", "quantity": "1", "unit_price": "100"}]
+            }),
+        )
+        .await;
+    assert_eq!(inv.status, 201, "{}", inv.json);
+    let id = inv.json["invoice"]["id"].as_i64().unwrap();
+    let detail = a.get(&format!("{BASE}/invoices/{id}")).await;
+    assert_eq!(detail.status, 200, "{}", detail.json);
+    let line = &detail.json["invoice"]["tax_lines"][0];
+    assert_eq!(line["amount"], json!(21));
+    assert_eq!(detail.json["invoice"]["tax_amount"], json!(21));
+}
+
+fn totp_code(secret: &str) -> String {
+    let bytes = twb_users::totp::base32_decode(secret).unwrap();
+    let now = twb_core::Instant::parse("2026-03-04T10:00:00Z").unwrap().unix();
+    twb_users::totp::code_at(&bytes, (now / 30) as u64).unwrap()
+}
+
+#[tokio::test]
+async fn a_portal_login_follows_second_step_company_sign_in_and_blocked_rules() {
+    let app = app().await;
+    let acme = make_client(&app, "Acme").await;
+    let secret = "JBSWY3DPEHPK3PXP";
+    let hash = twb_core::auth::hash_password("password123").unwrap();
+    let (user_id, inactive_id, oidc_id) = app
+        .write(move |tx| {
+            let now = tx.now();
+            let sealed = tx.seal(secret)?;
+            tx.execute(
+                "INSERT INTO users (username, password_hash, role, client_id, client_portal_enabled,
+                     portal_only, two_factor_enabled, two_factor_secret, two_factor_confirmed_at,
+                     created_at, is_active)
+                 VALUES ('secureuser', ?1, 'user', ?2, 1, 0, 1, ?3, ?4, ?4, 1)",
+                params![hash, acme, sealed, now],
+            )?;
+            let secure = tx.last_insert_rowid();
+            tx.execute(
+                "INSERT INTO users (username, password_hash, role, client_id, client_portal_enabled,
+                     portal_only, created_at, is_active)
+                 VALUES ('blockeduser', ?1, 'user', ?2, 1, 0, ?3, 0)",
+                params![hash, acme, now],
+            )?;
+            let inactive = tx.last_insert_rowid();
+            tx.execute(
+                "INSERT INTO users (username, password_hash, role, client_id, client_portal_enabled,
+                     portal_only, auth_provider, created_at, is_active)
+                 VALUES ('outsideuser', ?1, 'user', ?2, 1, 0, 'saml', ?3, 1)",
+                params![hash, acme, now],
+            )?;
+            let outside = tx.last_insert_rowid();
+            Ok((secure, inactive, outside))
+        })
+        .await;
+    let nobody = app.anonymous();
+
+    // Password alone is never a session for a person with two-step sign-in.
+    let asked = nobody
+        .post(
+            &format!("{BASE}/login"),
+            json!({"username": "secureuser", "password": "password123"}),
+        )
+        .await;
+    assert_eq!(asked.status, 200, "{}", asked.json);
+    assert_eq!(asked.json, json!({"second_step": true}));
+    assert!(!asked.headers.contains_key("set-cookie"));
+    let wrong = nobody
+        .post(
+            &format!("{BASE}/login"),
+            json!({"username": "secureuser", "password": "password123", "code": "000000"}),
+        )
+        .await;
+    assert_eq!(wrong.status, 401);
+    assert_eq!(wrong.json["code"], "wrong_code");
+    let code = totp_code(secret);
+    let good = nobody
+        .post(
+            &format!("{BASE}/login"),
+            json!({"username": "secureuser", "password": "password123", "code": code}),
+        )
+        .await;
+    assert_eq!(good.status, 200, "{}", good.json);
+    assert_eq!(good.json["user_id"], user_id);
+    let cookie = session_cookie(&good);
+    let me = app
+        .anonymous()
+        .with_header("cookie", format!("twb_session={cookie}"))
+        .get("/api/v1/me")
+        .await;
+    assert_eq!(me.status, 200, "{}", me.json);
+
+    // A blocked account and an account from outside never sign in with a local password.
+    let blocked = nobody
+        .post(
+            &format!("{BASE}/login"),
+            json!({"username": "blockeduser", "password": "password123"}),
+        )
+        .await;
+    assert_eq!(blocked.status, 401);
+    let outside = nobody
+        .post(
+            &format!("{BASE}/login"),
+            json!({"username": "outsideuser", "password": "password123"}),
+        )
+        .await;
+    assert_eq!(outside.status, 401);
+    let _ = inactive_id;
+    let _ = oidc_id;
+
+    // Company sign-in only refuses the local password on the client page too.
+    let local = app.member().await;
+    app.write(move |tx| {
+        tx.execute(
+            "UPDATE users SET client_id = ?1, client_portal_enabled = 1, portal_only = 0 WHERE id = ?2",
+            params![acme, local.user_id],
+        )?;
+        Ok(())
+    })
+    .await;
+    // The member has no password hash; set one.
+    let hash = twb_core::auth::hash_password("password123").unwrap();
+    let uid = local.user_id;
+    app.write(move |tx| {
+        tx.execute("UPDATE users SET password_hash = ?1 WHERE id = ?2", params![hash, uid])?;
+        Ok(())
+    })
+    .await;
+    set_setting(&app, "auth_method", "oidc").await;
+    let refused = nobody
+        .post(
+            &format!("{BASE}/login"),
+            json!({"username": local.username, "password": "password123"}),
+        )
+        .await;
+    assert_eq!(refused.status, 401, "{}", refused.json);
+    set_setting(&app, "auth_method", "local").await;
+    let allowed = nobody
+        .post(
+            &format!("{BASE}/login"),
+            json!({"username": local.username, "password": "password123"}),
+        )
+        .await;
+    assert_eq!(allowed.status, 200, "{}", allowed.json);
+}
+
+#[tokio::test]
+async fn a_survey_that_is_done_or_expired_refuses_a_second_answer() {
+    let app = app().await;
+    let acme = make_client(&app, "Acme").await;
+    let admin = app.admin().await;
+    let (done, expired, fresh) = app
+        .write(move |tx| {
+            let now = tx.now();
+            let insert = |token: &str, responded: Option<twb_core::Instant>, expires: Option<twb_core::Instant>| -> twb_core::Result<i64> {
+                tx.execute(
+                    "INSERT INTO client_surveys (client_id, trigger, token, nps_score, comment, sent_at,
+                         responded_at, expires_at, created_at, updated_at)
+                     VALUES (?1, 'invoice_paid', ?2, NULL, NULL, ?3, ?4, ?5, ?3, ?3)",
+                    params![acme, token, now, responded, expires],
+                )?;
+                Ok(tx.last_insert_rowid())
+            };
+            let done = insert("done-token", Some(now), Some(now.add_seconds(86_400)))?;
+            let expired = insert("expired-token", None, Some(now.add_seconds(-60)))?;
+            let fresh = insert("fresh-token", None, Some(now.add_seconds(86_400)))?;
+            Ok((done, expired, fresh))
+        })
+        .await;
+    let reply = admin
+        .post(
+            &format!("{BASE}/survey/done-token"),
+            json!({"nps_score": 9}),
+        )
+        .await;
+    assert_eq!(reply.status, 409, "{}", reply.json);
+    assert_eq!(reply.json["code"], "survey_completed");
+    let reply = admin
+        .post(
+            &format!("{BASE}/survey/expired-token"),
+            json!({"nps_score": 9}),
+        )
+        .await;
+    assert_eq!(reply.status, 409, "{}", reply.json);
+    assert_eq!(reply.json["code"], "survey_expired");
+    let reply = admin
+        .post(
+            &format!("{BASE}/survey/fresh-token"),
+            json!({"nps_score": 8, "comment": "Good"}),
+        )
+        .await;
+    assert_eq!(reply.status, 200, "{}", reply.json);
+    assert_eq!(reply.json["message"], "Thank you for your feedback!");
+    let scores: Vec<(i64, Option<i64>)> = app
+        .read(move |r| {
+            let mut q = r.prepare("SELECT id, nps_score FROM client_surveys ORDER BY id")?;
+            let rows = q.query_map([], |x| Ok((x.get(0)?, x.get(1)?)))?;
+            Ok(rows.collect::<twb_core::rusqlite::Result<Vec<_>>>()?)
+        })
+        .await;
+    let done_score = scores.iter().find(|(id, _)| *id == done).unwrap().1;
+    let expired_score = scores.iter().find(|(id, _)| *id == expired).unwrap().1;
+    let fresh_score = scores.iter().find(|(id, _)| *id == fresh).unwrap().1;
+    assert_eq!((done_score, expired_score, fresh_score), (None, None, Some(8)));
+}
+
+#[tokio::test]
+async fn an_approval_change_logs_before_and_after() {
+    let app = app().await;
+    let acme = make_client(&app, "Acme").await;
+    let project = make_project(&app, acme, "Site", "active").await;
+    let a = portal_user(&app, acme).await;
+    let admin = app.admin().await;
+    let entry = make_entry(&app, a.user_id, project, "2026-03-02", 3600, true).await;
+    let admin_id = admin.user_id;
+    let approval_id = app
+        .write(move |tx| twb_portal::store::request_approval(tx, entry, admin_id, None))
+        .await
+        .id;
+    let approved = a
+        .post(
+            &format!("{BASE}/approvals/{approval_id}/approve"),
+            json!({"comment": "Looks right"}),
+        )
+        .await;
+    assert_eq!(approved.status, 200, "{}", approved.json);
+    let (old, new): (Option<String>, Option<String>) = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT full_old_state, full_new_state FROM audit_logs
+                 WHERE entity_type = 'client_time_approval' AND entity_id = ?1 AND action = 'updated'
+                 ORDER BY id DESC LIMIT 1",
+                [approval_id],
+                |x| Ok((x.get(0)?, x.get(1)?)),
+            )?)
+        })
+        .await;
+    let old: Value = serde_json::from_str(old.as_deref().unwrap()).unwrap();
+    let new: Value = serde_json::from_str(new.as_deref().unwrap()).unwrap();
+    assert_eq!(old["status"], "pending");
+    assert_eq!(new["status"], "approved");
+}
+
+#[tokio::test]
+async fn a_visible_quote_sends_one_mail_per_contact() {
+    let app = app().await;
+    let acme = make_client(&app, "Acme").await;
+    let admin = app.admin().await;
+    add_prefs_and_contact(&app, acme, "pat@acme.test").await;
+    let quote = admin
+        .post(
+            "/api/v1/quotes",
+            json!({"client_id": acme, "title": "One mail", "items": [{"description": "Work", "quantity": 1, "unit_price": 100}]}),
+        )
+        .await;
+    assert_eq!(quote.status, 201, "{}", quote.json);
+    let qid = quote.json["quote"]["id"].as_i64().unwrap();
+    let before = app.mails().await.len();
+    let upd = admin
+        .put(
+            &format!("/api/v1/quotes/{qid}"),
+            json!({"visible_to_client": true}),
+        )
+        .await;
+    assert_eq!(upd.status, 200, "{}", upd.json);
+    let mails = app.mails().await.split_off(before);
+    let to_pat = mails
+        .iter()
+        .filter(|m| m.to == vec!["pat@acme.test".to_owned()])
+        .count();
+    assert_eq!(to_pat, 1, "one mail per contact, got {mails:#?}");
+}
+
+#[tokio::test]
+async fn the_portal_api_checks_the_token_address_rate_limit_and_usage() {
+    let app = app().await;
+    let acme = make_client(&app, "Acme").await;
+    make_project(&app, acme, "Site", "active").await;
+    app.write(move |tx| {
+        tx.execute(
+            "UPDATE clients SET portal_enabled = 1, portal_username = 'acme-api',
+                 portal_password_hash = 'x' WHERE id = ?1",
+            [acme],
+        )?;
+        Ok(())
+    })
+    .await;
+    let admin = app.admin().await;
+    let token = portal_token(&app, admin.user_id, Some(acme), &["portal:read"]).await;
+    let id: i64 = app
+        .read(|r| {
+            Ok(r.query_row(
+                "SELECT max(id) FROM api_tokens",
+                [],
+                |x| x.get(0),
+            )?)
+        })
+        .await;
+    let key = app
+        .anonymous()
+        .with_header("authorization", bearer(&token));
+    // Wrong address is refused.
+    app.write(move |tx| {
+        tx.execute(
+            "UPDATE api_tokens SET ip_whitelist = '192.0.2.9' WHERE id = ?1",
+            [id],
+        )?;
+        Ok(())
+    })
+    .await;
+    assert_eq!(key.get("/api/v1/portal/projects").await.status, 401);
+    // Right address passes, counts a use, and holds the per-minute limit.
+    app.write(move |tx| {
+        tx.execute(
+            "UPDATE api_tokens SET ip_whitelist = '127.0.0.1' WHERE id = ?1",
+            [id],
+        )?;
+        Ok(())
+    })
+    .await;
+    assert_eq!(key.get("/api/v1/portal/projects").await.status, 200);
+    let (uses, used_at): (i64, Option<String>) = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT usage_count, last_used_at FROM api_tokens WHERE id = ?1",
+                [id],
+                |x| Ok((x.get(0)?, x.get(1)?)),
+            )?)
+        })
+        .await;
+    assert_eq!(uses, 1);
+    assert!(used_at.is_some(), "usage date is recorded");
+    for _ in 0..99 {
+        assert_eq!(key.get("/api/v1/portal/projects").await.status, 200);
+    }
+    let limited = key.get("/api/v1/portal/projects").await;
+    assert_eq!(limited.status, 429, "{}", limited.json);
+}
+
+mod paypal_stand_in {
+    use std::sync::Arc;
+    use twb_core::axum::Router;
+    use twb_core::axum::extract::State;
+    use twb_core::axum::http::StatusCode;
+    use twb_core::axum::response::{IntoResponse, Response};
+    use twb_core::axum::routing::post;
+    use twb_core::serde_json::{Value, json};
+
+    async fn token() -> Response {
+        (
+            StatusCode::OK,
+            twb_core::axum::Json(json!({
+                "access_token": "STUB_TOKEN",
+                "token_type": "Bearer",
+                "expires_in": 3600
+            })),
+        )
+            .into_response()
+    }
+
+    async fn capture(State(amount): State<Arc<String>>) -> Response {
+        (
+            StatusCode::CREATED,
+            twb_core::axum::Json(json!({
+                "id": "ORDER1",
+                "status": "COMPLETED",
+                "purchase_units": [{
+                    "reference_id": "1",
+                    "custom_id": "1",
+                    "payments": {"captures": [{
+                        "id": "CAP-STUB",
+                        "status": "COMPLETED",
+                        "amount": {"currency_code": "EUR", "value": amount.as_str()}
+                    }]}
+                }]
+            })),
+        )
+            .into_response()
+    }
+
+    pub async fn start(app: &twb_core::testing::TestApp, amount: &str) {
+        let router = Router::new()
+            .route("/v1/oauth2/token", post(token))
+            .route("/v2/checkout/orders/{id}/capture", post(capture))
+            .with_state(Arc::new(amount.to_owned()));
+        let _ = app.stand_in(router).await;
+    }
+
+    #[allow(dead_code)]
+    fn _shape(_: Value) {}
+}
+
+#[tokio::test]
+async fn a_paypal_return_for_another_clients_invoice_refuses_before_capture() {
+    let app = app().await;
+    let acme = make_client(&app, "Acme").await;
+    let bolt = make_client(&app, "Bolt").await;
+    let a = portal_user(&app, acme).await;
+    let admin = app.admin().await;
+    let _own = make_invoice(&admin, acme, "sent").await;
+    let victim = make_invoice(&admin, bolt, "sent").await;
+    active_gateway(
+        &app,
+        "paypal",
+        r#"{"client_id":"cid","client_secret":"csec"}"#,
+    )
+    .await;
+    paypal_stand_in::start(&app, "100.00").await;
+    let reply = a
+        .get(&format!(
+            "{BASE}/payment/success?invoice_id={victim}&token=ORDER1"
+        ))
+        .await;
+    assert_eq!(reply.status, 404, "{}", reply.json);
+    let (payments, status): (i64, String) = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT (SELECT count(*) FROM payments WHERE invoice_id = ?1),
+                        (SELECT payment_status FROM invoices WHERE id = ?1)",
+                [victim],
+                |x| Ok((x.get(0)?, x.get(1)?)),
+            )?)
+        })
+        .await;
+    assert_eq!(payments, 0);
+    assert_eq!(status, "unpaid");
 }

@@ -717,19 +717,20 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
                             format!("This API key needs the scope {scope}."),
                         ));
                     }
-                    if let Some(id) = key.key_id {
-                        let now = app.now();
-                        let (per_minute, per_hour) = limits;
-                        app.limit().take(id, now, per_minute, per_hour)?;
-                        app.write(move |tx| {
-                            tx.execute(
-                                "UPDATE api_tokens SET last_used_at = ?1, usage_count = usage_count + 1 WHERE id = ?2",
-                                (now, id),
-                            )?;
-                            Ok(())
-                        })
-                        .await?;
-                    }
+                }
+                // The rate limit and the usage count hold on every door, also on a public one.
+                if let Some(id) = key.key_id {
+                    let now = app.now();
+                    let (per_minute, per_hour) = limits;
+                    app.limit().take(id, now, per_minute, per_hour)?;
+                    app.write(move |tx| {
+                        tx.execute(
+                            "UPDATE api_tokens SET last_used_at = ?1, usage_count = usage_count + 1 WHERE id = ?2",
+                            (now, id),
+                        )?;
+                        Ok(())
+                    })
+                    .await?;
                 }
                 (None, key.key_id, key.client_id, true)
             }
