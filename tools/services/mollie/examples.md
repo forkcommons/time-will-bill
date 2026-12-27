@@ -102,3 +102,31 @@ Reply (201):
 
 The fetched docs did not show the error body schema. Status codes named on the get-payment
 page: 400, 401, 404, 429. The old program showed the status code and body text only.
+
+## Cancel payment
+
+Request:
+
+```
+DELETE /v2/payments/tr_5B8cwPMGnU
+Authorization: Bearer test_example_key
+```
+
+Reply (200):
+
+```json
+{
+  "id": "tr_5B8cwPMGnU",
+  "resource": "payment",
+  "mode": "test",
+  "status": "canceled",
+  "amount": {"currency": "EUR", "value": "19.99"},
+  "metadata": {"invoice_id": "7"}
+}
+```
+
+Not cancelable any more (422, made up in the error shape):
+
+```json
+{"status": 422, "title": "Unprocessable Entity", "detail": "The payment cannot be canceled."}
+```

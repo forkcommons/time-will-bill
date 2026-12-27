@@ -1,9 +1,10 @@
 # Mollie API (Payments)
 
-- Read: 2026-12-26.
+- Read: 2026-12-26; cancel payment read 2026-12-27.
 - Docs:
   - Create payment: `https://docs.mollie.com/reference/create-payment`
   - Get payment: `https://docs.mollie.com/reference/get-payment`
+  - Cancel payment: `https://docs.mollie.com/reference/cancel-payment`
   - Create refund: `https://docs.mollie.com/reference/create-refund`
   - Webhooks: `https://docs.mollie.com/guides/webhooks`
 - Base address: `https://api.mollie.com/v2`.
@@ -25,6 +26,11 @@
   field `id`. The body does not carry the status; the receiver must call `GET
   /v2/payments/{id}` and read the status there. Reply 200 when done. Mollie retries up to 10
   times over about 26 hours when the reply is not 200 or takes more than 15 seconds.
+- `DELETE /v2/payments/{paymentId}` (200): no required body (optional `{"testmode": false}`
+  for organization-level credentials; we send no body). Auth is the API key as Bearer. A payment
+  can be canceled only when its Payment object says `isCancelable` is true (depends on method and
+  timing). Reply is the canceled Payment object with `status` `canceled`. We call it before
+  opening a new checkout for a bill so an older open payment cannot still be paid.
 - `POST /v2/payments/{paymentId}/refunds` (201): body `amount.currency`, `amount.value`,
   optional `description` (max 255). Reply: refund object with `id` (pattern `^re_.+$`),
   `status`, `amount`.

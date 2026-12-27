@@ -4,8 +4,9 @@
 //! `POST /v2/payments`, `GET /v2/payments/{id}` for the webhook, and
 //! `POST /v2/payments/{id}/refunds`.
 
+use twb_core::axum::http::StatusCode;
 use twb_core::serde_json::{Value, json};
-use twb_core::{App, Dec4, Result, http};
+use twb_core::{App, Dec4, Error, Result, http};
 
 use crate::rules::{
     CheckoutResult, RefundOutcome, WebhookResult, id_field, major_units, parse_major_units,
@@ -106,6 +107,43 @@ pub async fn create_checkout_session(
             "Mollie did not return a checkout URL",
         )),
     }
+}
+
+/// `DELETE /v2/payments/{id}` (docs read 2026-12-27, `https://docs.mollie.com/reference/cancel-payment`):
+/// cancels an open payment when it is cancelable (`isCancelable`). True when the payment is
+/// canceled now; false when Mollie says it cannot be canceled any more.
+pub async fn cancel_payment(app: &App, config: &Value, payment_id: &str) -> Result<bool> {
+    let api_key = config_key(config);
+    let payment_id = payment_id.trim();
+    if api_key.is_empty() || !safe_id(payment_id) {
+        return Ok(false);
+    }
+    let request = http::Request::new(
+        http::Method::DELETE,
+        format!("{BASE}/payments/{payment_id}"),
+    )
+    .header("authorization", format!("Bearer {api_key}"));
+    let reply = app.send(request).await?;
+    if reply.ok() {
+        return Ok(true);
+    }
+    if reply.status == 429 {
+        let wait = reply
+            .headers
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case("retry-after"))
+            .and_then(|(_, value)| value.trim().parse::<u64>().ok())
+            .unwrap_or(1);
+        return Err(Error::too_many(wait.max(1)));
+    }
+    if matches!(reply.status, 400 | 404 | 409 | 422) {
+        return Ok(false);
+    }
+    Err(Error::new(
+        StatusCode::BAD_GATEWAY,
+        "mollie_error",
+        take_chars(&reply.text(), 200),
+    ))
 }
 
 /// Old `MollieProvider.verify_webhook`: reads the `id` field, asks Mollie for the payment and

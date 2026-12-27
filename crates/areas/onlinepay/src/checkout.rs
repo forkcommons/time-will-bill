@@ -45,11 +45,12 @@ enum ReserveStep {
     },
     Reuse(StartResult),
     Wait,
-    /// The older open checkout is a Stripe Checkout Session: expire it at Stripe first.
+    /// The older open checkout has a documented cancel call (Stripe expire; Mollie cancel).
     Close {
         row_id: i64,
+        provider_name: String,
         session_id: String,
-        api_key: String,
+        config: Value,
     },
     Done(StartResult),
 }
@@ -117,7 +118,7 @@ async fn reserve(
                     }));
                 }
                 let old_config = twb_payments::gateway::gateway_config(tx, existing.gateway_id)?;
-                if existing.provider == "stripe" {
+                if matches!(existing.provider.as_str(), "stripe" | "mollie") {
                     let api_key = old_config
                         .get("api_key")
                         .and_then(Value::as_str)
@@ -132,14 +133,15 @@ async fn reserve(
                     {
                         return Ok(ReserveStep::Close {
                             row_id: existing.id,
+                            provider_name: existing.provider.clone(),
                             session_id,
-                            api_key,
+                            config: old_config,
                         });
                     }
                 }
-                // PayPal and Mollie have no documented cancel call: the old row is no longer the
-                // current checkout, and a PayPal order that is not the current one is not
-                // captured when its return comes back.
+                // PayPal has no documented cancel call: the old row is no longer the current
+                // checkout, and a PayPal order that is not the current one is not captured when
+                // its return comes back.
                 store::expire_session(tx, existing.id, now)?;
             }
         }
@@ -201,13 +203,23 @@ pub async fn start_checkout(
             ReserveStep::Done(result) | ReserveStep::Reuse(result) => return Ok(result),
             ReserveStep::Close {
                 row_id,
+                provider_name,
                 session_id,
-                api_key,
+                config,
             } => {
                 // Close the older checkout at the gateway first, then free the slot locally. A
                 // gateway error must not block the payer: money confirmed for either checkout is
                 // booked in full (an overpayment is shown, never lost).
-                let _ = stripe::expire_checkout_session(app, &api_key, &session_id).await;
+                if provider_name == "mollie" {
+                    let _ = mollie::cancel_payment(app, &config, &session_id).await;
+                } else {
+                    let api_key = config
+                        .get("api_key")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .trim();
+                    let _ = stripe::expire_checkout_session(app, api_key, &session_id).await;
+                }
                 app.write(move |tx| store::expire_session(tx, row_id, tx.now()))
                     .await?;
             }

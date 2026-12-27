@@ -119,6 +119,21 @@ async fn paypal_gateway(admin: &Client) -> i64 {
     reply.json["gateway"]["id"].as_i64().expect("gateway id")
 }
 
+async fn mollie_gateway(admin: &Client) -> i64 {
+    let reply = admin
+        .post(
+            "/api/v1/payment-gateways",
+            json!({
+                "name": "Mollie Test",
+                "provider": "mollie",
+                "api_key": "test_mollie_key"
+            }),
+        )
+        .await;
+    assert_eq!(reply.status, 201, "{}", reply.json);
+    reply.json["gateway"]["id"].as_i64().expect("gateway id")
+}
+
 async fn stripe_event(app: &TestApp, event: &Value, secret: &str, timestamp: i64) -> Reply {
     let body = event.to_string().into_bytes();
     let signature = twb_onlinepay::stripe::sign_for_test(secret, timestamp, &body);
@@ -1081,5 +1096,183 @@ async fn the_return_page_says_payment_received_only_when_the_bill_shows_the_paym
     assert!(
         !html.contains("We are waiting for the payment service"),
         "{html}"
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Rule A for Mollie: DELETE /v2/payments/{id} cancels the older open payment before a new one.
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Default)]
+struct MollieState {
+    created: AtomicUsize,
+    cancelled: Mutex<Vec<String>>,
+    amounts: Mutex<Vec<String>>,
+}
+
+fn mollie_stand_in(state: Arc<MollieState>) -> Router {
+    Router::new()
+        .route(
+            "/v2/payments",
+            post({
+                let state = state.clone();
+                move |headers: HeaderMap, body: String| {
+                    let state = state.clone();
+                    async move {
+                        if headers
+                            .get("authorization")
+                            .and_then(|v| v.to_str().ok())
+                            .unwrap_or("")
+                            != "Bearer test_mollie_key"
+                        {
+                            return (
+                                StatusCode::UNAUTHORIZED,
+                                Json(json!({"status": 401, "title": "Unauthorized"})),
+                            )
+                                .into_response();
+                        }
+                        let Ok(payload) = serde_json::from_str::<Value>(&body) else {
+                            return (
+                                StatusCode::BAD_REQUEST,
+                                Json(json!({"status": 400, "title": "Bad request"})),
+                            )
+                                .into_response();
+                        };
+                        let value = payload
+                            .pointer("/amount/value")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_owned();
+                        if value.is_empty() {
+                            return (
+                                StatusCode::BAD_REQUEST,
+                                Json(json!({"status": 400, "title": "Bad request"})),
+                            )
+                                .into_response();
+                        }
+                        let n = state.created.fetch_add(1, Ordering::SeqCst) + 1;
+                        state.amounts.lock().unwrap().push(value);
+                        (
+                            StatusCode::CREATED,
+                            Json(json!({
+                                "id": format!("tr_test_{n}"),
+                                "resource": "payment",
+                                "status": "open",
+                                "amount": payload["amount"].clone(),
+                                "_links": {
+                                    "checkout": {"href": format!("https://www.mollie.com/checkout/tr_test_{n}")}
+                                }
+                            })),
+                        )
+                            .into_response()
+                    }
+                }
+            }),
+        )
+        .route(
+            "/v2/payments/{id}",
+            twb_core::axum::routing::delete({
+                let state = state.clone();
+                move |AxumPath(id): AxumPath<String>, headers: HeaderMap| {
+                    let state = state.clone();
+                    async move {
+                        if headers
+                            .get("authorization")
+                            .and_then(|v| v.to_str().ok())
+                            .unwrap_or("")
+                            != "Bearer test_mollie_key"
+                        {
+                            return (
+                                StatusCode::UNAUTHORIZED,
+                                Json(json!({"status": 401, "title": "Unauthorized"})),
+                            )
+                                .into_response();
+                        }
+                        let open = {
+                            let mut guard = state.cancelled.lock().unwrap();
+                            let id = id.clone();
+                            if guard.contains(&id) {
+                                false
+                            } else {
+                                guard.push(id.clone());
+                                true
+                            }
+                        };
+                        if open {
+                            (
+                                StatusCode::OK,
+                                Json(json!({
+                                    "id": id,
+                                    "resource": "payment",
+                                    "status": "canceled"
+                                })),
+                            )
+                                .into_response()
+                        } else {
+                            (
+                                StatusCode::UNPROCESSABLE_ENTITY,
+                                Json(json!({"status": 422, "title": "Unprocessable Entity"})),
+                            )
+                                .into_response()
+                        }
+                    }
+                }
+            }),
+        )
+}
+
+#[tokio::test]
+async fn a_new_mollie_checkout_cancels_the_older_open_payment_first() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let mollie = Arc::new(MollieState::default());
+    app.stand_in(mollie_stand_in(mollie.clone())).await;
+    mollie_gateway(&admin).await;
+    let invoice = sent_bill(&admin, "100").await;
+    let token = link_token(&admin, invoice).await;
+
+    let first = app
+        .anonymous()
+        .post(
+            &format!("/api/v1/public/bills/{token}/pay"),
+            json!({"provider": "mollie"}),
+        )
+        .await;
+    assert_eq!(first.status, 200, "{}", first.json);
+    assert_eq!(first.json["success"], true, "{}", first.json);
+    assert_eq!(
+        first.json["url"],
+        "https://www.mollie.com/checkout/tr_test_1"
+    );
+
+    let paid = admin
+        .post(
+            "/api/v1/payments",
+            json!({"invoice_id": invoice, "amount": "20", "payment_date": "2026-03-04"}),
+        )
+        .await;
+    assert_eq!(paid.status, 201, "{}", paid.json);
+
+    let second = app
+        .anonymous()
+        .post(
+            &format!("/api/v1/public/bills/{token}/pay"),
+            json!({"provider": "mollie"}),
+        )
+        .await;
+    assert_eq!(second.status, 200, "{}", second.json);
+    assert_eq!(second.json["success"], true, "{}", second.json);
+    assert_eq!(
+        second.json["url"],
+        "https://www.mollie.com/checkout/tr_test_2"
+    );
+    assert_eq!(
+        mollie.cancelled.lock().unwrap().as_slice(),
+        &["tr_test_1".to_owned()],
+        "the older Mollie payment was not canceled at the gateway first"
+    );
+    assert_eq!(
+        mollie.amounts.lock().unwrap().as_slice(),
+        &["100.00".to_owned(), "80.00".to_owned()]
     );
 }
