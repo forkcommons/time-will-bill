@@ -948,17 +948,6 @@ pub fn client_options(r: &Reader) -> Result<Vec<ClientOption>> {
     Ok(rows.collect::<twb_core::rusqlite::Result<_>>()?)
 }
 
-/// The count of active administrators (the old check for the last one).
-fn active_admin_count(r: &Reader) -> Result<i64> {
-    Ok(r.query_row(
-        "SELECT count(*) FROM users u WHERE u.is_active = 1 AND (u.role = 'admin' OR EXISTS (
-             SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id
-             WHERE ur.user_id = u.id AND r.name IN ('admin', 'super_admin')))",
-        [],
-        |x| x.get(0),
-    )?)
-}
-
 fn reserve_deleted_username(tx: &Tx, username: &str, by: i64) -> Result<()> {
     let name = rules::clean_username(username);
     if name.is_empty() {
@@ -1125,6 +1114,23 @@ pub struct UserEdit {
 pub fn update_user(tx: &Tx, actor: &User, id: i64, edit: UserEdit) -> Result<UserRow> {
     let target = User::load(tx, id)?.ok_or_else(|| Error::not_found("User not found"))?;
     let old = get_user(tx, id)?;
+    let provider: String =
+        tx.query_row("SELECT auth_provider FROM users WHERE id = ?1", [id], |x| {
+            x.get(0)
+        })?;
+    // A password reset of a higher account keeps its own rule first (409).
+    if edit.password_hash.is_some() {
+        rules::user_can_reset_password_for(actor, &target)?;
+        if provider != "local" {
+            return Err(Error::conflict(
+                "This account signs in from outside. It cannot get a local password.",
+            ));
+        }
+    }
+    // A person who is not an administrator never changes an administrator.
+    if target.is_admin && !actor.is_admin {
+        return Err(Error::forbidden());
+    }
     let username = match edit.username {
         Some(u) => {
             let name = rules::clean_username(&u);
@@ -1159,10 +1165,9 @@ pub fn update_user(tx: &Tx, actor: &User, id: i64, edit: UserEdit) -> Result<Use
         }
     }
     let roles = if changing_roles {
+        // Every role that is set is checked, not only the new ones.
         for name in &names {
-            if !target.roles.iter().any(|r| r == name) {
-                rules::user_can_assign_role(actor, name)?;
-            }
+            rules::user_can_assign_role(actor, name)?;
         }
         let roles = role_ids_for_names(tx, &names)?;
         if roles.is_empty() {
@@ -1213,8 +1218,29 @@ pub fn update_user(tx: &Tx, actor: &User, id: i64, edit: UserEdit) -> Result<Use
         }
     };
     let is_active = edit.is_active.unwrap_or(old.is_active);
-    if !is_active && old.is_active && old.is_admin && active_admin_count(tx)? <= 1 {
-        return Err(Error::conflict("Cannot archive the last administrator"));
+    let new_admin = if changing_roles {
+        roles
+            .iter()
+            .any(|(_, name)| rules::ADMIN_ROLES.contains(&name.as_str()))
+            || legacy_role == "admin"
+    } else {
+        target.is_admin
+    };
+    if target.is_admin && !new_admin && !actor.is_super_admin {
+        let message = if target.id == actor.id {
+            "Only Super Admins can remove the admin role from themselves"
+        } else {
+            "Only Super Admins can remove the admin role from other users"
+        };
+        return Err(Error::conflict(message));
+    }
+    if crate::external::would_lock_out_last_admin(tx, id, is_active, new_admin)? {
+        let message = if !is_active {
+            "Cannot archive the last administrator"
+        } else {
+            "Cannot remove the last administrator"
+        };
+        return Err(Error::conflict(message));
     }
     if let Some(time) = &edit.reminder_to_log_time
         && let Some(text) = time
@@ -1227,7 +1253,6 @@ pub fn update_user(tx: &Tx, actor: &User, id: i64, edit: UserEdit) -> Result<Use
     }
     let now = tx.now();
     if let Some(hash) = &edit.password_hash {
-        rules::user_can_reset_password_for(actor, &target)?;
         let force = edit.force_password_change.unwrap_or(false);
         tx.execute(
             "UPDATE users SET password_hash = ?1, password_change_required = ?2 WHERE id = ?3",
@@ -1315,7 +1340,11 @@ pub fn update_user(tx: &Tx, actor: &User, id: i64, edit: UserEdit) -> Result<Use
 
 pub fn set_active(tx: &Tx, actor: &User, id: i64, active: bool) -> Result<UserRow> {
     let old = get_user(tx, id)?;
-    if !active && old.is_active && old.is_admin && active_admin_count(tx)? <= 1 {
+    let target = User::load(tx, id)?.ok_or_else(|| Error::not_found("User not found"))?;
+    if target.is_admin && !actor.is_admin {
+        return Err(Error::forbidden());
+    }
+    if !active && crate::external::would_lock_out_last_admin(tx, id, false, false)? {
         return Err(Error::conflict("Cannot archive the last administrator"));
     }
     tx.execute(
@@ -1336,28 +1365,36 @@ pub fn set_active(tx: &Tx, actor: &User, id: i64, active: bool) -> Result<UserRo
         json!({"id": id, "username": row.username, "role": row.role, "is_active": active}),
         &Audience::new().user(id).or_can("view_users"),
     )?;
-    let _ = actor;
     Ok(row)
 }
 
 pub fn set_user_roles(tx: &Tx, actor: &User, target_id: i64, names: &[String]) -> Result<UserRow> {
     let target = User::load(tx, target_id)?.ok_or_else(|| Error::not_found("User not found"))?;
+    if target.is_admin && !actor.is_admin {
+        return Err(Error::forbidden());
+    }
     let old = get_user(tx, target_id)?;
     let roles = role_ids_for_names(tx, names)?;
     for (_, name) in &roles {
-        if !target.roles.iter().any(|r| r == name) {
-            rules::user_can_assign_role(actor, name)?;
-        }
+        rules::user_can_assign_role(actor, name)?;
     }
-    let current_has_admin = target.roles.iter().any(|r| r == "admin");
-    let new_has_admin = roles.iter().any(|(_, name)| name == "admin");
-    if current_has_admin && !new_has_admin && !actor.is_super_admin {
+    let new_has_admin = if roles.is_empty() {
+        target.role == "admin"
+    } else {
+        roles
+            .iter()
+            .any(|(_, name)| rules::ADMIN_ROLES.contains(&name.as_str()))
+    };
+    if target.is_admin && !new_has_admin && !actor.is_super_admin {
         let message = if target.id == actor.id {
             "Only Super Admins can remove the admin role from themselves"
         } else {
             "Only Super Admins can remove the admin role from other users"
         };
         return Err(Error::conflict(message));
+    }
+    if crate::external::would_lock_out_last_admin(tx, target_id, true, new_has_admin)? {
+        return Err(Error::conflict("Cannot remove the last administrator"));
     }
     let now = tx.now();
     tx.execute("DELETE FROM user_roles WHERE user_id = ?1", [target_id])?;
@@ -1389,6 +1426,9 @@ pub fn set_user_roles(tx: &Tx, actor: &User, target_id: i64, names: &[String]) -
 
 pub fn manage_roles_view(r: &Reader, actor: &User, target_id: i64) -> Result<ManageRolesView> {
     let target = User::load(r, target_id)?.ok_or_else(|| Error::not_found("User not found"))?;
+    if target.is_admin && !actor.is_admin {
+        return Err(Error::forbidden());
+    }
     let all = role_rows(r)?;
     let assignable = rules::assignable_role_names(
         actor,
@@ -1416,7 +1456,10 @@ fn rule_assigned_ids(r: &Reader, user_id: i64) -> Result<Vec<i64>> {
 
 pub fn delete_user(tx: &Tx, actor: &User, id: i64) -> Result<()> {
     let target = User::load(tx, id)?.ok_or_else(|| Error::not_found("User not found"))?;
-    if target.is_admin && active_admin_count(tx)? <= 1 {
+    if target.is_admin && !actor.is_admin {
+        return Err(Error::forbidden());
+    }
+    if crate::external::would_lock_out_last_admin(tx, id, false, false)? {
         return Err(Error::conflict("Cannot delete the last administrator"));
     }
     let entries: i64 = tx.query_row(
@@ -1472,7 +1515,11 @@ pub fn anonymize_user(
             username: old.username.clone(),
         });
     }
-    if old.is_admin && old.is_active && active_admin_count(tx)? <= 1 {
+    let actor = User::load(tx, actor_id)?.ok_or_else(|| Error::not_found("User not found"))?;
+    if old.is_admin && old.id != actor_id && !actor.is_admin {
+        return Err(Error::forbidden());
+    }
+    if crate::external::would_lock_out_last_admin(tx, user_id, false, false)? {
         return Ok(AnonymizeResult {
             success: false,
             message: "Cannot anonymize the last active administrator".to_owned(),

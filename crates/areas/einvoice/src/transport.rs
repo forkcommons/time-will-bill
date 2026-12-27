@@ -451,12 +451,15 @@ pub fn build_as4_message(
     result
 }
 
-/// POST an AS4 message to a recipient access point URL.
+/// POST an AS4 message to a recipient access point URL. With both a certificate file and its key
+/// file the call uses the client certificate (mutual TLS).
 pub async fn send_as4_message(
     app: &App,
     recipient_ap_url: &str,
     message_bytes: &[u8],
     timeout_s: f64,
+    cert_path: Option<&str>,
+    key_path: Option<&str>,
 ) -> Result<Value, TransportError> {
     let url = recipient_ap_url.trim().trim_end_matches('/');
     if !url.starts_with("http") {
@@ -472,6 +475,12 @@ pub async fn send_as4_message(
         .header("Accept", "application/xml");
     if timeout_s > 0.0 {
         req.timeout = Some(std::time::Duration::from_secs_f64(timeout_s));
+    }
+    if let (Some(cert), Some(key)) = (cert_path, key_path)
+        && let Some(certificate) = twb_core::http::ClientCertificate::from_files(cert, key)
+            .map_err(|e| TransportError::new(e.message))?
+    {
+        req = req.client_certificate(certificate);
     }
     req.body = message_bytes.to_vec();
     let reply = app
@@ -547,9 +556,16 @@ impl NativePeppolTransport {
             recipient_scheme_id,
             document_id,
         );
-        let result = send_as4_message(app, &recipient_ap_url, &message, self.timeout_s)
-            .await
-            .map_err(|e| TransportError::new(format!("AS4 send failed: {}", e.message)))?;
+        let result = send_as4_message(
+            app,
+            &recipient_ap_url,
+            &message,
+            self.timeout_s,
+            self.cert_path.as_deref(),
+            self.key_path.as_deref(),
+        )
+        .await
+        .map_err(|e| TransportError::new(format!("AS4 send failed: {}", e.message)))?;
         Ok(
             json!({"status_code": result.get("status_code").and_then(Value::as_i64).unwrap_or(200), "data": result}),
         )

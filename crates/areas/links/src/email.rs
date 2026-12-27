@@ -176,53 +176,20 @@ fn ingest_one(tx: &Tx, work: ThreadWork) -> Result<(bool, i64, i64)> {
         lead_id,
         deal_id,
     } = work;
-    let existing: Option<i64> = tx
-        .query_row(
-            "SELECT id FROM email_threads WHERE provider = ?1 AND external_thread_id = ?2 LIMIT 1",
-            params![provider, input.id],
-            |x| x.get(0),
-        )
-        .optional()?;
+    let (thread_id, created) = twb_settings::store::upsert_email_thread(
+        tx,
+        twb_settings::store::EmailThreadInput {
+            provider,
+            external_thread_id: input.id,
+            subject: input.subject,
+            snippet: input.snippet,
+            participants,
+            client_id,
+            lead_id,
+            deal_id,
+        },
+    )?;
     let now = tx.now();
-    let (thread_id, created) = match existing {
-        Some(id) => {
-            tx.execute(
-                "UPDATE email_threads SET subject = coalesce(?2, subject), snippet = coalesce(?3, snippet),
-                     participants = ?4, client_id = coalesce(?5, client_id), lead_id = coalesce(?6, lead_id),
-                     deal_id = coalesce(?7, deal_id), updated_at = ?8 WHERE id = ?1",
-                params![
-                    id,
-                    input.subject,
-                    input.snippet,
-                    json!(participants).to_string(),
-                    client_id,
-                    lead_id,
-                    deal_id,
-                    now
-                ],
-            )?;
-            (id, false)
-        }
-        None => {
-            tx.execute(
-                "INSERT INTO email_threads (provider, external_thread_id, subject, snippet, participants,
-                     client_id, lead_id, deal_id, last_message_at, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL, ?9, ?9)",
-                params![
-                    provider,
-                    input.id,
-                    input.subject,
-                    input.snippet,
-                    json!(participants).to_string(),
-                    client_id,
-                    lead_id,
-                    deal_id,
-                    now
-                ],
-            )?;
-            (tx.last_insert_rowid(), true)
-        }
-    };
     let mut skipped = 0i64;
     let mut last_at: Option<Instant> = None;
     for msg in &input.messages {
@@ -274,17 +241,7 @@ fn ingest_one(tx: &Tx, work: ThreadWork) -> Result<(bool, i64, i64)> {
             });
         }
     }
-    if let Some(at) = last_at {
-        tx.execute(
-            "UPDATE email_threads SET last_message_at = ?2 WHERE id = ?1 AND (last_message_at IS NULL OR last_message_at < ?2)",
-            params![thread_id, at],
-        )?;
-    } else {
-        tx.execute(
-            "UPDATE email_threads SET last_message_at = ?2 WHERE id = ?1 AND last_message_at IS NULL",
-            params![thread_id, now],
-        )?;
-    }
+    twb_settings::store::set_email_thread_last_message(tx, thread_id, last_at, now)?;
     Ok((created, skipped, 0))
 }
 

@@ -1,0 +1,74 @@
+id,where,note
+F15085,route:DELETE /api/reports/scheduled/{schedule_id};test:twb-timedreports::schedules_are_made_listed_and_only_the_owner_changes_them,
+F15086,route:GET /api/reports/saved-views;test:twb-timedreports::schedules_are_made_listed_and_only_the_owner_changes_them,
+F15087,route:GET /api/reports/scheduled;test:twb-timedreports::schedules_are_made_listed_and_only_the_owner_changes_them,
+F15088,route:POST /api/reports/scheduled;test:twb-timedreports::schedules_are_made_listed_and_only_the_owner_changes_them,
+F15089,route:POST /api/reports/scheduled/{schedule_id}/toggle,
+F15090,route:POST /api/reports/scheduled/{schedule_id}/trigger;test:twb-timedreports::a_trigger_sends_the_scheduled_email_and_moves_the_next_run,
+F15091,route:POST /api/reports/scheduled;test:twb-timedreports::schedules_are_made_listed_and_only_the_owner_changes_them,"saved_view_id as number or text; split_by_custom_field, use_last_month_dates as bool or text"
+F15092,route:POST /api/reports/scheduled;screen:/reports/scheduled/new,
+F15093,route:GET /api/v1/reports/unpaid-hours;screen:/reports/unpaid-hours,built in the reports area
+F15094,route:POST /api/v1/reports/scheduled/{schedule_id}/delete;screen:/reports/scheduled,
+F15095,route:POST /api/v1/reports/scheduled/{schedule_id}/fix;screen:/reports/scheduled,
+F15096,screen:/reports/unpaid-hours,Excel export of the unpaid hours report in the reports area
+F15097,screen:/reports/unpaid-hours,filter form of the unpaid hours report in the reports area
+F15098,test:twb-timedreports::weekly_summaries_go_to_people_who_asked_and_never_twice,button in the weekly summary mail (emails::weekly_summary)
+F15099,test:twb-timedreports::monthly_unpaid_hours_mail_goes_to_mapped_salesmen_once,button in the unpaid hours mail (emails::unpaid_hours_report)
+F15100,test:twb-timedreports::next_run_follows_the_old_calendar,rules::CADENCES daily/weekly/monthly/custom-cron
+F15101,test:twb-timedreports::recipients_follow_mapping_template_and_single;route:POST /api/reports/scheduled,"mapping, template or single; the template uses {value} and {value_lower}"
+F15102,route:POST /api/reports/scheduled;test:twb-timedreports::schedules_are_made_listed_and_only_the_owner_changes_them,
+F15103,route:GET /api/v1/reports/unpaid-hours;test:twb-reports::a_person_sees_only_their_own_time_in_the_time_and_unpaid_reports,built in the reports area
+F15104,test:twb-timedreports::monthly_unpaid_hours_mail_goes_to_mapped_salesmen_once,uses twb_salesreports::store::unpaid_hours_by_salesman and the twb-salesreports mapping
+F15105,route:PUT /api/v1/reports/scheduled/{schedule_id};test:twb-timedreports::schedules_are_made_listed_and_only_the_owner_changes_them,
+F15106,column:report_email_schedules.active,
+F15107,column:report_email_schedules.cadence,
+F15108,column:report_email_schedules.created_at,
+F15109,column:report_email_schedules.created_by,
+F15110,column:report_email_schedules.cron,
+F15111,column:report_email_schedules.email_distribution_mode,
+F15112,column:report_email_schedules.id,
+F15113,column:report_email_schedules.last_run_at,
+F15114,column:report_email_schedules.next_run_at,
+F15115,column:report_email_schedules.recipient_email_template,
+F15116,column:report_email_schedules.recipients,
+F15117,column:report_email_schedules.salesman_field_name,
+F15118,column:report_email_schedules.saved_view_id,
+F15119,column:report_email_schedules.split_by_salesman,
+F15120,column:report_email_schedules.timezone,
+F15121,column:report_email_schedules.updated_at,
+F15122,column:report_email_schedules.use_last_month_dates,
+F15123,test:twb-timedreports::a_trigger_sends_the_scheduled_email_and_moves_the_next_run,emails::scheduled_report
+F15124,test:twb-timedreports::a_split_schedule_sends_one_mail_per_custom_field_value,emails::scheduled_report with the custom field filter
+F15125,test:twb-timedreports::monthly_unpaid_hours_mail_goes_to_mapped_salesmen_once,emails::unpaid_hours_report
+F15126,test:twb-timedreports::monthly_unpaid_hours_mail_goes_to_mapped_salesmen_once,emails::unpaid_hours_report
+F15127,test:twb-timedreports::weekly_summaries_go_to_people_who_asked_and_never_twice,emails::weekly_summary
+F15128,test:twb-timedreports::a_trigger_sends_the_scheduled_email_and_moves_the_next_run,emails::scheduled_report
+F15129,test:twb-timedreports::monthly_unpaid_hours_mail_goes_to_mapped_salesmen_once,emails::unpaid_hours_report
+F15130,test:twb-timedreports::weekly_summaries_go_to_people_who_asked_and_never_twice,emails::weekly_summary
+F15131,route:GET /api/v1/reports/summary.pdf,built in the reports area (twb_pdf)
+F15132,route:POST /api/reports/scheduled;test:twb-timedreports::schedules_are_made_listed_and_only_the_owner_changes_them,
+F15133,route:DELETE /api/reports/scheduled/{schedule_id};test:twb-timedreports::schedules_are_made_listed_and_only_the_owner_changes_them,
+F15134,test:twb-timedreports::a_trigger_sends_the_scheduled_email_and_moves_the_next_run,store::get of the schedule
+F15135,route:GET /api/v1/reports/unpaid-hours;test:twb-reports::a_person_sees_only_their_own_time_in_the_time_and_unpaid_reports,built in the reports area
+F15136,route:GET /api/reports/scheduled;test:twb-timedreports::schedules_are_made_listed_and_only_the_owner_changes_them,
+F15137,job:process_scheduled_reports;test:twb-timedreports::process_scheduled_reports_sends_due_schedules_only,
+F15138,job:send_monthly_unpaid_hours_reports;test:twb-timedreports::monthly_unpaid_hours_mail_goes_to_mapped_salesmen_once,
+F15139,job:send_weekly_summaries;test:twb-timedreports::weekly_summaries_go_to_people_who_asked_and_never_twice,
+F15140,test:twb-timedreports::weekly_summaries_go_to_people_who_asked_and_never_twice,emails::weekly_summary
+F15141,route:PUT /api/v1/reports/scheduled/{schedule_id};test:twb-timedreports::schedules_are_made_listed_and_only_the_owner_changes_them,
+F15142,route:POST /api/reports/scheduled;test:twb-timedreports::a_trigger_sends_the_scheduled_email_and_moves_the_next_run,
+F15143,route:GET /api/v1/reports/summary.pdf,built in the reports area
+F15144,screen:/reports/unpaid-hours,date field of the report filter in the reports area
+F15145,screen:/reports/unpaid-hours,date field of the report filter in the reports area
+F15146,screen:/reports/unpaid-hours,filter form of the reports area; the new filter applies by button
+F15147,test:twb-timedreports::next_run_follows_the_old_calendar,rules::calculate_next_run
+F15148,test:twb-timedreports::recipients_follow_mapping_template_and_single,rules::recipients_for_field_value
+F15149,screen:/reports/scheduled,
+F15150,screen:/reports/scheduled/new;route:POST /api/reports/scheduled,
+F15151,column:users.notification_weekly_summary;test:twb-timedreports::weekly_summaries_go_to_people_who_asked_and_never_twice,read from the users column; the profile screen of users sets it
+F15152,setting:ui_show_scheduled_reports;screen:/reports/scheduled,
+F15153,screen:/reports/unpaid-hours,unpaid hours report screen of the reports area
+F15154,column:report_email_schedules.id;route:GET /api/reports/scheduled,
+F15155,job:process_scheduled_reports,
+F15156,job:send_monthly_unpaid_hours_reports,
+F15157,job:send_weekly_summaries,

@@ -127,7 +127,7 @@ export const einvoiceFields = (): Field[] => [
   { name: "peppol_transport_mode", label: t("Peppol transport"), type: "choice", required: true, options: choices([["generic", "Access point (generic)"], ["native", "Direct (native)"]]) },
   { name: "peppol_sml_url", label: t("Peppol SML address"), type: "text" },
   { name: "peppol_native_cert_path", label: t("Certificate file for native Peppol"), type: "text" },
-  { name: "peppol_native_key_path", label: t("Key file for native Peppol"), type: "text" },
+  { name: "peppol_native_key_path", label: t("Key file for native Peppol"), type: "password", help: t("Stored sealed and never shown again. Leave empty to keep the saved key file.") },
   { name: "peppol_access_point_url", label: t("Peppol access point address"), type: "text" },
   { name: "peppol_access_point_timeout", label: t("Peppol access point timeout in seconds"), type: "number" },
   { name: "peppol_access_point_token", label: t("Peppol access point token"), type: "password" },

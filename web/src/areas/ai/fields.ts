@@ -79,10 +79,4 @@ export const aiFields = (): Field[] => [
     type: "textarea",
     help: t("Instructions for the model. Leave empty for the default."),
   },
-  {
-    name: "allow_private_addresses",
-    label: t("Allow addresses in your own network"),
-    type: "switch",
-    help: t("Needed for Ollama on this computer (127.0.0.1)."),
-  },
 ];

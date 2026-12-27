@@ -15,6 +15,10 @@ pub mod warehouses;
 
 use twb_core::{Area, Job, Need, Setting};
 
+/// Costs that a person types on an order are taken, also when this person may not see costs. The
+/// update keeps a saved cost when the line sends none or zero.
+const TYPED: &[&str] = &["unit_cost"];
+
 const READ: Need = Need::perm("view_inventory").token("read:inventory");
 const READ_HISTORY: Need = Need::perm("view_stock_history").token("read:inventory");
 const READ_REPORTS: Need = Need::perm("view_inventory_reports").token("read:inventory");
@@ -321,17 +325,23 @@ pub fn area() -> Area {
                 )
                 .post(
                     "/api/v1/inventory/purchase-orders",
-                    Need::perm("manage_purchase_orders").token("write:inventory"),
+                    Need::perm("manage_purchase_orders")
+                        .token("write:inventory")
+                        .takes(TYPED),
                     api::create_purchase_order,
                 )
                 .put(
                     "/api/v1/inventory/purchase-orders/{id}",
-                    Need::perm("manage_purchase_orders").token("write:inventory"),
+                    Need::perm("manage_purchase_orders")
+                        .token("write:inventory")
+                        .takes(TYPED),
                     api::update_purchase_order,
                 )
                 .patch(
                     "/api/v1/inventory/purchase-orders/{id}",
-                    Need::perm("manage_purchase_orders").token("write:inventory"),
+                    Need::perm("manage_purchase_orders")
+                        .token("write:inventory")
+                        .takes(TYPED),
                     api::update_purchase_order,
                 )
                 .delete(

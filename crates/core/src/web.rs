@@ -50,6 +50,8 @@ pub struct Ctx {
     pub path: String,
     /// The number of the API key of this request, when an API key called it.
     pub key_id: Option<i64>,
+    /// True when an API key or an OAuth access token called this route (not a browser session).
+    pub via_key: bool,
     /// The reply keys that this door keeps visible to a person without `see_prices`.
     pub shows: &'static [&'static str],
     /// The price and cost keys that this door still takes from a person without `see_prices` or `see_costs`.
@@ -614,10 +616,10 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
         })
         .await?;
 
-    let (user, key_id): (Option<Arc<User>>, Option<i64>) = match who {
-        Who::Nobody => (None, None),
+    let (user, key_id, via_key): (Option<Arc<User>>, Option<i64>, bool) = match who {
+        Who::Nobody => (None, None, false),
         // A public route may have its own kind of key.
-        Who::BadKey if public => (None, None),
+        Who::BadKey if public => (None, None, false),
         Who::BadKey => {
             return Err(Error::new(
                 StatusCode::UNAUTHORIZED,
@@ -642,7 +644,7 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
                 app.write(move |tx| auth::touch_session(tx, &token, id))
                     .await?;
             }
-            (Some(Arc::from(user)), None)
+            (Some(Arc::from(user)), None, false)
         }
         // On an open door a key is a person only when the door takes keys and this one has the scope.
         Who::Key(key)
@@ -651,7 +653,7 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
                     .token
                     .is_some_and(|s| auth::scope_allows(&key.scopes, s)) =>
         {
-            (None, None)
+            (None, None, false)
         }
         Who::Key(key) => {
             let Some(scope) = need.token else {
@@ -681,7 +683,7 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
                 })
                 .await?;
             }
-            (Some(Arc::new(key.user)), key.key_id)
+            (Some(Arc::new(key.user)), key.key_id, true)
         }
     };
 
@@ -860,6 +862,7 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
         https,
         path: request.uri().path().to_owned(),
         key_id,
+        via_key,
         shows: need.shows,
         takes: need.takes,
     };

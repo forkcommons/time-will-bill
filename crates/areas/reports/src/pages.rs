@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use twb_core::rusqlite::types::Value as Sql;
 use twb_core::rusqlite::{OptionalExtension, params, params_from_iter};
-use twb_core::{Change, Date, Dec4, Error, Instant, Reader, Result, Tx, User, auth};
+use twb_core::{Date, Dec4, Error, Instant, Reader, Result, Tx, User};
 
 use crate::rules;
 use crate::store::{self, can_view_all, restricted};
@@ -1923,7 +1923,8 @@ pub fn unbilled_report(r: &Reader, f: &store::UninvoicedFilters) -> Result<Unbil
 }
 
 // ---------------------------------------------------------------------------------------------
-// Saved views
+// Saved views and share links. This area keeps the report-filter shape of a view (which report
+// and which filters); `ownreports` owns the tables and does the reading and writing.
 // ---------------------------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -1954,10 +1955,9 @@ pub struct SavedViewInput {
 
 const VIEW_SCOPES: [&str; 3] = ["private", "team", "public"];
 
-fn parse_view(row: &twb_core::rusqlite::Row<'_>) -> twb_core::rusqlite::Result<SavedView> {
-    let config_json: String = row.get(4)?;
+fn view_from_row(row: &twb_ownreports::store::SavedViewRow) -> SavedView {
     let config: serde_json::Value =
-        serde_json::from_str(&config_json).unwrap_or_else(|_| serde_json::json!({}));
+        serde_json::from_str(&row.config_json).unwrap_or_else(|_| serde_json::json!({}));
     let report = config
         .get("report")
         .or_else(|| config.get("report_type"))
@@ -1975,50 +1975,33 @@ fn parse_view(row: &twb_core::rusqlite::Row<'_>) -> twb_core::rusqlite::Result<S
             filters.insert(k.clone(), text);
         }
     }
-    Ok(SavedView {
-        id: row.get(0)?,
-        name: row.get(1)?,
-        owner_id: row.get(2)?,
-        scope: row.get(3)?,
+    SavedView {
+        id: row.id,
+        name: row.name.clone(),
+        owner_id: row.owner_id,
+        scope: row.scope.clone(),
         report,
         filters,
-        created_at: row.get(5)?,
-        updated_at: row.get(6)?,
-    })
+        created_at: row.created_at,
+        updated_at: row.updated_at,
+    }
 }
 
-const VIEW_COLUMNS: &str = "id, name, owner_id, scope, config_json, created_at, updated_at";
-
 pub fn list_views(r: &Reader, user: &User, report: Option<&str>) -> Result<Vec<SavedView>> {
-    let mut q = r.prepare(&format!(
-        "SELECT {VIEW_COLUMNS} FROM saved_report_views
-         WHERE owner_id = ?1 OR scope IN ('team', 'public') ORDER BY updated_at DESC, id DESC"
-    ))?;
-    let rows = q
-        .query_map([user.id], parse_view)?
-        .collect::<twb_core::rusqlite::Result<Vec<_>>>()?;
+    let rows = twb_ownreports::store::saved_views_visible(r, user)?;
+    let views: Vec<SavedView> = rows.iter().map(view_from_row).collect();
     Ok(match report.filter(|r| !r.trim().is_empty()) {
-        Some(name) => rows
+        Some(name) => views
             .into_iter()
             .filter(|v| v.report == name.trim())
             .collect(),
-        None => rows,
+        None => views,
     })
 }
 
 pub fn get_view(r: &Reader, user: &User, id: i64) -> Result<SavedView> {
-    let view = r
-        .query_row(
-            &format!("SELECT {VIEW_COLUMNS} FROM saved_report_views WHERE id = ?1"),
-            [id],
-            parse_view,
-        )
-        .optional()?
-        .ok_or_else(|| Error::not_found("Report view not found"))?;
-    if view.owner_id != user.id && view.scope == "private" && !user.is_admin {
-        return Err(Error::not_found("Report view not found"));
-    }
-    Ok(view)
+    let row = twb_ownreports::store::saved_view_for_read(r, user, id)?;
+    Ok(view_from_row(&row))
 }
 
 pub fn save_view(tx: &Tx, user: &User, input: &SavedViewInput) -> Result<SavedView> {
@@ -2035,85 +2018,23 @@ pub fn save_view(tx: &Tx, user: &User, input: &SavedViewInput) -> Result<SavedVi
         return Err(Error::field("report", "Choose the report of this view."));
     }
     let config = serde_json::json!({"report": report, "filters": input.filters});
-    let config_json = serde_json::to_string(&config)?;
-    let now = tx.now();
-    let existing = match input.id {
-        Some(id) => Some(get_view(tx, user, id)?),
-        None => tx
-            .query_row(
-                &format!("SELECT {VIEW_COLUMNS} FROM saved_report_views WHERE owner_id = ?1 AND name = ?2"),
-                params![user.id, name],
-                parse_view,
-            )
-            .optional()?,
-    };
-    let id = match existing {
-        Some(old) => {
-            if old.owner_id != user.id && old.scope == "private" && !user.is_admin {
-                return Err(Error::forbidden());
-            }
-            tx.execute(
-                "UPDATE saved_report_views SET name = ?1, scope = ?2, config_json = ?3, updated_at = ?4 WHERE id = ?5",
-                params![name, scope, config_json, now, old.id],
-            )?;
-            tx.log(
-                Change::updated("saved_report_view", old.id, name)
-                    .before(&old)
-                    .after(
-                        &serde_json::json!({"name": name, "scope": scope, "config_json": config}),
-                    ),
-            )?;
-            old.id
-        }
-        None => {
-            tx.execute(
-                "INSERT INTO saved_report_views (name, owner_id, scope, config_json, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
-                params![name, user.id, scope, config_json, now],
-            )?;
-            let id = tx.last_insert_rowid();
-            tx.log(
-                Change::created("saved_report_view", id, name)
-                    .after(&serde_json::json!({"name": name, "scope": scope, "report": report})),
-            )?;
-            id
-        }
-    };
-    get_view(tx, user, id)
+    let (row, _) = twb_ownreports::store::save_view(
+        tx,
+        user,
+        twb_ownreports::store::SaveView {
+            id: input.id,
+            name,
+            scope: Some(scope),
+            config: &config,
+            iterative_report_generation: false,
+            iterative_custom_field_name: None,
+        },
+    )?;
+    Ok(view_from_row(&row))
 }
 
 pub fn delete_view(tx: &Tx, user: &User, id: i64) -> Result<()> {
-    let view = tx
-        .query_row(
-            &format!("SELECT {VIEW_COLUMNS} FROM saved_report_views WHERE id = ?1"),
-            [id],
-            parse_view,
-        )
-        .optional()?
-        .ok_or_else(|| Error::not_found("Report view not found"))?;
-    if view.owner_id != user.id && !user.is_admin {
-        if view.scope == "private" {
-            return Err(Error::not_found("Report view not found"));
-        }
-        return Err(Error::forbidden());
-    }
-    let used: i64 = tx.query_row(
-        "SELECT count(*) FROM report_email_schedules WHERE saved_view_id = ?1",
-        [id],
-        |x| x.get(0),
-    )?;
-    if used > 0 {
-        return Err(Error::conflict(format!(
-            "Cannot delete report view: it is used in {used} scheduled report(s)."
-        )));
-    }
-    tx.execute(
-        "DELETE FROM shared_report_links WHERE saved_view_id = ?1",
-        [id],
-    )?;
-    tx.execute("DELETE FROM saved_report_views WHERE id = ?1", [id])?;
-    tx.log(Change::deleted("saved_report_view", id, &view.name).before(&view))?;
-    Ok(())
+    twb_ownreports::store::delete_view(tx, user, id)
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -2131,26 +2052,21 @@ pub struct ShareLinkView {
     pub url: String,
 }
 
-fn parse_link(row: &twb_core::rusqlite::Row<'_>) -> twb_core::rusqlite::Result<rules::SharedLink> {
-    Ok(rules::SharedLink {
-        id: row.get(0)?,
-        token: row.get(1)?,
-        saved_view_id: row.get(2)?,
-        report_name: row.get(3)?,
-        report_config_snapshot: row.get(4)?,
-        created_by_id: row.get(5)?,
-        expires_at: row.get(6)?,
-        password_hash: row.get(7)?,
-        view_count: row.get(8)?,
-        last_accessed_at: row.get(9)?,
-        is_active: row.get(10)?,
-        created_at: row.get(11)?,
-    })
+fn link_view(link: &twb_ownreports::ShareLinkView) -> ShareLinkView {
+    ShareLinkView {
+        token: link.token.clone(),
+        saved_view_id: link.saved_view_id,
+        report_name: link.report_name.clone(),
+        created_by_id: link.created_by_id,
+        expires_at: link.expires_at,
+        requires_password: link.requires_password,
+        view_count: link.view_count,
+        last_accessed_at: link.last_accessed_at,
+        is_active: link.is_active,
+        created_at: link.created_at,
+        url: link.url.clone(),
+    }
 }
-
-const LINK_COLUMNS: &str =
-    "id, token, saved_view_id, report_name, report_config_snapshot, created_by_id,
-    expires_at, password_hash, view_count, last_accessed_at, is_active, created_at";
 
 /// Create a public share link for a saved report view (old `/api/v1/reports/saved/{id}/share`).
 pub fn create_share_link(
@@ -2161,132 +2077,26 @@ pub fn create_share_link(
     password: Option<&str>,
     base_url: Option<&str>,
 ) -> Result<ShareLinkView> {
-    let view = get_view(tx, user, view_id)?;
-    if view.owner_id != user.id && !user.is_admin {
-        return Err(Error::forbidden());
-    }
-    let days = rules::expiry_days(expiry)?;
-    let now = tx.now();
-    let expires_at = days.map(|d| now.add_seconds(d * 86_400));
-    let password_hash = rules::password_hash(password)?;
-    let snapshot = tx.query_row(
-        "SELECT config_json FROM saved_report_views WHERE id = ?1",
-        [view_id],
-        |x| x.get::<_, String>(0),
-    )?;
-    let mut token = String::new();
-    for _ in 0..5 {
-        let candidate: String = auth::random_token().chars().take(32).collect();
-        let exists: i64 = tx.query_row(
-            "SELECT count(*) FROM shared_report_links WHERE token = ?1",
-            [&candidate],
-            |x| x.get(0),
-        )?;
-        if exists == 0 {
-            token = candidate;
-            break;
-        }
-    }
-    if token.is_empty() {
-        return Err(Error::internal("could not make a share token"));
-    }
-    tx.execute(
-        "INSERT INTO shared_report_links (token, saved_view_id, report_name, report_config_snapshot,
-             created_by_id, expires_at, password_hash, view_count, is_active, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, 1, ?8, ?8)",
-        params![token, view_id, view.name, snapshot, user.id, expires_at, password_hash, now],
-    )?;
-    let id = tx.last_insert_rowid();
-    let link = tx.query_row(
-        &format!("SELECT {LINK_COLUMNS} FROM shared_report_links WHERE id = ?1"),
-        [id],
-        parse_link,
-    )?;
-    tx.log(
-        Change::created("shared_report_link", id, &link.token).after(&link_view(&link, base_url)),
-    )?;
-    Ok(link_view(&link, base_url))
-}
-
-fn public_url(base_url: Option<&str>, token: &str) -> String {
-    let base = base_url.unwrap_or("").trim().trim_end_matches('/');
-    if base.is_empty() {
-        format!("/reports/shared/{token}")
-    } else {
-        format!("{base}/reports/shared/{token}")
-    }
-}
-
-fn link_view(link: &rules::SharedLink, base_url: Option<&str>) -> ShareLinkView {
-    ShareLinkView {
-        token: link.token.clone(),
-        saved_view_id: link.saved_view_id,
-        report_name: link.report_name.clone(),
-        created_by_id: link.created_by_id,
-        expires_at: link.expires_at,
-        requires_password: link.requires_password(),
-        view_count: link.view_count,
-        last_accessed_at: link.last_accessed_at,
-        is_active: link.is_active,
-        created_at: link.created_at,
-        url: public_url(base_url, &link.token),
-    }
+    let link = twb_ownreports::store::create_link(tx, user, view_id, expiry, password, base_url)?;
+    Ok(link_view(&link))
 }
 
 /// Revoke a share link (old `/api/v1/reports/saved/{id}/share/{token}`).
 pub fn revoke_share_link(tx: &Tx, user: &User, view_id: i64, token: &str) -> Result<()> {
-    let view = get_view(tx, user, view_id)?;
-    if view.owner_id != user.id && !user.is_admin {
-        return Err(Error::forbidden());
-    }
-    let link = tx
-        .query_row(
-            &format!("SELECT {LINK_COLUMNS} FROM shared_report_links WHERE saved_view_id = ?1 AND token = ?2"),
-            params![view_id, token],
-            parse_link,
-        )
-        .optional()?
-        .ok_or_else(|| Error::not_found("Share link not found"))?;
-    let now = tx.now();
-    tx.execute(
-        "UPDATE shared_report_links SET is_active = 0, updated_at = ?1 WHERE id = ?2",
-        params![now, link.id],
-    )?;
-    tx.log(
-        Change::updated("shared_report_link", link.id, &link.token)
-            .before(&link_view(&link, None))
-            .after(&serde_json::json!({"is_active": false})),
-    )?;
-    Ok(())
+    twb_ownreports::store::revoke_link(tx, user, view_id, token)
 }
 
 /// Active share links of a view (old `list_active_links_for_view`).
 pub fn list_active_links(r: &Reader, view_id: i64) -> Result<Vec<rules::SharedLink>> {
-    let mut q = r.prepare(&format!(
-        "SELECT {LINK_COLUMNS} FROM shared_report_links WHERE saved_view_id = ?1 AND is_active = 1 ORDER BY created_at DESC"
-    ))?;
-    let rows = q
-        .query_map([view_id], parse_link)?
-        .collect::<twb_core::rusqlite::Result<Vec<_>>>()?;
-    Ok(rows)
+    twb_ownreports::store::active_links(r, view_id)
 }
 
 /// The link of a token, for the public view (old `resolve_token`).
 pub fn resolve_token(r: &Reader, token: &str) -> Result<Option<rules::SharedLink>> {
-    Ok(r.query_row(
-        &format!("SELECT {LINK_COLUMNS} FROM shared_report_links WHERE token = ?1"),
-        [token],
-        parse_link,
-    )
-    .optional()?)
+    twb_ownreports::store::link_by_token(r, token)
 }
 
 /// Count one look at a shared report link (old `record_access`).
 pub fn record_link_access(tx: &Tx, link: &mut rules::SharedLink) -> Result<()> {
-    link.record_access(tx.now());
-    tx.execute(
-        "UPDATE shared_report_links SET view_count = ?1, last_accessed_at = ?2, updated_at = ?2 WHERE id = ?3",
-        params![link.view_count, link.last_accessed_at, link.id],
-    )?;
-    Ok(())
+    twb_ownreports::store::record_access(tx, link)
 }

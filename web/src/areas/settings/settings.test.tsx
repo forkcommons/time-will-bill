@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { mockFetch, ok } from "../../../mock/handle.ts";
-import { MeContext, ToastProvider, type Me } from "../../kit";
+import { MeContext, SettingsPage, ToastProvider, msg, type Me, type SettingsPageDef } from "../../kit";
 import System from "./System.tsx";
 import Network from "./Network.tsx";
 import Diagnostics from "./Diagnostics.tsx";
@@ -69,4 +69,46 @@ it("shows the network and diagnostics pages for administrators with plain words"
   renderPage(<Diagnostics />, "diagnostics");
   expect(await screen.findByText("Log SQL statements slower than milliseconds (0 = off)")).toBeTruthy();
   expect(screen.getByText(/never the values/)).toBeTruthy();
+});
+
+it("gives each secret field a Clear button that sends null", async () => {
+  const calls: unknown[] = [];
+  vi.stubGlobal(
+    "fetch",
+    mockFetch([
+      ["GET", "/api/v1/settings/demo", () => ok({ api_key: "", name: "Example" })],
+      [
+        "PUT",
+        "/api/v1/settings/demo",
+        ({ body }) => {
+          calls.push(body);
+          return ok({ api_key: "", name: "Example" });
+        },
+      ],
+    ]),
+  );
+  const page: SettingsPageDef = {
+    id: "demo",
+    title: msg("Demo"),
+    scope: "office",
+    path: "/api/v1/settings/demo",
+    fields: () => [
+      { name: "api_key", label: "API key", type: "password" },
+      { name: "name", label: "Name", type: "text" },
+    ],
+  };
+  const router = createMemoryRouter([{ path: "/settings/demo", element: <SettingsPage page={page} /> }], { initialEntries: ["/settings/demo"] });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MeContext.Provider value={me}>
+        <ToastProvider>
+          <RouterProvider router={router} />
+        </ToastProvider>
+      </MeContext.Provider>
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByLabelText("API key")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Clear API key" }));
+  expect(await screen.findByText("Cleared")).toBeTruthy();
+  expect(calls).toEqual([{ api_key: null }]);
 });

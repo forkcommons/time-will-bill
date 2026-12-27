@@ -47,13 +47,17 @@ pub struct ForgotInput {
 }
 
 /// Always says the same thing, so that names cannot be tried out. Its own limit: 5 a minute from
-/// one address.
+/// one address. With company sign-in only (or no passwords) no reset link goes out.
 pub async fn forgot(c: Ctx, Json(input): Json<ForgotInput>) -> Result<Json<Value>> {
     let ip = c.ip;
     let identifier = input.identifier;
+    let allowed = c.read(twb_core::settings::local_password_allowed).await?;
     c.write(move |tx| {
         auth::check_forgot_limit(tx, ip)?;
         auth::record_forgot_attempt(tx, ip)?;
+        if !allowed {
+            return Ok(store::ForgotOutcome { emailed: false });
+        }
         store::forgot_password(tx, &identifier)
     })
     .await?;
@@ -63,7 +67,19 @@ pub async fn forgot(c: Ctx, Json(input): Json<ForgotInput>) -> Result<Json<Value
     })))
 }
 
+fn reset_not_available() -> Error {
+    Error::new(
+        StatusCode::BAD_REQUEST,
+        "invalid_token",
+        "This reset link is invalid or has expired. Please request a new one.",
+    )
+}
+
 pub async fn reset_token(c: Ctx, Path(token): Path<String>) -> Result<Json<Value>> {
+    let allowed = c.read(twb_core::settings::local_password_allowed).await?;
+    if !allowed {
+        return Err(reset_not_available());
+    }
     let (_, username) = c.read(move |r| store::check_reset_token(r, &token)).await?;
     Ok(Json(json!({"valid": true, "username": username})))
 }
@@ -84,6 +100,10 @@ pub async fn reset_password(
         &input.new_password,
         input.confirm_password.as_deref().unwrap_or(""),
     )?;
+    let allowed = c.read(twb_core::settings::local_password_allowed).await?;
+    if !allowed {
+        return Err(reset_not_available());
+    }
     let check = token.clone();
     c.read(move |r| store::check_reset_token(r, &check).map(|_| ()))
         .await?;
@@ -107,15 +127,20 @@ pub struct ChangePasswordInput {
 pub async fn change_password(c: Ctx, Json(input): Json<ChangePasswordInput>) -> Result<Response> {
     let user = c.user()?;
     let id = user.id;
-    let hash: Option<String> = c
+    let (hash, provider): (Option<String>, String) = c
         .read(move |r| {
-            Ok(
-                r.query_row("SELECT password_hash FROM users WHERE id = ?1", [id], |x| {
-                    x.get(0)
-                })?,
-            )
+            Ok(r.query_row(
+                "SELECT password_hash, auth_provider FROM users WHERE id = ?1",
+                [id],
+                |x| Ok((x.get(0)?, x.get(1)?)),
+            )?)
         })
         .await?;
+    if provider != "local" {
+        return Err(Error::conflict(
+            "This account signs in from outside. It cannot set a local password.",
+        ));
+    }
     if let Some(hash) = hash.filter(|h| !h.is_empty()) {
         let current = input.current_password.clone().unwrap_or_default();
         if current.is_empty() {
@@ -571,7 +596,15 @@ pub async fn erase_self(c: Ctx, Json(input): Json<EraseSelfInput>) -> Result<Res
 }
 
 pub async fn invite_user(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
-    c.write(move |tx| store::send_invite(tx, id)).await?;
+    let actor = c.user()?;
+    c.write(move |tx| {
+        let target = User::load(tx, id)?.ok_or_else(|| Error::not_found("User not found"))?;
+        if target.is_admin && !actor.is_admin {
+            return Err(Error::forbidden());
+        }
+        store::send_invite(tx, id)
+    })
+    .await?;
     Ok(Json(json!({"ok": true})))
 }
 
@@ -736,7 +769,7 @@ pub async fn user_permissions(
     Path(id): Path<i64>,
 ) -> Result<Json<store::UserPermissionsView>> {
     let actor = c.user()?;
-    if actor.id != id && !actor.is_admin && !actor.can("view_users") {
+    if actor.id != id && !actor.is_admin {
         return Err(Error::forbidden());
     }
     c.read(move |r| store::user_permissions_view(r, id))
@@ -746,7 +779,7 @@ pub async fn user_permissions(
 
 pub async fn see_as(c: Ctx, Path(id): Path<i64>) -> Result<Json<store::SeeAs>> {
     let actor = c.user()?;
-    if actor.id != id && !actor.is_admin && !actor.can("view_users") {
+    if actor.id != id && !actor.is_admin {
         return Err(Error::forbidden());
     }
     c.read(move |r| store::see_as(r, id)).await.map(Json)
@@ -771,6 +804,25 @@ pub async fn profile_put(c: Ctx, Json(input): Json<Map<String, Value>>) -> Resul
         .map(str::to_owned);
     let hash = match password {
         Some(p) => {
+            let (provider, allowed): (String, bool) = c
+                .read(move |r| {
+                    let provider: String =
+                        r.query_row("SELECT auth_provider FROM users WHERE id = ?1", [id], |x| {
+                            x.get(0)
+                        })?;
+                    Ok((provider, twb_core::settings::local_password_allowed(r)?))
+                })
+                .await?;
+            if provider != "local" {
+                return Err(Error::conflict(
+                    "This account signs in from outside. It cannot set a local password.",
+                ));
+            }
+            if !allowed {
+                return Err(Error::conflict(
+                    "Password sign-in is turned off. A local password cannot be set now.",
+                ));
+            }
             let confirm = input
                 .get("password_confirm")
                 .and_then(|v| v.as_str())

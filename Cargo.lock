@@ -6730,6 +6730,9 @@ dependencies = [
  "tokio",
  "ts-rs",
  "twb-core",
+ "twb-prices",
+ "twb-timerules",
+ "twb-workday",
 ]
 
 [[package]]
@@ -6900,9 +6903,12 @@ dependencies = [
  "tokio",
  "tracing",
  "ts-rs",
+ "twb-bills",
  "twb-core",
  "twb-expenses",
+ "twb-payments",
  "twb-prices",
+ "twb-reminders",
  "twb-settings",
  "zip",
 ]
@@ -7000,20 +7006,30 @@ dependencies = [
  "chrono-tz",
  "hmac 0.12.1",
  "regex",
+ "rsa",
  "rusqlite",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "tokio",
+ "tracing",
  "ts-rs",
+ "twb-activity",
+ "twb-approvals",
  "twb-bills",
  "twb-clients",
  "twb-core",
  "twb-einvoice",
+ "twb-entities",
+ "twb-expenses",
+ "twb-prices",
  "twb-projects",
  "twb-settings",
+ "twb-stock",
  "twb-tasks",
+ "twb-taxes",
  "twb-time",
+ "twb-users",
  "url",
  "zip",
 ]
@@ -7127,6 +7143,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tokio",
  "ts-rs",
  "twb-core",
@@ -7297,7 +7314,9 @@ dependencies = [
  "twb-entities",
  "twb-expenses",
  "twb-frame",
+ "twb-portal",
  "twb-prices",
+ "twb-quotes",
  "twb-settings",
  "twb-stock",
  "twb-tasks",
@@ -7356,6 +7375,7 @@ dependencies = [
  "ts-rs",
  "twb-bills",
  "twb-core",
+ "twb-ownreports",
  "twb-pdf",
  "twb-prices",
  "twb-timerules",
@@ -7586,12 +7606,16 @@ dependencies = [
 name = "twb-timedreports"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "rusqlite",
  "serde",
  "serde_json",
  "tokio",
+ "tracing",
  "ts-rs",
  "twb-core",
+ "twb-reports",
+ "twb-salesreports",
 ]
 
 [[package]]
@@ -7676,8 +7700,14 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "tracing",
  "ts-rs",
+ "twb-budgets",
  "twb-core",
+ "twb-projects",
+ "twb-settings",
+ "twb-tasks",
+ "twb-time",
 ]
 
 [[package]]

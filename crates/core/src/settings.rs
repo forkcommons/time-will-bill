@@ -171,6 +171,29 @@ fn unknown(key: &str) -> Error {
     Error::internal(format!("setting {key} is not declared"))
 }
 
+/// The sign-in method the office chose. `local` when no area declares `auth_method`.
+pub fn sign_in_method(r: &Reader) -> Result<&'static str> {
+    if !r.registry().settings.contains_key("auth_method") {
+        return Ok("local");
+    }
+    let raw: String = r.setting("auth_method")?;
+    Ok(match raw.trim().to_ascii_lowercase().as_str() {
+        "none" => "none",
+        "oidc" => "oidc",
+        "ldap" => "ldap",
+        "saml" => "saml",
+        "both" => "both",
+        "all" => "all",
+        _ => "local",
+    })
+}
+
+/// True when the office allows a local password to sign in (`local`, `both`, `all`).
+/// Company sign-in only (`oidc`, `saml`, `ldap`) and `none` do not.
+pub fn local_password_allowed(r: &Reader) -> Result<bool> {
+    Ok(matches!(sign_in_method(r)?, "local" | "both" | "all"))
+}
+
 fn from_column(kind: Kind, v: Sql) -> Option<String> {
     match v {
         Sql::Null => None,

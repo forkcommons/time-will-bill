@@ -9,6 +9,7 @@ publish.workspace = true
 twb-core.workspace = true
 twb-bills = { path = "../bills" }
 twb-frame = { path = "../frame" }
+twb-portal = { path = "../portal" }
 rusqlite.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -31,6 +32,7 @@ twb-entities = { path = "../entities" }
 twb-approvals = { path = "../approvals" }
 twb-clients = { path = "../clients" }
 twb-prices = { path = "../prices" }
+twb-quotes = { path = "../quotes" }
 twb-expenses = { path = "../expenses" }
 twb-stock = { path = "../stock" }
 twb-tasks = { path = "../tasks" }

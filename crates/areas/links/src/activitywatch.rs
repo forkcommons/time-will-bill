@@ -50,25 +50,7 @@ pub struct RuleInput {
     pub is_active: Option<bool>,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
-pub struct PendingActivity {
-    pub id: i64,
-    pub user_id: i64,
-    pub aw_bucket: Option<String>,
-    pub app_name: Option<String>,
-    pub title: Option<String>,
-    pub url: Option<String>,
-    pub started_at: Instant,
-    pub duration_seconds: i64,
-    pub matched_rule_id: Option<i64>,
-    pub suggested_project_id: Option<i64>,
-    pub suggested_task_id: Option<i64>,
-    pub suggested_billable: bool,
-    pub external_uid: Option<String>,
-    pub status: String,
-    pub notes: Option<String>,
-    pub created_at: Instant,
-}
+pub use twb_activity::store::PendingActivity;
 
 #[derive(Debug, Clone, Serialize, TS)]
 pub struct BucketsReply {
@@ -238,10 +220,7 @@ pub fn delete_rule(tx: &Tx, user: &User, id: i64) -> Result<()> {
     if rule.user_id != user.id && !user.is_admin {
         return Err(Error::not_found("Rule not found"));
     }
-    tx.execute(
-        "UPDATE pending_activities SET matched_rule_id = NULL WHERE matched_rule_id = ?1",
-        [id],
-    )?;
+    twb_activity::store::clear_pending_rule(tx, id)?;
     tx.execute("DELETE FROM activitywatch_rules WHERE id = ?1", [id])?;
     tx.log(Change::deleted("activitywatch_rule", id, &rule.name).before(&rule))?;
     Ok(())
@@ -290,47 +269,12 @@ fn match_rule(
 
 // ---------------------------------------------------------------------------- inbox
 
-fn pending_from_row(x: &Row) -> twb_core::rusqlite::Result<PendingActivity> {
-    Ok(PendingActivity {
-        id: x.get(0)?,
-        user_id: x.get(1)?,
-        aw_bucket: x.get(2)?,
-        app_name: x.get(3)?,
-        title: x.get(4)?,
-        url: x.get(5)?,
-        started_at: x.get(6)?,
-        duration_seconds: x.get(7)?,
-        matched_rule_id: x.get(8)?,
-        suggested_project_id: x.get(9)?,
-        suggested_task_id: x.get(10)?,
-        suggested_billable: x.get(11)?,
-        external_uid: x.get(12)?,
-        status: x.get(13)?,
-        notes: x.get(14)?,
-        created_at: x.get(15)?,
-    })
-}
-
-const PENDING_COLUMNS: &str = "id, user_id, aw_bucket, app_name, title, url, started_at, duration_seconds,
-    matched_rule_id, suggested_project_id, suggested_task_id, suggested_billable, external_uid, status,
-    notes, created_at";
-
 pub fn pending_inbox(r: &Reader, user_id: i64) -> Result<Vec<PendingActivity>> {
-    let mut q = r.prepare(&format!(
-        "SELECT {PENDING_COLUMNS} FROM pending_activities
-         WHERE user_id = ?1 AND status = 'pending' ORDER BY started_at DESC, id DESC LIMIT 200"
-    ))?;
-    let rows = q.query_map([user_id], pending_from_row)?;
-    Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    twb_activity::store::pending_inbox(r, user_id)
 }
 
 fn find_pending(r: &Reader, id: i64) -> Result<Option<PendingActivity>> {
-    Ok(r.query_row(
-        &format!("SELECT {PENDING_COLUMNS} FROM pending_activities WHERE id = ?1"),
-        [id],
-        pending_from_row,
-    )
-    .optional()?)
+    twb_activity::store::find_pending(r, id)
 }
 
 pub fn approve_pending(tx: &Tx, user: &User, id: i64) -> Result<PendingActivity> {
@@ -359,52 +303,11 @@ pub fn approve_pending(tx: &Tx, user: &User, id: i64) -> Result<PendingActivity>
     entry.skip_requirements = true;
     entry.skip_overlap = true;
     twb_time::store::save_entry(tx, &owner, entry)?;
-    tx.execute(
-        "UPDATE pending_activities SET status = 'approved' WHERE id = ?1",
-        [id],
-    )?;
-    let updated = find_pending(tx, id)?.ok_or_else(|| Error::internal("activity vanished"))?;
-    tx.log(
-        Change::updated(
-            "pending_activity",
-            id,
-            item.app_name
-                .clone()
-                .unwrap_or_else(|| "Activity".to_owned()),
-        )
-        .before(&item)
-        .after(&updated),
-    )?;
-    Ok(updated)
+    twb_activity::store::set_pending_status(tx, user, id, "approved")
 }
 
 pub fn discard_pending(tx: &Tx, user: &User, id: i64) -> Result<PendingActivity> {
-    let item = find_pending(tx, id)?.ok_or_else(|| Error::not_found("Activity not found"))?;
-    if item.user_id != user.id && !user.is_admin {
-        return Err(Error::not_found("Activity not found"));
-    }
-    if item.status != "pending" {
-        return Err(Error::conflict(
-            "This activity is no longer waiting for review.",
-        ));
-    }
-    tx.execute(
-        "UPDATE pending_activities SET status = 'discarded' WHERE id = ?1",
-        [id],
-    )?;
-    let updated = find_pending(tx, id)?.ok_or_else(|| Error::internal("activity vanished"))?;
-    tx.log(
-        Change::updated(
-            "pending_activity",
-            id,
-            item.app_name
-                .clone()
-                .unwrap_or_else(|| "Activity".to_owned()),
-        )
-        .before(&item)
-        .after(&updated),
-    )?;
-    Ok(updated)
+    twb_activity::store::set_pending_status(tx, user, id, "discarded")
 }
 
 // ---------------------------------------------------------------------------- aw-server calls
@@ -812,50 +715,60 @@ pub async fn sync(app: &App, integration: &Integration, sync_type: &str) -> Sync
                 let rule = match_rule(tx, user_id, &ev.app, &ev.title, &ev.url)?;
                 if let Some(r) = &rule
                     && let Some(min) = r.min_duration_seconds
-                        && duration < min {
-                            return Ok(false);
-                        }
-                let project_id = rule.as_ref().and_then(|r| r.project_id).or(default_project_id);
+                    && duration < min
+                {
+                    return Ok(false);
+                }
+                let project_id = rule
+                    .as_ref()
+                    .and_then(|r| r.project_id)
+                    .or(default_project_id);
                 let task_id = rule.as_ref().and_then(|r| r.task_id);
-                let billable = rule.as_ref().map(|r| r.billable).unwrap_or(default_billable);
+                let billable = rule
+                    .as_ref()
+                    .map(|r| r.billable)
+                    .unwrap_or(default_billable);
                 if review_mode {
-                    let existing: Option<i64> = tx
-                        .query_row(
-                            "SELECT id FROM pending_activities WHERE user_id = ?1 AND external_uid = ?2",
-                            params![user_id, uid],
-                            |x| x.get(0),
-                        )
-                        .optional()?;
-                    if existing.is_some() {
-                        return Ok(false);
-                    }
-                    let now = tx.now();
-                    tx.execute(
-                        "INSERT INTO pending_activities (user_id, aw_bucket, app_name, title, url, started_at,
-                             duration_seconds, matched_rule_id, suggested_project_id, suggested_task_id,
-                             suggested_billable, external_uid, status, notes, created_at)
-                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 'pending', ?13, ?14)",
-                        params![
+                    let queued = twb_activity::store::queue_pending(
+                        tx,
+                        twb_activity::store::NewPendingActivity {
                             user_id,
-                            ev.bucket_id,
-                            if ev.app.is_empty() { None } else { Some(ev.app.clone()) },
-                            if ev.title.is_empty() { None } else { Some(ev.title.clone()) },
-                            if ev.url.is_empty() { None } else { Some(ev.url.clone()) },
-                            start_at,
-                            duration,
-                            rule.as_ref().map(|r| r.id),
-                            project_id,
-                            task_id,
-                            billable,
-                            uid,
-                            if notes.is_empty() { None } else { Some(notes.clone()) },
-                            now
-                        ],
+                            aw_bucket: Some(ev.bucket_id.clone()),
+                            app_name: if ev.app.is_empty() {
+                                None
+                            } else {
+                                Some(ev.app.clone())
+                            },
+                            title: if ev.title.is_empty() {
+                                None
+                            } else {
+                                Some(ev.title.clone())
+                            },
+                            url: if ev.url.is_empty() {
+                                None
+                            } else {
+                                Some(ev.url.clone())
+                            },
+                            started_at: start_at,
+                            duration_seconds: duration,
+                            matched_rule_id: rule.as_ref().map(|r| r.id),
+                            suggested_project_id: project_id,
+                            suggested_task_id: task_id,
+                            suggested_billable: billable,
+                            external_uid: Some(uid.clone()),
+                            notes: if notes.is_empty() {
+                                None
+                            } else {
+                                Some(notes.clone())
+                            },
+                        },
                     )?;
-                    return Ok(true);
+                    return Ok(queued);
                 }
                 let Some(owner) = User::load(tx, user_id)? else {
-                    return Err(Error::not_found("The person of this integration was not found."));
+                    return Err(Error::not_found(
+                        "The person of this integration was not found.",
+                    ));
                 };
                 let mut entry = twb_time::store::NewEntry::new(start_at);
                 entry.user_id = Some(user_id);
@@ -863,7 +776,11 @@ pub async fn sync(app: &App, integration: &Integration, sync_type: &str) -> Sync
                 entry.task_id = task_id;
                 entry.end_time = Some(end_at);
                 entry.duration_seconds = Some(duration);
-                entry.notes = if notes.is_empty() { None } else { Some(notes.clone()) };
+                entry.notes = if notes.is_empty() {
+                    None
+                } else {
+                    Some(notes.clone())
+                };
                 let tags: Option<String> = rule
                     .as_ref()
                     .filter(|r| !r.tags.is_empty())
