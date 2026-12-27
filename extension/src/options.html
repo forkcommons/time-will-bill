@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Time Will Bill Extension Settings</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <div class="options-wrap">
+      <h1>Time Will Bill extension</h1>
+      <p class="lead">Connect to your self-hosted Time Will Bill server. Uses the same <code>tt_</code> API tokens as the desktop app.</p>
+
+      <div id="message" class="hidden" role="status"></div>
+
+      <div class="card stack">
+        <div class="field">
+          <label for="server-url">Server URL</label>
+          <input type="url" id="server-url" placeholder="https://time.example.com" autocomplete="url" />
+          <p class="hint">Base URL only — no path. Example: <code>http://127.0.0.1:8088</code></p>
+        </div>
+
+        <div id="login-section" class="stack">
+          <div class="section-title">Sign in with password</div>
+          <div class="field">
+            <label for="username">Username</label>
+            <input type="text" id="username" autocomplete="username" />
+          </div>
+          <div class="field">
+            <label for="password">Password</label>
+            <input type="password" id="password" autocomplete="current-password" />
+          </div>
+          <button type="button" class="btn btn-primary" id="login-btn">Connect with password</button>
+        </div>
+
+        <div id="totp-section" class="stack hidden">
+          <div class="section-title">Two-factor authentication</div>
+          <p class="hint">Enter the 6-digit code from your authenticator app.</p>
+          <div class="field">
+            <label for="totp-code">Authentication code</label>
+            <input type="text" id="totp-code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="123456" />
+          </div>
+          <div class="row">
+            <button type="button" class="btn btn-primary" id="totp-btn">Verify and connect</button>
+            <button type="button" class="btn btn-secondary" id="totp-cancel-btn">Cancel</button>
+          </div>
+        </div>
+
+        <hr class="sep" />
+
+        <div class="section-title">Or paste an API token</div>
+        <p class="hint">Use this for SSO-only offices, or a token from Settings → API keys. Must start with <code>tt_</code>.</p>
+        <div class="field">
+          <label for="api-token">API token</label>
+          <input type="password" id="api-token" placeholder="tt_..." autocomplete="off" />
+        </div>
+        <button type="button" class="btn btn-secondary" id="token-btn">Save token</button>
+
+        <hr class="sep" />
+
+        <div class="section-title">Suggestions from the current tab</div>
+        <label class="row">
+          <input type="checkbox" id="suggest-from-tab" />
+          <span>Suggest project from active tab URL (uses optional <code>activeTab</code> permission)</span>
+        </label>
+
+        <hr class="sep" />
+
+        <div class="field">
+          <label for="theme-pref">Theme</label>
+          <select id="theme-pref">
+            <option value="system">Match system</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select>
+        </div>
+
+        <hr class="sep" />
+
+        <div id="status-line" class="muted">Not connected.</div>
+        <button type="button" class="btn btn-secondary" id="disconnect-btn">Disconnect</button>
+      </div>
+    </div>
+    <script type="module" src="options.js"></script>
+  </body>
+</html>

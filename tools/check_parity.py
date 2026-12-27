@@ -5,7 +5,8 @@
 
 A line of parity/<area>.csv is `id,where,note`. `where` holds one or more pointers, separated by `;`:
   route:GET /api/v1/x/{id}   column:table.column   screen:/path   test:twb-x::name   setting:key
-  job:name   event:name   perm:name   kit:Part   merged:<id>   none:reason
+  job:name   event:name   perm:name   kit:Part   file:rel/path   jstest:rel/test.ts::name
+  merged:<id>   none:reason
 Exit 1 when a pointer is wrong. A line of parity/functions.csv without `where` is open.
 """
 import argparse, collections, csv, json, pathlib, re, subprocess, sys
@@ -36,13 +37,34 @@ def tests_in_source():
     """{"crate::test"} for every #[test] / #[..tokio::test] function."""
     found = set()
     attribute = re.compile(r"#\[\s*(?:[\w:]+::)?test\b[^\]]*\]\s*(?:#\[[^\]]*\]\s*)*(?:pub\s+)?(?:async\s+)?fn\s+(\w+)")
-    for manifest in ROOT.glob("crates/**/Cargo.toml"):
+    manifests = list(ROOT.glob("crates/**/Cargo.toml"))
+    desktop_manifest = ROOT / "desktop/src-tauri/Cargo.toml"
+    if desktop_manifest.is_file():
+        manifests.append(desktop_manifest)
+    for manifest in manifests:
         name = re.search(r'^name\s*=\s*"([^"]+)"', manifest.read_text(encoding="utf-8"), re.M)
         if not name:
             continue
         for part in ("src", "tests"):
             for source in (manifest.parent / part).rglob("*.rs"):
                 found.update(f"{name[1]}::{t}" for t in attribute.findall(source.read_text(encoding="utf-8")))
+    return found
+
+
+def js_tests_in_source():
+    """{"rel/path.test.ts::test name"} for every non-skipped Vitest test()/it() declaration."""
+    found = set()
+    block_comment = re.compile(r"/\*.*?\*/", re.S)
+    pattern = re.compile(r"^\s*(?:it|test)(?!\.(?:skip|todo|only)\b)(?:\.\w+)?\s*\(\s*(['\"`])((?:\\.|(?!\1).)+)\1", re.M)
+    for folder in ("extension/test", "desktop/test", "web/src"):
+        base = ROOT / folder
+        if not base.is_dir():
+            continue
+        for source in base.rglob("*.test.*"):
+            rel = source.relative_to(ROOT).as_posix()
+            text = block_comment.sub("", source.read_text(encoding="utf-8"))
+            for match in pattern.finditer(text):
+                found.add(f"{rel}::{match.group(2)}")
     return found
 
 
@@ -93,6 +115,7 @@ def main():
         "event": set(d["events"]),
         "perm": {p["name"] for p in d["permissions"]},
         "kit": kit_parts(),
+        "jstest": js_tests_in_source(),
         "merged": ids,
     }
 
@@ -124,6 +147,8 @@ def main():
                 kinds.add(kind)
                 if kind == "none":
                     ok = len(target) > 0
+                elif kind == "file":
+                    ok = (ROOT / target).is_file()
                 elif kind == "test":
                     # The crate may be written twb-goals or twb_goals.
                     crate, _, test = target.partition("::")

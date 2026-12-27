@@ -1,6 +1,9 @@
 /target
 node_modules
 /web/dist
+/extension/dist
+/desktop/dist
+/desktop/src-tauri/target
 *.db
 *.db-*
 /data

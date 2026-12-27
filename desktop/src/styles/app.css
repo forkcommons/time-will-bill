@@ -1,0 +1,282 @@
+:root {
+  color-scheme: light dark;
+  --bg: #f1f5f9;
+  --surface: #ffffff;
+  --sidebar: #0f172a;
+  --sidebar-text: #e2e8f0;
+  --border: #cbd5e1;
+  --text: #0f172a;
+  --muted: #475569;
+  --accent: #1e3a5f;
+  --danger: #c2410c;
+  --ok: #047857;
+  --warn: #b45309;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --bg: #0f172a;
+    --surface: #1e293b;
+    --border: #334155;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --accent: #3b82f6;
+  }
+}
+
+:root[data-theme='dark'] {
+  --bg: #0f172a;
+  --surface: #1e293b;
+  --border: #334155;
+  --text: #f1f5f9;
+  --muted: #94a3b8;
+  --accent: #3b82f6;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-size: 14px;
+}
+
+.twb-shell {
+  display: grid;
+  grid-template-columns: 210px 1fr;
+  min-height: 100vh;
+}
+
+.twb-sidebar {
+  background: var(--sidebar);
+  color: var(--sidebar-text);
+  padding: 18px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.twb-brand {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.twb-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.twb-nav-btn {
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--sidebar-text);
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.twb-nav-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.twb-nav-btn.is-active {
+  background: rgba(59, 130, 246, 0.25);
+  font-weight: 600;
+}
+
+.twb-main {
+  padding: 24px;
+  overflow-y: auto;
+}
+
+.twb-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 18px;
+}
+
+.twb-card-title {
+  margin: 0 0 12px;
+  font-size: 16px;
+}
+
+.twb-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.twb-row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.twb-center {
+  justify-content: center;
+}
+
+.twb-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.twb-field input,
+.twb-field select {
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 14px;
+}
+
+.twb-btn {
+  padding: 8px 14px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.twb-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.twb-btn-primary {
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.twb-btn-secondary {
+  background: transparent;
+  border-color: var(--border);
+  color: var(--text);
+}
+
+.twb-btn-danger {
+  background: var(--danger);
+  color: #ffffff;
+}
+
+.twb-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.twb-badge-ok {
+  background: #d1fae5;
+  color: #065f46;
+}
+
+.twb-badge-warn {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.twb-badge-err {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.twb-badge-neutral {
+  background: #334155;
+  color: #e2e8f0;
+}
+
+.twb-timer-box {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 0;
+}
+
+.twb-clock {
+  font-size: 40px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.twb-clock.is-paused {
+  opacity: 0.6;
+}
+
+.twb-stat {
+  font-size: 28px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.twb-muted {
+  color: var(--muted);
+}
+
+.twb-notice {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: rgba(59, 130, 246, 0.12);
+}
+
+.twb-sep {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 4px 0;
+}
+
+.twb-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.twb-table th,
+.twb-table td {
+  text-align: left;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.twb-num {
+  font-variant-numeric: tabular-nums;
+}
+
+.twb-list {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.twb-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.6);
+  display: grid;
+  place-items: center;
+}
+
+.twb-modal {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 20px;
+  max-width: 420px;
+  width: 90%;
+}

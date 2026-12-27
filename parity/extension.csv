@@ -1,0 +1,11 @@
+id,where,note
+F12467,file:extension/src/background.ts;jstest:extension/test/unit.test.ts::gates heartbeat on OS active state and only prompts on server idle_notified,MV3 service worker polls status and handles server-armed idle prompts
+F12468,"file:extension/src/lib/api.ts;jstest:extension/test/live_server.test.ts::signs in, creates client/project/task, and drives full timer lifecycle",Typed /api/v1 client using Bearer tt_ tokens and x-twb header
+F12469,file:extension/src/lib/browser.ts;jstest:extension/test/unit.test.ts::requests optional host permissions cleanly,Typed Chromium and Firefox WebExtension API shim
+F12470,file:extension/src/lib/picker.ts;jstest:extension/test/dom.test.ts::filters options and triggers inline create,Searchable cascading combobox with inline create
+F12471,file:extension/src/lib/url_suggest.ts;jstest:extension/test/unit.test.ts::matches project name or code tokens against active tab URL,Active tab URL to project suggestion matcher
+F12472,file:extension/manifest.json;file:extension/manifest.firefox.json,Chrome/Edge and Firefox MV3 manifests for Time Will Bill
+F12473,file:extension/src/options.html,Extension settings page HTML
+F12474,file:extension/src/options.ts;jstest:extension/test/dom.test.ts::validates and persists token connection and disconnects cleanly,Server URL + password/TOTP or tt_ token auth and preferences
+F12475,file:extension/src/popup.html,Toolbar popup HTML with idle prompt and running timer views
+F12476,file:extension/src/popup.ts;jstest:extension/test/dom.test.ts::renders setup prompt when unconfigured and shows running timer when active,Toolbar popup controller with live elapsed timer and pickers

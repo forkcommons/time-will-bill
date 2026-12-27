@@ -1,0 +1,12 @@
+{
+  "background": {
+    "scripts": ["background.js"],
+    "type": "module"
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "time-will-bill-extension@forkcommons.org",
+      "strict_min_version": "121.0"
+    }
+  }
+}

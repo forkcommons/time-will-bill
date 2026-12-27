@@ -1,0 +1,9 @@
+export const CONNECTION_STATE = {
+  NOT_CONFIGURED: 'NOT_CONFIGURED',
+  CONNECTING: 'CONNECTING',
+  CONNECTED: 'CONNECTED',
+  ERROR: 'ERROR',
+  OFFLINE: 'OFFLINE',
+} as const;
+
+export type ConnectionState = (typeof CONNECTION_STATE)[keyof typeof CONNECTION_STATE];

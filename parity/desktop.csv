@@ -1,0 +1,53 @@
+id,where,note
+F11765,file:desktop/src-tauri/src/activity.rs;test:twb-desktop::excludes_matching_apps_and_prunes_old_samples,Privacy-first opt-in local activity sampler
+F11766,file:desktop/src-tauri/src/idle.rs;test:twb-desktop::heartbeat_gated_strictly_by_os_activity_and_prompt_state;test:twb-desktop::prompt_never_arms_without_server_check_token_and_blocks_heartbeat,Native OS idle reader and server-authoritative idle state machine
+F11767,file:desktop/src-tauri/src/lib.rs;file:desktop/src-tauri/src/main.rs;test:twb-desktop::default_shortcuts_match_desktop_contract,Tauri v2 host lifecycle with single-instance and hide-to-tray
+F11768,file:desktop/src/shared/config.ts,Tauri v2 IPC bridge replacing Electron preload
+F11769,file:desktop/src-tauri/src/secure_store.rs;test:twb-desktop::enforces_allowlist_and_round_trips_values,OS keychain storage via keyring with key allowlist
+F11770,file:desktop/src-tauri/src/tray.rs;test:twb-desktop::tray_menu_reflects_idle_running_and_paused_states,System tray menu builder and state sync
+F11771,file:desktop/src-tauri/tauri.conf.json;file:desktop/src-tauri/src/lib.rs,Native window config and hide-to-tray behavior
+F11772,file:desktop/src/components/ui.tsx,Reusable UI primitives for desktop renderer
+F11773,file:desktop/src/i18n/de.ts,German UI translation dictionary
+F11774,file:desktop/src/i18n/en.ts,English UI translation dictionary
+F11775,"file:desktop/src/i18n/i18n.ts;jstest:desktop/test/unit.test.ts::syncs server status, handles diagnostics, i18n, store, and formatting",Desktop i18n lookup helper
+F11776,file:desktop/src/main.tsx,Tauri desktop React entrypoint and app shell wiring
+F11777,"file:desktop/src/services/api.ts;jstest:desktop/test/live_server.test.ts::connects, signs in, syncs projects, and runs timer lifecycle",Typed /api/v1 REST client using Bearer tt_ tokens
+F11778,"file:desktop/src/services/diagnostics.ts;jstest:desktop/test/unit.test.ts::syncs server status, handles diagnostics, i18n, store, and formatting",Local-only diagnostic event ring buffer
+F11779,"file:desktop/src/services/store.ts;jstest:desktop/test/unit.test.ts::syncs server status, handles diagnostics, i18n, store, and formatting",Reactive desktop snapshot state store
+F11780,"file:desktop/src/sync/syncEngine.ts;jstest:desktop/test/unit.test.ts::syncs server status, handles diagnostics, i18n, store, and formatting",Periodic server sync and idle evaluation engine
+F11781,"file:desktop/src/utils/format.ts;jstest:desktop/test/unit.test.ts::syncs server status, handles diagnostics, i18n, store, and formatting",Elapsed clock and money format helpers
+F11782,"file:desktop/src/views/ComplianceView.tsx;jstest:desktop/test/views.test.tsx::renders dashboard, idle prompt dialog, and all navigation views cleanly",Local diagnostics and privacy view
+F11783,"file:desktop/src/views/CrmView.tsx;jstest:desktop/test/views.test.tsx::renders dashboard, idle prompt dialog, and all navigation views cleanly",Clients and CRM link view
+F11784,"file:desktop/src/views/DashboardView.tsx;jstest:desktop/test/views.test.tsx::renders dashboard, idle prompt dialog, and all navigation views cleanly",Primary live timer dashboard view
+F11785,"file:desktop/src/views/Dialogs.tsx;jstest:desktop/test/views.test.tsx::renders dashboard, idle prompt dialog, and all navigation views cleanly",Server-driven idle keep/stop prompt dialog
+F11786,"file:desktop/src/views/EntriesView.tsx;jstest:desktop/test/views.test.tsx::renders dashboard, idle prompt dialog, and all navigation views cleanly",Recent time entries view
+F11787,"file:desktop/src/views/ExpensesView.tsx;jstest:desktop/test/views.test.tsx::renders dashboard, idle prompt dialog, and all navigation views cleanly",Expenses list view
+F11788,"file:desktop/src/views/FinanceExtraView.tsx;jstest:desktop/test/views.test.tsx::renders dashboard, idle prompt dialog, and all navigation views cleanly",Finance and billing summary view
+F11789,"file:desktop/src/views/InvoicesView.tsx;jstest:desktop/test/views.test.tsx::renders dashboard, idle prompt dialog, and all navigation views cleanly",Invoices list view
+F11790,"file:desktop/src/views/KanbanView.tsx;jstest:desktop/test/views.test.tsx::renders dashboard, idle prompt dialog, and all navigation views cleanly",Task board link view
+F11791,"file:desktop/src/views/ProjectsView.tsx;jstest:desktop/test/views.test.tsx::renders dashboard, idle prompt dialog, and all navigation views cleanly",Projects list view
+F11792,"file:desktop/src/views/ReportsView.tsx;jstest:desktop/test/views.test.tsx::renders dashboard, idle prompt dialog, and all navigation views cleanly",Summary reports view
+F11793,"file:desktop/src/views/SettingsView.tsx;jstest:desktop/test/views.test.tsx::renders dashboard, idle prompt dialog, and all navigation views cleanly",Server connection, auth, language, and theme settings view
+F11794,"file:desktop/src/views/Shell.tsx;jstest:desktop/test/views.test.tsx::renders dashboard, idle prompt dialog, and all navigation views cleanly",Primary sidebar navigation shell
+F11795,"file:desktop/src/views/WorkdayCard.tsx;jstest:desktop/test/views.test.tsx::renders dashboard, idle prompt dialog, and all navigation views cleanly",Workday active/paused status card
+F11796,"file:desktop/src/views/WorkforceView.tsx;jstest:desktop/test/views.test.tsx::renders dashboard, idle prompt dialog, and all navigation views cleanly",Team and planning link view
+F11797,"file:desktop/src/services/api.ts;jstest:desktop/test/live_server.test.ts::connects, signs in, syncs projects, and runs timer lifecycle",API client module unified under services/api.ts
+F11798,"file:desktop/src/connection/connection_manager.ts;jstest:desktop/test/unit.test.ts::validates URLs and classifies TLS and network errors",URL validation and TLS/network error classifier
+F11799,"file:desktop/src/connection/connection_state.ts;jstest:desktop/test/unit.test.ts::validates URLs and classifies TLS and network errors",Connection lifecycle state constants
+F11800,file:desktop/src/connection/request_policy.ts;jstest:desktop/test/unit.test.ts::retries only idempotent GET/HEAD requests on transient errors,Bounded retry policy for idempotent GET/HEAD only
+F11801,file:desktop/src/connection/timer_operations.ts;jstest:desktop/test/unit.test.ts::reconciles ambiguous start and stop timer failures,Single-flight timer mutations with ambiguity reconciliation
+F11802,"file:desktop/src/services/store.ts;jstest:desktop/test/unit.test.ts::syncs server status, handles diagnostics, i18n, store, and formatting",State store unified under services/store.ts
+F11803,file:desktop/src/services/storage.ts,OS keychain-backed storage wrapper
+F11804,file:desktop/src/services/notifications.ts,Desktop notification helper
+F11805,"file:desktop/src/utils/helpers.ts;jstest:desktop/test/unit.test.ts::syncs server status, handles diagnostics, i18n, store, and formatting",Shared clamp and display helpers
+F11806,file:desktop/src/shared/config.ts,Shared IPC and memory-fallback config module
+F11807,file:desktop/src-tauri/src/tray.rs;test:twb-desktop::tray_menu_reflects_idle_running_and_paused_states,Tray menu item Pause Timer
+F11808,file:desktop/src-tauri/src/tray.rs;test:twb-desktop::tray_menu_reflects_idle_running_and_paused_states,Tray menu item Quit
+F11809,file:desktop/src-tauri/src/tray.rs;test:twb-desktop::tray_menu_reflects_idle_running_and_paused_states,Tray menu item Resume Timer
+F11810,file:desktop/src-tauri/src/tray.rs;test:twb-desktop::tray_menu_reflects_idle_running_and_paused_states,Tray menu item Show Timer
+F11811,file:desktop/src-tauri/src/tray.rs;test:twb-desktop::tray_menu_reflects_idle_running_and_paused_states,Tray menu item Start Timer
+F11812,file:desktop/src-tauri/src/tray.rs;test:twb-desktop::tray_menu_reflects_idle_running_and_paused_states,Tray menu item Stop Timer
+F11813,file:desktop/src-tauri/src/shortcuts.rs;test:twb-desktop::default_shortcuts_match_desktop_contract,Global shortcut CommandOrControl+Shift+Period
+F11814,file:desktop/src-tauri/src/shortcuts.rs;test:twb-desktop::default_shortcuts_match_desktop_contract,Global shortcut CommandOrControl+Shift+T
+F11815,file:desktop/src-tauri/src/shortcuts.rs;test:twb-desktop::default_shortcuts_match_desktop_contract,Configurable showWindow shortcut key
+F11816,file:desktop/src-tauri/src/shortcuts.rs;test:twb-desktop::default_shortcuts_match_desktop_contract,Configurable toggleTimer shortcut key
