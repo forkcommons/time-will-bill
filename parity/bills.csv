@@ -1111,3 +1111,6 @@ F06520,test:twb-design::saved_builtin_copied_uploaded_and_checked_templates,Invo
 F06521,route:GET /api/v1/invoice-look-templates/{id};test:twb-design::saved_builtin_copied_uploaded_and_checked_templates,InvoiceHtmlTemplate.ref
 F06522,test:twb-design::saved_builtin_copied_uploaded_and_checked_templates,InvoiceHtmlTemplate.save_version
 F06523,test:twb-design::saved_builtin_copied_uploaded_and_checked_templates,InvoiceHtmlTemplate.version_number
+F06019,route:GET /api/v1/invoices/{id}/ubl;test:twb-einvoice::export_ubl_xrechnung_and_fatturapa_through_the_doors,Download the bill as Peppol UBL 2.1 XML
+F06185,screen:/invoices/{id};test:twb-einvoice::export_ubl_xrechnung_and_fatturapa_through_the_doors,Download UBL button on the bill page
+F07041,route:GET /api/v1/invoices/{id}/ubl;test:twb-einvoice::export_ubl_xrechnung_and_fatturapa_through_the_doors,Old /invoices/<id>/export/ubl is /api/v1/invoices/{id}/ubl

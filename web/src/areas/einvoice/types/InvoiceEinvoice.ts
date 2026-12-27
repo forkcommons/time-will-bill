@@ -2,4 +2,9 @@
 import type { PeppolTransmission } from "./PeppolTransmission";
 import type { SdiTransmission } from "./SdiTransmission";
 
-export type InvoiceEinvoice = { invoice_id: number, number: string, status: string, currency_code: string, peppol_enabled: boolean, peppol_recipient_ready: boolean, sdi_enabled: boolean, sdi_recipient_ready: boolean, peppol_history: Array<PeppolTransmission>, sdi_history: Array<SdiTransmission>, peppol_compliance_warnings: Array<string>, };
+export type InvoiceEinvoice = { invoice_id: number, number: string, status: string, currency_code: string, peppol_enabled: boolean, peppol_recipient_ready: boolean, 
+/**
+ * The office setting `invoices_peppol_compliant`: the bill may be downloaded as UBL even when
+ * sending is off, as the old bill page allowed.
+ */
+peppol_compliant: boolean, sdi_enabled: boolean, sdi_recipient_ready: boolean, peppol_history: Array<PeppolTransmission>, sdi_history: Array<SdiTransmission>, peppol_compliance_warnings: Array<string>, };

@@ -566,8 +566,10 @@ pub fn may_delete(user: &User, owner_id: i64) -> bool {
     user.can("delete_all_time_entries")
 }
 
-/// The allowed `source` values.
-pub const SOURCES: &[&str] = &["manual", "auto", "api", "template", "bulk", "agent"];
+/// The allowed `source` values. `import`, `toggl` and `harvest` are kept on imported hours.
+pub const SOURCES: &[&str] = &[
+    "manual", "auto", "api", "template", "bulk", "agent", "import", "toggl", "harvest",
+];
 
 pub fn source_or_manual(source: Option<&str>) -> String {
     match source.map(str::trim) {

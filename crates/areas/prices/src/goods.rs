@@ -29,6 +29,20 @@ pub struct Good {
     pub creator: Option<String>,
 }
 
+/// A price sent as a number or text; null and empty mean "not sent".
+fn optional_dec<'de, D>(d: D) -> std::result::Result<Option<Dec4>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    match Option::<serde_json::Value>::deserialize(d)? {
+        None | Some(serde_json::Value::Null) => Ok(None),
+        Some(serde_json::Value::String(s)) if s.trim().is_empty() => Ok(None),
+        Some(value) => serde_json::from_value::<Dec4>(value)
+            .map(Some)
+            .map_err(serde::de::Error::custom),
+    }
+}
+
 /// A field that is `None` is not sent.
 #[derive(Debug, Clone, Default, Deserialize, TS)]
 pub struct GoodInput {
@@ -44,7 +58,7 @@ pub struct GoodInput {
     #[serde(default)]
     #[ts(optional)]
     pub quantity: Option<Dec4>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "optional_dec")]
     #[ts(optional)]
     pub unit_price: Option<Dec4>,
     #[serde(default)]

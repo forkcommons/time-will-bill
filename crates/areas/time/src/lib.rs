@@ -5,6 +5,7 @@ pub mod api;
 pub mod billing;
 pub mod extras;
 pub mod idle;
+pub mod open;
 pub mod rules;
 pub mod store;
 pub mod timesheet;

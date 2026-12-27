@@ -1489,3 +1489,16 @@ async fn a_csp_report_is_taken_without_sign_in() {
         .await;
     assert_eq!(reply.status, 204, "{}", reply.json);
 }
+
+#[tokio::test]
+async fn a_csp_report_has_a_limit_of_60_a_minute_from_one_address() {
+    let w = world().await;
+    let body = json!({"csp-report": {"violated-directive": "script-src", "blocked-uri": "inline", "document-uri": "/reports"}});
+    for i in 0..60 {
+        let reply = w.app.anonymous().post("/csp-report", body.clone()).await;
+        assert_eq!(reply.status, 204, "report {i}: {}", reply.json);
+    }
+    let limited = w.app.anonymous().post("/csp-report", body).await;
+    assert_eq!(limited.status, 429, "{}", limited.json);
+    assert_eq!(limited.json["code"], "rate_limited", "{}", limited.json);
+}

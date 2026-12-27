@@ -2636,6 +2636,30 @@ pub fn pdf_template_ensure_json(tx: &Tx, page_size: &str) -> Result<QuotePdfTemp
         .ok_or_else(|| Error::internal("quote pdf template was not made"))
 }
 
+/// A sent quote as another area's form offers it (old `Quote.query.filter_by(status="sent")`).
+#[derive(Debug, Clone, Serialize, TS)]
+pub struct QuoteChoice {
+    pub id: i64,
+    pub quote_number: String,
+    pub title: String,
+}
+
+/// The sent quotes, newest first, for the CRM deal form.
+pub fn sent_choices(r: &Reader) -> Result<Vec<QuoteChoice>> {
+    let mut q = r.prepare(
+        "SELECT id, quote_number, title FROM quotes WHERE status = 'sent'
+         ORDER BY created_at DESC, id DESC",
+    )?;
+    let rows = q.query_map([], |x| {
+        Ok(QuoteChoice {
+            id: x.get(0)?,
+            quote_number: x.get(1)?,
+            title: x.get(2)?,
+        })
+    })?;
+    Ok(rows.collect::<twb_core::rusqlite::Result<_>>()?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

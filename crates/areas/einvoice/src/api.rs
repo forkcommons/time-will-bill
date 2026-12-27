@@ -27,6 +27,9 @@ pub struct InvoiceEinvoice {
     pub currency_code: String,
     pub peppol_enabled: bool,
     pub peppol_recipient_ready: bool,
+    /// The office setting `invoices_peppol_compliant`: the bill may be downloaded as UBL even when
+    /// sending is off, as the old bill page allowed.
+    pub peppol_compliant: bool,
     pub sdi_enabled: bool,
     pub sdi_recipient_ready: bool,
     pub peppol_history: Vec<PeppolTransmission>,
@@ -250,6 +253,7 @@ pub async fn invoice_einvoice(c: Ctx, Path(id): Path<i64>) -> Result<Json<Invoic
                 currency_code: inv.currency_code.clone(),
                 peppol_enabled: office.peppol_enabled,
                 peppol_recipient_ready,
+                peppol_compliant: office.invoices_peppol_compliant,
                 sdi_enabled: office.sdi_enabled,
                 sdi_recipient_ready,
                 peppol_history,

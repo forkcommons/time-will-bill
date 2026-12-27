@@ -314,6 +314,7 @@ twb_core::export_types!(
     store::QuoteAnalytics,
     store::QuoteCounts,
     store::QuoteClientTotal,
+    store::QuoteChoice,
     store::ListFilter,
     store::NewQuote,
     store::QuoteChange,

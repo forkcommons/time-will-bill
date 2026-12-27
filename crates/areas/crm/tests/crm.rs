@@ -1427,3 +1427,41 @@ async fn each_person_sets_the_own_crm_menu_entries() {
         json!({"ui_show_deals": true, "ui_show_leads": true})
     );
 }
+
+#[tokio::test]
+async fn crm_options_lists_the_sent_quotes_through_the_quotes_area() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let uid = admin.user_id;
+    app.write(move |tx| {
+        let now = tx.now();
+        tx.execute(
+            "INSERT INTO clients (id, name, status, created_at, updated_at) VALUES (1, 'Acme', 'active', ?1, ?1)",
+            [now],
+        )?;
+        tx.execute(
+            "INSERT INTO quotes (id, quote_number, client_id, title, status, created_by, created_at, updated_at)
+             VALUES (1, 'Q-1', 1, 'Old sent', 'sent', ?1, '2026-03-01T08:00:00Z', '2026-03-01T08:00:00Z'),
+                    (2, 'Q-2', 1, 'New sent', 'sent', ?1, '2026-03-03T08:00:00Z', '2026-03-03T08:00:00Z'),
+                    (3, 'Q-3', 1, 'Draft', 'draft', ?1, '2026-03-04T08:00:00Z', '2026-03-04T08:00:00Z')",
+            [uid],
+        )?;
+        Ok(())
+    })
+    .await;
+    let reply = admin.get("/api/v1/crm/options").await;
+    assert_eq!(reply.status, 200, "{}", reply.json);
+    assert_eq!(
+        reply.json["quotes"],
+        json!([
+            {"id": 2, "quote_number": "Q-2", "title": "New sent"},
+            {"id": 1, "quote_number": "Q-1", "title": "Old sent"},
+        ]),
+        "{}",
+        reply.json
+    );
+    // The quotes area's own query gives the same rows.
+    let direct = app.read(twb_quotes::store::sent_choices).await;
+    let direct: Vec<(i64, String)> = direct.into_iter().map(|q| (q.id, q.quote_number)).collect();
+    assert_eq!(direct, vec![(2, "Q-2".to_owned()), (1, "Q-1".to_owned())]);
+}
