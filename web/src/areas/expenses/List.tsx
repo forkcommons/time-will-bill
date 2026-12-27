@@ -6,6 +6,8 @@ import {
   Data,
   DataTable,
   DateText,
+  Dialog,
+  Form,
   Grid,
   LinkButton,
   Money,
@@ -21,6 +23,7 @@ import {
   type BulkAction,
   type Filter,
   type Page,
+  type Values,
 } from "../../kit";
 import { approverPermission, expensesApi, StatusBadge, statuses, useChoices } from "./parts.tsx";
 import type { Expense } from "./types/index.ts";
@@ -38,6 +41,17 @@ export default function ExpenseList() {
   const canMileage = can({ module: "mileage" });
   const choices = useChoices();
   const [totals, setTotals] = useState<{ count: number; amount: number | null } | null>(null);
+  const [rejecting, setRejecting] = useState<(string | number)[] | null>(null);
+  const reject = async (values: Values) => {
+    const reply = await api.post<{ message: string }>(`${expensesApi}/bulk-status`, {
+      expense_ids: rejecting,
+      status: "rejected",
+      rejection_reason: String(values.rejection_reason ?? ""),
+    });
+    setRejecting(null);
+    await client.invalidateQueries({ queryKey: ["expenses"] });
+    if (reply.message) toast(reply.message);
+  };
   useLive("expense.", () => void client.invalidateQueries({ queryKey: ["expenses"] }));
 
   const filters: Filter[] = [
@@ -119,14 +133,7 @@ export default function ExpenseList() {
         },
         {
           label: t("Mark rejected"),
-          confirm: t("The selected expenses are marked rejected."),
-          run: async (ids) => {
-            const reply = await api.post<{ message: string }>(`${expensesApi}/bulk-status`, {
-              expense_ids: ids,
-              status: "rejected",
-            });
-            if (reply.message) toast(reply.message);
-          },
+          run: async (ids) => setRejecting(ids),
         },
         {
           label: t("Mark reimbursed"),
@@ -263,6 +270,23 @@ export default function ExpenseList() {
           ),
         }}
       />
+      <Dialog open={rejecting !== null} title={t("Reject Expenses")} onClose={() => setRejecting(null)}>
+        <Form
+          fields={[
+            {
+              name: "rejection_reason",
+              label: t("Reason"),
+              type: "textarea",
+              required: true,
+              placeholder: t("Explain why these expenses are rejected"),
+            },
+          ]}
+          submitLabel={t("Reject")}
+          onCancel={() => setRejecting(null)}
+          onSubmit={reject}
+          noGuard
+        />
+      </Dialog>
     </Stack>
   );
 }

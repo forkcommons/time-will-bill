@@ -35,11 +35,16 @@ pub fn resolve_email(
     None
 }
 
-/// The salesman initial of a client's custom field value, if it is set.
+/// The salesman initial of a client's custom field value, if it is set. As Python's truthiness
+/// in the old program: an empty text, zero, false, null and empty lists or objects are unassigned.
 pub fn initial_of(value: &serde_json::Value) -> Option<String> {
     let text = match value {
         serde_json::Value::Null => return None,
+        serde_json::Value::Bool(false) => return None,
+        serde_json::Value::Number(n) if n.as_f64() == Some(0.0) => return None,
         serde_json::Value::String(s) => s.clone(),
+        serde_json::Value::Array(a) if a.is_empty() => return None,
+        serde_json::Value::Object(o) if o.is_empty() => return None,
         other => other.to_string(),
     };
     let normalized = normalize_initial(&text);
@@ -99,6 +104,10 @@ mod tests {
         );
         assert_eq!(initial_of(&serde_json::json!("")), None);
         assert_eq!(initial_of(&serde_json::json!(null)), None);
+        assert_eq!(initial_of(&serde_json::json!(0)), None);
+        assert_eq!(initial_of(&serde_json::json!(false)), None);
+        assert_eq!(initial_of(&serde_json::json!([])), None);
+        assert_eq!(initial_of(&serde_json::json!({})), None);
     }
 
     #[test]

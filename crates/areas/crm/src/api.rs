@@ -785,8 +785,8 @@ pub async fn deal_pipeline(c: Ctx, Query(which): Query<DealWhich>) -> Result<Jso
 }
 
 pub async fn crm_options(c: Ctx) -> Result<Json<QuoteChoices>> {
-    let _ = c.user()?;
-    let quotes = c.read(store::quote_choices).await?;
+    let user = c.user()?;
+    let quotes = c.read(move |r| store::quote_choices(r, &user)).await?;
     Ok(Json(QuoteChoices { quotes }))
 }
 

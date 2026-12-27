@@ -47,6 +47,7 @@ function CommentNode({ comment, grouped, depth }: { comment: Comment; grouped: M
   const [replying, setReplying] = useState(false);
   const [attaching, setAttaching] = useState(false);
   const [asking, setAsking] = useState(false);
+  const [deletingAttachment, setDeletingAttachment] = useState<CommentAttachment | null>(null);
   const canEdit = me.user.is_admin || comment.user_id === me.user.id;
   const replies = grouped.get(comment.id) ?? [];
   const refresh = () => client.invalidateQueries({ queryKey: ["comments"] });
@@ -84,11 +85,13 @@ function CommentNode({ comment, grouped, depth }: { comment: Comment; grouped: M
     toast(t("Attachment uploaded successfully"));
     setAttaching(false);
   };
-  const removeAttachment = async (attachment: CommentAttachment) => {
+  const removeAttachment = async () => {
+    if (!deletingAttachment) return;
     try {
-      await api.del(`/api/v1/comments/attachments/${attachment.id}`);
+      await api.del(`/api/v1/comments/attachments/${deletingAttachment.id}`);
       await refresh();
       toast(t("Attachment deleted successfully"));
+      setDeletingAttachment(null);
     } catch (error) {
       fail(error);
     }
@@ -168,7 +171,7 @@ function CommentNode({ comment, grouped, depth }: { comment: Comment; grouped: M
                     <Button
                       small
                       variant="danger"
-                      onClick={() => void removeAttachment(attachment)}
+                      onClick={() => setDeletingAttachment(attachment)}
                       aria-label={t("Delete {name}", { name: attachment.original_filename })}
                     >
                       {t("Delete")}
@@ -237,6 +240,13 @@ function CommentNode({ comment, grouped, depth }: { comment: Comment; grouped: M
         lost={lost}
         onClose={() => setAsking(false)}
         onDelete={remove}
+      />
+      <ConfirmDelete
+        open={deletingAttachment !== null}
+        title={t("Delete Attachment")}
+        lost={t("Are you sure you want to delete this attachment? The file is lost.")}
+        onClose={() => setDeletingAttachment(null)}
+        onDelete={removeAttachment}
       />
     </div>
   );

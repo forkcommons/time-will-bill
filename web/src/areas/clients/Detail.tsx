@@ -29,6 +29,7 @@ import {
 } from "../../kit";
 import { contactRoles, contactsApi, clientsApi, notesApi, StatusBadge } from "./parts.tsx";
 import type { Attachment, ClientDetail, ClientNote, Contact } from "./types/index.ts";
+import type { ClientEntitiesReply } from "../entities/types/index.ts";
 
 const contactFields = () => [
   { name: "first_name", label: t("First Name"), type: "text" as const, required: true },
@@ -81,6 +82,13 @@ export default function ClientDetailPage() {
   const notes = useQuery({
     queryKey: ["clients", "notes", id],
     queryFn: () => api.get<{ notes: ClientNote[] }>(`${clientsApi}/${encodeURIComponent(id)}/notes`, { per_page: 100, order_by_important: false }),
+  });
+  // The Legal entities card of the client page (module client_entities); hidden when off.
+  const legal = useQuery({
+    queryKey: ["clients", "legal-entities", id],
+    queryFn: () => api.get<ClientEntitiesReply>(`${clientsApi}/${encodeURIComponent(id)}/legal-entities`),
+    enabled: id !== "",
+    retry: false,
   });
   useLive("client.", () => void detail.refetch());
   useLive("client_note.", () => void notes.refetch());
@@ -253,6 +261,43 @@ export default function ClientDetailPage() {
               </Stack>
             )}
           </Card>
+
+          {legal.data && (
+            <Card
+              title={t("Legal entities")}
+              actions={<span className="muted">{t("Bill to on invoices")}</span>}
+            >
+              {legal.data.entities.length === 0 ? (
+                <p className="muted">{t("None yet. Invoices use the client's own details from Edit Client.")}</p>
+              ) : (
+                <Stack gap="small">
+                  {legal.data.entities.map((entity) => {
+                    const meta = [entity.country, entity.registration_number || entity.vat_number].filter(Boolean).join(" · ");
+                    return (
+                      <div key={entity.id} className={entity.is_active ? undefined : "muted"}>
+                        {legal.data.can_edit ? (
+                          <Link to={`/clients/${c.id}/legal-entities/${entity.id}`}>
+                            <strong><Data>{entity.legal_name}</Data></strong>
+                          </Link>
+                        ) : (
+                          <strong><Data>{entity.legal_name}</Data></strong>
+                        )}
+                        <div className="muted">
+                          {meta}
+                          {!entity.is_active && <>{meta ? " · " : ""}{t("Archived")}</>}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </Stack>
+              )}
+              {legal.data.can_edit && (
+                <div>
+                  <LinkButton to={`/clients/${c.id}/legal-entities/new`} small>{t("Add legal entity")}</LinkButton>
+                </div>
+              )}
+            </Card>
+          )}
 
           {(c.contact_person || c.email || c.phone || c.address) && (
             <Card title={t("Contact details")}>

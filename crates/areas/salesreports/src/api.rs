@@ -41,6 +41,9 @@ pub struct MappingInput {
 
 #[derive(Debug, Deserialize, TS)]
 pub struct MappingChange {
+    #[serde(default)]
+    #[ts(optional)]
+    pub salesman_initial: Option<String>,
     #[serde(default, deserialize_with = "sent")]
     #[ts(optional)]
     pub email_address: Option<Option<String>>,
@@ -89,6 +92,7 @@ pub async fn update_mapping(
 ) -> Result<Json<Value>> {
     let _ = c.user()?;
     let edit = store::MappingEdit {
+        salesman_initial: input.salesman_initial,
         email_address: input.email_address,
         email_pattern: input.email_pattern,
         domain: input.domain,
@@ -120,11 +124,13 @@ fn parse_date_param(raw: Option<&str>, field: &'static str) -> Result<Option<Dat
     }
 }
 
+/// Absent: "salesman". Given (even empty): used as sent, as Python's `get("...", "salesman")`;
+/// an empty name matches no client field, so every entry is unassigned.
 fn field_name(raw: Option<&str>) -> String {
-    raw.map(str::trim)
-        .filter(|v| !v.is_empty())
-        .unwrap_or("salesman")
-        .to_owned()
+    match raw {
+        None => "salesman".to_owned(),
+        Some(text) => text.trim().to_owned(),
+    }
 }
 
 #[derive(Deserialize)]
@@ -239,6 +245,17 @@ pub struct GenerateReply {
     pub total_salesmen: i64,
 }
 
+fn range_text(start: Option<Date>, end: Option<Date>) -> Option<String> {
+    match (start, end) {
+        (None, None) => None,
+        (start, end) => Some(format!(
+            "{} to {}",
+            start.map(|d| d.to_string()).unwrap_or_default(),
+            end.map(|d| d.to_string()).unwrap_or_default()
+        )),
+    }
+}
+
 fn mail_text(report: &GeneratedReport) -> String {
     format!(
         "Unpaid Hours Report for {}\n\nTotal Hours: {}\nTotal Entries: {}\n\nClients: {}\n\nProjects: {}\n\nPlease review the attached report for details.\n",
@@ -250,7 +267,7 @@ fn mail_text(report: &GeneratedReport) -> String {
     )
 }
 
-fn mail_html(report: &GeneratedReport) -> String {
+fn mail_html(report: &GeneratedReport, start: Option<Date>, end: Option<Date>) -> String {
     let esc = rules::html_escape;
     let mut rows = String::new();
     for entry in &report.entries {
@@ -274,7 +291,7 @@ fn mail_html(report: &GeneratedReport) -> String {
     format!(
         "<!DOCTYPE html><html><head><meta charset=\"UTF-8\"></head><body>\
 <div style=\"background-color:#1b4d89;color:#fff;padding:16px;text-align:center\">\
-<h1>Unpaid Hours Report</h1><p>Salesman: {initial}</p></div>\
+<h1>Unpaid Hours Report</h1><p>Salesman: {initial}</p>{range}</div>\
 <div style=\"padding:16px\"><p>This report contains all unpaid (unbilled) hours for clients assigned to you ({initial}).</p>\
 <p><strong>Total Unpaid Hours:</strong> {hours} ({entries} time entries)</p>\
 <p><strong>Clients with Unpaid Hours:</strong> {clients}</p>\
@@ -285,6 +302,9 @@ fn mail_html(report: &GeneratedReport) -> String {
 <div style=\"text-align:center;color:#6b7280;font-size:12px\">Time Will Bill</div>\
 </body></html>",
         initial = esc(&report.salesman_initial),
+        range = range_text(start, end)
+            .map(|text| format!("<p>{}</p>", esc(&text)))
+            .unwrap_or_default(),
         hours = report
             .total_hours
             .format(2)
@@ -333,7 +353,7 @@ pub async fn generate_reports(
                         to: vec![address.clone()],
                         subject,
                         text: mail_text(&report),
-                        html: Some(mail_html(&report)),
+                        html: Some(mail_html(&report, start, end)),
                         ..Mail::default()
                     };
                     match mail.check() {
