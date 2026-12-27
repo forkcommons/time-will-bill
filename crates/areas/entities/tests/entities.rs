@@ -513,7 +513,7 @@ async fn a_logo_is_uploaded_checked_replaced_and_removed() {
     assert_eq!(reply.status, 400);
     assert_eq!(
         reply.json["fields"]["logo"],
-        "Logo must be a PNG, JPG, GIF or WebP image"
+        "Logo must be a PNG or JPG image"
     );
     let (boundary, body) = upload("logo.png", b"<html>not a picture</html>");
     let reply = admin
@@ -527,7 +527,7 @@ async fn a_logo_is_uploaded_checked_replaced_and_removed() {
     assert_eq!(reply.status, 400);
     assert_eq!(
         reply.json["fields"]["logo"],
-        "Logo must be a PNG, JPG, GIF or WebP image"
+        "Logo must be a PNG or JPG image"
     );
     let detail = admin.get(&format!("/api/v1/legal-entities/{id}")).await;
     assert_eq!(
@@ -1008,8 +1008,9 @@ async fn client_legal_entities_are_managed_with_edit_rights() {
             .status,
         403
     );
+    // Out of scope is "not found", the same as missing.
     let blind = app.with_permissions(&[]).await;
-    assert_eq!(blind.get(&base_a).await.status, 403);
+    assert_eq!(blind.get(&base_a).await.status, 404);
     let editor = app
         .with_permissions(&["view_clients", "edit_clients"])
         .await;
@@ -1030,7 +1031,7 @@ async fn client_legal_entities_are_managed_with_edit_rights() {
         own.get(&format!("/api/v1/clients/{other_client}/legal-entities"))
             .await
             .status,
-        403
+        404
     );
     let reply = own
         .post(
@@ -1038,7 +1039,7 @@ async fn client_legal_entities_are_managed_with_edit_rights() {
             json!({"legal_name": "X"}),
         )
         .await;
-    assert_eq!(reply.status, 403);
+    assert_eq!(reply.status, 404);
 
     // Module off: the routes do not exist.
     disable(&app, &["client_entities"]).await;

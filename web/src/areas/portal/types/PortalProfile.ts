@@ -3,5 +3,6 @@ import type { ClientInfo } from "./ClientInfo";
 import type { Customization } from "./Customization";
 import type { DashboardPrefs } from "./DashboardPrefs";
 import type { PortalLink } from "./PortalLink";
+import type { PortalSettings } from "./PortalSettings";
 
-export type PortalProfile = { client: ClientInfo, customization: Customization, css_variables: string, unread_notifications: number, pending_approvals: number, unread_messages: number, links: Array<PortalLink>, widgets: DashboardPrefs, };
+export type PortalProfile = { client: ClientInfo, customization: Customization, css_variables: string, settings: PortalSettings, unread_notifications: number, pending_approvals: number, unread_messages: number, links: Array<PortalLink>, widgets: DashboardPrefs, };

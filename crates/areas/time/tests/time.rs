@@ -1786,3 +1786,152 @@ async fn the_form_options_carry_the_office_break_rule_and_saves_return_the_overw
     assert_eq!(updated.status, 200, "{}", updated.json);
     assert_eq!(updated.json["notice"]["level"], "overtime");
 }
+
+#[tokio::test]
+async fn imported_hours_keep_their_source_in_reads_and_edits() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let w = seed(&app, None).await;
+    for (source, day) in [("import", "2026-03-02"), ("toggl", "2026-03-03")] {
+        let made = admin
+            .post(
+                "/api/v1/time-entries",
+                json!({
+                    "project_id": w.project,
+                    "start_time": format!("{day}T09:00:00Z"),
+                    "end_time": format!("{day}T10:00:00Z"),
+                    "source": source,
+                }),
+            )
+            .await;
+        assert_eq!(made.status, 201, "{}", made.json);
+        assert_eq!(made.json["time_entry"]["source"], source, "{}", made.json);
+    }
+    let imported = admin.get("/api/v1/time-entries?source=import").await;
+    assert_eq!(imported.status, 200, "{}", imported.json);
+    assert_eq!(imported.json["total"], 1, "{}", imported.json);
+    assert_eq!(imported.json["items"][0]["source"], "import");
+    let toggl = admin.get("/api/v1/time-entries?source=toggl").await;
+    assert_eq!(toggl.json["total"], 1, "{}", toggl.json);
+    let id = imported.json["items"][0]["id"].as_i64().unwrap();
+    let one = admin.get(&format!("/api/v1/time-entries/{id}")).await;
+    assert_eq!(one.json["time_entry"]["source"], "import");
+    // An edit of another field keeps the source.
+    let edited = admin
+        .patch(
+            &format!("/api/v1/time-entries/{id}"),
+            json!({"notes": "changed"}),
+        )
+        .await;
+    assert_eq!(edited.status, 200, "{}", edited.json);
+    assert_eq!(edited.json["time_entry"]["source"], "import");
+    let csv = admin.get("/api/v1/time-entries/export/csv").await;
+    assert_eq!(csv.status, 200);
+    let text = csv.text();
+    assert!(text.contains("import"), "{text}");
+}
+
+#[tokio::test]
+async fn open_hours_are_billable_unpaid_hours_on_no_bill() {
+    let app = app().await;
+    let w = seed(&app, None).await;
+    let admin = app.admin().await;
+    let user = admin.user_id;
+    app.write(move |tx| {
+        let now = tx.now();
+        tx.execute(
+            "INSERT INTO invoices (id, invoice_number, client_name, client_id, issue_date, due_date, created_by, created_at, updated_at)
+             VALUES (1, 'INV-1', 'Alpha', ?1, '2026-03-04', '2026-04-04', ?2, ?3, ?3)",
+            params![w.client, user, now],
+        )?;
+        tx.execute(
+            "INSERT INTO projects (id, name, client_id, billable, status, is_fixed_fee, created_at, updated_at)
+             VALUES (99, 'Fixed', ?1, 1, 'active', 1, ?2, ?2)",
+            params![w.client, now],
+        )?;
+        let entry = |id: i64, project: Option<i64>, client: Option<i64>, day: &str,
+                     end: Option<&str>, seconds: i64, billable: i64, paid: i64, source: &str|
+         -> twb_core::Result<()> {
+            tx.execute(
+                "INSERT INTO time_entries (id, user_id, project_id, client_id, work_date, start_time, end_time,
+                   duration_seconds, billable, paid, source, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12)",
+                params![
+                    id,
+                    user,
+                    project,
+                    client,
+                    day,
+                    format!("{day}T08:00:00Z"),
+                    end.map(|t| format!("{day}T{t}")),
+                    seconds,
+                    billable,
+                    paid,
+                    source,
+                    now
+                ],
+            )?;
+            Ok(())
+        };
+        entry(1, Some(w.project), None, "2026-03-02", Some("09:00:00Z"), 3600, 1, 0, "manual")?;
+        entry(2, Some(w.project), None, "2026-03-02", Some("09:00:00Z"), 3600, 1, 0, "manual")?;
+        entry(3, Some(w.project), None, "2026-03-02", Some("09:00:00Z"), 3600, 1, 0, "manual")?;
+        entry(4, Some(99), None, "2026-03-02", Some("09:00:00Z"), 3600, 1, 0, "manual")?;
+        entry(5, Some(w.project), None, "2026-03-02", Some("09:00:00Z"), 3600, 0, 0, "manual")?;
+        entry(6, Some(w.project), None, "2026-03-04", None, 3600, 1, 0, "manual")?;
+        entry(7, Some(w.project), None, "2026-03-04", Some("09:00:00Z"), 3600, 1, 1, "manual")?;
+        entry(8, None, Some(w.client), "2026-03-04", Some("09:00:00Z"), 3600, 1, 0, "manual")?;
+        entry(9, Some(w.other_project), None, "2026-03-05", Some("09:00:00Z"), 7200, 1, 0, "manual")?;
+        tx.execute(
+            "INSERT INTO invoice_time_links (time_entry_id, invoice_id, hours, created_at) VALUES (2, 1, 10000, ?1)",
+            [now],
+        )?;
+        tx.execute(
+            "INSERT INTO invoice_time_links (time_entry_id, invoice_id, hours, created_at, released_at, released_reason)
+             VALUES (3, 1, 10000, ?1, ?1, 'redo')",
+            [now],
+        )?;
+        Ok(())
+    })
+    .await;
+    let open = |filter: twb_time::open::OpenFilter| {
+        let app = &app;
+        async move {
+            let ids: Vec<i64> = app
+                .read(move |r| {
+                    Ok(twb_time::open::open_entries(r, &filter)?
+                        .into_iter()
+                        .map(|e| e.id)
+                        .collect::<Vec<_>>())
+                })
+                .await;
+            ids
+        }
+    };
+    let all = open(twb_time::open::OpenFilter::default()).await;
+    assert_eq!(all, vec![1, 3, 8, 9], "open hours and released links only");
+    let project = open(twb_time::open::OpenFilter {
+        project_ids: Some(vec![w.project]),
+        client_entries: Some(w.client),
+        from: Some("2026-03-01".parse().unwrap()),
+        to: Some("2026-03-04".parse().unwrap()),
+        user_id: None,
+    })
+    .await;
+    assert_eq!(project, vec![1, 3, 8]);
+    let nobody = open(twb_time::open::OpenFilter {
+        project_ids: Some(Vec::new()),
+        client_entries: None,
+        from: None,
+        to: None,
+        user_id: None,
+    })
+    .await;
+    assert!(nobody.is_empty());
+    let another_user = open(twb_time::open::OpenFilter {
+        user_id: Some(user + 1000),
+        ..Default::default()
+    })
+    .await;
+    assert!(another_user.is_empty());
+}

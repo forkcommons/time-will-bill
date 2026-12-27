@@ -9,7 +9,8 @@ const DEFINITIONS: &str = "/api/v1/custom-field-definitions";
 const TEMPLATES: &str = "/api/v1/link-templates";
 
 async fn app() -> TestApp {
-    TestApp::new(vec![twb_notes::area()]).await
+    // Clients owns its table: it removes a deleted custom field from clients through the event.
+    TestApp::new(vec![twb_notes::area(), twb_clients::area()]).await
 }
 
 struct Seeded {
@@ -1211,7 +1212,8 @@ async fn a_named_person_in_a_comment_gets_a_browser_push_message() {
 
     let app = app().await;
     let ann = app.member().await;
-    let bob = app.member().await;
+    // Bob may open the project: a mention only tells someone who may see it.
+    let bob = app.manager().await;
     let seeded = seed(&app, ann.user_id).await;
     let calls = Arc::new(Mutex::new(Vec::new()));
     let router = Router::new()

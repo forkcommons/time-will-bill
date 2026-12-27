@@ -211,6 +211,7 @@ pub fn set_with_warnings(
     )?;
     if new == Status::Cancelled {
         crate::hours::release_time(tx, id, &format!("invoice cancelled (was {})", old.name()))?;
+        twb_stock::reservations::cancel_invoice_reservations(tx, id)?;
     } else {
         inv.status = new.name().into();
         mark_hours(tx, &inv)?;
@@ -299,6 +300,7 @@ pub fn settle(
                 params![reason, now, id],
             )?;
             crate::hours::release_time(tx, id, "invoice cancelled by a credit note")?;
+            twb_stock::reservations::cancel_invoice_reservations(tx, id)?;
         }
         let inv = store::get(tx, id)?;
         tx.log(
@@ -454,6 +456,7 @@ pub fn delete(tx: &Tx, id: i64) -> Result<Option<String>> {
         format!("{number} will become a gap: later invoices of the series skipped it.")
     });
     crate::hours::release_time(tx, id, "invoice deleted")?;
+    twb_stock::reservations::cancel_invoice_reservations(tx, id)?;
     // What belongs to the bill alone goes with it. A payment or credit note on it keeps it.
     for table in [
         "invoice_items",

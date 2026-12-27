@@ -485,6 +485,183 @@ fn insert_expense(tx: &Tx, new: NewExpense<'_>) -> Result<i64> {
     Ok(expense.id)
 }
 
+/// The expense linked to a claim, when it still exists.
+fn linked_expense(
+    r: &Reader,
+    expense_id: Option<i64>,
+) -> Result<Option<twb_expenses::store::Expense>> {
+    match expense_id {
+        Some(id) => twb_expenses::store::find(r, id),
+        None => Ok(None),
+    }
+}
+
+/// An expense that is on a bill (or marked invoiced) is billed: its claim may not change or
+/// delete it. The caller says what to do first.
+fn expense_billed(expense: &twb_expenses::store::Expense) -> bool {
+    expense.invoiced || expense.invoice_id.is_some()
+}
+
+fn billed_text(what: &str) -> Error {
+    Error::conflict(format!(
+        "This {what} is linked to an expense on a bill. Remove the expense from the bill first."
+    ))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn linked_values(
+    old: &twb_expenses::store::Expense,
+    title: &str,
+    description: &str,
+    amount: Dec4,
+    currency: &str,
+    expense_date: Date,
+    project_id: Option<i64>,
+    client_id: Option<i64>,
+) -> twb_expenses::store::ExpenseValues {
+    twb_expenses::store::ExpenseValues {
+        title: title.to_owned(),
+        description: Some(description.to_owned()),
+        category: old.category.clone(),
+        amount,
+        currency_code: currency.to_owned(),
+        tax_amount: old.tax_amount,
+        tax_rate: old.tax_rate,
+        quantity: old.quantity,
+        unit: old.unit.clone(),
+        unit_price: old.unit_price,
+        payment_method: old.payment_method.clone(),
+        payment_date: old.payment_date,
+        billable: old.billable,
+        reimbursable: old.reimbursable,
+        project_id,
+        client_id,
+        expense_date,
+        receipt_path: old.receipt_path.clone(),
+        receipt_number: old.receipt_number.clone(),
+        vendor: old.vendor.clone(),
+        notes: old.notes.clone(),
+        tags: old.tags.clone(),
+    }
+}
+
+fn same_money(a: Dec4, b: Dec4) -> bool {
+    matches!((a.round_to(2), b.round_to(2)), (Ok(x), Ok(y)) if x == y)
+}
+
+fn same_expense(
+    old: &twb_expenses::store::Expense,
+    new: &twb_expenses::store::ExpenseValues,
+) -> bool {
+    old.title == new.title
+        && old.description == new.description
+        && same_money(old.amount, new.amount)
+        && old.currency_code.eq_ignore_ascii_case(&new.currency_code)
+        && old.expense_date == new.expense_date
+        && old.project_id == new.project_id
+        && old.client_id == new.client_id
+}
+
+/// Bring the linked expense of a mileage entry up to date (or remove it when the amount is zero).
+fn sync_mileage_expense(
+    tx: &Tx,
+    old: Option<twb_expenses::store::Expense>,
+    entry: &MileageEntry,
+) -> Result<()> {
+    let Some(old) = old else {
+        return Ok(());
+    };
+    let total = rules::total_amount(
+        entry.calculated_amount,
+        entry.is_round_trip,
+        &entry.currency_code,
+    )?;
+    if total <= Dec4::ZERO {
+        twb_expenses::store::hard_delete(tx, &old)?;
+        tx.execute(
+            "UPDATE mileage SET expense_id = NULL WHERE id = ?1",
+            [entry.id],
+        )?;
+        return Ok(());
+    }
+    let title = cut_title(format!(
+        "Mileage: {} to {}",
+        entry.start_location, entry.end_location
+    ));
+    let description = format!(
+        "{}\nDistance: {} km @ {} {}/km",
+        entry.purpose, entry.total_distance_km, entry.rate_per_km, entry.currency_code
+    );
+    let values = linked_values(
+        &old,
+        &title,
+        &description,
+        total,
+        &entry.currency_code,
+        entry.trip_date,
+        entry.project_id,
+        entry.client_id,
+    );
+    if !same_expense(&old, &values) {
+        twb_expenses::store::update(tx, &old, &values)?;
+    }
+    Ok(())
+}
+
+/// Bring the linked expense of a per diem claim up to date (or remove it when the amount is zero).
+fn sync_per_diem_expense(
+    tx: &Tx,
+    old: Option<twb_expenses::store::Expense>,
+    claim: &PerDiem,
+) -> Result<()> {
+    let Some(old) = old else {
+        return Ok(());
+    };
+    if claim.calculated_amount <= Dec4::ZERO {
+        twb_expenses::store::hard_delete(tx, &old)?;
+        tx.execute(
+            "UPDATE per_diems SET expense_id = NULL WHERE id = ?1",
+            [claim.id],
+        )?;
+        return Ok(());
+    }
+    let location = match &claim.city {
+        Some(city) => format!("{city}, {}", claim.country),
+        None => claim.country.clone(),
+    };
+    let title = cut_title(format!("Per Diem: {location}"));
+    let description = format!(
+        "{}\n{} to {} ({} days)",
+        claim.trip_purpose, claim.start_date, claim.end_date, claim.total_days
+    );
+    let values = linked_values(
+        &old,
+        &title,
+        &description,
+        claim.calculated_amount,
+        &claim.currency_code,
+        claim.start_date,
+        claim.project_id,
+        claim.client_id,
+    );
+    if !same_expense(&old, &values) {
+        twb_expenses::store::update(tx, &old, &values)?;
+    }
+    Ok(())
+}
+
+/// Delete the linked expense of a claim that is being deleted, unless it is on a bill.
+fn remove_linked_expense(tx: &Tx, expense_id: Option<i64>, what: &str) -> Result<()> {
+    let Some(expense) = linked_expense(tx, expense_id)? else {
+        return Ok(());
+    };
+    if expense_billed(&expense) {
+        return Err(billed_text(what));
+    }
+    twb_expenses::store::hard_delete(tx, &expense)?;
+    Ok(())
+}
+
 pub struct NewMileage {
     pub user_id: i64,
     pub trip_date: Date,
@@ -648,6 +825,12 @@ pub fn update_mileage(tx: &Tx, user: &User, id: i64, edit: MileageEdit) -> Resul
             "Cannot edit approved or reimbursed mileage entries",
         ));
     }
+    let old_expense = linked_expense(tx, old.expense_id)?;
+    if let Some(expense) = &old_expense
+        && expense_billed(expense)
+    {
+        return Err(billed_text("mileage entry"));
+    }
     let purpose = match edit.purpose {
         Some(p) => non_empty(&p, "purpose", "Purpose is required.")?,
         None => old.purpose.clone(),
@@ -730,12 +913,14 @@ pub fn update_mileage(tx: &Tx, user: &User, id: i64, edit: MileageEdit) -> Resul
             start_odometer,
             end_odometer,
             notes,
-            edit.status.unwrap_or(old.status).as_str(),
+            // Only the approve, reject and reimburse doors change the status.
+            old.status.as_str(),
             tx.now(),
             id
         ],
     )?;
     let entry = get_mileage(tx, id)?;
+    sync_mileage_expense(tx, old_expense, &entry)?;
     tx.log(
         Change::updated("mileage", id, &entry.purpose)
             .before(&old)
@@ -753,6 +938,7 @@ pub fn update_mileage(tx: &Tx, user: &User, id: i64, edit: MileageEdit) -> Resul
 
 pub fn delete_mileage(tx: &Tx, user: &User, id: i64) -> Result<()> {
     let old = editable_mileage(tx, user, id)?;
+    remove_linked_expense(tx, old.expense_id, "mileage entry")?;
     tx.execute("DELETE FROM mileage WHERE id = ?1", [id])?;
     tx.log(Change::deleted("mileage", id, &old.purpose).before(&old))?;
     tx.event_for(
@@ -780,20 +966,16 @@ pub fn bulk_delete_mileage(tx: &Tx, user: &User, ids: &[i64]) -> Result<BulkResu
         let Some(old) = find_mileage(tx, *id)? else {
             continue;
         };
-        if !user.is_admin && old.user_id != user.id {
+        // A row this person may not see counts as not found.
+        if !can_view_mileage(user, &old) {
             skipped += 1;
             continue;
         }
-        tx.execute("DELETE FROM mileage WHERE id = ?1", [id])?;
-        tx.log(Change::deleted("mileage", *id, &old.purpose).before(&old))?;
-        tx.event_for(
-            "mileage.deleted",
-            serde_json::json!({"id": id, "user_id": old.user_id}),
-            &Audience::new()
-                .user(old.user_id)
-                .or_can("view_all_time_entries"),
-        )?;
-        deleted += 1;
+        // The single door's steps; one bad row must not undo the rows already deleted.
+        match delete_mileage(tx, user, *id) {
+            Ok(()) => deleted += 1,
+            Err(_) => skipped += 1,
+        }
     }
     Ok(BulkResult {
         updated: deleted,
@@ -806,6 +988,7 @@ pub fn bulk_status_mileage(
     user: &User,
     ids: &[i64],
     status: Status,
+    reason: &str,
 ) -> Result<BulkResult> {
     if ids.is_empty() {
         return Err(Error::invalid("No mileage entries selected"));
@@ -815,28 +998,44 @@ pub fn bulk_status_mileage(
         let Some(old) = find_mileage(tx, *id)? else {
             continue;
         };
-        if !user.is_admin && old.user_id != user.id {
+        // A row this person may not see counts as not found.
+        if !can_view_mileage(user, &old) {
             skipped += 1;
             continue;
         }
-        tx.execute(
-            "UPDATE mileage SET status = ?1, updated_at = ?2 WHERE id = ?3",
-            params![status.as_str(), tx.now(), id],
-        )?;
-        let entry = get_mileage(tx, *id)?;
-        tx.log(
-            Change::updated("mileage", *id, &entry.purpose)
-                .before(&old)
-                .after(&entry),
-        )?;
-        tx.event_for(
-            "mileage.updated",
-            serde_json::json!({"id": id, "user_id": entry.user_id}),
-            &Audience::new()
-                .user(entry.user_id)
-                .or_can("view_all_time_entries"),
-        )?;
-        updated += 1;
+        let result = match status {
+            Status::Pending => {
+                if !can_edit_mileage(user, &old) {
+                    Err(Error::forbidden())
+                } else {
+                    tx.execute(
+                        "UPDATE mileage SET status = 'pending', updated_at = ?1 WHERE id = ?2",
+                        params![tx.now(), id],
+                    )?;
+                    let entry = get_mileage(tx, *id)?;
+                    tx.log(
+                        Change::updated("mileage", *id, &entry.purpose)
+                            .before(&old)
+                            .after(&entry),
+                    )?;
+                    tx.event_for(
+                        "mileage.updated",
+                        serde_json::json!({"id": id, "user_id": entry.user_id}),
+                        &Audience::new()
+                            .user(entry.user_id)
+                            .or_can("view_all_time_entries"),
+                    )?;
+                    Ok(())
+                }
+            }
+            Status::Approved => approve_mileage(tx, user, *id, "").map(|_| ()),
+            Status::Rejected => reject_mileage(tx, user, *id, reason).map(|_| ()),
+            Status::Reimbursed => reimburse_mileage(tx, user, *id).map(|_| ()),
+        };
+        match result {
+            Ok(()) => updated += 1,
+            Err(_) => skipped += 1,
+        }
     }
     Ok(BulkResult { updated, skipped })
 }
@@ -920,6 +1119,7 @@ pub fn reject_mileage(tx: &Tx, user: &User, id: i64, reason: &str) -> Result<Mil
 /// Old `DELETE /api/v1/mileage/<id>`: the owner or an admin rejects the entry (status rejected).
 pub fn api_reject_mileage(tx: &Tx, user: &User, id: i64) -> Result<MileageEntry> {
     let old = editable_mileage(tx, user, id)?;
+    remove_linked_expense(tx, old.expense_id, "mileage entry")?;
     tx.execute(
         "UPDATE mileage SET status = 'rejected', updated_at = ?1 WHERE id = ?2",
         params![tx.now(), id],
@@ -1410,6 +1610,15 @@ pub fn create_per_diem(tx: &Tx, new: NewPerDiem) -> Result<PerDiem> {
             new.half_days.unwrap_or(0).max(0),
         )
     };
+    for (count, field) in [
+        (new.breakfast_provided, "breakfast_provided"),
+        (new.lunch_provided, "lunch_provided"),
+        (new.dinner_provided, "dinner_provided"),
+    ] {
+        if count < 0 {
+            return Err(Error::field(field, "Meal counts cannot be negative."));
+        }
+    }
     let calculated = rules::per_diem_amount(
         full_day_rate,
         full_days,
@@ -1544,6 +1753,12 @@ pub fn update_per_diem(tx: &Tx, user: &User, id: i64, edit: PerDiemEdit) -> Resu
             "Cannot edit approved or reimbursed per diem claims",
         ));
     }
+    let old_expense = linked_expense(tx, old.expense_id)?;
+    if let Some(expense) = &old_expense
+        && expense_billed(expense)
+    {
+        return Err(billed_text("per diem claim"));
+    }
     let trip_purpose = match edit.trip_purpose {
         Some(p) => non_empty(&p, "trip_purpose", "Trip purpose is required.")?,
         None => old.trip_purpose.clone(),
@@ -1612,6 +1827,15 @@ pub fn update_per_diem(tx: &Tx, user: &User, id: i64, edit: PerDiemEdit) -> Resu
     let breakfast_provided = edit.breakfast_provided.unwrap_or(old.breakfast_provided);
     let lunch_provided = edit.lunch_provided.unwrap_or(old.lunch_provided);
     let dinner_provided = edit.dinner_provided.unwrap_or(old.dinner_provided);
+    for (count, field) in [
+        (breakfast_provided, "breakfast_provided"),
+        (lunch_provided, "lunch_provided"),
+        (dinner_provided, "dinner_provided"),
+    ] {
+        if count < 0 {
+            return Err(Error::field(field, "Meal counts cannot be negative."));
+        }
+    }
     let calculated = rules::per_diem_amount(
         full_day_rate,
         full_days,
@@ -1662,13 +1886,15 @@ pub fn update_per_diem(tx: &Tx, user: &User, id: i64, edit: PerDiemEdit) -> Resu
             project_id,
             client_id,
             notes,
-            edit.status.unwrap_or(old.status).as_str(),
+            // Only the approve, reject and reimburse doors change the status.
+            old.status.as_str(),
             rate_id,
             tx.now(),
             id
         ],
     )?;
     let claim = get_per_diem(tx, id)?;
+    sync_per_diem_expense(tx, old_expense, &claim)?;
     tx.log(
         Change::updated("per_diem", id, &claim.trip_purpose)
             .before(&old)
@@ -1686,6 +1912,7 @@ pub fn update_per_diem(tx: &Tx, user: &User, id: i64, edit: PerDiemEdit) -> Resu
 
 pub fn delete_per_diem(tx: &Tx, user: &User, id: i64) -> Result<()> {
     let old = editable_per_diem(tx, user, id)?;
+    remove_linked_expense(tx, old.expense_id, "per diem claim")?;
     tx.execute("DELETE FROM per_diems WHERE id = ?1", [id])?;
     tx.log(Change::deleted("per_diem", id, &old.trip_purpose).before(&old))?;
     tx.event_for(
@@ -1706,20 +1933,16 @@ pub fn bulk_delete_per_diem(tx: &Tx, user: &User, ids: &[i64]) -> Result<BulkRes
         let Some(old) = find_per_diem(tx, *id)? else {
             continue;
         };
-        if !user.is_admin && old.user_id != user.id {
+        // A row this person may not see counts as not found.
+        if !can_view_per_diem(user, &old) {
             skipped += 1;
             continue;
         }
-        tx.execute("DELETE FROM per_diems WHERE id = ?1", [id])?;
-        tx.log(Change::deleted("per_diem", *id, &old.trip_purpose).before(&old))?;
-        tx.event_for(
-            "per_diem.deleted",
-            serde_json::json!({"id": id, "user_id": old.user_id}),
-            &Audience::new()
-                .user(old.user_id)
-                .or_can("view_all_time_entries"),
-        )?;
-        deleted += 1;
+        // The single door's steps; one bad row must not undo the rows already deleted.
+        match delete_per_diem(tx, user, *id) {
+            Ok(()) => deleted += 1,
+            Err(_) => skipped += 1,
+        }
     }
     Ok(BulkResult {
         updated: deleted,
@@ -1732,6 +1955,7 @@ pub fn bulk_status_per_diem(
     user: &User,
     ids: &[i64],
     status: Status,
+    reason: &str,
 ) -> Result<BulkResult> {
     if ids.is_empty() {
         return Err(Error::invalid("No per diem claims selected"));
@@ -1741,28 +1965,50 @@ pub fn bulk_status_per_diem(
         let Some(old) = find_per_diem(tx, *id)? else {
             continue;
         };
-        if !user.is_admin && old.user_id != user.id {
+        // A row this person may not see counts as not found.
+        if !can_view_per_diem(user, &old) {
             skipped += 1;
             continue;
         }
-        tx.execute(
-            "UPDATE per_diems SET status = ?1, updated_at = ?2 WHERE id = ?3",
-            params![status.as_str(), tx.now(), id],
-        )?;
-        let claim = get_per_diem(tx, *id)?;
-        tx.log(
-            Change::updated("per_diem", *id, &claim.trip_purpose)
-                .before(&old)
-                .after(&claim),
-        )?;
-        tx.event_for(
-            "per_diem.updated",
-            serde_json::json!({"id": id, "user_id": claim.user_id}),
-            &Audience::new()
-                .user(claim.user_id)
-                .or_can("view_all_time_entries"),
-        )?;
-        updated += 1;
+        let result = match status {
+            Status::Pending => {
+                if !can_edit_per_diem(user, &old) {
+                    Err(Error::forbidden())
+                } else {
+                    tx.execute(
+                        "UPDATE per_diems SET status = 'pending', updated_at = ?1 WHERE id = ?2",
+                        params![tx.now(), id],
+                    )?;
+                    let claim = get_per_diem(tx, *id)?;
+                    tx.log(
+                        Change::updated("per_diem", *id, &claim.trip_purpose)
+                            .before(&old)
+                            .after(&claim),
+                    )?;
+                    tx.event_for(
+                        "per_diem.updated",
+                        serde_json::json!({"id": id, "user_id": claim.user_id}),
+                        &Audience::new()
+                            .user(claim.user_id)
+                            .or_can("view_all_time_entries"),
+                    )?;
+                    Ok(())
+                }
+            }
+            Status::Approved => approve_per_diem(tx, user, *id, "").map(|_| ()),
+            Status::Rejected => reject_per_diem(tx, user, *id, reason).map(|_| ()),
+            Status::Reimbursed => {
+                if !user.is_admin {
+                    Err(Error::forbidden())
+                } else {
+                    mark_per_diem_reimbursed(tx, *id).map(|_| ())
+                }
+            }
+        };
+        match result {
+            Ok(()) => updated += 1,
+            Err(_) => skipped += 1,
+        }
     }
     Ok(BulkResult { updated, skipped })
 }
@@ -1838,6 +2084,7 @@ pub fn reject_per_diem(tx: &Tx, user: &User, id: i64, reason: &str) -> Result<Pe
 /// Old `DELETE /api/v1/per-diems/<id>`: the owner or an admin rejects the claim (status rejected).
 pub fn api_reject_per_diem(tx: &Tx, user: &User, id: i64) -> Result<PerDiem> {
     let old = editable_per_diem(tx, user, id)?;
+    remove_linked_expense(tx, old.expense_id, "per diem claim")?;
     tx.execute(
         "UPDATE per_diems SET status = 'rejected', updated_at = ?1 WHERE id = ?2",
         params![tx.now(), id],
@@ -2429,6 +2676,11 @@ pub fn create_expense_from_track(
     // The money of another person needs the right to see it.
     if old.user_id != user.id && !(user.is_admin && user.see_prices()) {
         return Err(Error::not_found("Track not found"));
+    }
+    if old.expense_id.is_some() {
+        return Err(Error::conflict(
+            "An expense was already created from this track.",
+        ));
     }
     if old.ended_at.is_none() {
         return Err(

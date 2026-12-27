@@ -18,7 +18,7 @@ export async function allRoutes(): Promise<MockRoute[]> {
 }
 
 async function api(routes: MockRoute[], req: IncomingMessage, res: ServerResponse) {
-  if (req.url?.startsWith("/api/v1/live")) {
+  if (req.url?.startsWith("/api/v1/live") || req.url?.startsWith("/api/v1/client-portal/live")) {
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
     res.write(": alive\n\n");
     return;

@@ -749,12 +749,12 @@ pub fn check_portal_password(r: &Reader, client_id: i64, password: &str) -> Resu
 
 /// The old `Client.find_portal_by_username`: an enabled portal client, by name in any case.
 pub fn find_portal_by_username(r: &Reader, username: &str) -> Result<Option<i64>> {
-    let name = username.trim().to_lowercase();
+    let name = username.trim();
     if name.is_empty() {
         return Ok(None);
     }
     Ok(r.query_row(
-        "SELECT id FROM clients WHERE portal_enabled = 1 AND lower(portal_username) = ?1",
+        "SELECT id FROM clients WHERE portal_enabled = 1 AND twb_lower(portal_username) = twb_lower(?1)",
         [name],
         |x| x.get(0),
     )

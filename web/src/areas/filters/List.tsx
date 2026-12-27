@@ -105,7 +105,17 @@ export default function FiltersPage() {
   const [deleting, setDeleting] = useState<SavedFilter | null>(null);
   const list = useQuery({
     queryKey: ["filters"],
-    queryFn: () => api.get<Page<SavedFilter>>(BASE, { per_page: 100, sort: "scope" }),
+    queryFn: async () => {
+      // Newest first, as the old screen listed them; every page of them.
+      const first = await api.get<Page<SavedFilter>>(BASE, { per_page: 100, sort: "-created_at" });
+      const items = [...first.items];
+      const pages = Math.ceil(first.total / 100);
+      for (let page = 2; page <= pages; page += 1) {
+        const next = await api.get<Page<SavedFilter>>(BASE, { per_page: 100, sort: "-created_at", page });
+        items.push(...next.items);
+      }
+      return { ...first, items };
+    },
   });
   useLive("saved_filter.", () => {
     void client.invalidateQueries({ queryKey: ["filters"] });

@@ -358,15 +358,18 @@ fn created(tx: &Tx, list: List, id: i64) -> Result<Line> {
 pub fn update(tx: &Tx, list: List, id: i64, input: &LineInput) -> Result<Line> {
     let old = line(tx, list, id)?;
     let text = |d: Option<Date>| d.map(|d| d.to_string());
+    let old_rate = || Some(serde_json::Value::String(old.hourly_rate.to_string()));
+    let rate = match &input.hourly_rate {
+        None | Some(serde_json::Value::Null) => old_rate(),
+        Some(serde_json::Value::String(s)) if s.trim().is_empty() => old_rate(),
+        Some(value) => Some(value.clone()),
+    };
     let merged = LineInput {
         user_id: Some(match input.user_id {
             Some(value) => value,
             None => old.user_id,
         }),
-        hourly_rate: input
-            .hourly_rate
-            .clone()
-            .or_else(|| Some(serde_json::Value::String(old.hourly_rate.to_string()))),
+        hourly_rate: rate,
         effective_from: input
             .effective_from
             .clone()

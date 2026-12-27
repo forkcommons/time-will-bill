@@ -62,6 +62,9 @@ struct InvoiceRow {
     amount_paid: Dec4,
     created_at: Instant,
     updated_at: Instant,
+    discount_percent: Dec4,
+    discount_amount: Dec4,
+    late_fee_amount: Dec4,
 }
 
 fn latest_invoice_id(r: &Reader, entity_id: i64) -> Result<Option<i64>> {
@@ -89,7 +92,9 @@ fn load_invoice(r: &Reader, id: i64) -> Result<InvoiceRow> {
                 subtotal, tax_rate, tax_amount, tax2_rate, tax2_amount, tax2_compound, total_amount,
                 client_id, client_name, client_email, client_address, buyer_snapshot, status,
                 payment_date, payment_method, payment_reference, payment_notes,
-                coalesce(payment_status, 'unpaid'), coalesce(amount_paid, 0), created_at, updated_at
+                coalesce(payment_status, 'unpaid'), coalesce(amount_paid, 0), created_at, updated_at,
+                coalesce(discount_percent, 0), coalesce(discount_amount, 0),
+                coalesce(late_fee_amount, 0)
          FROM invoices WHERE id = ?1",
         [id],
         |row| {
@@ -122,6 +127,9 @@ fn load_invoice(r: &Reader, id: i64) -> Result<InvoiceRow> {
                 amount_paid: row.get(25)?,
                 created_at: row.get(26)?,
                 updated_at: row.get(27)?,
+                discount_percent: row.get(28)?,
+                discount_amount: row.get(29)?,
+                late_fee_amount: row.get(30)?,
             })
         },
     )?)
@@ -291,6 +299,16 @@ fn template_html(r: &Reader, reference: &str) -> Result<Option<String>> {
     Ok(None)
 }
 
+/// `2.00`, `1.3333`: two decimals, more only when the number has them.
+fn quantity_text(q: Dec4) -> String {
+    let two = q.round_to(2).ok();
+    if two == Some(q) {
+        q.format(2).unwrap_or_else(|_| q.to_string())
+    } else {
+        q.to_string()
+    }
+}
+
 /// Build and return the preview PDF of a legal entity.
 pub async fn preview_pdf(c: &Ctx, entity_id: i64, template: Option<String>) -> Result<Response> {
     struct Data {
@@ -379,14 +397,16 @@ pub async fn preview_pdf(c: &Ctx, entity_id: i64, template: Option<String>) -> R
                 seller,
                 buyer,
             );
+            let decimals = twb_core::currency_decimals(&invoice.currency_code);
+            let money = |v: Dec4| v.format(decimals).unwrap_or_else(|_| v.to_string());
             doc.raw_number = Some(invoice.invoice_number.clone());
             doc.kind = BillKind::Invoice;
-            doc.issue_date = invoice.issue_date.to_string();
+            doc.issue_date = invoice.issue_date.format(&date_format);
             doc.issue_date_iso = Some(invoice.issue_date.to_string());
-            doc.due_date = invoice.due_date.map(|d| d.to_string());
+            doc.due_date = invoice.due_date.map(|d| d.format(&date_format));
             doc.due_date_iso = invoice.due_date.map(|d| d.to_string());
             doc.today_iso = Some(today.to_string());
-            doc.today = Some(today.to_string());
+            doc.today = Some(today.format(&date_format));
             doc.currency = invoice.currency_code.clone();
             doc.status = match invoice.status.as_str() {
                 "draft" => Some(BillStatus::Draft),
@@ -396,7 +416,7 @@ pub async fn preview_pdf(c: &Ctx, entity_id: i64, template: Option<String>) -> R
                 _ => None,
             };
             doc.payment_date_iso = invoice.payment_date.map(|d| d.to_string());
-            doc.payment_date = invoice.payment_date.map(|d| d.to_string());
+            doc.payment_date = invoice.payment_date.map(|d| d.format(&date_format));
             doc.payment_method = invoice.payment_method.clone();
             doc.payment_status = Some(invoice.payment_status.clone());
             doc.payment_reference = invoice.payment_reference.clone();
@@ -407,35 +427,67 @@ pub async fn preview_pdf(c: &Ctx, entity_id: i64, template: Option<String>) -> R
                 .into_iter()
                 .map(|item| BillLine {
                     description: item.description,
-                    quantity: Some(item.quantity.to_string()),
-                    unit_price: Some(item.unit_price.to_string()),
-                    amount: item.total_amount.to_string(),
+                    quantity: Some(quantity_text(item.quantity)),
+                    unit_price: Some(money(item.unit_price)),
+                    amount: money(item.total_amount),
                     kind: item.kind,
                     ..BillLine::default()
                 })
                 .collect();
-            doc.subtotal = Some(invoice.subtotal.to_string());
-            doc.tax_total = Some(invoice.tax_amount.to_string());
+            doc.subtotal = Some(money(invoice.subtotal));
+            // The discount of the bill: the stored amount, else worked out from the percent.
+            let discount = if !invoice.discount_amount.is_zero() {
+                invoice.discount_amount
+            } else if !invoice.discount_percent.is_zero() {
+                invoice
+                    .subtotal
+                    .mul_round(invoice.discount_percent, decimals)?
+                    .div_to(Dec4::from_int(100)?, decimals)?
+            } else {
+                Dec4::ZERO
+            };
+            if !discount.is_zero() {
+                doc.discount = Some(twb_pdf::AmountLine {
+                    label: None,
+                    amount: money(discount),
+                });
+            }
+            let tax = invoice.tax_amount.add(invoice.tax2_amount)?;
+            doc.tax_total = Some(money(tax));
             doc.taxes.push(TaxLine {
                 rate: Some(invoice.tax_rate.to_string()),
-                amount: invoice.tax_amount.to_string(),
+                amount: money(invoice.tax_amount),
                 ..TaxLine::default()
             });
             if let Some(rate2) = invoice.tax2_rate {
                 doc.taxes.push(TaxLine {
+                    label: Some(doc.labels.second_tax.clone()),
                     rate: Some(rate2.to_string()),
-                    amount: invoice.tax2_amount.to_string(),
+                    amount: money(invoice.tax2_amount),
                     compound: invoice.tax2_compound,
                     ..TaxLine::default()
                 });
             }
-            doc.total = invoice.total_amount.to_string();
-            let open = invoice.total_amount.sub(invoice.amount_paid)?;
-            doc.outstanding = Some(open.to_string());
+            doc.total = money(invoice.total_amount);
+            if !invoice.late_fee_amount.is_zero() {
+                doc.payments.push(twb_pdf::AmountLine {
+                    label: Some("Late fee".to_owned()),
+                    amount: money(invoice.late_fee_amount),
+                });
+            }
+            let open = invoice
+                .total_amount
+                .add(invoice.late_fee_amount)?
+                .sub(invoice.amount_paid)?;
+            doc.outstanding = Some(money(open));
             if !invoice.amount_paid.is_zero() {
                 doc.amount_paid = Some(twb_pdf::AmountLine {
                     label: None,
-                    amount: invoice.amount_paid.to_string(),
+                    amount: money(invoice.amount_paid),
+                });
+                doc.balance_due = Some(twb_pdf::AmountLine {
+                    label: None,
+                    amount: money(open),
                 });
             }
             doc.notes = invoice.notes.clone().filter(|n| !n.trim().is_empty());

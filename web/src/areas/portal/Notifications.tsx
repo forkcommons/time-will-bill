@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router";
-import { api, Badge, Button, Card, DateText, ErrorBox, Loading, PageHead, Row, Stack, Tabs, t, useLive, useToast } from "../../kit";
-import { NotificationTypeBadge, PortalNav, portalApi } from "./parts.tsx";
+import { api, Badge, Button, Card, DateText, ErrorBox, Loading, PageHead, Row, Stack, Tabs, t, useToast } from "../../kit";
+import { NotificationTypeBadge, PortalNav, portalApi, usePortalLive as useLive } from "./parts.tsx";
 import type { NotificationsReply } from "./types/index.ts";
 
 export default function PortalNotifications() {

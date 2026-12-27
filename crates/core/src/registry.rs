@@ -31,6 +31,8 @@ use crate::time::Date;
 pub enum Rule {
     Public(&'static str),
     SignedIn,
+    /// A signed-in person or a client of the client portal. The handler checks the client.
+    Client,
     Admin,
     Permission(&'static str),
     AnyPermission(&'static [&'static str]),
@@ -60,6 +62,8 @@ pub struct Need {
     /// An open door that never uses the session or an API key: every visitor gets the same reply
     /// as a person who is not signed in.
     pub(crate) no_session: bool,
+    /// This door is open to a client of the client portal. Every other door is closed to a client.
+    pub client: bool,
 }
 
 impl Need {
@@ -74,6 +78,7 @@ impl Need {
             idempotency: None,
             streamed_body: false,
             no_session: false,
+            client: false,
         }
     }
 
@@ -84,6 +89,21 @@ impl Need {
 
     pub const fn signed_in() -> Self {
         Self::new(Rule::SignedIn)
+    }
+
+    /// A client door: a signed-in person or a client of the client portal. Closed to clients
+    /// everywhere else, and opened here only.
+    pub const fn client() -> Self {
+        let mut need = Self::new(Rule::Client);
+        need.client = true;
+        need
+    }
+
+    /// Also lets a client of the client portal use this door (sign-out, the public portal doors,
+    /// the portal API with its client token).
+    pub const fn allows_client(mut self) -> Self {
+        self.client = true;
+        self
     }
 
     pub const fn admin() -> Self {

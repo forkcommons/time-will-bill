@@ -88,7 +88,7 @@ export default function EntryEditPage() {
             name: "source",
             label: t("Source"),
             type: "choice",
-            options: ["manual", "auto", "api", "agent", "template", "bulk"].map((s) => ({ value: s, label: s })),
+            options: ["manual", "auto", "api", "agent", "template", "bulk", "import", "toggl", "harvest"].map((s) => ({ value: s, label: s })),
           },
         ] as Field[])
       : []),

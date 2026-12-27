@@ -120,6 +120,9 @@ export default function GatewayCreate() {
         back={{ to: "/payment-gateways", label: t("Payment Gateways") }}
       />
       <Card>
+        <p>{t("If the program moves to a new web address, change the webhook address at Stripe, PayPal or Mollie in the provider's dashboard.")}</p>
+      </Card>
+      <Card>
         <Form
           fields={fields()}
           submitLabel={t("Save Gateway")}

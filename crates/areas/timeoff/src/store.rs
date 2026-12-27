@@ -7,8 +7,8 @@ use ts_rs::TS;
 use twb_core::rusqlite::{OptionalExtension, Row, params};
 use twb_core::serde_json::json;
 use twb_core::{
-    Change, Date, Dec4, Error, Filter, Instant, ListQuery, ListSpec, Page, Reader, Result, Tx,
-    User, list,
+    Audience, Change, Date, Dec4, Error, Filter, Instant, ListQuery, ListSpec, Page, Reader,
+    Result, Tx, User, list,
 };
 
 use crate::holidays;
@@ -617,9 +617,12 @@ pub fn create_request(tx: &Tx, user: &User, new: NewRequest) -> Result<TimeOffRe
         )
         .after(&created),
     )?;
-    tx.event(
+    tx.event_for(
         "time_off.request.created",
         json!({"id": id, "user_id": user.id, "status": status.as_str()}),
+        &Audience::new()
+            .user(user.id)
+            .or_can("view_all_time_entries"),
     )?;
     Ok(created)
 }
@@ -673,13 +676,13 @@ pub fn review_request(
     } else {
         "time_off.request.rejected"
     };
-    tx.event(
+    tx.event_for(
         event,
         json!({"id": request_id, "user_id": after.user_id, "reviewer_id": reviewer.id}),
+        &Audience::new()
+            .user(after.user_id)
+            .or_can("view_all_time_entries"),
     )?;
-    if approve {
-        crate::attendance::sync_time_off_request(tx, request_id)?;
-    }
     Ok(after)
 }
 
@@ -710,15 +713,11 @@ pub fn cancel_request(tx: &Tx, actor: &User, request_id: i64) -> Result<TimeOffR
             Error::invalid("This request cannot be cancelled")
         });
     }
-    let was_approved = old.status == TimeOffRequestStatus::Approved;
     let now = tx.now();
     tx.execute(
         "UPDATE time_off_requests SET status = 'cancelled', updated_at = ?1 WHERE id = ?2",
         params![now, request_id],
     )?;
-    if was_approved {
-        crate::attendance::remove_time_off_attendance(tx, request_id)?;
-    }
     let after = get_request(tx, request_id)?;
     let label = format!(
         "{} {} - {}",
@@ -735,9 +734,12 @@ pub fn cancel_request(tx: &Tx, actor: &User, request_id: i64) -> Result<TimeOffR
             .before(&old)
             .after(&after),
     )?;
-    tx.event(
+    tx.event_for(
         "time_off.request.cancelled",
         json!({"id": request_id, "user_id": after.user_id, "actor_id": actor.id}),
+        &Audience::new()
+            .user(after.user_id)
+            .or_can("view_all_time_entries"),
     )?;
     Ok(after)
 }
@@ -771,9 +773,12 @@ pub fn delete_request(tx: &Tx, actor: &User, request_id: i64) -> Result<()> {
         old.end_date
     );
     tx.log(Change::deleted("time_off_request", request_id, &label).before(&old))?;
-    tx.event(
+    tx.event_for(
         "time_off.request.deleted",
         json!({"id": request_id, "user_id": old.user_id}),
+        &Audience::new()
+            .user(old.user_id)
+            .or_can("view_all_time_entries"),
     )?;
     Ok(())
 }
@@ -784,13 +789,70 @@ fn balance_parts(ent: &Entitlement, requests: &[UsedRequest], as_of: Date) -> Re
     rules::balance(ent, requests, as_of)
 }
 
+/// A request that crosses a year boundary charges each year its own workdays' share of the
+/// hours, so that the days in January count in January's year.
+fn split_request_hours(
+    start: Date,
+    end: Date,
+    start_half: bool,
+    end_half: bool,
+    hours: Dec4,
+    holidays: &HashSet<Date>,
+) -> Result<Vec<(Date, Dec4)>> {
+    if start.year() == end.year() {
+        return Ok(vec![(start, hours)]);
+    }
+    let total_halves = rules::request_halves(start, end, start_half, end_half, holidays);
+    if total_halves <= 0 {
+        return Ok(vec![(start, hours)]);
+    }
+    let mut portions: Vec<(Date, i64)> = Vec::new();
+    for year in start.year()..=end.year() {
+        let year_start = Date::new(year, 1, 1)?;
+        let year_end = Date::new(year, 12, 31)?;
+        let portion_start = if year_start < start {
+            start
+        } else {
+            year_start
+        };
+        let portion_end = if year_end > end { end } else { year_end };
+        let halves = rules::request_halves(
+            portion_start,
+            portion_end,
+            start_half && portion_start == start,
+            end_half && portion_end == end,
+            holidays,
+        );
+        if halves > 0 {
+            portions.push((portion_start, halves));
+        }
+    }
+    let mut out: Vec<(Date, Dec4)> = Vec::new();
+    let mut assigned = Dec4::ZERO;
+    let count = portions.len();
+    for (index, (portion_start, halves)) in portions.into_iter().enumerate() {
+        let portion_hours = if index + 1 == count {
+            hours.sub(assigned)?
+        } else {
+            let share = hours
+                .mul_round(Dec4::from_int(halves)?, 4)?
+                .div_to(Dec4::from_int(total_halves)?, 2)?;
+            assigned = assigned.add(share)?;
+            share
+        };
+        out.push((portion_start, portion_hours));
+    }
+    Ok(out)
+}
+
 /// The leave balance of a person on a date (old `get_leave_balance`, with accrual and carry-over).
 pub fn balances(r: &Reader, user_id: i64, as_of: Date) -> Result<Vec<Balance>> {
     let types = list_leave_types(r, true)?;
     let year = as_of.year();
     let from = Date::new(year - 1, 1, 1)?;
     let mut q = r.prepare(
-        "SELECT leave_type_id, start_date, requested_hours FROM time_off_requests
+        "SELECT leave_type_id, start_date, end_date, start_half_day, end_half_day, requested_hours
+         FROM time_off_requests
          WHERE user_id = ?1 AND status = 'approved' AND requested_hours IS NOT NULL
            AND start_date >= ?2 AND start_date <= ?3",
     )?;
@@ -798,17 +860,30 @@ pub fn balances(r: &Reader, user_id: i64, as_of: Date) -> Result<Vec<Balance>> {
         Ok((
             row.get::<_, i64>(0)?,
             row.get::<_, Date>(1)?,
-            row.get::<_, Dec4>(2)?,
+            row.get::<_, Date>(2)?,
+            row.get::<_, bool>(3)?,
+            row.get::<_, bool>(4)?,
+            row.get::<_, Dec4>(5)?,
         ))
     })?;
     let mut by_type: std::collections::HashMap<i64, Vec<UsedRequest>> =
         std::collections::HashMap::new();
     for row in rows {
-        let (leave_type_id, start_date, requested_hours) = row?;
-        by_type.entry(leave_type_id).or_default().push(UsedRequest {
+        let (leave_type_id, start_date, end_date, start_half, end_half, requested_hours) = row?;
+        let holidays = holiday_days(r, start_date, end_date)?;
+        for (portion_start, portion_hours) in split_request_hours(
             start_date,
+            end_date,
+            start_half,
+            end_half,
             requested_hours,
-        });
+            &holidays,
+        )? {
+            by_type.entry(leave_type_id).or_default().push(UsedRequest {
+                start_date: portion_start,
+                requested_hours: portion_hours,
+            });
+        }
     }
     let mut out = Vec::new();
     for lt in types {

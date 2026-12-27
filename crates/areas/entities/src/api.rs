@@ -299,7 +299,11 @@ pub async fn update_entity(
                     .before(&entity)
                     .after(&new),
             )?;
-            let _ = tx.event("billing_entity.updated", json!({"id": id}));
+            let _ = tx.event_for(
+                "billing_entity.updated",
+                json!({"id": id}),
+                &twb_core::Audience::new().permission("manage_settings"),
+            );
             let mut record = entity_record(tx, id)?;
             record.warnings = warnings;
             Ok(record)
@@ -340,7 +344,7 @@ pub async fn get_logo(c: Ctx, Path(id): Path<i64>) -> Result<Response> {
     c.app.files().download(&path, name).await
 }
 
-const LOGO_ERROR: &str = "Logo must be a PNG, JPG, GIF or WebP image";
+const LOGO_ERROR: &str = "Logo must be a PNG or JPG image";
 
 /// `POST /api/v1/legal-entities/{id}/logo`: upload a logo (multipart field `logo`).
 pub async fn upload_logo(c: Ctx, Path(id): Path<i64>, upload: Upload) -> Result<Json<Value>> {
@@ -354,6 +358,8 @@ pub async fn upload_logo(c: Ctx, Path(id): Path<i64>, upload: Upload) -> Result<
     if crate::rules::logo_extension(&file.name).is_none() {
         return Err(Error::field("logo", LOGO_ERROR));
     }
+    // Refuse a missing entity before a file is stored, and remove the file if the write fails.
+    c.read(move |r| store::get_entity(r, id)).await?;
     let stored = c
         .app
         .files()
@@ -366,13 +372,20 @@ pub async fn upload_logo(c: Ctx, Path(id): Path<i64>, upload: Upload) -> Result<
         .await
         .map_err(|_| Error::field("logo", LOGO_ERROR))?;
     let path = stored.path.clone();
-    let entity = c
+    let cleanup = path.clone();
+    let result = c
         .write(move |tx| {
             let entity = store::get_entity(tx, id)?;
             store::set_entity_logo(tx, &entity, Some(&path))
         })
-        .await?;
-    Ok(Json(json!({"billing_entity": entity})))
+        .await;
+    match result {
+        Ok(entity) => Ok(Json(json!({"billing_entity": entity}))),
+        Err(e) => {
+            let _ = c.app.files().delete(&cleanup).await;
+            Err(e)
+        }
+    }
 }
 
 /// `DELETE /api/v1/legal-entities/{id}/logo`: drop the current logo (the file stays for old invoices).
@@ -891,27 +904,42 @@ pub async fn number_preview(
     let printed = query.printed.unwrap_or_default();
     let payload = c
         .read(move |r| {
+            let scope = user.scope(r)?;
+            if let Some(id) = client_id
+                && !scope.allows_client(id)
+            {
+                return Err(Error::not_found("Client not found"));
+            }
+            if let Some(id) = client_entity_id
+                && let Some(owner) = numbering::client_entity_owner(r, id)?
+                && !scope.allows_client(owner)
+            {
+                return Err(Error::not_found("Client not found"));
+            }
             let invoice = match invoice_id {
                 Some(id) => {
-                    let owner: Option<i64> = r
+                    let owner: Option<(i64, Option<i64>)> = r
                         .query_row(
-                            "SELECT created_by FROM invoices WHERE id = ?1",
+                            "SELECT created_by, client_id FROM invoices WHERE id = ?1",
                             [id],
-                            |row| row.get(0),
+                            |row| Ok((row.get(0)?, row.get(1)?)),
                         )
                         .optional()?;
-                    let Some(owner) = owner else {
+                    let Some((owner, invoice_client)) = owner else {
                         return Err(Error::not_found("Invoice not found"));
                     };
-                    if !user.is_admin && owner != user.id {
-                        return Err(Error::forbidden());
+                    if !user.is_admin
+                        && (owner != user.id
+                            || invoice_client.is_some_and(|c| !scope.allows_client(c)))
+                    {
+                        return Err(Error::not_found("Invoice not found"));
                     }
                     numbering::invoice_number_by_id(r, id)?
                 }
                 None => None,
             };
             let client_id = client_id.or_else(|| invoice.as_ref().and_then(|i| i.client_id));
-            numbering::number_preview_payload(
+            let mut payload = numbering::number_preview_payload(
                 r,
                 Some(entity_id),
                 client_id,
@@ -921,7 +949,26 @@ pub async fn number_preview(
                 invoice.as_ref(),
                 &number,
                 &printed,
-            )
+            )?;
+            // A typed number that belongs to another person's hidden invoice is not shown.
+            if let Some(typed) = payload.get_mut("typed").and_then(Value::as_object_mut)
+                && typed.get("taken").is_some_and(|v| !v.is_null())
+                && !user.is_admin
+            {
+                let visible: i64 = r.query_row(
+                    &format!(
+                        "SELECT count(*) FROM invoices WHERE invoice_number = ?1
+                           AND (created_by = ?2 OR {})",
+                        scope.clients("client_id")
+                    ),
+                    twb_core::rusqlite::params![number.trim(), user.id],
+                    |row| row.get(0),
+                )?;
+                if visible == 0 {
+                    typed.insert("taken".to_owned(), Value::Null);
+                }
+            }
+            Ok(payload)
         })
         .await?;
     Ok(Json(payload))

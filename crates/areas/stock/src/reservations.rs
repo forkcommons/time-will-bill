@@ -388,6 +388,25 @@ pub fn cancel_quote_reservations(tx: &Tx, quote_id: i64) -> Result<usize> {
     Ok(count)
 }
 
+/// Cancel every active reservation of an invoice (a draft cancelled or deleted, or a credit note
+/// cancelling the bill). Returns how many were cancelled.
+pub fn cancel_invoice_reservations(tx: &Tx, invoice_id: i64) -> Result<usize> {
+    expire_overdue(tx)?;
+    let ids: Vec<i64> = {
+        let mut q = tx.prepare(
+            "SELECT id FROM stock_reservations WHERE reservation_type = 'invoice' AND reservation_id = ?1
+             AND status = 'reserved' ORDER BY id",
+        )?;
+        let rows = q.query_map([invoice_id], |x| x.get(0))?;
+        rows.collect::<twb_core::rusqlite::Result<_>>()?
+    };
+    let count = ids.len();
+    for id in ids {
+        cancel(tx, id)?;
+    }
+    Ok(count)
+}
+
 /// Reserve the stock lines of a quote that is sent, when the office turned that on.
 pub fn reserve_quote_on_send(tx: &Tx, quote_id: i64, reserved_by: i64) -> Result<Vec<String>> {
     expire_overdue(tx)?;
@@ -666,7 +685,18 @@ pub fn reduce_for_invoice(tx: &Tx, invoice_id: i64, actor_id: Option<i64>) -> Re
         })?;
         rows.collect::<twb_core::rusqlite::Result<_>>()?
     };
-    for (_item_id, description, quantity, stock_item_id, warehouse_id, unit_cost) in items {
+    for (item_id, description, quantity, stock_item_id, warehouse_id, unit_cost) in items {
+        let marker = format!("invoice_line:{item_id}");
+        // Stock is taken once: a bill sent and then paid must not take it twice.
+        let already: bool = tx.query_row(
+            "SELECT EXISTS (SELECT 1 FROM stock_movements WHERE movement_type = 'sale'
+               AND reference_type = 'invoice' AND reference_id = ?1 AND notes = ?2)",
+            params![invoice_id, marker],
+            |x| x.get(0),
+        )?;
+        if already {
+            continue;
+        }
         let Some(actor) = actor else {
             warnings.push(format!(
                 "Could not reduce stock for item {description}: no person to record the movement"
@@ -683,6 +713,7 @@ pub fn reduce_for_invoice(tx: &Tx, invoice_id: i64, actor_id: Option<i64>) -> Re
             input.reference_type = Some("invoice".to_owned());
             input.reference_id = Some(invoice_id);
             input.unit_cost = unit_cost;
+            input.notes = Some(marker.clone());
             input.reason = Some(format!("Invoice {number}"));
             record(tx, input)?;
             Ok(())
@@ -706,7 +737,17 @@ pub fn reduce_for_invoice(tx: &Tx, invoice_id: i64, actor_id: Option<i64>) -> Re
         })?;
         rows.collect::<twb_core::rusqlite::Result<_>>()?
     };
-    for (_id, name, quantity, stock_item_id, unit_cost) in goods {
+    for (id, name, quantity, stock_item_id, unit_cost) in goods {
+        let marker = format!("invoice_extra_good:{id}");
+        let already: bool = tx.query_row(
+            "SELECT EXISTS (SELECT 1 FROM stock_movements WHERE movement_type = 'sale'
+               AND reference_type = 'invoice_extra_good' AND reference_id = ?1 AND notes = ?2)",
+            params![invoice_id, marker],
+            |x| x.get(0),
+        )?;
+        if already {
+            continue;
+        }
         let Some(actor) = actor else {
             warnings.push(format!(
                 "Could not reduce stock for extra good {name}: no person to record the movement"
@@ -741,6 +782,7 @@ pub fn reduce_for_invoice(tx: &Tx, invoice_id: i64, actor_id: Option<i64>) -> Re
             input.reference_type = Some("invoice_extra_good".to_owned());
             input.reference_id = Some(invoice_id);
             input.unit_cost = unit_cost;
+            input.notes = Some(marker.clone());
             input.reason = Some(format!("Invoice {number} extra good: {name}"));
             record(tx, input)?;
             Ok(())

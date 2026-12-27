@@ -1177,23 +1177,18 @@ pub async fn layout_preview(c: Ctx, Json(input): Json<PreviewInput>) -> Result<R
 // Client portal quotes
 // ---------------------------------------------------------------------------
 
-fn portal_client(c: &Ctx) -> Result<(User, i64)> {
-    let user = c.user()?.as_ref().clone();
-    if !(user.client_portal_enabled && user.client_id.is_some()) {
-        return Err(Error::forbidden());
-    }
-    let client_id = user.client_id.unwrap_or(0);
-    Ok((user, client_id))
+fn portal_client(c: &Ctx) -> Result<i64> {
+    c.portal_client_id()
 }
 
 pub async fn portal_list(c: Ctx) -> Result<Json<Value>> {
-    let (_user, client_id) = portal_client(&c)?;
+    let client_id = portal_client(&c)?;
     let quotes = c.read(move |r| store::of_client(r, client_id)).await?;
     Ok(Json(json!({"quotes": quotes})))
 }
 
 pub async fn portal_get(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
-    let (_user, client_id) = portal_client(&c)?;
+    let client_id = portal_client(&c)?;
     let (quote, attachments) = c
         .read(move |r| {
             let quote = store::visible_to_client(r, client_id, id)?;
@@ -1208,7 +1203,7 @@ pub async fn portal_get(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
 }
 
 pub async fn portal_accept(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
-    let (_user, client_id) = portal_client(&c)?;
+    let client_id = portal_client(&c)?;
     let quote = c
         .write(move |tx| {
             let quote = store::visible_to_client(tx, client_id, id)?;
@@ -1235,7 +1230,7 @@ pub async fn portal_sign(
     Path(id): Path<i64>,
     Json(input): Json<SignInput>,
 ) -> Result<Json<Value>> {
-    let (_user, client_id) = portal_client(&c)?;
+    let client_id = portal_client(&c)?;
     let signature = input.signature_data.unwrap_or_default();
     if !signature.trim().starts_with("data:image/png;base64,") {
         return Err(Error::field(
@@ -1299,7 +1294,7 @@ pub async fn portal_reject(
     Path(id): Path<i64>,
     Json(input): Json<RejectInput>,
 ) -> Result<Json<Value>> {
-    let (_user, client_id) = portal_client(&c)?;
+    let client_id = portal_client(&c)?;
     let reason = input.reason;
     let quote = c
         .write(move |tx| {

@@ -171,7 +171,7 @@ pub fn spent_between(
     let marks = vec!["?"; keys.len()].join(", ");
     let sql = format!(
         "SELECT coalesce(sum(amount + coalesce(tax_amount, 0)), 0) FROM expenses
-         WHERE lower(category) IN ({marks}) AND status IN ('approved', 'reimbursed')
+         WHERE twb_lower(category) IN ({marks}) AND status IN ('approved', 'reimbursed')
            AND expense_date >= ? AND expense_date <= ?"
     );
     let mut values: Vec<Sql> = keys.into_iter().map(Sql::Text).collect();
@@ -235,7 +235,7 @@ pub fn find_by_key(r: &Reader, value: &str) -> Result<Option<ExpenseCategory>> {
     }
     let by_code: Option<ExpenseCategory> = r
         .query_row(
-            &format!("SELECT {COLUMNS} FROM expense_categories WHERE lower(code) = ?1 ORDER BY id LIMIT 1"),
+            &format!("SELECT {COLUMNS} FROM expense_categories WHERE twb_lower(code) = twb_lower(?1) ORDER BY id LIMIT 1"),
             [&key],
             read_category,
         )
@@ -245,7 +245,7 @@ pub fn find_by_key(r: &Reader, value: &str) -> Result<Option<ExpenseCategory>> {
     }
     Ok(r.query_row(
         &format!(
-            "SELECT {COLUMNS} FROM expense_categories WHERE lower(name) = ?1 ORDER BY id LIMIT 1"
+            "SELECT {COLUMNS} FROM expense_categories WHERE twb_lower(name) = twb_lower(?1) ORDER BY id LIMIT 1"
         ),
         [&key],
         read_category,
@@ -331,7 +331,7 @@ pub fn link_from_input(
 fn check_unique(r: &Reader, values: &CategoryValues, except_id: Option<i64>) -> Result<()> {
     let except = except_id.unwrap_or(0);
     let name_taken: bool = r.query_row(
-        "SELECT count(*) > 0 FROM expense_categories WHERE lower(name) = lower(?1) AND id <> ?2",
+        "SELECT count(*) > 0 FROM expense_categories WHERE twb_lower(name) = twb_lower(?1) AND id <> ?2",
         params![values.name, except],
         |row| row.get(0),
     )?;
@@ -343,7 +343,7 @@ fn check_unique(r: &Reader, values: &CategoryValues, except_id: Option<i64>) -> 
     }
     if let Some(code) = &values.code {
         let code_taken: bool = r.query_row(
-            "SELECT count(*) > 0 FROM expense_categories WHERE lower(code) = lower(?1) AND id <> ?2",
+            "SELECT count(*) > 0 FROM expense_categories WHERE twb_lower(code) = twb_lower(?1) AND id <> ?2",
             params![code, except],
             |row| row.get(0),
         )?;

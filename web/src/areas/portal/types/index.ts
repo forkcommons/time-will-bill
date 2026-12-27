@@ -34,6 +34,7 @@ export type { PortalLink } from "./PortalLink.ts";
 export type { PortalNotification } from "./PortalNotification.ts";
 export type { PortalProfile } from "./PortalProfile.ts";
 export type { PortalProject } from "./PortalProject.ts";
+export type { PortalSettings } from "./PortalSettings.ts";
 export type { PortalTimeEntry } from "./PortalTimeEntry.ts";
 export type { ProjectCommentsReply } from "./ProjectCommentsReply.ts";
 export type { ProjectHours } from "./ProjectHours.ts";

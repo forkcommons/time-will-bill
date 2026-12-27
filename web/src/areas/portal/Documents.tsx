@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { api, Card, Data, DateText, ErrorBox, Loading, PageHead, Stack, t, useLive } from "../../kit";
-import { PortalNav, portalApi } from "./parts.tsx";
+import { api, Card, Data, DateText, ErrorBox, Loading, PageHead, Stack, t } from "../../kit";
+import { PortalNav, portalApi, usePortalLive as useLive } from "./parts.tsx";
 import type { DocumentsReply } from "./types/index.ts";
 
 function sizeText(bytes: number): string {

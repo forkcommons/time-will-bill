@@ -11,6 +11,7 @@ pub mod api;
 pub mod checkout;
 pub mod mollie;
 pub mod paypal;
+pub mod providers;
 pub mod rules;
 pub mod store;
 pub mod stripe;
@@ -20,6 +21,7 @@ use twb_core::{Area, Need, Setting};
 const MODULE: &str = "payment_gateways";
 
 pub fn area() -> Area {
+    providers::register();
     Area::new("onlinepay")
         .settings(&[
             Setting::bool("ui_show_payment_gateways", true, "Show Payment Gateways").person(),

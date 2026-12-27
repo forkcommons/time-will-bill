@@ -2345,7 +2345,13 @@ pub async fn share_revoke(
 }
 
 /// Old `/csp-report`: browsers post Content-Security-Policy violations without a session.
-pub async fn csp_report(Json(payload): Json<Value>) -> Result<StatusCode> {
+/// One address may send 60 a minute.
+pub async fn csp_report(c: Ctx, Json(payload): Json<Value>) -> Result<StatusCode> {
+    let ip = c.ip;
+    c.read(move |r| twb_core::auth::check_csp_limit(r, ip))
+        .await?;
+    c.write(move |tx| twb_core::auth::record_csp_report(tx, ip))
+        .await?;
     let report = payload.get("csp-report").unwrap_or(&payload);
     if let Some(map) = report.as_object() {
         let part = |key: &str| map.get(key).and_then(|v| v.as_str()).unwrap_or("?");

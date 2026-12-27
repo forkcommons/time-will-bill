@@ -34,6 +34,7 @@ export default function Gps() {
   const [active, setActive] = useState(false);
   const [distanceKm, setDistanceKm] = useState<number | null>(null);
   const [distanceMiles, setDistanceMiles] = useState<number | null>(null);
+  const [made, setMade] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
@@ -50,6 +51,7 @@ export default function Gps() {
       setActive(true);
       setDistanceKm(null);
       setDistanceMiles(null);
+      setMade(false);
       setMessage(t("GPS tracking started"));
     } catch (e) {
       setError(e instanceof Error ? e.message : t("Something went wrong. Please try again."));
@@ -96,6 +98,7 @@ export default function Gps() {
         project_id: project?.value ?? null,
         rate_per_km: rate.trim() === "" ? null : rate,
       });
+      setMade(true);
       setMessage(t("Expense created: #{id}", { id: reply.expense.id }));
     } catch (e) {
       setError(e instanceof Error ? e.message : t("Something went wrong. Please try again."));
@@ -123,7 +126,7 @@ export default function Gps() {
           <Row>
             <Button onClick={() => void addPoint()} disabled={!active}>{t("Add Point")}</Button>
             <Button onClick={() => void stop()} disabled={!active}>{t("Stop")}</Button>
-            <Button onClick={() => void makeExpense()} disabled={active || trackId === null}>
+            <Button onClick={() => void makeExpense()} disabled={active || trackId === null || made}>
               {t("Create Expense from Track")}
             </Button>
           </Row>

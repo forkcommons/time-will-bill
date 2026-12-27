@@ -314,8 +314,10 @@ impl ExpenseFilter {
                     .replace('_', "\\_")
             );
             clauses.push(
-                "(e.title LIKE ? ESCAPE '\\' OR e.description LIKE ? ESCAPE '\\'
-                  OR e.vendor LIKE ? ESCAPE '\\' OR e.notes LIKE ? ESCAPE '\\')"
+                "(twb_lower(e.title) LIKE twb_lower(?) ESCAPE '\\'
+                  OR twb_lower(coalesce(e.description, '')) LIKE twb_lower(?) ESCAPE '\\'
+                  OR twb_lower(coalesce(e.vendor, '')) LIKE twb_lower(?) ESCAPE '\\'
+                  OR twb_lower(coalesce(e.notes, '')) LIKE twb_lower(?) ESCAPE '\\')"
                     .to_owned(),
             );
             for _ in 0..4 {
@@ -704,6 +706,13 @@ pub fn set_status(tx: &Tx, old: &Expense, status: Status) -> Result<Expense> {
         Change::updated("expense", old.id, &expense.title)
             .before(old)
             .after(&expense),
+    )?;
+    tx.event_for(
+        "expense.updated",
+        twb_core::serde_json::json!({"id": old.id}),
+        &Audience::new()
+            .user(old.user_id)
+            .or_can("view_all_time_entries"),
     )?;
     Ok(expense)
 }

@@ -3,13 +3,15 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "react-router";
 import {
   api, Button, Card, ConfirmDelete, DateText, Dialog, EmptyState, ErrorBox, Form, LinkButton, Loading, Money, PageHead, Row,
-  Stack, t, useToast,
+  Stack, t, useMe, useToast,
 } from "../../kit";
 import { usePeople, useProject } from "./parts.tsx";
 import type { RateOverride } from "./types/index.ts";
 
 function RateDialog({ projectId, rate, people, onClose }: { projectId: number; rate?: RateOverride; people: { id: number; name: string }[]; onClose: () => void }) {
   const client = useQueryClient();
+  const me = useMe();
+  const seePrices = me.user.is_admin || me.permissions.includes("see_prices");
   const toast = useToast();
   return (
     <Dialog open title={rate ? t("Edit Rate Override") : t("Add Rate Override")} onClose={onClose}>
@@ -21,7 +23,7 @@ function RateDialog({ projectId, rate, people, onClose }: { projectId: number; r
             type: "choice",
             options: [{ value: "", label: t("Everyone") }, ...people.map((p) => ({ value: String(p.id), label: p.name }))],
           },
-          { name: "hourly_rate", label: t("Hourly Rate"), type: "money", required: true },
+          { name: "hourly_rate", label: t("Hourly Rate"), type: "money", required: seePrices },
           { name: "effective_from", label: t("Effective From"), type: "date" },
           { name: "effective_to", label: t("Effective To"), type: "date" },
         ]}
