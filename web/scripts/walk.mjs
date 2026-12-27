@@ -226,7 +226,8 @@ async function checkButtons(page, path, way) {
     const label = next.text || next.name || `button ${next.i}`;
     if (next.disabled) {
       // A pager arrow at its end is its own reason.
-      if (!next.reason && !/^(previous|next|‹|›|←|→|↑|↓|<|>)/i.test(label)) failures.push(`${way} ${path}: button "${label}" is switched off without a reason`);
+      // A button that says it is working ("Creating...") is its own reason.
+      if (!next.reason && !/(\.\.\.|…)$/.test(label) && !/^(previous|next|‹|›|←|→|↑|↓|<|>)/i.test(label)) failures.push(`${way} ${path}: button "${label}" is switched off without a reason`);
       continue;
     }
     // A module preset (it has a description as its title) switches parts off for the whole office.
@@ -484,7 +485,9 @@ const REFUSED = [
   [409, /^\/api\/v1\/weekly-goals$/, /already exists/],
   [409, /^\/api\/v1\/focus-sessions\/start$/, /already exists/],
   [400, /^\/api\/v1\/timer\/(pause|stop)$/, /No active timer/],
-  [409, /^\/api\/v1\/timer\/resume\/\d+$/, /already have an active timer/],
+  [409, /^\/api\/v1\/timer\/(start|resume\/\d+)$/, /already have an active timer/],
+  [400, /^\/api\/v1\/workday\/(end|break\/start)$/, /No active workday|Start work before/],
+  [409, /^\/api\/chat\/channels\/\d+\/leave$/, /only admin/],
   [400, /^\/api\/v1\/roles$/, /name is required/],
   [400, /^\/api\/v1\/timer\/start$/, /project or client must be selected/],
   [400, /^\/api\/v1\/timesheet\/copy$/, /no entries/],
