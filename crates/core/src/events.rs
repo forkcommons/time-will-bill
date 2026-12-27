@@ -93,7 +93,7 @@ pub(crate) enum Signal {
 
 /// Whether this person is told. `None`: the session is over, the stream must end.
 pub(crate) fn may_hear(r: &Reader, token: &str, signal: Option<&Signal>) -> Result<Option<bool>> {
-    let Some((user, _)) = auth::session_user(r, token)? else {
+    let Some((user, _, _)) = auth::session_user(r, token)? else {
         return Ok(None);
     };
     let must_change: bool = r.query_row(

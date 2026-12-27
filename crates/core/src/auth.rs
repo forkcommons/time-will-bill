@@ -148,27 +148,36 @@ pub fn end_sessions(tx: &Tx, user_id: i64, keep: Option<&str>) -> Result<()> {
     Ok(())
 }
 
-/// user, password mark, last seen, expires, password hash, active, portal only.
-type SessionRow = (i64, String, Instant, Instant, Option<String>, bool, bool);
+/// user, password mark, last seen, expires, password hash, active, portal only, created.
+type SessionRow = (
+    i64,
+    String,
+    Instant,
+    Instant,
+    Option<String>,
+    bool,
+    bool,
+    Instant,
+);
 
-/// The person of a session, and whether "last seen" is due to be written.
-pub(crate) fn session_user(r: &Reader, token: &str) -> Result<Option<(User, bool)>> {
+/// The person of a session, whether "last seen" is due to be written, and when the session started.
+pub(crate) fn session_user(r: &Reader, token: &str) -> Result<Option<(User, bool, Instant)>> {
     let row: Option<SessionRow> = r
         .query_row(
-            "SELECT s.user_id, s.password_mark, s.last_seen_at, s.expires_at, u.password_hash, u.is_active, u.portal_only
+            "SELECT s.user_id, s.password_mark, s.last_seen_at, s.expires_at, u.password_hash, u.is_active, u.portal_only, s.created_at
              FROM core_sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?1",
             [sha256(token)],
-            |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?, x.get(3)?, x.get(4)?, x.get(5)?, x.get(6)?)),
+            |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?, x.get(3)?, x.get(4)?, x.get(5)?, x.get(6)?, x.get(7)?)),
         )
         .optional()?;
-    let Some((user_id, mark, seen, expires, hash, active, portal_only)) = row else {
+    let Some((user_id, mark, seen, expires, hash, active, portal_only, created)) = row else {
         return Ok(None);
     };
     let now = r.now();
     if !active || portal_only || expires <= now || mark != password_mark(hash.as_deref()) {
         return Ok(None);
     }
-    Ok(User::load(r, user_id)?.map(|u| (u, now.seconds_since(seen) > 300)))
+    Ok(User::load(r, user_id)?.map(|u| (u, now.seconds_since(seen) > 300, created)))
 }
 
 pub(crate) fn touch_session(tx: &Tx, token: &str, user_id: i64) -> Result<()> {

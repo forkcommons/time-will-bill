@@ -75,8 +75,8 @@ export function mock(): MockRoute[] {
       restore_code: null, enter_again: [],
     })],
     ["POST", "/api/v1/backups/secret-key", ({ body }) => {
-      const password = String((body as { password?: string } | null)?.password ?? "");
-      if (!password) return problem(400, "The password is not right.", { fields: { password: "The password is not right." } });
+      const sent = (body as { password?: string } | null)?.password;
+      if (sent !== undefined && !String(sent)) return problem(400, "The password is not right.", { fields: { password: "The password is not right." } });
       const bytes = new Uint8Array(32).map((_, i) => (i + 1) % 256);
       let binary = "";
       bytes.forEach((b) => { binary += String.fromCharCode(b); });

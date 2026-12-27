@@ -84,4 +84,4 @@ F12901,setting:otel_exporter_otlp_endpoint;test:twb-monitoring::otel_export_send
 F12902,setting:otel_exporter_otlp_token;test:twb-monitoring::otlp_connection_and_auth_header_follow_the_old_rules,
 F12903,setting:otel_metrics_export_interval_ms;test:twb-monitoring::otel_export_sends_metrics_and_spans_to_the_stand_in,
 F12904,setting:sentry_dsn;test:twb-monitoring::sentry_sends_error_reports_to_the_stand_in;screen:/settings/monitoring,
-F12905,setting:sentry_traces_rate;screen:/settings/monitoring,"stored and shown; the request hook is in place but Sentry request transactions are not built"
+F12905,setting:sentry_traces_rate;screen:/settings/monitoring;test:twb-monitoring::sentry_samples_request_transactions_with_the_office_rate,"sampled HTTP request transactions in Sentry envelopes, as the old traces_sample_rate"

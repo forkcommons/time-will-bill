@@ -5,10 +5,11 @@
 //! tools/services/sentry/SOURCE.md). Errors wait in `monitoring_errors` until they are sent;
 //! the export job and `shutdown` flush them. Off by default: with no DSN nothing is stored.
 
+use rand::RngCore;
 use rusqlite::params;
 use serde_json::{Value, json};
 use twb_core::http::Request;
-use twb_core::{App, Error, Instant, Reader, Result};
+use twb_core::{App, Dec4, Error, Instant, Reader, Result};
 
 use crate::otel::{app_version, deployment_environment, get_trace_context_for_logs, send_observed};
 use crate::rules;
@@ -155,12 +156,20 @@ pub fn build_event(
 /// The envelope bytes: header line, item header line, event JSON, each on its own line.
 pub fn build_envelope(dsn: &Dsn, sent_at: Instant, event: &Value) -> Result<Vec<u8>> {
     let event_bytes = serde_json::to_vec(event)?;
-    let header = json!({
+    let mut header = json!({
         "dsn": dsn.raw,
         "sdk": {"name": "twb-monitoring", "version": app_version()},
         "sent_at": sent_at.to_string()
     });
-    let item_header = json!({"type": "event", "length": event_bytes.len()});
+    if let Some(event_id) = event.get("event_id").and_then(Value::as_str) {
+        header["event_id"] = json!(event_id);
+    }
+    let item_type = if event.get("type").and_then(Value::as_str) == Some("transaction") {
+        "transaction"
+    } else {
+        "event"
+    };
+    let item_header = json!({"type": item_type, "length": event_bytes.len()});
     let mut envelope = Vec::new();
     envelope.extend_from_slice(header.to_string().as_bytes());
     envelope.push(b'\n');
@@ -206,6 +215,94 @@ pub async fn capture_error(
             tx.execute(
                 "INSERT INTO monitoring_errors (event_id, payload, created_at) VALUES (?1, ?2, ?3)",
                 params![event_id, payload, now],
+            )?;
+            Ok(tx.last_insert_rowid())
+        })
+        .await?;
+    Ok(Some(id))
+}
+
+/// The Sentry transaction of one finished HTTP request, sampled with `sentry_traces_rate` as the
+/// old `sentry_sdk.init(traces_sample_rate=..)` did. Only the method, route pattern and status go
+/// in: never an address with an id, the query or the person. Without a Sentry address or with the
+/// rate at zero nothing is stored.
+pub async fn capture_transaction(
+    app: &App,
+    method: &str,
+    route: &str,
+    status: u16,
+    duration_seconds: f64,
+) -> Result<Option<i64>> {
+    let config = app
+        .read(|r| {
+            Ok((
+                configured(r)?,
+                deployment_environment(r)?,
+                r.setting::<Dec4>("sentry_traces_rate")?,
+            ))
+        })
+        .await?;
+    if config.0.is_none() {
+        return Ok(None);
+    }
+    let threshold = config.2.raw().clamp(0, 10_000) as u32;
+    if threshold == 0 {
+        return Ok(None);
+    }
+    if threshold < 10_000 && (rand::thread_rng().next_u32() % 10_000) >= threshold {
+        return Ok(None);
+    }
+    let now = app.now().unix() as f64;
+    let start = (now - duration_seconds.max(0.0)).max(0.0);
+    let event_id = new_event_id();
+    let trace = get_trace_context_for_logs();
+    let trace_id = trace
+        .get("trace_id")
+        .cloned()
+        .unwrap_or_else(|| store::random_hex(16));
+    let span_id = trace
+        .get("span_id")
+        .cloned()
+        .unwrap_or_else(|| store::random_hex(8));
+    let name = format!("{method} {route}");
+    let status_text = match status {
+        200..=399 => "ok",
+        400..=499 => "invalid_argument",
+        _ => "internal_error",
+    };
+    let event = json!({
+        "event_id": event_id,
+        "timestamp": now,
+        "start_timestamp": start,
+        "platform": "rust",
+        "type": "transaction",
+        "transaction": name,
+        "transaction_info": {"source": "route"},
+        "release": app_version(),
+        "environment": config.1,
+        "contexts": {
+            "trace": {
+                "op": "http.server",
+                "description": name,
+                "trace_id": trace_id,
+                "span_id": span_id,
+                "status": status_text,
+            }
+        },
+        "spans": [],
+        "tags": {
+            "http.method": method,
+            "http.route": route,
+            "http.status_code": status.to_string(),
+        },
+        "sdk": {"name": "twb-monitoring", "version": app_version()},
+    });
+    let payload = event.to_string();
+    let id = app
+        .write(move |tx| {
+            tx.execute(
+                "INSERT INTO monitoring_errors (event_id, payload, created_at) VALUES (?1, ?2, ?3)",
+                params![event_id, payload, Instant::from_unix(now as i64)],
             )?;
             Ok(tx.last_insert_rowid())
         })
@@ -338,7 +435,9 @@ pub async fn flush(app: &App) -> Result<usize> {
 /// Counts the errors that are waiting.
 pub fn pending_count(c: &Reader) -> Result<i64> {
     Ok(c.query_row(
-        "SELECT count(*) FROM monitoring_errors WHERE sent_at IS NULL AND given_up_at IS NULL",
+        "SELECT count(*) FROM monitoring_errors
+         WHERE sent_at IS NULL AND given_up_at IS NULL
+           AND coalesce(json_extract(payload, '$.type'), '') <> 'transaction'",
         [],
         |x| x.get(0),
     )?)

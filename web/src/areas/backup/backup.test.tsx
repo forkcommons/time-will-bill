@@ -7,19 +7,29 @@ import Backups from "./Backups.tsx";
 import Restore from "./Restore.tsx";
 import { mock } from "./mock.ts";
 import { ToastProvider } from "../../kit/overlay.tsx";
+import { MeContext, type Me } from "../../kit/me.ts";
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
 
-const show = (element: React.ReactNode) => {
+const localAdmin: Me = {
+  user: { id: 1, username: "admin", name: "Admin", is_admin: true, has_password: true, auth_provider: "local" },
+  permissions: ["manage_backups", "manage_settings"],
+  modules: ["backup"],
+  settings: {},
+};
+
+const show = (element: React.ReactNode, me: Me = localAdmin) => {
   vi.stubGlobal("fetch", mockFetch(mock()));
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <ToastProvider>
-        <RouterProvider router={createMemoryRouter([{ path: "*", element }])} />
-      </ToastProvider>
+      <MeContext.Provider value={me}>
+        <ToastProvider>
+          <RouterProvider router={createMemoryRouter([{ path: "*", element }])} />
+        </ToastProvider>
+      </MeContext.Provider>
     </QueryClientProvider>,
   );
 };
@@ -96,4 +106,23 @@ it("offers the old key file or going on without it when the key is another one",
   expect(await screen.findByText("This backup was made with another secret key")).toBeTruthy();
   expect(screen.getByText(/The second step of sign-in and the stored keys of services will not work/)).toBeTruthy();
   expect(screen.getByText(/The second step of sign-in: authenticator app codes/)).toBeTruthy();
+});
+
+it("downloads the secret key without a local password after a fresh company sign-in", async () => {
+  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  Object.defineProperty(URL, "createObjectURL", { value: () => "blob:mock", configurable: true });
+  Object.defineProperty(URL, "revokeObjectURL", { value: () => {}, configurable: true });
+  const companyAdmin: Me = {
+    user: { id: 1, username: "admin", name: "Admin", is_admin: true, has_password: false, auth_provider: "oidc" },
+    permissions: ["manage_backups", "manage_settings"],
+    modules: ["backup"],
+    settings: {},
+  };
+  show(<Backups />, companyAdmin);
+  expect(await screen.findByText(/Your office signs in with company sign-in/)).toBeTruthy();
+  expect(screen.queryByLabelText(/Your password/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Download secret.key" }));
+  expect(await screen.findByText("secret.key downloaded. Keep it in another place.")).toBeTruthy();
+  expect(click).toHaveBeenCalled();
+  click.mockRestore();
 });

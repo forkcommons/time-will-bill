@@ -378,6 +378,9 @@ fn validate_envelope(body: &[u8], problems: &mut Vec<String>) {
     {
         problems.push("envelope header needs sent_at as RFC 3339 UTC".into());
     }
+    if !header["event_id"].as_str().is_some_and(|t| is_hex(t, 32)) {
+        problems.push("envelope header needs event_id as 32 lowercase hex".into());
+    }
     let Some(item_text) = lines.next() else {
         problems.push("envelope has no item header".into());
         return;
@@ -389,8 +392,9 @@ fn validate_envelope(body: &[u8], problems: &mut Vec<String>) {
             return;
         }
     };
-    if item["type"] != "event" {
-        problems.push("item type must be event".into());
+    let item_type = item["type"].as_str().unwrap_or("");
+    if item_type != "event" && item_type != "transaction" {
+        problems.push("item type must be event or transaction".into());
     }
     let Some(length) = item["length"].as_u64() else {
         problems.push("item length must be an integer".into());
@@ -414,6 +418,36 @@ fn validate_envelope(body: &[u8], problems: &mut Vec<String>) {
             return;
         }
     };
+    if item_type == "transaction" {
+        if event["type"] != "transaction" {
+            problems.push("transaction payload type must be transaction".into());
+        }
+        if !event["event_id"].as_str().is_some_and(|t| is_hex(t, 32)) {
+            problems.push("transaction event_id must be 32 lowercase hex letters".into());
+        }
+        for key in ["timestamp", "start_timestamp"] {
+            if !event[key].is_string() && !event[key].is_number() {
+                problems.push(format!("transaction {key} must be a time"));
+            }
+        }
+        if !event["transaction"].is_string() {
+            problems.push("transaction name must be a string".into());
+        }
+        if event["transaction_info"]["source"] != "route" {
+            problems.push("transaction_info.source must be route".into());
+        }
+        let trace = &event["contexts"]["trace"];
+        if !trace["trace_id"].as_str().is_some_and(|t| is_hex(t, 32)) {
+            problems.push("transaction contexts.trace.trace_id must be 32 hex".into());
+        }
+        if !trace["span_id"].as_str().is_some_and(|t| is_hex(t, 16)) {
+            problems.push("transaction contexts.trace.span_id must be 16 hex".into());
+        }
+        if !trace["op"].is_string() || !trace["status"].is_string() {
+            problems.push("transaction contexts.trace needs op and status".into());
+        }
+        return;
+    }
     if !event["event_id"].as_str().is_some_and(|t| is_hex(t, 32)) {
         problems.push("event_id must be 32 lowercase hex letters".into());
     }
@@ -2047,4 +2081,52 @@ async fn an_unfinished_span_is_not_exported() {
     assert_eq!(span["name"], "in.flight");
     assert_eq!(span["startTimeUnixNano"], "1772618400000000000");
     assert_eq!(span["endTimeUnixNano"], "1772618401000000000");
+}
+
+#[tokio::test]
+async fn sentry_samples_request_transactions_with_the_office_rate() {
+    let app = TestApp::new(vec![twb_monitoring::area(), probes_area()]).await;
+    let admin = app.admin().await;
+    let standin = StandIn::start(&app, None).await;
+    set(
+        &app,
+        "sentry_dsn",
+        "https://publickey:s3cret@sentry.example/42",
+    )
+    .await;
+
+    // Rate zero: no transaction for a request.
+    set(&app, "sentry_traces_rate", "0").await;
+    assert_eq!(admin.get("/api/v1/things/123").await.status, 200);
+    assert_eq!(sentry::flush(&app.app).await.expect("flush"), 0);
+
+    // Rate one: the request becomes one transaction in an envelope of item type transaction.
+    set(&app, "sentry_traces_rate", "1").await;
+    assert_eq!(admin.get("/api/v1/things/456").await.status, 200);
+    assert_eq!(app.read(sentry::pending_count).await, 0);
+    assert_eq!(sentry::flush(&app.app).await.expect("flush"), 1);
+    standin.assert_clean();
+    let saw = standin
+        .seen()
+        .into_iter()
+        .find(|s| s.path == "/api/42/envelope/")
+        .expect("envelope");
+    let text = String::from_utf8_lossy(&saw.body).into_owned();
+    let mut lines = text.split('\n');
+    let header: Value = serde_json::from_str(lines.next().unwrap()).unwrap();
+    assert!(header["event_id"].is_string(), "{header}");
+    let item: Value = serde_json::from_str(lines.next().unwrap()).unwrap();
+    assert_eq!(item["type"], "transaction");
+    let payload: Value = serde_json::from_str(lines.next().unwrap()).unwrap();
+    assert_eq!(payload["type"], "transaction");
+    assert_eq!(payload["transaction"], "GET /api/v1/things/{id}");
+    assert_eq!(payload["transaction_info"]["source"], "route");
+    assert_eq!(payload["contexts"]["trace"]["op"], "http.server");
+    assert_eq!(payload["tags"]["http.method"], "GET");
+    assert_eq!(payload["tags"]["http.route"], "/api/v1/things/{id}");
+    assert_eq!(payload["tags"]["http.status_code"], "200");
+    assert!(payload["start_timestamp"].is_number());
+    assert!(payload["timestamp"].is_number());
+    assert!(!text.contains("456"), "no person path id: {text}");
+    assert!(!text.contains(&admin.username), "no person name: {text}");
 }

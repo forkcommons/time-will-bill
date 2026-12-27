@@ -1051,3 +1051,69 @@ async fn an_unreadable_free_space_stops_the_action() {
     ));
     assert!(err.is_err());
 }
+
+#[tokio::test]
+async fn a_company_sign_in_office_downloads_the_secret_key_after_a_fresh_sign_in() {
+    let sign_in = twb_core::Area::new("sign_in_method").settings(&[twb_core::Setting::text(
+        "auth_method",
+        "oidc",
+        "Sign-in method",
+    )]);
+    let app = TestApp::new(vec![twb_backup::area(), twb_users::area(), sign_in]).await;
+    let admin = app.admin().await;
+    let id = admin.user_id;
+    let hash = twb_core::auth::hash_password("a-test-password").unwrap();
+    app.write(move |tx| {
+        tx.execute(
+            "UPDATE users SET password_hash = ?1, auth_provider = 'local' WHERE id = ?2",
+            (hash, id),
+        )?;
+        Ok(())
+    })
+    .await;
+    // The account signed in at 10:00 through the company sign-in.
+    let first_token = app
+        .write(move |tx| twb_core::auth::create_session(tx, id, false))
+        .await;
+    let signed_in = app
+        .anonymous()
+        .with_header(
+            "cookie",
+            format!("{}={first_token}", twb_core::auth::SESSION_COOKIE),
+        )
+        .with_header("x-twb", "1");
+
+    // Ten minutes later the old sign-in is not fresh: the local password does not open the door.
+    app.set_now("2026-03-04T10:10:00Z");
+    let stale = signed_in
+        .post(
+            "/api/v1/backups/secret-key",
+            json!({"password": "a-test-password"}),
+        )
+        .await;
+    assert_eq!(stale.status, 403, "{}", stale.json);
+    assert_eq!(stale.json["code"], "fresh_sign_in_required");
+    assert!(!stale.json["content_base64"].is_string());
+
+    // A fresh sign-in at that moment works without a password.
+    let token = app
+        .write(move |tx| twb_core::auth::create_session(tx, id, false))
+        .await;
+    let fresh = app
+        .anonymous()
+        .with_header(
+            "cookie",
+            format!("{}={token}", twb_core::auth::SESSION_COOKIE),
+        )
+        .with_header("x-twb", "1");
+    let ok = fresh.post("/api/v1/backups/secret-key", json!({})).await;
+    assert_eq!(ok.status, 200, "{}", ok.json);
+    assert_eq!(ok.json["filename"], "secret.key");
+    assert!(ok.json["content_base64"].is_string());
+
+    // Five minutes after the sign-in it is too old again.
+    app.set_now("2026-03-04T10:16:00Z");
+    let old = fresh.post("/api/v1/backups/secret-key", json!({})).await;
+    assert_eq!(old.status, 403, "{}", old.json);
+    assert_eq!(old.json["code"], "fresh_sign_in_required");
+}

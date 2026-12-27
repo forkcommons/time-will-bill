@@ -52,6 +52,8 @@ pub struct Ctx {
     pub key_id: Option<i64>,
     /// True when an API key or an OAuth access token called this route (not a browser session).
     pub via_key: bool,
+    /// When the browser session of this request started. `None` for an API key.
+    pub session_created_at: Option<crate::Instant>,
     /// The reply keys that this door keeps visible to a person without `see_prices`.
     pub shows: &'static [&'static str],
     /// The price and cost keys that this door still takes from a person without `see_prices` or `see_costs`.
@@ -469,7 +471,7 @@ struct Door {
 enum Who {
     Nobody,
     BadKey,
-    Cookie(Box<User>, Option<String>),
+    Cookie(Box<User>, Option<String>, crate::Instant),
     Key(Box<auth::KeyUser>),
 }
 
@@ -544,8 +546,8 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
                     None => Who::BadKey,
                 },
                 (None, Some(token)) => match auth::session_user(r, token)? {
-                    Some((user, touch)) => {
-                        Who::Cookie(Box::new(user), touch.then(|| token.clone()))
+                    Some((user, touch, created)) => {
+                        Who::Cookie(Box::new(user), touch.then(|| token.clone()), created)
                     }
                     None => Who::Nobody,
                 },
@@ -559,7 +561,7 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
             let address: String = r.setting("app_base_url")?;
             let https = cookie_https(trusted, forwarded_https, &address, &host_header);
             let person = match &who {
-                Who::Cookie(user, _) => Some(user.id),
+                Who::Cookie(user, _, _) => Some(user.id),
                 Who::Key(key) => Some(key.user.id),
                 _ => None,
             };
@@ -594,7 +596,7 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
                         let required = r.registry().settings.contains_key("require_2fa_for_admins")
                             && r.setting::<bool>("require_2fa_for_admins")?;
                         let admin = match &who {
-                            Who::Cookie(u, _) => u.is_admin,
+                            Who::Cookie(u, _, _) => u.is_admin,
                             Who::Key(k) => k.user.is_admin,
                             _ => false,
                         };
@@ -616,6 +618,10 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
         })
         .await?;
 
+    let session_created_at = match &who {
+        Who::Cookie(_, _, created) => Some(*created),
+        _ => None,
+    };
     let (user, key_id, via_key): (Option<Arc<User>>, Option<i64>, bool) = match who {
         Who::Nobody => (None, None, false),
         // A public route may have its own kind of key.
@@ -627,7 +633,7 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
                 "This API key is not valid.",
             ));
         }
-        Who::Cookie(user, touch) => {
+        Who::Cookie(user, touch, _) => {
             let change = !matches!(
                 *request.method(),
                 Method::GET | Method::HEAD | Method::OPTIONS
@@ -863,6 +869,7 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
         path: request.uri().path().to_owned(),
         key_id,
         via_key,
+        session_created_at,
         shows: need.shows,
         takes: need.takes,
     };

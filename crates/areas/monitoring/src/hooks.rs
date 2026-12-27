@@ -14,7 +14,16 @@ fn after_request(app: &App, info: RequestInfo) -> HookFuture {
             info.status,
             info.duration_seconds,
         )
+        .await?;
+        crate::sentry::capture_transaction(
+            &app,
+            &info.method,
+            &info.route,
+            info.status,
+            info.duration_seconds,
+        )
         .await
+        .map(|_| ())
     })
 }
 
