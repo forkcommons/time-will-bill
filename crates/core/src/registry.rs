@@ -57,6 +57,9 @@ pub struct Need {
     pub idempotency: Option<&'static str>,
     /// No 20 MB body limit. The handler reads the body itself and limits it.
     pub(crate) streamed_body: bool,
+    /// An open door that never uses the session or an API key: every visitor gets the same reply
+    /// as a person who is not signed in.
+    pub(crate) no_session: bool,
 }
 
 impl Need {
@@ -70,6 +73,7 @@ impl Need {
             takes: &[],
             idempotency: None,
             streamed_body: false,
+            no_session: false,
         }
     }
 
@@ -140,6 +144,13 @@ impl Need {
     /// The handler reads the body itself (streaming to disk), so the router does not stop it at 20 MB.
     pub const fn streamed_body(mut self) -> Self {
         self.streamed_body = true;
+        self
+    }
+
+    /// An open door that is read without the session: a signed-in visitor sees exactly what a
+    /// visitor without a session sees. Only for doors that are open to the public.
+    pub const fn without_session(mut self) -> Self {
+        self.no_session = true;
         self
     }
 }
@@ -907,6 +918,12 @@ impl Registry {
             if !route.need.shows.is_empty() && matches!(route.need.rule, Rule::Public(_)) {
                 errors.push(format!(
                     "{area}: {} {} is public and cannot show prices",
+                    route.method, route.path
+                ));
+            }
+            if route.need.no_session && !matches!(route.need.rule, Rule::Public(_)) {
+                errors.push(format!(
+                    "{area}: {} {} is read without the session but is not public",
                     route.method, route.path
                 ));
             }

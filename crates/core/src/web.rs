@@ -492,6 +492,13 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
     let local = is_local(peer, headers);
     let key = api_key(headers);
     let session = cookie(headers, auth::SESSION_COOKIE);
+    // A door read without the session: a signed-in visitor is nobody on it, so the reply is the
+    // same as for a visitor who is not signed in.
+    let (key, session) = if need.no_session {
+        (None, None)
+    } else {
+        (key, session)
+    };
     // Every line of the header: each proxy may add one of its own.
     let forwarded_for = headers
         .get_all("x-forwarded-for")
