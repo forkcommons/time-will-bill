@@ -257,13 +257,13 @@ async fn the_currency_is_the_projects_then_the_clients_then_the_offices() {
 }
 
 #[tokio::test]
-async fn a_saved_price_counts_and_is_rounded_half_up_as_a_bill_line() {
+async fn a_saved_price_counts_and_keeps_its_decimals() {
     let (app, ann) = world().await;
     let q = query(ann, "2026-03-04");
     let got = app
         .read(move |r| entry_rate(r, Some(m("12.345")), &q))
         .await;
-    assert_eq!(got, Some(m("12.35")));
+    assert_eq!(got, Some(m("12.345")));
     let live = app.read(move |r| entry_rate(r, None, &q)).await;
     assert_eq!(live, Some(m("50")));
 }
