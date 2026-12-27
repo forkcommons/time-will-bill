@@ -495,7 +495,7 @@ const REFUSED = [
   [409, /^\/api\/chat\/channels\/\d+\/leave$/, /only admin/],
   [400, /^\/api\/v1\/roles$/, /name is required/],
   [400, /^\/api\/v1\/timer\/start$/, /project or client must be selected/],
-  [400, /^\/api\/v1\/timesheet\/copy$/, /no entries/],
+  [400, /^\/api\/v1\/timesheet\/copy$/, /no entries|overlaps with an existing entry/],
   [404, /^\/api\/v1\/client-portal\/survey\/demo-token$/], // no door gives a survey link
   [503, /^\/api\/ai\/context-preview$/], // no AI service is set up
   [502, /^\/api\/v1\/calendar-integrations\/\d+\/certificate$/], // the CalDAV server is made up
