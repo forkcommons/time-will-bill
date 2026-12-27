@@ -767,3 +767,105 @@ async fn a_signed_in_guest_sees_a_shared_link_exactly_as_a_guest_without_a_sessi
     assert_eq!(admin.status, 200, "{}", admin.json);
     assert_eq!(admin.json, guest.json);
 }
+
+#[tokio::test]
+async fn projects_preview_uses_the_members_scope_and_time_rights() {
+    let w = world().await;
+    let reply = w
+        .bob
+        .post(
+            &format!("{BASE}/preview"),
+            json!({"config": {"data_source": "projects"}}),
+        )
+        .await;
+    assert_eq!(reply.status, 200, "{}", reply.json);
+    assert_eq!(reply.json["data"]["data"], json!([]));
+    // The administrator still sees every project and all hours.
+    let admin = w
+        .admin
+        .post(
+            &format!("{BASE}/preview"),
+            json!({"config": {"data_source": "projects"}}),
+        )
+        .await;
+    assert_eq!(admin.status, 200, "{}", admin.json);
+    let rows = admin.json["data"]["data"].as_array().cloned().unwrap();
+    assert_eq!(rows.len(), 2);
+    let website = rows.iter().find(|r| r["name"] == "Website").unwrap();
+    assert_eq!(website["total_hours"], json!(3));
+}
+
+#[tokio::test]
+async fn a_share_link_shows_prices_only_when_its_maker_may_see_prices() {
+    let w = world().await;
+    let bob_id = w.bob_id;
+    w.app
+        .write(move |tx| {
+            let now = tx.now();
+            tx.execute(
+                "INSERT INTO expenses (user_id, project_id, client_id, title, category, amount, tax_amount,
+                     currency_code, status, expense_date, created_at, updated_at)
+                 VALUES (?1, ?2, (SELECT client_id FROM projects WHERE id = ?2), 'Bob paper', 'office', ?3, 0,
+                     'EUR', 'approved', '2026-03-03', ?4, ?4)",
+                twb_core::rusqlite::params![bob_id, w.p1, twb_core::Dec4::parse("10")?, now],
+            )?;
+            Ok(())
+        })
+        .await;
+    let saved = save_view(
+        &w.bob,
+        json!({
+            "name": "Bob expenses",
+            "config": {"data_source": "expenses", "filters": {"start_date": "2026-03-01", "end_date": "2026-03-05"}}
+        }),
+    )
+    .await;
+    assert_eq!(saved.0, 200, "{}", saved.1);
+    let view_id = saved.1["view_id"].as_i64().expect("view id");
+    let own = w.bob.get(&format!("{BASE}/{view_id}/data")).await;
+    assert_eq!(own.status, 200, "{}", own.json);
+    assert_eq!(own.json["data"][0]["amount"], Value::Null);
+    let share = w
+        .bob
+        .post(
+            &format!("{BASE}/{view_id}/share"),
+            json!({"expiry": "never"}),
+        )
+        .await;
+    assert_eq!(share.status, 201, "{}", share.json);
+    let token = share.json["link"]["token"]
+        .as_str()
+        .expect("token")
+        .to_owned();
+    let anon = w
+        .app
+        .anonymous()
+        .get(&format!("/api/v1/reports/shared/{token}/data"))
+        .await;
+    assert_eq!(anon.status, 200, "{}", anon.json);
+    assert_eq!(anon.json["data"][0]["amount"], Value::Null);
+    assert_eq!(anon.json["summary"]["total_amount"], Value::Null);
+    // The maker's own scope: bob has no created projects, so a projects view is empty too.
+    let projects = save_view(
+        &w.bob,
+        json!({"name": "Bob projects", "config": {"data_source": "projects"}}),
+    )
+    .await;
+    assert_eq!(projects.0, 200, "{}", projects.1);
+    let projects_id = projects.1["view_id"].as_i64().unwrap();
+    let share_projects = w
+        .bob
+        .post(
+            &format!("{BASE}/{projects_id}/share"),
+            json!({"expiry": "never"}),
+        )
+        .await;
+    let token2 = share_projects.json["link"]["token"].as_str().unwrap();
+    let anon2 = w
+        .app
+        .anonymous()
+        .get(&format!("/api/v1/reports/shared/{token2}/data"))
+        .await;
+    assert_eq!(anon2.status, 200, "{}", anon2.json);
+    assert_eq!(anon2.json["data"], json!([]));
+}

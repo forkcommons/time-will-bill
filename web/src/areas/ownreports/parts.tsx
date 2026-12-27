@@ -350,6 +350,9 @@ export function ShareDialog({
     <Dialog open={open} title={t("Share Report")} onClose={onClose} wide>
       <Stack gap="small">
         {viewName && <p><Data>{viewName}</Data></p>}
+        <p className="help">
+          {t("Anyone with this link sees what you may see at the moment the link is opened: prices only when you may see prices, costs only when you may see costs, and rows only in your scope.")}
+        </p>
         <Form
           fields={fields}
           values={{ expiry: "never", password: "" }}

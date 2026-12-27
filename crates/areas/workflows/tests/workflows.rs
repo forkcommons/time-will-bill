@@ -53,6 +53,17 @@ async fn create_rule(who: &Client, body: Value) -> i64 {
     reply.json["workflow"]["id"].as_i64().unwrap()
 }
 
+async fn project_rate(app: &TestApp, project: i64) -> Option<twb_core::Dec4> {
+    app.read(move |r| {
+        Ok(r.query_row(
+            "SELECT hourly_rate FROM projects WHERE id = ?1",
+            [project],
+            |x| x.get::<_, Option<twb_core::Dec4>>(0),
+        )?)
+    })
+    .await
+}
+
 #[tokio::test]
 async fn workflow_rule_api_keeps_the_old_shapes_and_access() {
     let app = app().await;
@@ -621,7 +632,7 @@ async fn actions_run_with_the_rights_of_the_owner_and_every_run_is_logged() {
 }
 
 #[tokio::test]
-async fn unsafe_or_missing_webhook_urls_do_not_fail_the_action() {
+async fn unsafe_or_missing_webhook_urls_fail_the_action() {
     let app = app().await;
     let admin = app.admin().await;
     let id = create_rule(
@@ -641,12 +652,14 @@ async fn unsafe_or_missing_webhook_urls_do_not_fail_the_action() {
         .await;
     assert_eq!(reply.status, 200, "{}", reply.json);
     // The safe test payload never forwards the result of an action, only success.
-    assert_eq!(reply.json["success"], true);
+    assert_eq!(reply.json["success"], false);
+    assert_eq!(reply.json["message"], "Some actions failed");
     assert_eq!(
         reply.json["results"][0]["action"],
         json!({"type": "webhook"})
     );
-    assert_eq!(reply.json["results"][0]["success"], true);
+    assert_eq!(reply.json["results"][0]["success"], false);
+    assert_eq!(reply.json["results"][1]["success"], false);
     let run: Value = app
         .read(move |r| {
             let text: String = r.query_row(
@@ -657,14 +670,10 @@ async fn unsafe_or_missing_webhook_urls_do_not_fail_the_action() {
             Ok(serde_json::from_str(&text).unwrap_or(Value::Null))
         })
         .await;
-    assert_eq!(
-        run[0]["result"],
-        json!({"sent": false, "error": "missing url"})
-    );
-    assert_eq!(
-        run[1]["result"],
-        json!({"sent": false, "error": "unsafe url"})
-    );
+    assert_eq!(run[0]["success"], false);
+    assert_eq!(run[0]["error"], "Action execution failed");
+    assert_eq!(run[1]["success"], false);
+    assert_eq!(run[1]["error"], "Action execution failed");
 }
 
 #[tokio::test]
@@ -1011,4 +1020,313 @@ async fn a_dry_try_checks_the_draft_rule_and_changes_nothing() {
     assert_eq!(after_entries, before_entries);
     assert_eq!(after_runs, before_runs);
     assert_eq!(app.mails().await.len(), 0);
+}
+
+#[tokio::test]
+async fn a_rule_stores_no_hidden_price_from_text_actions() {
+    let app = app().await;
+    let member = app
+        .with_permissions(&[
+            "create_projects",
+            "edit_own_projects",
+            "create_time_entries",
+            "view_own_projects",
+        ])
+        .await;
+    let member_id = member.user_id;
+    let project = app
+        .write(move |tx| {
+            let now = tx.now();
+            tx.execute(
+                "INSERT INTO clients (name, status, created_by, created_at, updated_at)
+                 VALUES ('Own client', 'active', ?1, ?2, ?2)",
+                twb_core::rusqlite::params![member_id, now],
+            )?;
+            let client = tx.last_insert_rowid();
+            tx.execute(
+                "INSERT INTO projects (name, client_id, billable, status, created_by, created_at, updated_at)
+                 VALUES ('Own project', ?1, 1, 'active', ?2, ?3, ?3)",
+                twb_core::rusqlite::params![client, member_id, now],
+            )?;
+            Ok(tx.last_insert_rowid())
+        })
+        .await;
+    let actions = json!([{"type": "update_project", "project_id": project, "updates": {"hourly_rate": "250"}}]).to_string();
+    let rule = member
+        .post(
+            WORKFLOWS,
+            json!({
+                "name": "Set hidden price",
+                "trigger_type": "task_status_change",
+                "actions": actions,
+                "enabled": true
+            }),
+        )
+        .await;
+    assert_eq!(rule.status, 201, "{}", rule.json);
+    let stored = rule.json["workflow"]["actions"][0]["updates"].clone();
+    assert!(
+        stored.get("hourly_rate").is_none(),
+        "the hidden price stayed in the stored rule: {stored}"
+    );
+    let id = rule.json["workflow"]["id"].as_i64().unwrap();
+    let test = member
+        .post(
+            &format!("{WORKFLOWS}/{id}/test"),
+            json!({"event": {"type": "task_status_change", "data": {}}}),
+        )
+        .await;
+    assert_eq!(test.status, 200, "{}", test.json);
+    let rate: Option<twb_core::Dec4> = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT hourly_rate FROM projects WHERE id = ?1",
+                [project],
+                |x| x.get(0),
+            )?)
+        })
+        .await;
+    assert_eq!(rate, None);
+}
+
+#[tokio::test]
+async fn a_rule_sets_a_price_only_while_its_owner_may_see_prices() {
+    let app = app().await;
+    let owner = app
+        .with_permissions(&[
+            "create_projects",
+            "edit_own_projects",
+            "view_own_projects",
+            "see_prices",
+        ])
+        .await;
+    let owner_id = owner.user_id;
+    let project = app
+        .write(move |tx| {
+            let now = tx.now();
+            tx.execute(
+                "INSERT INTO clients (name, status, created_by, created_at, updated_at)
+                 VALUES ('Own client', 'active', ?1, ?2, ?2)",
+                twb_core::rusqlite::params![owner_id, now],
+            )?;
+            let client = tx.last_insert_rowid();
+            tx.execute(
+                "INSERT INTO projects (name, client_id, billable, status, created_by, created_at, updated_at)
+                 VALUES ('Priced project', ?1, 1, 'active', ?2, ?3, ?3)",
+                twb_core::rusqlite::params![client, owner_id, now],
+            )?;
+            Ok(tx.last_insert_rowid())
+        })
+        .await;
+    let id = create_rule(
+        &owner,
+        json!({
+            "name": "Set price",
+            "trigger_type": "manual",
+            "actions": [{"type": "update_project", "project_id": project, "updates": {"hourly_rate": "250"}}]
+        }),
+    )
+    .await;
+    // The owner may see prices now: the price is stored.
+    let test = owner
+        .post(&format!("{WORKFLOWS}/{id}/test"), json!({}))
+        .await;
+    assert_eq!(test.json["success"], true, "{}", test.json);
+    assert_eq!(
+        project_rate(&app, project).await,
+        Some(twb_core::Dec4::parse("250").unwrap())
+    );
+    // Take the price right away: a later run no longer sets the price.
+    let name: String = app
+        .read(move |r| {
+            Ok(
+                r.query_row("SELECT role FROM users WHERE id = ?1", [owner_id], |x| {
+                    x.get(0)
+                })?,
+            )
+        })
+        .await;
+    app.write(move |tx| {
+        tx.execute(
+            "DELETE FROM role_permissions WHERE role_id = (SELECT id FROM roles WHERE name = ?1)
+                 AND permission_id = (SELECT id FROM permissions WHERE name = 'see_prices')",
+            [name],
+        )?;
+        Ok(())
+    })
+    .await;
+    let test = owner
+        .post(&format!("{WORKFLOWS}/{id}/test"), json!({}))
+        .await;
+    assert_eq!(test.json["success"], true, "{}", test.json);
+    assert_eq!(
+        project_rate(&app, project).await,
+        Some(twb_core::Dec4::parse("250").unwrap())
+    );
+}
+
+#[tokio::test]
+async fn an_idle_stop_starts_a_time_logged_rule_once_and_a_normal_stop_once() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let admin_id = admin.user_id;
+    let (project, _task) = seed_project_task(&app, admin_id, "Timer project").await;
+    let rule = admin
+        .post(
+            WORKFLOWS,
+            json!({
+                "name": "Mail on logged time",
+                "trigger_type": "time_logged",
+                "actions": [{"type": "send_email", "to": "marker@example.test", "subject": "logged", "data": {"project": "{{project_id}}"}}],
+                "enabled": true
+            }),
+        )
+        .await;
+    assert_eq!(rule.status, 201, "{}", rule.json);
+    let count_mails = || async {
+        app.mails()
+            .await
+            .iter()
+            .filter(|m| m.to == vec!["marker@example.test".to_owned()])
+            .count()
+    };
+    // A normal stop: one run.
+    let started = admin
+        .post("/api/v1/timer/start", json!({"project_id": project}))
+        .await;
+    assert_eq!(started.status, 201, "{}", started.json);
+    let stopped = admin.post("/api/v1/timer/stop", json!({})).await;
+    assert_eq!(stopped.status, 200, "{}", stopped.json);
+    let _ = admin.get(WORKFLOWS).await;
+    assert_eq!(count_mails().await, 1);
+    // An idle stop: still one run for this event.
+    let started = admin
+        .post("/api/v1/timer/start", json!({"project_id": project}))
+        .await;
+    assert_eq!(started.status, 201, "{}", started.json);
+    let stopped = admin
+        .post("/api/v1/timer/idle-response", json!({"answer": "stop"}))
+        .await;
+    assert_eq!(stopped.status, 200, "{}", stopped.json);
+    let _ = admin.get(WORKFLOWS).await;
+    assert_eq!(count_mails().await, 2);
+}
+
+#[tokio::test]
+async fn a_template_email_is_rendered_and_a_missing_template_fails() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let admin_id = admin.user_id;
+    let (project, task_id) = seed_project_task(&app, admin_id, "Template project").await;
+    app.write(|tx| {
+        let now = tx.now();
+        tx.execute(
+            "INSERT INTO invoice_templates (name, html, css, is_default, created_at, updated_at)
+             VALUES ('workflow-note', '<p>Hello {{task}}</p>', NULL, 0, ?1, ?1)",
+            [now],
+        )?;
+        Ok(())
+    })
+    .await;
+    let id = create_rule(
+        &admin,
+        json!({
+            "name": "Template mail",
+            "trigger_type": "manual",
+            "actions": [{"type": "send_email", "to": "template@example.test", "subject": "Note", "template": "workflow-note", "data": {"task": "{{task.name}}"}}]
+        }),
+    )
+    .await;
+    let reply = admin
+        .post(
+            &format!("{WORKFLOWS}/{id}/test"),
+            json!({"event": {"type": "manual", "data": {"project_id": project, "task_id": task_id, "task": {"name": "Seed task"}}}}),
+        )
+        .await;
+    assert_eq!(reply.json["success"], true, "{}", reply.json);
+    let mails = app.mails().await;
+    let mail = mails
+        .iter()
+        .find(|m| m.to == vec!["template@example.test".to_owned()])
+        .expect("template mail");
+    let html = mail.html.clone().unwrap_or_default();
+    assert!(html.contains("Hello Seed task"), "{html}");
+    assert!(!mail.text.contains("Template:"), "{}", mail.text);
+    // A template that does not exist fails the action instead of sending a made-up mail.
+    let missing = create_rule(
+        &admin,
+        json!({
+            "name": "Missing template",
+            "trigger_type": "manual",
+            "actions": [{"type": "send_email", "to": "missing@example.test", "subject": "Note", "template": "no-such-template"}]
+        }),
+    )
+    .await;
+    let reply = admin
+        .post(&format!("{WORKFLOWS}/{missing}/test"), json!({}))
+        .await;
+    assert_eq!(reply.json["success"], false, "{}", reply.json);
+    assert!(
+        !app.mails()
+            .await
+            .iter()
+            .any(|m| m.to == vec!["missing@example.test".to_owned()])
+    );
+}
+
+#[tokio::test]
+async fn a_notification_reports_sent_only_when_a_push_was_delivered() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let admin_id = admin.user_id;
+    let id = create_rule(
+        &admin,
+        json!({
+            "name": "Notice",
+            "trigger_type": "manual",
+            "actions": [{"type": "send_notification", "user_id": admin_id, "title": "Done", "message": "Task done"}]
+        }),
+    )
+    .await;
+    let reply = admin
+        .post(&format!("{WORKFLOWS}/{id}/test"), json!({}))
+        .await;
+    assert_eq!(reply.json["success"], true, "{}", reply.json);
+    let run: Value = app
+        .read(move |r| {
+            let text: String = r.query_row(
+                "SELECT result FROM workflow_executions WHERE rule_id = ?1 ORDER BY id DESC LIMIT 1",
+                [id],
+                |x| x.get(0),
+            )?;
+            Ok(serde_json::from_str(&text).unwrap_or(Value::Null))
+        })
+        .await;
+    assert_eq!(run[0]["result"]["sent"], false);
+    assert_eq!(run[0]["result"]["pushed"], 0);
+}
+
+#[tokio::test]
+async fn a_workflow_trigger_error_is_not_swallowed() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let admin_id = admin.user_id;
+    let (project, _) = seed_project_task(&app, admin_id, "Broken trigger").await;
+    let entry = app
+        .write(move |tx| {
+            let user =
+                User::load(tx, admin_id)?.ok_or_else(|| twb_core::Error::not_found("user"))?;
+            let mut entry = twb_time::store::NewEntry::new(tx.now().add_seconds(-3600));
+            entry.end_time = Some(tx.now());
+            entry.project_id = Some(project);
+            twb_time::store::save_entry(tx, &user, entry)
+        })
+        .await;
+    app.write(|tx| {
+        tx.execute("DROP TABLE workflow_rules", [])?;
+        Ok(())
+    })
+    .await;
+    let result = twb_workflows::bridge::fire_time_logged_workflow(&app.app, &entry, admin_id).await;
+    assert!(result.is_err(), "the trigger error was swallowed");
 }

@@ -170,6 +170,9 @@ async fn log_time_action(
         }
         return Ok(preview);
     }
+    let idempotency_key = idempotency_key
+        .map(|key| key.trim().to_owned())
+        .filter(|key| !key.is_empty());
     let key = idempotency_key
         .unwrap_or_else(|| format!("{key_prefix}-{}", twb_core::auth::random_token()));
     let path = "/api/v1/time-entries";
@@ -1049,6 +1052,7 @@ async fn dispatch(b: &Backend, tool: &str, args: &Value) -> Result<Value, String
             Ok(json!({"entry_ids": entry_ids, "results": results}))
         }
         "log_time_for_user" => {
+            required_i(args, "user_id")?;
             let body = log_time_body(args, true);
             log_time_action(
                 b,
@@ -1306,35 +1310,52 @@ async fn my_week(b: &Backend, tool: &str, args: &Value) -> Result<Value, String>
     };
     let end = start.add_days(6);
     let path = "/api/v1/time-entries";
-    let entries = shown(
-        b.get(
+    let mut all_entries: Vec<Value> = Vec::new();
+    let mut page = 1u32;
+    loop {
+        let reply = shown(
+            b.get(
+                path,
+                &pairs(vec![
+                    pair("user_id", num(my_id)),
+                    pair("start_date", Some(start.to_string())),
+                    pair("end_date", Some(end.to_string())),
+                    pair("page", Some(page.to_string())),
+                    pair("per_page", Some("100".to_owned())),
+                ]),
+                tool,
+            )
+            .await,
+            "GET",
             path,
-            &pairs(vec![
-                pair("user_id", num(my_id)),
-                pair("start_date", Some(start.to_string())),
-                pair("end_date", Some(end.to_string())),
-                pair("per_page", Some("200".to_owned())),
-            ]),
-            tool,
-        )
-        .await,
-        "GET",
-        path,
-    )?;
+        )?;
+        let entries = reply
+            .get("time_entries")
+            .or_else(|| reply.get("items"))
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let empty = entries.is_empty();
+        all_entries.extend(entries);
+        let has_next = reply
+            .get("pagination")
+            .and_then(|p| p.get("has_next"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        if !has_next || empty || page >= 10_000 {
+            break;
+        }
+        page += 1;
+    }
     let mut by_day: BTreeMap<Date, Dec4> = BTreeMap::new();
     for offset in 0..=6 {
         by_day.insert(start.add_days(offset), Dec4::ZERO);
     }
-    for entry in entries
-        .get("time_entries")
-        .or_else(|| entries.get("items"))
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default()
-    {
+    for entry in all_entries {
         let day_text = entry
-            .get("start_time")
+            .get("work_date")
             .and_then(Value::as_str)
+            .or_else(|| entry.get("start_time").and_then(Value::as_str))
             .map(|t| t.get(..10).unwrap_or(t).to_owned());
         let Some(day_text) = day_text else { continue };
         let Ok(day) = Date::parse(&day_text) else {

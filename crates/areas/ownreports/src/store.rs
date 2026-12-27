@@ -637,6 +637,9 @@ fn time_entries_report(
         if !user.is_admin {
             push!("te.user_id = ?", Some(Sql::Integer(user.id)));
         }
+        if restricted(user) {
+            where_parts.push(user.scope(r)?.projects("te.project_id"));
+        }
         if let Some(pid) = project_id {
             push!("te.project_id = ?", Some(Sql::Integer(pid)));
         }
@@ -819,8 +822,18 @@ fn where_parts_plain(filters: &serde_json::Value, user: &User, _start: Date, _en
     parts.join(" AND ")
 }
 
-fn projects_report(r: &Reader, filters: &serde_json::Value) -> Result<ReportData> {
-    let mut where_parts = vec!["1=1".to_owned()];
+fn can_view_all_time(user: &User) -> bool {
+    user.is_admin || user.can("view_all_time_entries") || user.can("view_all_reports")
+}
+
+fn restricted(user: &User) -> bool {
+    user.roles.iter().any(|r| r == "subcontractor")
+        || (user.client_portal_enabled && user.client_id.is_some())
+}
+
+fn projects_report(r: &Reader, user: &User, filters: &serde_json::Value) -> Result<ReportData> {
+    let scope = user.scope(r)?;
+    let mut where_parts = vec![scope.projects("p.id")];
     let mut values: Vec<Sql> = Vec::new();
     if let Some(status) = filters
         .get("status")
@@ -852,9 +865,21 @@ fn projects_report(r: &Reader, filters: &serde_json::Value) -> Result<ReportData
     let mut data = Vec::new();
     let mut hours_by_project: BTreeMap<i64, Dec4> = BTreeMap::new();
     {
-        let mut e = r.prepare(
-            "SELECT project_id, duration_seconds FROM time_entries WHERE end_time IS NOT NULL AND project_id IS NOT NULL",
-        )?;
+        let mut cond = vec![
+            "end_time IS NOT NULL".to_owned(),
+            "project_id IS NOT NULL".to_owned(),
+        ];
+        if !can_view_all_time(user) {
+            cond.push(format!("user_id = {}", user.id));
+        }
+        if restricted(user) {
+            cond.push(scope.projects("project_id"));
+        }
+        let sql = format!(
+            "SELECT project_id, duration_seconds FROM time_entries WHERE {}",
+            cond.join(" AND ")
+        );
+        let mut e = r.prepare(&sql)?;
         for row in e.query_map([], |x| Ok((x.get::<_, i64>(0)?, x.get::<_, i64>(1)?)))? {
             let (pid, seconds) = row?;
             let add = hours(seconds)?;
@@ -896,6 +921,9 @@ fn expenses_report(
     if !user.is_admin {
         where_parts.push("e.user_id = ?".to_owned());
         values.push(Sql::Integer(user.id));
+    }
+    if restricted(user) {
+        where_parts.push(user.scope(r)?.projects("e.project_id"));
     }
     if let Some(pid) = rules::id_filter(filters.get("project_id")) {
         where_parts.push("e.project_id = ?".to_owned());
@@ -983,6 +1011,9 @@ fn invoices_report(
         where_parts.push("i.created_by = ?".to_owned());
         values.push(Sql::Integer(user.id));
     }
+    if restricted(user) {
+        where_parts.push(user.scope(r)?.projects("i.project_id"));
+    }
     if let Some(pid) = rules::id_filter(filters.get("project_id")) {
         where_parts.push("i.project_id = ?".to_owned());
         values.push(Sql::Integer(pid));
@@ -1054,9 +1085,20 @@ pub fn report_data(r: &Reader, user: &User, config: &serde_json::Value) -> Resul
     let (start, end) = rules::report_range(&filters, today);
     match data_source {
         "time_entries" => time_entries_report(r, user, &filters, start, end),
-        "projects" => projects_report(r, &filters),
+        "projects" => projects_report(r, user, &filters),
         "expenses" => expenses_report(r, user, &filters, start, end),
         "invoices" => invoices_report(r, user, &filters, start, end),
+        "receivables" | "profit" | "uninvoiced" => {
+            if !(user.is_admin || user.can("view_all_reports")) {
+                return Err(Error::forbidden());
+            }
+            Ok(ReportData {
+                data: Vec::new(),
+                summary: serde_json::json!({}),
+                truncated: None,
+                limit: None,
+            })
+        }
         _ => Ok(ReportData {
             data: Vec::new(),
             summary: serde_json::json!({}),

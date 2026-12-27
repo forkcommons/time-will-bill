@@ -474,3 +474,71 @@ async fn the_doors_need_a_signed_in_person() {
     let bad = w.admin.get(&format!("{BASE}/top-projects?days=abc")).await;
     assert_eq!(bad.status, 400, "{}", bad.json);
 }
+
+#[tokio::test]
+async fn money_totals_round_to_the_currency_decimals() {
+    let app = TestApp::new(vec![twb_dashboard::area(), twb_timerules::area()]).await;
+    let admin = app.admin().await;
+    let admin_id = admin.user_id;
+    app.write(move |tx| {
+        tx.set_setting("currency", "BHD")?;
+        let now = tx.now();
+        tx.execute(
+            "INSERT INTO clients (name, status, created_at, updated_at) VALUES ('Acme', 'active', ?1, ?1)",
+            [now],
+        )?;
+        let client = tx.last_insert_rowid();
+        tx.execute(
+            "INSERT INTO projects (name, client_id, status, billable, hourly_rate, created_at, updated_at)
+             VALUES ('Website', ?1, 'active', 1, ?2, ?3, ?3)",
+            twb_core::rusqlite::params![client, Dec4::parse("1.23")?, now],
+        )?;
+        let project = tx.last_insert_rowid();
+        tx.execute(
+            "INSERT INTO invoices (invoice_number, client_name, client_id, issue_date, due_date, status,
+                 payment_status, subtotal, tax_amount, total_amount, currency_code, created_by, created_at, updated_at)
+             VALUES ('INV-1', 'Acme', ?1, '2026-02-01', '2026-02-15', 'sent', 'unpaid', ?4, 0, ?4,
+                 'BHD', ?2, ?3, ?3)",
+            twb_core::rusqlite::params![client, admin_id, now, Dec4::parse("10.555")?],
+        )?;
+        tx.execute(
+            "INSERT INTO time_entries (user_id, project_id, work_date, start_time, end_time, duration_seconds,
+                 billable, billable_rate, paid, created_at, updated_at)
+             VALUES (?1, ?2, '2026-03-03', '2026-03-03T08:59:24Z', '2026-03-03T10:00:00Z', 3636, 1, ?3, 0, ?4, ?4)",
+            twb_core::rusqlite::params![admin_id, project, Dec4::parse("1.23")?, now],
+        )?;
+        Ok(())
+    })
+    .await;
+    let due = app
+        .read(move |r| {
+            let user = twb_core::User::load(r, admin_id)?.expect("user");
+            twb_dashboard::store::overdue_invoices(r, &user)
+        })
+        .await
+        .expect("overdue summary");
+    assert_eq!(due.total_outstanding, Dec4::parse("10.555").unwrap());
+    let value: twb_dashboard::ValueDashboard = app
+        .read(move |r| {
+            let user = twb_core::User::load(r, admin_id)?.expect("user");
+            twb_dashboard::store::value_dashboard(r, &user)
+        })
+        .await;
+    assert_eq!(
+        value.estimated_value_tracked,
+        Some(Dec4::parse("1.242").unwrap())
+    );
+    assert_eq!(twb_core::currency_decimals("BHD"), 3);
+}
+
+#[tokio::test]
+async fn week_overtime_counts_only_up_to_today() {
+    let w = world().await;
+    // Today is Wednesday 2026-03-04; Friday is later in the same week.
+    add_entry(&w.app, w.admin_id, w.p1, "2026-03-04", "10", true, "100").await;
+    add_entry(&w.app, w.admin_id, w.p1, "2026-03-06", "10", true, "100").await;
+    let stats = w.admin.get(&format!("{BASE}/stats")).await;
+    assert_eq!(stats.status, 200, "{}", stats.json);
+    assert_eq!(stats.json["week_overtime_hours"], json!(2));
+    assert_eq!(stats.json["week_hours"], json!(20));
+}

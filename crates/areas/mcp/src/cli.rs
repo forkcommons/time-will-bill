@@ -94,6 +94,7 @@ pub async fn run(
         toolset_override: std::env::var("MCP_TOOLSET")
             .ok()
             .filter(|s| !s.trim().is_empty()),
+        peer: None,
     };
     let token_for_scopes = key.clone();
     let scopes = app

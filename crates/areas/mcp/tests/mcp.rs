@@ -1000,6 +1000,7 @@ async fn the_stdio_lines_answer_the_same_handshake_and_tools() {
         },
         http_mode: false,
         toolset_override: None,
+        peer: None,
     };
 
     let init = cli::handle_line(
@@ -1075,4 +1076,238 @@ async fn the_tools_page_lists_the_61_tools_for_the_screen() {
     let member = app.member().await;
     let refused = member.get("/api/v1/mcp/info").await;
     assert_eq!(refused.status, 403);
+}
+
+#[tokio::test]
+async fn log_time_for_user_requires_a_user_id() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let admin_id = admin.user_id;
+    seed_client_project(&app, admin_id).await;
+    let member = app.member().await;
+    let member_id = member.user_id;
+    let key = app.api_key(&admin, ADMIN_ALL).await;
+    let (is_error, text) = call_tool(
+        &key,
+        "log_time_for_user",
+        json!({"project_id": 1, "date": "2026-03-04", "duration_seconds": 3600, "confirm": true}),
+    )
+    .await;
+    assert!(is_error, "{text}");
+    assert!(text.contains("user_id is required"), "{text}");
+    let count: i64 = app
+        .read(|r| Ok(r.query_row("SELECT count(*) FROM time_entries", [], |x| x.get(0))?))
+        .await;
+    assert_eq!(count, 0);
+    // With a user_id the entry is booked for that person.
+    let (is_error, text) = call_tool(
+        &key,
+        "log_time_for_user",
+        json!({"user_id": member_id, "project_id": 1, "date": "2026-03-04", "duration_seconds": 3600, "confirm": true}),
+    )
+    .await;
+    assert!(!is_error, "{text}");
+    let owner: Option<i64> = app
+        .read(|r| {
+            Ok(r.query_row(
+                "SELECT user_id FROM time_entries ORDER BY id DESC LIMIT 1",
+                [],
+                |x| x.get(0),
+            )
+            .ok())
+        })
+        .await;
+    assert_eq!(owner, Some(member_id));
+}
+
+#[tokio::test]
+async fn bulk_task_update_reprices_the_entry() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let admin_id = admin.user_id;
+    seed_client_project(&app, admin_id).await;
+    app.write(move |tx| {
+        let now = tx.now();
+        tx.execute(
+            "UPDATE tasks SET hourly_rate = ?1 WHERE id = 1",
+            [twb_core::Dec4::parse("150").unwrap()],
+        )?;
+        tx.execute(
+            "INSERT INTO time_entries (user_id, project_id, work_date, start_time, end_time, duration_seconds,
+                 billable, billable_rate, paid, created_at, updated_at)
+             VALUES (?1, 1, '2026-03-03', '2026-03-03T09:00:00Z', '2026-03-03T10:00:00Z', 3600, 1, ?2, 0, ?3, ?3)",
+            params![admin_id, twb_core::Dec4::parse("100").unwrap(), now],
+        )?;
+        Ok(())
+    })
+    .await;
+    let entry_id: i64 = app
+        .read(|r| Ok(r.query_row("SELECT id FROM time_entries LIMIT 1", [], |x| x.get(0))?))
+        .await;
+    let key = app.api_key(&admin, ADMIN_ALL).await;
+    let (is_error, text) = call_tool(
+        &key,
+        "bulk_update_time_entries",
+        json!({"entry_ids": [entry_id], "task_id": 1, "confirm": true}),
+    )
+    .await;
+    assert!(!is_error, "{text}");
+    let (task_id, rate): (Option<i64>, Option<twb_core::Dec4>) = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT task_id, billable_rate FROM time_entries WHERE id = ?1",
+                [entry_id],
+                |x| Ok((x.get(0)?, x.get(1)?)),
+            )?)
+        })
+        .await;
+    assert_eq!(task_id, Some(1));
+    assert_eq!(rate, Some(twb_core::Dec4::parse("150").unwrap()));
+}
+
+#[tokio::test]
+async fn my_week_groups_by_local_work_date() {
+    let app = app().await;
+    let admin = app.admin().await;
+    seed_client_project(&app, admin.user_id).await;
+    let member = app.member().await;
+    let member_id = member.user_id;
+    app.write(move |tx| {
+        tx.execute(
+            "UPDATE users SET timezone = 'America/New_York' WHERE id = ?1",
+            [member_id],
+        )?;
+        // Monday 19:00 in New York is Tuesday 00:00 UTC; work_date is Monday.
+        tx.execute(
+            "INSERT INTO time_entries (user_id, project_id, work_date, start_time, end_time, duration_seconds,
+                 billable, notes, source, created_at, updated_at)
+             VALUES (?1, 1, '2026-03-02', '2026-03-03T00:00:00Z', '2026-03-03T01:00:00Z', 3600, 1,
+                 'late Monday', 'manual', '2026-03-03T00:00:00Z', '2026-03-03T00:00:00Z')",
+            [member_id],
+        )?;
+        Ok(())
+    })
+    .await;
+    let key = app.api_key(&member, USER_SCOPES).await;
+    let (is_error, text) = call_tool(&key, "my_week", json!({"week_start": "2026-03-02"})).await;
+    assert!(!is_error, "{text}");
+    let week = parse(&text);
+    assert_eq!(week["days"][0]["date"], "2026-03-02");
+    assert_eq!(week["days"][0]["hours"], 1);
+    assert_eq!(week["days"][1]["hours"], 0);
+}
+
+#[tokio::test]
+async fn my_week_pages_through_all_entries() {
+    let app = app().await;
+    let admin = app.admin().await;
+    seed_client_project(&app, admin.user_id).await;
+    let member = app.member().await;
+    let member_id = member.user_id;
+    app.write(move |tx| {
+        for i in 0..105 {
+            let h = 8 + (i % 10);
+            let day = format!("2026-03-0{}", 2 + (i % 5));
+            let start = format!("{day}T{h:02}:00:00Z");
+            let end = format!("{day}T{h:02}:30:00Z");
+            tx.execute(
+                "INSERT INTO time_entries (user_id, project_id, work_date, start_time, end_time, duration_seconds,
+                     billable, notes, source, created_at, updated_at)
+                 VALUES (?1, 1, ?2, ?3, ?4, 3600, 1, 'many', 'manual', ?3, ?3)",
+                params![member_id, &day, &start, &end],
+            )?;
+        }
+        Ok(())
+    })
+    .await;
+    let key = app.api_key(&member, USER_SCOPES).await;
+    let (is_error, text) = call_tool(&key, "my_week", json!({"week_start": "2026-03-02"})).await;
+    assert!(!is_error, "{text}");
+    let week = parse(&text);
+    assert_eq!(week["total_hours"], 105);
+}
+
+#[tokio::test]
+async fn an_empty_idempotency_key_gets_a_real_key() {
+    let app = app().await;
+    let admin = app.admin().await;
+    seed_client_project(&app, admin.user_id).await;
+    let key = app.api_key(&admin, USER_SCOPES).await;
+    let (is_error, text) = call_tool(
+        &key,
+        "log_time",
+        json!({"project_id": 1, "date": "2026-03-04", "duration_seconds": 3600, "confirm": true, "idempotency_key": ""}),
+    )
+    .await;
+    assert!(!is_error, "{text}");
+    let reply = parse(&text);
+    let created_key = reply["idempotency_key"].as_str().unwrap_or("").to_owned();
+    assert!(!created_key.is_empty(), "{reply}");
+    // A retry with the returned key does not make a second entry.
+    let (is_error, _) = call_tool(
+        &key,
+        "log_time",
+        json!({"project_id": 1, "date": "2026-03-04", "duration_seconds": 3600, "confirm": true, "idempotency_key": created_key}),
+    )
+    .await;
+    assert!(!is_error);
+    let count: i64 = app
+        .read(|r| Ok(r.query_row("SELECT count(*) FROM time_entries", [], |x| x.get(0))?))
+        .await;
+    assert_eq!(count, 1);
+}
+
+#[tokio::test]
+async fn the_mcp_http_door_keeps_the_caller_address_for_inner_calls() {
+    use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+
+    use tower::ServiceExt;
+    use twb_core::axum::body::{Body, to_bytes};
+    use twb_core::axum::extract::ConnectInfo;
+    use twb_core::axum::http::{Method, Request};
+
+    let app = app().await;
+    let admin = app.admin().await;
+    let admin_id = admin.user_id;
+    let (key_id, token) = app
+        .write(move |tx| {
+            twb_core::auth::create_api_token(tx, admin_id, "office key", ADMIN_ALL, None)
+        })
+        .await;
+    app.write(move |tx| {
+        tx.execute(
+            "UPDATE api_tokens SET ip_whitelist = ?1 WHERE id = ?2",
+            params!["203.0.113.5", key_id],
+        )?;
+        Ok(())
+    })
+    .await;
+    let message = json!({
+        "jsonrpc": "2.0",
+        "id": 5,
+        "method": "tools/call",
+        "params": {"name": "whoami", "arguments": {}}
+    });
+    let request = Request::builder()
+        .method(Method::POST)
+        .uri("/mcp")
+        .header("host", "localhost")
+        .header("authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .extension(ConnectInfo(SocketAddr::new(
+            IpAddr::V4(Ipv4Addr::new(203, 0, 113, 5)),
+            4000,
+        )))
+        .body(Body::from(message.to_string()))
+        .unwrap();
+    let response = app.app.router().oneshot(request).await.unwrap();
+    assert_eq!(response.status().as_u16(), 200);
+    let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let reply: Value = serde_json::from_slice(&bytes).unwrap();
+    let result = &reply["result"];
+    assert_ne!(result["isError"], json!(true), "{reply}");
+    let text = result["content"][0]["text"].as_str().unwrap_or("");
+    assert!(!text.contains("401"), "{reply}");
+    let me = parse(text);
+    assert_eq!(me["user"]["username"], admin.username.as_str());
 }

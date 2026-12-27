@@ -310,7 +310,7 @@ async fn action_send_notification(app: &App, action: &Value, context: &Value) ->
             0
         }
     };
-    Ok(json!({"sent": true, "user_id": user_id, "pushed": pushed}))
+    Ok(json!({"sent": pushed > 0, "user_id": user_id, "pushed": pushed}))
 }
 
 async fn action_update_status(
@@ -449,52 +449,62 @@ async fn action_update_project(
         .as_object()
         .cloned()
         .ok_or_else(|| Error::invalid("updates must be an object"))?;
-    let mut edit = twb_projects::store::Edit {
-        ..Default::default()
-    };
-    for (key, raw) in &updates {
-        let value = rules::resolve_template(raw, context);
-        match key.as_str() {
-            "name" => edit.name = text_of(Some(&value)),
-            "description" => {
-                edit.description = Some(text_of(Some(&value)).filter(|s| !s.is_empty()));
-            }
-            "status" => {
-                edit.status = Some(twb_projects::rules::Status::parse(
-                    &text_of(Some(&value)).unwrap_or_default(),
-                )?);
-            }
-            "billing_type" => {
-                edit.billing_type = Some(twb_projects::rules::BillingType::parse(
-                    &text_of(Some(&value)).unwrap_or_default(),
-                )?);
-            }
-            "billable" => edit.billable = Some(rules::enabled_of(&value)),
-            "is_fixed_fee" => edit.is_fixed_fee = Some(rules::enabled_of(&value)),
-            "hourly_rate" => edit.hourly_rate = Some(as_dec4(&value)?),
-            "billing_ref" => {
-                edit.billing_ref = Some(text_of(Some(&value)).filter(|s| !s.is_empty()))
-            }
-            "code" => edit.code = Some(text_of(Some(&value)).filter(|s| !s.is_empty())),
-            "estimated_hours" => edit.estimated_hours = Some(as_dec4(&value)?),
-            "budget_amount" => edit.budget_amount = Some(as_dec4(&value)?),
-            "budget_threshold_percent" => {
-                edit.budget_threshold_percent =
-                    text_of(Some(&value)).and_then(|t| t.trim().parse().ok());
-            }
-            "color" => edit.color = Some(text_of(Some(&value)).filter(|s| !s.is_empty())),
-            "client_id" => {
-                edit.client_id = text_of(Some(&value)).and_then(|t| t.trim().parse().ok())
-            }
-            "quote_id" => {
-                edit.quote_id = Some(text_of(Some(&value)).and_then(|t| t.trim().parse().ok()))
-            }
-            _ => {}
-        }
-    }
+    let values: Vec<(String, Value)> = updates
+        .iter()
+        .map(|(key, raw)| (key.clone(), rules::resolve_template(raw, context)))
+        .collect();
+    let price_keys = app.registry().price_keys();
+    let cost_keys = app.registry().cost_keys();
     let rule_user = rule.user_id;
     app.write(move |tx| {
         let owner = owner_of(tx, rule_user)?;
+        let mut edit = twb_projects::store::Edit {
+            ..Default::default()
+        };
+        for (key, value) in &values {
+            let hidden = (!owner.see_prices() && price_keys.contains(&key.as_str()))
+                || (!owner.see_costs() && cost_keys.contains(&key.as_str()));
+            if hidden {
+                continue;
+            }
+            match key.as_str() {
+                "name" => edit.name = text_of(Some(value)),
+                "description" => {
+                    edit.description = Some(text_of(Some(value)).filter(|s| !s.is_empty()));
+                }
+                "status" => {
+                    edit.status = Some(twb_projects::rules::Status::parse(
+                        &text_of(Some(value)).unwrap_or_default(),
+                    )?);
+                }
+                "billing_type" => {
+                    edit.billing_type = Some(twb_projects::rules::BillingType::parse(
+                        &text_of(Some(value)).unwrap_or_default(),
+                    )?);
+                }
+                "billable" => edit.billable = Some(rules::enabled_of(value)),
+                "is_fixed_fee" => edit.is_fixed_fee = Some(rules::enabled_of(value)),
+                "hourly_rate" => edit.hourly_rate = Some(as_dec4(value)?),
+                "billing_ref" => {
+                    edit.billing_ref = Some(text_of(Some(value)).filter(|s| !s.is_empty()))
+                }
+                "code" => edit.code = Some(text_of(Some(value)).filter(|s| !s.is_empty())),
+                "estimated_hours" => edit.estimated_hours = Some(as_dec4(value)?),
+                "budget_amount" => edit.budget_amount = Some(as_dec4(value)?),
+                "budget_threshold_percent" => {
+                    edit.budget_threshold_percent =
+                        text_of(Some(value)).and_then(|t| t.trim().parse().ok());
+                }
+                "color" => edit.color = Some(text_of(Some(value)).filter(|s| !s.is_empty())),
+                "client_id" => {
+                    edit.client_id = text_of(Some(value)).and_then(|t| t.trim().parse().ok())
+                }
+                "quote_id" => {
+                    edit.quote_id = Some(text_of(Some(value)).and_then(|t| t.trim().parse().ok()))
+                }
+                _ => {}
+            }
+        }
         twb_projects::store::update(tx, &owner, project_id, edit)?;
         Ok(json!({"updated": true, "project_id": project_id}))
     })
@@ -524,25 +534,54 @@ async fn action_send_email(app: &App, action: &Value, context: &Value) -> Result
         }
     }
     let esc = html_escape;
-    let mut text = String::new();
-    if !template.is_empty() {
-        text.push_str(&format!("Template: {template}\n\n"));
-    }
-    let mut html_rows = String::new();
-    for (key, value) in &rows {
-        text.push_str(&format!("{key}: {value}\n"));
-        html_rows.push_str(&format!(
-            "<tr><th style=\"text-align:left\">{}</th><td>{}</td></tr>",
-            esc(key),
-            esc(value)
-        ));
-    }
-    let html = format!(
-        "<!DOCTYPE html><html><head><meta charset=\"UTF-8\"></head><body>\
+    let template_name = template.trim();
+    let (text, html) = if !template_name.is_empty() {
+        let wanted = template_name.to_owned();
+        let found: Option<(Option<String>, Option<String>)> = app
+            .read(move |r| {
+                use twb_core::rusqlite::OptionalExtension;
+                Ok(r.query_row(
+                    "SELECT html, css FROM invoice_templates WHERE name = ?1 LIMIT 1",
+                    [wanted],
+                    |x| {
+                        Ok((
+                            x.get::<_, Option<String>>(0)?,
+                            x.get::<_, Option<String>>(1)?,
+                        ))
+                    },
+                )
+                .optional()?)
+            })
+            .await?;
+        let Some((Some(body), css)) = found else {
+            return Err(Error::field("template", "Email template not found."));
+        };
+        let vars: Vec<(&str, &str)> = rows
+            .iter()
+            .map(|(key, value)| (key.as_str(), value.as_str()))
+            .collect();
+        let rendered = twb_settings::rules::render_template(body.trim(), &vars);
+        let html = twb_settings::rules::with_css(rendered, css.as_deref());
+        (html.clone(), html)
+    } else {
+        let mut text = String::new();
+        let mut html_rows = String::new();
+        for (key, value) in &rows {
+            text.push_str(&format!("{key}: {value}\n"));
+            html_rows.push_str(&format!(
+                "<tr><th style=\"text-align:left\">{}</th><td>{}</td></tr>",
+                esc(key),
+                esc(value)
+            ));
+        }
+        let html = format!(
+            "<!DOCTYPE html><html><head><meta charset=\"UTF-8\"></head><body>\
 <h1>{}</h1><table style=\"border-collapse:collapse\">{}</table></body></html>",
-        esc(&subject),
-        html_rows
-    );
+            esc(&subject),
+            html_rows
+        );
+        (text, html)
+    };
     let mail = Mail {
         to: vec![to.clone()],
         subject,
@@ -573,7 +612,7 @@ fn html_escape(text: &str) -> String {
 async fn action_webhook(app: &App, action: &Value, context: &Value) -> Result<Value> {
     let url = text_of(Some(&resolved(action, "url", context))).unwrap_or_default();
     if url.trim().is_empty() {
-        return Ok(json!({"sent": false, "error": "missing url"}));
+        return Err(Error::invalid("missing url"));
     }
     let method_text = text_of(action.get("method"))
         .unwrap_or_else(|| "POST".to_owned())
@@ -598,7 +637,7 @@ async fn action_webhook(app: &App, action: &Value, context: &Value) -> Result<Va
         .await?;
     if twb_core::http::check_url(&url, allow_private).is_err() {
         tracing::warn!("blocked unsafe outbound webhook URL for workflow action");
-        return Ok(json!({"sent": false, "error": "unsafe url"}));
+        return Err(Error::invalid("unsafe url"));
     }
     let method = Method::from_bytes(method_text.as_bytes())
         .map_err(|_| Error::invalid(format!("Unknown method: {method_text}")))?;

@@ -76,6 +76,9 @@ it("lists saved views, creates a share link and revokes it", async () => {
   expect(await screen.findByText("March work")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Share" }));
   const dialog = await screen.findByRole("dialog", { name: "Share Report" });
+  expect(
+    within(dialog).getByText(/sees what you may see at the moment the link is opened/),
+  ).toBeTruthy();
   fireEvent.click(within(dialog).getByRole("button", { name: "Create Link" }));
   expect(await screen.findByText("Share link created successfully")).toBeTruthy();
   const url = (await within(dialog).findByLabelText("Share link")) as HTMLInputElement;

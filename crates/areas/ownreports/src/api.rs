@@ -374,7 +374,7 @@ pub async fn shared_data(
     c: Ctx,
     Path(token): Path<String>,
     headers: HeaderMap,
-) -> Result<Json<ReportData>> {
+) -> Result<Json<Value>> {
     let token_for_read = token.clone();
     let link = c
         .read(move |r| store::resolve_token(r, &token_for_read))
@@ -399,7 +399,13 @@ pub async fn shared_data(
     }
     let link_id = link.id;
     let data = c
-        .read(move |r| store::execute_link_report(r, &link))
+        .read(move |r| {
+            let user = store::link_viewer(r, &link)?;
+            let report = store::report_data(r, &user, &link.get_config())?;
+            let mut value = serde_json::to_value(report)?;
+            r.hide_money(&mut value, &user);
+            Ok(value)
+        })
         .await?;
     c.write(move |tx| {
         if let Some(mut stored) = store::link_by_id(tx, link_id)? {

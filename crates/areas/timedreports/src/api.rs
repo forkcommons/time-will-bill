@@ -39,6 +39,15 @@ fn text_param(data: &Map<String, Value>, key: &str) -> Option<String> {
     }
 }
 
+/// The schedules as the list door sends them. A schedule whose saved view is gone keeps
+/// `saved_view_name: null`, so the screen shows its error badge and Fix button.
+fn schedule_values(schedules: Vec<store::Schedule>) -> Vec<Value> {
+    schedules
+        .into_iter()
+        .map(|schedule| serde_json::to_value(&schedule).unwrap_or(Value::Null))
+        .collect()
+}
+
 /// `GET /api/reports/scheduled` (old): all schedules for an administrator, own for others.
 pub async fn list(c: Ctx) -> Result<(StatusCode, Json<Value>)> {
     let user = c.user()?;
@@ -46,16 +55,10 @@ pub async fn list(c: Ctx) -> Result<(StatusCode, Json<Value>)> {
     let schedules = c
         .read(move |r| store::list_schedules(r, filter, false))
         .await?;
-    let items: Vec<Value> = schedules
-        .into_iter()
-        .map(|mut schedule| {
-            if schedule.saved_view_name.is_none() {
-                schedule.saved_view_name = Some("Unknown".to_owned());
-            }
-            serde_json::to_value(&schedule).unwrap_or(Value::Null)
-        })
-        .collect();
-    Ok((StatusCode::OK, Json(json!({"schedules": items}))))
+    Ok((
+        StatusCode::OK,
+        Json(json!({"schedules": schedule_values(schedules)})),
+    ))
 }
 
 /// `POST /api/reports/scheduled` (old).
@@ -292,5 +295,37 @@ pub async fn update(
             })),
         )),
         Err(error) => Ok(old_error(error.status, error.code, error.message)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_view_keeps_a_null_name_for_the_fix_button() {
+        let now = twb_core::Instant::parse("2026-03-04T10:00:00Z").unwrap();
+        let schedule = store::Schedule {
+            id: 1,
+            saved_view_id: 99,
+            saved_view_name: None,
+            recipients: "one@example.test".to_owned(),
+            cadence: "daily".to_owned(),
+            cron: None,
+            timezone: None,
+            next_run_at: None,
+            last_run_at: None,
+            active: true,
+            split_by_salesman: false,
+            salesman_field_name: None,
+            email_distribution_mode: None,
+            recipient_email_template: None,
+            use_last_month_dates: false,
+            created_by: 1,
+            created_at: now,
+            updated_at: now,
+        };
+        let items = schedule_values(vec![schedule]);
+        assert!(items[0]["saved_view_name"].is_null(), "{}", items[0]);
     }
 }

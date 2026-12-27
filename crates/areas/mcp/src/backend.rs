@@ -54,6 +54,9 @@ pub struct Backend {
     /// True for the `/mcp` door of the running program, false for `twb mcp` over stdin/stdout.
     pub http_mode: bool,
     pub toolset_override: Option<String>,
+    /// The address of the caller of `/mcp`, so that inner calls see the same address as the
+    /// outer call (API keys with an address list).
+    pub peer: Option<std::net::IpAddr>,
 }
 
 fn failure(status: u16, body: &[u8], json: Option<&Value>) -> ApiFailure {
@@ -128,6 +131,11 @@ impl Backend {
             .header("authorization", &self.auth)
             .header("x-mcp-tool", tool)
             .header("accept", accept);
+        if let Some(ip) = self.peer {
+            builder = builder.extension(twb_core::axum::extract::ConnectInfo(
+                std::net::SocketAddr::new(ip, 0),
+            ));
+        }
         if let Some(key) = idem {
             builder = builder.header("idempotency-key", key);
         }
