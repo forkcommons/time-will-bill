@@ -18,6 +18,9 @@ use twb_core::{Area, Job, Need, Setting};
 /// Costs that a person types on an order are taken, also when this person may not see costs. The
 /// update keeps a saved cost when the line sends none or zero.
 const TYPED: &[&str] = &["unit_cost"];
+/// Prices and costs that a stock item form and its supplier links take from a person who may not
+/// see them, and the cost of a stock movement.
+const ITEM_MONEY: &[&str] = &["default_price", "default_cost", "unit_cost"];
 
 const READ: Need = Need::perm("view_inventory").token("read:inventory");
 const READ_HISTORY: Need = Need::perm("view_stock_history").token("read:inventory");
@@ -125,17 +128,23 @@ pub fn area() -> Area {
                 .get("/api/v1/inventory/items/{id}", READ, api::get_item)
                 .post(
                     "/api/v1/inventory/items",
-                    Need::perm("manage_stock_items").token("write:inventory"),
+                    Need::perm("manage_stock_items")
+                        .token("write:inventory")
+                        .takes(ITEM_MONEY),
                     api::create_item,
                 )
                 .put(
                     "/api/v1/inventory/items/{id}",
-                    Need::perm("manage_stock_items").token("write:inventory"),
+                    Need::perm("manage_stock_items")
+                        .token("write:inventory")
+                        .takes(ITEM_MONEY),
                     api::update_item,
                 )
                 .patch(
                     "/api/v1/inventory/items/{id}",
-                    Need::perm("manage_stock_items").token("write:inventory"),
+                    Need::perm("manage_stock_items")
+                        .token("write:inventory")
+                        .takes(ITEM_MONEY),
                     api::update_item,
                 )
                 .delete(
@@ -211,7 +220,9 @@ pub fn area() -> Area {
                 )
                 .post(
                     "/api/v1/inventory/movements",
-                    Need::perm("manage_stock_movements").token("write:inventory"),
+                    Need::perm("manage_stock_movements")
+                        .token("write:inventory")
+                        .takes(TYPED),
                     api::create_movement,
                 )
                 .post(

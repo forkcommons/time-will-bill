@@ -33,6 +33,12 @@ const PORTAL_PRICE: &[&str] = &[
     "unit_price",
 ];
 
+/// Price keys that a quote form and a quote template take from a person who may not see prices.
+const TYPED: &[&str] = &["discount_amount", "unit_price"];
+const TEMPLATE_MONEY: &[&str] = &["unit_price"];
+/// Keys of the quote PDF layout JSON: a layout has a page margin and price placeholders.
+const LAYOUT_MONEY: &[&str] = &["margin", "unit_price", "total_amount"];
+
 pub fn area() -> Area {
     Area::new("quotes")
         .module("quotes")
@@ -73,7 +79,12 @@ pub fn area() -> Area {
             "subtotal_after_discount",
             "accepted_value",
             "avg_value",
+            "discount_amount",
+            "unit_price",
+            "total_amount",
         ])
+        // The quote PDF layout JSON has a page `margin`; it is never money in a reply.
+        .cost_keys(&["margin"])
         .events(&[
             "quote.created",
             "quote.updated",
@@ -99,15 +110,17 @@ pub fn area() -> Area {
         .routes(|r| {
             // The old /api/v1/quotes doors and the screen actions.
             r.get("/api/v1/quotes", read(), api::list)
-                .post("/api/v1/quotes", write(), api::create)
+                .post("/api/v1/quotes", write().takes(TYPED), api::create)
                 .post("/api/v1/quotes/bulk-action", write(), api::bulk_action)
                 .get("/api/v1/quotes/{id}", read(), api::get)
-                .put("/api/v1/quotes/{id}", write(), api::update)
-                .patch("/api/v1/quotes/{id}", write(), api::update)
+                .put("/api/v1/quotes/{id}", write().takes(TYPED), api::update)
+                .patch("/api/v1/quotes/{id}", write().takes(TYPED), api::update)
                 .delete("/api/v1/quotes/{id}", write(), api::delete_api)
                 .post(
                     "/api/v1/quotes/{id}/edit",
-                    Need::admin_or("edit_quotes").token("write:quotes"),
+                    Need::admin_or("edit_quotes")
+                        .token("write:quotes")
+                        .takes(TYPED),
                     api::edit_screen,
                 )
                 .post(
@@ -197,18 +210,20 @@ pub fn area() -> Area {
                 .get("/api/v1/quote-templates", read(), api::template_list)
                 .post(
                     "/api/v1/quote-templates",
-                    Need::admin_or("create_quotes").token("write:quotes"),
+                    Need::admin_or("create_quotes")
+                        .token("write:quotes")
+                        .takes(TEMPLATE_MONEY),
                     api::template_create,
                 )
                 .get("/api/v1/quote-templates/{id}", read(), api::template_get)
                 .put(
                     "/api/v1/quote-templates/{id}",
-                    write(),
+                    write().takes(TEMPLATE_MONEY),
                     api::template_update,
                 )
                 .patch(
                     "/api/v1/quote-templates/{id}",
-                    write(),
+                    write().takes(TEMPLATE_MONEY),
                     api::template_update,
                 )
                 .delete(
@@ -234,12 +249,12 @@ pub fn area() -> Area {
                 )
                 .put(
                     "/api/v1/quote-pdf-layout",
-                    Need::admin_or("manage_settings"),
+                    Need::admin_or("manage_settings").takes(LAYOUT_MONEY),
                     api::layout_save,
                 )
                 .post(
                     "/api/v1/quote-pdf-layout",
-                    Need::admin_or("manage_settings"),
+                    Need::admin_or("manage_settings").takes(LAYOUT_MONEY),
                     api::layout_save,
                 )
                 .post(
@@ -259,7 +274,7 @@ pub fn area() -> Area {
                 )
                 .post(
                     "/api/v1/quote-pdf-layout/preview",
-                    Need::admin_or("manage_settings"),
+                    Need::admin_or("manage_settings").takes(LAYOUT_MONEY),
                     api::layout_preview,
                 )
                 // Client portal quote pages.

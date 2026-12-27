@@ -66,7 +66,8 @@ async fn a_hidden_price_sent_back_as_null_leaves_the_rate_and_the_budget() {
         .await;
     assert_eq!(saved.status, 200, "{}", saved.json);
 
-    // A value that the person cannot see is ignored too.
+    // A value that the person types is taken and written (the old program let a project editor
+    // set these, so the door names them in `takes`).
     let changed = editor
         .patch(
             &format!("/api/v1/projects/{id}"),
@@ -77,8 +78,8 @@ async fn a_hidden_price_sent_back_as_null_leaves_the_rate_and_the_budget() {
 
     let after = admin.get(&format!("/api/v1/projects/{id}")).await;
     assert_eq!(after.status, 200, "{}", after.json);
-    assert_eq!(after.json["project"]["hourly_rate"], json!(80));
-    assert_eq!(after.json["project"]["budget_amount"], json!(1000));
+    assert_eq!(after.json["project"]["hourly_rate"], json!(99));
+    assert_eq!(after.json["project"]["budget_amount"], json!(5));
 }
 
 #[tokio::test]

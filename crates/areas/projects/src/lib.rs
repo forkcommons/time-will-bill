@@ -9,14 +9,18 @@ pub mod views;
 
 use twb_core::{Area, Need, Result};
 
+/// Price keys that a project form takes from a person who may not see prices.
+const TYPED: &[&str] = &["hourly_rate", "budget_amount"];
+
 pub fn area() -> Area {
     Area::new("projects")
         .module("projects")
         .routes(|r| {
             let read = || Need::signed_in().token("read:projects");
             let write = || Need::signed_in().token("write:projects");
+            let write_money = || write().takes(TYPED);
             r.get("/api/v1/projects", read(), api::list)
-                .post("/api/v1/projects", write(), api::create)
+                .post("/api/v1/projects", write_money(), api::create)
                 .get("/api/v1/projects/export", read(), api::export)
                 .get("/api/v1/projects/clients", read(), api::clients)
                 .get("/api/v1/projects/custom-fields", read(), api::custom_fields)
@@ -34,8 +38,8 @@ pub fn area() -> Area {
                     api::bulk_status_change,
                 )
                 .get("/api/v1/projects/{id}", read(), api::get)
-                .put("/api/v1/projects/{id}", write(), api::update)
-                .patch("/api/v1/projects/{id}", write(), api::update)
+                .put("/api/v1/projects/{id}", write_money(), api::update)
+                .patch("/api/v1/projects/{id}", write_money(), api::update)
                 .delete("/api/v1/projects/{id}", write(), api::archive_api)
                 .post("/api/v1/projects/{id}/archive", write(), api::archive)
                 .post("/api/v1/projects/{id}/unarchive", write(), api::unarchive)

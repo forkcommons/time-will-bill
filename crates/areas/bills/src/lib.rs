@@ -39,6 +39,12 @@ const fn write() -> Need {
     Need::signed_in().token("write:invoices")
 }
 
+/// Price keys that a draft bill, its lines and its parts take from a person who may not see prices.
+const BILL_MONEY: &[&str] = &["discount_amount", "unit_price"];
+const DISCOUNT: &[&str] = &["discount_amount"];
+const UNIT_PRICE: &[&str] = &["unit_price"];
+const AMOUNT: &[&str] = &["amount"];
+
 const fn approvals(token: &'static str) -> Need {
     Need::signed_in().token(token).module("invoice_approvals")
 }
@@ -66,7 +72,11 @@ pub fn area() -> Area {
         ])
         .routes(|r| {
             r.get("/api/v1/invoices", read(), api::list)
-                .post("/api/v1/invoices", write(), api::create)
+                .post(
+                    "/api/v1/invoices",
+                    write().takes(BILL_MONEY),
+                    api::create,
+                )
                 .get("/api/v1/invoices/export", read(), api::export)
                 .get(
                     "/api/v1/invoices/number-preview",
@@ -103,8 +113,8 @@ pub fn area() -> Area {
                     api::assign_series,
                 )
                 .get("/api/v1/invoices/{id}", read(), api::get)
-                .put("/api/v1/invoices/{id}", write(), api::update)
-                .patch("/api/v1/invoices/{id}", write(), api::update)
+                .put("/api/v1/invoices/{id}", write().takes(DISCOUNT), api::update)
+                .patch("/api/v1/invoices/{id}", write().takes(DISCOUNT), api::update)
                 .delete("/api/v1/invoices/{id}", write(), api::cancel_door)
                 .post("/api/v1/invoices/{id}/delete", write(), api::delete_draft)
                 .post(
@@ -112,11 +122,19 @@ pub fn area() -> Area {
                     write(),
                     api::generate_from_time,
                 )
-                .put("/api/v1/invoices/{id}/items", write(), api::set_items)
-                .post("/api/v1/invoices/{id}/lines", write(), api::add_line)
+                .put(
+                    "/api/v1/invoices/{id}/items",
+                    write().takes(BILL_MONEY),
+                    api::set_items,
+                )
+                .post(
+                    "/api/v1/invoices/{id}/lines",
+                    write().takes(BILL_MONEY),
+                    api::add_line,
+                )
                 .put(
                     "/api/v1/invoices/{id}/lines/{line}",
-                    write(),
+                    write().takes(BILL_MONEY),
                     api::update_line,
                 )
                 .delete(
@@ -143,12 +161,12 @@ pub fn area() -> Area {
                 .get("/api/v1/invoices/{id}/step-1", read(), api::step_one_get)
                 .post(
                     "/api/v1/invoices/{id}/step-1",
-                    write(),
+                    write().takes(DISCOUNT),
                     api::step_one_update,
                 )
                 .put(
                     "/api/v1/invoices/{id}/step-1",
-                    write(),
+                    write().takes(DISCOUNT),
                     api::step_one_update,
                 )
                 .post(
@@ -158,7 +176,11 @@ pub fn area() -> Area {
                 )
                 .get("/api/v1/invoices/{id}/addable", read(), api::addable)
                 .post("/api/v1/invoices/{id}/add", write(), api::add)
-                .post("/api/v1/invoices/{id}/goods", write(), api::new_good)
+                .post(
+                    "/api/v1/invoices/{id}/goods",
+                    write().takes(UNIT_PRICE),
+                    api::new_good,
+                )
                 .delete(
                     "/api/v1/invoices/{id}/goods/{good}",
                     write(),
@@ -174,19 +196,27 @@ pub fn area() -> Area {
                     read(),
                     api::not_logged,
                 )
-                .post("/api/v1/invoices/{id}/costs", write(), api::log_cost)
+                .post(
+                    "/api/v1/invoices/{id}/costs",
+                    write().takes(AMOUNT),
+                    api::log_cost,
+                )
                 .post(
                     "/api/v1/invoices/{id}/costs/not-logged",
-                    write(),
+                    write().takes(AMOUNT),
                     api::log_missing_cost,
                 )
                 .post(
                     "/api/v1/invoices/{id}/costs/not-logged/recurring",
-                    write(),
+                    write().takes(AMOUNT),
                     api::make_missing_recurring,
                 )
                 .post("/api/v1/invoices/{id}/costs/link", write(), api::link_costs)
-                .post("/api/v1/invoices/{id}/expenses", write(), api::log_expense)
+                .post(
+                    "/api/v1/invoices/{id}/expenses",
+                    write().takes(AMOUNT),
+                    api::log_expense,
+                )
                 .post(
                     "/api/v1/invoices/expenses/{expense}/approve",
                     Need::signed_in().token("write:invoices"),
@@ -236,7 +266,7 @@ pub fn area() -> Area {
                 )
                 .post(
                     "/api/v1/invoices/{id}/goods/{good}",
-                    write(),
+                    write().takes(UNIT_PRICE),
                     api::update_good,
                 )
                 .delete(

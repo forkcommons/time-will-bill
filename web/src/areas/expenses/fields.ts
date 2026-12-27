@@ -117,7 +117,7 @@ export function expenseFields(choices: Choices, expense?: Expense, directory: Ex
   ];
 }
 
-export function categoryFields(): Field[] {
+export function categoryFields(seePrices = true): Field[] {
   return [
     {
       name: "name",
@@ -137,7 +137,7 @@ export function categoryFields(): Field[] {
       placeholder: t("For example: mile or night"),
       help: t("With a price for one unit the person types a quantity and the program works out the amount."),
     },
-    { name: "unit_price", label: t("Price for one unit"), type: "money" },
+    ...(seePrices ? [{ name: "unit_price", label: t("Price for one unit"), type: "money" } as Field] : []),
     { name: "color", label: t("Color"), type: "color" },
     {
       name: "icon",

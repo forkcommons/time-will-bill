@@ -50,11 +50,7 @@ pub fn area() -> Area {
                 .put("/api/v1/payments/{id}", write().takes(TYPED), api::update)
                 .patch("/api/v1/payments/{id}", write().takes(TYPED), api::update)
                 .delete("/api/v1/payments/{id}", write(), api::delete)
-                .post(
-                    "/api/v1/payments/{id}/refund",
-                    write().takes(TYPED),
-                    api::refund,
-                )
+                .post("/api/v1/payments/{id}/refund", write(), api::refund)
                 .get(
                     "/api/v1/analytics/payments-over-time",
                     analytics(),

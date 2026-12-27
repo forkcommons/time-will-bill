@@ -812,22 +812,29 @@ async fn hidden_prices_stay_hidden_and_only_project_editors_set_rates() {
     assert_eq!(mine.json["task"]["hourly_rate"], Value::Null);
     let list = w.ann.get(API).await;
     assert_eq!(list.json["items"][0]["hourly_rate"], Value::Null);
-    // Ann may not set a rate on her own project's task either.
-    let own = make_task(
-        &w.ann,
-        w.project,
-        json!({"name": "Own", "hourly_rate": "50"}),
-    )
-    .await;
+    // Ann may not set a rate on a task: the door refuses it with a clear message, not a silent drop.
+    let refused = w
+        .ann
+        .post(
+            API,
+            json!({"name": "Priced by Ann", "project_id": w.project, "hourly_rate": "50"}),
+        )
+        .await;
+    assert_eq!(refused.status, 403, "{}", refused.json);
+    assert_eq!(refused.json["code"], "price_not_allowed", "{}", refused.json);
+    let own = make_task(&w.ann, w.project, json!({"name": "Own"})).await;
     let own_detail = w.ann.get(&format!("{API}/{own}")).await;
     assert_eq!(own_detail.json["task"]["hourly_rate"], Value::Null);
-    assert_eq!(
-        w.boss.get(&format!("{API}/{own}")).await.json["task"]["hourly_rate"],
-        Value::Null
-    );
-    w.ann
+    let patch_refused = w
+        .ann
         .patch(&format!("{API}/{own}"), json!({"hourly_rate": "50"}))
         .await;
+    assert_eq!(patch_refused.status, 403, "{}", patch_refused.json);
+    assert_eq!(
+        patch_refused.json["code"], "price_not_allowed",
+        "{}",
+        patch_refused.json
+    );
     assert_eq!(
         w.boss.get(&format!("{API}/{own}")).await.json["task"]["hourly_rate"],
         Value::Null
@@ -841,6 +848,32 @@ async fn hidden_prices_stay_hidden_and_only_project_editors_set_rates() {
     assert_eq!(
         w.boss.get(&format!("{API}/{own}")).await.json["task"]["hourly_rate"],
         json!(75)
+    );
+    // A person who lacks see_prices may send the value that is already saved back; a different
+    // value is refused and never written.
+    let editor = w
+        .app
+        .with_permissions(&[
+            "view_all_tasks",
+            "edit_all_tasks",
+            "edit_projects",
+            "view_all_projects",
+            "view_clients",
+            "view_all_clients",
+        ])
+        .await;
+    let same = editor
+        .patch(&format!("{API}/{id}"), json!({"hourly_rate": "123.46"}))
+        .await;
+    assert_eq!(same.status, 200, "{}", same.json);
+    let other = editor
+        .patch(&format!("{API}/{id}"), json!({"hourly_rate": "99"}))
+        .await;
+    assert_eq!(other.status, 403, "{}", other.json);
+    assert_eq!(other.json["code"], "price_not_allowed", "{}", other.json);
+    assert_eq!(
+        w.boss.get(&format!("{API}/{id}")).await.json["task"]["hourly_rate"],
+        json!(123.46)
     );
     // The CSV has no price column at all.
     let csv = w.boss.get(&format!("{API}/export")).await;

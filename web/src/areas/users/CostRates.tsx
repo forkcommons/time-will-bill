@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, Button, Card, Data, DateText, ErrorBox, Form, Loading, Money, Stack, t, useToast, type Values } from "../../kit";
+import { api, Button, Card, Data, DateText, ErrorBox, Form, Loading, Money, Stack, t, useMe, useToast, type Values } from "../../kit";
 
 interface Row {
   id: number;
@@ -20,6 +20,7 @@ interface Effect {
 export default function CostRates({ userId }: { userId: string }) {
   const client = useQueryClient();
   const toast = useToast();
+  const seeCosts = useMe().permissions.includes("see_costs");
   const base = `/api/v1/users/${userId}/cost-rates`;
   const rows = useQuery({ queryKey: ["cost-rates", userId], queryFn: () => api.get<{ cost_rates: Row[] }>(base) });
   const [effect, setEffect] = useState<Effect | null>(null);
@@ -84,21 +85,23 @@ export default function CostRates({ userId }: { userId: string }) {
                   <li key={row.id} className="row">
                     <span>{row.start_date ? <DateText value={row.start_date} /> : t("From the start")}</span>
                     <Money value={row.cost_rate} />
-                    <Button small disabled={busy} onClick={() => void remove(row)}>{t("Remove")}</Button>
+                    {seeCosts && <Button small disabled={busy} onClick={() => void remove(row)}>{t("Remove")}</Button>}
                   </li>
                 ))}
               </ul>
             )}
-            <Form
-              values={{ cost_rate: "", start_date: "" }}
-              fields={[
-                { name: "cost_rate", label: t("Cost per hour"), type: "text", required: true, placeholder: t("Like 30.00") },
-                { name: "start_date", label: t("From this day"), type: "date", help: t("Leave empty to start from the beginning.") },
-              ]}
-              submitLabel={t("Preview change")}
-              onSubmit={preview}
-            />
-            {effect && (
+            {seeCosts && (
+              <Form
+                values={{ cost_rate: "", start_date: "" }}
+                fields={[
+                  { name: "cost_rate", label: t("Cost per hour"), type: "text", required: true, placeholder: t("Like 30.00") },
+                  { name: "start_date", label: t("From this day"), type: "date", help: t("Leave empty to start from the beginning.") },
+                ]}
+                submitLabel={t("Preview change")}
+                onSubmit={preview}
+              />
+            )}
+            {seeCosts && effect && (
               <Stack gap="small">
                 <p>
                   <Data>{t("Changed entries: {entries}, hours: {hours}", { entries: effect.changed_entries, hours: effect.changed_hours })}</Data>

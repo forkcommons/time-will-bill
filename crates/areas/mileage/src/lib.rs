@@ -47,6 +47,25 @@ const OWN_MONEY_MILEAGE: &[&str] = &[
     "expense_amount",
     "expense_total",
 ];
+/// Price keys that a mileage form takes from a person who may not see prices.
+const TYPED_MILEAGE: &[&str] = &["rate_per_km"];
+/// Price keys that a per diem claim form takes from a person who may not see prices.
+const TYPED_PER_DIEM: &[&str] = &[
+    "full_day_rate",
+    "half_day_rate",
+    "breakfast_deduction",
+    "lunch_deduction",
+    "dinner_deduction",
+];
+/// Price keys that a per diem rate form takes from a person who may not see prices.
+const TYPED_RATES: &[&str] = &[
+    "full_day_rate",
+    "half_day_rate",
+    "breakfast_rate",
+    "lunch_rate",
+    "dinner_rate",
+    "incidental_rate",
+];
 /// The money keys of a per diem claim that stay visible on those doors.
 const OWN_MONEY_PER_DIEM: &[&str] = &[
     "calculated_amount",
@@ -113,7 +132,7 @@ pub fn area() -> Area {
                 "/api/v1/mileage",
                 Need::signed_in()
                     .shows(OWN_MONEY_MILEAGE)
-                    .takes(OWN_MONEY_MILEAGE)
+                    .takes(TYPED_MILEAGE)
                     .token("write:mileage"),
                 api::create_mileage,
             )
@@ -121,7 +140,7 @@ pub fn area() -> Area {
                 "/api/v1/mileage/{id}",
                 Need::signed_in()
                     .shows(OWN_MONEY_MILEAGE)
-                    .takes(OWN_MONEY_MILEAGE)
+                    .takes(TYPED_MILEAGE)
                     .token("write:mileage"),
                 api::update_mileage,
             )
@@ -129,7 +148,7 @@ pub fn area() -> Area {
                 "/api/v1/mileage/{id}",
                 Need::signed_in()
                     .shows(OWN_MONEY_MILEAGE)
-                    .takes(OWN_MONEY_MILEAGE)
+                    .takes(TYPED_MILEAGE)
                     .token("write:mileage"),
                 api::update_mileage,
             )
@@ -188,7 +207,7 @@ pub fn area() -> Area {
                 "/api/v1/mileage/gps/{track_id}/expense",
                 Need::signed_in()
                     .shows(OWN_MONEY_MILEAGE)
-                    .takes(OWN_MONEY_MILEAGE),
+                    .takes(TYPED_MILEAGE),
                 api::gps_expense,
             )
             // --- Per diem (old /api/v1/per-diems and the old screens) ---
@@ -238,7 +257,7 @@ pub fn area() -> Area {
                 "/api/v1/per-diems",
                 Need::signed_in()
                     .shows(OWN_MONEY_PER_DIEM)
-                    .takes(OWN_MONEY_PER_DIEM)
+                    .takes(TYPED_PER_DIEM)
                     .token("write:per_diem")
                     .module("per_diem"),
                 api::create_per_diem,
@@ -247,7 +266,7 @@ pub fn area() -> Area {
                 "/api/v1/per-diems/{id}",
                 Need::signed_in()
                     .shows(OWN_MONEY_PER_DIEM)
-                    .takes(OWN_MONEY_PER_DIEM)
+                    .takes(TYPED_PER_DIEM)
                     .token("write:per_diem")
                     .module("per_diem"),
                 api::update_per_diem,
@@ -256,7 +275,7 @@ pub fn area() -> Area {
                 "/api/v1/per-diems/{id}",
                 Need::signed_in()
                     .shows(OWN_MONEY_PER_DIEM)
-                    .takes(OWN_MONEY_PER_DIEM)
+                    .takes(TYPED_PER_DIEM)
                     .token("write:per_diem")
                     .module("per_diem"),
                 api::update_per_diem,
@@ -321,17 +340,22 @@ pub fn area() -> Area {
                 "/api/v1/per-diem-rates",
                 Need::perm("per_diem_rates.create")
                     .token("admin:all")
-                    .module("per_diem"),
+                    .module("per_diem")
+                    .takes(TYPED_RATES),
                 api::create_rate,
             )
             .put(
                 "/api/v1/per-diem-rates/{id}",
-                Need::perm("per_diem_rates.edit").module("per_diem"),
+                Need::perm("per_diem_rates.edit")
+                    .module("per_diem")
+                    .takes(TYPED_RATES),
                 api::update_rate,
             )
             .patch(
                 "/api/v1/per-diem-rates/{id}",
-                Need::perm("per_diem_rates.edit").module("per_diem"),
+                Need::perm("per_diem_rates.edit")
+                    .module("per_diem")
+                    .takes(TYPED_RATES),
                 api::update_rate,
             )
             .delete(

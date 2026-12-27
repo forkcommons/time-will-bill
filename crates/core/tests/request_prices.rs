@@ -1,4 +1,5 @@
-//! Hidden price and cost keys are taken out of request bodies before a handler sees them.
+//! Hidden price and cost keys in a request body: a null value leaves the saved value, a key the
+//! door `takes` keeps its value, and any other hidden key with a value is refused with 403.
 
 use twb_core::axum::http::Method;
 use twb_core::serde_json::{Value, json};
@@ -70,8 +71,19 @@ fn raw(reply: &twb_core::testing::Reply) -> Value {
     serde_json::from_str(reply.json["raw"].as_str().expect("raw body")).expect("json")
 }
 
+fn refused(reply: &twb_core::testing::Reply, key: &str) {
+    assert_eq!(reply.status, 403, "{}", reply.json);
+    assert_eq!(reply.json["code"], "price_not_allowed", "{}", reply.json);
+    assert_eq!(reply.json["error"], "You may not set prices.");
+    assert!(
+        reply.json["fields"][key].is_string(),
+        "the refused key is named: {}",
+        reply.json
+    );
+}
+
 #[tokio::test]
-async fn a_person_without_see_prices_cannot_send_a_price_or_cost_back_into_a_handler() {
+async fn a_person_without_see_prices_cannot_send_a_price_or_cost_into_a_handler() {
     let app = TestApp::new(vec![probe()]).await;
     let admin = app.admin().await;
     let viewer = app.with_permissions(&["view_projects"]).await;
@@ -89,38 +101,69 @@ async fn a_person_without_see_prices_cannot_send_a_price_or_cost_back_into_a_han
     assert_eq!(all.status, 200, "{}", all.json);
     assert_eq!(raw(&all), body);
 
-    // The viewer loses every price and cost key, at every depth.
+    // The viewer gets a clear refusal naming a hidden key, never a silent drop.
     let stripped = viewer.post("/api/v1/probe/plain", body.clone()).await;
-    assert_eq!(stripped.status, 200, "{}", stripped.json);
+    refused(&stripped, "amount");
+
+    // A null (or empty text) value is taken out silently: it leaves the saved value.
+    let nulls = viewer
+        .post(
+            "/api/v1/probe/plain",
+            json!({
+                "name": "x",
+                "amount": null,
+                "hourly_rate": "",
+                "margin": null,
+                "nested": {"amount": null, "keep": "y"},
+                "list": [{"margin": null, "ok": 1}]
+            }),
+        )
+        .await;
+    assert_eq!(nulls.status, 200, "{}", nulls.json);
     assert_eq!(
-        raw(&stripped),
+        raw(&nulls),
         json!({"name": "x", "nested": {"keep": "y"}, "list": [{"ok": 1}]})
     );
 
-    // A door that takes one key keeps that key and still drops the rest.
-    let takes = viewer.post("/api/v1/probe/takes", body.clone()).await;
+    // A door that takes one key keeps that key and still refuses the rest.
+    let takes = viewer
+        .post(
+            "/api/v1/probe/takes",
+            json!({"name": "x", "amount": 10, "nested": {"amount": 7, "keep": "y"}}),
+        )
+        .await;
     assert_eq!(takes.status, 200, "{}", takes.json);
     assert_eq!(
         raw(&takes),
-        json!({
-            "name": "x",
-            "amount": 10,
-            "nested": {"amount": 7, "keep": "y"},
-            "list": [{"ok": 1}]
-        })
+        json!({"name": "x", "amount": 10, "nested": {"amount": 7, "keep": "y"}})
     );
+    let other = viewer
+        .post(
+            "/api/v1/probe/takes",
+            json!({"name": "x", "amount": 10, "hourly_rate": 5, "margin": 3}),
+        )
+        .await;
+    refused(&other, "hourly_rate");
 
-    // A door that shows one key keeps that key and drops the rest.
-    let shows = viewer.post("/api/v1/probe/shows", body).await;
-    assert_eq!(shows.status, 200, "{}", shows.json);
-    assert_eq!(
-        raw(&shows),
-        json!({"name": "x", "hourly_rate": 5, "nested": {"keep": "y"}, "list": [{"ok": 1}]})
-    );
+    // A null value under a taken key is taken out too, so it leaves the saved value.
+    let kept_null = viewer
+        .post(
+            "/api/v1/probe/takes",
+            json!({"name": "x", "amount": null}),
+        )
+        .await;
+    assert_eq!(kept_null.status, 200, "{}", kept_null.json);
+    assert_eq!(raw(&kept_null), json!({"name": "x"}));
+
+    // `shows` is for replies only: it does not let a request set the key.
+    let shows = viewer
+        .post("/api/v1/probe/shows", json!({"name": "x", "hourly_rate": 5}))
+        .await;
+    refused(&shows, "hourly_rate");
 }
 
 #[tokio::test]
-async fn hidden_keys_are_taken_out_of_forms_and_uploads_too() {
+async fn hidden_keys_are_checked_in_forms_and_uploads_too() {
     let app = TestApp::new(vec![probe()]).await;
     let viewer = app.with_permissions(&["view_projects"]).await;
 
@@ -133,19 +176,14 @@ async fn hidden_keys_are_taken_out_of_forms_and_uploads_too() {
             form.to_vec(),
         )
         .await;
-    assert_eq!(plain.status, 200, "{}", plain.json);
-    let text = plain.json["raw"].as_str().unwrap();
-    assert!(!text.contains("amount"), "{text}");
-    assert!(!text.contains("hourly_rate"), "{text}");
-    assert!(!text.contains("margin"), "{text}");
-    assert!(text.contains("name=x"), "{text}");
+    refused(&plain, "amount");
 
     let takes = viewer
         .send(
             Method::POST,
             "/api/v1/probe/form-takes",
             "application/x-www-form-urlencoded",
-            form.to_vec(),
+            b"name=x&amount=10&nested%5Bamount%5D=7".to_vec(),
         )
         .await;
     assert_eq!(takes.status, 200, "{}", takes.json);
@@ -153,8 +191,28 @@ async fn hidden_keys_are_taken_out_of_forms_and_uploads_too() {
     assert!(text.contains("name=x"), "{text}");
     assert!(text.contains("amount=10"), "{text}");
     assert!(text.contains("nested%5Bamount%5D=7"), "{text}");
-    assert!(!text.contains("hourly_rate"), "{text}");
-    assert!(!text.contains("margin"), "{text}");
+
+    let other = viewer
+        .send(
+            Method::POST,
+            "/api/v1/probe/form-takes",
+            "application/x-www-form-urlencoded",
+            b"name=x&amount=10&hourly_rate=5".to_vec(),
+        )
+        .await;
+    refused(&other, "hourly_rate");
+
+    // Empty form values are taken out silently.
+    let empty = viewer
+        .send(
+            Method::POST,
+            "/api/v1/probe/form",
+            "application/x-www-form-urlencoded",
+            b"name=x&amount=&margin=".to_vec(),
+        )
+        .await;
+    assert_eq!(empty.status, 200, "{}", empty.json);
+    assert_eq!(empty.json["raw"].as_str().unwrap(), "name=x");
 
     let boundary = "twbBoundary";
     let body = multipart(
@@ -174,15 +232,15 @@ async fn hidden_keys_are_taken_out_of_forms_and_uploads_too() {
             body.clone(),
         )
         .await;
-    assert_eq!(plain.status, 200, "{}", plain.json);
-    assert_eq!(plain.json["fields"], json!(["name"]));
+    refused(&plain, "amount");
 
+    let takes_body = multipart(boundary, &[("name", "x"), ("amount", "10")]);
     let takes = viewer
         .send(
             Method::POST,
             "/api/v1/probe/upload-takes",
             &format!("multipart/form-data; boundary={boundary}"),
-            body,
+            takes_body,
         )
         .await;
     assert_eq!(takes.status, 200, "{}", takes.json);
@@ -193,4 +251,15 @@ async fn hidden_keys_are_taken_out_of_forms_and_uploads_too() {
         .map(|v| v.as_str().unwrap())
         .collect();
     assert_eq!(fields, vec!["amount", "name"]);
+
+    let other_body = multipart(boundary, &[("name", "x"), ("amount", "10"), ("margin", "3")]);
+    let other = viewer
+        .send(
+            Method::POST,
+            "/api/v1/probe/upload-takes",
+            &format!("multipart/form-data; boundary={boundary}"),
+            other_body,
+        )
+        .await;
+    refused(&other, "margin");
 }

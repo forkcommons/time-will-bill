@@ -9,6 +9,7 @@ import {
   PageHead,
   Stack,
   t,
+  useMe,
   useToast,
   type Values,
 } from "../../kit";
@@ -21,18 +22,21 @@ export default function ExpenseCategoryEdit() {
   const navigate = useNavigate();
   const client = useQueryClient();
   const toast = useToast();
+  const seePrices = useMe().permissions.includes("see_prices");
   const query = useCategory(id);
   if (id !== undefined && !query.data) {
     return query.error ? <ErrorBox error={query.error} retry={() => void query.refetch()} /> : <Loading />;
   }
   const save = async (values: Values) => {
+    const body = { ...values };
+    if (!seePrices) delete body.unit_price;
     if (id === undefined) {
-      await api.post<{ expense_category: ExpenseCategory }>(categoriesApi, values);
+      await api.post<{ expense_category: ExpenseCategory }>(categoriesApi, body);
       await client.invalidateQueries({ queryKey: ["expense_categories"] });
       toast(t("Expense category created successfully"));
       await navigate("/expense-categories");
     } else {
-      await api.put(`${categoriesApi}/${id}`, values);
+      await api.put(`${categoriesApi}/${id}`, body);
       await client.invalidateQueries({ queryKey: ["expense_categories"] });
       toast(t("Expense category updated successfully"));
       await navigate(`/expense-categories/${id}`);
@@ -50,7 +54,7 @@ export default function ExpenseCategoryEdit() {
       />
       <Card>
         <Form
-          fields={categoryFields()}
+          fields={categoryFields(seePrices)}
           values={id !== undefined && query.data ? categoryValues(query.data) : newCategoryValues()}
           submitLabel={id === undefined ? t("Create Category") : t("Update Category")}
           onCancel={() =>
