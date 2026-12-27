@@ -638,3 +638,27 @@ async fn harvest_reads_a_resource_that_has_no_file_name_as_name_json() {
     assert_eq!(report.created.payments, 1);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn an_hour_that_the_program_prices_differently_is_counted() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let admin_id = admin.user_id;
+    let folder = copy_fixture();
+    let entries_path = folder.join("time_entries.json");
+    let mut entries = read_json(&entries_path);
+    for row in entries.as_array_mut().unwrap() {
+        if row["id"] == 8 {
+            // No price in the old data: the program's own rules give one.
+            row["billable_rate"] = Value::Null;
+        }
+    }
+    write_json(&entries_path, &entries);
+    let folder_for_load = folder.clone();
+    let (report, _) = app
+        .write(move |tx| twb_harvest::load::execute(tx, &folder_for_load, admin_id, false, &[]))
+        .await;
+    assert!(report.ok, "{:?}", report.warnings);
+    assert_eq!(report.rate_differences.count, 1);
+    let _ = std::fs::remove_dir_all(&folder);
+}

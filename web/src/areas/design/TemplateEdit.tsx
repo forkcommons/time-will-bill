@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "react-router";
-import {
+import { useSees,
   api,
   Button,
   Card,
@@ -57,6 +57,7 @@ const fields: Field[] = [
 ];
 
 export default function TemplateEdit() {
+  const sees = useSees();
   const { id } = useParams();
   const numeric = id ? Number(id) : null;
   const navigate = useNavigate();
@@ -172,7 +173,7 @@ export default function TemplateEdit() {
               </p>
             )}
             <div className="row">
-              <Button onClick={() => void showPreview()}>{t("Preview PDF")}</Button>
+              {sees.prices && <Button onClick={() => void showPreview()}>{t("Preview PDF")}</Button>}
               <a className="btn" href={`/api/v1/invoice-look-templates/${template.id}/download`}>{t("Download")}</a>
               <Button
                 onClick={async () => {

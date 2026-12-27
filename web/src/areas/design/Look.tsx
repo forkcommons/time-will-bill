@@ -1,7 +1,7 @@
 // Choose the look of the bill: preset, colours, font, texts, logo and the default template.
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
+import { useSees,
   api,
   Button,
   Card,
@@ -91,6 +91,7 @@ function fields(templates: LookTemplateList | undefined): Field[] {
 }
 
 export default function Look() {
+  const sees = useSees();
   const client = useQueryClient();
   const toast = useToast();
   const q = useQuery({ queryKey: ["settings", "bill_design"], queryFn: () => api.get<Values>("/api/v1/settings/bill_design") });
@@ -159,7 +160,7 @@ export default function Look() {
             }}
           >
             <div className="row">
-              <Button disabled={busy} onClick={() => void preview()}>{t("Preview PDF")}</Button>
+              {sees.prices && <Button disabled={busy} onClick={() => void preview()}>{t("Preview PDF")}</Button>}
             </div>
           </Form>
         </Card>
