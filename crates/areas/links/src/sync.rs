@@ -823,7 +823,10 @@ async fn quickbooks(
                         }
                     }
                     if let Some(message) = failed {
-                        errors.push(format!("Invoice {}: link not saved: {}", invoice.id, message));
+                        errors.push(format!(
+                            "Invoice {}: link not saved: {}",
+                            invoice.id, message
+                        ));
                     } else {
                         synced += 1;
                     }
@@ -982,10 +985,9 @@ async fn quickbooks(
                                 .await
                             {
                                 Ok(()) => Ok(Some(ext.clone())),
-                                Err(e) => Err(Error::internal(format!(
-                                    "link not saved: {}",
-                                    e.message
-                                ))),
+                                Err(e) => {
+                                    Err(Error::internal(format!("link not saved: {}", e.message)))
+                                }
                             }
                         } else {
                             Ok(ext)
@@ -1172,8 +1174,7 @@ async fn quickbooks(
                 Ok(found) => found,
                 Err(e) => {
                     errors.push(format!("Expense {}: {}", expense.id, e.message));
-                    record_error(app, "quickbooks", "expense", Some(expense.id), &e.message)
-                        .await;
+                    record_error(app, "quickbooks", "expense", Some(expense.id), &e.message).await;
                     continue;
                 }
             };
@@ -1276,7 +1277,10 @@ async fn quickbooks(
                         }
                     }
                     if let Some(message) = failed {
-                        errors.push(format!("Expense {}: link not saved: {}", expense.id, message));
+                        errors.push(format!(
+                            "Expense {}: link not saved: {}",
+                            expense.id, message
+                        ));
                     } else {
                         synced += 1;
                     }
@@ -1516,7 +1520,10 @@ async fn xero(
             {
                 Ok(found) => found,
                 Err(e) => {
-                    errors.push(format!("Error syncing invoice {}: {}", invoice.id, e.message));
+                    errors.push(format!(
+                        "Error syncing invoice {}: {}",
+                        invoice.id, e.message
+                    ));
                     continue;
                 }
             };
@@ -1616,7 +1623,10 @@ async fn xero(
             Ok(d) => d,
             Err(e) => return SyncResult::failed(e.message),
         };
-        let ids = match app.read(move |r| expense_ids(r, since, approved_only)).await {
+        let ids = match app
+            .read(move |r| expense_ids(r, since, approved_only))
+            .await
+        {
             Ok(ids) => ids,
             Err(e) => return SyncResult::failed(e.message),
         };
@@ -1635,7 +1645,10 @@ async fn xero(
             {
                 Ok(found) => found,
                 Err(e) => {
-                    errors.push(format!("Error syncing expense {}: {}", expense.id, e.message));
+                    errors.push(format!(
+                        "Error syncing expense {}: {}",
+                        expense.id, e.message
+                    ));
                     continue;
                 }
             };
@@ -2348,9 +2361,7 @@ fn jira_incremental_jql(jql: &str) -> String {
         }
         if bytes[i..].starts_with(b"order by")
             && (i == 0 || bytes[i - 1].is_ascii_whitespace())
-            && bytes
-                .get(i + 8)
-                .is_none_or(|c| c.is_ascii_whitespace())
+            && bytes.get(i + 8).is_none_or(|c| c.is_ascii_whitespace())
         {
             order_at = Some(i);
         }
@@ -2842,6 +2853,7 @@ async fn trello_sync(
     }
 }
 
+#[allow(clippy::type_complexity)]
 async fn trello_push(
     app: &App,
     _integration: &Integration,

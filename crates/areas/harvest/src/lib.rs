@@ -28,32 +28,32 @@ pub fn area() -> Area {
             "local_rate",
         ])
         .routes(|r| {
-        r.get("/api/v1/harvest-move-in/status", Need::admin(), api::status)
-            .get("/api/harvest-move-in/status", Need::admin(), api::status)
-            .post("/api/v1/harvest-move-in/fetch", Need::admin(), api::fetch)
-            .post("/api/v1/harvest-move-in/check", Need::admin(), api::check)
-            .post("/api/v1/harvest-move-in/load", Need::admin(), api::load)
-            .post(
-                "/api/v1/harvest-move-in/retry-files",
-                Need::admin(),
-                api::retry_files,
-            )
-            .post(
-                "/api/v1/harvest-move-in/start-over",
-                Need::admin(),
-                api::start_over,
-            )
-            .get(
-                "/api/v1/harvest-move-in/bill-pdfs.zip",
-                Need::admin(),
-                api::bill_pdfs,
-            )
-            .post(
-                "/api/import/harvest",
-                Need::signed_in().module("import_export"),
-                api::old_import,
-            )
-    })
+            r.get("/api/v1/harvest-move-in/status", Need::admin(), api::status)
+                .get("/api/harvest-move-in/status", Need::admin(), api::status)
+                .post("/api/v1/harvest-move-in/fetch", Need::admin(), api::fetch)
+                .post("/api/v1/harvest-move-in/check", Need::admin(), api::check)
+                .post("/api/v1/harvest-move-in/load", Need::admin(), api::load)
+                .post(
+                    "/api/v1/harvest-move-in/retry-files",
+                    Need::admin(),
+                    api::retry_files,
+                )
+                .post(
+                    "/api/v1/harvest-move-in/start-over",
+                    Need::admin(),
+                    api::start_over,
+                )
+                .get(
+                    "/api/v1/harvest-move-in/bill-pdfs.zip",
+                    Need::admin(),
+                    api::bill_pdfs,
+                )
+                .post(
+                    "/api/import/harvest",
+                    Need::signed_in().module("import_export"),
+                    api::old_import,
+                )
+        })
 }
 
 twb_core::export_types!(

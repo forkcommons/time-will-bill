@@ -463,6 +463,7 @@ pub fn logs(r: &Reader, limit: i64) -> Result<Vec<PayrollSyncLog>> {
     Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn push_period(
     app: &App,
     provider: &str,

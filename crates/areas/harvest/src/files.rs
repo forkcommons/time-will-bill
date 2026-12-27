@@ -599,9 +599,8 @@ pub async fn fetch_files_with_delay_scale(
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty());
         let has_receipt = receipt_data.is_some_and(|r| {
-            r.get("url").is_some_and(|u| {
-                !u.is_null() && !u.as_str().is_some_and(|s| s.trim().is_empty())
-            })
+            r.get("url")
+                .is_some_and(|u| !u.is_null() && !u.as_str().is_some_and(|s| s.trim().is_empty()))
         });
         let original_name = receipt_data
             .and_then(|r| r.get("file_name"))

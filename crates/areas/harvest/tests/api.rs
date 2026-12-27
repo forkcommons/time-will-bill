@@ -681,7 +681,6 @@ async fn fetch_retries_a_server_error_and_refuses_a_foreign_next_link() {
     let _ = std::fs::remove_dir_all(&dir2);
 }
 
-
 #[tokio::test]
 async fn an_expense_without_a_receipt_is_not_a_missing_file() {
     let app = app().await;
@@ -720,9 +719,7 @@ async fn a_check_that_cannot_be_saved_is_not_reported_as_passed() {
     let root = app.app.data_dir().join("harvest_move_in");
     // A folder where the check result file must go makes that write fail.
     std::fs::create_dir_all(root.join(format!("check-{export_id}.json"))).unwrap();
-    let check = admin
-        .post("/api/v1/harvest-move-in/check", json!({}))
-        .await;
+    let check = admin.post("/api/v1/harvest-move-in/check", json!({})).await;
     assert_eq!(check.status, 200, "{}", check.json);
     let status = wait_job(&admin).await;
     println!("status after unsaved check: {status}");

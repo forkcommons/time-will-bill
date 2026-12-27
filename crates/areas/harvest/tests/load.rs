@@ -511,7 +511,6 @@ async fn rates_use_amount_and_dates_with_a_default_fallback() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
-
 #[tokio::test]
 async fn harvest_import_stores_both_taxes_in_tax_amount() {
     let app = app().await;

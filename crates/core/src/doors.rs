@@ -913,8 +913,7 @@ async fn login(c: Ctx, headers: HeaderMap, Json(input): Json<Login>) -> Result<R
                     two_factor_enabled: *two_step,
                     is_admin: *is_admin,
                 };
-                auth::check_account_sign_in(&c.app, method, &account, &input.password, None)
-                    .await?
+                auth::check_account_sign_in(&c.app, method, &account, &input.password, None).await?
             }
             None => auth::SignInOutcome::Refused,
         };

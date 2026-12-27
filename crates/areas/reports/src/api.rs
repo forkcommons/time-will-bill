@@ -1977,10 +1977,7 @@ pub async fn profit_xlsx(c: Ctx, Query(q): Query<ProfitQuery>) -> Result<Respons
     )
 }
 
-fn profit_table_for_pdf(
-    report: &store::ProfitReport,
-    user: &User,
-) -> Result<twb_pdf::ReportTable> {
+fn profit_table_for_pdf(report: &store::ProfitReport, user: &User) -> Result<twb_pdf::ReportTable> {
     let show_money = user.see_prices();
     let show_cost = user.see_costs();
     let headers: Vec<&str> = if show_money && show_cost {
@@ -2407,7 +2404,6 @@ fn report_pdf(
     twb_pdf::render_report(&doc).map_err(Error::internal)
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2424,7 +2420,10 @@ mod tests {
             is_admin: false,
             is_super_admin: false,
             roles: Vec::new(),
-            permissions: permissions.iter().map(|p| (*p).to_owned()).collect::<BTreeSet<_>>(),
+            permissions: permissions
+                .iter()
+                .map(|p| (*p).to_owned())
+                .collect::<BTreeSet<_>>(),
             hidden_modules_by_role: Vec::new(),
             client_id: None,
             client_portal_enabled: false,

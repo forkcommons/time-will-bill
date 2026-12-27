@@ -296,10 +296,12 @@ pub async fn login(c: Ctx, headers: HeaderMap, Json(input): Json<LoginInput>) ->
                 return Ok(Json(json!({"second_step": true})).into_response());
             }
             auth::SignInOutcome::WrongCode => {
-                return Err(
-                    Error::new(StatusCode::UNAUTHORIZED, "wrong_code", "This code is not right.")
-                        .and_field("code", "This code is not right."),
-                );
+                return Err(Error::new(
+                    StatusCode::UNAUTHORIZED,
+                    "wrong_code",
+                    "This code is not right.",
+                )
+                .and_field("code", "This code is not right."));
             }
             auth::SignInOutcome::Refused => return Err(wrong_login()),
             auth::SignInOutcome::SignedIn => {}
@@ -1052,13 +1054,12 @@ pub async fn payment_success(
                         .filter(|p| !p.trim().is_empty())
                     {
                         Some(provider) => provider,
-                        None => match twb_payments::gateway::get_gateway(
-                            tx,
-                            transaction.gateway_id,
-                        )? {
-                            Some(gateway) => gateway.provider,
-                            None => "gateway".to_owned(),
-                        },
+                        None => {
+                            match twb_payments::gateway::get_gateway(tx, transaction.gateway_id)? {
+                                Some(gateway) => gateway.provider,
+                                None => "gateway".to_owned(),
+                            }
+                        }
                     };
                     let Some(actor) = User::load(tx, inv.created_by)? else {
                         return Ok(false);
@@ -2058,7 +2059,14 @@ pub async fn token_projects(
     headers: HeaderMap,
     Query(q): Query<TokenQuery>,
 ) -> Result<Json<Value>> {
-    let client_id = token_client(&c, &headers, q.client_id, &["portal:read", "portal:all", "read:projects", "admin:all"]).await?.client_id;
+    let client_id = token_client(
+        &c,
+        &headers,
+        q.client_id,
+        &["portal:read", "portal:all", "read:projects", "admin:all"],
+    )
+    .await?
+    .client_id;
     let projects = c
         .read(move |r| {
             let mut q = r.prepare(
@@ -2084,7 +2092,14 @@ pub async fn token_invoices(
     headers: HeaderMap,
     Query(q): Query<TokenQuery>,
 ) -> Result<Json<Value>> {
-    let client_id = token_client(&c, &headers, q.client_id, &["portal:read", "portal:all", "read:invoices", "admin:all"]).await?.client_id;
+    let client_id = token_client(
+        &c,
+        &headers,
+        q.client_id,
+        &["portal:read", "portal:all", "read:invoices", "admin:all"],
+    )
+    .await?
+    .client_id;
     let invoices = c
         .read(move |r| {
             let today = r.today()?;
@@ -2123,7 +2138,14 @@ pub async fn token_invoice_get(
     Path(id): Path<i64>,
     Query(q): Query<TokenQuery>,
 ) -> Result<Json<Value>> {
-    let client_id = token_client(&c, &headers, q.client_id, &["portal:read", "portal:all", "read:invoices", "admin:all"]).await?.client_id;
+    let client_id = token_client(
+        &c,
+        &headers,
+        q.client_id,
+        &["portal:read", "portal:all", "read:invoices", "admin:all"],
+    )
+    .await?
+    .client_id;
     let detail = c
         .read(move |r| {
             let inv = twb_bills::store::find(r, id)?
@@ -2196,12 +2218,19 @@ pub async fn token_time_entries(
     headers: HeaderMap,
     Query(q): Query<TokenQuery>,
 ) -> Result<Json<Value>> {
-    let client_id = token_client(&c, &headers, q.client_id, &[
-                    "portal:read",
-                    "portal:all",
-                    "read:time_entries",
-                    "admin:all",
-                ]).await?.client_id;
+    let client_id = token_client(
+        &c,
+        &headers,
+        q.client_id,
+        &[
+            "portal:read",
+            "portal:all",
+            "read:time_entries",
+            "admin:all",
+        ],
+    )
+    .await?
+    .client_id;
     let billable = q
         .billable
         .as_deref()
@@ -2231,7 +2260,14 @@ pub async fn token_messages(
     headers: HeaderMap,
     Query(q): Query<TokenQuery>,
 ) -> Result<Json<Value>> {
-    let client_id = token_client(&c, &headers, q.client_id, &["portal:read", "portal:all", "admin:all"]).await?.client_id;
+    let client_id = token_client(
+        &c,
+        &headers,
+        q.client_id,
+        &["portal:read", "portal:all", "admin:all"],
+    )
+    .await?
+    .client_id;
     let after_id = q.after_id;
     let messages = c
         .read(move |r| store::messages_of_client(r, client_id, after_id))
@@ -2254,7 +2290,14 @@ pub async fn token_message_send(
     headers: HeaderMap,
     Json(input): Json<TokenMessageInput>,
 ) -> Result<(StatusCode, Json<Value>)> {
-    let client_id = token_client(&c, &headers, input.client_id, &["portal:write", "portal:all", "admin:all"]).await?.client_id;
+    let client_id = token_client(
+        &c,
+        &headers,
+        input.client_id,
+        &["portal:write", "portal:all", "admin:all"],
+    )
+    .await?
+    .client_id;
     let body = input.body.unwrap_or_default();
     if body.trim().is_empty() {
         return Err(Error::field("body", "required"));
@@ -2276,7 +2319,14 @@ pub async fn token_approve(
     Query(q): Query<TokenQuery>,
     Json(input): Json<ApproveInput>,
 ) -> Result<Json<Value>> {
-    let client_id = token_client(&c, &headers, q.client_id, &["portal:write", "portal:all", "admin:all"]).await?.client_id;
+    let client_id = token_client(
+        &c,
+        &headers,
+        q.client_id,
+        &["portal:write", "portal:all", "admin:all"],
+    )
+    .await?
+    .client_id;
     let comment = input.comment.clone();
     let view = c
         .write(move |tx| {
@@ -2304,7 +2354,14 @@ pub async fn token_reject(
     Query(q): Query<TokenQuery>,
     Json(input): Json<RejectInput>,
 ) -> Result<Json<Value>> {
-    let client_id = token_client(&c, &headers, q.client_id, &["portal:write", "portal:all", "admin:all"]).await?.client_id;
+    let client_id = token_client(
+        &c,
+        &headers,
+        q.client_id,
+        &["portal:write", "portal:all", "admin:all"],
+    )
+    .await?
+    .client_id;
     let reason = input
         .reason
         .as_deref()
@@ -2344,7 +2401,14 @@ pub async fn token_documents(
     headers: HeaderMap,
     Query(q): Query<TokenQuery>,
 ) -> Result<Json<Value>> {
-    let client_id = token_client(&c, &headers, q.client_id, &["portal:read", "portal:all", "admin:all"]).await?.client_id;
+    let client_id = token_client(
+        &c,
+        &headers,
+        q.client_id,
+        &["portal:read", "portal:all", "admin:all"],
+    )
+    .await?
+    .client_id;
     let docs = c
         .read(move |r| store::documents_of_client(r, client_id))
         .await?;

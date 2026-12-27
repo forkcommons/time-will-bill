@@ -1394,7 +1394,13 @@ fn spawn_job(app: &App, step: Step, job: JobInput) {
     });
 }
 
-pub fn start_fetch(app: &App, admin_user_id: i64, account_id: &str, token: &str, see_prices: bool) -> Result<Value> {
+pub fn start_fetch(
+    app: &App,
+    admin_user_id: i64,
+    account_id: &str,
+    token: &str,
+    see_prices: bool,
+) -> Result<Value> {
     if account_id.trim().is_empty() || token.trim().is_empty() {
         return Err(Error::invalid("Enter the Account ID and token."));
     }
@@ -1638,9 +1644,9 @@ pub fn build_bill_pdf_zip(app: &App) -> Result<Option<Vec<u8>>> {
         .is_some_and(|(built, newest)| built >= newest)
         && destination.is_file();
     if reuse {
-        return std::fs::read(&destination).map(Some).map_err(|e| {
-            Error::internal(format!("Could not read the ZIP of bill PDFs: {}", e))
-        });
+        return std::fs::read(&destination)
+            .map(Some)
+            .map_err(|e| Error::internal(format!("Could not read the ZIP of bill PDFs: {}", e)));
     }
     let temp = root.join(format!(
         ".bill-pdfs-{export_id}.{}.zip.tmp",
@@ -1671,9 +1677,9 @@ pub fn build_bill_pdf_zip(app: &App) -> Result<Option<Vec<u8>>> {
             e
         )));
     }
-    std::fs::read(&destination).map(Some).map_err(|e| {
-        Error::internal(format!("Could not read the ZIP of bill PDFs: {}", e))
-    })
+    std::fs::read(&destination)
+        .map(Some)
+        .map_err(|e| Error::internal(format!("Could not read the ZIP of bill PDFs: {}", e)))
 }
 
 #[allow(dead_code)]

@@ -45,7 +45,8 @@ pub async fn fetch(c: Ctx, Json(input): Json<FetchInput>) -> Result<(StatusCode,
     let user = c.user()?;
     let account_id = input.account_id.unwrap_or_default();
     let token = input.token.unwrap_or_default();
-    let reply = jobs::start_fetch(&c.app, user.id, &account_id, &token, user.see_prices()).map_err(with_job_error)?;
+    let reply = jobs::start_fetch(&c.app, user.id, &account_id, &token, user.see_prices())
+        .map_err(with_job_error)?;
     Ok((job_status_code(&reply), Json(reply)))
 }
 

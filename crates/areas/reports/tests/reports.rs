@@ -1503,7 +1503,6 @@ async fn a_csp_report_has_a_limit_of_60_a_minute_from_one_address() {
     assert_eq!(limited.json["code"], "rate_limited", "{}", limited.json);
 }
 
-
 // ------------------------------------------------------------------- repair tests (review 8)
 
 #[tokio::test]
@@ -1511,16 +1510,23 @@ async fn a_report_rate_is_hidden_without_see_prices() {
     let w = world().await;
     let unpaid = w
         .bob
-        .get(&format!("{BASE}/unpaid-hours?start_date=2026-03-01&end_date=2026-03-04"))
+        .get(&format!(
+            "{BASE}/unpaid-hours?start_date=2026-03-01&end_date=2026-03-04"
+        ))
         .await;
     let project = &unpaid.json["client_data"][0]["projects"][0];
     assert_eq!(project["estimated_amount"], Value::Null);
-    assert!(project.get("rate").is_none(), "rate must not be a reply key: {project}");
+    assert!(
+        project.get("rate").is_none(),
+        "rate must not be a reply key: {project}"
+    );
     assert_eq!(project["hourly_rate"], Value::Null);
     assert_eq!(project["show_rate"], Value::Null);
     let admin_unpaid = w
         .admin
-        .get(&format!("{BASE}/unpaid-hours?start_date=2026-03-01&end_date=2026-03-04"))
+        .get(&format!(
+            "{BASE}/unpaid-hours?start_date=2026-03-01&end_date=2026-03-04"
+        ))
         .await;
     assert_eq!(
         admin_unpaid.json["client_data"][0]["projects"][0]["hourly_rate"],
@@ -1529,11 +1535,16 @@ async fn a_report_rate_is_hidden_without_see_prices() {
 
     let reader = w.app.with_permissions(&["view_all_reports"]).await;
     let uninvoiced = reader
-        .get(&format!("{BASE}/uninvoiced?start_date=2026-03-01&end_date=2026-03-04"))
+        .get(&format!(
+            "{BASE}/uninvoiced?start_date=2026-03-01&end_date=2026-03-04"
+        ))
         .await;
     let entry = &uninvoiced.json["entries"][0];
     assert_eq!(entry["amount"], Value::Null);
-    assert!(entry.get("rate").is_none(), "rate must not be a reply key: {entry}");
+    assert!(
+        entry.get("rate").is_none(),
+        "rate must not be a reply key: {entry}"
+    );
     assert_eq!(entry["hourly_rate"], Value::Null);
 }
 
@@ -1561,19 +1572,20 @@ async fn a_restricted_subcontractor_sees_only_visible_projects_in_reports() {
         })
         .await;
     let unpaid = sub
-        .get(&format!("{BASE}/unpaid-hours?start_date=2026-03-01&end_date=2026-03-04"))
+        .get(&format!(
+            "{BASE}/unpaid-hours?start_date=2026-03-01&end_date=2026-03-04"
+        ))
         .await;
     assert_eq!(unpaid.status, 200, "{}", unpaid.json);
     assert!(
-        unpaid.json["client_data"]
-            .as_array()
-            .unwrap()
-            .is_empty(),
+        unpaid.json["client_data"].as_array().unwrap().is_empty(),
         "a restricted subcontractor must not see a foreign client's hours: {}",
         unpaid.json
     );
     let summary = sub
-        .get(&format!("{BASE}/summary?start_date=2026-03-01&end_date=2026-03-04"))
+        .get(&format!(
+            "{BASE}/summary?start_date=2026-03-01&end_date=2026-03-04"
+        ))
         .await;
     assert_eq!(summary.status, 200, "{}", summary.json);
     assert_eq!(summary.json["summary"]["total_hours"], json!(0));
@@ -1586,9 +1598,7 @@ async fn a_restricted_subcontractor_sees_only_visible_projects_in_reports() {
     );
     let overview = sub.get(&format!("{BASE}/overview")).await;
     assert_eq!(overview.json["summary"]["total_hours"], json!(0));
-    let analytics = sub
-        .get("/api/v1/analytics/hours-by-day?days=30")
-        .await;
+    let analytics = sub.get("/api/v1/analytics/hours-by-day?days=30").await;
     assert_eq!(analytics.status, 200, "{}", analytics.json);
     assert!(
         analytics.json["datasets"][0]["data"]
@@ -1690,7 +1700,9 @@ async fn uninvoiced_rounds_once_per_project_line() {
         .await;
     let reply = w
         .admin
-        .get(&format!("{BASE}/uninvoiced?start_date=2026-03-01&end_date=2026-03-04"))
+        .get(&format!(
+            "{BASE}/uninvoiced?start_date=2026-03-01&end_date=2026-03-04"
+        ))
         .await;
     let row = reply.json["projects"]
         .as_array()
@@ -1733,7 +1745,10 @@ async fn credited_amount_is_hidden_without_see_prices() {
     assert_eq!(inv["total_amount"], Value::Null);
     assert_eq!(inv["open_amount"], Value::Null);
     assert_eq!(inv["credited_amount"], Value::Null);
-    let admin = w.admin.get(&format!("{BASE}/receivables?as_of=2026-03-04")).await;
+    let admin = w
+        .admin
+        .get(&format!("{BASE}/receivables?as_of=2026-03-04"))
+        .await;
     let inv = admin.json["invoices"]
         .as_array()
         .unwrap()

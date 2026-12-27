@@ -3270,12 +3270,12 @@ pub async fn test_connection(
                 .header("accept", "application/json");
             match send(app, req).await {
                 Ok(reply) if reply.status == 200 => TestResult::ok("ADP connection OK"),
-                Ok(reply) if reply.status == 401 || reply.status == 403 => TestResult::failed(
-                    format!(
+                Ok(reply) if reply.status == 401 || reply.status == 403 => {
+                    TestResult::failed(format!(
                         "ADP refused the connection (HTTP {}) - check the token and scopes",
                         reply.status
-                    ),
-                ),
+                    ))
+                }
                 Ok(reply) => TestResult::failed(reply_text(&reply)),
                 Err(e) => TestResult::failed(e.message),
             }

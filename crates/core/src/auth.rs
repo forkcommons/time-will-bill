@@ -638,11 +638,10 @@ pub async fn check_account_sign_in(
         if account.is_admin {
             let hash = account.password_hash.map(str::to_owned);
             let password = password.to_owned();
-            let right = tokio::task::spawn_blocking(move || {
-                verify_password(&password, hash.as_deref())
-            })
-            .await
-            .map_err(Error::internal)?;
+            let right =
+                tokio::task::spawn_blocking(move || verify_password(&password, hash.as_deref()))
+                    .await
+                    .map_err(Error::internal)?;
             if !right {
                 return Ok(SignInOutcome::Refused);
             }
@@ -656,11 +655,10 @@ pub async fn check_account_sign_in(
         }
         let hash = account.password_hash.map(str::to_owned);
         let password = password.to_owned();
-        let right = tokio::task::spawn_blocking(move || {
-            verify_password(&password, hash.as_deref())
-        })
-        .await
-        .map_err(Error::internal)?;
+        let right =
+            tokio::task::spawn_blocking(move || verify_password(&password, hash.as_deref()))
+                .await
+                .map_err(Error::internal)?;
         if !right {
             return Ok(SignInOutcome::Refused);
         }
@@ -699,19 +697,14 @@ pub async fn check_portal_key(
     take_limit: bool,
 ) -> Result<Option<PortalKey>> {
     let token = token.to_owned();
-    let key = app
-        .read(move |r| key_user(r, &token, ip))
-        .await?;
+    let key = app.read(move |r| key_user(r, &token, ip)).await?;
     let Some(key) = key else {
         return Ok(None);
     };
-    if take_limit
-        && let Some(id) = key.key_id
-    {
+    if take_limit && let Some(id) = key.key_id {
         let limits = app.read(|r| Ok(api_rate_limits(r))).await?;
         let now = app.now();
-        app.limit()
-            .take(id, now, limits.0, limits.1)?;
+        app.limit().take(id, now, limits.0, limits.1)?;
         app.write(move |tx| {
             tx.execute(
                 "UPDATE api_tokens SET last_used_at = ?1, usage_count = usage_count + 1 WHERE id = ?2",

@@ -98,9 +98,7 @@ pub fn overview(r: &Reader, user: &User) -> Result<Overview> {
     )?;
     let project_scope = user.scope(r)?.projects("id");
     let active_projects: i64 = r.query_row(
-        &format!(
-            "SELECT count(*) FROM projects WHERE status = 'active' AND {project_scope}"
-        ),
+        &format!("SELECT count(*) FROM projects WHERE status = 'active' AND {project_scope}"),
         [],
         |x| x.get(0),
     )?;

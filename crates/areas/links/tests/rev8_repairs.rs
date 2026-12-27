@@ -32,9 +32,7 @@ fn reply(status: u16, body: Value, extra: Option<(&str, &str)>) -> Response {
     if let Some((name, value)) = extra {
         builder = builder.header(name, value);
     }
-    builder
-        .body(Body::from(body.to_string()))
-        .expect("reply")
+    builder.body(Body::from(body.to_string())).expect("reply")
 }
 
 async fn mock_handler(State(state): State<Arc<Mutex<Calls>>>, request: Request) -> Response {
@@ -54,7 +52,11 @@ async fn mock_handler(State(state): State<Arc<Mutex<Calls>>>, request: Request) 
     // Gusto payroll push
     if method == "POST" && path.contains("/companies/") && path.ends_with("/payrolls") {
         m.gusto_posts += 1;
-        return reply(201, json!({"uuid": format!("GUSTO-BATCH-{}", m.gusto_posts)}), None);
+        return reply(
+            201,
+            json!({"uuid": format!("GUSTO-BATCH-{}", m.gusto_posts)}),
+            None,
+        );
     }
     if method == "PUT" && path.contains("/payrolls/") {
         return reply(200, json!({}), None);
@@ -76,7 +78,11 @@ async fn mock_handler(State(state): State<Arc<Mutex<Calls>>>, request: Request) 
         );
     }
     if path == "/connections" {
-        return reply(200, json!([{"tenantId": "TENANT1", "tenantName": "Example"}]), None);
+        return reply(
+            200,
+            json!([{"tenantId": "TENANT1", "tenantName": "Example"}]),
+            None,
+        );
     }
     // Jira
     if path.contains("/rest/api/3/search") {
@@ -135,7 +141,11 @@ async fn mock_handler(State(state): State<Arc<Mutex<Calls>>>, request: Request) 
             .position(|k| *k == idem.clone().unwrap_or_default())
             .unwrap_or(0)
             + 1;
-        return reply(200, json!({"Invoices": [{"InvoiceID": format!("XINV-{index}")}]}), None);
+        return reply(
+            200,
+            json!({"Invoices": [{"InvoiceID": format!("XINV-{index}")}]}),
+            None,
+        );
     }
     if path.contains("/api.xro/2.0/Users") && method == "GET" {
         return reply(200, json!({"Users": [{"UserID": "XUSER1"}]}), None);
@@ -144,7 +154,11 @@ async fn mock_handler(State(state): State<Arc<Mutex<Calls>>>, request: Request) 
         return reply(200, json!({"Receipts": [{"ReceiptID": "XREC1"}]}), None);
     }
     if path.contains("/api.xro/2.0/ExpenseClaims") && method == "PUT" {
-        return reply(200, json!({"ExpenseClaims": [{"ExpenseClaimID": "XEXP1"}]}), None);
+        return reply(
+            200,
+            json!({"ExpenseClaims": [{"ExpenseClaimID": "XEXP1"}]}),
+            None,
+        );
     }
     // ActivityWatch
     if path == "/api/0/buckets/" {
@@ -163,7 +177,9 @@ async fn mock_handler(State(state): State<Arc<Mutex<Calls>>>, request: Request) 
 
 async fn stand_in(app: &TestApp) -> Arc<Mutex<Calls>> {
     let calls = Arc::new(Mutex::new(Calls::default()));
-    let router = Router::new().fallback(mock_handler).with_state(calls.clone());
+    let router = Router::new()
+        .fallback(mock_handler)
+        .with_state(calls.clone());
     let _ = app.stand_in(router).await;
     calls
 }
@@ -304,7 +320,8 @@ async fn setting(app: &TestApp, key: &'static str) -> String {
 }
 
 #[tokio::test]
-async fn providers_mark_gmail_global_and_activitywatch_per_user_and_member_cannot_change_gmail_credentials() {
+async fn providers_mark_gmail_global_and_activitywatch_per_user_and_member_cannot_change_gmail_credentials()
+ {
     let app = app().await;
     let _calls = stand_in(&app).await;
     let member = app.member().await;
@@ -312,10 +329,7 @@ async fn providers_mark_gmail_global_and_activitywatch_per_user_and_member_canno
     assert_eq!(list.status, 200, "{}", list.json);
     let providers = list.json["providers"].as_array().unwrap();
     let flag = |name: &str| {
-        providers
-            .iter()
-            .find(|p| p["provider"] == name)
-            .unwrap()["is_global"]
+        providers.iter().find(|p| p["provider"] == name).unwrap()["is_global"]
             .as_bool()
             .unwrap()
     };
@@ -355,7 +369,9 @@ async fn providers_mark_gmail_global_and_activitywatch_per_user_and_member_canno
         .await;
     assert_eq!(is_global, 1);
     let callback = boss
-        .get(&format!("{INTEGRATIONS}/gmail/callback?code=abc&state={state}"))
+        .get(&format!(
+            "{INTEGRATIONS}/gmail/callback?code=abc&state={state}"
+        ))
         .await;
     let location = callback
         .headers
@@ -380,7 +396,9 @@ async fn a_member_cannot_list_or_rule_foreign_projects() {
     let list = member.get(INTEGRATIONS).await;
     assert_eq!(list.status, 200, "{}", list.json);
     assert_eq!(list.json["projects"].as_array().unwrap().len(), 0);
-    let rules = member.get(&format!("{INTEGRATIONS}/activitywatch/rules")).await;
+    let rules = member
+        .get(&format!("{INTEGRATIONS}/activitywatch/rules"))
+        .await;
     assert_eq!(rules.json["projects"].as_array().unwrap().len(), 0);
     let rule = member
         .post(
@@ -412,7 +430,9 @@ async fn a_member_cannot_list_or_rule_foreign_projects() {
     {
         let mut state = calls.lock().expect("mock");
         state.aw_bucket = "aw-watcher-window_host".to_owned();
-        state.aw_events = vec![json!({"timestamp": "2026-03-04T09:00:00Z", "duration": 600, "data": {"app": "VS Code", "title": "main.rs"}})];
+        state.aw_events = vec![
+            json!({"timestamp": "2026-03-04T09:00:00Z", "duration": 600, "data": {"app": "VS Code", "title": "main.rs"}}),
+        ];
     }
     let integration = app
         .read(move |r| twb_links::store::find_opened(r, integration_id))
@@ -459,7 +479,8 @@ async fn payroll_push_asks_before_a_second_push_of_the_same_period() {
     make_time_entry(&app, boss.user_id, project, 7200).await;
     app.write(move |tx| {
         let row = twb_links::store::ensure(tx, "gusto", "Gusto", None, true)?;
-        let mapping = json!({boss.user_id.to_string(): {"employee_uuid": "EMP1", "job_uuid": "JOB1"}});
+        let mapping =
+            json!({boss.user_id.to_string(): {"employee_uuid": "EMP1", "job_uuid": "JOB1"}});
         twb_links::store::save_config(
             tx,
             row.id,
@@ -483,7 +504,8 @@ async fn payroll_push_asks_before_a_second_push_of_the_same_period() {
     let push = |confirm: bool| {
         let boss = &boss;
         async move {
-            let mut body = json!({"provider": "gusto", "start_date": "2026-03-01", "end_date": "2026-03-07"});
+            let mut body =
+                json!({"provider": "gusto", "start_date": "2026-03-01", "end_date": "2026-03-07"});
             if confirm {
                 body["confirm"] = json!(true);
             }
@@ -513,11 +535,49 @@ async fn github_tasks_are_linked_by_project_and_reference() {
     let (first, second, owner_second, count, again) = app
         .write(move |tx| {
             let actor = twb_core::User::load(tx, boss.user_id)?.expect("actor");
-            let first = twb_links::sync::ensure_task(tx, &actor, p1, "github_connector", "github_issue_1", "Issue 1 A", None, "todo", json!({}))?;
-            let second = twb_links::sync::ensure_task(tx, &actor, p2, "github_connector", "github_issue_1", "Issue 1 B", None, "todo", json!({}))?;
-            let owner_second: i64 = tx.query_row("SELECT project_id FROM tasks WHERE id = ?1", [second], |x| x.get(0))?;
-            let count: i64 = tx.query_row("SELECT count(*) FROM tasks WHERE name LIKE 'Issue 1%'", [], |x| x.get(0))?;
-            let again = twb_links::sync::ensure_task(tx, &actor, p1, "github_connector", "github_issue_1", "Issue 1 A2", None, "todo", json!({}))?;
+            let first = twb_links::sync::ensure_task(
+                tx,
+                &actor,
+                p1,
+                "github_connector",
+                "github_issue_1",
+                "Issue 1 A",
+                None,
+                "todo",
+                json!({}),
+            )?;
+            let second = twb_links::sync::ensure_task(
+                tx,
+                &actor,
+                p2,
+                "github_connector",
+                "github_issue_1",
+                "Issue 1 B",
+                None,
+                "todo",
+                json!({}),
+            )?;
+            let owner_second: i64 = tx.query_row(
+                "SELECT project_id FROM tasks WHERE id = ?1",
+                [second],
+                |x| x.get(0),
+            )?;
+            let count: i64 = tx.query_row(
+                "SELECT count(*) FROM tasks WHERE name LIKE 'Issue 1%'",
+                [],
+                |x| x.get(0),
+            )?;
+            let again = twb_links::sync::ensure_task(
+                tx,
+                &actor,
+                p1,
+                "github_connector",
+                "github_issue_1",
+                "Issue 1 A2",
+                None,
+                "todo",
+                json!({}),
+            )?;
             Ok((first, second, owner_second, count, again))
         })
         .await;
@@ -577,7 +637,11 @@ async fn jira_incremental_puts_the_date_before_order_by() {
             .any(|q| q.contains("AND updated >= -7d ORDER BY updated DESC")),
         "{decoded:?}"
     );
-    assert!(!decoded.iter().any(|q| q.contains("ORDER BY updated DESC AND")));
+    assert!(
+        !decoded
+            .iter()
+            .any(|q| q.contains("ORDER BY updated DESC AND"))
+    );
 }
 
 #[tokio::test]
@@ -707,15 +771,31 @@ async fn a_retry_does_not_resolve_an_error_when_sync_reported_errors() {
                     extra_data: Some(json!({})),
                 },
             )?;
-            let invoice_id: i64 = tx.query_row("SELECT id FROM invoices ORDER BY id DESC LIMIT 1", [], |x| x.get(0))?;
-            let error_id = twb_links::store::record_sync_error(tx, "quickbooks", "invoice", Some(invoice_id), "Customer mapping not found")?;
-            tx.execute("UPDATE integrations SET is_active = 1 WHERE id = ?1", [row.id])?;
+            let invoice_id: i64 = tx.query_row(
+                "SELECT id FROM invoices ORDER BY id DESC LIMIT 1",
+                [],
+                |x| x.get(0),
+            )?;
+            let error_id = twb_links::store::record_sync_error(
+                tx,
+                "quickbooks",
+                "invoice",
+                Some(invoice_id),
+                "Customer mapping not found",
+            )?;
+            tx.execute(
+                "UPDATE integrations SET is_active = 1 WHERE id = ?1",
+                [row.id],
+            )?;
             let _ = now;
             Ok((error_id, invoice_id))
         })
         .await;
     let reply = boss
-        .post(&format!("{INTEGRATIONS}/sync-errors/{error_id}/retry"), json!({}))
+        .post(
+            &format!("{INTEGRATIONS}/sync-errors/{error_id}/retry"),
+            json!({}),
+        )
         .await;
     assert_eq!(reply.status, 200, "{}", reply.json);
     assert_eq!(reply.json["success"], false, "{}", reply.json);
@@ -761,7 +841,10 @@ async fn a_wizard_saves_client_id_and_secret() {
     assert_eq!(reply.json["success"], true);
     assert_eq!(setting(&app, "quickbooks_client_id").await, "qb-id");
     let secret = app
-        .read(|r| Ok(r.secret_setting("quickbooks_client_secret").unwrap_or_default()))
+        .read(|r| {
+            Ok(r.secret_setting("quickbooks_client_secret")
+                .unwrap_or_default())
+        })
         .await;
     assert!(!secret.is_empty());
 }
@@ -791,7 +874,11 @@ async fn xero_invoice_create_saves_a_mark_and_uses_the_same_idempotency_key_on_r
         .await
         .expect("integration");
     let failed = twb_links::sync::run(&app.app, &integration, "full").await;
-    assert!(!failed.errors.is_empty(), "expected a failed call: {}", failed.message);
+    assert!(
+        !failed.errors.is_empty(),
+        "expected a failed call: {}",
+        failed.message
+    );
     let mark: Option<String> = app
         .read(move |r| {
             Ok(r.query_row(
@@ -891,7 +978,11 @@ async fn activitywatch_merged_run_keeps_one_entry_and_extends_it() {
             Ok(rows.collect::<twb_core::rusqlite::Result<Vec<_>>>()?)
         })
         .await;
-    assert_eq!(rows.len(), 1, "an extended run must not make a second entry");
+    assert_eq!(
+        rows.len(),
+        1,
+        "an extended run must not make a second entry"
+    );
     assert_eq!(rows[0].1, 1980, "the extension is added to the same entry");
 }
 
@@ -924,7 +1015,10 @@ async fn jira_webhook_without_a_secret_is_refused() {
                 extra_data: Some(json!({})),
             },
         )?;
-        tx.execute("UPDATE integrations SET is_active = 1 WHERE id = ?1", [row.id])?;
+        tx.execute(
+            "UPDATE integrations SET is_active = 1 WHERE id = ?1",
+            [row.id],
+        )?;
         Ok(())
     })
     .await;
@@ -978,16 +1072,32 @@ async fn sync_intervals_hourly_and_weekly_are_honoured() {
         })
         .await;
     app.run_job("sync_integrations").await;
-    assert_eq!(sync_events(&app, id).await, 0, "a weekly sync does not run at once");
+    assert_eq!(
+        sync_events(&app, id).await,
+        0,
+        "a weekly sync does not run at once"
+    );
     set_schedule(&app, id, "weekly", "2026-02-01T10:00:00Z").await;
     app.run_job("sync_integrations").await;
-    assert_eq!(sync_events(&app, id).await, 1, "a weekly sync runs when a week passed");
+    assert_eq!(
+        sync_events(&app, id).await,
+        1,
+        "a weekly sync runs when a week passed"
+    );
     set_schedule(&app, id, "hourly", "2026-03-04T09:45:00Z").await;
     app.run_job("sync_integrations").await;
-    assert_eq!(sync_events(&app, id).await, 1, "an hourly sync waits an hour");
+    assert_eq!(
+        sync_events(&app, id).await,
+        1,
+        "an hourly sync waits an hour"
+    );
     set_schedule(&app, id, "hourly", "2026-03-04T08:00:00Z").await;
     app.run_job("sync_integrations").await;
-    assert_eq!(sync_events(&app, id).await, 2, "an hourly sync runs after an hour");
+    assert_eq!(
+        sync_events(&app, id).await,
+        2,
+        "an hourly sync runs after an hour"
+    );
 }
 
 async fn sync_events(app: &TestApp, id: i64) -> i64 {
@@ -1013,7 +1123,6 @@ async fn set_schedule(app: &TestApp, id: i64, interval: &'static str, last: &'st
     })
     .await;
 }
-
 
 #[tokio::test]
 async fn a_billing_event_sync_failure_is_reported_for_retry() {
@@ -1050,13 +1159,14 @@ async fn a_billing_event_sync_failure_is_reported_for_retry() {
                 extra_data: Some(json!({})),
             },
         )?;
-        tx.execute("UPDATE integrations SET is_active = 1 WHERE id = ?1", [row.id])?;
+        tx.execute(
+            "UPDATE integrations SET is_active = 1 WHERE id = ?1",
+            [row.id],
+        )?;
         Ok(())
     })
     .await;
-    let reply = boss
-        .post("/api/v1/test/emit-invoice-sent", json!({}))
-        .await;
+    let reply = boss.post("/api/v1/test/emit-invoice-sent", json!({})).await;
     assert_eq!(reply.status, 200, "{}", reply.json);
     let row: Option<(Option<String>, i64, Option<String>)> = app
         .read(|r| {
@@ -1071,7 +1181,10 @@ async fn a_billing_event_sync_failure_is_reported_for_retry() {
         .await;
     println!("delivery row: {row:?}");
     let (done_at, attempts, last_error) = row.expect("the listener got the event");
-    assert!(done_at.is_none(), "the failed listener must wait for a retry");
+    assert!(
+        done_at.is_none(),
+        "the failed listener must wait for a retry"
+    );
     assert!(attempts >= 1);
     assert!(last_error.is_some(), "the failure must be recorded");
 }

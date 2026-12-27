@@ -510,9 +510,7 @@ pub fn summary_with_comparison(
         |after: Dec4, before: Dec4| -> Result<Dec4> { rules::change_percent(after, before) };
     let project_scope = user.scope(r)?.projects("id");
     let active_projects: i64 = r.query_row(
-        &format!(
-            "SELECT count(*) FROM projects WHERE status = 'active' AND {project_scope}"
-        ),
+        &format!("SELECT count(*) FROM projects WHERE status = 'active' AND {project_scope}"),
         [],
         |x| x.get(0),
     )?;

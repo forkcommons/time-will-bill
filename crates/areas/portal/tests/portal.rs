@@ -2915,7 +2915,6 @@ async fn a_client_api_key_is_closed_out_of_office_doors_and_open_on_its_portal_a
     assert_eq!(invoices.status, 200, "{}", invoices.json);
 }
 
-
 // ------------------------------------------------------------------- repair tests (review 8)
 
 async fn set_setting(app: &TestApp, key: &'static str, value: &'static str) {
@@ -3041,7 +3040,9 @@ async fn a_tax_line_amount_is_visible_to_a_portal_client() {
 
 fn totp_code(secret: &str) -> String {
     let bytes = twb_users::totp::base32_decode(secret).unwrap();
-    let now = twb_core::Instant::parse("2026-03-04T10:00:00Z").unwrap().unix();
+    let now = twb_core::Instant::parse("2026-03-04T10:00:00Z")
+        .unwrap()
+        .unix();
     twb_users::totp::code_at(&bytes, (now / 30) as u64).unwrap()
 }
 
@@ -3149,7 +3150,10 @@ async fn a_portal_login_follows_second_step_company_sign_in_and_blocked_rules() 
     let hash = twb_core::auth::hash_password("password123").unwrap();
     let uid = local.user_id;
     app.write(move |tx| {
-        tx.execute("UPDATE users SET password_hash = ?1 WHERE id = ?2", params![hash, uid])?;
+        tx.execute(
+            "UPDATE users SET password_hash = ?1 WHERE id = ?2",
+            params![hash, uid],
+        )?;
         Ok(())
     })
     .await;
@@ -3228,7 +3232,10 @@ async fn a_survey_that_is_done_or_expired_refuses_a_second_answer() {
     let done_score = scores.iter().find(|(id, _)| *id == done).unwrap().1;
     let expired_score = scores.iter().find(|(id, _)| *id == expired).unwrap().1;
     let fresh_score = scores.iter().find(|(id, _)| *id == fresh).unwrap().1;
-    assert_eq!((done_score, expired_score, fresh_score), (None, None, Some(8)));
+    assert_eq!(
+        (done_score, expired_score, fresh_score),
+        (None, None, Some(8))
+    );
 }
 
 #[tokio::test]
@@ -3315,17 +3322,9 @@ async fn the_portal_api_checks_the_token_address_rate_limit_and_usage() {
     let admin = app.admin().await;
     let token = portal_token(&app, admin.user_id, Some(acme), &["portal:read"]).await;
     let id: i64 = app
-        .read(|r| {
-            Ok(r.query_row(
-                "SELECT max(id) FROM api_tokens",
-                [],
-                |x| x.get(0),
-            )?)
-        })
+        .read(|r| Ok(r.query_row("SELECT max(id) FROM api_tokens", [], |x| x.get(0))?))
         .await;
-    let key = app
-        .anonymous()
-        .with_header("authorization", bearer(&token));
+    let key = app.anonymous().with_header("authorization", bearer(&token));
     // Wrong address is refused.
     app.write(move |tx| {
         tx.execute(
