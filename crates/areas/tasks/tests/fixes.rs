@@ -196,3 +196,121 @@ async fn a_column_marked_complete_marks_the_task_completed_and_closed() {
     assert_eq!(back.json["task"]["is_active"], true);
     assert_eq!(back.json["task"]["is_overdue"], true);
 }
+
+#[tokio::test]
+async fn a_complete_state_column_counts_for_milestones_and_blocking_tasks() {
+    let (app, admin, project) = world().await;
+    app.write(move |tx| {
+        let now = tx.now();
+        for (key, label, pos, complete) in [
+            ("todo", "To Do", 0, 0),
+            ("in_progress", "In Progress", 1, 0),
+            ("shipped", "Shipped", 2, 1),
+            ("done", "Done", 3, 1),
+        ] {
+            tx.execute(
+                "INSERT INTO kanban_columns (project_id, \"key\", label, position, is_active,
+                     is_complete_state, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, 1, ?5, ?6, ?6)",
+                params![project, key, label, pos, complete, now],
+            )?;
+        }
+        Ok(())
+    })
+    .await;
+    let milestone = admin
+        .post(
+            &format!("/api/v1/projects/{project}/milestones"),
+            json!({"name": "Launch", "due_date": "2026-12-01"}),
+        )
+        .await;
+    assert_eq!(milestone.status, 201, "{}", milestone.json);
+    let milestone_id = milestone.json["milestone"]["id"].as_i64().unwrap();
+    let blocker = admin
+        .post(
+            "/api/v1/tasks",
+            json!({"name": "Build", "project_id": project, "milestone_id": milestone_id}),
+        )
+        .await;
+    let blocker_id = blocker.json["task"]["id"].as_i64().unwrap();
+    let follower = admin
+        .post(
+            "/api/v1/tasks",
+            json!({"name": "Deploy", "project_id": project, "milestone_id": milestone_id}),
+        )
+        .await;
+    let follower_id = follower.json["task"]["id"].as_i64().unwrap();
+    let dep = admin
+        .post(
+            &format!("/api/v1/tasks/{follower_id}/dependencies"),
+            json!({"depends_on_id": blocker_id}),
+        )
+        .await;
+    assert_eq!(dep.status, 200, "{}", dep.json);
+
+    // While the blocker is only "todo", the follower is blocked and cannot start.
+    let blocked = admin.get(&format!("/api/v1/tasks/{follower_id}")).await;
+    assert_eq!(blocked.json["task"]["is_blocked"], true, "{}", blocked.json);
+    let refused = admin
+        .post(
+            &format!("/api/v1/tasks/{follower_id}/status"),
+            json!({"status": "in_progress"}),
+        )
+        .await;
+    assert_eq!(refused.status, 400, "{}", refused.json);
+
+    // The project's "shipped" column is the complete state: the blocker is done.
+    let shipped = admin
+        .post(
+            &format!("/api/v1/tasks/{blocker_id}/status"),
+            json!({"status": "shipped"}),
+        )
+        .await;
+    assert_eq!(shipped.status, 200, "{}", shipped.json);
+    let unblocked = admin.get(&format!("/api/v1/tasks/{follower_id}")).await;
+    assert_eq!(
+        unblocked.json["task"]["is_blocked"], false,
+        "{}",
+        unblocked.json
+    );
+    let list = admin.get("/api/v1/tasks").await;
+    let follower_row = list.json["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == follower_id)
+        .unwrap();
+    assert_eq!(follower_row["is_blocked"], false, "{}", list.json);
+    let started = admin
+        .post(
+            &format!("/api/v1/tasks/{follower_id}/status"),
+            json!({"status": "in_progress"}),
+        )
+        .await;
+    assert_eq!(started.status, 200, "{}", started.json);
+
+    // One of two tasks complete: the milestone counts it and stays in progress.
+    let listing = admin
+        .get(&format!("/api/v1/projects/{project}/milestones"))
+        .await;
+    assert_eq!(listing.status, 200, "{}", listing.json);
+    let row = &listing.json["milestones"][0];
+    assert_eq!(row["task_count"], 2);
+    assert_eq!(row["completed_task_count"], 1);
+    assert_eq!(row["status"], "in_progress");
+
+    // Both complete: the milestone completes through the complete-state rule.
+    let second = admin
+        .post(
+            &format!("/api/v1/tasks/{follower_id}/status"),
+            json!({"status": "shipped"}),
+        )
+        .await;
+    assert_eq!(second.status, 200, "{}", second.json);
+    let listing = admin
+        .get(&format!("/api/v1/projects/{project}/milestones"))
+        .await;
+    let row = &listing.json["milestones"][0];
+    assert_eq!(row["completed_task_count"], 2);
+    assert_eq!(row["status"], "completed");
+}

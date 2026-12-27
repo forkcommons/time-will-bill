@@ -710,3 +710,60 @@ async fn hidden_prices_are_null_for_a_member() {
     assert_eq!(rows.len(), 2);
     assert_eq!(admin.json["data"]["summary"]["total_amount"], json!(17));
 }
+
+#[tokio::test]
+async fn a_signed_in_guest_sees_a_shared_link_exactly_as_a_guest_without_a_session() {
+    let w = world().await;
+    let saved = w
+        .admin
+        .post(
+            &format!("{BASE}/save"),
+            json!({
+                "name": "Shared costs",
+                "config": {"data_source": "expenses", "filters": {"start_date": "2026-03-01", "end_date": "2026-03-04"}}
+            }),
+        )
+        .await;
+    assert_eq!(saved.status, 200, "{}", saved.json);
+    let id = saved.json["view_id"].as_i64().unwrap();
+    let share = w
+        .admin
+        .post(&format!("{BASE}/{id}/share"), json!({"expiry": "never"}))
+        .await;
+    assert_eq!(share.status, 201, "{}", share.json);
+    let token = share.json["link"]["token"].as_str().unwrap().to_owned();
+
+    let anon = w.app.anonymous();
+    let guest = anon
+        .get(&format!("/api/v1/reports/shared/{token}/data"))
+        .await;
+    assert_eq!(guest.status, 200, "{}", guest.json);
+    assert_eq!(guest.json["summary"]["total_amount"], json!(12));
+    assert_eq!(guest.json["data"][0]["amount"], json!(10));
+    assert_eq!(guest.json["data"][0]["total_amount"], json!(12));
+
+    // A signed-in person who may not see prices gets the same report, not null prices.
+    let member = w
+        .bob
+        .get(&format!("/api/v1/reports/shared/{token}/data"))
+        .await;
+    assert_eq!(member.status, 200, "{}", member.json);
+    assert_eq!(member.json, guest.json);
+    // The old path too, and the metadata.
+    let old_path = w
+        .bob
+        .get(&format!("/api/reports/shared/{token}/data"))
+        .await;
+    assert_eq!(old_path.status, 200, "{}", old_path.json);
+    assert_eq!(old_path.json, guest.json);
+    let meta_guest = anon.get(&format!("/api/v1/reports/shared/{token}")).await;
+    let meta_member = w.bob.get(&format!("/api/v1/reports/shared/{token}")).await;
+    assert_eq!(meta_member.json, meta_guest.json);
+    // A signed-in person who may see prices gets the same too.
+    let admin = w
+        .admin
+        .get(&format!("/api/v1/reports/shared/{token}/data"))
+        .await;
+    assert_eq!(admin.status, 200, "{}", admin.json);
+    assert_eq!(admin.json, guest.json);
+}

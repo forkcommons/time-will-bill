@@ -38,7 +38,13 @@ async fn two_clients(app: &TestApp, admin_id: i64, user_id: i64) {
 
 #[tokio::test]
 async fn the_board_shows_only_milestones_of_projects_the_person_may_open() {
-    let app = TestApp::new(vec![twb_tasks::area(), twb_planning::area()]).await;
+    let app = TestApp::new(vec![
+        twb_settings::area(),
+        twb_tasks::area(),
+        twb_planning::area(),
+        twb_ai::area(),
+    ])
+    .await;
     let admin = app.admin().await;
     let user = app
         .with_permissions(&["view_projects", "view_own_clients"])
@@ -75,7 +81,13 @@ async fn the_board_shows_only_milestones_of_projects_the_person_may_open() {
 
 #[tokio::test]
 async fn the_board_shows_only_assignments_of_projects_the_person_may_open() {
-    let app = TestApp::new(vec![twb_tasks::area(), twb_planning::area()]).await;
+    let app = TestApp::new(vec![
+        twb_settings::area(),
+        twb_tasks::area(),
+        twb_planning::area(),
+        twb_ai::area(),
+    ])
+    .await;
     let admin = app.admin().await;
     let user = app
         .with_permissions(&["view_all_time_entries", "view_projects", "view_own_clients"])
@@ -96,4 +108,53 @@ async fn the_board_shows_only_assignments_of_projects_the_person_may_open() {
     }
     assert!(titles.contains(&"Her work"), "{titles:?}");
     assert!(!titles.contains(&"Other work"), "{titles:?}");
+}
+
+#[tokio::test]
+async fn the_forecast_ai_text_uses_the_ai_area_only_when_it_is_there() {
+    use twb_core::serde_json::json;
+    // No `ai` area: the forecast says the AI helper is not configured instead of calling a provider.
+    let app = TestApp::new(vec![
+        twb_settings::area(),
+        twb_tasks::area(),
+        twb_planning::area(),
+    ])
+    .await;
+    let admin = app.admin().await;
+    let admin_id = admin.user_id;
+    let project = app
+        .write(move |tx| {
+            let now = tx.now();
+            tx.execute(
+                "INSERT INTO clients (id, name, status, billable, created_at, updated_at)
+                 VALUES (1, 'Acme', 'active', 1, ?1, ?1)",
+                [now],
+            )?;
+            tx.execute(
+                "INSERT INTO projects (id, name, client_id, hourly_rate, estimated_hours, budget_amount,
+                     created_by, created_at, updated_at)
+                 VALUES (1, 'Harbour', 1, 500000, 80000, 8000000, ?1, ?2, ?2)",
+                twb_core::rusqlite::params![admin_id, now],
+            )?;
+            Ok(1i64)
+        })
+        .await;
+    app.write(|tx| {
+        tx.execute(
+            "UPDATE settings SET ai_enabled = 1, ai_provider = 'openai_compatible',
+                 ai_base_url = 'https://ai.example.test', ai_model = 'm', ai_api_key = 'key'",
+            [],
+        )?;
+        Ok(())
+    })
+    .await;
+    let reply = admin
+        .get(&format!(
+            "/api/projects/{project}/forecast?ai=true&refresh=true"
+        ))
+        .await;
+    assert_eq!(reply.status, 200, "{}", reply.json);
+    assert_eq!(reply.json["ai"]["ok"], false);
+    assert_eq!(reply.json["ai"]["error_code"], "ai_not_configured");
+    assert_eq!(reply.json["forecast"]["total_logged_hours"], json!(0));
 }

@@ -779,7 +779,12 @@ pub async fn sync_integration(app: &App, integration_id: i64) -> Result<SyncResu
                 )
                 .await;
             }
-            let creds = caldav::Creds { username, password };
+            let creds = caldav::Creds {
+                username,
+                password,
+                trusted_cert_fingerprint: settings.trusted_cert_fingerprint.clone(),
+                trusted_cert_address: settings.trusted_cert_address.clone(),
+            };
             let mut calendar_url = settings.calendar_url.clone();
             if calendar_url.is_none()
                 && let Some(server) = settings.server_url.as_deref()
@@ -1163,7 +1168,12 @@ pub async fn test_integration(app: &App, integration_id: i64) -> Result<TestResu
             } else if settings.server_url.is_none() && settings.calendar_url.is_none() {
                 bad_test("Either server URL or calendar URL must be configured.".to_owned())
             } else {
-                let creds = caldav::Creds { username, password };
+                let creds = caldav::Creds {
+                    username,
+                    password,
+                    trusted_cert_fingerprint: settings.trusted_cert_fingerprint.clone(),
+                    trusted_cert_address: settings.trusted_cert_address.clone(),
+                };
                 let mut calendars: Vec<caldav::CalDavCalendar> = Vec::new();
                 let mut failure: Option<String> = None;
                 if let Some(server) = settings.server_url.as_deref() {
@@ -1255,7 +1265,16 @@ pub async fn sync_due_job(app: App) -> Result<()> {
         if app.stopping() {
             break;
         }
-        let _ = sync_integration(&app, id).await;
+        if let Err(e) = sync_integration(&app, id).await
+            && let Err(mark) = failure_message(&app, id, e.message.clone()).await
+        {
+            tracing::warn!(
+                "calendar sync {} failed: {}; recording the failure also failed: {}",
+                id,
+                e.message,
+                mark.message
+            );
+        }
     }
     Ok(())
 }

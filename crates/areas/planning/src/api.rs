@@ -301,7 +301,7 @@ pub async fn project_forecast(
     let (forecast, ai_enabled, today) = c
         .read(move |r| {
             let forecast = crate::forecast::deterministic(r, &project_for_read)?;
-            let ai_enabled = crate::ai::is_enabled(r);
+            let ai_enabled = crate::ai::is_enabled(r)?;
             let today = r.today()?;
             Ok((forecast, ai_enabled, today))
         })
@@ -553,7 +553,8 @@ pub async fn create_allocation(
 // The team planning board (line 90)
 // ---------------------------------------------------------------------------
 
-/// `GET /api/v1/planning/schedule?week_of=&view=week|day&user_id=`.
+/// `GET /api/v1/planning/schedule?week_of=&view=week|day&user_id=` (more than one `user_id`,
+/// or `user_ids=1,2`, shows those people; none shows all).
 pub async fn planning_schedule(c: Ctx, RawQuery(raw): RawQuery) -> Result<Json<PlanningBoard>> {
     let user = c.user()?;
     let params = Params::new(raw);
@@ -567,11 +568,13 @@ pub async fn planning_schedule(c: Ctx, RawQuery(raw): RawQuery) -> Result<Json<P
     } else {
         "week"
     };
-    let only_user = params
-        .get("user_id")
-        .and_then(|v| v.trim().parse::<i64>().ok());
+    let mut ids: Vec<i64> = parse_ids(params.all("user_id"));
+    ids.extend(parse_ids(params.get("user_ids").unwrap_or("").split(',')));
+    ids.sort_unstable();
+    ids.dedup();
+    let only_users = if ids.is_empty() { None } else { Some(ids) };
     let board = c
-        .read(move |r| crate::schedule::board(r, &user, day, view, only_user))
+        .read(move |r| crate::schedule::board(r, &user, day, view, only_users.as_deref()))
         .await?;
     Ok(Json(board))
 }

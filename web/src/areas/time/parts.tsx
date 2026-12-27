@@ -1,6 +1,7 @@
 // Shared pieces of the time screens.
 import { useEffect, useState, type KeyboardEvent } from "react";
-import { api, Badge, Button, Dialog, ErrorBox, Stack, t, useSettings, useToast, type Tone } from "../../kit";
+import { useQuery } from "@tanstack/react-query";
+import { api, Badge, Button, Card, Dialog, ErrorBox, Stack, t, useMe, useSettings, useToast, type Tone } from "../../kit";
 import type { Entry } from "./types/index.ts";
 
 export const entriesApi = "/api/v1/time-entries";
@@ -98,6 +99,79 @@ export interface SaveNotice {
 
 export function showNotice(toast: (text: string, options?: { tone?: "good" | "bad" }) => void, notice?: SaveNotice | null): void {
   if (notice?.text) toast(notice.text, { tone: notice.level === "long_day" ? "bad" : "good" });
+}
+
+/** A budget warning the budgets area gives for an entry that is about to be saved. */
+export interface BudgetWarning {
+  scope: string;
+  scope_id: number;
+  unit: string;
+  level: string;
+  percentage: number;
+  message: string;
+}
+
+export function showBudgetWarnings(
+  toast: (text: string, options?: { tone?: "good" | "bad" }) => void,
+  warnings?: BudgetWarning[] | null,
+): void {
+  for (const warning of warnings ?? []) toast(warning.message, { tone: "bad" });
+}
+
+/** One suggestion of `GET /api/ai/suggest` (the old time entry suggestions). */
+export interface AiSuggestion {
+  project_id: number | null;
+  project_name: string | null;
+  task_id: number | null;
+  task_name: string | null;
+  notes: string;
+  tags: string;
+  billable: boolean;
+  confidence: string;
+  source: string;
+}
+
+/** The "Suggested for you" chips of the timer and manual entry screens, when the AI helper is on. */
+export function AiSuggestions({ onPick }: { onPick: (suggestion: AiSuggestion) => void }) {
+  const me = useMe();
+  const enabled = me.settings.ai_enabled === true || me.settings.ai_enabled === "true";
+  const [nonce, setNonce] = useState(0);
+  const [rich, setRich] = useState(false);
+  const query = useQuery({
+    queryKey: ["ai", "suggest", nonce, rich],
+    queryFn: () => api.get<{ ok: boolean; suggestions: AiSuggestion[] }>("/api/ai/suggest", rich ? { rich: "yes" } : undefined),
+    enabled,
+    retry: false,
+  });
+  if (!enabled) return null;
+  const list = query.data?.suggestions ?? [];
+  if (!list.length) return null;
+  const refresh = () => {
+    setRich(true);
+    setNonce((n) => n + 1);
+  };
+  return (
+    <Card
+      title={t("Suggested for you")}
+      actions={
+        <Button small onClick={refresh}>
+          {t("Refresh suggestions")}
+        </Button>
+      }
+    >
+      <div className="row" role="group" aria-label={t("Suggested for you")}>
+        {list.map((suggestion, index) => {
+          const label = [suggestion.project_name, suggestion.task_name].filter(Boolean).join(" · ") || suggestion.notes || t("Suggestion");
+          return (
+            <Button key={`${suggestion.project_id ?? 0}-${suggestion.task_id ?? 0}-${index}`} small onClick={() => onPick(suggestion)}>
+              {label}
+              {suggestion.source === "ai" ? " ✦" : ""}
+            </Button>
+          );
+        })}
+      </div>
+    </Card>
+  );
 }
 
 export function overworkLabel(level: string | null, dayLabel: string): string | null {

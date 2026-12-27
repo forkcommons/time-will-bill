@@ -502,6 +502,34 @@ async fn provider_errors_keep_their_status_and_codes() {
 }
 
 #[tokio::test]
+async fn litellm_is_an_openai_compatible_address() {
+    let app = app().await;
+    let admin = app.admin().await;
+    // No SDK: the office enters the proxy address and the model string it serves.
+    configure(&app, "litellm", "", "", "").await;
+    let missing = admin.post("/api/ai/test", json!({})).await;
+    assert_eq!(missing.status, 400, "{}", missing.json);
+    assert_eq!(missing.json["code"], "ai_not_configured");
+
+    configure(
+        &app,
+        "litellm",
+        "https://ai.example.test",
+        "openai/gpt-4o-mini",
+        "",
+    )
+    .await;
+    let seen = stand_in(&app, None).await;
+    let tested = admin.post("/api/ai/test", json!({})).await;
+    assert_eq!(tested.status, 200, "{}", tested.json);
+    assert_eq!(tested.json["reply"], "Connected.");
+    assert_eq!(tested.json["provider"]["provider"], "litellm");
+    let calls = seen.lock().expect("seen").clone();
+    assert_eq!(calls[0]["body"]["model"], "openai/gpt-4o-mini");
+    assert_eq!(calls[0]["auth"], Value::Null);
+}
+
+#[tokio::test]
 async fn an_empty_prompt_and_a_missing_key_are_refused() {
     let app = app().await;
     let member = app.member().await;

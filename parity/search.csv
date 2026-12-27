@@ -6,10 +6,10 @@ F03274,route:GET /api/v1/search;test:twb-search::global_search_finds_projects_ta
 F03275,route:POST /api/v1/settings/keyboard-shortcuts;test:twb-frame::shortcut_keys_are_validated_and_kept_for_each_person,the frame area owns keyboard shortcuts
 F03276,route:POST /api/v1/settings/keyboard-shortcuts/reset;test:twb-frame::shortcut_keys_are_validated_and_kept_for_each_person,the frame area owns keyboard shortcuts
 F03277,route:POST /api/v1/settings/keyboard-shortcuts;test:twb-frame::shortcut_keys_are_validated_and_kept_for_each_person,the frame area owns keyboard shortcuts
-F03278,route:GET /api/chat/search;test:twb-search::team_chat_search_returns_only_messages_of_my_channels,reads the chat tables with SQL; the chat area is not built
+F03278,route:GET /api/chat/search;test:twb-search::team_chat_search_returns_only_messages_of_my_channels,uses the chat area search (`twb_chat::store::search_messages`)
 F03279,route:GET /api/search;test:twb-search::global_search_finds_projects_tasks_clients_and_entries,
 F03280,route:GET /api/v1/search;test:twb-search::global_search_finds_projects_tasks_clients_and_entries,
-F03281,route:GET /api/v1/team-chat/search;test:twb-search::team_chat_search_returns_only_messages_of_my_channels,
+F03281,route:GET /api/v1/team-chat/search;test:twb-search::team_chat_search_returns_only_messages_of_my_channels,uses the chat area search
 F03282,route:GET /api/v1/search/entries;test:twb-search::the_old_search_page_lists_my_finished_entries,
 F03283,route:GET /api/v1/settings/keyboard-shortcuts;test:twb-frame::shortcut_keys_are_validated_and_kept_for_each_person,the frame loads the shortcuts for the whole program
 F03284,kit:Dialog,the frame dialog has a close button

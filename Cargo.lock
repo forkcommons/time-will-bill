@@ -6601,10 +6601,13 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "rusqlite",
+ "rustls",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "tokio",
+ "tokio-rustls",
+ "tracing",
  "ts-rs",
  "twb-calendar",
  "twb-core",
@@ -6624,6 +6627,7 @@ dependencies = [
  "tokio",
  "tracing",
  "ts-rs",
+ "twb-ai",
  "twb-core",
  "twb-notes",
  "twb-projects",
@@ -6665,10 +6669,12 @@ dependencies = [
  "reqwest",
  "rusqlite",
  "rust_xlsxwriter",
+ "rustls",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "tokio",
+ "tokio-rustls",
  "tokio-stream",
  "tower",
  "tracing",
@@ -6866,6 +6872,7 @@ dependencies = [
  "tracing",
  "ts-rs",
  "twb-core",
+ "twb-users",
 ]
 
 [[package]]
@@ -7203,9 +7210,12 @@ dependencies = [
  "serde_json",
  "tokio",
  "ts-rs",
+ "twb-ai",
+ "twb-budgets",
  "twb-core",
  "twb-prices",
  "twb-projects",
+ "twb-settings",
  "twb-tasks",
 ]
 
@@ -7261,6 +7271,7 @@ dependencies = [
  "ts-rs",
  "twb-core",
  "twb-prices",
+ "twb-tasks",
 ]
 
 [[package]]
@@ -7422,6 +7433,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "ts-rs",
+ "twb-chat",
  "twb-core",
 ]
 
@@ -7596,6 +7608,7 @@ dependencies = [
  "ts-rs",
  "twb-apikeys",
  "twb-approvals",
+ "twb-budgets",
  "twb-core",
  "twb-notes",
  "twb-pdf",
@@ -7616,6 +7629,7 @@ dependencies = [
  "tracing",
  "ts-rs",
  "twb-core",
+ "twb-ownreports",
  "twb-reports",
  "twb-salesreports",
 ]

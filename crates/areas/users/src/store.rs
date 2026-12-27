@@ -2819,6 +2819,71 @@ pub fn save_theme(
     Ok(after)
 }
 
+/// Saves the keyboard shortcuts of one person (`users.keyboard_shortcuts_overrides`) with a check
+/// and an activity log row. `None` puts the defaults back.
+pub fn set_shortcut_overrides(tx: &Tx, user_id: i64, overrides: Option<&str>) -> Result<()> {
+    let username: Option<String> = tx
+        .query_row("SELECT username FROM users WHERE id = ?1", [user_id], |x| {
+            x.get(0)
+        })
+        .optional()?;
+    let Some(username) = username else {
+        return Err(Error::not_found("User not found"));
+    };
+    if let Some(text) = overrides {
+        let value: Value = serde_json::from_str(text)
+            .map_err(|_| Error::field("overrides", "The shortcuts cannot be read."))?;
+        let Some(object) = value.as_object() else {
+            return Err(Error::field("overrides", "overrides must be an object"));
+        };
+        if object.values().any(|v| !v.is_string()) {
+            return Err(Error::field(
+                "overrides",
+                "Every shortcut must be a key name.",
+            ));
+        }
+    }
+    let before: Option<String> = tx
+        .query_row(
+            "SELECT keyboard_shortcuts_overrides FROM users WHERE id = ?1",
+            [user_id],
+            |x| x.get(0),
+        )
+        .optional()?
+        .flatten();
+    tx.execute(
+        "UPDATE users SET keyboard_shortcuts_overrides = ?1 WHERE id = ?2",
+        params![overrides, user_id],
+    )?;
+    let describe = |value: &Option<String>| -> Value {
+        match value {
+            Some(text) => json!({"keyboard_shortcuts_overrides": text}),
+            None => json!({"keyboard_shortcuts_overrides": null}),
+        }
+    };
+    let after = overrides.map(str::to_owned);
+    tx.log(
+        Change::updated("user", user_id, &username)
+            .describe("Updated keyboard shortcuts")
+            .before(&describe(&before))
+            .after(&describe(&after)),
+    )?;
+    Ok(())
+}
+
+/// Moves `users.last_seen_at` for a chat heartbeat. Presence is not an edit a person makes, so it
+/// writes no activity log row (the same as the session touch in core).
+pub fn touch_last_seen(tx: &Tx, user_id: i64, now: Instant) -> Result<()> {
+    let changed = tx.execute(
+        "UPDATE users SET last_seen_at = ?1 WHERE id = ?2",
+        params![now, user_id],
+    )?;
+    if changed == 0 {
+        return Err(Error::not_found("User not found"));
+    }
+    Ok(())
+}
+
 // ---------------------------------------------------------------- second step of sign-in
 
 fn sealing_secret(r: &Reader, stored: Option<String>) -> Result<Option<String>> {

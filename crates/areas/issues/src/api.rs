@@ -295,30 +295,53 @@ pub async fn update(
                     return Err(forbidden("You do not have permission to edit this project"));
                 }
             }
-            if let Some(new_client) = input.client_id
-                && new_client != old.client_id
-            {
-                let exists: Option<i64> = tx
-                    .query_row("SELECT id FROM clients WHERE id = ?1", [new_client], |x| {
-                        x.get(0)
-                    })
-                    .optional()?;
-                if exists.is_none() {
-                    return Err(Error::field("client_id", "Client not found"));
+            let target_client = input.client_id.unwrap_or(old.client_id);
+            let target_project = match input.project_id {
+                Some(value) => value,
+                None => old.project_id,
+            };
+            if target_client != old.client_id {
+                if !scope.allows_client(target_client) {
+                    return Err(Error::not_found("Client not found"));
                 }
-            }
-            if let Some(Some(new_project)) = input.project_id
-                && Some(new_project) != old.project_id
-            {
                 let exists: Option<i64> = tx
                     .query_row(
-                        "SELECT id FROM projects WHERE id = ?1",
-                        [new_project],
+                        "SELECT id FROM clients WHERE id = ?1",
+                        [target_client],
                         |x| x.get(0),
                     )
                     .optional()?;
                 if exists.is_none() {
+                    return Err(Error::field("client_id", "Client not found"));
+                }
+                if !store::can_edit_client(tx, &user, target_client)? {
+                    return Err(forbidden("You do not have permission to edit this client"));
+                }
+            }
+            if let Some(new_project) = target_project {
+                if target_project != old.project_id {
+                    if !scope.allows_project(new_project) {
+                        return Err(Error::not_found("Project not found"));
+                    }
+                    if !store::can_edit_project(tx, &user, new_project)? {
+                        return Err(forbidden("You do not have permission to edit this project"));
+                    }
+                }
+                let project_client: Option<i64> = tx
+                    .query_row(
+                        "SELECT client_id FROM projects WHERE id = ?1",
+                        [new_project],
+                        |x| x.get(0),
+                    )
+                    .optional()?;
+                let Some(project_client) = project_client else {
                     return Err(Error::field("project_id", "Project not found"));
+                };
+                if project_client != target_client {
+                    return Err(Error::field(
+                        "project_id",
+                        "Project must belong to the same client.",
+                    ));
                 }
             }
             store::api_update(

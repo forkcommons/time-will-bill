@@ -25,6 +25,7 @@ const fn write() -> Need {
 
 pub fn area() -> Area {
     Area::new("credits")
+        .price_keys(TYPED)
         .module("invoices")
         .settings(&[Setting::text(
             "credit_note_prefix",

@@ -1,6 +1,22 @@
 // The pretend program for this area: used by `npm run dev`, the walk and tests.
 import { ok, type MockRoute } from "../../../mock/handle.ts";
 
+const DEFAULT_GRID = [
+  { id: "workday", x: 0, y: 0, w: 12, h: 2 },
+  { id: "today_progress", x: 0, y: 2, w: 8, h: 3 },
+  { id: "quick_start", x: 8, y: 2, w: 4, h: 3 },
+  { id: "recent_entries", x: 0, y: 5, w: 12, h: 5 },
+  { id: "insights", x: 0, y: 10, w: 12, h: 6 },
+  { id: "quick_log", x: 0, y: 16, w: 8, h: 5 },
+  { id: "weekly_goal", x: 8, y: 16, w: 4, h: 4 },
+  { id: "tasks_due_today", x: 8, y: 20, w: 4, h: 4 },
+  { id: "upcoming_deadlines", x: 8, y: 24, w: 4, h: 4 },
+  { id: "time_by_project", x: 0, y: 28, w: 8, h: 5 },
+  { id: "top_projects", x: 0, y: 33, w: 8, h: 5 },
+  { id: "recent_activity", x: 0, y: 38, w: 8, h: 5 },
+  { id: "support", x: 8, y: 38, w: 4, h: 4 },
+];
+
 const DEFAULT_ORDER = [
   "workday",
   "today_progress",
@@ -145,11 +161,12 @@ const weekComparison = {
 };
 
 export function mock(): MockRoute[] {
-  let prefs = {
+  const defaultPrefs = () => ({
     widget_ids: [...DEFAULT_ORDER],
     widget_order: [...DEFAULT_ORDER],
-    grid: DEFAULT_ORDER.map((id, index) => ({ id, x: 0, y: index * 3, w: 12, h: 3 })),
-  };
+    grid: DEFAULT_GRID.map((cell) => ({ ...cell })),
+  });
+  let prefs = defaultPrefs();
   return [
     ["GET", "/api/v1/dashboard/overview", () => ok(overview)],
     ["GET", "/api/v1/dashboard/stats", () => ok(overview.stats)],
@@ -174,11 +191,7 @@ export function mock(): MockRoute[] {
     ["POST", "/api/v1/dashboard/preferences", ({ body }) => {
       const input = (body ?? {}) as { reset?: boolean; grid?: { id: string; x: number; y: number; w: number; h: number }[]; widget_ids?: string[]; widget_order?: string[] };
       if (input.reset) {
-        prefs = {
-          widget_ids: [...DEFAULT_ORDER],
-          widget_order: [...DEFAULT_ORDER],
-          grid: DEFAULT_ORDER.map((id, index) => ({ id, x: 0, y: index * 3, w: 12, h: 3 })),
-        };
+        prefs = defaultPrefs();
         return ok(prefs);
       }
       if (input.grid) {

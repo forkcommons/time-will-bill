@@ -781,7 +781,13 @@ async fn members_decide_who_may_track_time() {
 
 #[tokio::test]
 async fn duplicating_a_project_copies_tasks_rates_members_fees_and_budgets_not_hours() {
-    let app = TestApp::new(vec![twb_projects::area(), twb_prices::area()]).await;
+    // The tasks area is registered: it copies its tasks through the project copy hook.
+    let app = TestApp::new(vec![
+        twb_projects::area(),
+        twb_prices::area(),
+        twb_tasks::area(),
+    ])
+    .await;
     let admin = app.admin().await;
     let ann = app.with_permissions(&["create_time_entries"]).await;
     let client_id = add_client(&app, "Harbour", true).await;

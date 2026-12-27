@@ -14,7 +14,7 @@ F12061,route:POST /api/v1/ai/summarize-entries;test:twb-ai::summarize_entries_ch
 F12062,route:GET /api/timer/notes-suggestions;test:twb-ai::notes_suggestions_are_recent_unique_and_scoped_to_a_project;screen:/ai,project_id scopes the list
 F12063,screen:/ai;kit:Button;test:twb-ai::suggest_returns_deterministic_and_rich_items,Refresh suggestions asks with rich=true
 F12064,test:twb-ai::suggest_returns_deterministic_and_rich_items;test:twb-ai::suggestions_cover_deadlines_time_of_day_and_project_keywords,"type, confidence, project_id, project_name, task_id, task_name, reason, suggested_duration"
-F12065,route:POST /api/ai/chat;test:twb-ai::test_connection_and_chat_call_the_provider_with_the_old_request,"model, messages, temperature, max_tokens and timeout over HTTP; drop_params is an SDK option and LiteLLM is reached as an OpenAI-compatible proxy (tools/services/litellm/SOURCE.md)"
+F12065,route:POST /api/ai/chat;test:twb-ai::test_connection_and_chat_call_the_provider_with_the_old_request,"model, messages, temperature, max_tokens and timeout over HTTP; drop_params is an SDK option and LiteLLM is reached as an OpenAI-compatible proxy at the office address (tools/services/litellm/SOURCE.md); chat and planning call this one AI function through the registry"
 F12066,test:twb-ai::suggestions_cover_deadlines_time_of_day_and_project_keywords,deadline suggestion fields with urgency and reason
 F12067,test:twb-ai::suggestions_cover_deadlines_time_of_day_and_project_keywords,time-of-day suggestion fields
 F12068,route:GET /api/ai/suggest;test:twb-ai::suggest_returns_deterministic_and_rich_items,"rich accepts 1, true, yes, on"
@@ -63,7 +63,7 @@ F12110,test:twb-expenses::the_enhanced_reading_finds_merchant_items_and_number,l
 F12111,test:twb-expenses::the_enhanced_reading_finds_merchant_items_and_number,merchant of the receipt reading in expenses
 F12112,test:twb-expenses::the_enhanced_reading_finds_merchant_items_and_number,total of the receipt reading in expenses
 F12113,test:twb-ai::the_categorizer_and_reply_parsers_keep_the_old_rules,whole number from JSON or text
-F12114,route:POST /api/ai/chat;test:twb-ai::test_connection_and_chat_call_the_provider_with_the_old_request,LiteLLM is an OpenAI-compatible proxy at the office address now; drop_params and provider env keys are SDK-only (tools/services/litellm/SOURCE.md)
+F12114,route:POST /api/ai/chat;test:twb-ai::test_connection_and_chat_call_the_provider_with_the_old_request,LiteLLM is an OpenAI-compatible proxy at the office address now; drop_params and provider env keys are SDK-only (tools/services/litellm/SOURCE.md); one shared AI function in this area, used by chat and planning through the registry
 F12115,test:twb-ai::summarize_entries_checks_the_range_and_permission,"ISO start/end, order and 366-day limit"
 F12116,test:twb-ai::the_categorizer_and_reply_parsers_keep_the_old_rules,RFC 3339 and wall clock ISO text
 F12117,test:twb-ai::suggestions_cover_deadlines_time_of_day_and_project_keywords;test:twb-ai::suggest_returns_deterministic_and_rich_items,"confidence, type priority and urgency ordering"

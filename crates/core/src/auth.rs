@@ -150,11 +150,18 @@ pub fn end_sessions(tx: &Tx, user_id: i64, keep: Option<&str>) -> Result<()> {
 
 /// Who a session belongs to: an office person, or a client of the client portal.
 pub(crate) enum SessionWho {
-    User { user: Box<User>, touch: bool },
-    Client { client_id: i64, touch: bool },
+    User {
+        user: Box<User>,
+        touch: bool,
+        created: Instant,
+    },
+    Client {
+        client_id: i64,
+        touch: bool,
+    },
 }
 
-/// user, password mark, last seen, expires, password hash, active, portal only, kind, client.
+/// user, password mark, last seen, expires, password hash, active, portal only, kind, client, created.
 type SessionRow = (
     Option<i64>,
     String,
@@ -165,15 +172,17 @@ type SessionRow = (
     Option<bool>,
     String,
     Option<i64>,
+    Instant,
 );
 
-/// The person or client of a session, and whether "last seen" is due to be written.
-/// A client session (`kind = 'client'`) has no users row: its client id is the identity.
+/// The person or client of a session, whether "last seen" is due to be written, and when the
+/// session started. A client session (`kind = 'client'`) has no users row: its client id is the
+/// identity.
 pub(crate) fn session_user(r: &Reader, token: &str) -> Result<Option<SessionWho>> {
     let row: Option<SessionRow> = r
         .query_row(
             "SELECT s.user_id, s.password_mark, s.last_seen_at, s.expires_at, u.password_hash, u.is_active,
-                    u.portal_only, s.kind, s.client_id
+                    u.portal_only, s.kind, s.client_id, s.created_at
              FROM core_sessions s LEFT JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?1",
             [sha256(token)],
             |x| {
@@ -187,11 +196,13 @@ pub(crate) fn session_user(r: &Reader, token: &str) -> Result<Option<SessionWho>
                     x.get(6)?,
                     x.get(7)?,
                     x.get(8)?,
+                    x.get(9)?,
                 ))
             },
         )
         .optional()?;
-    let Some((user_id, mark, seen, expires, hash, active, portal_only, kind, client_id)) = row
+    let Some((user_id, mark, seen, expires, hash, active, portal_only, kind, client_id, created)) =
+        row
     else {
         return Ok(None);
     };
@@ -230,6 +241,7 @@ pub(crate) fn session_user(r: &Reader, token: &str) -> Result<Option<SessionWho>
     Ok(User::load(r, user_id)?.map(|u| SessionWho::User {
         user: Box::new(u),
         touch: now.seconds_since(seen) > 300,
+        created,
     }))
 }
 

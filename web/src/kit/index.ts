@@ -18,4 +18,5 @@ export * from "./richtext.tsx";
 export * from "./settings.tsx";
 export * from "./table.tsx";
 export * from "./t.ts";
+export * from "./tips.tsx";
 export * from "./ui.tsx";

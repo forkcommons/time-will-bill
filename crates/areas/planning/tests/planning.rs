@@ -3,7 +3,13 @@ use twb_core::testing::TestApp;
 
 async fn app() -> TestApp {
     // The tasks area brings the task events and settings that save_task needs.
-    TestApp::new(vec![twb_tasks::area(), twb_planning::area()]).await
+    TestApp::new(vec![
+        twb_settings::area(),
+        twb_tasks::area(),
+        twb_planning::area(),
+        twb_ai::area(),
+    ])
+    .await
 }
 
 async fn new_client(app: &TestApp, name: &str) -> i64 {
@@ -1452,6 +1458,34 @@ async fn planning_board_counts_real_hours_leave_holidays_milestones_and_open_pla
     let lanes = only_bob.json["lanes"].as_array().unwrap();
     assert_eq!(lanes.len(), 1);
     assert_eq!(lanes[0]["user_id"], bob.user_id);
+
+    // More than one person: their lanes show together and the open lane is hidden.
+    let two = manager
+        .get(&format!(
+            "/api/v1/planning/schedule?week_of=2026-03-04&user_id={}&user_id={}",
+            ann.user_id, bob.user_id
+        ))
+        .await;
+    assert_eq!(two.status, 200, "{}", two.json);
+    let lanes = two.json["lanes"].as_array().unwrap();
+    assert_eq!(lanes.len(), 2, "{}", two.json);
+    let ids: Vec<i64> = lanes
+        .iter()
+        .map(|l| l["user_id"].as_i64().unwrap())
+        .collect();
+    assert!(
+        ids.contains(&ann.user_id) && ids.contains(&bob.user_id),
+        "{ids:?}"
+    );
+    assert!(lanes.iter().all(|l| l["is_open"] == false));
+    let comma = manager
+        .get(&format!(
+            "/api/v1/planning/schedule?week_of=2026-03-04&user_ids={},{}",
+            ann.user_id, bob.user_id
+        ))
+        .await;
+    assert_eq!(comma.status, 200, "{}", comma.json);
+    assert_eq!(comma.json["lanes"].as_array().unwrap().len(), 2);
 
     let _ = (bob_assignment_id, open);
 }

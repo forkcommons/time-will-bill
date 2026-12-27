@@ -15,6 +15,63 @@ function text(value: unknown): string {
   return typeof value === "string" ? value.trim() : value === null || value === undefined ? "" : String(value);
 }
 
+
+const ACTION_LABELS: Record<string, string> = {
+  log_time: "Log Time Entry",
+  send_notification: "Send Notification",
+  update_status: "Update Status",
+  assign_task: "Assign Task",
+  create_task: "Create Task",
+  update_project: "Update Project",
+  send_email: "Send Email",
+  webhook: "Trigger Webhook",
+};
+
+function sameValue(actual: JsonValue | undefined, expected: JsonValue | null): boolean {
+  if (typeof actual === "number" || typeof expected === "number") {
+    const a = Number(actual);
+    const b = Number(expected);
+    if (!Number.isNaN(a) && !Number.isNaN(b)) return a === b;
+  }
+  return actual === expected;
+}
+
+function conditionsMatch(conditions: JsonValue, data: JsonValue): boolean {
+  if (!Array.isArray(conditions)) return false;
+  const values = typeof data === "object" && data !== null && !Array.isArray(data) ? data : {};
+  return conditions.every((raw) => {
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return false;
+    const condition = raw as Record<string, JsonValue>;
+    const field = typeof condition.field === "string" ? condition.field : "";
+    const operator = typeof condition.operator === "string" ? condition.operator : "";
+    if (!(field in values)) return false;
+    const actual = values[field];
+    const expected = condition.value ?? null;
+    switch (operator) {
+      case "==":
+        return sameValue(actual, expected);
+      case "!=":
+        return !sameValue(actual, expected);
+      case ">":
+        return Number(actual) > Number(expected);
+      case ">=":
+        return Number(actual) >= Number(expected);
+      case "<":
+        return Number(actual) < Number(expected);
+      case "<=":
+        return Number(actual) <= Number(expected);
+      case "in":
+        return Array.isArray(expected) && expected.some((item) => sameValue(actual, item));
+      case "not_in":
+        return Array.isArray(expected) && !expected.some((item) => sameValue(actual, item));
+      case "contains":
+        return String(actual ?? "").includes(String(expected ?? ""));
+      default:
+        return false;
+    }
+  });
+}
+
 export function mock(): MockRoute[] {
   let rules: Rule[] = [
     {
@@ -32,6 +89,25 @@ export function mock(): MockRoute[] {
       updated_at: "2026-02-01T09:00:00Z",
       last_executed_at: "2026-03-03T12:00:00Z",
       execution_count: 3,
+    },
+    {
+      id: 3,
+      name: "Saved extras",
+      description: null,
+      trigger_type: "task_created",
+      trigger_conditions: [{ field: "status", operator: "custom_op", value: "x", extra_key: "keep" }],
+      actions: [
+        { type: "mystery_action", foo: "bar" },
+        { type: "send_notification", title: "Hi", message: "There", priority: "urgent", extra_flag: "keep" },
+      ],
+      enabled: true,
+      priority: 0,
+      user_id: 1,
+      created_by: 1,
+      created_at: "2026-02-06T09:00:00Z",
+      updated_at: "2026-02-06T09:00:00Z",
+      last_executed_at: null,
+      execution_count: 0,
     },
     {
       id: 2,
@@ -214,6 +290,22 @@ export function mock(): MockRoute[] {
       if ("actions" in input) rule.actions = listOf(input.actions as JsonValue) as JsonValue;
       rule.updated_at = now;
       return ok({ success: true, workflow: rule });
+    }],
+    ["POST", "/api/v1/workflows/try", ({ body }) => {
+      const input = (body ?? {}) as Record<string, unknown>;
+      if (!text(input.trigger_type)) return problem(400, "Choose a trigger", { fields: { trigger_type: "Choose a trigger" } });
+      const conditions = listOf(input.trigger_conditions as JsonValue);
+      const actions = listOf(input.actions as JsonValue);
+      const matched = conditionsMatch(conditions, (input.data ?? {}) as JsonValue);
+      const list = matched
+        ? actions
+            .filter((action): action is Record<string, JsonValue> => typeof action === "object" && action !== null && !Array.isArray(action))
+            .map((action) => {
+              const type = typeof action.type === "string" ? action.type : "";
+              return { type, label: ACTION_LABELS[type] ?? type };
+            })
+        : [];
+      return ok({ ok: true, matched, error: null, actions: list });
     }],
     ["GET", "/api/v1/workflows/templates", () =>
       ok({ templates: [...templates].sort((a, b) => `${a.category ?? ""}${a.name}`.localeCompare(`${b.category ?? ""}${b.name}`)) }),

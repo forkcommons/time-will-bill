@@ -57,7 +57,8 @@ export default function Proposals() {
 
   const acceptAll = async () => {
     try {
-      const result = await api.post<AcceptAllResult>(`${proposalsApi}/accept-all`, {});
+      const body = integrationId ? { integration_id: Number(integrationId) } : {};
+      const result = await api.post<AcceptAllResult>(`${proposalsApi}/accept-all`, body);
       refresh();
       toast(tn("{count} meeting accepted.", "{count} meetings accepted.", result.accepted));
     } catch (error) {

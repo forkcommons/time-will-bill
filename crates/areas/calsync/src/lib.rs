@@ -143,6 +143,16 @@ pub fn area() -> Area {
                 Need::signed_in(),
                 api::test,
             )
+            .get(
+                "/api/v1/calendar-integrations/{id}/certificate",
+                Need::admin_or("manage_settings"),
+                api::certificate_preview,
+            )
+            .post(
+                "/api/v1/calendar-integrations/{id}/trust-certificate",
+                Need::admin_or("manage_settings"),
+                api::trust_certificate,
+            )
             .post(
                 "/api/v1/calendar-integrations/{id}/sync",
                 Need::signed_in().token("write:calendar"),

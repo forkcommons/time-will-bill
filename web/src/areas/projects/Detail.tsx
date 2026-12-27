@@ -151,6 +151,7 @@ export default function ProjectDetailPage() {
             <LinkButton to={`/projects/${p.id}/edit`} variant="primary" small>{t("Edit Project")}</LinkButton>
             <LinkButton to={`/projects/${p.id}/dashboard`} small>{t("Dashboard")}</LinkButton>
             <LinkButton to={`/invoices?project_id=${p.id}`} small>{t("Invoices")}</LinkButton>
+            <LinkButton to={`/projects/${p.id}/forecast`} small>{t("Forecast")}</LinkButton>
             <Menu label={t("More actions")} button={<span>{t("More")}</span>} items={more} />
           </>
         }

@@ -90,3 +90,15 @@ it("hides the budget edit controls from a person who may not manage project cost
   expect(screen.queryByRole("button", { name: "Save task budget" })).toBeNull();
   expect(screen.queryByText("Monthly Reset")).toBeNull();
 });
+
+it("shows Check alerts only to administrators, who are the only people the door allows", async () => {
+  show(<BudgetDetail />, "/budgets/1", admin);
+  expect(await screen.findByRole("button", { name: "Check alerts" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Check alerts" }));
+  expect(await screen.findByText("Checked alerts for project Website rebuild")).toBeTruthy();
+  cleanup();
+  vi.unstubAllGlobals();
+  show(<BudgetDetail />, "/budgets/1", reader);
+  expect(await screen.findByRole("heading", { level: 1, name: "Website rebuild" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Check alerts" })).toBeNull();
+});

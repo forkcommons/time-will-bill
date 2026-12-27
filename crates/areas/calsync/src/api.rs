@@ -66,12 +66,15 @@ pub async fn list(
 }
 
 pub async fn choices(c: Ctx) -> Result<Json<Choices>> {
-    c.user()?;
+    let user = c.user()?;
     let projects = c
-        .read(|r| {
-            let mut q = r.prepare(
-                "SELECT id, name FROM projects WHERE status = 'active' ORDER BY name, id",
-            )?;
+        .read(move |r| {
+            let scope = user.scope(r)?;
+            let sql = format!(
+                "SELECT id, name FROM projects WHERE status = 'active' AND {} ORDER BY name, id",
+                scope.projects("id")
+            );
+            let mut q = r.prepare(&sql)?;
             let rows = q.query_map([], |row| {
                 Ok(ChoiceItem {
                     id: row.get(0)?,
@@ -602,6 +605,95 @@ pub async fn outlook_callback(
     redirect_found("/calendar/integrations?connected=outlook")
 }
 
+// ---------------------------------------------------------------- server certificate
+
+async fn caldav_address_of(c: &Ctx, id: i64) -> Result<(store::StoredIntegration, String, String)> {
+    let stored = c
+        .read(move |r| store::find(r, id))
+        .await?
+        .ok_or_else(|| Error::not_found("Calendar integration not found"))?;
+    if stored.integration.provider != Provider::Caldav {
+        return Err(Error::field(
+            "provider",
+            "This calendar connection is not CalDAV.",
+        ));
+    }
+    let url = stored
+        .integration
+        .sync_settings
+        .server_url
+        .clone()
+        .or_else(|| stored.integration.sync_settings.calendar_url.clone())
+        .ok_or_else(|| Error::field("server_url", "The CalDAV address is not set."))?;
+    let address = rules::address_key(&url)
+        .ok_or_else(|| Error::field("server_url", "The CalDAV address cannot be read."))?;
+    Ok((stored, url, address))
+}
+
+/// `GET /api/v1/calendar-integrations/{id}/certificate`: the certificate the CalDAV server shows now.
+pub async fn certificate_preview(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
+    c.user()?;
+    let (stored, url, address) = caldav_address_of(&c, id).await?;
+    let probe = twb_core::http::probe_certificate(&c.app, &url).await?;
+    let settings = &stored.integration.sync_settings;
+    let trusted_same = settings
+        .trusted_cert_address
+        .as_deref()
+        .is_some_and(|saved| saved.eq_ignore_ascii_case(&address));
+    Ok(Json(json!({
+        "address": address,
+        "fingerprint": probe.fingerprint,
+        "trusted_fingerprint": if trusted_same {
+            settings
+                .trusted_cert_fingerprint
+                .as_deref()
+                .map(twb_core::http::display_fingerprint)
+        } else {
+            None
+        },
+    })))
+}
+
+/// `POST /api/v1/calendar-integrations/{id}/trust-certificate`: an administrator says yes to the
+/// certificate shown now. Exactly that certificate is kept for this server address.
+pub async fn trust_certificate(
+    c: Ctx,
+    Path(id): Path<i64>,
+    Json(input): Json<Value>,
+) -> Result<Json<Value>> {
+    c.user()?;
+    let given = input
+        .get("fingerprint")
+        .and_then(Value::as_str)
+        .and_then(twb_core::http::normalize_fingerprint)
+        .ok_or_else(|| {
+            Error::field(
+                "fingerprint",
+                "Type the SHA-256 fingerprint shown for the server.",
+            )
+        })?;
+    let (_, url, address) = caldav_address_of(&c, id).await?;
+    let probe = twb_core::http::probe_certificate(&c.app, &url).await?;
+    if probe.sha256 != given {
+        return Err(Error::field(
+            "fingerprint",
+            "The server shows a different certificate fingerprint now. Check it and try again.",
+        ));
+    }
+    let saved = c
+        .write({
+            let given = given.clone();
+            let address = address.clone();
+            move |tx| store::trust_certificate(tx, id, &given, &address)
+        })
+        .await?;
+    Ok(Json(json!({
+        "integration": saved,
+        "address": address,
+        "fingerprint": twb_core::http::display_fingerprint(&given),
+    })))
+}
+
 // ---------------------------------------------------------------- proposals
 
 #[derive(Debug, Deserialize)]
@@ -673,11 +765,32 @@ pub async fn accept_proposal(
     Ok(Json(done))
 }
 
+fn integration_id_from(body: &Value) -> Result<Option<i64>> {
+    match body.get("integration_id") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Number(n)) => n
+            .as_i64()
+            .map(Some)
+            .ok_or_else(|| Error::field("integration_id", "Choose a calendar connection.")),
+        Some(Value::String(s)) if s.trim().is_empty() => Ok(None),
+        Some(Value::String(s)) => s
+            .trim()
+            .parse::<i64>()
+            .map(Some)
+            .map_err(|_| Error::field("integration_id", "Choose a calendar connection.")),
+        _ => Err(Error::field(
+            "integration_id",
+            "Choose a calendar connection.",
+        )),
+    }
+}
+
 pub async fn accept_all(c: Ctx, Json(body): Json<Value>) -> Result<Json<store::AcceptAllResult>> {
     let user = c.user()?;
     let project_id = project_id_from(&body)?;
+    let integration_id = integration_id_from(&body)?;
     let done = c
-        .write(move |tx| store::accept_all(tx, &user, project_id))
+        .write(move |tx| store::accept_all(tx, &user, project_id, integration_id))
         .await?;
     Ok(Json(done))
 }
