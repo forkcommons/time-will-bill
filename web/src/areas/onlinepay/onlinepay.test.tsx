@@ -30,6 +30,8 @@ it("lists the gateways and offers the add button", async () => {
   expect(await screen.findByText("Stripe Test")).toBeTruthy();
   expect(await screen.findByText("PayPal Live")).toBeTruthy();
   expect(screen.getByRole("link", { name: "Add Gateway" })).toBeTruthy();
+  // A gateway turned off by a restore without the old secret key says to enter its keys again.
+  expect(await screen.findByText("Enter again")).toBeTruthy();
 });
 
 it("shows the fields of the chosen provider", async () => {

@@ -215,6 +215,14 @@ pub fn resolve_hostname_multiple_strategies(
     strategy: &str,
     use_cache: bool,
 ) -> (bool, Option<String>, Option<String>, String) {
+    if twb_core::http::outside_blocked() {
+        return (
+            false,
+            None,
+            Some("Calls to other programs are switched off in this copy of the program.".into()),
+            "none".to_owned(),
+        );
+    }
     if use_cache && let Some(ip) = cache_get(hostname) {
         return (true, Some(ip), None, "cache".into());
     }

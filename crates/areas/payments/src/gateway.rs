@@ -95,6 +95,34 @@ pub fn list_gateways(r: &Reader) -> Result<Vec<PaymentGateway>> {
     Ok(rows.collect::<twb_core::rusqlite::Result<_>>()?)
 }
 
+/// Fields of a gateway configuration that hold a secret and are sealed one by one. Public
+/// ids such as `publishable_key`, `client_id` and `webhook_id` stay in the clear so that a
+/// restore without the old key keeps them.
+const SECRET_CONFIG_FIELDS: &[&str] = &["api_key", "webhook_secret", "client_secret"];
+
+fn is_secret_field(key: &str) -> bool {
+    SECRET_CONFIG_FIELDS.contains(&key) || key.ends_with("_secret")
+}
+
+fn open_config_value(r: &Reader, value: Value) -> Result<Value> {
+    Ok(match value {
+        Value::Object(map) => {
+            let mut out = serde_json::Map::new();
+            for (key, item) in map {
+                out.insert(key, open_config_value(r, item)?);
+            }
+            Value::Object(out)
+        }
+        Value::Array(list) => Value::Array(
+            list.into_iter()
+                .map(|item| open_config_value(r, item))
+                .collect::<Result<Vec<_>>>()?,
+        ),
+        Value::String(text) if text.starts_with("sealed:v1:") => Value::String(r.unseal(&text)?),
+        other => other,
+    })
+}
+
 /// The gateway configuration, opened (never sent in a reply as it is).
 pub fn gateway_config(r: &Reader, id: i64) -> Result<Value> {
     let stored: Option<String> = r
@@ -107,11 +135,19 @@ pub fn gateway_config(r: &Reader, id: i64) -> Result<Value> {
     let Some(stored) = stored else {
         return Ok(json!({}));
     };
-    let open = r.unseal(&stored).unwrap_or(stored);
-    Ok(serde_json::from_str(&open).unwrap_or_else(|_| json!({})))
+    // A legacy config was sealed as one whole JSON string; a current config has each secret
+    // field sealed by itself.
+    let parsed: Value = if stored.starts_with("sealed:v1:") {
+        let open = r.unseal(&stored).unwrap_or(stored);
+        serde_json::from_str(&open).unwrap_or_else(|_| json!({}))
+    } else {
+        serde_json::from_str(&stored).unwrap_or_else(|_| json!({}))
+    };
+    open_config_value(r, parsed)
 }
 
-/// Creates a gateway: the secret configuration is sealed with the data folder key.
+/// Creates a gateway: each secret field of the configuration is sealed with the data folder
+/// key, while the public fields stay in the clear.
 pub fn create_gateway(
     tx: &Tx,
     _user: &User,
@@ -137,11 +173,22 @@ pub fn create_gateway(
         return Err(Error::conflict("A gateway with this name already exists."));
     }
     let now = tx.now();
-    let sealed = tx.seal(&serde_json::to_string(config)?)?;
+    let mut stored = config.clone();
+    if let Value::Object(map) = &mut stored {
+        for (key, value) in map.iter_mut() {
+            if is_secret_field(key)
+                && let Value::String(text) = value
+                && !text.is_empty()
+                && !text.starts_with("sealed:v1:")
+            {
+                *text = tx.seal(text)?;
+            }
+        }
+    }
     tx.execute(
         "INSERT INTO payment_gateways (name, provider, config, is_active, is_test_mode, created_at, updated_at)
          VALUES (?1, ?2, ?3, 1, ?4, ?5, ?5)",
-        params![name, provider, sealed, is_test_mode, now],
+        params![name, provider, stored.to_string(), is_test_mode, now],
     )?;
     let id = tx.last_insert_rowid();
     let gateway = get_gateway(tx, id)?.ok_or_else(|| Error::internal("gateway not found"))?;

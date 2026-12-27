@@ -65,9 +65,12 @@ const user = process.env.TWB_USER ?? "owner";
 const password = process.env.TWB_PASSWORD ?? "walk-test-pass-1";
 
 console.log(`Starting ${exe} on ${base} with ${data}`);
+// TWB_NO_OUTSIDE: the walked program refuses every call to another program (HTTP, mail, AS4,
+// LDAP) before a name is looked up or a connection is made, so the walk cannot reach the internet.
 const server = spawn(exe, ["--no-browser", "--data", data, "--listen", "127.0.0.1", "--port", String(port)], {
   cwd: root,
   stdio: ["ignore", "pipe", "pipe"],
+  env: { ...process.env, TWB_NO_OUTSIDE: "1" },
 });
 // The program's log is kept in target/walk-real-server.log, also when the walk breaks off.
 const serverFile = join(root, "target", "walk-real-server.log");

@@ -1015,21 +1015,31 @@ fn apply_without_key_repairs(tx: &Tx) -> Result<(Option<String>, Vec<String>)> {
         .map(|s| (s.key, s.label))
         .collect();
     for (key, label) in secret_settings {
-        let changed = if column_names.contains(key) {
-            tx.execute(
+        if column_names.contains(key) {
+            let changed = tx.execute(
                 &format!("UPDATE settings SET \"{key}\" = '' WHERE \"{key}\" LIKE 'sealed:v1:%'"),
                 [],
-            )?
+            )?;
+            if changed > 0 {
+                enter_again.push(label.to_owned());
+            }
         } else {
-            tx.execute(
-                "DELETE FROM core_settings WHERE key = ?1 AND value LIKE 'sealed:v1:%'",
+            let has: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM core_settings WHERE key = ?1 AND value LIKE 'sealed:v1:%')",
                 [key],
-            )?
-        };
-        if changed > 0 {
-            enter_again.push(label.to_owned());
+                |x| x.get(0),
+            )?;
+            if has {
+                enter_again.push(label.to_owned());
+            }
         }
     }
+    // Every value sealed with the old key goes, declared or not: the one-time recovery link
+    // (`core_recovery_link`) cannot be opened with the new key and must not stay behind.
+    tx.execute(
+        "DELETE FROM core_settings WHERE value LIKE 'sealed:v1:%'",
+        [],
+    )?;
     if tx.execute(
         "UPDATE webhooks SET secret = NULL WHERE secret LIKE 'sealed:v1:%'",
         [],
@@ -1066,9 +1076,14 @@ fn apply_without_key_repairs(tx: &Tx) -> Result<(Option<String>, Vec<String>)> {
         rows.collect::<twb_core::rusqlite::Result<Vec<_>>>()?
     };
     for id in credential_integrations {
+        // Only the column sealed with the old key is cleared. A token that was never sealed
+        // (or not with the old key) still opens and stays.
         tx.execute(
-            "UPDATE integration_credentials SET access_token = NULL, refresh_token = NULL,
-                 updated_at = ?1 WHERE integration_id = ?2
+            "UPDATE integration_credentials SET
+                 access_token = CASE WHEN access_token LIKE 'sealed:v1:%' THEN NULL ELSE access_token END,
+                 refresh_token = CASE WHEN refresh_token LIKE 'sealed:v1:%' THEN NULL ELSE refresh_token END,
+                 updated_at = ?1
+             WHERE integration_id = ?2
              AND (access_token LIKE 'sealed:v1:%' OR refresh_token LIKE 'sealed:v1:%')",
             params![now, id],
         )?;
@@ -1082,18 +1097,45 @@ fn apply_without_key_repairs(tx: &Tx) -> Result<(Option<String>, Vec<String>)> {
     if service_connections {
         enter_again.push("Service connections".to_owned());
     }
-    if tx.execute(
-        "UPDATE payment_gateways SET config = '{}', is_active = 0, updated_at = ?1
-         WHERE config LIKE 'sealed:v1:%'",
-        [now],
-    )? > 0
-    {
+    // Payment gateways store each field in the config: only a field sealed with the old key is
+    // cleared, while public ids and other non-secret fields stay. A legacy config sealed as one
+    // whole string cannot be read without the old key, so it becomes empty.
+    let gateway_rows: Vec<(i64, String)> = {
+        let mut q = tx.prepare(
+            "SELECT id, config FROM payment_gateways
+             WHERE config LIKE 'sealed:v1:%' OR config LIKE '%sealed:v1:%'",
+        )?;
+        let rows = q.query_map([], |x| Ok((x.get(0)?, x.get(1)?)))?;
+        rows.collect::<twb_core::rusqlite::Result<Vec<_>>>()?
+    };
+    let mut gateways_changed = false;
+    for (id, config) in gateway_rows {
+        let next = if config.starts_with("sealed:v1:") {
+            "{}".to_owned()
+        } else {
+            let mut value: Value =
+                serde_json::from_str(&config).unwrap_or(Value::Object(serde_json::Map::new()));
+            if !clear_sealed_strings(&mut value) {
+                continue;
+            }
+            value.to_string()
+        };
+        tx.execute(
+            "UPDATE payment_gateways SET config = ?1, is_active = 0, updated_at = ?2 WHERE id = ?3",
+            params![next, now, id],
+        )?;
+        gateways_changed = true;
+    }
+    if gateways_changed {
         enter_again.push("Payment gateways".to_owned());
     }
     if tx.execute(
-        "UPDATE calendar_integrations SET access_token = '', refresh_token = '',
-             token_expires_at = NULL, is_active = 0, last_sync_status = 'enter_again'
-         WHERE access_token LIKE 'sealed:v1:%'",
+        "UPDATE calendar_integrations SET
+             access_token = CASE WHEN access_token LIKE 'sealed:v1:%' THEN '' ELSE coalesce(access_token, '') END,
+             refresh_token = CASE WHEN refresh_token LIKE 'sealed:v1:%' THEN '' ELSE coalesce(refresh_token, '') END,
+             token_expires_at = CASE WHEN access_token LIKE 'sealed:v1:%' THEN NULL ELSE token_expires_at END,
+             is_active = 0, last_sync_status = 'enter_again'
+         WHERE access_token LIKE 'sealed:v1:%' OR refresh_token LIKE 'sealed:v1:%'",
         [],
     )? > 0
     {

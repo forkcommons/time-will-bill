@@ -202,7 +202,8 @@ pub fn check_response(
     now: SystemTime,
 ) -> Result<LoginResult, Error> {
     settings.check_idp_certs()?;
-    let profile = profile_for(response_xml(fields).as_deref())?;
+    let xml = response_xml(fields);
+    let profile = profile_for(settings, xml.as_deref())?;
     let context = build_context(settings, false, now, profile)?;
     let mut adapter = StoreAdapter::new(store, now);
     let peer = context.sp.identity_provider(&context.idp);

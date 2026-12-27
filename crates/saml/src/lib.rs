@@ -70,8 +70,10 @@ pub(crate) struct Context {
     pub(crate) sp_slo: Option<saml_rs::EndpointUrl>,
 }
 
-/// The XML-DSig namespace and the algorithms the ECDSA profile allows.
+/// The XML-DSig, XML-Enc and SAML assertion namespaces.
 const DSIG_NS: &str = "http://www.w3.org/2000/09/xmldsig#";
+const XMLENC_NS: &str = "http://www.w3.org/2001/04/xmlenc#";
+const ASSERTION_NS: &str = "urn:oasis:names:tc:SAML:2.0:assertion";
 const RSA_SHA2: &[&str] = &[
     "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256",
     "http://www.w3.org/2001/04/xmldsig-more#rsa-sha384",
@@ -97,21 +99,15 @@ fn unsupported_algorithm() -> Error {
     Error::Saml(saml_rs::SamlError::AlgorithmUnsupported)
 }
 
-/// Choose the signature profile of one inbound SAML message.
-///
-/// RSA-only messages keep the strict RSA-SHA2 profile. A message with an
-/// ECDSA-SHA2 signature uses the provider's wider profile, but only after this
-/// scan has found every signature, digest, canonicalization and transform
-/// algorithm inside the allowed SHA-2 and exclusive-canonicalization set.
-pub(crate) fn profile_for(xml: Option<&str>) -> Result<XmlSignatureProfile, Error> {
-    let Some(xml) = xml else {
-        return Ok(XmlSignatureProfile::StrictRsaSha2);
-    };
-    // Malformed XML, DOCTYPE and entities are refused by saml-rs under the
-    // strict profile; only a readable document is scanned here.
-    let Ok(doc) = roxmltree::Document::parse(xml) else {
-        return Ok(XmlSignatureProfile::StrictRsaSha2);
-    };
+fn unreadable_encrypted() -> Error {
+    Error::Saml(saml_rs::SamlError::Unsupported(
+        "an encrypted part could not be read for the algorithm check".into(),
+    ))
+}
+
+/// Checks every signature, digest, canonicalization and transform algorithm in one readable
+/// document. Returns true when an ECDSA-SHA2 signature method was found.
+fn scan_document(doc: &roxmltree::Document<'_>) -> Result<bool, Error> {
     let mut ecdsa = false;
     for node in doc.descendants().filter(|node| node.is_element()) {
         if node.tag_name().namespace() != Some(DSIG_NS) {
@@ -155,11 +151,108 @@ pub(crate) fn profile_for(xml: Option<&str>) -> Result<XmlSignatureProfile, Erro
             _ => {}
         }
     }
+    Ok(ecdsa)
+}
+
+/// Choose the signature profile of one inbound SAML message.
+///
+/// RSA-only messages keep the strict RSA-SHA2 profile. A message with an
+/// ECDSA-SHA2 signature uses the provider's wider profile, but only after this
+/// scan has found every signature, digest, canonicalization and transform
+/// algorithm inside the allowed SHA-2 and exclusive-canonicalization set. The
+/// decrypted content of an encrypted assertion is scanned in the same way, so
+/// a weak algorithm inside the encrypted part never reaches the provider.
+pub(crate) fn profile_for(
+    settings: &Settings,
+    xml: Option<&str>,
+) -> Result<XmlSignatureProfile, Error> {
+    let Some(xml) = xml else {
+        return Ok(XmlSignatureProfile::StrictRsaSha2);
+    };
+    // Malformed XML, DOCTYPE and entities are refused by saml-rs under the
+    // strict profile; only a readable document is scanned here.
+    let Ok(doc) = roxmltree::Document::parse(xml) else {
+        return Ok(XmlSignatureProfile::StrictRsaSha2);
+    };
+    let outer_ecdsa = scan_document(&doc)?;
+    let encrypted_ecdsa = scan_encrypted_content(settings, xml)?;
+    let ecdsa = outer_ecdsa || encrypted_ecdsa;
     if ecdsa {
         Ok(XmlSignatureProfile::ExcludeWeakAlgorithms)
     } else {
         Ok(XmlSignatureProfile::StrictRsaSha2)
     }
+}
+
+/// True when the document has an `EncryptedData` that is the payload of an
+/// `EncryptedAssertion` and has not been decrypted yet.
+fn has_encrypted_assertion(xml: &str) -> bool {
+    let Ok(doc) = roxmltree::Document::parse(xml) else {
+        return false;
+    };
+    doc.descendants().any(|node| {
+        node.is_element()
+            && node.tag_name().namespace() == Some(XMLENC_NS)
+            && node.tag_name().name() == "EncryptedData"
+            && node.parent_element().is_some_and(|parent| {
+                parent.tag_name().namespace() == Some(ASSERTION_NS)
+                    && parent.tag_name().name() == "EncryptedAssertion"
+            })
+    })
+}
+
+/// Scans the algorithms inside an assertion that arrived encrypted, and says
+/// whether its signatures use ECDSA-SHA2. Returns false when there is no
+/// encrypted assertion.
+///
+/// The outer scan reads only the bytes before decryption, so the provider's
+/// wider ECDSA profile would also allow a SHA-1 or other weak signature on the
+/// assertion that saml-rs decrypts and verifies itself. This opens the
+/// encrypted assertion with the service provider's own key and applies the
+/// same algorithm allow-list to the decrypted XML: every signature, digest,
+/// canonicalization and transform there must be RSA-SHA2 or ECDSA-SHA2 (with
+/// SHA-2 digests and exclusive canonicalization).
+///
+/// Without the service provider's certificate and private key, saml-rs cannot
+/// decrypt the assertion and refuses the message itself, so there is nothing
+/// to scan here. A part that cannot be read is refused.
+fn scan_encrypted_content(settings: &Settings, xml: &str) -> Result<bool, Error> {
+    if !has_encrypted_assertion(xml) {
+        return Ok(false);
+    }
+    let cert = settings
+        .sp_x509_cert
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    let key_pem = settings
+        .sp_private_key
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    let (Some(_cert), Some(key_pem)) = (cert, key_pem) else {
+        return Ok(false);
+    };
+    saml_rs::initialize_crypto_provider().map_err(Error::Saml)?;
+    let key = bergshamra::keys::loader::load_pem_auto(key_pem.as_bytes(), None)
+        .map_err(|_| unreadable_encrypted())?;
+    let mut manager = bergshamra::KeysManager::new();
+    manager.add_key(key);
+    let context = bergshamra::EncContext::new(manager)
+        .with_max_pbkdf2_iterations(0)
+        .with_disable_cipher_reference(true);
+    let mut current = xml.to_owned();
+    for _ in 0..16 {
+        if !has_encrypted_assertion(&current) {
+            break;
+        }
+        current = bergshamra::decrypt(&context, &current).map_err(|_| unreadable_encrypted())?;
+    }
+    if has_encrypted_assertion(&current) {
+        return Err(unreadable_encrypted());
+    }
+    let doc = roxmltree::Document::parse(&current).map_err(|_| unreadable_encrypted())?;
+    scan_document(&doc)
 }
 
 /// Build the SP configuration, optionally with a signed-AuthnRequest policy

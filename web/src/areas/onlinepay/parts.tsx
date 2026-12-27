@@ -18,7 +18,7 @@ export function providerOptions() {
 }
 
 export function ActiveBadge({ active }: { active: boolean }) {
-  return <Badge tone={active ? "good" : "neutral"}>{active ? t("Active") : t("Inactive")}</Badge>;
+  return <Badge tone={active ? "good" : "warn"}>{active ? t("Active") : t("Enter again")}</Badge>;
 }
 
 export function ModeBadge({ test }: { test: boolean }) {

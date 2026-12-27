@@ -480,7 +480,7 @@ const REFUSED = [
   // Empty forms and second tries of the walk's own clicks.
   [409, /^\/api\/v1\/weekly-goals$/, /already exists/],
   [409, /^\/api\/v1\/focus-sessions\/start$/, /already exists/],
-  [400, /^\/api\/v1\/timer\/(pause|stop|adjust|resume)$/, /No active timer/],
+  [400, /^\/api\/v1\/timer\/(heartbeat|pause|stop|adjust|resume)$/, /No active timer/],
   [409, /^\/api\/v1\/timer\/(start|resume\/\d+)$/, /already have an active timer/],
   [400, /^\/api\/v1\/workday\/(end|break\/(start|end))$/, /No active workday|No active break|Start work before/],
   [409, /^\/api\/chat\/channels\/\d+\/leave$/, /only admin/],
@@ -628,10 +628,11 @@ try {
     await context.close();
   }
   if (!server) {
-    // The member with few rights: every office page, in the light and on the phone.
+    // The member with few rights: every office page, in the light and on the phone. The safe
+    // buttons are clicked as the member too, in the light.
     const officePaths = paths.filter((path) => !path.startsWith("/client-portal"));
     for (const way of WAYS.filter((w) => w.name !== "dark")) {
-      await walkPaths(officePaths, way, "member", (status, url) => EXPECTED.clientPortalSignedOut("member", status, url), false);
+      await walkPaths(officePaths, way, "member", (status, url) => EXPECTED.clientPortalSignedOut("member", status, url), way.name === "light");
     }
     // The client: the client pages with a signed-in client.
     const clientPaths = paths.filter((path) => path.startsWith("/client-portal"));
