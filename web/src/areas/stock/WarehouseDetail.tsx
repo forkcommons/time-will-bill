@@ -15,7 +15,7 @@ export default function WarehouseDetailPage() {
   const [deleting, setDeleting] = useState(false);
   const warehouse = useQuery({ queryKey: ["stock", "warehouse", id], queryFn: () => api.get<{ warehouse: Warehouse }>(`${warehousesApi}/${id}`) });
   const levels = useQuery({ queryKey: ["stock", "levels", "warehouse", id], queryFn: () => api.get<Paginated<StockLevel>>(levelsApi, { warehouse_id: id, per_page: 100 }) });
-  const movements = useQuery({ queryKey: ["stock", "movements", "warehouse", id], queryFn: () => api.get<Paginated<Movement>>(movementsApi, { warehouse_id: id, per_page: 10 }) });
+  const movements = useQuery({ queryKey: ["stock", "movements", "warehouse", id], enabled: can("view_stock_history"), queryFn: () => api.get<Paginated<Movement>>(movementsApi, { warehouse_id: id, per_page: 10 }) });
   if (warehouse.isPending) return <Loading />;
   if (warehouse.error || !warehouse.data) return <Card><p>{t("This warehouse was not found.")}</p></Card>;
   const w = warehouse.data.warehouse;

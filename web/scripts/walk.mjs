@@ -44,6 +44,8 @@ failures.push = (line) => {
 const skippedButtons = [];
 const closedPages = [];
 const quietButtons = [];
+let watched = false;
+let lastClick = "";
 // The menu and top bar are the same on every page: each of their buttons is clicked once per person.
 const clickedFrame = new Set();
 const browser = await chromium.launch();
@@ -168,7 +170,7 @@ function linkChecker(context) {
 
 // Buttons that delete, send, save or end the session are listed, not clicked.
 const SKIP_BUTTON =
-  /\b(delete|remove|erase|clear|purge|send|resend|email|submit|save|test|sync|connect|check for|approve|reject|accept|decline|void|archive|deactivate|revoke|reset|restore|pay|reissue|write off|sign out|log out|see as|stop seeing|activate|complete|reopen|lock|receive|received)\b|\bon hold\b|\bclose \w|\bcancel\b \S/i;
+  /\b(delete|remove|erase|clear|purge|send|resend|email|submit|save|test|sync|connect|check for|approve|reject|accept|decline|void|archive|deactivate|revoke|reset|restore|pay|reissue|write off|sign out|log out|see as|stop seeing|activate|inactive|hold|fetch|complete|reopen|lock|receive|received)\b|\bclose \w|^close$|\bcancel\b \S/i;
 
 /** Reads what a click could change: the address, the document and the look. */
 const snapshot = (page) =>
@@ -190,13 +192,15 @@ async function checkButtons(page, path, way) {
       return [...document.querySelectorAll("button")].map((b, i) => {
         const text = (b.innerText || "").replace(/[⟦⟧]/g, "").trim().replace(/\s+/g, " ");
         const name = (b.getAttribute("aria-label") || b.getAttribute("title") || "").replace(/[⟦⟧]/g, "").trim();
-        const nth = seen.get(`${text}|${name}`) ?? 0;
-        seen.set(`${text}|${name}`, nth + 1);
+        const kind = text.includes(" : ") ? text.split(" : ").pop() : text;
+        const nth = seen.get(`${kind}|${name}`) ?? 0;
+        seen.set(`${kind}|${name}`, nth + 1);
         const ids = (b.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean);
         return {
           i,
           // The name stays when a button's text changes ("Press keys…").
-          key: `${name || text}|${nth}`,
+          // "Title : Overlaps another element" is one kind of button, whatever its element is called.
+          key: `${name || (text.includes(" : ") ? text.split(" : ").pop() : text)}|${nth}`,
           nth,
           text,
           name,
@@ -225,10 +229,17 @@ async function checkButtons(page, path, way) {
       continue;
     }
     // A module preset (it has a description as its title) switches parts off for the whole office.
-    if (label === "⠿" || (path === "/settings/modules" && next.reason) || SKIP_BUTTON.test(`${label} ${next.name}`)) {
+    if (label === "⠿" || path.endsWith("/pay") || (path === "/settings/modules" && next.reason) || SKIP_BUTTON.test(`${label} ${next.name}`)) {
       skippedButtons.push(`${path}: ${label}`);
       continue;
     }
+    if (process.env.TWB_WATCH && office?.ids.project) {
+      const state = await page.request.get(`${base}/api/v1/projects/${office.ids.project}`).then((r) => r.json(), () => null);
+      const now = state?.project?.status ?? state?.status;
+      if (now && now !== "active" && !watched) console.log(`WATCH the project is ${now} before ${path}: ${label}; last click was ${lastClick}`);
+      watched ||= !!now && now !== "active";
+    }
+    lastClick = `${path}: ${label}`;
     if (process.env.TWB_TRACE) console.log(`CLICK ${new Date().toISOString()} ${path}: ${label}`);
     const before = await snapshot(page);
     let effect = false;
@@ -255,7 +266,7 @@ async function checkButtons(page, path, way) {
       const after = await snapshot(page);
       const changed = effect || after.href !== before.href || after.dom !== before.dom || after.form !== before.form || after.printed !== before.printed;
       if (!changed && !next.chosen) {
-        if (/^(apply|filter|show|update)\b|^show recent|^enable all/i.test(label)) quietButtons.push(`${path}: ${label}`);
+        if (/^(apply|filter|show|update)\b|^show recent|^enable all|^suggest|^refresh warnings/i.test(label)) quietButtons.push(`${path}: ${label}`);
         else failures.push(`${way} ${path}: button "${label}" opens nothing`);
       }
       if (after.href !== before.href) {
@@ -321,10 +332,10 @@ async function visit(page, path, way, data, opts = {}) {
       }));
       state.heading = plain(state.heading);
       if (state.closed) closedPages.push(`${path}: ${state.closed}`);
-      else if (mode === "member") for (const url of refused) fail(`member: refused but the page does not say so: ${url}`);
+      else if (mode === "member") for (const url of refused.filter((url) => !PROBES.test(url))) fail(`member: refused but the page does not say so: ${url}`);
       if (!state.heading) fail(`${mode}: the page has no heading`);
       if (state.error) fail(`${mode}: the page says: ${state.error.split("\n")[0]}`);
-      if (/^Page not found$/i.test(state.heading)) fail(`${mode}: page not found`);
+      if (/^Page not found$/i.test(state.heading) && path !== "/not-a-page" && path !== "/client-portal/error") fail(`${mode}: page not found`);
     }
     for (const text of await page.evaluate(untranslated, [...data])) fail(`text without t(): ${text}`);
     const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -482,6 +493,10 @@ const REFUSED = [
   [400, /^\/api\/integrations\/activitywatch\/buckets$/], // no ActivityWatch runs here
 ];
 
+// Two screens ask a door for approvers to learn what they may show; a member is told no and the
+// screen leaves that part out.
+const PROBES = /^403 \/api\/v1\/(timesheet-policy|reports\/compliance\/locked-periods)$/;
+
 const EXPECTED = {
   // The office is not signed in to the client portal: its pages send the person to the portal sign-in.
   clientPortalSignedOut: (mode, status, url) => mode !== "client" && (status === 401 || status === 403) && url.startsWith("/api/v1/client-portal/"),
@@ -490,9 +505,10 @@ const EXPECTED = {
 async function contextFor(way, mode) {
   const context = await browser.newContext({ viewport: way.viewport, reducedMotion: "reduce", baseURL: base, permissions: ["clipboard-read", "clipboard-write"] });
   await context.addInitScript((theme) => {
+    window.print = () => (window.twbPrinted = (window.twbPrinted ?? 0) + 1);
+    if (location.protocol === "about:") return;
     localStorage.setItem("twb.pseudo", "1");
     localStorage.setItem("twb.theme", theme);
-    window.print = () => (window.twbPrinted = (window.twbPrinted ?? 0) + 1);
   }, way.theme);
   if (mode === "admin") await signIn(context);
   else if (mode === "member") await signIn(context, MEMBER.username, MEMBER.password);

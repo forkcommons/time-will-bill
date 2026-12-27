@@ -345,7 +345,7 @@ export async function makeOffice(call, base) {
     }), ["quote", "id"]);
   }
   ids.quote = await quote("quotes: the draft quote", {});
-  ids.quoteSent = await quote("quotes: the sent quote", {});
+  ids.quoteSent = await quote("quotes: the sent quote", { visible_to_client: true });
   if (ids.quoteSent) {
     await need(await post(`/api/v1/quotes/${ids.quoteSent}/send`, {}), "quotes: sending the quote", [200]);
   }

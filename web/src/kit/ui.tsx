@@ -91,7 +91,7 @@ export function Loading() {
 export function ErrorBox({ error, retry }: { error: unknown; retry?: () => void }) {
   if (!error) return null;
   // What could not be loaded because it is not this person's (or is gone) is a page of its own.
-  if (retry && error instanceof ApiError && (error.status === 403 || error.status === 404)) {
+  if (error instanceof ApiError && (error.read || retry) && (error.status === 403 || error.status === 404)) {
     return (
       <EmptyState page title={error.status === 403 ? t("No permission") : t("Not found")} text={error.message}>
         <a className="btn primary" href={location.pathname.startsWith("/client-portal") ? "/client-portal" : "/"}>{t("Go to the start page")}</a>

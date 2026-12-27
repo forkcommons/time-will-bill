@@ -14,6 +14,8 @@ export class ApiError extends Error {
   fields: Record<string, string>;
   /** The whole reply, for extra keys of a door. */
   data: unknown;
+  /** True when the refused request only read (GET): the screen has nothing to show then. */
+  read = false;
   constructor(status: number, message: string, code = "", fields: Record<string, string> = {}, data: unknown = null) {
     super(message);
     this.status = status;
@@ -71,7 +73,9 @@ async function send<T>(method: string, path: string, body?: unknown, redirect401
   if (response.ok) return data as T;
   if (response.status === 401 && redirect401) onSignedOut();
   const problem = (data ?? {}) as { error?: string; code?: string; fields?: Record<string, string> };
-  throw new ApiError(response.status, problem.error || statusText(response.status), problem.code, problem.fields ?? {}, data);
+  const refusal = new ApiError(response.status, problem.error || statusText(response.status), problem.code, problem.fields ?? {}, data);
+  refusal.read = method === "GET";
+  throw refusal;
 }
 
 export const api = {

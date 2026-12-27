@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router";
 import {
   api, ApiError, Button, Card, ConfirmDelete, DateText, Dialog, ErrorBox, Facts, Form, Grid, LinkButton, Loading, Menu, Money, PageHead,
-  Row, Stack, StatTile, t, tn, toFormData, useLive, useMe, type Field, type Page, type Values,
+  Row, Stack, StatTile, t, tn, toFormData, useLive, useMe, useToast, type Field, type Page, type Values,
 } from "../../kit";
 import { hoursText, invoicesApi, StatusBadge, vatCategories } from "./parts.tsx";
 import { useAct } from "./act.ts";
@@ -58,6 +58,7 @@ export default function InvoiceDetail() {
   const base = `${invoicesApi}/${id}`;
   const navigate = useNavigate();
   const { run, error } = useAct();
+  const toast = useToast();
   const [asked, setAsked] = useState<Asked>(null);
   const [unlinking, setUnlinking] = useState(false);
   const [sendingElectronic, setSendingElectronic] = useState<"peppol" | "sdi" | null>(null);
@@ -248,7 +249,7 @@ export default function InvoiceDetail() {
             {bill.link && <a href={bill.link.path} target="_blank" rel="noreferrer" data-raw="" style={{ overflowWrap: "anywhere" }}>{`${location.origin}${bill.link.path}`}</a>}
             <Row>
               {!bill.link && <Button onClick={() => void run(() => api.post(`${base}/link`), t("Link made"))}>{t("Make a link")}</Button>}
-              {bill.link && <Button onClick={() => void navigator.clipboard?.writeText(`${location.origin}${bill.link!.path}`)}>{t("Copy link")}</Button>}
+              {bill.link && <Button onClick={() => void navigator.clipboard?.writeText(`${location.origin}${bill.link!.path}`).then(() => toast(t("Link copied")))}>{t("Copy link")}</Button>}
               {bill.link && <Button variant="danger" onClick={() => setUnlinking(true)}>{t("Switch off")}</Button>}
             </Row>
           </Stack>
