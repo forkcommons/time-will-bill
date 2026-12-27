@@ -3425,6 +3425,53 @@ async fn payroll_templates_seed_builtin_and_are_admin_only() {
 }
 
 #[tokio::test]
+async fn payroll_settings_are_saved_from_named_form_fields() {
+    let app = app().await;
+    let boss = app.admin().await;
+    let manage = boss.get(&format!("{INTEGRATIONS}/gusto/manage")).await;
+    assert_eq!(manage.status, 200, "{}", manage.json);
+    let users = manage.json["users"]
+        .as_array()
+        .expect("people for the mapping");
+    assert!(
+        users.iter().any(|u| u["id"].as_i64() == Some(boss.user_id)),
+        "{users:?}"
+    );
+    // The screen sends the mapping built from its named fields as an object.
+    let saved = boss
+        .post(
+            &format!("{INTEGRATIONS}/gusto/manage"),
+            json!({
+                "action": "update_config",
+                "company_uuid": "COMP1",
+                "employee_mapping": {"2": {"employee_uuid": "E-1", "job_uuid": "J-1"}},
+            }),
+        )
+        .await;
+    assert_eq!(saved.status, 200, "{}", saved.json);
+    let after = boss.get(&format!("{INTEGRATIONS}/gusto/manage")).await;
+    let config = &after.json["integration"]["config"];
+    assert_eq!(config["company_uuid"], "COMP1");
+    assert_eq!(
+        config["employee_mapping"],
+        json!({"2": {"employee_uuid": "E-1", "job_uuid": "J-1"}})
+    );
+    // A clear mapping is kept as an empty object.
+    let cleared = boss
+        .post(
+            &format!("{INTEGRATIONS}/gusto/manage"),
+            json!({"action": "update_config", "employee_mapping": {}}),
+        )
+        .await;
+    assert_eq!(cleared.status, 200, "{}", cleared.json);
+    let after = boss.get(&format!("{INTEGRATIONS}/gusto/manage")).await;
+    assert_eq!(
+        after.json["integration"]["config"]["employee_mapping"],
+        json!({})
+    );
+}
+
+#[tokio::test]
 async fn payroll_push_posts_hours_and_writes_a_log() {
     let app = app().await;
     let mock = Arc::new(Mutex::new(Mock::default()));
@@ -3593,6 +3640,77 @@ async fn gmail_sync_matches_crm_and_stores_threads_once() {
         .await;
     assert_eq!(client_id, Some(client));
     assert!(deal_id.is_some());
+    let messages: i64 = app
+        .read(|r| {
+            Ok(r.query_row("SELECT count(*) FROM email_messages", [], |x| {
+                x.get::<_, i64>(0)
+            })?)
+        })
+        .await;
+    assert_eq!(messages, 1);
+    let again = boss
+        .post(&format!("{INTEGRATIONS}/{id}/sync"), json!({}))
+        .await;
+    assert_eq!(again.json["success"], true, "{}", again.json);
+    let messages_after: i64 = app
+        .read(|r| {
+            Ok(r.query_row("SELECT count(*) FROM email_messages", [], |x| {
+                x.get::<_, i64>(0)
+            })?)
+        })
+        .await;
+    assert_eq!(messages_after, 1);
+}
+
+#[tokio::test]
+async fn outlook_sync_matches_crm_and_stores_threads_once() {
+    let app = app().await;
+    let mock = Arc::new(Mutex::new(Mock::default()));
+    stand_in(&app, mock.clone()).await;
+    let boss = app.admin().await;
+    let boss_id = boss.user_id;
+    let client = make_client(&app, boss_id, "Client Two", "client2@example.test").await;
+    app.write(move |tx| {
+        tx.execute(
+            "INSERT INTO contacts (client_id, first_name, last_name, email, created_by, created_at, updated_at)
+             VALUES (?1, 'Jane', '', 'client2@example.test', ?2, '2026-03-01T08:00:00Z', '2026-03-01T08:00:00Z')",
+            twb_core::rusqlite::params![client, boss_id],
+        )?;
+        tx.execute(
+            "INSERT INTO deals (client_id, contact_id, name, status, created_by, created_at, updated_at)
+             VALUES (?1, (SELECT id FROM contacts LIMIT 1), 'Deal', 'open', ?2, '2026-03-01T08:00:00Z', '2026-03-01T08:00:00Z')",
+            twb_core::rusqlite::params![client, boss_id],
+        )?;
+        Ok(())
+    })
+    .await;
+    let id = app
+        .write(|tx| {
+            let row = twb_links::store::ensure(tx, "outlook_email", "Outlook Email", None, true)?;
+            twb_links::store::save_config(tx, row.id, &json!({"auto_sync": true}))?;
+            Ok(row.id)
+        })
+        .await;
+    set_credentials(&app, id, "outlook-access", None, None).await;
+    let sync = boss
+        .post(&format!("{INTEGRATIONS}/{id}/sync"), json!({}))
+        .await;
+    assert_eq!(sync.status, 200, "{}", sync.json);
+    assert_eq!(sync.json["success"], true, "{}", sync.json);
+    assert_eq!(sync.json["synced_count"], 1, "{}", sync.json);
+    let (provider, subject, client_id, deal_id): (String, String, Option<i64>, Option<i64>) = app
+        .read(|r| {
+            Ok(r.query_row(
+                "SELECT provider, subject, client_id, deal_id FROM email_threads LIMIT 1",
+                [],
+                |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?, x.get(3)?)),
+            )?)
+        })
+        .await;
+    assert_eq!(provider, "outlook");
+    assert_eq!(subject, "Outlook hi");
+    assert_eq!(client_id, Some(client));
+    assert!(deal_id.is_some(), "the single open deal of the client");
     let messages: i64 = app
         .read(|r| {
             Ok(r.query_row("SELECT count(*) FROM email_messages", [], |x| {

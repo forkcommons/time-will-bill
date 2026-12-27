@@ -12,6 +12,7 @@ import ActivityWatchSetup from "./ActivityWatchSetup.tsx";
 import ActivityWatchRules from "./ActivityWatchRules.tsx";
 import ActivityWatchInbox from "./ActivityWatchInbox.tsx";
 import PayrollTemplates from "./PayrollTemplates.tsx";
+import { applyPayrollMapping, prepareConfig } from "./parts.tsx";
 import { mock } from "./mock.ts";
 
 afterEach(() => {
@@ -86,3 +87,59 @@ it("shows payroll templates and pushes a period", async () => {
   expect(await screen.findByText("Generic Payroll")).toBeTruthy();
   expect(await screen.findByText("Recent pushes")).toBeTruthy();
 });
+
+it("shows the payroll employee mapping as named fields and saves it as a mapping", async () => {
+  const schema = mockSchema("gusto");
+  const users = [{ id: 2, username: "ada", name: "Ada Lovelace" }];
+  const prepared = prepareConfig(
+    schema,
+    "gusto",
+    users,
+    { employee_mapping: { "2": { employee_uuid: "E-1", job_uuid: "J-1" } } },
+  );
+  expect(prepared.schema.fields.some((f) => f.name === "employee_mapping")).toBe(false);
+  expect(prepared.values["employee_mapping_2_employee_uuid"]).toBe("E-1");
+  expect(prepared.values["employee_mapping_2_job_uuid"]).toBe("J-1");
+  const body = applyPayrollMapping(
+    { company_uuid: "COMP1", employee_mapping_2_employee_uuid: "E-2", employee_mapping_2_job_uuid: "J-2" },
+    "gusto",
+    users,
+    {},
+  );
+  expect(body.employee_mapping).toEqual({ "2": { employee_uuid: "E-2", job_uuid: "J-2" } });
+  expect(body["employee_mapping_2_employee_uuid"]).toBeUndefined();
+
+  show(<Manage />, "/integrations/:provider/manage", "/integrations/gusto/manage");
+  expect(await screen.findByLabelText("Sam Example: Gusto employee ID")).toBeTruthy();
+  expect(await screen.findByLabelText("Ada Lovelace: Gusto job ID")).toBeTruthy();
+  expect(screen.queryByText("Employee mapping")).toBeNull();
+  fireEvent.change(screen.getByLabelText(/Company UUID/), { target: { value: "COMP1" } });
+  fireEvent.change(screen.getByLabelText("Sam Example: Gusto employee ID"), { target: { value: "EMPLOYEE-1" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save configuration" }));
+  expect(await screen.findByText("Configuration saved")).toBeTruthy();
+});
+
+it("shows the Sage settings as switches, not raw text", async () => {
+  show(<Manage />, "/integrations/:provider/manage", "/integrations/sage/manage");
+  expect(await screen.findByText("OAuth credentials")).toBeTruthy();
+  expect(await screen.findByLabelText("Push Invoices")).toBeTruthy();
+  expect(await screen.findByLabelText("Auto Sync")).toBeTruthy();
+  expect(document.querySelector("textarea")).toBeNull();
+});
+
+function mockSchema(provider: string) {
+  // The same shape the program sends for a payroll provider.
+  if (provider === "gusto") {
+    return {
+      fields: [
+        { name: "company_uuid", kind: "text", label: "Company UUID", description: "", help: "", placeholder: null, default: null, required: true, options: [], section: "Company" },
+        { name: "employee_mapping", kind: "json", label: "Employee mapping", description: "", help: "", placeholder: null, default: null, required: false, options: [], section: "Company" },
+      ],
+      required: ["company_uuid"],
+      sections: [{ title: "Company", description: "", fields: ["company_uuid", "employee_mapping"] }],
+      sync_settings: {},
+      steps: ["OAuth", "Company", "Review"],
+    };
+  }
+  return { fields: [], required: [], sections: [], sync_settings: {}, steps: [] };
+}

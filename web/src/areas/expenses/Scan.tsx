@@ -79,9 +79,9 @@ export default function ScanReceipt() {
       />
       <ErrorBox error={ocr.error} retry={() => void ocr.refetch()} />
       {ocr.data && !ocr.data.available && (
-        <Card title={t("OCR is not available")}>
+        <Card title={t("Receipt reading is not available")}>
           <Stack>
-            <p>{t("Receipt scanning needs OCR support on the server. You can create expenses by hand.")}</p>
+            <p>{t("This computer does not have the helper that reads receipt pictures. You can still add the expense by hand.")}</p>
             <div>
               <Button onClick={() => void navigate("/expenses/new")}>{t("Create expense manually")}</Button>
             </div>
@@ -102,7 +102,7 @@ export default function ScanReceipt() {
               },
               {
                 name: "lang",
-                label: t("OCR Language"),
+                label: t("Language on the receipt"),
                 type: "choice",
                 options: scanLanguages(),
               },

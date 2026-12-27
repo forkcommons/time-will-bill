@@ -133,7 +133,7 @@ pub fn extract_text(bytes: &[u8], extension: &str, lang: &str) -> Result<String>
         return Err(Error::new(
             StatusCode::SERVICE_UNAVAILABLE,
             "ocr_unavailable",
-            "OCR not available. Please install Tesseract OCR and pytesseract.",
+            "Receipt reading is not set up on this computer. Add the expense by hand, or ask the person who installed the program.",
         ));
     }
     static NEXT: AtomicU64 = AtomicU64::new(0);

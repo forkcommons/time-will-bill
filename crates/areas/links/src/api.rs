@@ -650,6 +650,25 @@ pub async fn manage_get(c: Ctx, Path(provider): Path<String>) -> Result<Json<Val
         view.config = clean;
         view
     });
+    let users = if user.is_admin {
+        c.read(|r| {
+            let mut q = r.prepare(
+                "SELECT id, username, coalesce(nullif(full_name, ''), username)
+                 FROM users WHERE is_active = 1 ORDER BY username",
+            )?;
+            let rows = q.query_map([], |x| {
+                Ok(json!({
+                    "id": x.get::<_, i64>(0)?,
+                    "username": x.get::<_, String>(1)?,
+                    "name": x.get::<_, String>(2)?,
+                }))
+            })?;
+            Ok(rows.collect::<twb_core::rusqlite::Result<Vec<_>>>()?)
+        })
+        .await?
+    } else {
+        Vec::new()
+    };
     let base = providers::app_base(&c.app).await;
     let linear_key_set = if provider == "linear" {
         integration
@@ -673,6 +692,7 @@ pub async fn manage_get(c: Ctx, Path(provider): Path<String>) -> Result<Json<Val
         "linear_api_key_set": linear_key_set,
         "redirect_uri": format!("{base}/api/v1/integrations/{provider}/callback"),
         "can_edit_credentials": user.is_admin,
+        "users": users,
     })))
 }
 
@@ -762,17 +782,23 @@ fn apply_config_fields(
                 }
             }
             "json" => {
-                let text = value.as_str().unwrap_or("").trim();
-                if text.is_empty() {
-                    target.insert(field.name.clone(), Value::Null);
+                // A screen can send the value already parsed (structured form fields), or as
+                // JSON text for the old form and API callers.
+                if let Some(text) = value.as_str() {
+                    let text = text.trim();
+                    if text.is_empty() {
+                        target.insert(field.name.clone(), Value::Null);
+                    } else {
+                        let parsed: Value = serde_json::from_str(text).map_err(|_| {
+                            Error::field(
+                                field.name.clone(),
+                                format!("Invalid JSON for field {}", field.label),
+                            )
+                        })?;
+                        target.insert(field.name.clone(), parsed);
+                    }
                 } else {
-                    let parsed: Value = serde_json::from_str(text).map_err(|_| {
-                        Error::field(
-                            field.name.clone(),
-                            format!("Invalid JSON for field {}", field.label),
-                        )
-                    })?;
-                    target.insert(field.name.clone(), parsed);
+                    target.insert(field.name.clone(), value.clone());
                 }
             }
             "select" | "password" | "text" | "url" => {

@@ -14,7 +14,7 @@ use crate::error::Error;
 use crate::login::{delivery_of, Delivery, RequestBinding};
 use crate::settings::Settings;
 use crate::store::{OneUseStore, StoreAdapter, StoreError};
-use crate::{build_context, Context};
+use crate::{build_context, profile_for, Context};
 
 /// Fallback maximum age for an inbound LogoutRequest without `NotOnOrAfter`.
 const LOGOUT_REQUEST_MAX_AGE_SECONDS: u64 = 300;
@@ -239,7 +239,12 @@ pub fn start_logout(
     options: &LogoutOptions,
     now: SystemTime,
 ) -> Result<StartedLogout, Error> {
-    let context = build_context(settings, false, now)?;
+    let context = build_context(
+        settings,
+        false,
+        now,
+        saml_rs::XmlSignatureProfile::StrictRsaSha2,
+    )?;
     require_slo_settings(settings, &context)?;
     if options.session_indexes.is_empty() {
         return Err(Error::Settings(
@@ -283,7 +288,8 @@ pub fn check_logout_response(
     now: SystemTime,
 ) -> Result<LogoutResult, Error> {
     settings.check_idp_certs()?;
-    let context = build_context(settings, false, now)?;
+    let profile = profile_for(message_xml(input, &["SAMLResponse", "SAMLRequest"]).as_deref())?;
+    let context = build_context(settings, false, now, profile)?;
     let sp_slo = require_slo_settings(settings, &context)?;
     let completed = {
         let mut adapter = StoreAdapter::new(store, now);
@@ -335,7 +341,8 @@ pub fn check_logout_request(
     now: SystemTime,
 ) -> Result<InboundLogout, Error> {
     settings.check_idp_certs()?;
-    let context = build_context(settings, false, now)?;
+    let profile = profile_for(message_xml(input, &["SAMLRequest"]).as_deref())?;
+    let context = build_context(settings, false, now, profile)?;
     let sp_slo = require_slo_settings(settings, &context)?;
     let mut adapter = StoreAdapter::new(store, now);
     let validation = SamlValidationContext::new(now, ReplayPolicy::RequireCache(&mut adapter))
@@ -397,7 +404,12 @@ pub fn respond_logout(
     binding: RequestBinding,
     now: SystemTime,
 ) -> Result<Delivery, Error> {
-    let context = build_context(settings, false, now)?;
+    let context = build_context(
+        settings,
+        false,
+        now,
+        saml_rs::XmlSignatureProfile::StrictRsaSha2,
+    )?;
     let peer = context.sp.identity_provider(&context.idp);
     let status = if success {
         Status::success()
@@ -410,6 +422,71 @@ pub fn respond_logout(
         RequestBinding::Post => respond.post()?,
     };
     delivery_of(&outbound, binding)
+}
+
+/// The XML of a LogoutRequest or LogoutResponse, when its base64 can be read.
+fn message_xml(input: MessageInput<'_>, names: &[&str]) -> Option<String> {
+    match input {
+        MessageInput::Post(fields) => {
+            let value = fields
+                .iter()
+                .find(|(name, _)| names.contains(&name.as_str()))
+                .map(|(_, value)| value.as_str())?;
+            decode_message_base64(value)
+        }
+        MessageInput::Redirect(query) => {
+            for pair in query.trim_start_matches('?').split('&') {
+                let Some((name, value)) = pair.split_once('=') else {
+                    continue;
+                };
+                if !names.contains(&name) {
+                    continue;
+                }
+                let decoded = percent_decode(value);
+                let bytes = decode_message_base64_bytes(&decoded)?;
+                let mut out = Vec::new();
+                std::io::Read::read_to_end(
+                    &mut flate2::read::DeflateDecoder::new(&bytes[..]),
+                    &mut out,
+                )
+                .ok()?;
+                return String::from_utf8(out).ok();
+            }
+            None
+        }
+    }
+}
+
+fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).ok();
+            if let Some(byte) = hex.and_then(|h| u8::from_str_radix(h, 16).ok()) {
+                out.push(byte);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn decode_message_base64_bytes(text: &str) -> Option<Vec<u8>> {
+    use base64::Engine as _;
+    let compact: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+    base64::engine::general_purpose::STANDARD
+        .decode(&compact)
+        .or_else(|_| base64::engine::general_purpose::URL_SAFE.decode(&compact))
+        .ok()
+}
+
+fn decode_message_base64(text: &str) -> Option<String> {
+    String::from_utf8(decode_message_base64_bytes(text)?).ok()
 }
 
 fn require_slo_settings(

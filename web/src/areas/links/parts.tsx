@@ -72,8 +72,15 @@ export const authKindLabel = (kind: string): string => {
 
 export function SyncStatusBadge({ status }: { status: string | null }) {
   if (!status) return <Badge tone="neutral">{t("Never synced")}</Badge>;
-  const tone: Tone = status === "success" ? "good" : status === "error" ? "bad" : "neutral";
-  const label = status === "success" ? t("Success") : status === "error" ? t("Error") : status;
+  const tone: Tone = status === "success" ? "good" : status === "error" ? "bad" : status === "enter_again" ? "warn" : "neutral";
+  const label =
+    status === "success"
+      ? t("Success")
+      : status === "error"
+        ? t("Error")
+        : status === "enter_again"
+          ? t("Enter again")
+          : status;
   return <Badge tone={tone}>{label}</Badge>;
 }
 
@@ -197,4 +204,128 @@ export function OptionLabel({ children }: { children: React.ReactNode }) {
 
 export function projectOptions(projects: { id: number; name: string }[]): Option[] {
   return projects.map((p) => ({ value: String(p.id), label: p.name }));
+}
+
+export interface MappingUser {
+  id: number;
+  username: string;
+  name: string;
+}
+
+export function isPayrollProvider(provider: string): boolean {
+  return provider === "gusto" || provider === "adp";
+}
+
+interface MappingAttribute {
+  key: string;
+  label: string;
+  help: string;
+}
+
+function mappingAttributes(provider: string): MappingAttribute[] {
+  if (provider === "gusto") {
+    return [
+      { key: "employee_uuid", label: t("Gusto employee ID"), help: t("The employee UUID from Gusto for this person.") },
+      { key: "job_uuid", label: t("Gusto job ID"), help: t("The job UUID from Gusto for this person's hours.") },
+    ];
+  }
+  return [
+    { key: "associate_oid", label: t("ADP associate ID"), help: t("The associate OID from ADP for this person.") },
+    { key: "payroll_file_number", label: t("ADP payroll file number"), help: t("The payroll file number from ADP; leave empty for the default.") },
+  ];
+}
+
+export function mappingFieldName(userId: number, key: string): string {
+  return `employee_mapping_${userId}_${key}`;
+}
+
+/** The saved employee_mapping map of an integration config, as a copy. */
+export function employeeMapping(config: Record<string, unknown>): Record<string, Record<string, unknown>> {
+  const raw = config.employee_mapping;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const out: Record<string, Record<string, unknown>> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (value && typeof value === "object" && !Array.isArray(value)) {
+      out[key] = { ...(value as Record<string, unknown>) };
+    }
+  }
+  return out;
+}
+
+/**
+ * Replaces the raw JSON employee_mapping field of a payroll provider with one named text field per
+ * person and attribute. Returns the schema to show and the form values for it.
+ */
+export function prepareConfig(
+  schema: ConfigSchema,
+  provider: string,
+  users: MappingUser[],
+  config: Record<string, unknown>,
+): { schema: ConfigSchema; values: Values } {
+  if (!isPayrollProvider(provider)) {
+    return { schema, values: formValuesFor(schema, config) };
+  }
+  const mappingField = schema.fields.find((f) => f.name === "employee_mapping");
+  if (!mappingField) {
+    return { schema, values: formValuesFor(schema, config) };
+  }
+  const mapping = employeeMapping(config);
+  const section = mappingField.section || schema.sections[schema.sections.length - 1]?.title || "";
+  const attrs = mappingAttributes(provider);
+  const generated: ConfigField[] = [];
+  const mappingValues: Values = {};
+  for (const user of users) {
+    const entry = mapping[String(user.id)] ?? {};
+    for (const attr of attrs) {
+      const name = mappingFieldName(user.id, attr.key);
+      generated.push({
+        name,
+        kind: "text",
+        label: t("{name}: {field}", { name: user.name || user.username, field: attr.label }),
+        description: attr.help,
+        help: "",
+        placeholder: null,
+        default: null,
+        required: false,
+        options: [],
+        section,
+      });
+      mappingValues[name] = typeof entry[attr.key] === "string" ? entry[attr.key] : "";
+    }
+  }
+  const restFields = schema.fields.filter((f) => f.name !== "employee_mapping");
+  const fields = schema.fields.flatMap((f) => (f.name === "employee_mapping" ? generated : [f]));
+  const sections = schema.sections.map((s) => ({
+    ...s,
+    fields: s.fields.flatMap((name) => (name === "employee_mapping" ? generated.map((f) => f.name) : [name])),
+  }));
+  return {
+    schema: { ...schema, fields, sections },
+    values: { ...formValuesFor({ ...schema, fields: restFields }, config), ...mappingValues },
+  };
+}
+
+/** Puts the named mapping fields of the form back into the employee_mapping object of the config. */
+export function applyPayrollMapping(
+  body: Record<string, unknown>,
+  provider: string,
+  users: MappingUser[],
+  config: Record<string, unknown>,
+): Record<string, unknown> {
+  if (!isPayrollProvider(provider)) return body;
+  const result: Record<string, unknown> = { ...body };
+  const mapping = employeeMapping(config);
+  for (const user of users) {
+    const entry: Record<string, string> = {};
+    for (const attr of mappingAttributes(provider)) {
+      const name = mappingFieldName(user.id, attr.key);
+      const raw = result[name];
+      delete result[name];
+      if (typeof raw === "string" && raw.trim() !== "") entry[attr.key] = raw.trim();
+    }
+    if (Object.keys(entry).length > 0) mapping[String(user.id)] = entry;
+    else delete mapping[String(user.id)];
+  }
+  result.employee_mapping = mapping;
+  return result;
 }

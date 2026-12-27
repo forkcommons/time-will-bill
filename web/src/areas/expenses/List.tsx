@@ -1,8 +1,10 @@
 import { useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   api,
   Badge,
+  Button,
+  Card,
   Data,
   DataTable,
   DateText,
@@ -40,6 +42,11 @@ export default function ExpenseList() {
   const canApprove = can({ permission: approverPermission });
   const canMileage = can({ module: "mileage" });
   const choices = useChoices();
+  const ocr = useQuery({
+    queryKey: ["expenses", "ocr"],
+    queryFn: () => api.get<{ available: boolean }>(`${expensesApi}/ocr-status`),
+  });
+  const canScan = ocr.data?.available === true;
   const [totals, setTotals] = useState<{ count: number; amount: number | null } | null>(null);
   const [rejecting, setRejecting] = useState<(string | number)[] | null>(null);
   const reject = async (values: Values) => {
@@ -167,7 +174,11 @@ export default function ExpenseList() {
         actions={
           <>
             <LinkButton to="/expenses/dashboard">{t("Dashboard")}</LinkButton>
-            <LinkButton to="/expenses/scan">{t("Scan Receipt")}</LinkButton>
+            {canScan ? (
+              <LinkButton to="/expenses/scan">{t("Scan Receipt")}</LinkButton>
+            ) : (
+              <Button disabled>{t("Scan Receipt")}</Button>
+            )}
             {canApprove && <LinkButton to="/expenses/approvals">{t("Approvals")}</LinkButton>}
             {canMileage && <LinkButton to="/mileage/new">{t("New Mileage")}</LinkButton>}
             <LinkButton to="/expenses/new" variant="primary">
@@ -176,6 +187,11 @@ export default function ExpenseList() {
           </>
         }
       />
+      {ocr.data && !ocr.data.available && (
+        <Card title={t("Receipt reading is not available")}>
+          <p>{t("This computer does not have the helper that reads receipt pictures, so the Scan Receipt button is off. Add the expense by hand.")}</p>
+        </Card>
+      )}
       <Grid min={12}>
         <StatTile label={t("Total Expenses")} value={totals ? <Num value={totals.count} /> : <span className="muted">—</span>} />
         <StatTile

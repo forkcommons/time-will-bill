@@ -88,7 +88,44 @@ fn assert_refused(result: Result<LoginResult, Error>, case: &str) {
     }
 }
 
+fn ecdsa_settings() -> Settings {
+    Settings {
+        idp_x509_certs: vec![data("idp_ecdsa_cert.pem")],
+        ..settings()
+    }
+}
+
 // --- Normal login ---
+
+#[test]
+fn ecdsa_signed_assertion_is_accepted() {
+    let settings = ecdsa_settings();
+    let mut store = MemoryStore::at_fixed(now());
+    let login = check(
+        &settings,
+        "response_ecdsa.xml",
+        Some("_req-ecdsa-1"),
+        &mut store,
+    )
+    .expect("an ECDSA-SHA256 signed assertion, as the old program took");
+    assert_eq!(login.name_id.as_deref(), Some("alice@example.test"));
+    assert_eq!(login.issuer, IDP_ENTITY);
+    assert_eq!(login.assertion_id, "_assert-ecdsa-1");
+    assert_eq!(login.response_id, "_resp-ecdsa-1");
+}
+
+#[test]
+fn wrong_ecdsa_signature_is_refused() {
+    let settings = ecdsa_settings();
+    let mut store = MemoryStore::at_fixed(now());
+    let result = check(
+        &settings,
+        "response_ecdsa_wrong.xml",
+        Some("_req-ecdsa-1"),
+        &mut store,
+    );
+    assert_refused(result, "an ECDSA signature that does not match");
+}
 
 #[test]
 fn valid_assertion_signed_response_is_accepted() {

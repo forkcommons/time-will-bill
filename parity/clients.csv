@@ -298,7 +298,7 @@ F02590,none:Redis cache client of the old program (the new program has no Redis)
 F02591,test:twb-clients::a_client_of_another_person_is_not_found;test:twb-clients::a_person_without_permission_cannot_change_clients,
 F02592,test:twb-clients::the_locked_client_and_billable_helpers_follow_the_old_rules,
 F02593,test:twb-clients::custom_fields_and_links_and_search_helpers,
-F02594,merged:F11052,email sync service; in links
+F02594,route:GET /api/v1/clients/{id}/email-threads;screen:/clients/:id;test:twb-clients::the_client_page_lists_its_synced_email_threads_for_people_who_see_the_client,threads_for_client of the email sync service is served by clients
 F02595,test:twb-clients::a_client_is_made_read_changed_and_deleted,
 F02596,test:twb-clients::a_client_of_another_person_is_not_found,
 F02597,test:twb-clients::a_person_without_permission_cannot_change_clients,

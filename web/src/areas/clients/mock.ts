@@ -12,6 +12,7 @@ import type {
   CommunicationTemplate,
   Contact,
   CustomFieldDef,
+  EmailThread,
   ReminderPolicy,
   RenderedLink,
   UnbilledPreview,
@@ -135,6 +136,21 @@ export function mock(): MockRoute[] {
       description: "Signed contract", is_visible_to_client: true, uploaded_by: 1, uploader: "sam", uploaded_at: now,
       file_extension: ".pdf", is_image: false, is_pdf: true, is_document: false,
       download_url: "/api/v1/clients/attachments/1/download",
+    },
+  ];
+  const emailThreads: EmailThread[] = [
+    {
+      id: 1,
+      provider: "gmail",
+      external_thread_id: "t1",
+      subject: "Invoice question",
+      snippet: "Hello there",
+      participants: ["client@example.test"],
+      client_id: 1,
+      lead_id: null,
+      deal_id: null,
+      last_message_at: "2026-03-03T09:00:00Z",
+      message_count: 2,
     },
   ];
   let messages: ClientMessage[] = [
@@ -307,6 +323,11 @@ export function mock(): MockRoute[] {
     ["GET", "/api/v1/clients/:id", ({ params }) => {
       const found = detail(Number(params.id));
       return found ? ok(found) : clientNotFound();
+    }],
+    ["GET", "/api/v1/clients/:id/email-threads", ({ params }) => {
+      const c = findClient(params.id);
+      if (!c) return clientNotFound();
+      return ok({ email_threads: emailThreads.filter((t) => t.client_id === c.id) });
     }],
     ["GET", "/api/v1/clients/:id/legal-entities", ({ params }) => {
       const c = clients.find((x) => x.id === Number(params.id));

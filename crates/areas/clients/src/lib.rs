@@ -61,6 +61,11 @@ pub fn area() -> Area {
                 Need::signed_in().token("read:clients"),
                 api::get,
             )
+            .get(
+                "/api/v1/clients/{id}/email-threads",
+                Need::signed_in().token("read:clients"),
+                api::client_email_threads,
+            )
             .put(
                 "/api/v1/clients/{id}",
                 Need::signed_in().token("write:clients").takes(TYPED),
@@ -278,6 +283,7 @@ twb_core::export_types!(
     store::PrepaidOverview,
     store::UnbilledPreview,
     store::ClientDetail,
+    store::EmailThread,
     helpers::RenderedLink,
     store::ClientNote,
     api::NoteInput,
