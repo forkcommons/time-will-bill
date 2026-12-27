@@ -94,6 +94,17 @@ async fn no_outside_setting_refuses_http_and_mail_before_a_connection() {
 
     // SAFETY: see above.
     unsafe { std::env::remove_var("TWB_NO_OUTSIDE") };
+    // The switch is read once and stays for the life of the process.
+    let still_refused = app
+        .app
+        .send(http::Request::get(format!("http://127.0.0.1:{port}/after")))
+        .await
+        .expect_err("the answer stays after the variable is removed");
+    assert_eq!(
+        still_refused.code, "outside_blocked",
+        "{}",
+        still_refused.message
+    );
     drop(listener);
     drop(app);
 }

@@ -253,13 +253,7 @@ fn response_xml(fields: &[(String, String)]) -> Option<String> {
 }
 
 fn decode_base64_text(text: &str) -> Option<String> {
-    use base64::Engine as _;
-    let compact: String = text.chars().filter(|c| !c.is_whitespace()).collect();
-    let bytes = base64::engine::general_purpose::STANDARD
-        .decode(&compact)
-        .or_else(|_| base64::engine::general_purpose::URL_SAFE.decode(&compact))
-        .ok()?;
-    String::from_utf8(bytes).ok()
+    String::from_utf8(crate::logout::decode_message_base64_bytes(text)?).ok()
 }
 
 fn login_result_from(session: &SsoSession) -> LoginResult {

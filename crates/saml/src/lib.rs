@@ -29,6 +29,7 @@ mod logout;
 mod settings;
 mod store;
 
+use std::collections::{HashMap, HashSet};
 use std::time::SystemTime;
 
 use saml_rs::{
@@ -71,9 +72,11 @@ pub(crate) struct Context {
 }
 
 /// The XML-DSig, XML-Enc and SAML assertion namespaces.
+const PROTOCOL_NS: &str = "urn:oasis:names:tc:SAML:2.0:protocol";
 const DSIG_NS: &str = "http://www.w3.org/2000/09/xmldsig#";
 const XMLENC_NS: &str = "http://www.w3.org/2001/04/xmlenc#";
 const ASSERTION_NS: &str = "urn:oasis:names:tc:SAML:2.0:assertion";
+const XML_NS: &str = "http://www.w3.org/XML/1998/namespace";
 const RSA_SHA2: &[&str] = &[
     "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256",
     "http://www.w3.org/2001/04/xmldsig-more#rsa-sha384",
@@ -106,10 +109,10 @@ fn unreadable_encrypted() -> Error {
 }
 
 /// Checks every signature, digest, canonicalization and transform algorithm in one readable
-/// document. Returns true when an ECDSA-SHA2 signature method was found.
-fn scan_document(doc: &roxmltree::Document<'_>) -> Result<bool, Error> {
+/// tree. Returns true when an ECDSA-SHA2 signature method was found.
+fn scan_subtree(node: roxmltree::Node<'_, '_>) -> Result<bool, Error> {
     let mut ecdsa = false;
-    for node in doc.descendants().filter(|node| node.is_element()) {
+    for node in node.descendants().filter(|node| node.is_element()) {
         if node.tag_name().namespace() != Some(DSIG_NS) {
             continue;
         }
@@ -154,6 +157,10 @@ fn scan_document(doc: &roxmltree::Document<'_>) -> Result<bool, Error> {
     Ok(ecdsa)
 }
 
+fn scan_document(doc: &roxmltree::Document<'_>) -> Result<bool, Error> {
+    scan_subtree(doc.root_element())
+}
+
 /// Choose the signature profile of one inbound SAML message.
 ///
 /// RSA-only messages keep the strict RSA-SHA2 profile. A message with an
@@ -175,7 +182,7 @@ pub(crate) fn profile_for(
         return Ok(XmlSignatureProfile::StrictRsaSha2);
     };
     let outer_ecdsa = scan_document(&doc)?;
-    let encrypted_ecdsa = scan_encrypted_content(settings, xml)?;
+    let encrypted_ecdsa = scan_encrypted_content(settings, &doc)?;
     let ecdsa = outer_ecdsa || encrypted_ecdsa;
     if ecdsa {
         Ok(XmlSignatureProfile::ExcludeWeakAlgorithms)
@@ -184,42 +191,106 @@ pub(crate) fn profile_for(
     }
 }
 
-/// True when the document has an `EncryptedData` that is the payload of an
-/// `EncryptedAssertion` and has not been decrypted yet.
-fn has_encrypted_assertion(xml: &str) -> bool {
-    let Ok(doc) = roxmltree::Document::parse(xml) else {
-        return false;
-    };
-    doc.descendants().any(|node| {
-        node.is_element()
-            && node.tag_name().namespace() == Some(XMLENC_NS)
-            && node.tag_name().name() == "EncryptedData"
-            && node.parent_element().is_some_and(|parent| {
-                parent.tag_name().namespace() == Some(ASSERTION_NS)
-                    && parent.tag_name().name() == "EncryptedAssertion"
-            })
-    })
+fn is_xmlenc(node: &roxmltree::Node<'_, '_>, name: &str) -> bool {
+    node.is_element()
+        && node.tag_name().namespace() == Some(XMLENC_NS)
+        && node.tag_name().name() == name
 }
 
-/// Scans the algorithms inside an assertion that arrived encrypted, and says
-/// whether its signatures use ECDSA-SHA2. Returns false when there is no
-/// encrypted assertion.
+fn is_assertion(node: &roxmltree::Node<'_, '_>, name: &str) -> bool {
+    node.is_element()
+        && node.tag_name().namespace() == Some(ASSERTION_NS)
+        && node.tag_name().name() == name
+}
+
+fn is_xml_whitespace(text: &str) -> bool {
+    text.bytes()
+        .all(|byte| matches!(byte, b' ' | b'\t' | b'\r' | b'\n'))
+}
+
+/// Refuses any encrypted content in a message that does not follow the one
+/// closed rule: at most one `EncryptedData`, directly inside the one allowed
+/// wrapper element that is a direct child of the document root, with a
+/// decrypted value that is exactly one well-formed expected element.
+///
+/// The wrapper is decrypted the way saml-rs decrypts it (only that wrapper, not
+/// the whole document), so a decoy elsewhere in the message can never stand in
+/// for the encrypted value the provider actually verifies.
 ///
 /// The outer scan reads only the bytes before decryption, so the provider's
 /// wider ECDSA profile would also allow a SHA-1 or other weak signature on the
 /// assertion that saml-rs decrypts and verifies itself. This opens the
 /// encrypted assertion with the service provider's own key and applies the
-/// same algorithm allow-list to the decrypted XML: every signature, digest,
-/// canonicalization and transform there must be RSA-SHA2 or ECDSA-SHA2 (with
-/// SHA-2 digests and exclusive canonicalization).
+/// same algorithm allow-list to the parsed tree of the decrypted element.
 ///
 /// Without the service provider's certificate and private key, saml-rs cannot
 /// decrypt the assertion and refuses the message itself, so there is nothing
 /// to scan here. A part that cannot be read is refused.
-fn scan_encrypted_content(settings: &Settings, xml: &str) -> Result<bool, Error> {
-    if !has_encrypted_assertion(xml) {
+fn scan_encrypted_content(
+    settings: &Settings,
+    doc: &roxmltree::Document<'_>,
+) -> Result<bool, Error> {
+    let encrypted: Vec<_> = doc
+        .descendants()
+        .filter(|node| is_xmlenc(node, "EncryptedData"))
+        .collect();
+    if encrypted.is_empty() {
         return Ok(false);
     }
+    if encrypted.len() != 1 {
+        return Err(unsupported_algorithm());
+    }
+    let encrypted = encrypted[0];
+    let root = doc.root_element();
+    if root.tag_name().namespace() != Some(PROTOCOL_NS) {
+        return Err(unsupported_algorithm());
+    }
+    let (wrapper_name, allowed_plaintext): (&str, &[&str]) = match root.tag_name().name() {
+        "Response" => ("EncryptedAssertion", &["Assertion"]),
+        "LogoutRequest" => ("EncryptedID", &["NameID", "BaseID"]),
+        "LogoutResponse" => return Err(unsupported_algorithm()),
+        _ => return Err(unsupported_algorithm()),
+    };
+    let wrappers: Vec<_> = doc
+        .descendants()
+        .filter(|node| is_assertion(node, wrapper_name))
+        .collect();
+    if wrappers.len() != 1 {
+        return Err(unsupported_algorithm());
+    }
+    let wrapper = wrappers[0];
+    if wrapper.parent_element() != Some(root) || encrypted.parent_element() != Some(wrapper) {
+        return Err(unsupported_algorithm());
+    }
+    // The wrapper must have the same shape saml-rs accepts: the one
+    // EncryptedData first, then only EncryptedKey elements after it.
+    let mut peer_keys = 0usize;
+    let mut seen_data = false;
+    for child in wrapper.children() {
+        match child.node_type() {
+            roxmltree::NodeType::Element if child == encrypted => {
+                if seen_data || peer_keys > 0 {
+                    return Err(unsupported_algorithm());
+                }
+                seen_data = true;
+            }
+            roxmltree::NodeType::Element if is_xmlenc(&child, "EncryptedKey") && seen_data => {
+                peer_keys += 1;
+            }
+            roxmltree::NodeType::Element => return Err(unsupported_algorithm()),
+            roxmltree::NodeType::Text => {
+                if !child.text().is_some_and(is_xml_whitespace) {
+                    return Err(unsupported_algorithm());
+                }
+            }
+            roxmltree::NodeType::Comment | roxmltree::NodeType::PI => {}
+            roxmltree::NodeType::Root => return Err(unsupported_algorithm()),
+        }
+    }
+    if !seen_data {
+        return Err(unsupported_algorithm());
+    }
+
     let cert = settings
         .sp_x509_cert
         .as_deref()
@@ -241,18 +312,283 @@ fn scan_encrypted_content(settings: &Settings, xml: &str) -> Result<bool, Error>
     let context = bergshamra::EncContext::new(manager)
         .with_max_pbkdf2_iterations(0)
         .with_disable_cipher_reference(true);
-    let mut current = xml.to_owned();
-    for _ in 0..16 {
-        if !has_encrypted_assertion(&current) {
-            break;
+
+    // Any peer EncryptedKey outside the wrapper that a RetrievalMethod names
+    // is included beside the wrapper in the synthetic document, as saml-rs
+    // copies a shared key into the wrapper before decrypting it.
+    let external_keys: Vec<_> = doc
+        .descendants()
+        .filter(|node| {
+            is_xmlenc(node, "EncryptedKey") && !node.ancestors().any(|ancestor| ancestor == wrapper)
+        })
+        .collect();
+    let synthetic =
+        build_decryption_document(wrapper, &external_keys).ok_or_else(unreadable_encrypted)?;
+    let decrypted =
+        bergshamra::decrypt(&context, &synthetic).map_err(|_| unreadable_encrypted())?;
+    let decrypted_doc =
+        roxmltree::Document::parse(&decrypted).map_err(|_| unreadable_encrypted())?;
+    let decrypted_root = decrypted_doc.root_element();
+    let mut decrypted_wrapper = None;
+    for child in decrypted_root.children() {
+        match child.node_type() {
+            roxmltree::NodeType::Element if is_assertion(&child, wrapper_name) => {
+                if decrypted_wrapper.is_some() {
+                    return Err(unsupported_algorithm());
+                }
+                decrypted_wrapper = Some(child);
+            }
+            roxmltree::NodeType::Element if is_xmlenc(&child, "EncryptedKey") => {}
+            roxmltree::NodeType::Element => return Err(unsupported_algorithm()),
+            roxmltree::NodeType::Text => {
+                if !child.text().is_some_and(is_xml_whitespace) {
+                    return Err(unsupported_algorithm());
+                }
+            }
+            roxmltree::NodeType::Comment | roxmltree::NodeType::PI | roxmltree::NodeType::Root => {
+                return Err(unsupported_algorithm())
+            }
         }
-        current = bergshamra::decrypt(&context, &current).map_err(|_| unreadable_encrypted())?;
     }
-    if has_encrypted_assertion(&current) {
-        return Err(unreadable_encrypted());
+    let Some(decrypted_wrapper) = decrypted_wrapper else {
+        return Err(unsupported_algorithm());
+    };
+    // The decrypted value must be exactly one well-formed element of the
+    // expected kind, with no other element, text, comment or processing
+    // instruction beside it. Peer EncryptedKey elements of the wrapper itself
+    // stay allowed after it.
+    let mut elements = decrypted_wrapper.children().filter(|c| c.is_element());
+    let Some(plaintext) = elements.next() else {
+        return Err(unsupported_algorithm());
+    };
+    if plaintext.tag_name().namespace() != Some(ASSERTION_NS)
+        || !allowed_plaintext.contains(&plaintext.tag_name().name())
+    {
+        return Err(unsupported_algorithm());
     }
-    let doc = roxmltree::Document::parse(&current).map_err(|_| unreadable_encrypted())?;
-    scan_document(&doc)
+    let mut trailing_keys = 0usize;
+    for element in elements {
+        if is_xmlenc(&element, "EncryptedKey") {
+            trailing_keys += 1;
+        } else {
+            return Err(unsupported_algorithm());
+        }
+    }
+    if trailing_keys != peer_keys {
+        return Err(unsupported_algorithm());
+    }
+    for child in decrypted_wrapper.children() {
+        match child.node_type() {
+            roxmltree::NodeType::Text => {
+                if !child.text().is_some_and(is_xml_whitespace) {
+                    return Err(unsupported_algorithm());
+                }
+            }
+            roxmltree::NodeType::Comment | roxmltree::NodeType::PI | roxmltree::NodeType::Root => {
+                return Err(unsupported_algorithm())
+            }
+            _ => {}
+        }
+    }
+    if plaintext
+        .descendants()
+        .any(|node| is_xmlenc(&node, "EncryptedData"))
+    {
+        return Err(unsupported_algorithm());
+    }
+    scan_subtree(plaintext)
+}
+
+/// Serializes one encrypted wrapper and any outside peer keys into a small
+/// standalone document for `bergshamra::decrypt`, using synthetic namespace
+/// prefixes for the wrapper's own elements while keeping all namespace
+/// bindings in scope at the wrapper for the decrypted plaintext.
+fn build_decryption_document(
+    wrapper: roxmltree::Node<'_, '_>,
+    external_keys: &[roxmltree::Node<'_, '_>],
+) -> Option<String> {
+    let mut prefixes: HashMap<String, String> = HashMap::new();
+    let mut used: HashSet<String> = wrapper
+        .namespaces()
+        .filter_map(|ns| ns.name().map(str::to_owned))
+        .collect();
+    used.insert("xml".to_owned());
+    collect_uris(wrapper, &mut prefixes, &mut used);
+    for key in external_keys {
+        collect_uris(*key, &mut prefixes, &mut used);
+    }
+    let mut out = String::new();
+    out.push_str("<twb-wrap");
+    let mut declared: Vec<(&String, &String)> = prefixes
+        .iter()
+        .filter(|(uri, _)| uri.as_str() != XML_NS)
+        .collect();
+    declared.sort_by(|a, b| a.1.cmp(b.1));
+    for (uri, prefix) in declared {
+        out.push_str(" xmlns:");
+        out.push_str(prefix);
+        out.push_str("=\"");
+        out.push_str(&escape_xml_attr(uri));
+        out.push('"');
+    }
+    out.push('>');
+    let default_active = wrapper
+        .namespaces()
+        .any(|ns| ns.name().is_none() && !ns.uri().is_empty());
+    serialize_element(wrapper, &prefixes, true, default_active, &mut out);
+    for key in external_keys {
+        serialize_element(*key, &prefixes, false, false, &mut out);
+    }
+    out.push_str("</twb-wrap>");
+    Some(out)
+}
+
+fn collect_uris(
+    node: roxmltree::Node<'_, '_>,
+    prefixes: &mut HashMap<String, String>,
+    used: &mut HashSet<String>,
+) {
+    for element in node.descendants().filter(|n| n.is_element()) {
+        if let Some(uri) = element.tag_name().namespace() {
+            allocate_prefix(uri, prefixes, used);
+        }
+        for attribute in element.attributes() {
+            if let Some(uri) = attribute.namespace() {
+                allocate_prefix(uri, prefixes, used);
+            }
+        }
+    }
+}
+
+fn allocate_prefix(uri: &str, prefixes: &mut HashMap<String, String>, used: &mut HashSet<String>) {
+    if uri == XML_NS || prefixes.contains_key(uri) {
+        return;
+    }
+    let mut index = 0usize;
+    loop {
+        let candidate = format!("twb{index}");
+        if used.insert(candidate.clone()) {
+            prefixes.insert(uri.to_owned(), candidate);
+            return;
+        }
+        index += 1;
+    }
+}
+
+fn write_qname(
+    namespace: Option<&str>,
+    local: &str,
+    prefixes: &HashMap<String, String>,
+    out: &mut String,
+) {
+    if namespace == Some(XML_NS) {
+        out.push_str("xml:");
+    } else if let Some(uri) = namespace {
+        if let Some(prefix) = prefixes.get(uri) {
+            out.push_str(prefix);
+            out.push(':');
+        }
+    }
+    out.push_str(local);
+}
+
+fn serialize_element(
+    node: roxmltree::Node<'_, '_>,
+    prefixes: &HashMap<String, String>,
+    include_in_scope_bindings: bool,
+    default_active: bool,
+    out: &mut String,
+) {
+    out.push('<');
+    write_qname(
+        node.tag_name().namespace(),
+        node.tag_name().name(),
+        prefixes,
+        out,
+    );
+    let mut has_default_binding = false;
+    if include_in_scope_bindings {
+        for ns in node.namespaces() {
+            match ns.name() {
+                Some(prefix) => {
+                    out.push_str(" xmlns:");
+                    out.push_str(prefix);
+                    out.push_str("=\"");
+                    out.push_str(&escape_xml_attr(ns.uri()));
+                    out.push('"');
+                }
+                None => {
+                    has_default_binding = true;
+                    out.push_str(" xmlns=\"");
+                    out.push_str(&escape_xml_attr(ns.uri()));
+                    out.push('"');
+                }
+            }
+        }
+    }
+    let child_default_active = default_active || has_default_binding;
+    if node.tag_name().namespace().is_none() && child_default_active {
+        out.push_str(" xmlns=\"\"");
+    }
+    for attribute in node.attributes() {
+        out.push(' ');
+        write_qname(attribute.namespace(), attribute.name(), prefixes, out);
+        out.push_str("=\"");
+        out.push_str(&escape_xml_attr(attribute.value()));
+        out.push('"');
+    }
+    out.push('>');
+    let child_default_active = if node.tag_name().namespace().is_none() && child_default_active {
+        false
+    } else {
+        child_default_active
+    };
+    for child in node.children() {
+        match child.node_type() {
+            roxmltree::NodeType::Element => {
+                serialize_element(child, prefixes, false, child_default_active, out);
+            }
+            roxmltree::NodeType::Text => {
+                out.push_str(&escape_xml_text(child.text().unwrap_or("")));
+            }
+            roxmltree::NodeType::Comment | roxmltree::NodeType::PI | roxmltree::NodeType::Root => {}
+        }
+    }
+    out.push_str("</");
+    write_qname(
+        node.tag_name().namespace(),
+        node.tag_name().name(),
+        prefixes,
+        out,
+    );
+    out.push('>');
+}
+
+fn escape_xml_attr(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for ch in value.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+fn escape_xml_text(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for ch in value.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            _ => out.push(ch),
+        }
+    }
+    out
 }
 
 /// Build the SP configuration, optionally with a signed-AuthnRequest policy

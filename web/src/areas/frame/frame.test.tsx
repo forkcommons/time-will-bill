@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, defaultScheduler, notifyManager } from "@tanstack/react-query";
 import { mockFetch } from "../../../mock/handle.ts";
 import { eventToKey, normalizeKey, ownKey } from "../../kit/keys.ts";
 import { MeContext, type Me } from "../../kit/me.ts";
@@ -29,14 +29,32 @@ const show = (element: React.ReactNode) => {
   );
 };
 
+// Let the query cache notify React in microtasks instead of a timer, so this
+// test does not wait on wall-clock polling timeouts under load.
+async function flushTasks() {
+  await act(async () => {
+    for (let i = 0; i < 64; i += 1) {
+      await Promise.resolve();
+    }
+  });
+}
+
 describe("the bell", () => {
   it("shows the count, lists the notices and dismisses one", async () => {
-    show(<Notices />);
-    const bell = await screen.findByRole("button", { name: "Notices, 1 new" });
-    fireEvent.click(bell);
-    expect(await screen.findByText("No time logged yet")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
-    expect(await screen.findByText("No new notices")).toBeTruthy();
+    notifyManager.setScheduler(queueMicrotask);
+    try {
+      show(<Notices />);
+      await flushTasks();
+      const bell = screen.getByRole("button", { name: "Notices, 1 new" });
+      fireEvent.click(bell);
+      await flushTasks();
+      expect(screen.getByText("No time logged yet")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+      await flushTasks();
+      expect(screen.getByText("No new notices")).toBeTruthy();
+    } finally {
+      notifyManager.setScheduler(defaultScheduler);
+    }
   });
 });
 
