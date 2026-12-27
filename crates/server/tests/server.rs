@@ -679,6 +679,17 @@ fn the_doors_that_take_prices_without_see_prices_are_the_own_row_doors() {
         "POST /api/v1/projects/{id}/costs",
         "PUT /api/v1/project-costs/{id}",
         "PATCH /api/v1/project-costs/{id}",
+        // An amount typed by a person who may write this bill or order (own scope tests per area).
+        "POST /api/v1/credit-notes",
+        "PUT /api/v1/credit-notes/{id}",
+        "PATCH /api/v1/credit-notes/{id}",
+        "POST /api/v1/payments",
+        "PUT /api/v1/payments/{id}",
+        "PATCH /api/v1/payments/{id}",
+        "POST /api/v1/payments/{id}/refund",
+        "POST /api/v1/inventory/purchase-orders",
+        "PUT /api/v1/inventory/purchase-orders/{id}",
+        "PATCH /api/v1/inventory/purchase-orders/{id}",
     ];
     let mut expected: Vec<String> = expected.iter().map(|s| (*s).to_owned()).collect();
     expected.sort();

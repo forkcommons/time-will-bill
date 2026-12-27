@@ -12,6 +12,9 @@ pub mod xml;
 
 use twb_core::{Area, Need, Setting};
 
+/// The amount that a person types here is taken, also when this person may not see prices.
+const TYPED: &[&str] = &["amount"];
+
 const fn read() -> Need {
     Need::signed_in().token("read:invoices")
 }
@@ -30,10 +33,18 @@ pub fn area() -> Area {
         )])
         .routes(|r| {
             r.get("/api/v1/credit-notes", read(), api::list)
-                .post("/api/v1/credit-notes", write(), api::create)
+                .post("/api/v1/credit-notes", write().takes(TYPED), api::create)
                 .get("/api/v1/credit-notes/{id}", read(), api::get)
-                .put("/api/v1/credit-notes/{id}", write(), api::update)
-                .patch("/api/v1/credit-notes/{id}", write(), api::update)
+                .put(
+                    "/api/v1/credit-notes/{id}",
+                    write().takes(TYPED),
+                    api::update,
+                )
+                .patch(
+                    "/api/v1/credit-notes/{id}",
+                    write().takes(TYPED),
+                    api::update,
+                )
                 .delete("/api/v1/credit-notes/{id}", write(), api::delete)
                 .post("/api/v1/credit-notes/{id}/issue", write(), api::issue)
                 .get("/api/v1/credit-notes/{id}/pdf", read(), api::pdf_download)
