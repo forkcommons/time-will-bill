@@ -80,9 +80,70 @@ fn may_send(r: &Reader, inv: &Invoice) -> Result<()> {
     status::check_approved(r, inv.id)
 }
 
+/// The addresses saved for this client: its own and its contacts', small letters.
+fn saved_client_address(tx: &Tx, client_id: i64, address: &str) -> Result<bool> {
+    let wanted = address.trim().to_lowercase();
+    if wanted.is_empty() {
+        return Ok(false);
+    }
+    let own: Option<String> = tx
+        .query_row(
+            "SELECT email FROM clients WHERE id = ?1",
+            [client_id],
+            |x| x.get(0),
+        )
+        .optional()?
+        .flatten();
+    if own.is_some_and(|email| email.trim().to_lowercase() == wanted) {
+        return Ok(true);
+    }
+    let found: i64 = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM contacts WHERE client_id = ?1 AND email IS NOT NULL
+                       AND lower(trim(email)) = ?2)",
+        params![client_id, wanted],
+        |x| x.get(0),
+    )?;
+    Ok(found != 0)
+}
+
+/// The private link a bill mail carries: the active one, made when there is none.
+fn link_for_mail(tx: &Tx, inv: &Invoice) -> Result<Option<Link>> {
+    if matches!(inv.status(), Status::Cancelled | Status::WrittenOff) {
+        return Ok(None);
+    }
+    if let Some(link) = active_link(tx, inv.id)? {
+        return Ok(Some(link));
+    }
+    let token = twb_core::auth::random_token();
+    let now = tx.now();
+    tx.execute(
+        "INSERT INTO invoice_links (invoice_id, token_hash, token_sealed, active, created_by, created_at)
+         VALUES (?1, ?2, ?3, 1, ?4, ?5)",
+        params![
+            inv.id,
+            twb_core::auth::token_hash(tx, &token),
+            tx.seal(&token)?,
+            tx.actor().user_id,
+            now
+        ],
+    )?;
+    Ok(Some(link_of(token, now)))
+}
+
+fn link_url(tx: &Tx, link: &Link) -> Result<String> {
+    let base: String = tx.setting("app_base_url").unwrap_or_default();
+    let base = base.trim().trim_end_matches('/');
+    if base.is_empty() {
+        Ok(link.path.clone())
+    } else {
+        Ok(format!("{base}{}", link.path))
+    }
+}
+
 /// Sends the bill with its PDF. A draft that needs a number of its own is issued first, so the
 /// e-mail and the PDF carry it; if sending then fails it stays issued with that number.
 pub async fn send(c: &Ctx, id: i64, request: SendRequest) -> Result<SendResult> {
+    let see_prices = c.user()?.see_prices();
     let first = request.clone();
     let (to, subject, inv) = c
         .write(move |tx| {
@@ -99,6 +160,13 @@ pub async fn send(c: &Ctx, id: i64, request: SendRequest) -> Result<SendResult> 
                 .ok_or_else(|| {
                     Error::field("recipient_email", "Recipient email address is required")
                 })?;
+            if !see_prices && !saved_client_address(tx, inv.client_id, &to)? {
+                return Err(Error::new(
+                    twb_core::axum::http::StatusCode::FORBIDDEN,
+                    "forbidden",
+                    "You may not see prices, so a bill can only be emailed to an address saved for this client.",
+                ));
+            }
             let number = crate::create::number_of(&inv);
             let inv = if twb_entities::numbering::number_before_sending(tx, &number)? {
                 status::set(
@@ -192,6 +260,24 @@ pub async fn send(c: &Ctx, id: i64, request: SendRequest) -> Result<SendResult> 
                     "Invoice {} - Please see attached PDF for details.",
                     inv.display_number()
                 );
+            }
+            if let Some(link) = link_for_mail(tx, &now_inv)? {
+                let url = link_url(tx, &link)?;
+                text = format!("{text}\nView and pay online: {url}\n");
+                let escaped = url
+                    .replace('&', "&amp;")
+                    .replace('<', "&lt;")
+                    .replace('>', "&gt;")
+                    .replace('"', "&quot;");
+                let block =
+                    format!("<p><a href=\"{escaped}\">View and pay this invoice online</a></p>");
+                html = Some(match html {
+                    Some(existing) if existing.contains("</body>") => {
+                        existing.replacen("</body>", &format!("{block}</body>"), 1)
+                    }
+                    Some(existing) => format!("{existing}{block}"),
+                    None => format!("<!DOCTYPE html><html><body>{block}</body></html>"),
+                });
             }
             tx.mail(&Mail {
                 to: vec![to.clone()],

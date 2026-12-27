@@ -4,7 +4,7 @@ use base64::Engine as _;
 use twb_core::{Dec4, Result};
 
 use crate::model::{Attachment, ECreditNote, EInvoice, EItem, Party};
-use crate::util::{rate_text, sha256_hex, take_chars};
+use crate::util::{price_rate_text, quantity_text, rate_text_currency, sha256_hex, take_chars};
 use crate::xml::Xml;
 
 pub const PEPPOL_BIS3_CUSTOMIZATION_ID: &str =
@@ -15,14 +15,12 @@ pub const UBL_CREDIT_NOTE_NS: &str = "urn:oasis:names:specification:ubl:schema:x
 pub const CAC_NS: &str = "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2";
 pub const CBC_NS: &str = "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2";
 
-const MONEY: u32 = 2;
-
-fn money(v: Dec4) -> String {
-    v.format(MONEY).unwrap_or_else(|_| v.to_string())
+fn money(v: Dec4, decimals: u32) -> String {
+    v.format(decimals).unwrap_or_else(|_| v.to_string())
 }
 
 fn qty(v: Dec4) -> String {
-    v.format(2).unwrap_or_else(|_| v.to_string())
+    quantity_text(v)
 }
 
 /// What differs between a plain Peppol invoice and an XRechnung invoice.
@@ -228,11 +226,13 @@ fn add_attachment(x: &mut Xml, att: &Attachment) {
     x.close("cac:AdditionalDocumentReference");
 }
 
+#[allow(clippy::too_many_arguments)]
 fn invoice_line(
     x: &mut Xml,
     id: usize,
     line: &EItem,
     currency: &str,
+    decimals: u32,
     default_rate: Dec4,
     default_category: Option<&str>,
 ) {
@@ -245,7 +245,7 @@ fn invoice_line(
     );
     x.leaf(
         "cbc:LineExtensionAmount",
-        &money(line.line_total),
+        &money(line.line_total, decimals),
         &[("currencyID", currency)],
     );
     x.open("cac:Item", &[]);
@@ -267,7 +267,7 @@ fn invoice_line(
         });
     x.open("cac:ClassifiedTaxCategory", &[]);
     x.leaf("cbc:ID", &eff_cat, &[]);
-    x.leaf("cbc:Percent", &rate_text(eff_rate), &[]);
+    x.leaf("cbc:Percent", &rate_text_currency(eff_rate, decimals), &[]);
     x.open("cac:TaxScheme", &[]);
     x.leaf("cbc:ID", "VAT", &[]);
     x.close("cac:TaxScheme");
@@ -276,7 +276,7 @@ fn invoice_line(
     x.open("cac:Price", &[]);
     x.leaf(
         "cbc:PriceAmount",
-        &money(line.unit_price),
+        &price_rate_text(line.unit_price, decimals),
         &[("currencyID", currency)],
     );
     x.close("cac:Price");
@@ -297,6 +297,7 @@ pub fn build_invoice(
     } else {
         invoice.currency_code.trim()
     };
+    let decimals = twb_core::currency_decimals(currency);
     let customization = options
         .customization_id
         .as_deref()
@@ -402,7 +403,7 @@ pub fn build_invoice(
     x.open("cac:TaxTotal", &[]);
     x.leaf(
         "cbc:TaxAmount",
-        &money(invoice.tax_amount),
+        &money(invoice.tax_amount, decimals),
         &[("currencyID", currency)],
     );
     if !invoice.tax_groups.is_empty() {
@@ -410,12 +411,12 @@ pub fn build_invoice(
             x.open("cac:TaxSubtotal", &[]);
             x.leaf(
                 "cbc:TaxableAmount",
-                &money(grp.taxable),
+                &money(grp.taxable, decimals),
                 &[("currencyID", currency)],
             );
             x.leaf(
                 "cbc:TaxAmount",
-                &money(grp.tax),
+                &money(grp.tax, decimals),
                 &[("currencyID", currency)],
             );
             x.open("cac:TaxCategory", &[]);
@@ -425,7 +426,7 @@ pub fn build_invoice(
                 grp.category.trim().to_uppercase()
             };
             x.leaf("cbc:ID", &cat, &[]);
-            x.leaf("cbc:Percent", &rate_text(grp.rate), &[]);
+            x.leaf("cbc:Percent", &rate_text_currency(grp.rate, decimals), &[]);
             x.open("cac:TaxScheme", &[]);
             x.leaf("cbc:ID", "VAT", &[]);
             x.close("cac:TaxScheme");
@@ -436,12 +437,12 @@ pub fn build_invoice(
         x.open("cac:TaxSubtotal", &[]);
         x.leaf(
             "cbc:TaxableAmount",
-            &money(invoice.subtotal),
+            &money(invoice.subtotal, decimals),
             &[("currencyID", currency)],
         );
         x.leaf(
             "cbc:TaxAmount",
-            &money(invoice.tax_amount),
+            &money(invoice.tax_amount, decimals),
             &[("currencyID", currency)],
         );
         x.open("cac:TaxCategory", &[]);
@@ -454,7 +455,11 @@ pub fn build_invoice(
             },
             &[],
         );
-        x.leaf("cbc:Percent", &rate_text(invoice.tax_rate), &[]);
+        x.leaf(
+            "cbc:Percent",
+            &rate_text_currency(invoice.tax_rate, decimals),
+            &[],
+        );
         x.open("cac:TaxScheme", &[]);
         x.leaf("cbc:ID", "VAT", &[]);
         x.close("cac:TaxScheme");
@@ -476,40 +481,56 @@ pub fn build_invoice(
     x.open("cac:LegalMonetaryTotal", &[]);
     x.leaf(
         "cbc:LineExtensionAmount",
-        &money(invoice.subtotal),
+        &money(invoice.subtotal, decimals),
         &[("currencyID", currency)],
     );
     x.leaf(
         "cbc:TaxExclusiveAmount",
-        &money(invoice.subtotal),
+        &money(invoice.subtotal, decimals),
         &[("currencyID", currency)],
     );
     x.leaf(
         "cbc:TaxInclusiveAmount",
-        &money(total),
+        &money(total, decimals),
         &[("currencyID", currency)],
     );
     if prepaid > Dec4::ZERO {
         x.leaf(
             "cbc:PrepaidAmount",
-            &money(prepaid),
+            &money(prepaid, decimals),
             &[("currencyID", currency)],
         );
     }
     x.leaf(
         "cbc:PayableAmount",
-        &money(total.sub(prepaid)?),
+        &money(total.sub(prepaid)?, decimals),
         &[("currencyID", currency)],
     );
     x.close("cac:LegalMonetaryTotal");
 
     let mut line_id = 1usize;
     for item in &invoice.items {
-        invoice_line(&mut x, line_id, item, currency, invoice.tax_rate, None);
+        invoice_line(
+            &mut x,
+            line_id,
+            item,
+            currency,
+            decimals,
+            invoice.tax_rate,
+            None,
+        );
         line_id += 1;
     }
     for item in &invoice.others {
-        invoice_line(&mut x, line_id, item, currency, invoice.tax_rate, None);
+        invoice_line(
+            &mut x,
+            line_id,
+            item,
+            currency,
+            decimals,
+            invoice.tax_rate,
+            None,
+        );
         line_id += 1;
     }
 
@@ -538,6 +559,7 @@ pub fn build_credit_note(
     } else {
         credit.currency_code.trim()
     };
+    let decimals = twb_core::currency_decimals(currency);
     let doc_id = if credit.number.trim().is_empty() {
         credit.id.to_string()
     } else {
@@ -593,7 +615,7 @@ pub fn build_credit_note(
     x.open("cac:TaxTotal", &[]);
     x.leaf(
         "cbc:TaxAmount",
-        &money(credit.tax_amount),
+        &money(credit.tax_amount, decimals),
         &[("currencyID", currency)],
     );
     let tax_rate = if credit.tax_rate > Dec4::ZERO {
@@ -604,17 +626,17 @@ pub fn build_credit_note(
     x.open("cac:TaxSubtotal", &[]);
     x.leaf(
         "cbc:TaxableAmount",
-        &money(credit.subtotal),
+        &money(credit.subtotal, decimals),
         &[("currencyID", currency)],
     );
     x.leaf(
         "cbc:TaxAmount",
-        &money(credit.tax_amount),
+        &money(credit.tax_amount, decimals),
         &[("currencyID", currency)],
     );
     x.open("cac:TaxCategory", &[]);
     x.leaf("cbc:ID", if tax_rate > Dec4::ZERO { "S" } else { "Z" }, &[]);
-    x.leaf("cbc:Percent", &rate_text(tax_rate), &[]);
+    x.leaf("cbc:Percent", &rate_text_currency(tax_rate, decimals), &[]);
     x.open("cac:TaxScheme", &[]);
     x.leaf("cbc:ID", "VAT", &[]);
     x.close("cac:TaxScheme");
@@ -631,7 +653,7 @@ pub fn build_credit_note(
     ] {
         x.leaf(
             &format!("cbc:{tag}"),
-            &money(value),
+            &money(value, decimals),
             &[("currencyID", currency)],
         );
     }
@@ -650,7 +672,7 @@ pub fn build_credit_note(
         );
         x.leaf(
             "cbc:LineExtensionAmount",
-            &money(item.line_total),
+            &money(item.line_total, decimals),
             &[("currencyID", currency)],
         );
         x.open("cac:Item", &[]);
@@ -667,7 +689,7 @@ pub fn build_credit_note(
             if item_rate > Dec4::ZERO { "S" } else { "Z" },
             &[],
         );
-        x.leaf("cbc:Percent", &rate_text(item_rate), &[]);
+        x.leaf("cbc:Percent", &rate_text_currency(item_rate, decimals), &[]);
         x.open("cac:TaxScheme", &[]);
         x.leaf("cbc:ID", "VAT", &[]);
         x.close("cac:TaxScheme");
@@ -676,7 +698,7 @@ pub fn build_credit_note(
         x.open("cac:Price", &[]);
         x.leaf(
             "cbc:PriceAmount",
-            &money(item.unit_price),
+            &price_rate_text(item.unit_price, decimals),
             &[("currencyID", currency)],
         );
         x.close("cac:Price");
@@ -689,7 +711,7 @@ pub fn build_credit_note(
         x.leaf("cbc:CreditedQuantity", "1.00", &[("unitCode", "C62")]);
         x.leaf(
             "cbc:LineExtensionAmount",
-            &money(amount),
+            &money(amount, decimals),
             &[("currencyID", currency)],
         );
         x.open("cac:Item", &[]);
@@ -705,7 +727,7 @@ pub fn build_credit_note(
         );
         x.open("cac:ClassifiedTaxCategory", &[]);
         x.leaf("cbc:ID", if tax_rate > Dec4::ZERO { "S" } else { "Z" }, &[]);
-        x.leaf("cbc:Percent", &rate_text(tax_rate), &[]);
+        x.leaf("cbc:Percent", &rate_text_currency(tax_rate, decimals), &[]);
         x.open("cac:TaxScheme", &[]);
         x.leaf("cbc:ID", "VAT", &[]);
         x.close("cac:TaxScheme");
@@ -714,7 +736,7 @@ pub fn build_credit_note(
         x.open("cac:Price", &[]);
         x.leaf(
             "cbc:PriceAmount",
-            &money(amount),
+            &price_rate_text(amount, decimals),
             &[("currencyID", currency)],
         );
         x.close("cac:Price");

@@ -419,7 +419,8 @@ async fn the_entity_preview_and_another_persons_export_need_the_right() {
     let preview = format!("/api/v1/legal-entities/{entity}/preview-pdf");
     assert_eq!(settings_only.get(&preview).await.status, 403);
 
-    let member = plain_member(&app, "maker").await;
+    // The owner needs the rights at the moment of the download too.
+    let member = app.with_permissions(&["see_prices", "see_costs"]).await;
     let member_id = member.user_id;
     let export = app
         .write(move |tx| {

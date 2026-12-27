@@ -154,10 +154,20 @@ async fn a_full_data_export_in_zip_has_csv_files_and_keeps_prices_from_people_wi
         .await;
     assert_eq!(created.status, 200, "{}", created.json);
     let id = created.json["export_id"].as_i64().unwrap();
+    // A saved export is checked against the rights at download, also for its owner.
     let download = member.get(&format!("/api/v1/exports/{id}/download")).await;
-    assert_eq!(download.status, 200);
+    assert_eq!(download.status, 403, "{}", download.json);
+    // The masked content of the export the person owns.
+    let (data, body) = app
+        .read(move |r| {
+            let user = User::load(r, member.user_id)?.expect("member");
+            let (data, lists) = twb_exchange::exports::gdpr_data(r, &user, r.office_zone()?)?;
+            let body = twb_exchange::exports::gdpr_bytes(&data, &lists, "zip", "export", ',')?;
+            Ok((data, body))
+        })
+        .await;
     let names: Vec<String> = {
-        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(&download.body)).unwrap();
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(&body)).unwrap();
         (0..archive.len())
             .map(|i| archive.by_index(i).unwrap().name().to_owned())
             .collect()
@@ -165,9 +175,6 @@ async fn a_full_data_export_in_zip_has_csv_files_and_keeps_prices_from_people_wi
     assert!(names.iter().any(|n| n.ends_with(".json")), "{names:?}");
     assert!(names.contains(&"time_entries.csv".to_owned()), "{names:?}");
     assert!(names.contains(&"expenses.csv".to_owned()), "{names:?}");
-    let json_name = names.iter().find(|n| n.ends_with(".json")).unwrap().clone();
-    let json_text = unzip_text(&download.body, &json_name).unwrap();
-    let data: Value = serde_json::from_str(&json_text).unwrap();
     assert_eq!(data["projects"][0]["hourly_rate"], Value::Null);
     assert_eq!(data["expenses"][0]["amount"], Value::Null);
     assert_eq!(data["weekly_goals"][0]["target_hours"], json!(40));
@@ -178,7 +185,7 @@ async fn a_full_data_export_in_zip_has_csv_files_and_keeps_prices_from_people_wi
 async fn filtered_export_keeps_to_the_filters_and_format() {
     let app = app().await;
     let admin = app.admin().await;
-    let member = app.member().await;
+    let member = app.with_permissions(&["see_prices", "see_costs"]).await;
     let (_cid, pid) = seed_client_project(&app, admin.user_id, "Client A", "Project A", None).await;
     seed_entry(
         &app,

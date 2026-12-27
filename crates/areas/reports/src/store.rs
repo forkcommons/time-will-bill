@@ -532,6 +532,8 @@ struct UninvoicedRaw {
 
 /// Work that is not on a bill yet: billable, finished, unpaid, no active link, not covered by a fixed fee.
 pub fn uninvoiced(r: &Reader, f: &UninvoicedFilters) -> Result<UninvoicedReport> {
+    let currency = twb_prices::office_currency(r)?;
+    let places = twb_core::currency_decimals(&currency);
     let mut sql = format!(
         "SELECT t.id, t.work_date, t.start_time, t.end_time, t.user_id,
                 coalesce(nullif(trim(u.full_name), ''), u.username),
@@ -616,7 +618,7 @@ pub fn uninvoiced(r: &Reader, f: &UninvoicedFilters) -> Result<UninvoicedReport>
         };
         let rate = twb_prices::entry_rate(r, saved_rate, &price_q)?.unwrap_or(Dec4::ZERO);
         let exact_hours = Dec4::hours_from_seconds(seconds.max(0))?;
-        let amount = exact_hours.mul_round(rate, 2)?;
+        let amount = exact_hours.mul_round(rate, places)?;
         let exact_amount = exact_hours.mul_round(rate, 4)?;
         raws.push(UninvoicedRaw {
             id,
@@ -711,11 +713,11 @@ pub fn uninvoiced(r: &Reader, f: &UninvoicedFilters) -> Result<UninvoicedReport>
     for ((project_id, _), acc) in by_project {
         let hours = acc.hours.round_to(2)?;
         // Round once for the project line, after the exact amounts of its entries.
-        let amount = acc.exact_amount.round_to(2)?;
+        let amount = acc.exact_amount.round_to(places)?;
         let rate = if acc.rates.len() == 1 {
             acc.rates[0]
         } else if acc.hours > Dec4::ZERO {
-            acc.exact_amount.div_to(acc.hours, 2)?
+            acc.exact_amount.div_to(acc.hours, places)?
         } else {
             Dec4::ZERO
         };
@@ -753,8 +755,8 @@ pub fn uninvoiced(r: &Reader, f: &UninvoicedFilters) -> Result<UninvoicedReport>
         projects,
         entries,
         total_hours: total_hours.round_to(2)?,
-        total_amount: total_amount.round_to(2)?,
-        currency: twb_prices::office_currency(r)?,
+        total_amount: total_amount.round_to(places)?,
+        currency,
         pending_approval_entry_ids: pending,
         warning,
     })

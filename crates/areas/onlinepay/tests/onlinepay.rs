@@ -1982,3 +1982,149 @@ async fn provider_error_replies_and_retry_after_are_handled() {
     assert_eq!(failed.status, 400, "{}", failed.json);
     assert_eq!(failed.json["error"], "Mollie payment lookup failed (500)");
 }
+
+// ---------------------------------------------------------------------------------------------
+// fix20 plan line 73: the private bill link pays without an account.
+// ---------------------------------------------------------------------------------------------
+
+#[tokio::test]
+async fn the_private_link_pays_only_that_bill_and_only_its_open_amount() {
+    let app = app().await;
+    let admin = app.admin().await;
+    set_base(&app).await;
+    gateway(
+        &admin,
+        json!({
+            "name": "Stripe Test",
+            "provider": "stripe",
+            "api_key": "sk_test_example",
+            "webhook_secret": "whsec_example"
+        }),
+    )
+    .await;
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    app.stand_in(stripe_stand_in(seen.clone())).await;
+    let invoice = bill(&admin, "100").await;
+    let other = bill(&admin, "77").await;
+    let made = admin
+        .post(&format!("/api/v1/invoices/{invoice}/link"), json!({}))
+        .await;
+    assert_eq!(made.status, 200, "{}", made.json);
+    let token = made.json["link"]["token"].as_str().unwrap().to_owned();
+
+    let page = app.anonymous().get(&format!("/public/bills/{token}")).await;
+    assert_eq!(page.status, 200, "{}", page.text());
+    assert!(
+        page.text().contains("Pay with Stripe Test"),
+        "{}",
+        page.text()
+    );
+    assert!(
+        page.text()
+            .contains(&format!("/api/v1/public/bills/{token}/pay")),
+        "{}",
+        page.text()
+    );
+
+    // A partial payment: only what is open is charged, and the body cannot name another bill.
+    app.write(move |tx| {
+        tx.execute(
+            "UPDATE invoices SET amount_paid = 400000 WHERE id = ?1",
+            [invoice],
+        )?;
+        Ok(())
+    })
+    .await;
+    let paid = app
+        .anonymous()
+        .post(
+            &format!("/api/v1/public/bills/{token}/pay"),
+            json!({"provider": "stripe", "invoice_id": other}),
+        )
+        .await;
+    assert_eq!(paid.status, 200, "{}", paid.json);
+    assert_eq!(paid.json["success"], true, "{}", paid.json);
+    assert_eq!(
+        paid.json["url"].as_str().unwrap_or(""),
+        "https://checkout.stripe.com/c/pay/cs_test_1"
+    );
+    {
+        let requests = seen.lock().unwrap().clone();
+        let call = requests.last().expect("stripe call");
+        assert_eq!(
+            call["form"]["metadata[invoice_id]"],
+            json!(invoice.to_string())
+        );
+        assert_eq!(
+            call["form"]["line_items[0][price_data][unit_amount]"],
+            json!("6000")
+        );
+    }
+
+    // A paid or void bill is refused.
+    app.write(move |tx| {
+        tx.execute(
+            "UPDATE invoices SET status = 'paid', payment_status = 'fully_paid' WHERE id = ?1",
+            [invoice],
+        )?;
+        Ok(())
+    })
+    .await;
+    let paid_again = app
+        .anonymous()
+        .post(
+            &format!("/api/v1/public/bills/{token}/pay"),
+            json!({"provider": "stripe"}),
+        )
+        .await;
+    assert_eq!(paid_again.status, 409, "{}", paid_again.json);
+    app.write(move |tx| {
+        tx.execute(
+            "UPDATE invoices SET status = 'sent', payment_status = 'unpaid', amount_paid = 0 WHERE id = ?1",
+            [invoice],
+        )?;
+        Ok(())
+    })
+    .await;
+    app.write(move |tx| {
+        tx.execute(
+            "UPDATE invoices SET status = 'written_off' WHERE id = ?1",
+            [invoice],
+        )?;
+        Ok(())
+    })
+    .await;
+    let void = app
+        .anonymous()
+        .post(
+            &format!("/api/v1/public/bills/{token}/pay"),
+            json!({"provider": "stripe"}),
+        )
+        .await;
+    assert_eq!(void.status, 409, "{}", void.json);
+    app.write(move |tx| {
+        tx.execute(
+            "UPDATE invoices SET status = 'sent' WHERE id = ?1",
+            [invoice],
+        )?;
+        Ok(())
+    })
+    .await;
+
+    // A switched-off link is refused.
+    assert_eq!(
+        admin
+            .delete(&format!("/api/v1/invoices/{invoice}/link"))
+            .await
+            .status,
+        200
+    );
+    let off = app
+        .anonymous()
+        .post(
+            &format!("/api/v1/public/bills/{token}/pay"),
+            json!({"provider": "stripe"}),
+        )
+        .await;
+    assert_eq!(off.status, 404, "{}", off.json);
+}

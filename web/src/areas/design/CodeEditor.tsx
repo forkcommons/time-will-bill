@@ -290,7 +290,7 @@ export default function CodeEditor() {
                 </details>
                 <div className="row wrap">
                   <Button variant="primary" disabled={busy} onClick={() => void save()}>{t("Save")}</Button>
-                  <Button disabled={busy} onClick={() => void preview()}>{t("Preview HTML")}</Button>
+                  {sees.prices && <Button disabled={busy} onClick={() => void preview()}>{t("Preview HTML")}</Button>}
                   {sees.prices && <Button disabled={busy} onClick={() => void previewPdf()}>{t("Preview PDF")}</Button>}
                   <a className="btn small" href={`/api/v1/invoice-look-templates/${selected.id}/download`}>{t("Download")}</a>
                 </div>

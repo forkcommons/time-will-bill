@@ -52,6 +52,7 @@ export function Lines({ bill }: { bill: Detail }) {
   const [showNew, setShowNew] = useState(false);
   const [deleting, setDeleting] = useState<{ title: string; lost: string; action: () => Promise<unknown>; done: string } | null>(null);
   const money = (value: number, currency = bill.currency_code) => <Money value={value} currency={currency} />;
+  const rate = (value: number) => <Money value={value} currency={bill.currency_code} rate />;
 
   const addable = useQuery({
     queryKey: ["invoices", "addable", base],
@@ -228,7 +229,7 @@ export function Lines({ bill }: { bill: Detail }) {
                       )}
                     </td>
                     <td data-label={t("Quantity")} className="end"><Num value={line.quantity} /></td>
-                    <td data-label={t("Unit price")} className="end">{money(line.unit_price)}</td>
+                    <td data-label={t("Unit price")} className="end">{rate(line.unit_price)}</td>
                     <td data-label={t("Amount")} className="end">{money(line.total_amount)}</td>
                     {draft && (
                       <td data-label={t("Actions")}>
@@ -264,7 +265,7 @@ export function Lines({ bill }: { bill: Detail }) {
                     <tr key={`${line.kind}-${line.id}`}>
                       <td data-label={t("Description")} data-raw="">{line.description}</td>
                       <td data-label={t("Quantity")} className="end"><Num value={line.quantity} /></td>
-                      <td data-label={t("Unit price")} className="end">{money(line.unit_price)}</td>
+                      <td data-label={t("Unit price")} className="end">{rate(line.unit_price)}</td>
                       <td data-label={t("Amount")} className="end">{money(line.total_amount)}</td>
                       {draft && (
                         <td data-label={t("Actions")}>

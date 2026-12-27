@@ -27,7 +27,7 @@ export default function PortalInvoiceDetail() {
     );
   }
   const inv = query.data.invoice;
-  const money = (value: number | null) => <Money value={value} currency={inv.currency_code} />;
+  const money = (value: number | null, rate = false) => <Money value={value} currency={inv.currency_code} rate={rate} />;
   const pay = async () => {
     setPayError(null);
     try {
@@ -87,7 +87,7 @@ export default function PortalInvoiceDetail() {
                   <tr key={item.id}>
                     <td data-label={t("Description")}><Data>{item.description}</Data></td>
                     <td data-label={t("Quantity")} className="end"><Num value={item.quantity} decimals={2} /></td>
-                    <td data-label={t("Unit Price")} className="end">{money(item.unit_price)}</td>
+                    <td data-label={t("Unit Price")} className="end">{money(item.unit_price, true)}</td>
                     <td data-label={t("Total")} className="end">{money(item.total_amount)}</td>
                   </tr>
                 ))}

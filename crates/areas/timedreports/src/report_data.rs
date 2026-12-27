@@ -365,6 +365,7 @@ fn old_expenses(
     owner: &User,
     date: &Dates,
     filters: &Map<String, Value>,
+    show_money: bool,
 ) -> Result<ReportData> {
     let mut cond = String::from("e.expense_date BETWEEN ? AND ?");
     let mut values: Vec<twb_core::rusqlite::types::Value> = vec![
@@ -412,8 +413,7 @@ fn old_expenses(
             ))
         })?
         .collect::<twb_core::rusqlite::Result<Vec<_>>>()?;
-    // Amounts go into the mail only when the owner of the schedule may see prices now.
-    let show_money = owner.see_prices();
+    // Amounts go into the mail only when the person who gets it may see prices now.
     let mut data = Vec::with_capacity(rows.len());
     let mut total_amount = Dec4::ZERO;
     for (
@@ -477,6 +477,7 @@ fn old_invoices(
     owner: &User,
     date: &Dates,
     filters: &Map<String, Value>,
+    show_money: bool,
 ) -> Result<ReportData> {
     let mut cond = String::from("i.issue_date BETWEEN ? AND ?");
     let mut values: Vec<twb_core::rusqlite::types::Value> = vec![
@@ -523,8 +524,7 @@ fn old_invoices(
             ))
         })?
         .collect::<twb_core::rusqlite::Result<Vec<_>>>()?;
-    // Amounts go into the mail only when the owner of the schedule may see prices now.
-    let show_money = owner.see_prices();
+    // Amounts go into the mail only when the person who gets it may see prices now.
     let mut data = Vec::with_capacity(rows.len());
     let mut total_amount = Dec4::ZERO;
     for (
@@ -868,7 +868,7 @@ fn report_summary(r: &Reader, owner: &User) -> Result<ReportData> {
     })
 }
 
-fn report_profit(r: &Reader, owner: &User, date: &Dates) -> Result<ReportData> {
+fn report_profit(r: &Reader, owner: &User, date: &Dates, see_costs: bool) -> Result<ReportData> {
     require_all_reports(owner)?;
     let report = twb_reports::store::profitability(
         r,
@@ -877,7 +877,6 @@ fn report_profit(r: &Reader, owner: &User, date: &Dates) -> Result<ReportData> {
             end: date.end,
         },
     )?;
-    let see_costs = owner.see_costs();
     let data = report
         .rows
         .iter()
@@ -1088,8 +1087,25 @@ pub fn custom_field_values(
 
 /// The old `generate_report_data(config, user_id)`. `config` is the saved view's JSON.
 pub fn generate(r: &Reader, config: &Value, owner_id: i64) -> Result<ReportData> {
+    generate_for(r, config, owner_id, None)
+}
+
+/// The same, with the amounts shown by the rights of `viewer_id` (the person who gets the mail);
+/// `None`: the owner of the schedule. The rows stay those the owner may see.
+pub fn generate_for(
+    r: &Reader,
+    config: &Value,
+    owner_id: i64,
+    viewer_id: Option<i64>,
+) -> Result<ReportData> {
     let owner = User::load(r, owner_id)?
         .ok_or_else(|| Error::not_found(format!("User {owner_id} not found")))?;
+    let viewer = match viewer_id.filter(|id| *id != owner_id) {
+        Some(id) => User::load(r, id)?.unwrap_or_else(|| owner.clone()),
+        None => owner.clone(),
+    };
+    let sees_prices = viewer.see_prices();
+    let sees_costs = viewer.see_costs();
     let object = config.as_object().cloned().unwrap_or_default();
     let report = text_value(object.get("report"));
     let mut filters = object
@@ -1131,10 +1147,10 @@ pub fn generate(r: &Reader, config: &Value, owner_id: i64) -> Result<ReportData>
         "project" => report_project(r, &owner, &date, &filters),
         "user" => report_user(r, &owner, &date, &filters),
         "task" | "tasks" => report_task(r, &owner, &date, &filters),
-        "expenses" => old_expenses(r, &owner, &date, &filters),
-        "invoices" | "invoice" => old_invoices(r, &owner, &date, &filters),
+        "expenses" => old_expenses(r, &owner, &date, &filters, sees_prices),
+        "invoices" | "invoice" => old_invoices(r, &owner, &date, &filters, sees_prices),
         "summary" => report_summary(r, &owner),
-        "profit" => report_profit(r, &owner, &date),
+        "profit" => report_profit(r, &owner, &date, sees_costs),
         "receivables" => report_receivables(r, &owner, &filters, today),
         "uninvoiced" => report_uninvoiced(r, &owner, &date, &filters),
         "estimates-vs-actuals" => report_estimates(r, &owner, &filters),

@@ -1209,3 +1209,132 @@ async fn the_default_end_date_of_a_schedule_is_the_owners_local_today() {
     assert!(html.contains("<td>2026-03-03</td>"), "{html}");
     assert!(!html.contains("<td>2026-03-04</td>"), "{html}");
 }
+
+#[tokio::test]
+async fn a_scheduled_mail_shows_amounts_by_the_rights_of_the_person_who_gets_it() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let admin_id = admin.user_id;
+    let with_prices = app.with_permissions(&["see_prices"]).await;
+    let without_prices = app.with_permissions(&[]).await;
+    let with_id = with_prices.user_id;
+    let without_id = without_prices.user_id;
+    let email_of = |id: i64| {
+        let app = &app;
+        async move {
+            app.read(move |r| {
+                Ok(
+                    r.query_row("SELECT email FROM users WHERE id = ?1", [id], |x| {
+                        x.get::<_, String>(0)
+                    })?,
+                )
+            })
+            .await
+        }
+    };
+    let with_email = email_of(with_id).await;
+    let without_email = email_of(without_id).await;
+    let client = add_client(&app, "Cost client", true, None).await;
+    let project = add_project(&app, "Cost project", client).await;
+    add_expense(&app, admin_id, project, "Paper", "10", "2").await;
+    let view = add_view(
+        &app,
+        admin_id,
+        "Expenses march",
+        r#"{"data_source":"expenses","filters":{"start_date":"2026-03-01","end_date":"2026-03-04"}}"#,
+    )
+    .await;
+    let recipients = format!("{with_email}, {without_email}, outsider@example.test");
+    let id = create_schedule(
+        &admin,
+        json!({"saved_view_id": view, "recipients": recipients, "cadence": "daily"}),
+    )
+    .await;
+
+    let sent = admin.post(&format!("{API}/{id}/trigger"), json!({})).await;
+    assert_eq!(sent.status, 200, "{}", sent.json);
+    let mails = app.mails().await;
+    let by_to = |to: &str| {
+        mails
+            .iter()
+            .find(|m| m.to == vec![to.to_owned()])
+            .unwrap_or_else(|| panic!("no mail to {to}: {mails:?}"))
+    };
+    assert!(
+        by_to(&with_email)
+            .html
+            .as_deref()
+            .unwrap_or("")
+            .contains("12.00"),
+        "{:?}",
+        by_to(&with_email).html
+    );
+    assert!(
+        !by_to(&without_email)
+            .html
+            .as_deref()
+            .unwrap_or("")
+            .contains("12.00"),
+        "{:?}",
+        by_to(&without_email).html
+    );
+    assert!(
+        !by_to(&without_email)
+            .html
+            .as_deref()
+            .unwrap_or("")
+            .contains("Total Amount"),
+        "{:?}",
+        by_to(&without_email).html
+    );
+    // An address that is no person of the office follows the owner (an admin who sees prices).
+    assert!(
+        by_to("outsider@example.test")
+            .html
+            .as_deref()
+            .unwrap_or("")
+            .contains("12.00"),
+        "{:?}",
+        by_to("outsider@example.test").html
+    );
+
+    // Take `see_prices` from the owner: the person with the right still gets the amounts, the
+    // outsider now follows the owner and gets none.
+    app.write(|tx| {
+        tx.execute(
+            "DELETE FROM role_permissions
+             WHERE role_id = (SELECT id FROM roles WHERE name = 'admin')
+               AND permission_id = (SELECT id FROM permissions WHERE name = 'see_prices')",
+            [],
+        )?;
+        Ok(())
+    })
+    .await;
+    let again = admin.post(&format!("{API}/{id}/trigger"), json!({})).await;
+    assert_eq!(again.status, 200, "{}", again.json);
+    let mails = app.mails().await;
+    let second = |to: &str| {
+        mails
+            .iter()
+            .rfind(|m| m.to == vec![to.to_owned()])
+            .unwrap_or_else(|| panic!("no second mail to {to}"))
+    };
+    assert!(
+        second(&with_email)
+            .html
+            .as_deref()
+            .unwrap_or("")
+            .contains("12.00"),
+        "{:?}",
+        second(&with_email).html
+    );
+    assert!(
+        !second("outsider@example.test")
+            .html
+            .as_deref()
+            .unwrap_or("")
+            .contains("12.00"),
+        "{:?}",
+        second("outsider@example.test").html
+    );
+}

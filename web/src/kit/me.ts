@@ -37,8 +37,10 @@ export interface Access {
 
 export function allowed(me: Me, { permission, module }: Access): boolean {
   if (module && !me.modules.includes(module)) return false;
-  if (!permission || me.user.is_admin) return true;
-  return [permission].flat().some((name) => me.permissions.includes(name));
+  if (!permission) return true;
+  const names = [permission].flat();
+  if (names.includes("admin")) return me.user.is_admin;
+  return names.some((name) => me.permissions.includes(name));
 }
 
 export const MeContext = createContext<Me | null>(null);
@@ -56,7 +58,7 @@ export const useSettings = (): Settings => useContext(MeContext)?.settings ?? {}
 export function useSees(): { prices: boolean; costs: boolean } {
   const me = useContext(MeContext);
   // Without a person or a list of permissions nothing is known here: the program decides.
-  const has = (name: string) => !me || me.permissions.includes(name) || (me.user.is_admin && me.permissions.length === 0);
+  const has = (name: string) => !me || me.permissions.includes(name);
   return { prices: has("see_prices"), costs: has("see_costs") };
 }
 

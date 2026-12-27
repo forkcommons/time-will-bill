@@ -579,6 +579,17 @@ pub struct BillPrintHook {
     pub render: BillRender,
 }
 
+/// The online payment gateways a public bill page shows a Pay button for: `(provider, name)`.
+pub type BillGateways =
+    Arc<dyn Fn(&crate::db::Reader) -> Result<Vec<(String, String)>> + Send + Sync>;
+
+/// What the `onlinepay` area adds to `bills`: the active gateways of the private bill page.
+/// `bills` calls it through the registry so the two areas keep their own layer.
+#[derive(Clone)]
+pub struct BillPayHook {
+    pub gateways: BillGateways,
+}
+
 /// Everything one area brings.
 pub struct Area {
     pub name: &'static str,
@@ -595,6 +606,7 @@ pub struct Area {
     second_step: Option<SecondStep>,
     api_hooks: Option<ApiHooks>,
     bill_print: Option<BillPrintHook>,
+    bill_pay: Option<BillPayHook>,
     hooks: Option<Hooks>,
     login_check: Option<LoginCheckHook>,
     logout_target: Option<LogoutTarget>,
@@ -623,6 +635,7 @@ impl Area {
             second_step: None,
             api_hooks: None,
             bill_print: None,
+            bill_pay: None,
             hooks: None,
             login_check: None,
             logout_target: None,
@@ -670,6 +683,12 @@ impl Area {
     /// Printing a bill and freezing its design when it leaves draft. One area only (`design`).
     pub fn bill_print(mut self, hook: BillPrintHook) -> Area {
         self.bill_print = Some(hook);
+        self
+    }
+
+    /// The gateways of a public bill page. One area only (`onlinepay`).
+    pub fn bill_pay(mut self, hook: BillPayHook) -> Area {
+        self.bill_pay = Some(hook);
         self
     }
 
@@ -836,6 +855,7 @@ pub struct Registry {
     pub(crate) user_columns: HashSet<String>,
     pub(crate) api_hooks: Option<ApiHooks>,
     pub(crate) bill_print: Option<BillPrintHook>,
+    pub(crate) bill_pay: Option<BillPayHook>,
     pub(crate) hooks: Option<Hooks>,
     pub(crate) project_deletes: Vec<ProjectDelete>,
     pub(crate) project_copies: Vec<ProjectCopy>,
@@ -867,6 +887,11 @@ impl Registry {
     /// The bill printing hook of the design area, when that area is part of the program.
     pub fn bill_print(&self) -> Option<&BillPrintHook> {
         self.bill_print.as_ref()
+    }
+
+    /// The public bill page payment hook of the onlinepay area, when that area is part of the program.
+    pub fn bill_pay(&self) -> Option<&BillPayHook> {
+        self.bill_pay.as_ref()
     }
 
     /// Every job of every area, in the order they were declared.
@@ -927,6 +952,7 @@ impl Registry {
             user_columns: HashSet::new(),
             api_hooks: None,
             bill_print: None,
+            bill_pay: None,
             hooks: None,
             project_deletes: Vec::new(),
             project_copies: Vec::new(),
@@ -1027,6 +1053,11 @@ impl Registry {
                 && r.bill_print.replace(hook).is_some()
             {
                 errors.push(format!("{name}: the bill printing hook is declared twice"));
+            }
+            if let Some(hook) = area.bill_pay
+                && r.bill_pay.replace(hook).is_some()
+            {
+                errors.push(format!("{name}: the bill pay hook is declared twice"));
             }
             if let Some(hooks) = area.hooks {
                 if hooks.is_empty() {

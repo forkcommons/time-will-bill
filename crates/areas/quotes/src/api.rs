@@ -8,6 +8,7 @@ use twb_core::axum::body::Body;
 use twb_core::axum::http::{StatusCode, header};
 use twb_core::axum::response::{IntoResponse, Response};
 use twb_core::files::{self, Rules};
+use twb_core::rusqlite::OptionalExtension;
 use twb_core::serde_json::{Value, json};
 use twb_core::{Ctx, Dec4, Error, Json, ListQuery, Path, Query, Result, Upload, User};
 
@@ -439,15 +440,49 @@ pub async fn send_email(
 ) -> Result<Json<Value>> {
     let user = c.user()?;
     allow(&c, &user, "edit_quotes")?;
-    let quote = c.read(move |r| store::visible(r, &user, id)).await?;
-    let recipient = input
+    let see_prices = user.see_prices();
+    let asked_recipient = input
         .recipient_email
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .map(str::to_owned)
-        .or_else(|| quote.client_email.clone().filter(|e| !e.trim().is_empty()))
-        .ok_or_else(|| Error::field("recipient_email", "Recipient email address is required"))?;
+        .map(str::to_owned);
+    let (quote, recipient) = c
+        .read(move |r| {
+            let quote = store::visible(r, &user, id)?;
+            let recipient = asked_recipient
+                .or_else(|| quote.client_email.clone().filter(|e| !e.trim().is_empty()))
+                .ok_or_else(|| {
+                    Error::field("recipient_email", "Recipient email address is required")
+                })?;
+            if !see_prices {
+                let wanted = recipient.trim().to_lowercase();
+                let own: Option<String> = r
+                    .query_row(
+                        "SELECT email FROM clients WHERE id = ?1",
+                        [quote.client_id],
+                        |x| x.get(0),
+                    )
+                    .optional()?
+                    .flatten();
+                let saved = own.is_some_and(|email| email.trim().to_lowercase() == wanted)
+                    || r.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM contacts WHERE client_id = ?1 AND email IS NOT NULL
+                         AND lower(trim(email)) = ?2)",
+                        twb_core::rusqlite::params![quote.client_id, wanted],
+                        |x| x.get::<_, bool>(0),
+                    )?;
+                if !saved {
+                    return Err(Error::new(
+                        StatusCode::FORBIDDEN,
+                        "forbidden",
+                        "You may not see prices, so a quote can only be emailed to an address saved for this client.",
+                    ));
+                }
+            }
+            Ok((quote, recipient))
+        })
+        .await?;
     let rendered = crate::pdf::render(&c.app, id, "A4").await?;
     let custom_message = input
         .custom_message
@@ -585,19 +620,34 @@ pub async fn upload_attachment(
 }
 
 pub async fn download_attachment(c: Ctx, Path(attachment_id): Path<i64>) -> Result<Response> {
-    let user = c.user()?;
+    let user = c.user().ok();
+    let session_client = c.client_id();
     let (attachment, path) = c
         .read(move |r| {
             let (attachment, path) = store::attachment_get(r, attachment_id)?;
             let quote = store::get(r, attachment.quote_id)?;
+            let visible = quote.visible_to_client && attachment.is_visible_to_client;
+            if let Some(client_id) = session_client {
+                // The login of the client itself speaks for its own quote's visible files.
+                let portal = twb_core::auth::portal_client_of(
+                    r,
+                    twb_core::auth::PortalWho::Client(client_id),
+                )? == Some(quote.client_id);
+                if !portal || !visible {
+                    return Err(Error::not_found("Attachment not found"));
+                }
+                return Ok((attachment, path));
+            }
+            let Some(user) = user else {
+                return Err(Error::unauthorized());
+            };
             let office = user.is_admin || quote.created_by == user.id;
             // In only through portal access: the same rule as every portal door, so the client
             // must be active. This is the client's view of the file.
             let portal =
                 twb_core::auth::portal_client_of(r, twb_core::auth::PortalWho::Person(user.id))?
                     == Some(quote.client_id)
-                    && quote.visible_to_client
-                    && attachment.is_visible_to_client;
+                    && visible;
             if !office && !portal {
                 return Err(Error::not_found("Attachment not found"));
             }

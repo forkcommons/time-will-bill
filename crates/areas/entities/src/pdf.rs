@@ -428,7 +428,7 @@ pub async fn preview_pdf(c: &Ctx, entity_id: i64, template: Option<String>) -> R
                 .map(|item| BillLine {
                     description: item.description,
                     quantity: Some(quantity_text(item.quantity)),
-                    unit_price: Some(money(item.unit_price)),
+                    unit_price: Some(twb_core::rate_text(item.unit_price, decimals)),
                     amount: money(item.total_amount),
                     kind: item.kind,
                     ..BillLine::default()

@@ -303,7 +303,8 @@ async fn each_hour_is_rounded_once_after_hours_times_price() {
         )
         .await;
     }
-    // 33.335 twice: each hour is 33.34 (as on a bill line), not 66.67 in one sum.
+    // 33.335 twice: each hour is 33.34, not 66.67 in one sum. A bill that groups hours by rate
+    // follows the old program and rounds the grouped line once (bills::math::group_hours).
     let total = app
         .read(|r| twb_prices::money::project_billable_money(r, 1, false))
         .await;

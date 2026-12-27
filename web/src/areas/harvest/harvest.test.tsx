@@ -15,7 +15,7 @@ afterEach(() => {
 
 const admin: Me = {
   user: { id: 1, username: "admin1", name: "Admin", is_admin: true },
-  permissions: [],
+  permissions: ["see_prices", "see_costs"],
   modules: [],
   settings: {},
 };

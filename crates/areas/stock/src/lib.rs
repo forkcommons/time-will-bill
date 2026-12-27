@@ -27,6 +27,9 @@ const READ_HISTORY: Need = Need::perm("view_stock_history").token("read:inventor
 const READ_REPORTS: Need = Need::perm("view_inventory_reports").token("read:inventory");
 const READ_SUPPLIER: Need = Need::perm("view_inventory").token("read:inventory");
 
+/// The money of a purchase order: costs, shown with `see_costs` (also when `see_prices` is missing).
+const PO_MONEY: &[&str] = &["subtotal", "tax_amount", "shipping_cost", "total_amount"];
+
 const INVENTORY_OFFICE_SETTINGS: &[Setting] = &[
     Setting::bool(
         "inventory_auto_reserve_on_invoice",
@@ -81,7 +84,6 @@ pub fn area() -> Area {
         .settings_page("inventory_settings", INVENTORY_OFFICE_KEYS)
         .price_keys(&[
             "default_price",
-            "line_total",
             "subtotal",
             "shipping_cost",
             "tax_amount",
@@ -93,6 +95,7 @@ pub fn area() -> Area {
             "average_cost",
             "total_value",
             "cost",
+            "line_total",
         ])
         .events(&[
             "stock_item.created",
@@ -322,38 +325,41 @@ pub fn area() -> Area {
                 // Purchase orders.
                 .get(
                     "/api/v1/inventory/purchase-orders",
-                    READ,
+                    READ.shows(PO_MONEY),
                     api::list_purchase_orders,
                 )
                 .get(
                     "/api/v1/inventory/purchase-orders/export.csv",
-                    Need::perm("view_inventory"),
+                    Need::perm("view_inventory").shows(PO_MONEY),
                     api::export_purchase_orders,
                 )
                 .get(
                     "/api/v1/inventory/purchase-orders/{id}",
-                    READ,
+                    READ.shows(PO_MONEY),
                     api::get_purchase_order,
                 )
                 .post(
                     "/api/v1/inventory/purchase-orders",
                     Need::perm("manage_purchase_orders")
                         .token("write:inventory")
-                        .takes(TYPED),
+                        .takes(TYPED)
+                        .shows(PO_MONEY),
                     api::create_purchase_order,
                 )
                 .put(
                     "/api/v1/inventory/purchase-orders/{id}",
                     Need::perm("manage_purchase_orders")
                         .token("write:inventory")
-                        .takes(TYPED),
+                        .takes(TYPED)
+                        .shows(PO_MONEY),
                     api::update_purchase_order,
                 )
                 .patch(
                     "/api/v1/inventory/purchase-orders/{id}",
                     Need::perm("manage_purchase_orders")
                         .token("write:inventory")
-                        .takes(TYPED),
+                        .takes(TYPED)
+                        .shows(PO_MONEY),
                     api::update_purchase_order,
                 )
                 .delete(
@@ -363,17 +369,23 @@ pub fn area() -> Area {
                 )
                 .post(
                     "/api/v1/inventory/purchase-orders/{id}/receive",
-                    Need::perm("manage_purchase_orders").token("write:inventory"),
+                    Need::perm("manage_purchase_orders")
+                        .token("write:inventory")
+                        .shows(PO_MONEY),
                     api::receive_purchase_order,
                 )
                 .post(
                     "/api/v1/inventory/purchase-orders/{id}/send",
-                    Need::perm("manage_purchase_orders").token("write:inventory"),
+                    Need::perm("manage_purchase_orders")
+                        .token("write:inventory")
+                        .shows(PO_MONEY),
                     api::send_purchase_order,
                 )
                 .post(
                     "/api/v1/inventory/purchase-orders/{id}/cancel",
-                    Need::perm("manage_purchase_orders").token("write:inventory"),
+                    Need::perm("manage_purchase_orders")
+                        .token("write:inventory")
+                        .shows(PO_MONEY),
                     api::cancel_purchase_order,
                 )
                 .get(

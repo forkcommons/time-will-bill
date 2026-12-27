@@ -16,7 +16,9 @@ th,td{text-align:left;padding:.4rem .25rem;border-bottom:1px solid color-mix(in 
 .n{text-align:right;white-space:nowrap}\
 .due{font-size:1.25rem;font-weight:600}\
 .pre{white-space:pre-wrap}\
-a.button{display:inline-block;padding:.5rem 1rem;border:1px solid currentColor;border-radius:.4rem;color:inherit;text-decoration:none}";
+a.button,button.button{display:inline-block;padding:.5rem 1rem;border:1px solid currentColor;border-radius:.4rem;color:inherit;text-decoration:none;background:transparent;font:inherit;cursor:pointer}\
+.actions{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}\
+form.pay{margin:0}";
 
 fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
@@ -37,9 +39,16 @@ fn status_word(status: &str) -> &str {
     }
 }
 
-/// `decimals`: of the bill's currency. `token`: as it stands in the address.
-pub fn html(bill: &PublicBill, decimals: u32, token: &str) -> String {
+/// `decimals`: of the bill's currency. `token`: as it stands in the address. `gateways`:
+/// `(provider, name)` of each active payment gateway, one Pay button each.
+pub fn html(
+    bill: &PublicBill,
+    decimals: u32,
+    token: &str,
+    gateways: &[(String, String)],
+) -> String {
     let money = |v: Dec4| v.format(decimals).unwrap_or_else(|_| v.to_string());
+    let rate = |v: Dec4| twb_core::rate_text(v, decimals);
     let quantity = |v: Dec4| v.to_string();
     let currency = escape(&bill.currency_code);
     let lines: String = bill
@@ -50,7 +59,7 @@ pub fn html(bill: &PublicBill, decimals: u32, token: &str) -> String {
                 "<tr><td>{}</td><td class=n>{}</td><td class=n>{}</td><td class=n>{}</td></tr>",
                 escape(&l.description),
                 quantity(l.quantity),
-                money(l.unit_price),
+                rate(l.unit_price),
                 money(l.total_amount)
             )
         })
@@ -86,6 +95,26 @@ pub fn html(bill: &PublicBill, decimals: u32, token: &str) -> String {
     };
     let number = escape(&bill.number);
     let token = escape(token);
+    let payable = bill.outstanding > Dec4::ZERO
+        && !matches!(
+            bill.status.as_str(),
+            "paid" | "written_off" | "cancelled" | "draft"
+        );
+    let pay_buttons: String = if payable {
+        gateways
+            .iter()
+            .map(|(provider, name)| {
+                let provider = escape(provider);
+                let label = escape(name);
+                format!(
+                    "<form method=post action=\"/api/v1/public/bills/{token}/pay\" class=pay>\
+<input type=hidden name=provider value=\"{provider}\"><button class=button type=submit>Pay with {label}</button></form>"
+                )
+            })
+            .collect()
+    } else {
+        String::new()
+    };
     format!(
         "<!doctype html><html lang=en><head><meta charset=utf-8>\
 <meta name=viewport content=\"width=device-width,initial-scale=1\">\
@@ -93,7 +122,7 @@ pub fn html(bill: &PublicBill, decimals: u32, token: &str) -> String {
 <title>Invoice {number}</title><link rel=stylesheet href=/public/bill.css></head><body><main>\
 <p>{company}</p><h1>Invoice {number}</h1><p>{client}<br>Issued {issued} · Due {due} · {status}</p>\
 <p class=due>To pay: {outstanding} {currency}</p>\
-<p><a class=button href=\"/api/v1/public/bills/{token}/pdf\">Download PDF</a></p>\
+<p class=actions><a class=button href=\"/api/v1/public/bills/{token}/pdf\">Download PDF</a>{pay_buttons}</p>\
 <table><thead><tr><th>Description</th><th class=n>Quantity</th><th class=n>Price</th><th class=n>Amount</th></tr></thead>\
 <tbody>{lines}</tbody><tfoot>{sums}</tfoot></table>{pay}{notes}{terms}</main></body></html>",
         company = escape(&bill.company_name),

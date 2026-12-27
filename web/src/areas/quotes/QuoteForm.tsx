@@ -288,7 +288,7 @@ export function QuoteForm({ mode, quote }: { mode: "create" | "edit"; quote?: Qu
                         )}
                       </td>
                       <td data-label={t("Qty")} className="end"><Num value={line.quantity || "0"} /></td>
-                      <td data-label={t("Price")} className="end"><Money value={Number(line.unit_price) || 0} currency={mode === "edit" ? quote?.currency_code : undefined} /></td>
+                      <td data-label={t("Price")} className="end"><Money value={Number(line.unit_price) || 0} currency={mode === "edit" ? quote?.currency_code : undefined} rate /></td>
                       <td data-label={t("Actions")}>
                         <Row>
                           <Button small disabled={position === 0} title={position === 0 ? t("This is the first line") : undefined} onClick={() => move(index, -1)}>{t("Move up")}</Button>
