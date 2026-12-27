@@ -8,6 +8,7 @@ publish.workspace = true
 [dependencies]
 twb-core.workspace = true
 twb-reports = { path = "../reports" }
+twb-ownreports = { path = "../ownreports" }
 twb-salesreports = { path = "../salesreports" }
 chrono.workspace = true
 rusqlite.workspace = true

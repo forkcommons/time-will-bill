@@ -22,4 +22,5 @@ tracing.workspace = true
 twb-core = { workspace = true, features = ["testing"] }
 twb-settings = { path = "../settings" }
 twb-projects = { path = "../projects" }
+twb-ai = { path = "../ai" }
 tokio.workspace = true

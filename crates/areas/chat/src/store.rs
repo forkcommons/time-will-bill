@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::Serialize;
 use serde_json::{Value, json};
 use ts_rs::TS;
-use twb_core::rusqlite::{OptionalExtension, Row, params};
+use twb_core::rusqlite::{OptionalExtension, Row, params, params_from_iter};
 use twb_core::{Audience, Change, Dec4, Error, Instant, Reader, Result, Tx, User};
 
 use crate::render::render_message_html;
@@ -1374,6 +1374,78 @@ pub fn list_messages(
         .collect()
 }
 
+/// The old `TeamChatService.search`: messages the person may see that hold `q`. The `search`
+/// area calls this (through its chat search doors) instead of reading the chat tables itself.
+/// An admin may search a public or private channel that they are not a member of; every other
+/// person only searches their own channels. One letter gives nothing.
+pub fn search_messages(
+    r: &Reader,
+    user: &User,
+    q: &str,
+    channel_id: Option<i64>,
+    from_user: Option<i64>,
+    has_file: bool,
+    limit: i64,
+) -> Result<Vec<Message>> {
+    let q = q.trim();
+    if q.chars().count() < 2 {
+        return Ok(Vec::new());
+    }
+    let limit = clamp_limit(if limit <= 0 { 50 } else { limit });
+    let mut q_allowed =
+        r.prepare("SELECT channel_id FROM chat_channel_members WHERE user_id = ?1")?;
+    let mut allowed: Vec<i64> = q_allowed
+        .query_map([user.id], |x| x.get(0))?
+        .collect::<twb_core::rusqlite::Result<_>>()?;
+    if let Some(channel_id) = channel_id {
+        let is_member = allowed.contains(&channel_id);
+        let admin_view = if !is_member && user.is_admin {
+            let channel_type: Option<String> = r
+                .query_row(
+                    "SELECT channel_type FROM chat_channels WHERE id = ?1",
+                    [channel_id],
+                    |x| x.get(0),
+                )
+                .ok();
+            matches!(channel_type.as_deref(), Some("public" | "private"))
+        } else {
+            false
+        };
+        if !is_member && !admin_view {
+            return Ok(Vec::new());
+        }
+        allowed = vec![channel_id];
+    }
+    if allowed.is_empty() {
+        return Ok(Vec::new());
+    }
+    let placeholders = allowed.iter().map(|_| "?").collect::<Vec<_>>().join(",");
+    let mut values: Vec<twb_core::rusqlite::types::Value> =
+        allowed.into_iter().map(Into::into).collect();
+    let like = format!("%{q}%");
+    values.push(like.into());
+    let mut sql = format!(
+        "{MESSAGE_SELECT} WHERE m.channel_id IN ({placeholders}) AND m.is_deleted = 0
+           AND twb_lower(m.message) LIKE twb_lower(?)"
+    );
+    if let Some(from_user) = from_user {
+        sql.push_str(" AND m.user_id = ?");
+        values.push(from_user.into());
+    }
+    if has_file {
+        sql.push_str(" AND (m.attachment_url IS NOT NULL OR m.message_type = 'file')");
+    }
+    sql.push_str(" ORDER BY m.id DESC LIMIT ?");
+    values.push(limit.into());
+    let mut stmt = r.prepare(&sql)?;
+    let rows: Vec<MessageRow> = stmt
+        .query_map(params_from_iter(values), read_message_row)?
+        .collect::<twb_core::rusqlite::Result<_>>()?;
+    rows.iter()
+        .map(|row| serialize_message(r, row, user.id))
+        .collect()
+}
+
 pub fn list_pinned(r: &Reader, user: &User, channel_id: i64) -> Result<Vec<Message>> {
     let channel = require_channel(r, channel_id)?;
     require_view(r, user, &channel)?;
@@ -1456,6 +1528,20 @@ pub enum Posted {
     Ephemeral(Value),
 }
 
+fn check_message_ref(tx: &Tx, channel_id: i64, id: i64) -> Result<Option<i64>> {
+    let row: Option<(i64, Option<i64>, bool)> = tx
+        .query_row(
+            "SELECT channel_id, thread_root_id, is_deleted FROM chat_messages WHERE id = ?1",
+            [id],
+            |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?)),
+        )
+        .optional()?;
+    match row {
+        Some((found_channel, root, false)) if found_channel == channel_id => Ok(root),
+        _ => Err(Error::not_found("Message not found")),
+    }
+}
+
 pub fn post_message(tx: &Tx, sender: &User, channel_id: i64, input: NewMessage) -> Result<Posted> {
     let channel = require_channel(tx, channel_id)?;
     require_post(tx, sender, &channel)?;
@@ -1464,6 +1550,19 @@ pub fn post_message(tx: &Tx, sender: &User, channel_id: i64, input: NewMessage) 
         && let Some(reply) = handle_slash_command(tx, sender, &channel, &text)?
     {
         return Ok(reply);
+    }
+    let reply_to = input.reply_to_id;
+    let thread_root = input.thread_root_id;
+    if let Some(id) = reply_to {
+        check_message_ref(tx, channel_id, id)?;
+    }
+    if let Some(id) = thread_root
+        && check_message_ref(tx, channel_id, id)?.is_some()
+    {
+        return Err(Error::field(
+            "thread_root_id",
+            "A thread root must be a main message.",
+        ));
     }
     let mut attachment_url = input.attachment_url;
     let mut attachment_filename = input.attachment_filename;
@@ -1515,8 +1614,8 @@ pub fn post_message(tx: &Tx, sender: &User, channel_id: i64, input: NewMessage) 
             attachment_url,
             attachment_filename,
             attachment_size,
-            input.reply_to_id,
-            input.thread_root_id,
+            reply_to,
+            thread_root,
             if mentions.is_empty() {
                 None
             } else {
@@ -1547,7 +1646,7 @@ pub fn post_message(tx: &Tx, sender: &User, channel_id: i64, input: NewMessage) 
         "UPDATE chat_channels SET updated_at = ?1, last_message_at = ?1 WHERE id = ?2",
         params![now, channel_id],
     )?;
-    if let Some(root_id) = input.thread_root_id {
+    if let Some(root_id) = thread_root {
         tx.execute(
             "UPDATE chat_messages SET reply_count = coalesce(reply_count, 0) + 1,
                  last_reply_at = ?1, updated_at = ?1 WHERE id = ?2",
@@ -2172,10 +2271,7 @@ pub fn heartbeat(tx: &Tx, user: &User) -> Result<()> {
         )
         .optional()?;
     let _ = before.is_some();
-    tx.execute(
-        "UPDATE users SET last_seen_at = ?1 WHERE id = ?2",
-        params![now, user.id],
-    )?;
+    twb_users::store::touch_last_seen(tx, user.id, now)?;
     {
         let peers: Vec<i64> = {
             let mut q = tx.prepare(

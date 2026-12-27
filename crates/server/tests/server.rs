@@ -976,6 +976,142 @@ fn restore_refuses_while_a_server_uses_the_folder() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
+#[twb_core::tokio::test]
+async fn deleting_a_project_clears_its_rows_in_the_areas_that_own_them() {
+    use twb_core::rusqlite::{OptionalExtension, params};
+    use twb_core::serde_json::json;
+
+    let app = TestApp::new(twb_server::areas()).await;
+    let admin = app.admin().await;
+    let client_id = app
+        .write(|tx| {
+            let now = tx.now();
+            tx.execute(
+                "INSERT INTO clients (name, billable, status, created_at, updated_at)
+                 VALUES ('Harbour', 1, 'active', ?1, ?1)",
+                [now],
+            )?;
+            Ok(tx.last_insert_rowid())
+        })
+        .await;
+    let created = admin
+        .post(
+            "/api/v1/projects",
+            json!({"name": "Harbour lease", "client_id": client_id}),
+        )
+        .await;
+    assert_eq!(created.status, 201, "{}", created.json);
+    let project_id = created.json["project"]["id"].as_i64().unwrap();
+
+    // The chat area made the project channel when the project was created.
+    let channel_project: Option<i64> = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT project_id FROM chat_channels WHERE project_id = ?1",
+                [project_id],
+                |x| x.get(0),
+            )
+            .optional()?
+            .flatten())
+        })
+        .await;
+    assert_eq!(channel_project, Some(project_id));
+
+    // A task and its copy: the tasks area copies its own rows in the project copy transaction.
+    let task = admin
+        .post(
+            "/api/v1/tasks",
+            json!({"name": "Design", "project_id": project_id}),
+        )
+        .await;
+    assert_eq!(task.status, 201, "{}", task.json);
+    let copy = admin
+        .post(
+            &format!("/api/v1/projects/{project_id}/duplicate"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(copy.status, 201, "{}", copy.json);
+    let copy_id = copy.json["project"]["id"].as_i64().unwrap();
+    let copied_tasks: i64 = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT count(*) FROM tasks WHERE project_id = ?1 AND name = 'Design'",
+                [copy_id],
+                |x| x.get(0),
+            )?)
+        })
+        .await;
+    assert_eq!(copied_tasks, 1);
+
+    // A milestone on the project, and a bill that points at it.
+    let milestone = admin
+        .post(
+            &format!("/api/v1/projects/{project_id}/milestones"),
+            json!({"name": "Stage 1"}),
+        )
+        .await;
+    assert_eq!(milestone.status, 201, "{}", milestone.json);
+    let invoice_id = app
+        .write(move |tx| {
+            let now = tx.now();
+            tx.execute(
+                "INSERT INTO invoices (invoice_number, client_name, client_id, project_id,
+                     issue_date, due_date, status, created_by, created_at, updated_at)
+                 VALUES ('INV-1', 'Harbour', ?1, ?2, '2026-03-01', '2026-03-31', 'draft', 1, ?3, ?3)",
+                params![client_id, project_id, now],
+            )?;
+            Ok(tx.last_insert_rowid())
+        })
+        .await;
+
+    let deleted = admin
+        .post(&format!("/api/v1/projects/{project_id}/delete"), json!({}))
+        .await;
+    assert_eq!(deleted.status, 200, "{}", deleted.json);
+
+    // The tasks and milestones went with the project through the tasks area.
+    let (tasks, milestones): (i64, i64) = app
+        .read(move |r| {
+            Ok((
+                r.query_row(
+                    "SELECT count(*) FROM tasks WHERE project_id = ?1",
+                    [project_id],
+                    |x| x.get(0),
+                )?,
+                r.query_row(
+                    "SELECT count(*) FROM milestones WHERE project_id = ?1",
+                    [project_id],
+                    |x| x.get(0),
+                )?,
+            ))
+        })
+        .await;
+    assert_eq!((tasks, milestones), (0, 0));
+    // The channel still exists, cleared of its project.
+    let channel_project: Option<i64> = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT project_id FROM chat_channels WHERE name = 'harbour-lease'",
+                [],
+                |x| x.get::<_, Option<i64>>(0),
+            )?)
+        })
+        .await;
+    assert_eq!(channel_project, None);
+    // The bill keeps its row and its project link is cleared.
+    let invoice_project: Option<i64> = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT project_id FROM invoices WHERE id = ?1",
+                [invoice_id],
+                |x| x.get(0),
+            )?)
+        })
+        .await;
+    assert_eq!(invoice_project, None);
+}
+
 /// Closed unless opened: a client session is refused with 403 by every door of the program except
 /// the client doors (`Need::client()` / marked open to clients) and sign-out.
 #[tokio::test]

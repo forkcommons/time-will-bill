@@ -7,7 +7,6 @@ use twb_core::axum::body::to_bytes;
 use twb_core::axum::extract::{FromRequest, Multipart, Request};
 use twb_core::axum::http::StatusCode;
 use twb_core::axum::response::Response;
-use twb_core::rusqlite::OptionalExtension;
 use twb_core::serde_json::Value;
 use twb_core::web::Upload;
 use twb_core::{Ctx, Error, Json, Path, Query, Result};
@@ -121,8 +120,13 @@ pub async fn restore_existing(
     ))
 }
 
+/// How old a sign-in may be for the secret key download of an office with company sign-in only.
+const SECRET_KEY_FRESH_SIGN_IN_SECONDS: i64 = 300;
+
 /// `POST /api/v1/backups/secret-key`: an administrator downloads `secret.key` after typing the
-/// password again. Keep it in another place: a backup holds only its fingerprint.
+/// local password again. For an office with company sign-in only (or a person without a local
+/// password) a fresh sign-in takes the place of the password. Keep the key in another place: a
+/// backup holds only its fingerprint.
 pub async fn secret_key(c: Ctx, Json(input): Json<Value>) -> Result<Json<Value>> {
     let user = c.user()?;
     let id = user.id;
@@ -131,24 +135,42 @@ pub async fn secret_key(c: Ctx, Json(input): Json<Value>) -> Result<Json<Value>>
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_owned();
-    let hash: Option<String> = c
+    let (hash, provider, local_allowed) = c
         .read(move |r| {
-            Ok(
-                r.query_row("SELECT password_hash FROM users WHERE id = ?1", [id], |x| {
-                    x.get(0)
-                })
-                .optional()?
-                .flatten(),
-            )
+            let (hash, provider): (Option<String>, String) = r.query_row(
+                "SELECT password_hash, auth_provider FROM users WHERE id = ?1",
+                [id],
+                |x| Ok((x.get(0)?, x.get(1)?)),
+            )?;
+            Ok((
+                hash,
+                provider,
+                twb_core::settings::local_password_allowed(r)?,
+            ))
         })
         .await?;
-    let ok = twb_core::tokio::task::spawn_blocking(move || {
-        twb_core::auth::verify_password(&password, hash.as_deref())
-    })
-    .await
-    .map_err(Error::internal)?;
-    if !ok {
-        return Err(Error::field("password", "The password is not right."));
+    let use_password =
+        local_allowed && provider == "local" && hash.as_deref().is_some_and(|h| !h.is_empty());
+    if use_password {
+        let ok = twb_core::tokio::task::spawn_blocking(move || {
+            twb_core::auth::verify_password(&password, hash.as_deref())
+        })
+        .await
+        .map_err(Error::internal)?;
+        if !ok {
+            return Err(Error::field("password", "The password is not right."));
+        }
+    } else {
+        let fresh = c.session_created_at.is_some_and(|started| {
+            c.app.now().seconds_since(started) <= SECRET_KEY_FRESH_SIGN_IN_SECONDS
+        });
+        if !fresh {
+            return Err(Error::new(
+                StatusCode::FORBIDDEN,
+                "fresh_sign_in_required",
+                "Sign out and sign in again through your company sign-in, then download secret.key right away.",
+            ));
+        }
     }
     let path = c.app.data_dir().join("secret.key");
     let bytes = std::fs::read(&path)

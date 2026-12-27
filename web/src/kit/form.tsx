@@ -10,6 +10,7 @@ import { Dialog } from "./overlay.tsx";
 import { MentionTextarea } from "./mentions.tsx";
 import { RichTextInput } from "./richtext.tsx";
 import { t } from "./t.ts";
+import { HelpBox, HelpTip, type HelpTopic } from "./tips.tsx";
 import { Button, cx, ErrorBox } from "./ui.tsx";
 
 export type FieldType =
@@ -23,6 +24,10 @@ export interface Field {
   type: FieldType;
   required?: boolean;
   help?: string;
+  /** A short help tip next to the field label. Already translated with t(). */
+  tip?: string;
+  /** A help box next to the field label: a title and short help points. Already translated. */
+  helpBox?: HelpTopic;
   placeholder?: string;
   /** choice and multi. */
   options?: Option[];
@@ -344,6 +349,12 @@ export function Form({ fields, values, onSubmit, submitLabel, cancelLabel, onCan
                 <input type="checkbox" role="switch" id={id} checked={state[field.name] as boolean} aria-describedby={field.help ? `${id}-help` : undefined} onChange={(e) => set(field.name, e.target.checked)} />
                 <span>{field.label}</span>
               </label>
+              {(field.tip || field.helpBox) && (
+                <span className="row">
+                  {field.tip && <HelpTip text={field.tip} label={t("Help about {label}", { label: field.label })} />}
+                  {field.helpBox && <HelpBox title={field.helpBox.title} points={field.helpBox.points} label={t("Help about {label}", { label: field.label })} />}
+                </span>
+              )}
               {help}
               {problem}
             </div>
@@ -351,10 +362,14 @@ export function Form({ fields, values, onSubmit, submitLabel, cancelLabel, onCan
         }
         return (
           <div key={field.name} className={cx("field", errors[field.name] && "invalid")}>
-            <label htmlFor={id} id={`${id}-label`}>
-              {field.label}
-              {field.required && <span className="required" aria-hidden="true"> *</span>}
-            </label>
+            <div className="label-row">
+              <label htmlFor={id} id={`${id}-label`}>
+                {field.label}
+                {field.required && <span className="required" aria-hidden="true"> *</span>}
+              </label>
+              {field.tip && <HelpTip text={field.tip} label={t("Help about {label}", { label: field.label })} />}
+              {field.helpBox && <HelpBox title={field.helpBox.title} points={field.helpBox.points} label={t("Help about {label}", { label: field.label })} />}
+            </div>
             {control(field, id)}
             {field.presets && (
               <div className="row presets">

@@ -9,17 +9,23 @@ import {
   Data,
   Dialog,
   ErrorBox,
-  Form,
   LinkButton,
   Loading,
   PageHead,
   Stack,
   t,
   useToast,
-  type Field,
-  type Values,
 } from "../../kit";
-import { actionLabel, actionTypes, asObjects, conditionText, triggerLabel, triggerTypes, V1, WORKFLOWS } from "./parts.tsx";
+import { actionLabel, asObjects, triggerLabel, triggerTypes, V1, WORKFLOWS } from "./parts.tsx";
+import {
+  ActionEditor,
+  actionPlain,
+  ConditionRowEditor,
+  conditionPlain,
+  RuleTry,
+  ruleProblems,
+  ruleSentence,
+} from "./RuleEditor.tsx";
 import type { Rule } from "./types/index.ts";
 import type { JsonValue } from "./types/serde_json/JsonValue.ts";
 
@@ -31,18 +37,6 @@ interface Position {
 const NODE_W = 208;
 const GAP_X = 220;
 const GAP_Y = 120;
-
-const operators = [
-  "==",
-  "!=",
-  ">",
-  ">=",
-  "<",
-  "<=",
-  "in",
-  "not_in",
-  "contains",
-];
 
 export default function WorkflowBuilder() {
   const { id = "" } = useParams();
@@ -58,6 +52,9 @@ export default function WorkflowBuilder() {
   const [actions, setActions] = useState<Record<string, JsonValue>[]>([]);
   const [positions, setPositions] = useState<Record<string, Position>>({});
   const [addingCondition, setAddingCondition] = useState(false);
+  const [draftCondition, setDraftCondition] = useState<JsonValue>({ field: "", operator: "==", value: "" });
+  const [editingCondition, setEditingCondition] = useState<number | null>(null);
+  const [editingAction, setEditingAction] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [loadError, setLoadError] = useState<unknown>(null);
@@ -131,8 +128,9 @@ export default function WorkflowBuilder() {
   };
 
   const save = async () => {
-    if (!triggerType) {
-      setStatus({ ok: false, text: t("Choose a trigger before saving.") });
+    const problems = ruleProblems(triggerType, conditions, actions);
+    if (problems.length) {
+      setStatus({ ok: false, text: problems.join(" ") });
       return;
     }
     setSaving(true);
@@ -165,8 +163,16 @@ export default function WorkflowBuilder() {
   actions.forEach((_, index) => chain.push(`act-${index}`));
   const maxY = Math.max(40, ...chain.map((nodeId) => merged[nodeId]?.y ?? 40));
   const canvasHeight = maxY + 200;
+  const conditionList: JsonValue[] = conditions;
+  const actionList: JsonValue[] = actions;
 
-  const node = (nodeId: string, kind: "trigger" | "condition" | "action", title: string, subtitle: string) => {
+  const node = (
+    nodeId: string,
+    kind: "trigger" | "condition" | "action",
+    title: string,
+    subtitle: string,
+    onEdit?: () => void,
+  ) => {
     const pos = merged[nodeId] ?? { x: 40, y: 40 };
     const kindLabel = kind === "trigger" ? t("Trigger") : kind === "condition" ? t("Condition") : t("Action");
     return (
@@ -200,33 +206,30 @@ export default function WorkflowBuilder() {
         </div>
         {subtitle && (
           <div className="muted" style={{ overflowWrap: "anywhere" }}>
-            <Data>{subtitle}</Data>
+            {subtitle}
+          </div>
+        )}
+        {onEdit && (
+          <div style={{ marginTop: "0.3rem" }}>
+            <button type="button" className="link-btn" onClick={onEdit}>
+              {t("Edit")}
+            </button>
           </div>
         )}
       </div>
     );
   };
 
-  const conditionFields: Field[] = [
-    { name: "field", label: t("Field"), type: "text", required: true, placeholder: "status" },
-    {
-      name: "operator",
-      label: t("Operator"),
-      type: "choice",
-      required: true,
-      options: operators.map((op) => ({ value: op, label: op })),
-    },
-    { name: "value", label: t("Value"), type: "text", placeholder: "done" },
-  ];
-  const addCondition = (values: Values) => {
-    setConditions((list) => [
-      ...list,
-      {
-        field: String(values.field ?? ""),
-        operator: String(values.operator ?? "=="),
-        value: String(values.value ?? ""),
-      },
-    ]);
+  const draftIsObject = (value: JsonValue): value is Record<string, JsonValue> =>
+    typeof value === "object" && value !== null && !Array.isArray(value);
+
+  const addCondition = () => {
+    if (!draftIsObject(draftCondition) || typeof draftCondition.field !== "string" || !draftCondition.field.trim()) {
+      setStatus({ ok: false, text: t("Choose a field and a comparison.") });
+      return;
+    }
+    setConditions((list) => [...list, draftCondition]);
+    setStatus(null);
     setAddingCondition(false);
   };
 
@@ -246,6 +249,12 @@ export default function WorkflowBuilder() {
           </>
         }
       />
+      <Card title={t("What this step will do")}>
+        <Stack gap="small">
+          <p>{ruleSentence(triggerType, conditionList, actionList)}</p>
+          <RuleTry trigger={triggerType} conditions={conditionList} actions={actionList} />
+        </Stack>
+      </Card>
       <div className="grid" style={{ alignItems: "start" }}>
         <Card title={t("Trigger")}>
           <Stack gap="small">
@@ -258,12 +267,32 @@ export default function WorkflowBuilder() {
         </Card>
         <Card title={t("Actions")}>
           <Stack gap="small">
-            {actionTypes().map((option) => (
-              <Button key={option.value} small onClick={() => setActions((list) => [...list, { type: String(option.value) }])}>
-                {option.label}
-              </Button>
-            ))}
-            <Button small onClick={() => setAddingCondition(true)}>
+            <select
+              aria-label={t("Add an action")}
+              value=""
+              onChange={(event) => {
+                if (!event.target.value) return;
+                setActions((list) => [...list, { type: event.target.value }]);
+                setStatus(null);
+              }}
+            >
+              <option value="">{t("Add an action")}</option>
+              {[
+                "log_time",
+                "send_notification",
+                "update_status",
+                "assign_task",
+                "create_task",
+                "update_project",
+                "send_email",
+                "webhook",
+              ].map((value) => (
+                <option key={value} value={value}>
+                  {actionLabel(value) ?? value}
+                </option>
+              ))}
+            </select>
+            <Button small onClick={() => { setDraftCondition({ field: "", operator: "==", value: "" }); setAddingCondition(true); }}>
               {t("Add Condition")}
             </Button>
           </Stack>
@@ -303,19 +332,21 @@ export default function WorkflowBuilder() {
                 );
               })}
             </svg>
-            {triggerType &&
-              node("trigger", "trigger", triggerLabel(triggerType) ?? triggerType, triggerType)}
+            {triggerType && node("trigger", "trigger", triggerLabel(triggerType) ?? triggerType, triggerType)}
             {conditions.map((condition, index) =>
               node(
                 `cond-${index}`,
                 "condition",
-                conditionText(condition),
+                conditionPlain(condition, triggerType),
                 "",
+                () => setEditingCondition(index),
               ),
             )}
             {actions.map((action, index) => {
               const type = typeof action.type === "string" ? action.type : "action";
-              return node(`act-${index}`, "action", actionLabel(type) ?? type, type);
+              return node(`act-${index}`, "action", actionLabel(type) ?? type, actionPlain(action, triggerType), () =>
+                setEditingAction(index),
+              );
             })}
           </div>
         </div>
@@ -326,16 +357,42 @@ export default function WorkflowBuilder() {
         )}
         <ErrorBox error={loadError} />
       </Card>
-      <Dialog open={addingCondition} title={t("Add Condition")} onClose={() => setAddingCondition(false)}>
-        <Form
-          noGuard
-          fields={conditionFields}
-          values={{ operator: "==" }}
-          submitLabel={t("Add Condition")}
-          cancelLabel={t("Cancel")}
-          onCancel={() => setAddingCondition(false)}
-          onSubmit={addCondition}
-        />
+      <Dialog
+        open={addingCondition}
+        title={t("Add Condition")}
+        onClose={() => setAddingCondition(false)}
+        actions={
+          <>
+            <Button onClick={() => setAddingCondition(false)}>{t("Cancel")}</Button>
+            <Button variant="primary" onClick={addCondition}>{t("Add Condition")}</Button>
+          </>
+        }
+      >
+        <ConditionRowEditor condition={draftCondition} trigger={triggerType} onChange={setDraftCondition} />
+      </Dialog>
+      <Dialog open={editingCondition !== null} title={t("Edit Condition")} onClose={() => setEditingCondition(null)}>
+        {editingCondition !== null && (
+          <ConditionRowEditor
+            condition={conditions[editingCondition]!}
+            trigger={triggerType}
+            onChange={(next) => {
+              if (!draftIsObject(next)) return;
+              setConditions((list) => list.map((item, index) => (index === editingCondition ? next : item)));
+            }}
+          />
+        )}
+      </Dialog>
+      <Dialog open={editingAction !== null} title={t("Edit Action")} onClose={() => setEditingAction(null)} wide>
+        {editingAction !== null && (
+          <ActionEditor
+            action={actions[editingAction]!}
+            trigger={triggerType}
+            onChange={(next) => {
+              if (!draftIsObject(next)) return;
+              setActions((list) => list.map((item, index) => (index === editingAction ? next : item)));
+            }}
+          />
+        )}
       </Dialog>
     </Stack>
   );

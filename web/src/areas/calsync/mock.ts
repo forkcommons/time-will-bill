@@ -28,6 +28,8 @@ function settings(over: Partial<SyncSettings> = {}): SyncSettings {
     server_url: null,
     calendar_url: null,
     verify_ssl: true,
+    trusted_cert_fingerprint: null,
+    trusted_cert_address: null,
     feed_url: null,
     file_name: null,
     file_path: null,
@@ -333,6 +335,29 @@ export function mock(): MockRoute[] {
       integrations = [...integrations, made];
       return ok({ integration: made });
     }],
+    ["GET", "/api/v1/calendar-integrations/:id/certificate", ({ params }) => {
+      const integration = findIntegration(params.id);
+      if (!integration) return missingIntegration();
+      const address = "mail.example.test:443";
+      const fingerprint = "AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99";
+      return ok({
+        address,
+        fingerprint,
+        trusted_fingerprint:
+          integration.sync_settings.trusted_cert_address === address
+            ? integration.sync_settings.trusted_cert_fingerprint
+            : null,
+      });
+    }],
+    ["POST", "/api/v1/calendar-integrations/:id/trust-certificate", ({ params, body }) => {
+      const integration = findIntegration(params.id);
+      if (!integration) return missingIntegration();
+      const fingerprint = String((body as { fingerprint?: string } | null)?.fingerprint ?? "");
+      const address = "mail.example.test:443";
+      integration.sync_settings.trusted_cert_fingerprint = fingerprint.replace(/:/g, "").toLowerCase();
+      integration.sync_settings.trusted_cert_address = address;
+      return ok({ integration, address, fingerprint });
+    }],
     ["GET", "/api/v1/calendar-integrations/:id", ({ params }) => {
       const integration = findIntegration(params.id);
       if (!integration) return missingIntegration();
@@ -417,15 +442,18 @@ export function mock(): MockRoute[] {
       );
       return ok(paged(all, query));
     }],
-    ["POST", "/api/v1/calendar-proposals/accept-all", () => {
+    ["POST", "/api/v1/calendar-proposals/accept-all", ({ body }) => {
+      const raw = (body as { integration_id?: number | string | null } | null)?.integration_id;
+      const integrationId = raw === undefined || raw === null || raw === "" ? null : Number(raw);
       const ids: number[] = [];
       for (const proposal of proposals) {
         if (proposal.status !== "proposed") continue;
+        if (integrationId !== null && proposal.integration_id !== integrationId) continue;
         proposal.status = "accepted";
         proposal.time_entry_id = nextEntryId++;
         ids.push(proposal.time_entry_id);
       }
-      const result: AcceptAllResult = { accepted: ids.length, time_entry_ids: ids };
+      const result: AcceptAllResult = { accepted: ids.length, time_entry_ids: ids, integration_id: integrationId };
       return ok(result);
     }],
     ["POST", "/api/v1/calendar-proposals/:id/accept", ({ params }) => {

@@ -14,6 +14,7 @@ use twb_core::{Area, Need};
 
 pub fn area() -> Area {
     Area::new("ai")
+        .ai(llm::hook())
         .settings_page(
             "ai",
             &[
@@ -40,6 +41,12 @@ pub fn area() -> Area {
                 api::v1_context_preview,
             )
             .post("/api/ai/test", Need::admin_or("manage_settings"), api::test)
+            .post("/api/ai/chat", Need::signed_in(), api::ai_chat)
+            .post(
+                "/api/v1/ai/chat",
+                Need::signed_in().token("write:ai"),
+                api::ai_chat_v1,
+            )
             .post(
                 "/api/ai/actions/confirm",
                 Need::signed_in(),

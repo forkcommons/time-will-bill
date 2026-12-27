@@ -14,8 +14,9 @@ const READ: Need = Need::signed_in()
 const WRITE: Need = Need::signed_in()
     .module("custom_reports")
     .token("write:reports");
-const PUBLIC: Need =
-    Need::public("a shared report link opens without sign-in").module("custom_reports");
+const PUBLIC: Need = Need::public("a shared report link opens without sign-in")
+    .module("custom_reports")
+    .without_session();
 
 pub fn area() -> Area {
     Area::new("ownreports")

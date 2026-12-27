@@ -445,6 +445,17 @@ pub fn touch(tx: &Tx, id: i64) -> Result<()> {
     Ok(())
 }
 
+/// The bills keep their numbers and lines when their project is deleted; their `project_id` is
+/// cleared first (the old project delete did this). The `projects` area calls it inside its own
+/// transaction through the registry `ProjectDelete` hook.
+pub fn detach_project(tx: &Tx, project_id: i64) -> Result<()> {
+    tx.execute(
+        "UPDATE invoices SET project_id = NULL, updated_at = ?1 WHERE project_id = ?2",
+        params![tx.now(), project_id],
+    )?;
+    Ok(())
+}
+
 /// Only a draft takes changes to its lines.
 pub fn require_draft(inv: &Invoice) -> Result<()> {
     if inv.is_draft() {

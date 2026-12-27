@@ -229,7 +229,7 @@ pub async fn read_receipt(
         },
         {"role": "user", "content": user_content},
     ]);
-    let content = llm::chat_completion(c, &cfg, &messages, 900).await?;
+    let content = llm::chat_completion(&c.app, &cfg, &messages, 900).await?;
     let mut data = parse_reply(&content);
     if data.raw_text.is_empty() {
         data.raw_text = raw_input;

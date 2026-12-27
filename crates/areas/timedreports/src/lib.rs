@@ -4,7 +4,7 @@
 //! `salesreports`.
 //!
 //! Tables it writes: `report_email_schedules` and `timed_report_job_runs`. It reads saved views
-//! from `saved_report_views` (area `ownreports`, still empty) with SQL.
+//! through the public functions of `ownreports`.
 
 pub mod api;
 pub mod emails;

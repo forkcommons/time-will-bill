@@ -1,6 +1,6 @@
 id,where,note
 F12906,route:GET /api/gantt/data;test:twb-gantt::the_chart_has_the_projects_and_tasks_with_their_dates_progress_and_colors;test:twb-gantt::the_range_clamps_the_bars_and_bad_dates_are_refused,
-F12907,route:GET /api/v1/gantt;test:twb-gantt::the_api_key_needs_read_projects,
+F12907,route:GET /api/v1/gantt;test:twb-gantt::the_api_key_needs_read_projects;test:twb-gantt::the_gantt_key_door_takes_read_projects_or_read_tasks,read:projects or read:tasks
 F12908,route:GET /api/gantt/data;test:twb-gantt::the_range_clamps_the_bars_and_bad_dates_are_refused,
 F12909,route:GET /api/gantt/data;screen:/gantt;test:twb-gantt::a_project_filter_shows_only_that_project_and_its_tasks,
 F12910,route:GET /api/v1/gantt;test:twb-gantt::the_range_clamps_the_bars_and_bad_dates_are_refused,

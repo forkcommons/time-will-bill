@@ -4,6 +4,7 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { mockFetch } from "../../../mock/handle.ts";
 import { ToastProvider } from "../../kit";
+import { MeContext, type Me } from "../../kit/me.ts";
 import List from "./List.tsx";
 import Detail from "./Detail.tsx";
 import CaldavSetup from "./CaldavSetup.tsx";
@@ -16,14 +17,23 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const admin: Me = {
+  user: { id: 1, username: "admin", name: "Admin", is_admin: true },
+  permissions: ["manage_settings", "see_prices"],
+  modules: ["calendar"],
+  settings: {},
+};
+
 function show(element: React.ReactNode, path = "*", url = "/") {
   vi.stubGlobal("fetch", mockFetch(mock()));
   const router = createMemoryRouter([{ path, element }], { initialEntries: [url] });
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <ToastProvider>
-        <RouterProvider router={router} />
-      </ToastProvider>
+      <MeContext.Provider value={admin}>
+        <ToastProvider>
+          <RouterProvider router={router} />
+        </ToastProvider>
+      </MeContext.Provider>
     </QueryClientProvider>,
   );
 }
@@ -82,4 +92,16 @@ it("accepts and dismisses proposed hours", async () => {
   await waitFor(() => expect(screen.getAllByRole("button", { name: "Accept" }).length).toBe(1));
   fireEvent.click(screen.getByRole("button", { name: "Accept all" }));
   await waitFor(() => expect(screen.queryAllByRole("button", { name: "Accept" }).length).toBe(0));
+});
+
+it("shows the server certificate fingerprint and lets an administrator approve it", async () => {
+  show(<CaldavSetup />);
+  expect(await screen.findByText("CalDAV Calendar Setup")).toBeTruthy();
+  expect(await screen.findByText("Server certificate")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Show certificate fingerprint" }));
+  expect(await screen.findByText("AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99")).toBeTruthy();
+  expect(screen.getByText("mail.example.test:443")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Trust this certificate" }));
+  expect(await screen.findByText("The certificate is approved for this server.")).toBeTruthy();
+  expect(await screen.findByText("This certificate is approved.")).toBeTruthy();
 });

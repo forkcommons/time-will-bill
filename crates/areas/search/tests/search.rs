@@ -519,7 +519,7 @@ async fn team_chat_search_returns_only_messages_of_my_channels() {
         first["message_html"]
             .as_str()
             .unwrap()
-            .contains("<span class=\"chat-mention\">@bob</span>"),
+            .contains("<span class=\"chat-mention\" data-username=\"bob\">@bob</span>"),
         "{}",
         first["message_html"]
     );

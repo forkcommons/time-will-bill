@@ -1,7 +1,9 @@
 //! The doors of workflows: the old `/api/workflows` JSON API, the old `/api/v1/workflows`
 //! templates and run history, and the clean `/api/v1/` doors that the screens use.
 
+use serde::Serialize;
 use serde_json::{Map, Value, json};
+use ts_rs::TS;
 use twb_core::axum::http::StatusCode;
 use twb_core::{Ctx, Error, Json, Path, Query, Result};
 
@@ -286,6 +288,75 @@ pub async fn api_test(
     };
     let result = engine::execute_rule(&c.app, &rule, &event).await;
     Ok(Json(safe_test_payload(&result)))
+}
+
+/// One action that would run in a dry try.
+#[derive(Debug, Clone, Serialize, TS)]
+pub struct TryAction {
+    #[serde(rename = "type")]
+    #[ts(rename = "type")]
+    pub kind: String,
+    pub label: String,
+}
+
+/// The answer of a dry try: what would happen, without changing anything.
+#[derive(Debug, Clone, Serialize, TS)]
+pub struct TryReply {
+    pub ok: bool,
+    pub matched: bool,
+    pub error: Option<String>,
+    pub actions: Vec<TryAction>,
+}
+
+/// `POST /api/v1/workflows/try`: checks the conditions of a draft rule against example values
+/// and lists the actions that would run. It reads nothing and writes nothing.
+pub async fn try_rule(c: Ctx, Json(body): Json<Value>) -> Result<Json<TryReply>> {
+    c.user()?;
+    let data = object(body);
+    let trigger_type = data
+        .get("trigger_type")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or("");
+    if trigger_type.is_empty() {
+        return Err(Error::field("trigger_type", "Choose a trigger"));
+    }
+    let conditions = rules::list_field(data.get("trigger_conditions"), "trigger_conditions")?;
+    let actions = rules::list_field(data.get("actions"), "actions")?;
+    let event_data = match data.get("data") {
+        None | Some(Value::Null) => json!({}),
+        Some(Value::Object(map)) => Value::Object(map.clone()),
+        Some(_) => {
+            return Err(Error::field(
+                "data",
+                "The example values must be a set of fields.",
+            ));
+        }
+    };
+    let (matched, error) = match rules::evaluate_conditions(&conditions, &event_data) {
+        Ok(matched) => (matched, None),
+        Err(problem) => (false, Some(problem.message)),
+    };
+    let mut list = Vec::new();
+    if matched {
+        for action in actions.as_array().cloned().unwrap_or_default() {
+            let kind = action
+                .get("type")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned();
+            let label = rules::action_label(&kind)
+                .map(str::to_owned)
+                .unwrap_or_else(|| kind.clone());
+            list.push(TryAction { kind, label });
+        }
+    }
+    Ok(Json(TryReply {
+        ok: error.is_none(),
+        matched,
+        error,
+        actions: list,
+    }))
 }
 
 // ==================== Templates and run history (old /api/v1/workflows) ====================

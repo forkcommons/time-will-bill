@@ -162,6 +162,11 @@ pub struct SyncSettings {
     pub server_url: Option<String>,
     pub calendar_url: Option<String>,
     pub verify_ssl: bool,
+    /// SHA-256 (64 lowercase hex) of the server certificate that an administrator approved for
+    /// this connection's server address. `None`: the certificate is checked the normal way.
+    pub trusted_cert_fingerprint: Option<String>,
+    /// `host:port` the approved certificate belongs to. A pin is never used for another address.
+    pub trusted_cert_address: Option<String>,
     pub feed_url: Option<String>,
     pub file_name: Option<String>,
     pub file_path: Option<String>,
@@ -192,6 +197,8 @@ impl SyncSettings {
             server_url: None,
             calendar_url: None,
             verify_ssl: true,
+            trusted_cert_fingerprint: None,
+            trusted_cert_address: None,
             feed_url: None,
             file_name: None,
             file_path: None,
@@ -252,6 +259,14 @@ impl SyncSettings {
         if let Some(v) = b("verify_ssl") {
             out.verify_ssl = v;
         }
+        if let Some(v) =
+            s("trusted_cert_fingerprint").and_then(|v| twb_core::http::normalize_fingerprint(&v))
+        {
+            out.trusted_cert_fingerprint = Some(v);
+        }
+        if let Some(v) = s("trusted_cert_address") {
+            out.trusted_cert_address = Some(v.to_ascii_lowercase());
+        }
         out
     }
 
@@ -268,6 +283,8 @@ impl SyncSettings {
             "server_url": self.server_url,
             "calendar_url": self.calendar_url,
             "verify_ssl": self.verify_ssl,
+            "trusted_cert_fingerprint": self.trusted_cert_fingerprint,
+            "trusted_cert_address": self.trusted_cert_address,
             "feed_url": self.feed_url,
             "file_name": self.file_name,
             "file_path": self.file_path,
@@ -426,8 +443,33 @@ pub fn apply_settings(
     if next.calendar_id.as_deref() == Some("") {
         next.calendar_id = defaults.calendar_id.clone();
     }
+    if next.caldav_address() != old.caldav_address() {
+        next.trusted_cert_fingerprint = None;
+        next.trusted_cert_address = None;
+    }
     check_urls(&next, provider, allow_private)?;
     Ok(next)
+}
+
+/// The `host:port` of the CalDAV server address of these settings, lowercase.
+pub fn address_key(url: &str) -> Option<String> {
+    let parsed = url::Url::parse(url.trim()).ok()?;
+    let host = parsed.host_str()?.to_ascii_lowercase();
+    if host.is_empty() {
+        return None;
+    }
+    let port = parsed.port_or_known_default().unwrap_or(443);
+    Some(format!("{host}:{port}"))
+}
+
+impl SyncSettings {
+    /// The `host:port` a CalDAV certificate approval belongs to.
+    pub fn caldav_address(&self) -> Option<String> {
+        self.server_url
+            .as_deref()
+            .or(self.calendar_url.as_deref())
+            .and_then(address_key)
+    }
 }
 
 /// Checks a server, calendar or feed address the way the old setup page did.

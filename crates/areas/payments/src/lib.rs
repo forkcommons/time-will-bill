@@ -30,6 +30,7 @@ const fn analytics() -> Need {
 
 pub fn area() -> Area {
     Area::new("payments")
+        .price_keys(TYPED)
         .module("payments")
         .price_keys(&["gateway_fee", "net_amount", "total_fees", "total_net"])
         .settings(&[

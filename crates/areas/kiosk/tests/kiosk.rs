@@ -813,3 +813,111 @@ async fn kiosk_sign_in_lists_people_checks_the_password_and_refuses_sso_only() {
     assert_eq!(reply.status, 403);
     assert_eq!(reply.json["code"], "sso_only");
 }
+
+#[tokio::test]
+async fn kiosk_without_passwords_still_asks_an_admin_by_any_role() {
+    let app = TestApp::new(vec![
+        twb_settings::area(),
+        twb_time::area(),
+        twb_workday::area(),
+        twb_stock::area(),
+        twb_kiosk::area(),
+        twb_sso::area(),
+    ])
+    .await;
+    let admin = app.admin().await;
+    let person = app.member().await;
+    let plain = app.member().await;
+    let admin_role = app
+        .write(|tx| {
+            tx.set_setting("kiosk_mode_enabled", "true")?;
+            tx.set_setting("auth_method", "none")?;
+            Ok(
+                tx.query_row("SELECT id FROM roles WHERE name = 'admin'", [], |x| {
+                    x.get::<_, i64>(0)
+                })?,
+            )
+        })
+        .await;
+    // `person` has the old `role` column "user" but is an administrator through a role.
+    let person_id = person.user_id;
+    app.write(move |tx| {
+        tx.execute(
+            "INSERT INTO user_roles (user_id, role_id, assigned_at) VALUES (?1, ?2, ?3)",
+            params![person_id, admin_role, tx.now()],
+        )?;
+        Ok(())
+    })
+    .await;
+    let anonymous = app.anonymous();
+
+    // A plain person still signs in without a password when the office signs in that way.
+    let open = anonymous
+        .post(
+            "/api/v1/kiosk/login",
+            json!({"username": &plain.username, "password": ""}),
+        )
+        .await;
+    assert_eq!(open.status, 200, "{}", open.text());
+
+    // An administrator by role with no password: refused with the administrator text.
+    let refused = anonymous
+        .post(
+            "/api/v1/kiosk/login",
+            json!({"username": &person.username, "password": ""}),
+        )
+        .await;
+    assert_eq!(refused.status, 401, "{}", refused.text());
+    assert_eq!(refused.json["code"], "wrong_login");
+    assert_eq!(
+        refused.json["error"],
+        "Administrator accounts require a password before kiosk login."
+    );
+
+    // With a password set, the administrator must type it; the right one opens the kiosk.
+    let hash = twb_core::auth::hash_password("admin-pass").expect("hash");
+    let person_id = person.user_id;
+    app.write(move |tx| {
+        tx.execute(
+            "UPDATE users SET password_hash = ?1 WHERE id = ?2",
+            params![hash, person_id],
+        )?;
+        Ok(())
+    })
+    .await;
+    let empty = anonymous
+        .post(
+            "/api/v1/kiosk/login",
+            json!({"username": &person.username, "password": ""}),
+        )
+        .await;
+    assert_eq!(empty.status, 401, "{}", empty.text());
+    let right = anonymous
+        .post(
+            "/api/v1/kiosk/login",
+            json!({"username": &person.username, "password": "admin-pass"}),
+        )
+        .await;
+    assert_eq!(right.status, 200, "{}", right.text());
+    // The old `role` column administrator is asked too.
+    let admin_id = admin.user_id;
+    app.write(move |tx| {
+        tx.execute(
+            "UPDATE users SET password_hash = NULL WHERE id = ?1",
+            params![admin_id],
+        )?;
+        Ok(())
+    })
+    .await;
+    let refused_old = anonymous
+        .post(
+            "/api/v1/kiosk/login",
+            json!({"username": &admin.username, "password": ""}),
+        )
+        .await;
+    assert_eq!(refused_old.status, 401, "{}", refused_old.text());
+    assert_eq!(
+        refused_old.json["error"],
+        "Administrator accounts require a password before kiosk login."
+    );
+}
