@@ -7604,12 +7604,16 @@ dependencies = [
 name = "twb-timedreports"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "rusqlite",
  "serde",
  "serde_json",
  "tokio",
+ "tracing",
  "ts-rs",
  "twb-core",
+ "twb-reports",
+ "twb-salesreports",
 ]
 
 [[package]]
@@ -7694,8 +7698,14 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "tracing",
  "ts-rs",
+ "twb-budgets",
  "twb-core",
+ "twb-projects",
+ "twb-settings",
+ "twb-tasks",
+ "twb-time",
 ]
 
 [[package]]

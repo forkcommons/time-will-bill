@@ -1,0 +1,142 @@
+id,where,note
+F15224,route:DELETE /api/workflows/{workflow_id};test:twb-workflows::workflow_rule_api_keeps_the_old_shapes_and_access,
+F15225,route:GET /api/v1/workflows/executions;test:twb-workflows::api_keys_need_the_scope_and_executions_follow_the_owner,
+F15226,route:GET /api/v1/workflows/templates;test:twb-workflows::templates_are_public_or_own_and_clone_into_a_rule,
+F15227,route:GET /api/v1/workflows/templates/{template_id};test:twb-workflows::templates_are_public_or_own_and_clone_into_a_rule,
+F15228,route:GET /api/workflows,
+F15229,route:GET /api/workflows/{workflow_id},
+F15230,route:POST /api/workflows;test:twb-workflows::workflow_rule_api_keeps_the_old_shapes_and_access,
+F15231,route:POST /api/workflows/{workflow_id}/test;test:twb-workflows::the_test_door_runs_actions_and_hides_the_raw_payload,
+F15232,route:PUT /api/workflows/{workflow_id},
+F15233,route:POST /api/workflows,"name, description, trigger_type, trigger_conditions, actions, enabled, priority"
+F15234,route:PUT /api/workflows/{workflow_id},a partial change keeps the other fields
+F15235,route:POST /api/v1/workflows/templates;test:twb-workflows::templates_are_public_or_own_and_clone_into_a_rule,"category, tags as text or list, is_public"
+F15236,route:PUT /api/v1/workflows/templates/{template_id};test:twb-workflows::templates_are_public_or_own_and_clone_into_a_rule,
+F15237,route:GET /api/v1/workflows/executions;test:twb-workflows::api_keys_need_the_scope_and_executions_follow_the_owner,rule_id and limit 1..200
+F15238,test:twb-workflows::form_fields_are_read_as_before,rules::parse
+F15239,route:POST /api/workflows/{workflow_id}/test;test:twb-workflows::the_test_door_runs_actions_and_hides_the_raw_payload,
+F15240,route:POST /api/v1/workflows/templates/{template_id}/use;test:twb-workflows::templates_are_public_or_own_and_clone_into_a_rule,
+F15241,route:DELETE /api/workflows/{workflow_id};screen:/workflows,
+F15242,route:POST /api/v1/workflows/{workflow_id}/toggle;screen:/workflows,
+F15243,route:DELETE /api/v1/workflows/templates/{template_id};screen:/workflows/templates,
+F15244,route:POST /api/v1/workflows/templates/{template_id}/use;screen:/workflows/templates,
+F15245,screen:/workflows/:id,
+F15246,screen:/workflows,
+F15247,screen:/workflows/templates,
+F15248,screen:/workflows,
+F15249,screen:/workflows/new;screen:/workflows/:id/edit,
+F15250,screen:/workflows/:id/builder,
+F15251,screen:/workflows/new;screen:/workflows/:id/edit;kit:Form,
+F15252,screen:/workflows;screen:/workflows/new,
+F15253,screen:/workflows;kit:ConfirmDelete,
+F15254,screen:/workflows/templates,
+F15255,screen:/workflows/:id/builder,
+F15256,screen:/workflows/:id/builder,
+F15257,screen:/workflows/templates,
+F15258,screen:/workflows/:id/builder,
+F15259,screen:/workflows/:id/builder,action palette
+F15260,screen:/workflows/:id/builder,trigger palette
+F15261,test:twb-workflows::actions_run_with_the_rights_of_the_owner_and_every_run_is_logged,entity_type task or project
+F15262,test:twb-workflows::actions_run_with_the_rights_of_the_owner_and_every_run_is_logged,"updated, entity and id in the action result"
+F15263,test:twb-workflows::every_operator_of_the_old_engine,
+F15264,test:twb-workflows::actions_run_with_the_rights_of_the_owner_and_every_run_is_logged,all eight action types
+F15265,test:twb-workflows::the_test_door_runs_actions_and_hides_the_raw_payload,
+F15266,test:twb-workflows::the_bridge_fires_rules_for_task_time_invoice_budget_and_deadline_events,
+F15267,test:twb-workflows::form_fields_are_read_as_before,true/1/on/yes
+F15268,test:twb-workflows::the_bridge_fires_rules_for_task_time_invoice_budget_and_deadline_events,
+F15269,test:twb-workflows::the_test_door_runs_actions_and_hides_the_raw_payload;screen:/workflows/:id,api::SAFE_TEST_MESSAGES
+F15270,column:workflow_executions.error_message,
+F15271,column:workflow_executions.executed_at,
+F15272,column:workflow_executions.execution_time_ms,
+F15273,column:workflow_executions.id,
+F15274,column:workflow_executions.result,
+F15275,column:workflow_executions.rule_id,
+F15276,column:workflow_executions.success,
+F15277,column:workflow_executions.trigger_event,
+F15278,column:workflow_rules.actions,
+F15279,column:workflow_rules.created_at,
+F15280,column:workflow_rules.created_by,
+F15281,column:workflow_rules.description,
+F15282,column:workflow_rules.enabled,
+F15283,column:workflow_rules.execution_count,
+F15284,column:workflow_rules.id,
+F15285,column:workflow_rules.last_executed_at,
+F15286,column:workflow_rules.name,
+F15287,column:workflow_rules.priority,
+F15288,column:workflow_rules.trigger_conditions,
+F15289,column:workflow_rules.trigger_type,
+F15290,column:workflow_rules.updated_at,
+F15291,column:workflow_rules.user_id,
+F15292,column:workflow_templates.actions,
+F15293,column:workflow_templates.category,
+F15294,column:workflow_templates.created_at,
+F15295,column:workflow_templates.created_by,
+F15296,column:workflow_templates.description,
+F15297,column:workflow_templates.id,
+F15298,column:workflow_templates.is_public,
+F15299,column:workflow_templates.last_used_at,
+F15300,column:workflow_templates.name,
+F15301,column:workflow_templates.tags,
+F15302,column:workflow_templates.trigger_conditions,
+F15303,column:workflow_templates.trigger_type,
+F15304,column:workflow_templates.updated_at,
+F15305,column:workflow_templates.usage_count,
+F15306,route:POST /api/v1/workflows/templates/{template_id}/use;test:twb-workflows::templates_are_public_or_own_and_clone_into_a_rule,store::clone_to_rule
+F15307,route:POST /api/v1/workflows/templates;test:twb-workflows::templates_are_public_or_own_and_clone_into_a_rule,
+F15308,route:DELETE /api/v1/workflows/templates/{template_id};test:twb-workflows::templates_are_public_or_own_and_clone_into_a_rule,
+F15309,test:twb-workflows::the_test_door_runs_actions_and_hides_the_raw_payload,engine::evaluate_trigger
+F15310,test:twb-workflows::actions_run_with_the_rights_of_the_owner_and_every_run_is_logged,engine::execute_rule
+F15311,test:twb-workflows::the_bridge_fires_rules_for_task_time_invoice_budget_and_deadline_events,
+F15312,test:twb-workflows::the_bridge_fires_rules_for_task_time_invoice_budget_and_deadline_events,
+F15313,test:twb-workflows::the_bridge_fires_rules_for_task_time_invoice_budget_and_deadline_events,bridge::fire_invoice_created_workflow
+F15314,test:twb-workflows::the_bridge_fires_rules_for_task_time_invoice_budget_and_deadline_events,bridge::fire_invoice_paid_workflow
+F15315,test:twb-workflows::the_bridge_fires_rules_for_task_time_invoice_budget_and_deadline_events,bridge::fire_task_status_workflows
+F15316,test:twb-workflows::the_bridge_fires_rules_for_task_time_invoice_budget_and_deadline_events,bridge::fire_time_logged_workflow
+F15317,route:GET /api/v1/workflows/templates/{template_id};test:twb-workflows::templates_are_public_or_own_and_clone_into_a_rule,
+F15318,test:twb-workflows::the_bridge_fires_rules_for_task_time_invoice_budget_and_deadline_events,bridge::handle_domain_event_for_workflows
+F15319,route:GET /api/v1/workflows/templates;test:twb-workflows::templates_are_public_or_own_and_clone_into_a_rule,
+F15320,test:twb-workflows::the_bridge_fires_rules_for_task_time_invoice_budget_and_deadline_events,engine::trigger_event
+F15321,test:twb-workflows::the_bridge_fires_rules_for_task_time_invoice_budget_and_deadline_events,bridge::trigger_workflow_event
+F15322,route:PUT /api/v1/workflows/templates/{template_id};test:twb-workflows::templates_are_public_or_own_and_clone_into_a_rule,store::update_template
+F15323,test:twb-workflows::the_bridge_fires_rules_for_task_time_invoice_budget_and_deadline_events,bridge.rs
+F15324,test:twb-workflows::actions_run_with_the_rights_of_the_owner_and_every_run_is_logged;route:POST /api/workflows/{workflow_id}/test,engine.rs
+F15325,route:GET /api/v1/workflows/templates;test:twb-workflows::templates_are_public_or_own_and_clone_into_a_rule,store templates
+F15326,screen:/workflows/new;screen:/workflows/:id/edit,
+F15327,screen:/workflows/templates/new;screen:/workflows/templates/:id/edit,
+F15328,screen:/workflows/new;screen:/workflows/:id/edit,
+F15329,screen:/workflows/new;screen:/workflows/:id/edit,
+F15330,screen:/workflows/templates/new;screen:/workflows/templates/:id/edit,
+F15331,screen:/workflows/new;screen:/workflows/:id/edit,
+F15332,screen:/workflows/new;screen:/workflows/:id/edit,
+F15333,screen:/workflows/templates/new;screen:/workflows/templates/:id/edit,
+F15334,screen:/workflows/new;screen:/workflows/:id/edit,
+F15335,screen:/workflows/new;screen:/workflows/:id/edit,
+F15336,screen:/workflows/new;route:POST /api/workflows,
+F15337,screen:/workflows;route:DELETE /api/workflows/{workflow_id},
+F15338,screen:/workflows/templates;route:POST /api/v1/workflows/templates/{template_id}/use,
+F15339,test:twb-workflows::actions_run_with_the_rights_of_the_owner_and_every_run_is_logged,sends a browser push through core
+F15340,test:twb-workflows::actions_run_with_the_rights_of_the_owner_and_every_run_is_logged,
+F15341,test:twb-workflows::workflow_rule_api_keeps_the_old_shapes_and_access,store::create_rule and store::update_rule
+F15342,test:twb-workflows::every_operator_of_the_old_engine,rules::compare_values
+F15343,test:twb-workflows::conditions_need_the_field_and_all_hold,rules::evaluate_conditions
+F15344,test:twb-workflows::actions_run_with_the_rights_of_the_owner_and_every_run_is_logged,engine::perform_action
+F15345,test:twb-workflows::templates_follow_the_path_in_the_event,rules::resolve_template
+F15346,test:twb-workflows::the_test_door_runs_actions_and_hides_the_raw_payload,api::safe_test_payload
+F15347,test:twb-workflows::the_bridge_fires_rules_for_task_time_invoice_budget_and_deadline_events,listeners.rs
+F15348,test:twb-workflows::actions_run_with_the_rights_of_the_owner_and_every_run_is_logged,rules::ACTION_TYPES
+F15349,test:twb-workflows::the_bridge_fires_rules_for_task_time_invoice_budget_and_deadline_events,rules::TRIGGER_TYPES
+F15350,test:twb-workflows::form_fields_are_read_as_before,rules::parse
+F15351,screen:/workflows;setting:ui_show_workflows,module workflows
+F15352,screen:/workflows,
+F15353,screen:/workflows/:id,
+F15354,screen:/workflows/templates,
+F15355,screen:/workflows/:id/builder;route:POST /api/v1/workflows/{workflow_id}/builder,
+F15356,screen:/workflows/:id/edit;route:PUT /api/workflows/{workflow_id},
+F15357,screen:/workflows/new;route:POST /api/workflows,
+F15358,screen:/workflows/templates/:id/edit;route:PUT /api/v1/workflows/templates/{template_id},
+F15359,screen:/workflows/templates/new;route:POST /api/v1/workflows/templates,
+F15360,setting:ui_show_workflows;screen:/workflows,
+F15361,screen:/workflows/:id/builder,
+F15362,column:workflow_executions.id;route:GET /api/v1/workflows/executions,
+F15363,column:workflow_rules.id;route:GET /api/workflows,
+F15364,column:workflow_templates.id;route:GET /api/v1/workflows/templates,
