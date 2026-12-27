@@ -20,8 +20,12 @@ const me: Me = {
   settings: { currency: "EUR", language: "en", theme: "light" },
 };
 
-function show(element: React.ReactNode, path: string) {
-  vi.stubGlobal("fetch", mockFetch(mock()));
+function show(element: React.ReactNode, path: string, onRequest?: (path: string, init?: RequestInit) => void) {
+  const base = mockFetch(mock());
+  vi.stubGlobal("fetch", async (input: string | URL, init?: RequestInit) => {
+    onRequest?.(String(input), init);
+    return base(input, init);
+  });
   const router = createMemoryRouter(
     [
       { path: "/reports/scheduled", element: <div>List page</div> },
@@ -101,4 +105,27 @@ it("creates a schedule from a saved view and refuses an empty form", async () =>
   fireEvent.click(screen.getByRole("button", { name: "Create Schedule" }));
   expect(await screen.findByText("Scheduled report created successfully.")).toBeTruthy();
   expect(await screen.findByText("List page")).toBeTruthy();
+});
+
+it("chooses the days and the hour of a custom schedule and says who sees amounts", async () => {
+  let posted: Record<string, unknown> | null = null;
+  show(<Create />, "/reports/scheduled/new", (path, init) => {
+    if (path === "/api/reports/scheduled" && init?.method === "POST") posted = JSON.parse(String(init.body)) as Record<string, unknown>;
+  });
+  expect(await screen.findByRole("heading", { name: "Schedule Report" })).toBeTruthy();
+  expect(await screen.findByText(/An emailed report shows amounts and costs only when the person who made this schedule may see prices/)).toBeTruthy();
+  expect(screen.queryByText(/Cron/)).toBeNull();
+  fireEvent.change(screen.getByRole("combobox", { name: /Report View/ }), { target: { value: "1" } });
+  fireEvent.change(screen.getByLabelText(/Email Recipients/), { target: { value: "me@example.test" } });
+  fireEvent.change(screen.getByRole("combobox", { name: /Frequency/ }), { target: { value: "custom-cron" } });
+  // Choose Monday, Wednesday and Friday at 09:00.
+  for (const day of ["Tuesday", "Thursday", "Saturday", "Sunday"]) {
+    fireEvent.click(screen.getByRole("checkbox", { name: day }));
+  }
+  fireEvent.change(screen.getByRole("combobox", { name: /Hour/ }), { target: { value: "9" } });
+  fireEvent.click(screen.getByRole("button", { name: "Create Schedule" }));
+  expect(await screen.findByText("Scheduled report created successfully.")).toBeTruthy();
+  const body = posted as Record<string, unknown> | null;
+  expect(body?.cadence).toBe("custom-cron");
+  expect(body?.cron).toBe("0 9 * * 1,3,5");
 });

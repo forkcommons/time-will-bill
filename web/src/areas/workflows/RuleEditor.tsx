@@ -704,6 +704,7 @@ export function ActionEditor({
               ) : field.kind === "textarea" ? (
                 <textarea
                   id={id}
+                  data-raw=""
                   rows={2}
                   value={text}
                   placeholder={field.placeholder}

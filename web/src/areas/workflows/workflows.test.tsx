@@ -93,8 +93,12 @@ it("adds a condition in the visual builder and saves the graph", async () => {
   expect(await screen.findByText("Saved successfully")).toBeTruthy();
 });
 
-function showForm(path: string, id: string) {
-  vi.stubGlobal("fetch", mockFetch(mock()));
+function showForm(path: string, id: string, onRequest?: (path: string, init?: RequestInit) => void) {
+  const base = mockFetch(mock());
+  vi.stubGlobal("fetch", async (input: string | URL, init?: RequestInit) => {
+    onRequest?.(String(input), init);
+    return base(input, init);
+  });
   const router = createMemoryRouter(
     [
       { path: "/workflows/new", element: <Form /> },
@@ -142,7 +146,10 @@ it("edits an old rule with lists and fields, a plain sentence and a dry try", as
 });
 
 it("names the saved fields, comparisons and actions that the form cannot show", async () => {
-  showForm("/workflows/3/edit", "3");
+  let saved: Record<string, unknown> | null = null;
+  showForm("/workflows/3/edit", "3", (path, init) => {
+    if (path === "/api/workflows/3" && init?.method === "PUT") saved = JSON.parse(String(init.body)) as Record<string, unknown>;
+  });
   expect(await screen.findByRole("heading", { name: "Edit Workflow" })).toBeTruthy();
   expect(await screen.findByRole("option", { name: "Saved field: status" })).toBeTruthy();
   expect(screen.getByRole("option", { name: "Saved comparison: custom_op" })).toBeTruthy();
@@ -150,4 +157,16 @@ it("names the saved fields, comparisons and actions that the form cannot show", 
   expect(screen.getByText("Saved action")).toBeTruthy();
   expect(screen.getByText("is kept as it was saved.")).toBeTruthy();
   expect(screen.getByText("Kept as saved: extra_flag")).toBeTruthy();
+  // Saving keeps what the form cannot show exactly as it was.
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(await screen.findByText("Workflow updated successfully")).toBeTruthy();
+  const body = saved as Record<string, unknown> | null;
+  expect(body).toBeTruthy();
+  const conditions = (body?.trigger_conditions ?? []) as Record<string, unknown>[];
+  expect(conditions[0]?.extra_key).toBe("keep");
+  expect(conditions[0]?.operator).toBe("custom_op");
+  const actions = (body?.actions ?? []) as Record<string, unknown>[];
+  expect(actions[0]?.type).toBe("mystery_action");
+  expect(actions[0]?.foo).toBe("bar");
+  expect(actions[1]?.extra_flag).toBe("keep");
 });

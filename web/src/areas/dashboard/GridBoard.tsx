@@ -77,6 +77,8 @@ export function GridBoard({
 }) {
   const root = useRef<HTMLDivElement>(null);
   const gridRef = useRef<GridStack | null>(null);
+  const observer = useRef<ResizeObserver | null>(null);
+  const frame = useRef<number | null>(null);
   const layoutRef = useRef(onLayout);
   layoutRef.current = onLayout;
   const editingRef = useRef(editing);
@@ -91,9 +93,42 @@ export function GridBoard({
     layoutRef.current(savedCells(grid));
   };
 
+  /** Fit each box to its content when the content loads or changes (old observeContent). */
+  const observeContent = (grid: GridStack) => {
+    observer.current?.disconnect();
+    observer.current = null;
+    if (typeof ResizeObserver === "undefined") return;
+    const pending = new Set<GridItemHTMLElement>();
+    const watch = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const item = (entry.target as HTMLElement).closest<GridItemHTMLElement>(".grid-stack-item");
+        if (item) pending.add(item);
+      }
+      if (pending.size === 0 || frame.current !== null) return;
+      frame.current = window.requestAnimationFrame(() => {
+        frame.current = null;
+        for (const item of pending) {
+          if (item.gridstackNode) grid.resizeToContent(item);
+        }
+        pending.clear();
+      });
+    });
+    for (const item of grid.getGridItems()) {
+      const inner = item.querySelector(".dashboard-grid-inner");
+      if (inner) watch.observe(inner);
+    }
+    observer.current = watch;
+  };
+
   const initGrid = () => {
     const el = root.current;
     if (!el) return;
+    if (frame.current !== null) {
+      window.cancelAnimationFrame(frame.current);
+      frame.current = null;
+    }
+    observer.current?.disconnect();
+    observer.current = null;
     if (gridRef.current) {
       gridRef.current.destroy(false);
       gridRef.current = null;
@@ -108,11 +143,15 @@ export function GridBoard({
       grid.enableMove(true);
       grid.enableResize(true);
     }
+    observeContent(grid);
   };
 
   useEffect(() => {
     initGrid();
     return () => {
+      if (frame.current !== null) window.cancelAnimationFrame(frame.current);
+      observer.current?.disconnect();
+      observer.current = null;
       gridRef.current?.destroy(false);
       gridRef.current = null;
     };
