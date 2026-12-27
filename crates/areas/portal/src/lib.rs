@@ -12,7 +12,7 @@ pub mod store;
 use twb_core::{Area, Need, Setting};
 
 fn portal_page() -> Need {
-    Need::signed_in().shows(api::PORTAL_MONEY)
+    Need::client().shows(api::PORTAL_MONEY)
 }
 
 pub fn area() -> Area {
@@ -29,42 +29,43 @@ pub fn area() -> Area {
             // Sign-in and the public pages by token.
             r.post(
                 "/api/v1/client-portal/login",
-                Need::public("client portal sign-in"),
+                Need::public("client portal sign-in").allows_client(),
                 api::login,
             )
             .post(
                 "/api/v1/client-portal/logout",
-                Need::public("client portal sign-out"),
+                Need::public("client portal sign-out").allows_client(),
                 api::logout,
             )
             .get(
                 "/api/v1/client-portal/login-info",
-                Need::public("the sign-in page reads the branding of a custom domain"),
+                Need::public("the sign-in page reads the branding of a custom domain")
+                    .allows_client(),
                 api::login_info,
             )
             .get(
                 "/api/v1/client-portal/set-password/{token}",
-                Need::public("a password setup link opens this"),
+                Need::public("a password setup link opens this").allows_client(),
                 api::set_password_info,
             )
             .post(
                 "/api/v1/client-portal/set-password",
-                Need::public("a password setup link sets the password"),
+                Need::public("a password setup link sets the password").allows_client(),
                 api::set_password,
             )
             .get(
                 "/api/v1/client-portal/survey/{token}",
-                Need::public("a client opens the feedback survey by its token"),
+                Need::public("a client opens the feedback survey by its token").allows_client(),
                 api::survey_get,
             )
             .post(
                 "/api/v1/client-portal/survey/{token}",
-                Need::public("a client sends the feedback survey by its token"),
+                Need::public("a client sends the feedback survey by its token").allows_client(),
                 api::survey_submit,
             )
             .get(
                 "/uploads/portal_customization/{filename}",
-                Need::public("a logo uploaded by the admin customization page"),
+                Need::public("a logo uploaded by the admin customization page").allows_client(),
                 api::serve_portal_upload,
             )
             // Portal screens.
@@ -190,6 +191,11 @@ pub fn area() -> Area {
                 api::messages_stream,
             )
             .get(
+                "/api/v1/client-portal/live",
+                Need::client(),
+                api::client_live,
+            )
+            .get(
                 "/api/v1/client-portal/documents",
                 portal_page(),
                 api::documents,
@@ -240,47 +246,47 @@ pub fn area() -> Area {
             // Old REST API for client portal tokens.
             .get(
                 "/api/v1/portal/projects",
-                Need::public("a portal API token (checked by the handler)"),
+                Need::public("a portal API token (checked by the handler)").allows_client(),
                 api::token_projects,
             )
             .get(
                 "/api/v1/portal/invoices",
-                Need::public("a portal API token (checked by the handler)"),
+                Need::public("a portal API token (checked by the handler)").allows_client(),
                 api::token_invoices,
             )
             .get(
                 "/api/v1/portal/invoices/{id}",
-                Need::public("a portal API token (checked by the handler)"),
+                Need::public("a portal API token (checked by the handler)").allows_client(),
                 api::token_invoice_get,
             )
             .get(
                 "/api/v1/portal/time-entries",
-                Need::public("a portal API token (checked by the handler)"),
+                Need::public("a portal API token (checked by the handler)").allows_client(),
                 api::token_time_entries,
             )
             .get(
                 "/api/v1/portal/messages",
-                Need::public("a portal API token (checked by the handler)"),
+                Need::public("a portal API token (checked by the handler)").allows_client(),
                 api::token_messages,
             )
             .post(
                 "/api/v1/portal/messages",
-                Need::public("a portal API token (checked by the handler)"),
+                Need::public("a portal API token (checked by the handler)").allows_client(),
                 api::token_message_send,
             )
             .post(
                 "/api/v1/portal/approvals/{id}/approve",
-                Need::public("a portal API token (checked by the handler)"),
+                Need::public("a portal API token (checked by the handler)").allows_client(),
                 api::token_approve,
             )
             .post(
                 "/api/v1/portal/approvals/{id}/reject",
-                Need::public("a portal API token (checked by the handler)"),
+                Need::public("a portal API token (checked by the handler)").allows_client(),
                 api::token_reject,
             )
             .get(
                 "/api/v1/portal/documents",
-                Need::public("a portal API token (checked by the handler)"),
+                Need::public("a portal API token (checked by the handler)").allows_client(),
                 api::token_documents,
             )
         })

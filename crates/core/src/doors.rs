@@ -111,7 +111,11 @@ pub(crate) fn core_area() -> Area {
                 Need::public("one-time sign-in link made on the server computer"),
                 recovery,
             )
-            .post("/api/v1/auth/logout", Need::public("sign-out"), logout)
+            .post(
+                "/api/v1/auth/logout",
+                Need::public("sign-out").allows_client(),
+                logout,
+            )
             .post(
                 "/api/v1/auth/forgot",
                 Need::public("forgotten password"),

@@ -180,8 +180,13 @@ pub fn balance(ent: &Entitlement, requests: &[UsedRequest], as_of: Date) -> Resu
         (None, Some(m)) => Some(m.mul_round(months, 2)?),
         (None, None) => None,
     };
+    // What the year before could really earn: an annual allowance caps the monthly accrual.
     let full_prev = match (annual, accrual) {
-        (Some(a), _) => Some(a),
+        (Some(a), None) => Some(a),
+        (Some(a), Some(m)) => {
+            let earned = m.mul_round(twelve, 2)?;
+            Some(if earned > a { a } else { earned })
+        }
         (None, Some(m)) => Some(m.mul_round(twelve, 2)?),
         (None, None) => None,
     };
@@ -227,9 +232,25 @@ pub fn request_hours(
     daily_hours: Dec4,
     holidays: &HashSet<Date>,
 ) -> Result<Dec4> {
+    let halves = request_halves(start, end, start_half_day, end_half_day, holidays);
+    if halves == 0 {
+        return Ok(Dec4::ZERO);
+    }
+    let product = daily_hours.mul_round(Dec4::from_int(halves)?, 4)?;
+    product.div_to(Dec4::from_int(2)?, 2)
+}
+
+/// Workday halves in [start, end]: a full day counts 2, a half day 1 (old `request_hours`).
+pub fn request_halves(
+    start: Date,
+    end: Date,
+    start_half_day: bool,
+    end_half_day: bool,
+    holidays: &HashSet<Date>,
+) -> i64 {
     let span = end.days_since(start);
     if span < 0 {
-        return Ok(Dec4::ZERO);
+        return 0;
     }
     let mut halves: i64 = 0;
     for i in 0..=span {
@@ -240,11 +261,7 @@ pub fn request_hours(
         let half = (day == start && start_half_day) || (day == end && end_half_day);
         halves += if half { 1 } else { 2 };
     }
-    if halves == 0 {
-        return Ok(Dec4::ZERO);
-    }
-    let product = daily_hours.mul_round(Dec4::from_int(halves)?, 4)?;
-    product.div_to(Dec4::from_int(2)?, 2)
+    halves
 }
 
 /// How a person counts overtime.

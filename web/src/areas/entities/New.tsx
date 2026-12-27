@@ -33,8 +33,8 @@ function createFields(templates: TemplateOptions): Field[] {
       name: "logo",
       label: t("Logo"),
       type: "file",
-      accept: "image/png,image/jpeg,image/gif,image/webp",
-      help: t("Printed on invoices from this entity. PNG, JPG, GIF or WebP."),
+      accept: "image/png,image/jpeg",
+      help: t("Printed on invoices from this entity. PNG or JPG."),
     },
     {
       name: "pdf_template",
@@ -102,7 +102,7 @@ export default function NewEntity() {
     try {
       const reply = await api.post<EntityRecord>(legalEntitiesApi, input);
       const id = reply.billing_entity.id;
-      const logo = Array.isArray(values.logo) ? (values.logo[0] as File | undefined) : undefined;
+      const logo = values.logo as File | undefined;
       if (logo) {
         const form = new FormData();
         form.append("logo", logo);

@@ -15,7 +15,7 @@ use twb_core::axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
 use twb_core::axum::response::{IntoResponse, Response};
 use twb_core::rusqlite::{Connection, OptionalExtension};
 use twb_core::{
-    Ctx, Date, Dec4, Error, Instant, Json, Path, Query, Reader, Result, Tx, Upload, User, files,
+    Ctx, Date, Dec4, Error, Instant, Json, Path, Query, Reader, Result, Upload, User, files,
 };
 
 use crate::rules;
@@ -24,8 +24,6 @@ use crate::store::{
     DocumentView, FeedItem, PortalInvoice, PortalInvoiceDetail, PortalIssue, PortalNotification,
     PortalProfile, PortalProject, PortalTimeEntry, ReportData, SurveyView,
 };
-use twb_users::store::{NewUser, RoleChange, UserEdit};
-
 /// Price keys that the portal keeps visible to its clients on their own rows (quotes' list plus the
 /// amounts of a bill and a project budget).
 pub const PORTAL_MONEY: &[&str] = &[
@@ -43,12 +41,10 @@ pub const PORTAL_MONEY: &[&str] = &[
     "budget_amount",
 ];
 
-async fn portal_client(c: &Ctx) -> Result<(User, i64)> {
-    let user = c.user()?.as_ref().clone();
-    if !(user.client_portal_enabled && user.client_id.is_some()) {
-        return Err(Error::forbidden());
-    }
-    let client_id = user.client_id.unwrap_or(0);
+/// The client of this client door (a client session, or an office person with portal access).
+async fn portal_client(c: &Ctx) -> Result<(i64, Option<i64>)> {
+    let client_id = c.portal_client_id()?;
+    let user_id = c.portal_user_id();
     c.read(move |r| {
         let active: Option<bool> = r
             .query_row(
@@ -68,7 +64,7 @@ async fn portal_client(c: &Ctx) -> Result<(User, i64)> {
         }
     })
     .await?;
-    Ok((user, client_id))
+    Ok((client_id, user_id))
 }
 
 // ---------------------------------------------------------------------------
@@ -144,112 +140,6 @@ pub struct LoginInput {
     pub password: String,
     #[serde(default)]
     pub remember: bool,
-}
-
-/// Makes or finds the portal user of a client: a `users` row with the client portal switch on, no
-/// password (only the portal sign-in door may use it) and no office permissions. The core session
-/// of the portal needs a `users` row; the client itself is not one.
-fn ensure_shadow_user(tx: &Tx, client_id: i64) -> Result<i64> {
-    let base = format!("portal-client-{client_id}");
-    let linked: Option<(i64, bool)> = tx
-        .query_row(
-            "SELECT id, is_active FROM users WHERE username = ?1 AND client_id = ?2
-               AND client_portal_enabled = 1",
-            (base.as_str(), client_id),
-            |x| Ok((x.get(0)?, x.get(1)?)),
-        )
-        .optional()?;
-    if let Some((id, active)) = linked {
-        if active {
-            return Ok(id);
-        }
-        tx.execute("UPDATE users SET is_active = 1 WHERE id = ?1", [id])?;
-        return Ok(id);
-    }
-    let mut candidate = String::new();
-    for n in 0..10 {
-        let name = if n == 0 {
-            base.clone()
-        } else {
-            format!("{base}-{n}")
-        };
-        let taken: bool = tx.query_row(
-            "SELECT EXISTS (SELECT 1 FROM users WHERE username = ?1)",
-            [name.as_str()],
-            |x| x.get(0),
-        )?;
-        if !taken {
-            candidate = name;
-            break;
-        }
-    }
-    if candidate.is_empty() {
-        candidate = format!("portal-client-{client_id}-{}", tx.now().unix());
-    }
-    let role_exists: bool = tx.query_row(
-        "SELECT EXISTS (SELECT 1 FROM roles WHERE name = 'client_portal')",
-        [],
-        |x| x.get(0),
-    )?;
-    if !role_exists {
-        twb_users::store::create_role(
-            tx,
-            RoleChange {
-                name: Some("client_portal".to_owned()),
-                description: Some(Some(
-                    "Client portal access (no office permissions)".to_owned(),
-                )),
-                permissions: Some(Vec::new()),
-                hidden_modules: Some(Vec::new()),
-            },
-        )?;
-    }
-    let actor_id: i64 = tx.query_row(
-        "SELECT id FROM users WHERE is_active = 1 ORDER BY (role = 'admin') DESC, id ASC LIMIT 1",
-        [],
-        |x| x.get(0),
-    )?;
-    let actor = User::load(tx, actor_id)?
-        .ok_or_else(|| Error::internal("the first user could not be loaded"))?;
-    let info = store::client_info(tx, client_id)?;
-    let row = twb_users::store::create_user(
-        tx,
-        &actor,
-        NewUser {
-            username: candidate,
-            full_name: Some(info.name.clone()),
-            email: None,
-            role: Some("client_portal".to_owned()),
-            roles: None,
-            password_hash: None,
-            force_password_change: false,
-            is_active: true,
-            invite: false,
-        },
-    )?;
-    twb_users::store::update_user(
-        tx,
-        &actor,
-        row.id,
-        UserEdit {
-            username: None,
-            full_name: None,
-            email: None,
-            role: None,
-            roles: None,
-            is_active: None,
-            client_portal_enabled: Some(true),
-            client_id: Some(Some(client_id)),
-            portal_only: Some(false),
-            assigned_client_ids: None,
-            password_hash: None,
-            force_password_change: None,
-            password_changed: false,
-            notification_remind_to_log: None,
-            reminder_to_log_time: None,
-        },
-    )?;
-    Ok(row.id)
 }
 
 enum Identity {
@@ -363,28 +253,27 @@ pub async fn login(c: Ctx, headers: HeaderMap, Json(input): Json<LoginInput>) ->
     let client_id = identity.client_id();
     let remember = input.remember;
     let username_for_log = username.clone();
-    let token = c
+    let (token, session_user) = c
         .write(move |tx| {
             tx.execute("DELETE FROM core_login_attempts WHERE id = ?1", [attempt])?;
-            let session_user = match identity {
+            let (token, user_id) = match identity {
                 Identity::User {
                     user_id,
                     portal_only: false,
                     ..
-                } => user_id,
-                _ => ensure_shadow_user(tx, client_id)?,
+                } => (auth::create_session(tx, user_id, remember)?, Some(user_id)),
+                // A native client or a portal-only account is a client session: no users row is made.
+                _ => (auth::create_client_session(tx, client_id, remember)?, None),
             };
-            let token = auth::create_session(tx, session_user, remember)?;
             tx.log(twb_core::Change::new(
                 "login",
                 "client_portal",
                 client_id,
                 &username_for_log,
             ))?;
-            Ok((token, session_user))
+            Ok((token, user_id))
         })
         .await?;
-    let (token, session_user) = token;
     let info = c.read(move |r| store::client_info(r, client_id)).await?;
     let cookie = auth::session_cookie(&token, remember, c.https);
     let body = json!({
@@ -663,8 +552,7 @@ pub async fn survey_submit(
 // ---------------------------------------------------------------------------
 
 pub async fn profile(c: Ctx) -> Result<Json<PortalProfile>> {
-    let (user, client_id) = portal_client(&c).await?;
-    let user_id = user.id;
+    let (client_id, user_id) = portal_client(&c).await?;
     let profile = c
         .read(move |r| store::profile(r, client_id, user_id))
         .await?;
@@ -672,8 +560,7 @@ pub async fn profile(c: Ctx) -> Result<Json<PortalProfile>> {
 }
 
 pub async fn dashboard(c: Ctx) -> Result<Json<store::Dashboard>> {
-    let (user, client_id) = portal_client(&c).await?;
-    let user_id = user.id;
+    let (client_id, user_id) = portal_client(&c).await?;
     let data = c
         .read(move |r| store::dashboard(r, client_id, user_id))
         .await?;
@@ -681,8 +568,7 @@ pub async fn dashboard(c: Ctx) -> Result<Json<store::Dashboard>> {
 }
 
 pub async fn dashboard_prefs(c: Ctx) -> Result<Json<DashboardPrefs>> {
-    let (user, client_id) = portal_client(&c).await?;
-    let user_id = user.id;
+    let (client_id, user_id) = portal_client(&c).await?;
     let prefs = c
         .read(move |r| store::effective_widgets(r, client_id, user_id))
         .await?;
@@ -718,8 +604,7 @@ pub async fn dashboard_prefs_save(
     c: Ctx,
     Json(input): Json<DashboardPrefsInput>,
 ) -> Result<Json<DashboardPrefs>> {
-    let (user, client_id) = portal_client(&c).await?;
-    let user_id = user.id;
+    let (client_id, user_id) = portal_client(&c).await?;
     let Some(ids) = string_list(input.widget_ids.as_ref(), "widget_ids")? else {
         return Err(Error::field("widget_ids", "widget_ids must be a list"));
     };
@@ -760,7 +645,7 @@ pub struct ProjectsReply {
 }
 
 pub async fn projects(c: Ctx) -> Result<Json<ProjectsReply>> {
-    let (_, client_id) = portal_client(&c).await?;
+    let (client_id, _) = portal_client(&c).await?;
     let projects = c
         .read(move |r| store::portal_projects(r, client_id))
         .await?;
@@ -783,7 +668,7 @@ pub async fn project_comments_get(
     c: Ctx,
     Path(project_id): Path<i64>,
 ) -> Result<Json<ProjectCommentsReply>> {
-    let (_, client_id) = portal_client(&c).await?;
+    let (client_id, _) = portal_client(&c).await?;
     let (project, comments) = c
         .read(move |r| {
             let (id, name) = store::project_of_client(r, client_id, project_id)?;
@@ -805,7 +690,7 @@ pub async fn project_comments_post(
     Path(project_id): Path<i64>,
     Json(input): Json<CommentInput>,
 ) -> Result<(StatusCode, Json<Value>)> {
-    let (_, client_id) = portal_client(&c).await?;
+    let (client_id, _) = portal_client(&c).await?;
     let comment = c
         .write(move |tx| store::add_project_comment(tx, client_id, project_id, &input.comment))
         .await?;
@@ -827,7 +712,7 @@ pub struct InvoicesReply {
 }
 
 pub async fn invoices(c: Ctx, Query(q): Query<InvoiceQuery>) -> Result<Json<InvoicesReply>> {
-    let (_, client_id) = portal_client(&c).await?;
+    let (client_id, _) = portal_client(&c).await?;
     let filter = q
         .status
         .unwrap_or_else(|| "all".to_owned())
@@ -866,7 +751,7 @@ pub struct InvoiceReply {
 }
 
 pub async fn invoice_get(c: Ctx, Path(id): Path<i64>) -> Result<Json<InvoiceReply>> {
-    let (_, client_id) = portal_client(&c).await?;
+    let (client_id, _) = portal_client(&c).await?;
     let invoice = c
         .read(move |r| store::invoice_detail(r, client_id, id))
         .await?;
@@ -874,7 +759,7 @@ pub async fn invoice_get(c: Ctx, Path(id): Path<i64>) -> Result<Json<InvoiceRepl
 }
 
 pub async fn invoice_pdf(c: Ctx, Path(id): Path<i64>) -> Result<Response> {
-    let (_, client_id) = portal_client(&c).await?;
+    let (client_id, _) = portal_client(&c).await?;
     c.read(move |r| {
         twb_bills::store::find(r, id)?
             .filter(|inv| inv.client_id == client_id)
@@ -895,7 +780,7 @@ pub struct PayInfo {
 }
 
 pub async fn invoice_pay(c: Ctx, Path(id): Path<i64>) -> Result<Json<PayInfo>> {
-    let (_, client_id) = portal_client(&c).await?;
+    let (client_id, _) = portal_client(&c).await?;
     let info = c
         .read(move |r| {
             let inv = twb_bills::store::find(r, id)?
@@ -952,7 +837,7 @@ pub async fn invoice_checkout(
     Path(id): Path<i64>,
     Json(input): Json<CheckoutInput>,
 ) -> Result<Json<CheckoutReply>> {
-    let (_, client_id) = portal_client(&c).await?;
+    let (client_id, _) = portal_client(&c).await?;
     let provider = input.provider.clone();
     let base = c
         .read(move |r| {
@@ -1008,7 +893,7 @@ pub async fn payment_success(
     c: Ctx,
     Query(q): Query<PaymentSuccessQuery>,
 ) -> Result<Json<PaymentSuccess>> {
-    let (_, client_id) = portal_client(&c).await?;
+    let (client_id, _) = portal_client(&c).await?;
     let invoice_id: i64 = q
         .invoice_id
         .as_deref()
@@ -1129,7 +1014,7 @@ pub async fn time_entries(
     c: Ctx,
     Query(q): Query<TimeEntriesQuery>,
 ) -> Result<Json<TimeEntriesReply>> {
-    let (_, client_id) = portal_client(&c).await?;
+    let (client_id, _) = portal_client(&c).await?;
     let parse_date = |text: Option<&str>| -> Option<Date> {
         text.map(str::trim)
             .filter(|t| !t.is_empty())
@@ -1183,7 +1068,7 @@ pub struct ApprovalsReply {
 }
 
 pub async fn approvals(c: Ctx, Query(q): Query<ApprovalQuery>) -> Result<Json<ApprovalsReply>> {
-    let (_, client_id) = portal_client(&c).await?;
+    let (client_id, _) = portal_client(&c).await?;
     let status = q
         .status
         .unwrap_or_else(|| "pending".to_owned())
@@ -1211,7 +1096,7 @@ pub struct ApprovalReply {
 }
 
 pub async fn approval_get(c: Ctx, Path(id): Path<i64>) -> Result<Json<ApprovalView>> {
-    let (_, client_id) = portal_client(&c).await?;
+    let (client_id, _) = portal_client(&c).await?;
     let view = c
         .read(move |r| store::approval_of_client(r, client_id, id))
         .await?;
@@ -1229,7 +1114,7 @@ pub async fn approval_approve(
     Path(id): Path<i64>,
     Json(input): Json<ApproveInput>,
 ) -> Result<Json<ApprovalReply>> {
-    let (_, client_id) = portal_client(&c).await?;
+    let (client_id, _) = portal_client(&c).await?;
     let comment = input.comment.clone();
     let view = c
         .write(move |tx| {
@@ -1255,7 +1140,7 @@ pub async fn approval_reject(
     Path(id): Path<i64>,
     Json(input): Json<RejectInput>,
 ) -> Result<Json<ApprovalReply>> {
-    let (_, client_id) = portal_client(&c).await?;
+    let (client_id, _) = portal_client(&c).await?;
     let reason = input.reason.clone().unwrap_or_default();
     let view = c
         .write(move |tx| {
@@ -1287,7 +1172,7 @@ pub async fn notifications(
     c: Ctx,
     Query(q): Query<NotificationQuery>,
 ) -> Result<Json<NotificationsReply>> {
-    let (_, client_id) = portal_client(&c).await?;
+    let (client_id, _) = portal_client(&c).await?;
     let filter_type = q.filter.unwrap_or_else(|| "all".to_owned());
     let unread_only = filter_type == "unread";
     let limit = q.limit.unwrap_or(100);
@@ -1306,7 +1191,7 @@ pub async fn notifications(
 }
 
 pub async fn notification_read(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
-    let (_, client_id) = portal_client(&c).await?;
+    let (client_id, _) = portal_client(&c).await?;
     let ok = c
         .write(move |tx| store::mark_notification_read(tx, client_id, id))
         .await?;
@@ -1319,7 +1204,7 @@ pub async fn notification_read(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value
 }
 
 pub async fn notifications_mark_all_read(c: Ctx) -> Result<Json<Value>> {
-    let (_, client_id) = portal_client(&c).await?;
+    let (client_id, _) = portal_client(&c).await?;
     let count = c
         .write(move |tx| store::mark_all_notifications_read(tx, client_id))
         .await?;
@@ -1342,7 +1227,7 @@ pub struct MessagesReply {
 }
 
 pub async fn messages(c: Ctx, Query(q): Query<MessagesQuery>) -> Result<Json<MessagesReply>> {
-    let (_, client_id) = portal_client(&c).await?;
+    let (client_id, _) = portal_client(&c).await?;
     let after_id = q.after_id;
     let (list, unread) = c
         .write(move |tx| {
@@ -1370,7 +1255,7 @@ pub async fn message_send(
     c: Ctx,
     Json(input): Json<MessageInput>,
 ) -> Result<(StatusCode, Json<Value>)> {
-    let (_, client_id) = portal_client(&c).await?;
+    let (client_id, _) = portal_client(&c).await?;
     let message = c
         .write(move |tx| {
             let info = store::client_info(tx, client_id)?;
@@ -1384,7 +1269,7 @@ pub async fn message_send(
 }
 
 pub async fn messages_poll(c: Ctx, Query(q): Query<MessagesQuery>) -> Result<Json<Value>> {
-    let (_, client_id) = portal_client(&c).await?;
+    let (client_id, _) = portal_client(&c).await?;
     let after_id = q.after_id;
     let messages = c
         .read(move |r| store::messages_of_client(r, client_id, after_id))
@@ -1393,9 +1278,16 @@ pub async fn messages_poll(c: Ctx, Query(q): Query<MessagesQuery>) -> Result<Jso
 }
 
 /// Server-sent events for the message hub: new messages every two seconds, for two minutes
+/// The live stream of the client portal: only what belongs to this client.
+pub async fn client_live(c: Ctx, headers: HeaderMap) -> Result<Response> {
+    let client_id = c.portal_client_id()?;
+    let token = cookie_value(&headers, auth::SESSION_COOKIE).unwrap_or_default();
+    Ok(twb_core::web::client_live(&c.app, token, client_id).await)
+}
+
 /// (old `portal_messages_stream`).
 pub async fn messages_stream(c: Ctx, Query(q): Query<MessagesQuery>) -> Result<Response> {
-    let (_, client_id) = portal_client(&c).await?;
+    let (client_id, _) = portal_client(&c).await?;
     let app = c.app.clone();
     let (send, receive) =
         tokio::sync::mpsc::channel::<std::result::Result<SseEvent, Infallible>>(16);
@@ -1446,7 +1338,7 @@ pub struct DocumentsReply {
 }
 
 pub async fn documents(c: Ctx) -> Result<Json<DocumentsReply>> {
-    let (_, client_id) = portal_client(&c).await?;
+    let (client_id, _) = portal_client(&c).await?;
     let documents = c
         .read(move |r| store::documents_of_client(r, client_id))
         .await?;
@@ -1464,7 +1356,7 @@ pub async fn document_download(
     Path(id): Path<i64>,
     Query(q): Query<DownloadQuery>,
 ) -> Result<Response> {
-    let (_, client_id) = portal_client(&c).await?;
+    let (client_id, _) = portal_client(&c).await?;
     let kind = q.kind.unwrap_or_else(|| "client".to_owned());
     let found = match kind.as_str() {
         "client" => {
@@ -1540,7 +1432,7 @@ fn require_issues_enabled(r: &Connection, client_id: i64) -> Result<()> {
 }
 
 pub async fn issues(c: Ctx, Query(q): Query<IssueQuery>) -> Result<Json<IssuesReply>> {
-    let (_, client_id) = portal_client(&c).await?;
+    let (client_id, _) = portal_client(&c).await?;
     let status_filter = q.status.unwrap_or_else(|| "all".to_owned());
     let filter_for_read = status_filter.clone();
     let list = c
@@ -1562,7 +1454,7 @@ pub struct IssueReply {
 }
 
 pub async fn issue_get(c: Ctx, Path(id): Path<i64>) -> Result<Json<IssueReply>> {
-    let (_, client_id) = portal_client(&c).await?;
+    let (client_id, _) = portal_client(&c).await?;
     let issue = c
         .read(move |r| {
             require_issues_enabled(r, client_id)?;
@@ -1592,7 +1484,7 @@ pub async fn issue_create(
     c: Ctx,
     Json(input): Json<IssueInput>,
 ) -> Result<(StatusCode, Json<IssueReply>)> {
-    let (_, client_id) = portal_client(&c).await?;
+    let (client_id, _) = portal_client(&c).await?;
     let title = input.title.trim().to_owned();
     if title.is_empty() {
         return Err(Error::field("title", "Title is required."));
@@ -1672,7 +1564,7 @@ pub struct ActivityReply {
 }
 
 pub async fn activity(c: Ctx, Query(q): Query<ActivityQuery>) -> Result<Json<ActivityReply>> {
-    let (_, client_id) = portal_client(&c).await?;
+    let (client_id, _) = portal_client(&c).await?;
     let since = match q.since.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         Some(text) => Some(Instant::parse(text)?),
         None => None,
@@ -1750,7 +1642,7 @@ fn reports_csv(client_name: &str, data: &ReportData) -> String {
 }
 
 pub async fn reports(c: Ctx, Query(q): Query<ReportQuery>) -> Result<Response> {
-    let (_, client_id) = portal_client(&c).await?;
+    let (client_id, _) = portal_client(&c).await?;
     let days = q.days.unwrap_or(30).clamp(1, 365);
     let want_csv = q.format.as_deref() == Some("csv");
     let (data, client_name, today) = c

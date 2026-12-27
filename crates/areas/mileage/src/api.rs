@@ -549,8 +549,14 @@ pub async fn bulk_status_mileage(c: Ctx, Json(body): Json<Value>) -> Result<Json
     let ids = ids_from(&map, &["mileage_ids", "ids"])?;
     let status = parse_status_opt(map.get("status").unwrap_or(&Value::Null))?
         .ok_or_else(|| Error::field("status", "Invalid status value"))?;
+    let reason = raw_text(&map, "rejection_reason");
+    let reason = if reason.is_empty() {
+        raw_text(&map, "reason")
+    } else {
+        reason
+    };
     let result = c
-        .write(move |tx| store::bulk_status_mileage(tx, &user, &ids, status))
+        .write(move |tx| store::bulk_status_mileage(tx, &user, &ids, status, &reason))
         .await?;
     Ok(Json(result))
 }
@@ -1187,8 +1193,14 @@ pub async fn bulk_status_per_diem(c: Ctx, Json(body): Json<Value>) -> Result<Jso
     let ids = ids_from(&map, &["per_diem_ids", "ids"])?;
     let status = parse_status_opt(map.get("status").unwrap_or(&Value::Null))?
         .ok_or_else(|| Error::field("status", "Invalid status value"))?;
+    let reason = raw_text(&map, "rejection_reason");
+    let reason = if reason.is_empty() {
+        raw_text(&map, "reason")
+    } else {
+        reason
+    };
     let result = c
-        .write(move |tx| store::bulk_status_per_diem(tx, &user, &ids, status))
+        .write(move |tx| store::bulk_status_per_diem(tx, &user, &ids, status, &reason))
         .await?;
     Ok(Json(result))
 }

@@ -6717,10 +6717,12 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "tracing",
  "ts-rs",
  "twb-calendar",
  "twb-clients",
  "twb-core",
+ "twb-quotes",
  "twb-time",
 ]
 
@@ -7111,6 +7113,7 @@ dependencies = [
  "tokio",
  "tracing",
  "ts-rs",
+ "twb-clients",
  "twb-core",
 ]
 
@@ -7396,6 +7399,7 @@ dependencies = [
  "tokio",
  "ts-rs",
  "twb-core",
+ "twb-time",
 ]
 
 [[package]]
@@ -7634,6 +7638,7 @@ dependencies = [
  "ts-rs",
  "twb-core",
  "twb-pdf",
+ "twb-workday",
 ]
 
 [[package]]

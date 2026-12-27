@@ -96,3 +96,12 @@ it("checks a link template before saving it", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   expect(await screen.findByText("New link")).toBeTruthy();
 });
+
+it("asks before deleting a comment attachment", async () => {
+  show(<Comments />);
+  expect(await screen.findByText("floor-plan.png")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Delete floor-plan.png" }));
+  expect(await screen.findByText("Delete Attachment")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.getByText("floor-plan.png")).toBeTruthy();
+});

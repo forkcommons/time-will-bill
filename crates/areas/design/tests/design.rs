@@ -1213,3 +1213,169 @@ async fn a_bill_leaving_draft_freezes_its_design_and_prints_with_it() {
     assert_eq!(frozen2.as_deref(), Some(reference.as_str()));
     assert!(version2.is_some());
 }
+
+#[tokio::test]
+async fn an_old_sent_copy_prints_with_the_design_it_was_sent_with_not_a_newer_one() {
+    let app = billing_app().await;
+    let admin = app.admin().await;
+    app.write(|tx| tx.set_setting("date_format", "YYYY-MM-DD"))
+        .await;
+    let first =
+        "<html><body><p>FIRST {{ invoice.display_number }} {{ money(total) }}</p></body></html>";
+    let second =
+        "<html><body><p>SECOND {{ invoice.display_number }} {{ money(total) }}</p></body></html>";
+    let created = admin
+        .post(
+            "/api/v1/invoice-look-templates",
+            json!({"name": "One", "html": first}),
+        )
+        .await;
+    assert_eq!(created.status, 201, "{}", created.json);
+    let template_id = created.json["template"]["id"].as_i64().unwrap();
+    app.write(move |tx| tx.set_setting("invoice_pdf_template", &format!("html:{template_id}")))
+        .await;
+
+    let draft = add_simple_draft(&app, "INV-4001").await;
+    let sent = admin
+        .post(
+            &format!("/api/v1/invoices/{draft}/status"),
+            json!({"new_status": "sent"}),
+        )
+        .await;
+    assert_eq!(sent.status, 200, "{}", sent.text());
+    let copy = sent.json["invoice"]["sent_copies"][0]["id"]
+        .as_i64()
+        .unwrap();
+    let stored: String = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT doc FROM invoice_sent_copies WHERE id = ?1",
+                [copy],
+                |x| x.get(0),
+            )?)
+        })
+        .await;
+    assert!(stored.contains("FIRST"), "the copy keeps what was sent");
+    assert!(stored.contains("\"design\""), "the copy keeps its design");
+
+    // A later template change does not change the old copy.
+    let changed = admin
+        .put(
+            &format!("/api/v1/invoice-look-templates/{template_id}"),
+            json!({"name": "One", "html": second}),
+        )
+        .await;
+    assert_eq!(changed.status, 200, "{}", changed.json);
+    let stored_again: String = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT doc FROM invoice_sent_copies WHERE id = ?1",
+                [copy],
+                |x| x.get(0),
+            )?)
+        })
+        .await;
+    assert_eq!(stored_again, stored, "the old copy did not change");
+    let pdf = admin
+        .get(&format!("/api/v1/invoices/{draft}/sent-copies/{copy}"))
+        .await;
+    assert_eq!(pdf.status, 200, "{}", pdf.text());
+    assert_eq!(&pdf.body[..5], b"%PDF-");
+
+    // A bill sent before the fix holds only the bare doc (no design). It prints with the design
+    // frozen on the bill, not with the built-in layout.
+    let old_draft = add_simple_draft(&app, "INV-4002").await;
+    let sent = admin
+        .post(
+            &format!("/api/v1/invoices/{old_draft}/status"),
+            json!({"new_status": "sent"}),
+        )
+        .await;
+    assert_eq!(sent.status, 200, "{}", sent.text());
+    let doc = app
+        .read(move |r| Ok(twb_bills::pdf::collect(r, old_draft, false)?.doc))
+        .await;
+    let plain = serde_json::to_string(&doc).unwrap();
+    let old_copy = app
+        .write(move |tx| {
+            let now = tx.now();
+            tx.execute(
+                "INSERT INTO invoice_sent_copies (invoice_id, pdf, doc, number, total_amount, currency_code, how, created_by, created_at)
+                 VALUES (?1, NULL, ?2, 'X', 1000000, 'EUR', 'sent', 1, ?3)",
+                params![old_draft, plain, now],
+            )?;
+            Ok(tx.last_insert_rowid())
+        })
+        .await;
+    let old_pdf = admin
+        .get(&format!(
+            "/api/v1/invoices/{old_draft}/sent-copies/{old_copy}"
+        ))
+        .await;
+    assert_eq!(old_pdf.status, 200, "{}", old_pdf.text());
+    assert_eq!(&old_pdf.body[..5], b"%PDF-");
+    let html_pdf = twb_pdf::render_html_bill(&doc, first, "A4", "%d/%m/%Y", None).unwrap();
+    let builtin_pdf = twb_pdf::render_bill(&doc, &twb_pdf::Look::default()).unwrap();
+    assert_ne!(
+        old_pdf.body, builtin_pdf,
+        "an old copy is not the built-in layout"
+    );
+    assert_eq!(
+        old_pdf.body, html_pdf,
+        "an old copy prints with the design frozen on the bill"
+    );
+
+    // The visual design is frozen in the copy too.
+    app.write(|tx| tx.set_setting("invoice_pdf_template", "visual"))
+        .await;
+    let design = |text: &str| {
+        json!({
+            "page": {"size": "A4", "margin": {"top": 20, "right": 20, "bottom": 20, "left": 20}},
+            "elements": [{"type": "text", "x": 40, "y": 40, "width": 400, "text": text,
+                          "style": {"font": "Helvetica-Bold", "size": 16, "color": "#123456", "align": "left"}}]
+        })
+    };
+    let saved = admin
+        .put(
+            "/api/v1/invoice-pdf-templates/A4",
+            json!({"template_json": design("VISUAL-ONE")}),
+        )
+        .await;
+    assert_eq!(saved.status, 200, "{}", saved.json);
+    let visual_draft = add_simple_draft(&app, "INV-4003").await;
+    let sent = admin
+        .post(
+            &format!("/api/v1/invoices/{visual_draft}/status"),
+            json!({"new_status": "sent"}),
+        )
+        .await;
+    assert_eq!(sent.status, 200, "{}", sent.text());
+    let visual_copy = sent.json["invoice"]["sent_copies"][0]["id"]
+        .as_i64()
+        .unwrap();
+    let saved2 = admin
+        .put(
+            "/api/v1/invoice-pdf-templates/A4",
+            json!({"template_json": design("VISUAL-TWO")}),
+        )
+        .await;
+    assert_eq!(saved2.status, 200, "{}", saved2.json);
+    let visual_stored: String = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT doc FROM invoice_sent_copies WHERE id = ?1",
+                [visual_copy],
+                |x| x.get(0),
+            )?)
+        })
+        .await;
+    assert!(visual_stored.contains("VISUAL-ONE"), "{visual_stored}");
+    assert!(!visual_stored.contains("VISUAL-TWO"), "{visual_stored}");
+    let visual_pdf = admin
+        .get(&format!(
+            "/api/v1/invoices/{visual_draft}/sent-copies/{visual_copy}"
+        ))
+        .await;
+    assert_eq!(visual_pdf.status, 200, "{}", visual_pdf.text());
+    assert_eq!(&visual_pdf.body[..5], b"%PDF-");
+}

@@ -769,7 +769,7 @@ pub async fn pdf(c: Ctx, Path(id): Path<i64>, Query(query): Query<PaperQuery>) -
 
 pub async fn sent_copy(c: Ctx, Path((id, copy)): Path<(i64, i64)>) -> Result<Response> {
     mine(&c, id).await?;
-    let bytes = c.read(move |r| sent::file(r, id, copy)).await?;
+    let bytes = sent::render(&c.app, id, copy).await?;
     files::download(bytes, &format!("invoice-{id}-sent-{copy}.pdf"))
 }
 

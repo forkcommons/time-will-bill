@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router";
-import { api, Badge, Card, Data, DateText, ErrorBox, LinkButton, Loading, PageHead, Stack, Tabs, t, useLive } from "../../kit";
-import { PortalNav, issueStatusLabel, issueStatusTone, portalApi, priorityLabel, priorityTone } from "./parts.tsx";
+import { api, Badge, Card, Data, DateText, ErrorBox, LinkButton, Loading, PageHead, Stack, Tabs, t } from "../../kit";
+import { PortalNav, issueStatusLabel, issueStatusTone, portalApi, priorityLabel, priorityTone, usePortalLive as useLive } from "./parts.tsx";
 import type { IssuesReply } from "./types/index.ts";
 
 const FILTERS = ["all", "open", "in_progress", "resolved", "closed"] as const;

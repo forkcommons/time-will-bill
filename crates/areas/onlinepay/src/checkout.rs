@@ -308,7 +308,7 @@ pub fn apply_completed_webhook(
             "The payment amount is more than the invoice outstanding balance.",
         ));
     }
-    store::ensure_transaction(
+    twb_payments::gateway::ensure_transaction(
         tx,
         gateway.id,
         provider,

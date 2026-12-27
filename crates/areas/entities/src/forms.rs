@@ -82,6 +82,43 @@ pub fn latest_invoice_by_entity(r: &Reader) -> Result<BTreeMap<i64, InvoiceRef>>
     Ok(out)
 }
 
+/// The latest invoice of each entity, limited to the clients named (the visible ones of the form).
+pub fn latest_invoice_by_entity_for(
+    r: &Reader,
+    client_ids: &[i64],
+) -> Result<BTreeMap<i64, InvoiceRef>> {
+    if client_ids.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let sql = format!(
+        "SELECT billing_entity_id, invoice_number, client_name, issue_date FROM invoices
+         WHERE billing_entity_id IS NOT NULL AND client_id IN ({})
+         ORDER BY issue_date ASC, id ASC",
+        placeholders(client_ids.len())
+    );
+    let mut q = r.prepare(&sql)?;
+    let rows = q.query_map(
+        twb_core::rusqlite::params_from_iter(client_ids.iter()),
+        |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, Option<String>>(2)?,
+                row.get::<_, Option<Date>>(3)?,
+            ))
+        },
+    )?;
+    let mut out = BTreeMap::new();
+    for row in rows {
+        let (entity_id, number, client, issue_date) = row?;
+        out.insert(
+            entity_id,
+            invoice_ref(&number, client.as_deref().unwrap_or(""), issue_date),
+        );
+    }
+    Ok(out)
+}
+
 fn placeholders(count: usize) -> String {
     (0..count).map(|_| "?").collect::<Vec<_>>().join(",")
 }
@@ -130,6 +167,33 @@ pub fn default_entity_ids_by_client(r: &Reader) -> Result<BTreeMap<i64, i64>> {
          ORDER BY issue_date ASC, id ASC",
     )?;
     let rows = q.query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)))?;
+    let mut out = BTreeMap::new();
+    for row in rows {
+        let (client_id, entity_id) = row?;
+        out.insert(client_id, entity_id);
+    }
+    Ok(out)
+}
+
+/// The entity of each client's latest invoice, limited to the clients named.
+pub fn default_entity_ids_by_client_for(
+    r: &Reader,
+    client_ids: &[i64],
+) -> Result<BTreeMap<i64, i64>> {
+    if client_ids.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let sql = format!(
+        "SELECT client_id, billing_entity_id FROM invoices
+         WHERE client_id IN ({}) AND billing_entity_id IS NOT NULL
+         ORDER BY issue_date ASC, id ASC",
+        placeholders(client_ids.len())
+    );
+    let mut q = r.prepare(&sql)?;
+    let rows = q.query_map(
+        twb_core::rusqlite::params_from_iter(client_ids.iter()),
+        |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
+    )?;
     let mut out = BTreeMap::new();
     for row in rows {
         let (client_id, entity_id) = row?;
@@ -244,8 +308,12 @@ pub fn form_context(
         return Ok(BillingFormContext::off());
     }
     let issue = issue_date.unwrap_or(r.today()?);
-    let by_client = default_entity_ids_by_client(r)?;
-    let latest_entity = latest_invoice_by_entity(r)?;
+    // Only the clients of the selectable projects (the project list is already the user's scope).
+    let mut form_clients: Vec<i64> = projects.iter().map(|(_, client_id)| *client_id).collect();
+    form_clients.sort_unstable();
+    form_clients.dedup();
+    let by_client = default_entity_ids_by_client_for(r, &form_clients)?;
+    let latest_entity = latest_invoice_by_entity_for(r, &form_clients)?;
     let mut data = BTreeMap::new();
     for entity in &entities {
         let preview = crate::numbering::number_preview(r, entity, Some(issue), period)?;

@@ -526,7 +526,8 @@ async fn converting_a_lead_to_a_client_makes_the_client_the_contact_and_marks_it
 #[tokio::test]
 async fn converting_a_lead_to_a_deal_carries_its_value_currency_notes_and_link() {
     let app = app().await;
-    let (ann, admin) = (app.member().await, app.admin().await);
+    // A manager may see the client of the office; deals stay owner-only.
+    let (ann, admin) = (app.manager().await, app.admin().await);
     let client_id = new_client(&admin, "Client One").await;
     let id = new_lead(
         &ann,
@@ -619,7 +620,8 @@ async fn converting_a_lead_to_a_deal_carries_its_value_currency_notes_and_link()
 #[tokio::test]
 async fn deals_are_created_listed_read_changed_moved_and_deleted() {
     let app = app().await;
-    let (ann, bob, admin) = (app.member().await, app.member().await, app.admin().await);
+    // A manager may see the client of the office; deals stay owner-only.
+    let (ann, bob, admin) = (app.manager().await, app.member().await, app.admin().await);
     let client_id = new_client(&admin, "Client One").await;
     let reply = ann
         .post(
@@ -1425,5 +1427,39 @@ async fn each_person_sets_the_own_crm_menu_entries() {
     assert_eq!(
         bob.get(page).await.json,
         json!({"ui_show_deals": true, "ui_show_leads": true})
+    );
+}
+
+#[tokio::test]
+async fn crm_options_lists_the_sent_quotes_through_the_quotes_area() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let uid = admin.user_id;
+    app.write(move |tx| {
+        let now = tx.now();
+        tx.execute(
+            "INSERT INTO clients (id, name, status, created_at, updated_at) VALUES (1, 'Acme', 'active', ?1, ?1)",
+            [now],
+        )?;
+        tx.execute(
+            "INSERT INTO quotes (id, quote_number, client_id, title, status, created_by, created_at, updated_at)
+             VALUES (1, 'Q-1', 1, 'Old sent', 'sent', ?1, '2026-03-01T08:00:00Z', '2026-03-01T08:00:00Z'),
+                    (2, 'Q-2', 1, 'New sent', 'sent', ?1, '2026-03-03T08:00:00Z', '2026-03-03T08:00:00Z'),
+                    (3, 'Q-3', 1, 'Draft', 'draft', ?1, '2026-03-04T08:00:00Z', '2026-03-04T08:00:00Z')",
+            [uid],
+        )?;
+        Ok(())
+    })
+    .await;
+    let reply = admin.get("/api/v1/crm/options").await;
+    assert_eq!(reply.status, 200, "{}", reply.json);
+    assert_eq!(
+        reply.json["quotes"],
+        json!([
+            {"id": 2, "quote_number": "Q-2", "title": "New sent"},
+            {"id": 1, "quote_number": "Q-1", "title": "Old sent"},
+        ]),
+        "{}",
+        reply.json
     );
 }

@@ -105,7 +105,11 @@ pub fn area() -> Area {
                     Need::signed_in().module("deals"),
                     api::deal_contacts,
                 )
-                .get("/api/v1/crm/options", Need::signed_in(), api::crm_options)
+                .get(
+                    "/api/v1/crm/options",
+                    Need::signed_in().module("deals"),
+                    api::crm_options,
+                )
                 // Leaderboards (module gamification)
                 .get(
                     "/api/v1/gamification/leaderboard",

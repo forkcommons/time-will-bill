@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
-import { api, Card, Data, DateText, ErrorBox, Loading, PageHead, Stack, t, useLive } from "../../kit";
-import { PortalNav, portalApi } from "./parts.tsx";
+import { api, Card, Data, DateText, ErrorBox, Loading, PageHead, Stack, t } from "../../kit";
+import { PortalNav, portalApi, usePortalLive as useLive } from "./parts.tsx";
 import type { ActivityReply } from "./types/index.ts";
 
 export default function PortalActivity() {

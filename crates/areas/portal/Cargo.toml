@@ -7,7 +7,6 @@ publish.workspace = true
 
 [dependencies]
 twb-core.workspace = true
-twb-users = { path = "../users" }
 twb-clients = { path = "../clients" }
 twb-projects = { path = "../projects" }
 twb-issues = { path = "../issues" }
@@ -25,6 +24,7 @@ tokio-stream.workspace = true
 [dev-dependencies]
 twb-core = { workspace = true, features = ["testing"] }
 tokio.workspace = true
+twb-users = { path = "../users" }
 twb-settings = { path = "../settings" }
 twb-taxes = { path = "../taxes" }
 twb-onlinepay = { path = "../onlinepay" }

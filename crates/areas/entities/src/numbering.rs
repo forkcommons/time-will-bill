@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use twb_core::rusqlite::types::Value as Sql;
 use twb_core::rusqlite::{OptionalExtension, params, params_from_iter};
-use twb_core::{Date, Error, Reader, Result, Tx};
+use twb_core::{Audience, Date, Error, Reader, Result, Tx};
 
 use crate::forms::{InvoiceRef, PrintedRef, printed_ref_of};
 use crate::rules;
@@ -2361,5 +2361,29 @@ pub fn save_default_series(tx: &Tx, posted: &PostedSeries) -> Result<()> {
         }
     }
     store::save_next_seqs(tx, id, &posted.next_seqs)?;
+    // The audit log and the live screens get the default series like a client series.
+    let saved = store::get_series(tx, posted.series.billing_entity_id, id)?;
+    let label = series_label(tx, &saved)?;
+    if posted.created {
+        tx.log(
+            twb_core::Change::created("billing_entity_number_series", id, &label).after(&saved),
+        )?;
+        tx.event_for(
+            "billing_entity_series.created",
+            serde_json::json!({"id": id, "billing_entity_id": saved.billing_entity_id}),
+            &Audience::new().permission("manage_settings"),
+        )?;
+    } else {
+        tx.log(
+            twb_core::Change::updated("billing_entity_number_series", id, &label)
+                .before(&posted.series)
+                .after(&saved),
+        )?;
+        tx.event_for(
+            "billing_entity_series.updated",
+            serde_json::json!({"id": id, "billing_entity_id": saved.billing_entity_id}),
+            &Audience::new().permission("manage_settings"),
+        )?;
+    }
     Ok(())
 }

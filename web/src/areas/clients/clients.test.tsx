@@ -56,6 +56,9 @@ it("shows the client with contacts, projects, notes and attachments", async () =
   expect(await screen.findByText("Signed contract.pdf")).toBeTruthy();
   expect(await screen.findByText("Internal Notes")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Add Note" })).toBeTruthy();
+  // The Legal entities card links to the client's legal entities page.
+  expect(await screen.findByText("Legal entities")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Acme Ltd" }).getAttribute("href")).toBe("/clients/1/legal-entities/1");
 });
 
 it("adds a note on the client page", async () => {

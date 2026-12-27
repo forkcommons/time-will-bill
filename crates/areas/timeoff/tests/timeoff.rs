@@ -5,7 +5,8 @@ use twb_core::testing::{Client, TestApp};
 const BASE: &str = "/api/v1/time-off";
 
 async fn fresh() -> TestApp {
-    TestApp::new(vec![twb_timeoff::area()]).await
+    // The attendance listener of workday runs after an approval or cancellation.
+    TestApp::new(vec![twb_timeoff::area(), twb_workday::area()]).await
 }
 
 async fn leave_type(admin: &Client, body: Value) -> i64 {
@@ -1119,7 +1120,12 @@ async fn attendance_sync_helpers_and_the_suggested_leave_time() {
     .await;
     let user = ann.user_id;
     let one = app
-        .write(move |tx| twb_timeoff::attendance::sync_all_approved_time_off(tx, Some(user)))
+        .write(move |tx| {
+            twb_workday::store::apply_time_off_attendance(
+                tx,
+                twb_workday::store::TimeOffAttendance::AllApproved(Some(user)),
+            )
+        })
         .await;
     assert_eq!(one, 2);
     let (count, status, notes) = app
@@ -1139,8 +1145,13 @@ async fn attendance_sync_helpers_and_the_suggested_leave_time() {
     // Holidays go to every active non-portal person, but not on an absent day.
     let start = Date::parse("2026-03-01").unwrap();
     let end = Date::parse("2026-03-31").unwrap();
-    app.write(move |tx| twb_timeoff::attendance::sync_company_holidays(tx, start, end))
-        .await;
+    app.write(move |tx| {
+        twb_workday::store::apply_time_off_attendance(
+            tx,
+            twb_workday::store::TimeOffAttendance::Holidays { start, end },
+        )
+    })
+    .await;
     let ann_user = ann.user_id;
     let bob_user = bob.user_id;
     let (ann_status, bob_status, holiday_notes) = app
@@ -1172,7 +1183,12 @@ async fn attendance_sync_helpers_and_the_suggested_leave_time() {
     })
     .await;
     let changed = app
-        .write(move |tx| twb_timeoff::attendance::sync_company_holidays(tx, start, end))
+        .write(move |tx| {
+            twb_workday::store::apply_time_off_attendance(
+                tx,
+                twb_workday::store::TimeOffAttendance::Holidays { start, end },
+            )
+        })
         .await;
     assert!(changed >= 1);
     let still_absent: String = app

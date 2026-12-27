@@ -3,25 +3,27 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useParams } from "react-router";
 import {
   api, Button, Card, ConfirmDelete, DateText, Dialog, EmptyState, ErrorBox, Facts, Form, LinkButton, Loading, Money,
-  PageHead, Row, Stack, t, useToast,
+  PageHead, Row, Stack, t, useMe, useToast,
 } from "../../kit";
 import { useProject } from "./parts.tsx";
 import type { Fee } from "./types/index.ts";
 
 function FeeDialog({ projectId, fee, monthly, onClose }: { projectId: number; fee?: Fee; monthly?: boolean; onClose: () => void }) {
   const client = useQueryClient();
+  const me = useMe();
+  const seePrices = me.user.is_admin || me.permissions.includes("see_prices");
   const toast = useToast();
   const fields = monthly
     ? [
         { name: "name", label: t("Name"), type: "text" as const, required: true, maxLength: 200 },
-        { name: "amount", label: t("Amount"), type: "money" as const, required: true },
+        { name: "amount", label: t("Amount"), type: "money" as const, required: seePrices },
         { name: "first_date", label: t("First Date"), type: "date" as const, required: true },
         { name: "months", label: t("Number of Months"), type: "number" as const, required: true, presets: ["3", "12"].map((n) => ({ label: n, value: n })) },
       ]
     : [
         { name: "name", label: t("Name"), type: "text" as const, required: true, maxLength: 200 },
         { name: "fee_date", label: t("Date"), type: "date" as const, required: true },
-        { name: "amount", label: t("Amount"), type: "money" as const, required: true },
+        { name: "amount", label: t("Amount"), type: "money" as const, required: seePrices },
       ];
   return (
     <Dialog open title={fee ? t("Edit Fee") : monthly ? t("Add Monthly Fees") : t("Add Fee")} onClose={onClose}>

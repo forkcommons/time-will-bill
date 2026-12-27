@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useParams } from "react-router";
-import { api, Badge, Card, Data, DateText, ErrorBox, Facts, Loading, PageHead, Stack, t, useLive } from "../../kit";
-import { PortalNav, issueStatusLabel, issueStatusTone, portalApi, priorityLabel, priorityTone } from "./parts.tsx";
+import { api, Badge, Card, Data, DateText, ErrorBox, Facts, Loading, PageHead, Stack, t } from "../../kit";
+import { PortalNav, issueStatusLabel, issueStatusTone, portalApi, priorityLabel, priorityTone, usePortalLive as useLive } from "./parts.tsx";
 import type { IssueReply } from "./types/index.ts";
 
 export default function PortalIssueDetail() {
