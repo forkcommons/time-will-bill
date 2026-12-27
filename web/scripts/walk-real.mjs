@@ -3,7 +3,7 @@
 // page, stops the program by its own process number and removes the folder.
 // Extra arguments go to walk.mjs: `npm run walk:real -- <area> <area>`.
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -107,6 +107,7 @@ try {
     env: { ...process.env, TWB_URL: base, TWB_USER: user, TWB_PASSWORD: password, TWB_SETUP_LINK: link },
   });
   code = walk.status ?? 1;
+  writeFileSync(join(root, "target", "walk-real-server.log"), serverLog);
   if (code !== 0) {
     console.error("---- program log (last 40 lines) ----");
     console.error(serverLog.split("\n").slice(-40).join("\n"));

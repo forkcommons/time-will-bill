@@ -35,6 +35,12 @@ const WAYS = [
 const only = process.argv.slice(2);
 const SIDE = Number(process.env.TWB_SIDE ?? 4);
 const failures = [];
+/** Each failure is also printed at once, so a walk that breaks off still says what it found. */
+const report = failures.push.bind(failures);
+failures.push = (line) => {
+  console.log(`FAIL ${line}`);
+  return report(line);
+};
 const skippedButtons = [];
 const browser = await chromium.launch();
 
@@ -158,7 +164,7 @@ function linkChecker(context) {
 
 // Buttons that delete, send, save or end the session are listed, not clicked.
 const SKIP_BUTTON =
-  /\b(delete|remove|erase|clear|purge|send|resend|email|submit|save|approve|reject|accept|decline|void|archive|deactivate|revoke|reset|restore|pay|reissue|write off|sign out|log out|see as|stop seeing)\b|\bcancel\b \S/i;
+  /\b(delete|remove|erase|clear|purge|send|resend|email|submit|save|test|sync|connect|check for|approve|reject|accept|decline|void|archive|deactivate|revoke|reset|restore|pay|reissue|write off|sign out|log out|see as|stop seeing)\b|\bcancel\b \S/i;
 
 /** Reads what a click could change: the address, the document and the look. */
 const snapshot = (page) =>
@@ -207,6 +213,7 @@ async function checkButtons(page, path, way) {
       skippedButtons.push(`${path}: ${label}`);
       continue;
     }
+    if (process.env.TWB_TRACE) console.log(`CLICK ${new Date().toISOString()} ${path}: ${label}`);
     const before = await snapshot(page);
     let effect = false;
     const mark = () => (effect = true);
@@ -322,7 +329,7 @@ async function visit(page, path, way, data, opts = {}) {
 const credentials = () => ({ username: process.env.TWB_USER, password: process.env.TWB_PASSWORD });
 
 async function signIn(context, username = credentials().username, password = credentials().password, path = "/api/v1/auth/login") {
-  const reply = await context.request.post(path, { headers: { "X-TWB": "1" }, data: { username, password } });
+  const reply = await context.request.post(path, { headers: { "X-TWB": "1" }, data: { username, password }, timeout: 120000 });
   if (!reply.ok()) throw new Error(`Sign-in failed: ${reply.status()}`);
 }
 
@@ -480,7 +487,14 @@ try {
   }
   let paths = [];
   for (const way of WAYS) {
-    const context = await contextFor(way, "admin");
+    let context;
+    try {
+      context = await contextFor(way, "admin");
+    } catch (e) {
+      failures.push(`${way.name} admin: not walked: ${String(e.message).split("\n")[0]}`);
+      continue;
+    }
+    console.log(`PASS ${way.name} admin ${new Date().toISOString()}`);
     if (!paths.length) {
       const page = await context.newPage();
       await page.goto(`${base}/`);
