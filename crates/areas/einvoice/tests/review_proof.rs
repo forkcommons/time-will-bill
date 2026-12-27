@@ -420,3 +420,55 @@ async fn the_inbox_poll_job_reports_its_failure() {
         .await;
     assert!(failed);
 }
+
+#[tokio::test]
+async fn the_compliance_warnings_name_a_missing_company_tax_id() {
+    let app = app().await;
+    let admin = app.admin().await;
+    make_client(
+        &app,
+        1,
+        "Peppol Buyer",
+        json!({"peppol_endpoint_id": "0208:0123456789", "peppol_scheme_id": "0208"}),
+    )
+    .await;
+    let invoice_id = make_bill(&app, &admin, 1, None, None).await;
+    set_settings(
+        &app,
+        &[
+            ("peppol_enabled", "true"),
+            ("invoices_peppol_compliant", "true"),
+            ("peppol_sender_endpoint_id", "9915:987654321"),
+            ("peppol_sender_scheme_id", "9915"),
+            ("company_tax_id", ""),
+        ],
+    )
+    .await;
+    let status = admin
+        .get(&format!("/api/v1/invoices/{invoice_id}/einvoice"))
+        .await;
+    assert_eq!(status.status, 200, "{}", status.json);
+    let warnings = status.json["peppol_compliance_warnings"]
+        .as_array()
+        .expect("warnings");
+    assert!(
+        warnings.iter().any(|w| w
+            .as_str()
+            .unwrap_or("")
+            .contains("Company Tax ID (VAT) is missing")),
+        "{warnings:?}"
+    );
+    set_settings(&app, &[("company_tax_id", "BE0123456789")]).await;
+    let status = admin
+        .get(&format!("/api/v1/invoices/{invoice_id}/einvoice"))
+        .await;
+    let warnings = status.json["peppol_compliance_warnings"]
+        .as_array()
+        .expect("warnings");
+    assert!(
+        !warnings
+            .iter()
+            .any(|w| w.as_str().unwrap_or("").contains("Company Tax ID")),
+        "{warnings:?}"
+    );
+}
