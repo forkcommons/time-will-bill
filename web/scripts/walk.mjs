@@ -189,11 +189,12 @@ async function checkButtons(page, path, way) {
   let rounds = 0;
   // The chat popup is remembered as open across loads; left so, it lies over the whole page.
   const fresh = async () => {
-    await page.evaluate(() => localStorage.removeItem("twb.chat.widget"));
+    await page.evaluate(() => localStorage.removeItem("twb.chat.widget")).catch(() => {});
     await page.goto(base + path);
     await settle(page);
   };
-  if (await page.evaluate(() => !!localStorage.getItem("twb.chat.widget"))) await fresh();
+  // A page that is an error document of the browser has no storage to ask.
+  if (await page.evaluate(() => !!localStorage.getItem("twb.chat.widget")).catch(() => false)) await fresh();
   while (rounds < 250) {
     const buttons = await page.evaluate(() => {
       const seen = new Map();
@@ -488,7 +489,7 @@ const REFUSED = [
   // Empty forms and second tries of the walk's own clicks.
   [409, /^\/api\/v1\/weekly-goals$/, /already exists/],
   [409, /^\/api\/v1\/focus-sessions\/start$/, /already exists/],
-  [400, /^\/api\/v1\/timer\/(pause|stop|adjust)$/, /No active timer/],
+  [400, /^\/api\/v1\/timer\/(pause|stop|adjust|resume)$/, /No active timer/],
   [409, /^\/api\/v1\/timer\/(start|resume\/\d+)$/, /already have an active timer/],
   [400, /^\/api\/v1\/workday\/(end|break\/start)$/, /No active workday|Start work before/],
   [409, /^\/api\/chat\/channels\/\d+\/leave$/, /only admin/],

@@ -177,7 +177,7 @@ export default function ExpenseList() {
             {canScan ? (
               <LinkButton to="/expenses/scan">{t("Scan Receipt")}</LinkButton>
             ) : (
-              <Button disabled>{t("Scan Receipt")}</Button>
+              <Button disabled title={t("This computer does not have the helper that reads receipt pictures.")}>{t("Scan Receipt")}</Button>
             )}
             {canApprove && <LinkButton to="/expenses/approvals">{t("Approvals")}</LinkButton>}
             {canMileage && <LinkButton to="/mileage/new">{t("New Mileage")}</LinkButton>}
