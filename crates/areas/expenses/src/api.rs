@@ -693,11 +693,9 @@ pub async fn update(c: Ctx, Path(id): Path<i64>, req: Request) -> Result<Json<Va
 /// `DELETE /api/v1/expenses/{id}`: the old API v1 soft delete (the expense becomes rejected).
 pub async fn soft_delete(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
     let user = c.user()?;
-    let uid = user.id;
-    let is_admin = user.is_admin;
     c.write(move |tx| {
         let old = store::get(tx, id)?;
-        if !is_admin && old.user_id != uid {
+        if !store::visible_to(&user, &old) || !store::editable_by(&user, &old) {
             return Err(Error::not_found("Expense not found"));
         }
         let values = ExpenseValues::from_expense(&old);
@@ -714,12 +712,11 @@ pub async fn soft_delete(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
 /// `POST /api/v1/expenses/{id}/delete`: the old screen delete (the row and its receipt are removed).
 pub async fn hard_delete(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
     let user = c.user()?;
-    let uid = user.id;
     let is_admin = user.is_admin;
     let receipt = c
         .write(move |tx| {
             let old = store::get(tx, id)?;
-            if !is_admin && old.user_id != uid {
+            if !store::visible_to(&user, &old) || !store::editable_by(&user, &old) {
                 return Err(Error::not_found("Expense not found"));
             }
             if !is_admin && (old.status == Status::Approved || old.invoiced) {
@@ -820,6 +817,7 @@ pub async fn bulk_approve(c: Ctx, req: Request) -> Result<Json<BulkApproveReply>
             let mut approved = 0i64;
             for id in ids {
                 if let Some(old) = store::find(tx, id)?
+                    && store::visible_to(&user, &old)
                     && old.status == Status::Pending
                 {
                     store::approve(tx, &old, uid, None)?;
@@ -867,12 +865,13 @@ pub async fn bulk_delete(c: Ctx, req: Request) -> Result<Json<BulkReply>> {
                 let Some(old) = store::find(tx, id)? else {
                     continue;
                 };
-                let name = old.title.clone();
-                if !is_admin && old.user_id != uid {
+                // A row the person may not see counts as not found, without its title.
+                if !store::visible_to(&user, &old) || !store::editable_by(&user, &old) {
                     skipped += 1;
-                    errors.push(format!("'{name}': No permission"));
+                    errors.push("Expense not found".to_owned());
                     continue;
                 }
+                let name = old.title.clone();
                 if !is_admin && (old.status == Status::Approved || old.invoiced) {
                     skipped += 1;
                     errors.push(format!("'{name}': Approved or invoiced"));
@@ -942,31 +941,91 @@ pub async fn bulk_status(c: Ctx, req: Request) -> Result<Json<BulkStatusReply>> 
     };
     let status =
         Status::parse(&status_text).map_err(|_| Error::field("status", "Invalid status value"))?;
+    let reason = as_text(map.get("reason"), "reason")?
+        .or(as_text(map.get("rejection_reason"), "rejection_reason")?)
+        .unwrap_or_default();
     let uid = user.id;
-    let is_admin = user.is_admin;
     let (updated, skipped, errors) = c
         .write(move |tx| {
             let mut updated = 0i64;
             let mut skipped = 0i64;
             let mut errors: Vec<String> = Vec::new();
+            let approver =
+                user.is_admin || user.can_any(&["view_all_time_entries", "approve_expenses"]);
             for id in ids {
                 let Some(old) = store::find(tx, id)? else {
                     continue;
                 };
-                if !is_admin && old.user_id != uid {
+                // A row the person may not see counts as not found: no title in the message.
+                if !store::visible_to(&user, &old) {
                     skipped += 1;
+                    errors.push("Expense not found".to_owned());
                     continue;
                 }
-                if status == Status::Rejected {
-                    let values = ExpenseValues::from_expense(&old);
-                    if invoice::edit_lock(tx, &old, &values, true)?.is_some() {
-                        skipped += 1;
-                        errors.push(format!("'{}': On an issued invoice", old.title));
-                        continue;
+                match status {
+                    Status::Pending => {
+                        if !store::editable_by(&user, &old) {
+                            skipped += 1;
+                            errors.push("Expense not found".to_owned());
+                            continue;
+                        }
+                        store::set_status(tx, &old, status)?;
+                        updated += 1;
+                    }
+                    Status::Approved => {
+                        if !approver {
+                            skipped += 1;
+                            errors.push(format!("'{}': Permission denied", old.title));
+                            continue;
+                        }
+                        match store::approve(tx, &old, uid, None) {
+                            Ok(_) => updated += 1,
+                            Err(e) => {
+                                skipped += 1;
+                                errors.push(format!("'{}': {}", old.title, e.message));
+                            }
+                        }
+                    }
+                    Status::Rejected => {
+                        if !approver {
+                            skipped += 1;
+                            errors.push(format!("'{}': Permission denied", old.title));
+                            continue;
+                        }
+                        if reason.trim().is_empty() {
+                            skipped += 1;
+                            errors.push(format!("'{}': Rejection reason is required", old.title));
+                            continue;
+                        }
+                        let values = ExpenseValues::from_expense(&old);
+                        if invoice::edit_lock(tx, &old, &values, true)?.is_some() {
+                            skipped += 1;
+                            errors.push(format!("'{}': On an issued invoice", old.title));
+                            continue;
+                        }
+                        match store::reject(tx, &old, uid, &reason) {
+                            Ok(_) => updated += 1,
+                            Err(e) => {
+                                skipped += 1;
+                                errors.push(format!("'{}': {}", old.title, e.message));
+                            }
+                        }
+                    }
+                    Status::Reimbursed => {
+                        if !user.is_admin {
+                            skipped += 1;
+                            errors.push(format!("'{}': Permission denied", old.title));
+                            continue;
+                        }
+                        match store::reimburse(tx, &old) {
+                            Ok(_) => updated += 1,
+                            Err(e) => {
+                                skipped += 1;
+                                errors.push(format!("'{}': {}", old.title, e.message));
+                            }
+                        }
                     }
                 }
-                store::set_status(tx, &old, status)?;
-                updated += 1;
             }
             Ok((updated, skipped, errors))
         })
