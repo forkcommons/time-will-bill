@@ -5,13 +5,13 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 use twb_core::axum::body::{Body, Bytes};
-use twb_core::axum::http::{HeaderMap, StatusCode};
+use twb_core::axum::http::StatusCode;
 use twb_core::axum::response::Response;
 use twb_core::{App, Ctx, Error, Json, Query, Result, auth};
 use twb_saml::{Delivery, LoginOptions, RequestBinding, Settings as SamlSettings};
 
 use crate::auth_method;
-use crate::oidc::{request_base, safe_next};
+use crate::oidc::{configured_base, safe_next};
 use crate::settings;
 use crate::store;
 
@@ -135,20 +135,12 @@ fn post_form_response(action: &str, fields: &[(String, String)]) -> Result<Respo
         .map_err(Error::internal)
 }
 
-async fn read_base(c: &Ctx, headers: &HeaderMap) -> Result<String> {
+async fn read_base(c: &Ctx) -> Result<String> {
     let app_base: String = c.read(|r| r.setting("app_base_url")).await?;
-    Ok(request_base(
-        c,
-        headers,
-        app_base.trim().trim_end_matches('/'),
-    ))
+    Ok(configured_base(&app_base))
 }
 
-pub async fn login(
-    c: Ctx,
-    headers: HeaderMap,
-    Query(query): Query<HashMap<String, String>>,
-) -> Result<Response> {
+pub async fn login(c: Ctx, Query(query): Query<HashMap<String, String>>) -> Result<Response> {
     let cfg: SamlConfig = c.read(SamlConfig::from_reader).await?;
     if !cfg.is_enabled() {
         return sign_in_error("saml_not_enabled");
@@ -156,7 +148,10 @@ pub async fn login(
     if cfg.idp_sso_url.trim().is_empty() {
         return sign_in_error("saml_not_configured");
     }
-    let base = read_base(&c, &headers).await?;
+    let base = read_base(&c).await?;
+    if base.is_empty() {
+        return sign_in_error("saml_not_configured");
+    }
     let now = system_time(&c.app);
     let state = auth::random_token();
     let next_url = safe_next(query.get("next").map(String::as_str));
@@ -206,15 +201,18 @@ enum AcsOutcome {
     Failed(&'static str),
 }
 
-pub async fn acs(c: Ctx, headers: HeaderMap, bytes: Bytes) -> Result<Response> {
-    let pairs: Vec<(String, String)> = url::form_urlencoded::parse(&bytes)
-        .map(|(key, value)| (key.into_owned(), value.into_owned()))
-        .collect();
+pub async fn acs(c: Ctx, bytes: Bytes) -> Result<Response> {
     let cfg: SamlConfig = c.read(SamlConfig::from_reader).await?;
     if !cfg.is_enabled() {
         return sign_in_error("saml_not_enabled");
     }
-    let base = read_base(&c, &headers).await?;
+    let base = read_base(&c).await?;
+    if base.is_empty() {
+        return sign_in_error("saml_not_configured");
+    }
+    let pairs: Vec<(String, String)> = url::form_urlencoded::parse(&bytes)
+        .map(|(key, value)| (key.into_owned(), value.into_owned()))
+        .collect();
     let relay_state = pairs
         .iter()
         .find(|(key, _)| key.eq_ignore_ascii_case("RelayState"))
@@ -312,12 +310,19 @@ pub async fn acs(c: Ctx, headers: HeaderMap, bytes: Bytes) -> Result<Response> {
     }
 }
 
-pub async fn metadata(c: Ctx, headers: HeaderMap) -> Result<Response> {
+pub async fn metadata(c: Ctx) -> Result<Response> {
     let cfg: SamlConfig = c.read(SamlConfig::from_reader).await?;
     if !cfg.is_enabled() {
         return Err(Error::not_found("SAML not enabled"));
     }
-    let base = read_base(&c, &headers).await?;
+    let base = read_base(&c).await?;
+    if base.is_empty() {
+        return Err(Error::new(
+            StatusCode::BAD_REQUEST,
+            "base_url_missing",
+            "Set the office web address in Office settings before using SAML.",
+        ));
+    }
     let now = system_time(&c.app);
     let settings = cfg.saml_settings(&base, now);
     match twb_saml::sp_metadata(&settings, now) {
@@ -335,24 +340,33 @@ pub async fn metadata(c: Ctx, headers: HeaderMap) -> Result<Response> {
 }
 
 /// The summary for the SAML admin screen.
-pub async fn summary(c: Ctx, headers: HeaderMap) -> Result<Json<Value>> {
+pub async fn summary(c: Ctx) -> Result<Json<Value>> {
     let cfg: SamlConfig = c.read(SamlConfig::from_reader).await?;
-    let base = read_base(&c, &headers).await?;
+    let base = read_base(&c).await?;
+    let app_base_url_set = !base.is_empty();
+    let url = |path: &str| {
+        if base.is_empty() {
+            String::new()
+        } else {
+            format!("{base}{path}")
+        }
+    };
     let sp_entity = if cfg.sp_entity_id.trim().is_empty() {
-        format!("{base}/auth/saml/metadata")
+        url("/auth/saml/metadata")
     } else {
         cfg.sp_entity_id.trim().to_owned()
     };
     let acs_url = if cfg.sp_acs_url.trim().is_empty() {
-        format!("{base}/auth/saml/acs")
+        url("/auth/saml/acs")
     } else {
         cfg.sp_acs_url.trim().to_owned()
     };
     Ok(Json(json!({
+        "app_base_url_set": app_base_url_set,
         "enabled": cfg.is_enabled(),
         "sp_entity_id": sp_entity,
         "sp_acs_url": acs_url,
-        "metadata_url": format!("{base}/auth/saml/metadata"),
+        "metadata_url": url("/auth/saml/metadata"),
         "idp_entity_id": cfg.idp_entity_id,
         "idp_sso_url": cfg.idp_sso_url,
         "idp_metadata_url": cfg.idp_metadata_url,

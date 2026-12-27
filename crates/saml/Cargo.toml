@@ -15,6 +15,8 @@ thiserror = "2"
 base64.workspace = true
 flate2 = "1"
 roxmltree = "0.21"
+quick-xml = "0.42"
+time = { version = "0.3", features = ["std", "parsing"] }
 # The same XML Security library saml-rs uses, directly, to read an encrypted assertion
 # once so its signature algorithms are checked too.
 bergshamra = { version = "=0.12.3", default-features = false, features = ["rustcrypto"] }

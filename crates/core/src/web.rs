@@ -1067,7 +1067,12 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
         if !need.streamed_body || json_or_form {
             let path = request.uri().path().to_owned();
             let (parts, body) = request.into_parts();
-            let bytes = to_bytes(body, MAX_BODY)
+            let body_cap = if need.streamed_body {
+                MAX_BODY
+            } else {
+                need.max_body.unwrap_or(MAX_BODY)
+            };
+            let bytes = to_bytes(body, body_cap)
                 .await
                 .map_err(Error::internal)?
                 .to_vec();
@@ -1115,7 +1120,12 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
         let method = request.method().as_str().to_owned();
         let path = request.uri().path().to_owned();
         let (parts, body) = request.into_parts();
-        let bytes = to_bytes(body, MAX_BODY)
+        let body_cap = if need.streamed_body {
+            MAX_BODY
+        } else {
+            need.max_body.unwrap_or(MAX_BODY)
+        };
+        let bytes = to_bytes(body, body_cap)
             .await
             .map_err(Error::internal)?
             .to_vec();
@@ -1567,7 +1577,7 @@ pub(crate) fn router(app: &App) -> Router {
         let limit = if route.need.streamed_body {
             DefaultBodyLimit::disable()
         } else {
-            DefaultBodyLimit::max(MAX_BODY)
+            DefaultBodyLimit::max(route.need.max_body.unwrap_or(MAX_BODY))
         };
         router = router.route(
             route.path,

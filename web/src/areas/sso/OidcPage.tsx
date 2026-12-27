@@ -77,6 +77,12 @@ export default function OidcPage() {
           </>
         }
       />
+      {!data.app_base_url_set && (
+        <Card title={t("Office web address")}>
+          <p>{t("Set the office web address in Office settings before people can sign in with OpenID Connect.")}</p>
+          <LinkButton to="/settings/office">{t("Open office settings")}</LinkButton>
+        </Card>
+      )}
       {tested && (
         <Card title={t("Test result")}>
           <TestMessages messages={tested.messages} success={tested.success} />

@@ -15,6 +15,9 @@ pub mod types;
 
 use twb_core::{Area, Job, Need, Setting};
 
+/// The public sign-in doors read only a small form or query.
+const SIGN_IN_BODY_LIMIT: usize = 2 * 1024 * 1024;
+
 fn all_settings() -> Vec<Setting> {
     let mut list = vec![settings::AUTH_SETTING];
     list.extend_from_slice(settings::OIDC_SETTINGS);
@@ -92,28 +95,30 @@ pub fn area() -> Area {
             // OIDC sign-in.
             .get(
                 "/login/oidc",
-                Need::public("starts OIDC sign-in"),
+                Need::public("starts OIDC sign-in").body_limit(SIGN_IN_BODY_LIMIT),
                 oidc::login,
             )
             .get(
                 "/auth/oidc/callback",
-                Need::public("OIDC callback with code and state"),
+                Need::public("OIDC callback with code and state").body_limit(SIGN_IN_BODY_LIMIT),
                 oidc::callback,
             )
             // SAML sign-in.
             .get(
                 "/auth/saml/login",
-                Need::public("starts SAML sign-in"),
+                Need::public("starts SAML sign-in").body_limit(SIGN_IN_BODY_LIMIT),
                 saml::login,
             )
             .post(
                 "/auth/saml/acs",
-                Need::public("SAML identity provider posts the response here"),
+                Need::public("SAML identity provider posts the response here")
+                    .body_limit(SIGN_IN_BODY_LIMIT),
                 saml::acs,
             )
             .get(
                 "/auth/saml/metadata",
-                Need::public("SAML service provider metadata for the IdP"),
+                Need::public("SAML service provider metadata for the IdP")
+                    .body_limit(SIGN_IN_BODY_LIMIT),
                 saml::metadata,
             )
             // SCIM 2.0 users.
@@ -165,7 +170,7 @@ pub fn area() -> Area {
             // LDAP sign-in fallback door and the sign-in options.
             .post(
                 "/api/v1/auth/ldap",
-                Need::public("LDAP sign-in"),
+                Need::public("LDAP sign-in").body_limit(SIGN_IN_BODY_LIMIT),
                 admin::ldap_login,
             )
             .get(

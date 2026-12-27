@@ -4,4 +4,4 @@ import type { SsoOidcOverview } from "./SsoOidcOverview";
 import type { SsoSamlOverview } from "./SsoSamlOverview";
 import type { SsoScimOverview } from "./SsoScimOverview";
 
-export type SsoOverview = { auth_method: string, includes_local: boolean, includes_oidc: boolean, includes_ldap: boolean, includes_saml: boolean, oidc: SsoOidcOverview, ldap: SsoLdapOverview, saml: SsoSamlOverview, scim: SsoScimOverview, oauth_application_count: number, };
+export type SsoOverview = { app_base_url_set: boolean, auth_method: string, includes_local: boolean, includes_oidc: boolean, includes_ldap: boolean, includes_saml: boolean, oidc: SsoOidcOverview, ldap: SsoLdapOverview, saml: SsoSamlOverview, scim: SsoScimOverview, oauth_application_count: number, };

@@ -117,7 +117,7 @@ pub fn metadata_url(issuer: &str) -> String {
 
 pub fn request_base(c: &Ctx, headers: &HeaderMap, app_base: &str) -> String {
     if !app_base.trim().is_empty() {
-        return app_base.trim().trim_end_matches('/').to_owned();
+        return configured_base(app_base);
     }
     let host = headers
         .get("host")
@@ -127,9 +127,20 @@ pub fn request_base(c: &Ctx, headers: &HeaderMap, app_base: &str) -> String {
     format!("{}://{}", if c.https { "https" } else { "http" }, host)
 }
 
+/// The office web address without the last slash. Empty when it is not set.
+/// Sign-in never falls back to the request's Host header.
+pub fn configured_base(app_base: &str) -> String {
+    app_base.trim().trim_end_matches('/').to_owned()
+}
+
 pub fn effective_redirect_uri(base: &str, configured: &str) -> String {
     if configured.trim().is_empty() {
-        format!("{}/auth/oidc/callback", base.trim_end_matches('/'))
+        let base = base.trim_end_matches('/');
+        if base.is_empty() {
+            String::new()
+        } else {
+            format!("{base}/auth/oidc/callback")
+        }
     } else {
         configured.trim().to_owned()
     }
@@ -540,11 +551,7 @@ fn failure_text(failure: JwtFailure) -> String {
 
 // ---------------------------------------------------------------- login start and callback
 
-pub async fn login(
-    c: Ctx,
-    Query(query): Query<HashMap<String, String>>,
-    headers: HeaderMap,
-) -> Result<Response> {
+pub async fn login(c: Ctx, Query(query): Query<HashMap<String, String>>) -> Result<Response> {
     let auth_method_value: String = c.read(|r| r.setting(settings::AUTH_METHOD)).await?;
     if !auth_method::auth_includes_oidc(Some(&auth_method_value)) {
         return sign_in_error("sso_disabled");
@@ -557,7 +564,10 @@ pub async fn login(
             ))
         })
         .await?;
-    let base = request_base(&c, &headers, app_base.trim().trim_end_matches('/'));
+    let base = configured_base(&app_base);
+    if base.is_empty() {
+        return sign_in_error("sso_not_configured");
+    }
     if !cfg.configured() {
         return sign_in_error("sso_not_configured");
     }
@@ -621,11 +631,7 @@ pub fn pkce_s256_challenge(verifier: &str) -> String {
     URL_SAFE_NO_PAD.encode(digest)
 }
 
-pub async fn callback(
-    c: Ctx,
-    Query(query): Query<HashMap<String, String>>,
-    headers: HeaderMap,
-) -> Result<Response> {
+pub async fn callback(c: Ctx, Query(query): Query<HashMap<String, String>>) -> Result<Response> {
     let state = query.get("state").cloned().unwrap_or_default();
     if state.is_empty() {
         return sign_in_error("sso_state");
@@ -654,7 +660,10 @@ pub async fn callback(
         return sign_in_error("sso_not_configured");
     }
     let app_base: String = c.read(|r| r.setting("app_base_url")).await?;
-    let base = request_base(&c, &headers, app_base.trim().trim_end_matches('/'));
+    let base = configured_base(&app_base);
+    if base.is_empty() {
+        return sign_in_error("sso_not_configured");
+    }
     let redirect_uri = taken
         .redirect_uri
         .clone()
@@ -926,7 +935,7 @@ fn json_response(status: StatusCode, value: Value) -> Response {
     (status, Json(value)).into_response()
 }
 
-pub async fn admin_debug(c: Ctx, headers: HeaderMap) -> Result<Json<Value>> {
+pub async fn admin_debug(c: Ctx) -> Result<Json<Value>> {
     let (auth_method_value, cfg, app_base) = c
         .read(|r| {
             Ok((
@@ -936,7 +945,8 @@ pub async fn admin_debug(c: Ctx, headers: HeaderMap) -> Result<Json<Value>> {
             ))
         })
         .await?;
-    let base = request_base(&c, &headers, app_base.trim().trim_end_matches('/'));
+    let base = configured_base(&app_base);
+    let app_base_url_set = !base.is_empty();
     let enabled = auth_method::auth_includes_oidc(Some(&auth_method_value));
     let well_known_url = if !cfg.issuer.trim().is_empty() {
         Some(metadata_url(&cfg.issuer))
@@ -972,6 +982,7 @@ pub async fn admin_debug(c: Ctx, headers: HeaderMap) -> Result<Json<Value>> {
         })
         .await?;
     Ok(Json(json!({
+        "app_base_url_set": app_base_url_set,
         "oidc_config": {
             "enabled": enabled,
             "auth_method": auth_method_value,
@@ -1219,7 +1230,7 @@ pub async fn admin_user_detail(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value
     })))
 }
 
-pub async fn admin_wizard_get(c: Ctx, headers: HeaderMap) -> Result<Json<Value>> {
+pub async fn admin_wizard_get(c: Ctx) -> Result<Json<Value>> {
     let (auth_method_value, cfg, app_base) = c
         .read(|r| {
             Ok((
@@ -1229,7 +1240,7 @@ pub async fn admin_wizard_get(c: Ctx, headers: HeaderMap) -> Result<Json<Value>>
             ))
         })
         .await?;
-    let base = request_base(&c, &headers, app_base.trim().trim_end_matches('/'));
+    let base = configured_base(&app_base);
     Ok(Json(json!({
         "auth_method": auth_method_value,
         "issuer": cfg.issuer,

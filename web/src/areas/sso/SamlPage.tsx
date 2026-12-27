@@ -7,6 +7,7 @@ import {
   ErrorBox,
   Facts,
   Form,
+  LinkButton,
   Loading,
   PageHead,
   Stack,
@@ -32,6 +33,12 @@ export default function SamlPage() {
         sub={t("Let people sign in through a SAML 2.0 identity provider such as Okta, Entra or Google Workspace.")}
         back={{ to: "/admin/sso", label: t("Single sign-on") }}
       />
+      {!data.app_base_url_set && (
+        <Card title={t("Office web address")}>
+          <p>{t("Set the office web address in Office settings before people can sign in with SAML.")}</p>
+          <LinkButton to="/settings/office">{t("Open office settings")}</LinkButton>
+        </Card>
+      )}
       <Card title={t("Service provider values")}>
         <Facts
           items={[

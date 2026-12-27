@@ -3,4 +3,4 @@ import type { OidcDebugConfig } from "./OidcDebugConfig";
 import type { OidcDebugUser } from "./OidcDebugUser";
 import type { OidcMetadataView } from "./OidcMetadataView";
 
-export type OidcDebugView = { oidc_config: OidcDebugConfig, metadata: OidcMetadataView | null, metadata_error: string | null, well_known_url: string | null, oidc_users: Array<OidcDebugUser>, };
+export type OidcDebugView = { app_base_url_set: boolean, oidc_config: OidcDebugConfig, metadata: OidcMetadataView | null, metadata_error: string | null, well_known_url: string | null, oidc_users: Array<OidcDebugUser>, };

@@ -150,6 +150,7 @@ export function mock(): MockRoute[] {
   };
 
   const overview: SsoOverview = {
+    app_base_url_set: true,
     auth_method: "oidc",
     includes_local: false,
     includes_oidc: true,
@@ -173,6 +174,7 @@ export function mock(): MockRoute[] {
   };
 
   const debug: OidcDebugView = {
+    app_base_url_set: true,
     oidc_config: {
       enabled: true,
       auth_method: "oidc",
@@ -246,6 +248,7 @@ export function mock(): MockRoute[] {
   };
 
   const saml: SamlSummary = {
+    app_base_url_set: true,
     enabled: true,
     sp_entity_id: "https://time.example.com/auth/saml/metadata",
     sp_acs_url: "https://time.example.com/auth/saml/acs",

@@ -1,14 +1,15 @@
 //! Single logout: SP-initiated request and response check, and IdP-initiated
 //! request check and response.
 
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use saml_rs::constants::name_id_format;
 use saml_rs::{
     Inbound, LogoutRequest, LogoutSubject, NameId, NameIdFormat, PendingLogoutRequest,
     PendingLogoutRequestSnapshot, Received, RelayState, ReplayPolicy, SamlError,
-    SamlValidationContext, SessionIndex, Status,
+    SamlValidationContext, SessionIndex, Status, XmlLimits,
 };
+use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 
 use crate::error::Error;
 use crate::login::{delivery_of, Delivery, RequestBinding};
@@ -288,15 +289,20 @@ pub fn check_logout_response(
     now: SystemTime,
 ) -> Result<LogoutResult, Error> {
     settings.check_idp_certs()?;
-    let xml = message_xml(input, &["SAMLResponse", "SAMLRequest"]);
+    let xml = message_xml(input, &["SAMLResponse", "SAMLRequest"])?;
     let profile = profile_for(settings, xml.as_deref())?;
     let context = build_context(settings, false, now, profile)?;
     let sp_slo = require_slo_settings(settings, &context)?;
+    let retention = Duration::from_secs(
+        settings
+            .clock_skew_seconds
+            .saturating_add(LOGOUT_REQUEST_MAX_AGE_SECONDS),
+    );
     let completed = {
         let mut adapter = StoreAdapter::new(store, now);
         let validation = SamlValidationContext::new(now, ReplayPolicy::RequireCache(&mut adapter))
             .with_clock_skew(settings.clock_skew()?)
-            .with_replay_retention(Duration::from_secs(LOGOUT_REQUEST_MAX_AGE_SECONDS))
+            .with_replay_retention(retention)
             .with_recipient_endpoint(sp_slo);
         let peer = context.sp.identity_provider(&context.idp);
         match input {
@@ -308,13 +314,30 @@ pub fn check_logout_response(
                 .inbound(Inbound::post_pairs(fields.to_vec()))?,
         }
     };
+    // Refuse an answer whose IssueInstant is older than the whole window in
+    // which the replay cache can hold its ID. Then the same signed answer can
+    // never be accepted again after the retention time.
+    let max_age = settings
+        .clock_skew_seconds
+        .saturating_add(LOGOUT_REQUEST_MAX_AGE_SECONDS);
+    let issued = OffsetDateTime::parse(completed.response().issue_instant().as_str(), &Rfc3339)
+        .map(|value| value.unix_timestamp())
+        .map_err(|_| {
+            Error::Saml(SamlError::Invalid(
+                "LogoutResponse IssueInstant is invalid".into(),
+            ))
+        })?;
+    let now_seconds = now
+        .duration_since(UNIX_EPOCH)
+        .map(|value| value.as_secs())
+        .unwrap_or(0);
+    if issued < 0 || now_seconds.saturating_sub(issued as u64) > max_age {
+        return Err(Error::Saml(SamlError::Invalid(
+            "LogoutResponse IssueInstant is older than the allowed window".into(),
+        )));
+    }
     // Make the pending LogoutRequest ID single-use, like check_response does
     // for the pending AuthnRequest.
-    let retention = Duration::from_secs(
-        settings
-            .clock_skew_seconds
-            .saturating_add(LOGOUT_REQUEST_MAX_AGE_SECONDS),
-    );
     let expires_at = now.checked_add(retention).unwrap_or(now);
     let key = format!("logout_request_id:{}", pending.request_id().as_str());
     match store.check_and_store(&key, expires_at) {
@@ -342,7 +365,7 @@ pub fn check_logout_request(
     now: SystemTime,
 ) -> Result<InboundLogout, Error> {
     settings.check_idp_certs()?;
-    let xml = message_xml(input, &["SAMLRequest"]);
+    let xml = message_xml(input, &["SAMLRequest"])?;
     let profile = profile_for(settings, xml.as_deref())?;
     let context = build_context(settings, false, now, profile)?;
     let sp_slo = require_slo_settings(settings, &context)?;
@@ -434,35 +457,47 @@ const MAX_DEFLATE_RAW_DECODE_BYTES: usize = 1024 * 1024;
 /// Reads the query the same way the library does (form decoding of names and
 /// values, standard base64 without padding) and stops an inflate bomb at the
 /// library's own size limit, so the scan sees the bytes that saml-rs checks.
-fn message_xml(input: MessageInput<'_>, names: &[&str]) -> Option<String> {
+fn message_xml(input: MessageInput<'_>, names: &[&str]) -> Result<Option<String>, Error> {
     match input {
         MessageInput::Post(fields) => {
-            let value = fields
+            let Some(value) = fields
                 .iter()
                 .find(|(name, _)| names.contains(&name.as_str()))
-                .map(|(_, value)| value.as_str())?;
+                .map(|(_, value)| value.as_str())
+            else {
+                return Ok(None);
+            };
             decode_message_base64(value)
         }
         MessageInput::Redirect(query) => {
             let raw = query.trim_start_matches('?');
-            let encoding = single_query_value(raw, "SAMLEncoding")?;
+            let Some(encoding) = single_query_value(raw, "SAMLEncoding") else {
+                return Ok(None);
+            };
             match encoding.as_deref() {
                 None | Some("urn:oasis:names:tc:SAML:2.0:bindings:URL-Encoding:DEFLATE") => {}
-                Some(_) => return None,
+                Some(_) => return Ok(None),
             }
-            let value = single_query_value(raw, names[0])??;
-            let bytes = decode_message_base64_bytes(&value)?;
+            let Some(Some(value)) = single_query_value(raw, names[0]) else {
+                return Ok(None);
+            };
+            let Some(bytes) = decode_message_base64_bytes(&value)? else {
+                return Ok(None);
+            };
             let mut out = Vec::new();
             let limit = MAX_DEFLATE_RAW_DECODE_BYTES.saturating_add(1) as u64;
-            std::io::Read::read_to_end(
+            if std::io::Read::read_to_end(
                 &mut std::io::Read::take(&mut flate2::read::DeflateDecoder::new(&bytes[..]), limit),
                 &mut out,
             )
-            .ok()?;
-            if out.len() > MAX_DEFLATE_RAW_DECODE_BYTES {
-                return None;
+            .is_err()
+            {
+                return Ok(None);
             }
-            String::from_utf8(out).ok()
+            if out.len() > MAX_DEFLATE_RAW_DECODE_BYTES {
+                return Ok(None);
+            }
+            Ok(String::from_utf8(out).ok())
         }
     }
 }
@@ -526,19 +561,49 @@ fn hex_value(digit: u8) -> Option<u8> {
 /// padded standard alphabet is used when the compact text ends with `=`,
 /// otherwise the unpadded standard alphabet. Used for both login responses
 /// and logout messages so the scan sees the same bytes the library checks.
-pub(crate) fn decode_message_base64_bytes(text: &str) -> Option<Vec<u8>> {
+pub(crate) fn decode_message_base64_bytes(text: &str) -> Result<Option<Vec<u8>>, Error> {
     use base64::Engine as _;
-    let compact: Vec<u8> = text.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
+    // The library's own 1 MiB decoded limit; check the encoded length before
+    // allocating the decoded buffer.
+    let max_bytes = XmlLimits::default().max_bytes;
+    let max_encoded_len = max_bytes
+        .saturating_add(2)
+        .saturating_div(3)
+        .saturating_mul(4);
+    let normalized_len = text
+        .bytes()
+        .filter(|byte| !byte.is_ascii_whitespace())
+        .count();
+    if normalized_len > max_encoded_len {
+        return Err(crate::limit_error(
+            saml_rs::ResourceLimit::Base64DecodedBytes,
+            max_bytes,
+        ));
+    }
+    let mut compact = Vec::with_capacity(normalized_len);
+    compact.extend(text.bytes().filter(|b| !b.is_ascii_whitespace()));
     let engine = if compact.last() == Some(&b'=') {
         &base64::engine::general_purpose::STANDARD
     } else {
         &base64::engine::general_purpose::STANDARD_NO_PAD
     };
-    engine.decode(&compact).ok()
+    let Some(decoded) = engine.decode(&compact).ok() else {
+        return Ok(None);
+    };
+    if decoded.len() > max_bytes {
+        return Err(crate::limit_error(
+            saml_rs::ResourceLimit::Base64DecodedBytes,
+            max_bytes,
+        ));
+    }
+    Ok(Some(decoded))
 }
 
-fn decode_message_base64(text: &str) -> Option<String> {
-    String::from_utf8(decode_message_base64_bytes(text)?).ok()
+fn decode_message_base64(text: &str) -> Result<Option<String>, Error> {
+    let Some(bytes) = decode_message_base64_bytes(text)? else {
+        return Ok(None);
+    };
+    Ok(String::from_utf8(bytes).ok())
 }
 
 fn require_slo_settings(

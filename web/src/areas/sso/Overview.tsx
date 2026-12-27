@@ -40,6 +40,12 @@ export default function SsoOverviewPage() {
         sub={t("Choose how people sign in and set up each sign-in service.")}
         actions={<LinkButton to="/admin/oauth-apps">{t("OAuth applications")}</LinkButton>}
       />
+      {!data.app_base_url_set && (data.includes_oidc || data.includes_saml) && (
+        <Card title={t("Office web address")}>
+          <p>{t("Set the office web address in Office settings before people can sign in with OpenID Connect or SAML.")}</p>
+          <LinkButton to="/settings/office">{t("Open office settings")}</LinkButton>
+        </Card>
+      )}
       <Card title={t("Sign-in method")}>
         <Facts
           items={[

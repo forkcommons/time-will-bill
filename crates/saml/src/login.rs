@@ -202,7 +202,7 @@ pub fn check_response(
     now: SystemTime,
 ) -> Result<LoginResult, Error> {
     settings.check_idp_certs()?;
-    let xml = response_xml(fields);
+    let xml = response_xml(fields)?;
     let profile = profile_for(settings, xml.as_deref())?;
     let context = build_context(settings, false, now, profile)?;
     let mut adapter = StoreAdapter::new(store, now);
@@ -244,16 +244,24 @@ pub fn check_response(
 }
 
 /// The XML of a POSTed SAMLResponse, when its base64 can be read.
-fn response_xml(fields: &[(String, String)]) -> Option<String> {
-    let value = fields
+/// An encoded or decoded size over the library's limit is refused here,
+/// before the fields are cloned or decoded.
+fn response_xml(fields: &[(String, String)]) -> Result<Option<String>, Error> {
+    let Some(value) = fields
         .iter()
         .find(|(name, _)| name == "SAMLResponse")
-        .map(|(_, value)| value.as_str())?;
+        .map(|(_, value)| value.as_str())
+    else {
+        return Ok(None);
+    };
     decode_base64_text(value)
 }
 
-fn decode_base64_text(text: &str) -> Option<String> {
-    String::from_utf8(crate::logout::decode_message_base64_bytes(text)?).ok()
+fn decode_base64_text(text: &str) -> Result<Option<String>, Error> {
+    let Some(bytes) = crate::logout::decode_message_base64_bytes(text)? else {
+        return Ok(None);
+    };
+    Ok(String::from_utf8(bytes).ok())
 }
 
 fn login_result_from(session: &SsoSession) -> LoginResult {

@@ -102,6 +102,8 @@ pub struct Need {
     pub idempotency: Option<&'static str>,
     /// No 20 MB body limit. The handler reads the body itself and limits it.
     pub(crate) streamed_body: bool,
+    /// A smaller body limit for this door only. `None` uses the usual 20 MB.
+    pub(crate) max_body: Option<usize>,
     /// An open door that never uses the session or an API key: every visitor gets the same reply
     /// as a person who is not signed in.
     pub(crate) no_session: bool,
@@ -123,6 +125,7 @@ impl Need {
             file_money_in_handler: false,
             idempotency: None,
             streamed_body: false,
+            max_body: None,
             no_session: false,
             client: false,
         }
@@ -253,6 +256,13 @@ impl Need {
     /// The handler reads the body itself (streaming to disk), so the router does not stop it at 20 MB.
     pub const fn streamed_body(mut self) -> Self {
         self.streamed_body = true;
+        self
+    }
+
+    /// This door takes a body of at most this many bytes, instead of the usual 20 MB.
+    /// Used for public sign-in doors that read a small XML answer.
+    pub const fn body_limit(mut self, bytes: usize) -> Self {
+        self.max_body = Some(bytes);
         self
     }
 

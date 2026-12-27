@@ -35,8 +35,8 @@ use std::time::SystemTime;
 use saml_rs::{
     AcsEndpoint, AssertionSignaturePolicy, AudienceValidationPolicy, AuthnRequestSigningPolicy,
     CertificatePem, Credentials, EntityId, IdpDescriptor, MetadataTrustPolicy, NameIdFormat,
-    PrivateKeyPem, ServiceProvider, SloEndpoint, SpConfig, SpValidationPolicy, X509Credential,
-    XmlSignatureProfile,
+    PrivateKeyPem, ResourceLimit, ServiceProvider, SloEndpoint, SpConfig, SpValidationPolicy,
+    X509Credential, XmlEncryptionPolicy, XmlLimits, XmlSignatureProfile,
 };
 
 pub use error::Error;
@@ -161,6 +161,144 @@ fn scan_document(doc: &roxmltree::Document<'_>) -> Result<bool, Error> {
     scan_subtree(doc.root_element())
 }
 
+/// Limits checked in a streaming pre-scan before any DOM is built.
+///
+/// The numbers are the library's own [`XmlLimits`] defaults (1 MiB bytes,
+/// 1,024 depth, 50,000 elements, 64 attributes per element). The depth used
+/// before decryption is the library's 128-level decryption cap.
+const DECRYPTION_MAX_DEPTH: usize = 128;
+
+struct GuardStats {
+    max_depth: usize,
+}
+
+enum Prescan {
+    Pass(GuardStats),
+    /// Malformed XML, DOCTYPE or entities: the library rejects it under the
+    /// strict profile, so the scanner does not build a tree at all.
+    Unreadable,
+}
+
+fn limit_error(limit: ResourceLimit, maximum: usize) -> Error {
+    Error::Limit { limit, maximum }
+}
+
+/// Streaming pre-scan of one SAML XML message with the library's own limits.
+///
+/// It reads events without building a tree and stops at the first limit
+/// breach, so a huge or deeply nested message never reaches the DOM scanner
+/// or the decryptor. It does not validate XML semantics: malformed input is
+/// left for the library, which refuses it.
+fn prescan_xml(xml: &str) -> Result<Prescan, Error> {
+    let limits = XmlLimits::default();
+    if xml.len() > limits.max_bytes {
+        return Err(limit_error(ResourceLimit::XmlBytes, limits.max_bytes));
+    }
+    let max_work = XmlEncryptionPolicy::default().max_decryption_work;
+    let mut reader = quick_xml::Reader::from_str(xml);
+    let mut depth = 0usize;
+    let mut max_depth = 0usize;
+    let mut elements = 0usize;
+    let mut encrypted_keys = 0usize;
+    let mut work = 0usize;
+    loop {
+        let event = match reader.read_event() {
+            Ok(event) => event,
+            Err(_) => return Ok(Prescan::Unreadable),
+        };
+        match event {
+            quick_xml::events::Event::Start(ref start) => {
+                elements = elements.saturating_add(1);
+                if elements > limits.max_elements {
+                    return Err(limit_error(ResourceLimit::XmlElements, limits.max_elements));
+                }
+                depth = depth.saturating_add(1);
+                max_depth = max_depth.max(depth);
+                if depth > limits.max_depth {
+                    return Err(limit_error(ResourceLimit::XmlDepth, limits.max_depth));
+                }
+                if !check_element_limits(start, &limits, max_work, &mut encrypted_keys, &mut work)?
+                {
+                    return Ok(Prescan::Unreadable);
+                }
+            }
+            quick_xml::events::Event::Empty(ref empty) => {
+                elements = elements.saturating_add(1);
+                if elements > limits.max_elements {
+                    return Err(limit_error(ResourceLimit::XmlElements, limits.max_elements));
+                }
+                let child_depth = depth.saturating_add(1);
+                max_depth = max_depth.max(child_depth);
+                if child_depth > limits.max_depth {
+                    return Err(limit_error(ResourceLimit::XmlDepth, limits.max_depth));
+                }
+                if !check_element_limits(empty, &limits, max_work, &mut encrypted_keys, &mut work)?
+                {
+                    return Ok(Prescan::Unreadable);
+                }
+            }
+            quick_xml::events::Event::End(_) => {
+                depth = depth.saturating_sub(1);
+            }
+            quick_xml::events::Event::DocType(_) => return Ok(Prescan::Unreadable),
+            quick_xml::events::Event::Eof => break,
+            _ => {}
+        }
+    }
+    Ok(Prescan::Pass(GuardStats { max_depth }))
+}
+
+fn check_element_limits(
+    start: &quick_xml::events::BytesStart<'_>,
+    limits: &XmlLimits,
+    max_work: usize,
+    encrypted_keys: &mut usize,
+    work: &mut usize,
+) -> Result<bool, Error> {
+    let mut attributes = 0usize;
+    for attribute in start.attributes() {
+        if attribute.is_err() {
+            // Malformed attribute syntax is refused by the library itself.
+            return Ok(false);
+        }
+        attributes += 1;
+        if attributes > limits.max_attributes_per_element {
+            return Err(limit_error(
+                ResourceLimit::XmlAttributesPerElement,
+                limits.max_attributes_per_element,
+            ));
+        }
+    }
+    let local = start.local_name().into_inner();
+    if local == "EncryptedKey" {
+        *encrypted_keys = encrypted_keys.saturating_add(1);
+        // A usual SAML answer carries exactly one EncryptedKey. More is not
+        // needed by any identity provider and makes decryption try every key.
+        if *encrypted_keys > 1 {
+            return Err(limit_error(ResourceLimit::DecryptionWork, 1));
+        }
+    }
+    if matches!(local, "EncryptedData" | "EncryptedKey" | "DerivedKey") {
+        *work = work.saturating_add(1);
+        if *work > max_work {
+            return Err(limit_error(ResourceLimit::DecryptionWork, max_work));
+        }
+    }
+    Ok(true)
+}
+
+fn parse_limited(xml: &str) -> Option<roxmltree::Document<'_>> {
+    let limits = XmlLimits::default();
+    let nodes_limit =
+        u32::try_from(limits.max_elements.saturating_mul(4).saturating_add(16)).unwrap_or(u32::MAX);
+    let options = roxmltree::ParsingOptions {
+        allow_dtd: false,
+        nodes_limit,
+        entity_resolver: None,
+    };
+    roxmltree::Document::parse_with_options(xml, options).ok()
+}
+
 /// Choose the signature profile of one inbound SAML message.
 ///
 /// RSA-only messages keep the strict RSA-SHA2 profile. A message with an
@@ -169,6 +307,9 @@ fn scan_document(doc: &roxmltree::Document<'_>) -> Result<bool, Error> {
 /// algorithm inside the allowed SHA-2 and exclusive-canonicalization set. The
 /// decrypted content of an encrypted assertion is scanned in the same way, so
 /// a weak algorithm inside the encrypted part never reaches the provider.
+///
+/// A streaming pre-scan enforces the library's XML limits before this DOM is
+/// built, and decrypted content is scanned under the same limits too.
 pub(crate) fn profile_for(
     settings: &Settings,
     xml: Option<&str>,
@@ -176,13 +317,17 @@ pub(crate) fn profile_for(
     let Some(xml) = xml else {
         return Ok(XmlSignatureProfile::StrictRsaSha2);
     };
+    let stats = match prescan_xml(xml)? {
+        Prescan::Pass(stats) => stats,
+        Prescan::Unreadable => return Ok(XmlSignatureProfile::StrictRsaSha2),
+    };
     // Malformed XML, DOCTYPE and entities are refused by saml-rs under the
     // strict profile; only a readable document is scanned here.
-    let Ok(doc) = roxmltree::Document::parse(xml) else {
+    let Some(doc) = parse_limited(xml) else {
         return Ok(XmlSignatureProfile::StrictRsaSha2);
     };
     let outer_ecdsa = scan_document(&doc)?;
-    let encrypted_ecdsa = scan_encrypted_content(settings, &doc)?;
+    let encrypted_ecdsa = scan_encrypted_content(settings, &doc, &stats)?;
     let ecdsa = outer_ecdsa || encrypted_ecdsa;
     if ecdsa {
         Ok(XmlSignatureProfile::ExcludeWeakAlgorithms)
@@ -229,6 +374,7 @@ fn is_xml_whitespace(text: &str) -> bool {
 fn scan_encrypted_content(
     settings: &Settings,
     doc: &roxmltree::Document<'_>,
+    stats: &GuardStats,
 ) -> Result<bool, Error> {
     let encrypted: Vec<_> = doc
         .descendants()
@@ -304,6 +450,9 @@ fn scan_encrypted_content(
     let (Some(_cert), Some(key_pem)) = (cert, key_pem) else {
         return Ok(false);
     };
+    if stats.max_depth > DECRYPTION_MAX_DEPTH {
+        return Err(limit_error(ResourceLimit::XmlDepth, DECRYPTION_MAX_DEPTH));
+    }
     saml_rs::initialize_crypto_provider().map_err(Error::Saml)?;
     let key = bergshamra::keys::loader::load_pem_auto(key_pem.as_bytes(), None)
         .map_err(|_| unreadable_encrypted())?;
@@ -313,21 +462,62 @@ fn scan_encrypted_content(
         .with_max_pbkdf2_iterations(0)
         .with_disable_cipher_reference(true);
 
-    // Any peer EncryptedKey outside the wrapper that a RetrievalMethod names
-    // is included beside the wrapper in the synthetic document, as saml-rs
-    // copies a shared key into the wrapper before decrypting it.
-    let external_keys: Vec<_> = doc
+    // Any peer EncryptedKey outside the wrapper is included beside the wrapper
+    // in the synthetic document only when a RetrievalMethod inside the
+    // EncryptedData actually names it, as saml-rs copies a shared key into the
+    // wrapper before decrypting it.
+    let referenced: HashSet<String> = encrypted
+        .descendants()
+        .filter(|node| {
+            node.is_element()
+                && node.tag_name().namespace() == Some(DSIG_NS)
+                && node.tag_name().name() == "RetrievalMethod"
+        })
+        .filter_map(|node| {
+            let uri = node.attribute("URI")?;
+            let kind = node.attribute("Type").unwrap_or("");
+            if kind.contains("EncryptedKey") {
+                uri.strip_prefix('#').map(str::to_owned)
+            } else {
+                None
+            }
+        })
+        .collect();
+    let external_candidates: Vec<_> = doc
         .descendants()
         .filter(|node| {
             is_xmlenc(node, "EncryptedKey") && !node.ancestors().any(|ancestor| ancestor == wrapper)
         })
         .collect();
+    let mut external_keys = Vec::with_capacity(external_candidates.len());
+    for key in external_candidates {
+        let id = key
+            .attribute("Id")
+            .or_else(|| key.attribute("ID"))
+            .or_else(|| key.attribute("id"));
+        if !id.is_some_and(|value| referenced.contains(value)) {
+            return Err(unreadable_encrypted());
+        }
+        external_keys.push(key);
+    }
     let synthetic =
         build_decryption_document(wrapper, &external_keys).ok_or_else(unreadable_encrypted)?;
+    if synthetic.len() > XmlLimits::default().max_bytes {
+        return Err(limit_error(
+            ResourceLimit::XmlBytes,
+            XmlLimits::default().max_bytes,
+        ));
+    }
     let decrypted =
         bergshamra::decrypt(&context, &synthetic).map_err(|_| unreadable_encrypted())?;
-    let decrypted_doc =
-        roxmltree::Document::parse(&decrypted).map_err(|_| unreadable_encrypted())?;
+    let decrypted_stats = match prescan_xml(&decrypted)? {
+        Prescan::Pass(stats) => stats,
+        Prescan::Unreadable => return Err(unreadable_encrypted()),
+    };
+    if decrypted_stats.max_depth > DECRYPTION_MAX_DEPTH {
+        return Err(limit_error(ResourceLimit::XmlDepth, DECRYPTION_MAX_DEPTH));
+    }
+    let decrypted_doc = parse_limited(&decrypted).ok_or_else(unreadable_encrypted)?;
     let decrypted_root = decrypted_doc.root_element();
     let mut decrypted_wrapper = None;
     for child in decrypted_root.children() {
@@ -492,76 +682,116 @@ fn write_qname(
     out.push_str(local);
 }
 
-fn serialize_element(
-    node: roxmltree::Node<'_, '_>,
+fn serialize_element<'a, 'input>(
+    node: roxmltree::Node<'a, 'input>,
     prefixes: &HashMap<String, String>,
     include_in_scope_bindings: bool,
     default_active: bool,
     out: &mut String,
 ) {
-    out.push('<');
-    write_qname(
-        node.tag_name().namespace(),
-        node.tag_name().name(),
-        prefixes,
-        out,
-    );
-    let mut has_default_binding = false;
-    if include_in_scope_bindings {
-        for ns in node.namespaces() {
-            match ns.name() {
-                Some(prefix) => {
-                    out.push_str(" xmlns:");
-                    out.push_str(prefix);
+    enum Step<'a, 'input> {
+        Open {
+            node: roxmltree::Node<'a, 'input>,
+            include_in_scope_bindings: bool,
+            default_active: bool,
+        },
+        Close {
+            node: roxmltree::Node<'a, 'input>,
+        },
+        Text(&'input str),
+    }
+    let mut stack = vec![Step::Open {
+        node,
+        include_in_scope_bindings,
+        default_active,
+    }];
+    while let Some(step) = stack.pop() {
+        match step {
+            Step::Open {
+                node,
+                include_in_scope_bindings,
+                default_active,
+            } => {
+                out.push('<');
+                write_qname(
+                    node.tag_name().namespace(),
+                    node.tag_name().name(),
+                    prefixes,
+                    out,
+                );
+                let mut has_default_binding = false;
+                if include_in_scope_bindings {
+                    for ns in node.namespaces() {
+                        match ns.name() {
+                            Some(prefix) => {
+                                out.push_str(" xmlns:");
+                                out.push_str(prefix);
+                                out.push_str("=\"");
+                                out.push_str(&escape_xml_attr(ns.uri()));
+                                out.push('"');
+                            }
+                            None => {
+                                has_default_binding = true;
+                                out.push_str(" xmlns=\"");
+                                out.push_str(&escape_xml_attr(ns.uri()));
+                                out.push('"');
+                            }
+                        }
+                    }
+                }
+                let child_default_active = default_active || has_default_binding;
+                if node.tag_name().namespace().is_none() && child_default_active {
+                    out.push_str(" xmlns=\"\"");
+                }
+                for attribute in node.attributes() {
+                    out.push(' ');
+                    write_qname(attribute.namespace(), attribute.name(), prefixes, out);
                     out.push_str("=\"");
-                    out.push_str(&escape_xml_attr(ns.uri()));
+                    out.push_str(&escape_xml_attr(attribute.value()));
                     out.push('"');
                 }
-                None => {
-                    has_default_binding = true;
-                    out.push_str(" xmlns=\"");
-                    out.push_str(&escape_xml_attr(ns.uri()));
-                    out.push('"');
+                out.push('>');
+                let child_default_active =
+                    if node.tag_name().namespace().is_none() && child_default_active {
+                        false
+                    } else {
+                        child_default_active
+                    };
+                stack.push(Step::Close { node });
+                let children: Vec<_> = node.children().collect();
+                for child in children.into_iter().rev() {
+                    match child.node_type() {
+                        roxmltree::NodeType::Element => {
+                            stack.push(Step::Open {
+                                node: child,
+                                include_in_scope_bindings: false,
+                                default_active: child_default_active,
+                            });
+                        }
+                        roxmltree::NodeType::Text => {
+                            stack.push(Step::Text(child.text().unwrap_or("")));
+                        }
+                        roxmltree::NodeType::Comment
+                        | roxmltree::NodeType::PI
+                        | roxmltree::NodeType::Root => {}
+                    }
                 }
+            }
+            Step::Close { node } => {
+                out.push_str("</");
+                write_qname(
+                    node.tag_name().namespace(),
+                    node.tag_name().name(),
+                    prefixes,
+                    out,
+                );
+                out.push('>');
+            }
+            Step::Text(text) => {
+                out.push_str(&escape_xml_text(text));
             }
         }
     }
-    let child_default_active = default_active || has_default_binding;
-    if node.tag_name().namespace().is_none() && child_default_active {
-        out.push_str(" xmlns=\"\"");
-    }
-    for attribute in node.attributes() {
-        out.push(' ');
-        write_qname(attribute.namespace(), attribute.name(), prefixes, out);
-        out.push_str("=\"");
-        out.push_str(&escape_xml_attr(attribute.value()));
-        out.push('"');
-    }
-    out.push('>');
-    let child_default_active = if node.tag_name().namespace().is_none() && child_default_active {
-        false
-    } else {
-        child_default_active
-    };
-    for child in node.children() {
-        match child.node_type() {
-            roxmltree::NodeType::Element => {
-                serialize_element(child, prefixes, false, child_default_active, out);
-            }
-            roxmltree::NodeType::Text => {
-                out.push_str(&escape_xml_text(child.text().unwrap_or("")));
-            }
-            roxmltree::NodeType::Comment | roxmltree::NodeType::PI | roxmltree::NodeType::Root => {}
-        }
-    }
-    out.push_str("</");
-    write_qname(
-        node.tag_name().namespace(),
-        node.tag_name().name(),
-        prefixes,
-        out,
-    );
-    out.push('>');
 }
 
 fn escape_xml_attr(value: &str) -> String {

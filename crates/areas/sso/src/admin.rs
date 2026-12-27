@@ -27,7 +27,7 @@ fn body_str(data: &Value, key: &str) -> String {
 }
 
 /// GET /api/v1/sso/overview: the state of every sign-in feature for the admin start page.
-pub async fn overview(c: Ctx, headers: twb_core::axum::http::HeaderMap) -> Result<Json<Value>> {
+pub async fn overview(c: Ctx) -> Result<Json<Value>> {
     let (
         auth_method_value,
         oidc_cfg,
@@ -55,8 +55,20 @@ pub async fn overview(c: Ctx, headers: twb_core::axum::http::HeaderMap) -> Resul
             ))
         })
         .await?;
-    let base = oidc::request_base(&c, &headers, app_base.trim().trim_end_matches('/'));
+    let base = oidc::configured_base(&app_base);
+    let app_base_url_set = !base.is_empty();
+    let saml_url = |configured: &str, path: &str| {
+        let configured = configured.trim();
+        if !configured.is_empty() {
+            configured.to_owned()
+        } else if base.is_empty() {
+            String::new()
+        } else {
+            format!("{base}{path}")
+        }
+    };
     Ok(Json(json!({
+        "app_base_url_set": app_base_url_set,
         "auth_method": auth_method_value,
         "includes_local": auth_method::auth_includes_local(Some(&auth_method_value)),
         "includes_oidc": auth_method::auth_includes_oidc(Some(&auth_method_value)),
@@ -77,8 +89,8 @@ pub async fn overview(c: Ctx, headers: twb_core::axum::http::HeaderMap) -> Resul
         "saml": {
             "enabled": saml_cfg.is_enabled(),
             "idp_configured": !saml_cfg.idp_entity_id.trim().is_empty() && !saml_cfg.idp_sso_url.trim().is_empty(),
-            "metadata_url": format!("{base}/auth/saml/metadata"),
-            "acs_url": format!("{base}/auth/saml/acs"),
+            "metadata_url": saml_url(&saml_cfg.sp_entity_id, "/auth/saml/metadata"),
+            "acs_url": saml_url(&saml_cfg.sp_acs_url, "/auth/saml/acs"),
         },
         "scim": {
             "enabled": scim_enabled,

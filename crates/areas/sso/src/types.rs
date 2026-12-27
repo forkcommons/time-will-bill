@@ -5,6 +5,7 @@ use ts_rs::TS;
 
 #[derive(Debug, Clone, Serialize, TS)]
 pub struct SsoOverview {
+    pub app_base_url_set: bool,
     pub auth_method: String,
     pub includes_local: bool,
     pub includes_oidc: bool,
@@ -96,6 +97,7 @@ pub struct OidcDebugUser {
 
 #[derive(Debug, Clone, Serialize, TS)]
 pub struct OidcDebugView {
+    pub app_base_url_set: bool,
     pub oidc_config: OidcDebugConfig,
     pub metadata: Option<OidcMetadataView>,
     pub metadata_error: Option<String>,
@@ -248,6 +250,7 @@ pub struct LdapTestResult {
 
 #[derive(Debug, Clone, Serialize, TS)]
 pub struct SamlSummary {
+    pub app_base_url_set: bool,
     pub enabled: bool,
     pub sp_entity_id: String,
     pub sp_acs_url: String,

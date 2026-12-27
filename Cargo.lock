@@ -7441,9 +7441,11 @@ dependencies = [
  "base64 0.22.1",
  "bergshamra",
  "flate2",
+ "quick-xml 0.42.0",
  "roxmltree 0.21.3",
  "saml-rs",
  "thiserror",
+ "time",
 ]
 
 [[package]]

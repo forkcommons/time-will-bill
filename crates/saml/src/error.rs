@@ -19,6 +19,15 @@ pub enum Error {
     /// completed once.
     #[error("the login request was already used")]
     AlreadyUsed,
+    /// A message exceeded one of the library's XML or decryption limits
+    /// before the tree scanner or the decryptor ran.
+    #[error("{limit} limit exceeded (maximum {maximum})")]
+    Limit {
+        /// Limit that stopped reading.
+        limit: saml_rs::ResourceLimit,
+        /// Largest value the limit accepts.
+        maximum: usize,
+    },
 }
 
 impl Error {
