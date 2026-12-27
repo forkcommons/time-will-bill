@@ -19,6 +19,10 @@
   about 1 kB; we send `{"invoice_id": "<id>"}`). Reply: payment object with `id` (pattern
   `^tr_.+$`), `status`, `amount`, `_links.checkout.href` (the page to send the payer to).
   We accept 200 or 201, as the old program did.
+- Definite amounts: `amount.value` is a string with two decimal places for currencies that
+  have cents (EUR `"19.99"`) and no decimal part for a zero-decimal currency such as JPY
+  (`"1000"`). A three-decimal currency (TND) cannot be charged exactly and is refused before
+  creating a payment or a refund. (Payments amount field and currency list, read 2026-12-27.)
 - `GET /v2/payments/{paymentId}` (200): payment object with `id`, `status` (`open`, `pending`,
   `authorized`, `paid`, `canceled`, `expired`, `failed`), `amount.currency`, `amount.value`,
   `metadata`. Documented error status codes on this endpoint: 400, 401, 404, 429.

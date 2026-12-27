@@ -25,6 +25,7 @@ export function mock(): MockRoute[] {
       payment_status: "unpaid",
     },
     gateway: gateways[0] ?? null,
+    problem: null,
   });
   return [
     ["GET", "/api/v1/payment-gateways", ({ query }) => ok(paged(gateways, query))],

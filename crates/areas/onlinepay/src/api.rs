@@ -58,11 +58,13 @@ pub struct PayInvoice {
     pub payment_status: String,
 }
 
-/// What `GET /api/v1/invoices/{id}/pay` gives: the bill and the active gateway (none when none).
+/// What `GET /api/v1/invoices/{id}/pay` gives: the bill, the active gateway (none when none)
+/// and a plain problem with that gateway, when it cannot safely take payments.
 #[derive(Debug, Serialize, TS)]
 pub struct PayInfo {
     pub invoice: PayInvoice,
     pub gateway: Option<PaymentGateway>,
+    pub problem: Option<String>,
 }
 
 /// What `POST /api/v1/invoices/{id}/pay` gives: the old `start_checkout` result.
@@ -129,9 +131,16 @@ pub async fn create_gateway(
                     "Enter the PayPal client secret.",
                 ));
             }
+            let webhook_id = trimmed(input.webhook_id);
+            if webhook_id.is_empty() {
+                return Err(Error::field(
+                    "webhook_id",
+                    "Enter the PayPal webhook ID. It is needed so payments are not lost.",
+                ));
+            }
             config.insert("client_id".to_owned(), json!(client_id));
             config.insert("client_secret".to_owned(), json!(client_secret));
-            config.insert("webhook_id".to_owned(), json!(trimmed(input.webhook_id)));
+            config.insert("webhook_id".to_owned(), json!(webhook_id));
             config.insert("sandbox".to_owned(), json!(input.is_test_mode));
         }
         "mollie" => {
@@ -170,6 +179,27 @@ pub async fn create_gateway(
     ))
 }
 
+/// Why a gateway cannot safely take money right now, when it is one that needs a webhook to
+/// book money the gateway confirms. A PayPal gateway without a webhook ID could lose a payment.
+pub fn gateway_problem(r: &twb_core::Reader, gateway: &PaymentGateway) -> Result<Option<String>> {
+    if !gateway.provider.trim().eq_ignore_ascii_case("paypal") {
+        return Ok(None);
+    }
+    let config = twb_payments::gateway::gateway_config(r, gateway.id)?;
+    let webhook_id = config
+        .get("webhook_id")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    if webhook_id.is_empty() {
+        return Ok(Some(
+            "The PayPal gateway has no webhook ID. Online payments are not available until one is entered."
+                .to_owned(),
+        ));
+    }
+    Ok(None)
+}
+
 /// `GET /api/v1/invoices/{id}/pay` (old `GET /invoices/<id>/pay`): the bill to pay and the
 /// gateway that will take the payment.
 pub async fn pay_page(c: Ctx, Path(id): Path<i64>) -> Result<Json<PayInfo>> {
@@ -181,6 +211,10 @@ pub async fn pay_page(c: Ctx, Path(id): Path<i64>) -> Result<Json<PayInfo>> {
             let outstanding = twb_bills::math::owed(invoice.status(), open, invoice.amount_paid);
             let overpaid = twb_bills::math::overpaid(invoice.status(), open, invoice.amount_paid);
             let gateway = checkout::get_checkout_gateway(r, None)?;
+            let problem = match &gateway {
+                Some(gateway) => gateway_problem(r, gateway)?,
+                None => None,
+            };
             Ok(PayInfo {
                 invoice: PayInvoice {
                     id: invoice.id,
@@ -196,6 +230,7 @@ pub async fn pay_page(c: Ctx, Path(id): Path<i64>) -> Result<Json<PayInfo>> {
                     payment_status: invoice.payment_status.clone(),
                 },
                 gateway,
+                problem,
             })
         })
         .await?;
@@ -438,16 +473,22 @@ pub async fn public_return(
             );
         }
     }
-    // The notice follows what the bill shows, not the address: money is booked only by the
-    // gateway, and a Stripe return waits for its signed webhook.
+    // The notice follows a payment of this checkout that is booked, not the address and not an
+    // older payment of the bill: a Stripe return waits for its signed webhook, and an explicitly
+    // failed return never claims payment was received.
     let confirmed = outcome.as_ref().is_some_and(|o| o.success);
+    let waiting = outcome.as_ref().is_none_or(|o| o.waiting);
     let showing = if confirmed {
         true
+    } else if !waiting {
+        false
     } else {
-        c.read(move |r| Ok(twb_bills::store::get(r, invoice_id)?.amount_paid > Dec4::ZERO))
-            .await?
+        c.read(move |r| {
+            let invoice = twb_bills::store::get(r, invoice_id)?;
+            twb_bills::view::checkout_payment_booked(r, &invoice)
+        })
+        .await?
     };
-    let waiting = outcome.as_ref().is_none_or(|o| o.waiting);
     let target = if showing {
         format!("/public/bills/{token}?paid=1")
     } else if waiting {

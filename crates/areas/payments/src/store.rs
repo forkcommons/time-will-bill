@@ -149,6 +149,9 @@ pub struct NewPayment {
     pub gateway_fee: Option<Dec4>,
     /// Empty: the person who records it.
     pub received_by: Option<i64>,
+    /// Book money the gateway confirmed on a cancelled or written-off bill. Manual payments keep
+    /// refusing such a bill.
+    pub allow_closed_bill: bool,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -172,14 +175,15 @@ fn text_opt(value: Option<&str>) -> Option<String> {
 pub fn create(tx: &Tx, user: &User, new: NewPayment) -> Result<Created> {
     let inv = bills_store::find(tx, new.invoice_id)?
         .ok_or_else(|| Error::not_found("Invoice not found"))?;
-    if inv.status == "cancelled" {
-        return Err(Error::conflict(format!(
-            "Invoice {} is cancelled; payments cannot be recorded on it",
-            inv.invoice_number
-        ))
-        .with("code", "invoice_cancelled"));
-    }
-    if inv.status == "written_off" {
+    let closed = matches!(inv.status.as_str(), "cancelled" | "written_off");
+    if closed && !new.allow_closed_bill {
+        if inv.status == "cancelled" {
+            return Err(Error::conflict(format!(
+                "Invoice {} is cancelled; payments cannot be recorded on it",
+                inv.invoice_number
+            ))
+            .with("code", "invoice_cancelled"));
+        }
         return Err(Error::conflict(format!(
             "Invoice {} is written off; payments cannot be recorded on it",
             inv.invoice_number
@@ -214,7 +218,11 @@ pub fn create(tx: &Tx, user: &User, new: NewPayment) -> Result<Created> {
     };
     let method = text_opt(new.method.as_deref());
     let reference = text_opt(new.reference.as_deref());
-    let notes = text_opt(new.notes.as_deref());
+    let notes = if closed && text_opt(new.notes.as_deref()).is_none() {
+        Some("Money received on a cancelled bill".to_owned())
+    } else {
+        text_opt(new.notes.as_deref())
+    };
     let gateway_transaction_id = text_opt(new.gateway_transaction_id.as_deref());
     if let Some(fee) = gateway_fee
         && fee.is_negative()
@@ -228,7 +236,7 @@ pub fn create(tx: &Tx, user: &User, new: NewPayment) -> Result<Created> {
     let received_by = new.received_by.or(Some(user.id));
     let now = tx.now();
 
-    let warning = if status == "completed" {
+    let warning = if status == "completed" && !closed {
         let outstanding = calc::open_amount(tx, &inv)?;
         if !outstanding.is_negative() && amount > outstanding {
             Some(format!(
@@ -264,23 +272,30 @@ pub fn create(tx: &Tx, user: &User, new: NewPayment) -> Result<Created> {
     )?;
     let id = tx.last_insert_rowid();
     let payment = get(tx, id)?;
-    tx.log(
-        Change::created(
-            "payment",
-            id,
-            format!("Payment for invoice {}", inv.invoice_number),
-        )
-        .after(&payment),
-    )?;
+    let change = Change::created(
+        "payment",
+        id,
+        format!("Payment for invoice {}", inv.invoice_number),
+    )
+    .after(&payment);
+    let change = if closed {
+        change.describe("Money received on a cancelled bill")
+    } else {
+        change
+    };
+    tx.log(change)?;
     emit_payment(tx, "payment.created", &payment, &inv)?;
 
     if status == "completed" {
-        let settled = bill_status::settle(tx, inv.id, None, None)?;
-        if settled.status != "cancelled"
-            && matches!(settled.payment_status.as_str(), "fully_paid" | "overpaid")
-        {
-            emit_invoice_paid(tx, &settled, id)?;
-        }
+        let settled = if closed {
+            bill_status::settle_closed(tx, inv.id)?
+        } else {
+            let settled = bill_status::settle(tx, inv.id, None, None)?;
+            if matches!(settled.payment_status.as_str(), "fully_paid" | "overpaid") {
+                emit_invoice_paid(tx, &settled, id)?;
+            }
+            settled
+        };
         let email = settled
             .client_email
             .clone()
@@ -338,23 +353,35 @@ pub struct PaymentChange {
     pub status: Option<String>,
     pub gateway_transaction_id: Option<Option<String>>,
     pub gateway_fee: Option<Option<Dec4>>,
+    /// Only the refund endpoint may flip a closed bill's payment between completed and refunded.
+    pub allow_closed_bill: bool,
+}
+
+fn closed_bill_conflict(inv: &twb_bills::store::Invoice, action: &str) -> Error {
+    if inv.status == "cancelled" {
+        Error::conflict(format!(
+            "Invoice {} is cancelled; {action}",
+            inv.invoice_number
+        ))
+        .with("code", "invoice_cancelled")
+    } else {
+        Error::conflict(format!(
+            "Invoice {} is written off; {action}",
+            inv.invoice_number
+        ))
+        .with("code", "invoice_written_off")
+    }
 }
 
 pub fn update(tx: &Tx, _user: &User, id: i64, change: PaymentChange) -> Result<Payment> {
     let before = get(tx, id)?;
     let inv = bills_store::get(tx, before.invoice_id)?;
-    if matches!(inv.status.as_str(), "cancelled" | "written_off") {
-        return Err(Error::conflict(format!(
-            "Invoice {} is {}; payments cannot be changed on it",
-            inv.invoice_number, inv.status
-        ))
-        .with(
-            "code",
-            if inv.status == "cancelled" {
-                "invoice_cancelled"
-            } else {
-                "invoice_written_off"
-            },
+    let closed = matches!(inv.status.as_str(), "cancelled" | "written_off");
+    if closed && (!change.allow_closed_bill || change.amount.is_some() || change.currency.is_some())
+    {
+        return Err(closed_bill_conflict(
+            &inv,
+            "payments cannot be changed on it",
         ));
     }
     let old_status = before.status.clone();
@@ -439,13 +466,15 @@ pub fn update(tx: &Tx, _user: &User, id: i64, change: PaymentChange) -> Result<P
         .after(&after),
     )?;
     if was_completed || status == "completed" {
-        let settled = bill_status::settle(tx, inv.id, None, None)?;
+        let settled = if closed {
+            bill_status::settle_closed(tx, inv.id)?
+        } else {
+            bill_status::settle(tx, inv.id, None, None)?
+        };
         if status == "refunded" && old_status != "refunded" {
             emit_payment(tx, "payment.refunded", &after, &settled)?;
         }
-        if settled.status != "cancelled"
-            && matches!(settled.payment_status.as_str(), "fully_paid" | "overpaid")
-        {
+        if !closed && matches!(settled.payment_status.as_str(), "fully_paid" | "overpaid") {
             emit_invoice_paid(tx, &settled, id)?;
         }
     } else if status == "refunded" && old_status != "refunded" {
@@ -457,6 +486,12 @@ pub fn update(tx: &Tx, _user: &User, id: i64, change: PaymentChange) -> Result<P
 pub fn delete(tx: &Tx, _user: &User, id: i64) -> Result<()> {
     let before = get(tx, id)?;
     let inv = bills_store::get(tx, before.invoice_id)?;
+    if matches!(inv.status.as_str(), "cancelled" | "written_off") {
+        return Err(closed_bill_conflict(
+            &inv,
+            "payments cannot be deleted on it",
+        ));
+    }
     tx.execute("DELETE FROM payments WHERE id = ?1", [id])?;
     tx.log(
         Change::deleted(

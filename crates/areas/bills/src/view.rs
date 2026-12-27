@@ -490,6 +490,54 @@ pub struct PublicLine {
     pub total_amount: Dec4,
 }
 
+/// True when the bill shows a payment of its online checkout. When the bill has checkout
+/// sessions, the newest one must be booked (`paid`) and the bill must show money received; an
+/// older payment of the bill alone does not count. A bill with no checkout session keeps the
+/// simple rule: it shows money received or is paid.
+pub fn checkout_payment_booked(r: &Reader, inv: &Invoice) -> Result<bool> {
+    let shown = inv.amount_paid > Dec4::ZERO || inv.status == "paid";
+    if !shown {
+        return Ok(false);
+    }
+    let has_sessions: bool = r.query_row(
+        "SELECT EXISTS (SELECT 1 FROM onlinepay_checkout_sessions WHERE invoice_id = ?1)",
+        [inv.id],
+        |x| x.get(0),
+    )?;
+    if !has_sessions {
+        let gateway_paid: bool = r.query_row(
+            "SELECT EXISTS (SELECT 1 FROM payments WHERE invoice_id = ?1
+               AND coalesce(status, 'completed') = 'completed'
+               AND gateway_transaction_id IS NOT NULL
+               AND trim(gateway_transaction_id) <> '')",
+            [inv.id],
+            |x| x.get(0),
+        )?;
+        return Ok(gateway_paid);
+    }
+    let latest: Option<String> = r
+        .query_row(
+            "SELECT status FROM onlinepay_checkout_sessions WHERE invoice_id = ?1
+             ORDER BY id DESC LIMIT 1",
+            [inv.id],
+            |x| x.get(0),
+        )
+        .optional()?;
+    if latest.as_deref() == Some("paid") {
+        return Ok(true);
+    }
+    if inv.status == "paid" {
+        let any_paid: bool = r.query_row(
+            "SELECT EXISTS (SELECT 1 FROM onlinepay_checkout_sessions
+               WHERE invoice_id = ?1 AND status = 'paid')",
+            [inv.id],
+            |x| x.get(0),
+        )?;
+        return Ok(any_paid);
+    }
+    Ok(false)
+}
+
 pub fn public(r: &Reader, token: &str) -> Result<PublicBill> {
     let inv = send::by_token(r, token)?;
     let mut lines: Vec<PublicLine> = store::items(r, inv.id)?

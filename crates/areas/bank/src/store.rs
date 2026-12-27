@@ -280,6 +280,7 @@ pub fn confirm_match(tx: &Tx, user: &User, txn_id: i64, invoice_id: i64) -> Resu
             gateway_transaction_id: None,
             gateway_fee: None,
             received_by: Some(user.id),
+            allow_closed_bill: false,
         },
     )?;
     let payment_id = created.payment.id;

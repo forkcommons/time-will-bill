@@ -369,6 +369,34 @@ pub fn settle(
     Ok(updated)
 }
 
+/// Money was received on a cancelled or written-off bill (a gateway confirmation that arrived
+/// late): the paid amount and payment status follow the completed payments, and the bill keeps
+/// its status. Nothing to pay stays zero for such a bill (`math::owed`).
+pub fn settle_closed(tx: &Tx, id: i64) -> Result<Invoice> {
+    let before = store::get(tx, id)?;
+    let total_paid = tx.query_row(
+        "SELECT coalesce(sum(amount), 0) FROM payments WHERE invoice_id = ?1
+           AND coalesce(status, 'completed') = 'completed'",
+        [id],
+        |x| x.get::<_, Dec4>(0),
+    )?;
+    let state = math::PaymentStatus::of(total_paid, before.total_amount);
+    let now = tx.now();
+    tx.execute(
+        "UPDATE invoices SET amount_paid = ?1, payment_status = ?2, updated_at = ?3 WHERE id = ?4",
+        params![total_paid, state.name(), now, id],
+    )?;
+    let after = store::get(tx, id)?;
+    if after.amount_paid != before.amount_paid || after.payment_status != before.payment_status {
+        tx.log(
+            Change::updated("invoice", id, &after.invoice_number)
+                .before(&before)
+                .after(&after),
+        )?;
+    }
+    Ok(after)
+}
+
 /// Writes a bill off: it is not owed any more. It can be undone.
 pub fn write_off(tx: &Tx, id: i64, date: Option<Date>, reason: &str) -> Result<Invoice> {
     let before = store::get(tx, id)?;

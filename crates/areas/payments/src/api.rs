@@ -162,6 +162,7 @@ pub async fn create(c: Ctx, Json(body): Json<Value>) -> Result<(StatusCode, Json
         gateway_transaction_id: opt_text_field(object, "gateway_transaction_id")?,
         gateway_fee: opt_dec_field(object, "gateway_fee")?,
         received_by: None,
+        allow_closed_bill: false,
     };
     let created = c
         .write(move |tx| {
@@ -326,6 +327,7 @@ pub async fn refund(
                 id,
                 store::PaymentChange {
                     status: Some("refunded".into()),
+                    allow_closed_bill: true,
                     ..store::PaymentChange::default()
                 },
             )
@@ -347,6 +349,7 @@ pub async fn refund(
                         id,
                         store::PaymentChange {
                             status: Some("completed".into()),
+                            allow_closed_bill: true,
                             ..store::PaymentChange::default()
                         },
                     )

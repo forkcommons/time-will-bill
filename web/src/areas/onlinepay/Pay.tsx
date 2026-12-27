@@ -9,26 +9,26 @@ export default function PayInvoice() {
   const { id = "" } = useParams();
   const navigate = useNavigate();
   const [starting, setStarting] = useState(false);
-  const [problem, setProblem] = useState<unknown>(null);
+  const [startProblem, setStartProblem] = useState<unknown>(null);
   const query = useQuery({
     queryKey: ["onlinepay", "pay", id],
     queryFn: () => api.get<PayInfo>(`/api/v1/invoices/${encodeURIComponent(id)}/pay`),
   });
   if (!query.data) return query.error ? <ErrorBox error={query.error} /> : <Loading />;
-  const { invoice, gateway } = query.data;
+  const { invoice, gateway, problem } = query.data;
   const back = { to: `/invoices/${invoice.id}`, label: t("Invoice") };
   const start = async () => {
     setStarting(true);
-    setProblem(null);
+    setStartProblem(null);
     try {
       const reply = await api.post<StartCheckoutReply>(`/api/v1/invoices/${invoice.id}/pay`, {});
       if (reply.success && reply.url) {
         window.location.assign(reply.url);
         return;
       }
-      setProblem(new ApiError(400, reply.message ?? t("Payment failed")));
+      setStartProblem(new ApiError(400, reply.message ?? t("Payment failed")));
     } catch (error) {
-      setProblem(error);
+      setStartProblem(error);
     } finally {
       setStarting(false);
     }
@@ -36,7 +36,7 @@ export default function PayInvoice() {
   return (
     <Stack gap="large">
       <PageHead title={t("Pay Invoice")} back={back} />
-      <ErrorBox error={problem} />
+      <ErrorBox error={startProblem} />
       <Card title={t("Invoice")}>
         <Facts
           items={[
@@ -48,6 +48,9 @@ export default function PayInvoice() {
       </Card>
       {invoice.overpaid_amount > 0 && (
         <p role="status">{t("Paid more than the bill: {amount}", { amount: formatMoney(invoice.overpaid_amount, invoice.currency_code) })}</p>
+      )}
+      {gateway && problem && (
+        <p role="alert">{problem}</p>
       )}
       {!gateway && (
         <Card title={t("Online payment is not available")}>
@@ -69,7 +72,7 @@ export default function PayInvoice() {
             </p>
             <div className="row end">
               <Button onClick={() => void navigate(back.to)}>{t("Cancel")}</Button>
-              <Button variant="primary" disabled={starting || invoice.outstanding <= 0 || invoice.status === "cancelled" || invoice.status === "written_off"} onClick={() => void start()}>
+              <Button variant="primary" disabled={starting || Boolean(problem) || invoice.outstanding <= 0 || invoice.status === "cancelled" || invoice.status === "written_off"} onClick={() => void start()}>
                 {t("Continue to Payment")}
               </Button>
             </div>
