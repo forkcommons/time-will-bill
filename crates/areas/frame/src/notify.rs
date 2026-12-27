@@ -161,8 +161,14 @@ fn prefs(r: &Reader, user_id: i64) -> Result<Prefs> {
 
 /// Office setting when the settings area declared it, else the value the old program used.
 /// A declared setting that cannot be read (wrong stored type or a database error) is returned as an error.
+/// A key that another area declares for each person (workday does so for the missed clock in
+/// time) has no office value; reading it as one is an internal error.
+fn is_office_setting(r: &Reader, key: &str) -> bool {
+    r.registry().settings.get(key).is_some_and(|s| !s.person)
+}
+
 fn setting_text(r: &Reader, key: &str, default: &str) -> Result<String> {
-    if r.registry().settings.contains_key(key) {
+    if is_office_setting(r, key) {
         r.setting::<String>(key)
     } else {
         Ok(default.to_owned())
@@ -170,7 +176,7 @@ fn setting_text(r: &Reader, key: &str, default: &str) -> Result<String> {
 }
 
 fn setting_int(r: &Reader, key: &str, default: i64) -> Result<i64> {
-    if r.registry().settings.contains_key(key) {
+    if is_office_setting(r, key) {
         r.setting::<i64>(key)
     } else {
         Ok(default)
@@ -178,7 +184,7 @@ fn setting_int(r: &Reader, key: &str, default: i64) -> Result<i64> {
 }
 
 fn setting_hours(r: &Reader, key: &str, default: &str) -> Result<Dec4> {
-    if r.registry().settings.contains_key(key) {
+    if is_office_setting(r, key) {
         r.setting::<Dec4>(key)
     } else {
         Dec4::parse(default).map_err(twb_core::Error::internal)

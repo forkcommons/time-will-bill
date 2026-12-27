@@ -6,7 +6,7 @@ export async function seed(o: WalkOffice) {
     short_name: "Walk Legal Entity",
     legal_name: "Walk Legal Entity Ltd",
     country: "GB",
-  }, "legal_entity", "id");
+  }, "billing_entity", "id");
   if (!entity) return;
   const account = await o.make("the account", `/api/v1/legal-entities/${entity}/accounts`, {
     currency: "EUR",
