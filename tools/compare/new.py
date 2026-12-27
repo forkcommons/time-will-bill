@@ -21,7 +21,7 @@ import traceback
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from zoneinfo import ZoneInfo
 
@@ -104,12 +104,21 @@ DOORS = {
     "create_recurring_invoice": ("POST", "/api/v1/recurring-invoices", "repeatbills"),
     "get_recurring_invoice": ("GET", "/api/v1/recurring-invoices/{id}", "repeatbills"),
     "generate_recurring_invoice": ("POST", "/api/v1/recurring-invoices/{id}/generate", "repeatbills"),
+    # reports, budgets and payment totals
+    "reports_time": ("GET", "/api/v1/reports/time", "reports"),
+    "reports_uninvoiced": ("GET", "/api/v1/reports/uninvoiced", "reports"),
+    "reports_receivables": ("GET", "/api/v1/reports/receivables", "reports"),
+    "reports_profit": ("GET", "/api/v1/reports/profit", "reports"),
+    "reports_expenses": ("GET", "/api/v1/reports/expenses", "expenses"),
+    "budgets_summary": ("GET", "/api/v1/budgets/summary", "budgets"),
+    "payments_stats": ("GET", "/api/v1/payments/stats", "payments"),
 }
 
 
 class DirectDb:
     """Writes into the new program's own temporary database what the old program had no door for
-    either: a saved price or cost on an hour, and hours that overlap (DECISION-COMPARE 3)."""
+    either: a saved price or cost on an hour, an expense owned by another person, and hours that
+    overlap (DECISION-COMPARE 3)."""
 
     def __init__(self, path: str | None):
         self.path = path
@@ -139,6 +148,14 @@ class DirectDb:
         conn = self._conn()
         try:
             conn.execute(f"UPDATE time_entries SET {', '.join(sets)} WHERE id = ?", values)
+            conn.commit()
+        finally:
+            conn.close()
+
+    def set_expense_user(self, expense_id, user_id):
+        conn = self._conn()
+        try:
+            conn.execute("UPDATE expenses SET user_id = ? WHERE id = ?", (user_id, expense_id))
             conn.commit()
         finally:
             conn.close()
@@ -969,6 +986,8 @@ def run_scenario(client: TwbClient, sc: dict, admin_username: str, db_path: str 
         )
         expense_id = _id(created, "id", "expense_id")
         expenses[spec["key"]] = expense_id
+        if direct.path is not None and users[spec["user"]] != admin_id:
+            direct.set_expense_user(expense_id, users[spec["user"]])
         if spec.get("status") == "rejected":
             client.soft_delete_expense(expense_id)
     mileage_ids = {}
@@ -1728,12 +1747,362 @@ def run_scenario(client: TwbClient, sc: dict, admin_username: str, db_path: str 
     except Exception:
         today = date.today().isoformat()
 
-    # Fields whose doors do not exist yet (reports area empty, prepaid ledger has no door).
+    # ---- report totals through the real report doors ----------------------
+    report_start = "2000-01-01"
+    report_end = "2100-01-01"
+
+    def key_sort(value):
+        return "" if value is None else str(value)
+
+    def opt_money(value):
+        return None if value is None else money(value)
+
+    def map_key(group_by, value):
+        if value is None:
+            return None
+        if group_by == "client":
+            return client_by_id.get(value)
+        if group_by == "project":
+            return project_by_id.get(value)
+        if group_by == "task":
+            return task_by_id.get(value)
+        return user_by_id.get(value)
+
+    time_reports = {}
+    for group_by in ("client", "project", "task", "person"):
+        data = client.request(
+            "reports_time",
+            query={"start_date": report_start, "end_date": report_end, "group_by": group_by},
+        )
+        rows = []
+        for row in data.get("rows") or []:
+            item = {
+                "name": row.get("name"),
+                "total_hours": money(row.get("total_hours") or 0),
+                "billable_hours": money(row.get("billable_hours") or 0),
+                "non_billable_hours": money(row.get("non_billable_hours") or 0),
+                "billable_amount": money(row.get("billable_amount") or 0),
+                "entry_count": int(row.get("entry_count") or 0),
+            }
+            if group_by != "client":
+                item["key"] = map_key(group_by, row.get("key"))
+            rows.append(item)
+        if group_by == "client":
+            rows.sort(key=lambda r: (r["name"] or "",))
+        else:
+            rows.sort(key=lambda r: (key_sort(r.get("key")), r["name"] or ""))
+        amount_total = sum(
+            (D(t.get("billable_amount"), Decimal("0")) for t in (data.get("totals") or [])),
+            Decimal("0"),
+        )
+        time_reports[group_by] = {
+            "rows": rows,
+            "total_hours": money(data.get("total_hours") or 0),
+            "billable_hours": money(data.get("billable_hours") or 0),
+            "non_billable_hours": money(data.get("non_billable_hours") or 0),
+            "billable_amount": money(amount_total),
+            "entry_count": int(data.get("entry_count") or 0),
+        }
+        if group_by == "project":
+            billable_money_total = money(amount_total)
+
+    un_data = client.request(
+        "reports_uninvoiced", query={"start_date": report_start, "end_date": report_end}
+    )
+    un_projects = []
+    for row in un_data.get("projects") or []:
+        pid = row.get("project_id")
+        cid = row.get("client_id")
+        un_projects.append({
+            "key": project_by_id.get(pid) if pid is not None else None,
+            "project_name": row.get("project_name"),
+            "client_key": client_by_id.get(cid) if cid is not None else None,
+            "client_name": row.get("client_name"),
+            "entry_count": int(row.get("entry_count") or 0),
+            "hours": money(row.get("hours") or 0),
+            "hourly_rate": exact(row.get("hourly_rate") or 0),
+            "amount": money(row.get("amount") or 0),
+        })
+    un_projects.sort(
+        key=lambda r: (r["project_name"] or "", r["client_name"] or "", key_sort(r["key"]))
+    )
+
+    as_of_text = (sc.get("clock") or "2026-01-15T10:00:00")[:10]
+    rec_data = client.request("reports_receivables", query={"as_of": as_of_text})
+    buckets = (
+        "not_due_amount",
+        "days_1_30_amount",
+        "days_31_60_amount",
+        "days_61_90_amount",
+        "over_90_amount",
+    )
+    rec_rows = []
+    for row in rec_data.get("rows") or []:
+        item = {
+            "key": client_by_id.get(row.get("client_id")),
+            "client_name": row.get("client_name"),
+            "currency": row.get("currency"),
+        }
+        for bucket in buckets:
+            item[bucket] = money(row.get(bucket) or 0)
+        item["total_open_amount"] = money(row.get("total_open_amount") or 0)
+        item["invoice_count"] = int(row.get("invoice_count") or 0)
+        rec_rows.append(item)
+    rec_rows.sort(key=lambda r: (key_sort(r["key"]), r["currency"] or ""))
+    rec_totals = []
+    for row in rec_data.get("totals") or []:
+        item = {"currency": row.get("currency")}
+        for bucket in buckets:
+            item[bucket] = money(row.get(bucket) or 0)
+        item["total_open_amount"] = money(row.get("total_open_amount") or 0)
+        item["invoice_count"] = int(row.get("invoice_count") or 0)
+        rec_totals.append(item)
+    rec_totals.sort(key=lambda r: r["currency"] or "")
+    total_open = opt_money(rec_data.get("total_open_amount"))
+
+    profit_data = client.request(
+        "reports_profit", query={"start_date": report_start, "end_date": report_end}
+    )
+    profit_rows = []
+    for row in profit_data.get("rows") or []:
+        pid = row.get("project_id")
+        profit_rows.append({
+            "project_name": row.get("project_name"),
+            "work_value": money(row.get("work_value") or 0),
+            "revenue": money(row.get("revenue") or 0),
+            "labor_cost": money(row.get("labor_cost") or 0),
+            "expenses": money(row.get("expenses") or 0),
+            "project_costs": money(row.get("project_costs") or 0),
+            "total_cost": opt_money(row.get("total_cost")),
+            "margin": opt_money(row.get("margin")),
+            "margin_percent": opt_money(row.get("margin_percent")),
+            "unknown_cost_hours": money(row.get("unknown_cost_hours") or 0),
+        })
+    profit_rows.sort(key=lambda r: (r["project_name"] or "",))
+    pt = profit_data.get("totals") or {}
+    profit_totals = {
+        "work_value": opt_money(pt.get("work_value")),
+        "revenue": opt_money(pt.get("revenue")),
+        "labor_cost": opt_money(pt.get("labor_cost")),
+        "expenses": opt_money(pt.get("expenses")),
+        "project_costs": opt_money(pt.get("project_costs")),
+        "total_cost": opt_money(pt.get("total_cost")),
+        "margin": opt_money(pt.get("margin")),
+        "margin_percent": opt_money(pt.get("margin_percent")),
+        "unknown_cost_hours": money(pt.get("unknown_cost_hours") or 0),
+    }
+
+    tax_groups = {}
+
+    def add_tax_lines(lines):
+        for row in lines or []:
+            rate = D(row.get("rate"), Decimal("0"))
+            key = (row.get("kind"), rate, bool(row.get("compound", False)))
+            g = tax_groups.setdefault(key, {"taxable": Decimal("0"), "amount": Decimal("0")})
+            g["taxable"] += D(row.get("taxable"), Decimal("0")) or Decimal("0")
+            g["amount"] += D(row.get("amount"), Decimal("0")) or Decimal("0")
+
+    for bill in bills_out:
+        add_tax_lines(bill.get("tax_lines"))
+        for credit in bill.get("credits") or []:
+            add_tax_lines(credit.get("tax_lines"))
+    tax_rows = []
+    for (kind, rate, compound), g in sorted(
+        tax_groups.items(), key=lambda item: (item[0][0] or "", item[0][1], item[0][2])
+    ):
+        tax_rows.append({
+            "kind": kind,
+            "rate": exact(rate),
+            "compound": compound,
+            "taxable": money(g["taxable"]),
+            "amount": money(g["amount"]),
+        })
+    tax_total_taxable = sum((D(r["taxable"], Decimal("0")) for r in tax_rows), Decimal("0"))
+    tax_total_amount = sum((D(r["amount"], Decimal("0")) for r in tax_rows), Decimal("0"))
+
+    exp_data = client.request(
+        "reports_expenses", query={"start_date": report_start, "end_date": report_end}
+    )
+    exp_project_rows = []
+    for row in exp_data.get("by_project") or []:
+        pid = row.get("project_id")
+        exp_project_rows.append({
+            "key": project_by_id.get(pid) if pid is not None else None,
+            "total_amount": money(row.get("total_amount") or 0),
+            "count": int(row.get("count") or 0),
+        })
+    exp_project_rows.sort(key=lambda r: key_sort(r["key"]))
+    exp_user_rows = []
+    for row in exp_data.get("by_user") or []:
+        uid = row.get("user_id")
+        exp_user_rows.append({
+            "key": user_by_id.get(uid) if uid is not None else None,
+            "total_amount": money(row.get("total_amount") or 0),
+            "count": int(row.get("count") or 0),
+        })
+    exp_user_rows.sort(key=lambda r: key_sort(r["key"]))
+    exp_cat_rows = []
+    for row in exp_data.get("by_category") or []:
+        exp_cat_rows.append({
+            "category": row.get("category"),
+            "total_amount": money(row.get("total_amount") or 0),
+            "count": int(row.get("count") or 0),
+        })
+    exp_cat_rows.sort(key=lambda r: r["category"] or "")
+
+    budget_data = client.request("budgets_summary")
+    budget_rows = []
+    for row in budget_data.get("projects") or []:
+        pid = row.get("project_id")
+        budget_rows.append({
+            "key": project_by_id.get(pid) if pid is not None else None,
+            "name": row.get("project_name"),
+            "budget_amount": money(row.get("budget_amount") or 0),
+            "consumed_amount": money(row.get("consumed_amount") or 0),
+            "remaining_amount": money(row.get("remaining_amount") or 0),
+            "consumed_percentage": money(row.get("consumed_percentage") or 0),
+            "status": row.get("status"),
+            "threshold_percent": int(row.get("threshold_percent") or 80),
+        })
+    budget_rows.sort(key=lambda r: (key_sort(r["key"]), r["name"] or ""))
+
+    payment_rows = []
+    page = 1
+    while True:
+        listed = client.request("list_payments", query={"per_page": 100, "page": page})
+        items = listed.get("payments") or listed.get("items") or []
+        for payment in items:
+            inv_id = payment.get("invoice_id")
+            payment_rows.append({
+                "bill": bill_key_by_id.get(inv_id) if inv_id is not None else None,
+                "amount": money(payment.get("amount") or 0),
+                "date": _iso(payment.get("payment_date") or payment.get("date")),
+                "method": payment.get("method"),
+                "status": payment.get("status"),
+            })
+        total_payments = int(listed.get("total") or len(items))
+        if not items or page * 100 >= total_payments:
+            break
+        page += 1
+    payment_rows.sort(
+        key=lambda r: (
+            key_sort(r["bill"]),
+            r["date"] or "",
+            r["method"] or "",
+            r["status"] or "",
+            r["amount"],
+        )
+    )
+    stats_data = client.request("payments_stats")
+
+    def group_map(groups):
+        return {
+            label: {"count": int(g.get("count") or 0), "amount": money(g.get("amount") or 0)}
+            for label, g in sorted((groups or {}).items())
+        }
+
+    reports = {
+        "time": time_reports,
+        "uninvoiced": {
+            "projects": un_projects,
+            "total_hours": money(un_data.get("total_hours") or 0),
+            "total_amount": money(un_data.get("total_amount") or 0),
+            "currency": un_data.get("currency"),
+            "pending_approval_count": len(un_data.get("pending_approval_entry_ids") or []),
+            "warning": un_data.get("warning"),
+        },
+        "receivables": {
+            "as_of": _iso(rec_data.get("as_of")) or as_of_text,
+            "rows": rec_rows,
+            "totals": rec_totals,
+            "total_open_amount": total_open,
+            "invoice_count": sum(r["invoice_count"] for r in rec_rows),
+        },
+        "profit": {"rows": profit_rows, "totals": profit_totals},
+        "tax_summary": {
+            "rows": tax_rows,
+            "total_taxable": money(tax_total_taxable),
+            "total_amount": money(tax_total_amount),
+        },
+        "expenses": {
+            "total_amount": money(exp_data.get("total_amount") or 0),
+            "count": int(exp_data.get("count") or 0),
+            "by_project": exp_project_rows,
+            "by_user": exp_user_rows,
+            "by_category": exp_cat_rows,
+        },
+        "budgets": {
+            "total_projects": int(budget_data.get("total_projects") or 0),
+            "healthy": int(budget_data.get("healthy") or 0),
+            "warning": int(budget_data.get("warning") or 0),
+            "critical": int(budget_data.get("critical") or 0),
+            "over_budget": int(budget_data.get("over_budget") or 0),
+            "total_budget": money(budget_data.get("total_budget") or 0),
+            "total_consumed": money(budget_data.get("total_consumed") or 0),
+            "projects": budget_rows,
+        },
+        "payments": {
+            "rows": payment_rows,
+            "stats": {
+                "total_payments": int(stats_data.get("total_payments") or 0),
+                "total_amount": money(stats_data.get("total_amount") or 0),
+                "total_fees": money(stats_data.get("total_fees") or 0),
+                "total_net": money(stats_data.get("total_net") or 0),
+                "by_method": group_map(stats_data.get("by_method")),
+                "by_status": group_map(stats_data.get("by_status")),
+                "by_month": group_map(stats_data.get("by_month")),
+            },
+        },
+    }
+
+    # Weekly sums from the time entries door and the time report door.
+    weeks_map = {}
+    for row in hours_out:
+        if not row.get("end") or not row.get("start"):
+            continue
+        day = date.fromisoformat(row["start"][:10])
+        iso = day.isocalendar()
+        weeks_map.setdefault((iso[0], iso[1]), []).append(row)
+    weekly_out = []
+    for (iso_year, iso_week) in sorted(weeks_map):
+        monday = date.fromisocalendar(iso_year, iso_week, 1)
+        sunday = monday + timedelta(days=6)
+        week_rows = weeks_map[(iso_year, iso_week)]
+        tracked = sum(int(r.get("duration_seconds") or 0) for r in week_rows)
+        billable_seconds = sum(
+            int(r.get("duration_seconds") or 0) for r in week_rows if r.get("billable")
+        )
+        week_data = client.request(
+            "reports_time",
+            query={
+                "start_date": monday.isoformat(),
+                "end_date": sunday.isoformat(),
+                "group_by": "project",
+            },
+        )
+        week_money = sum(
+            (D(t.get("billable_amount"), Decimal("0")) for t in (week_data.get("totals") or [])),
+            Decimal("0"),
+        )
+        weekly_out.append({
+            "week": f"{iso_year}-W{iso_week:02d}",
+            "start": monday.isoformat(),
+            "end": sunday.isoformat(),
+            "tracked_seconds": tracked,
+            "tracked_hours": money(Decimal(tracked) / Decimal(3600)),
+            "billable_seconds": billable_seconds,
+            "billable_hours": money(Decimal(billable_seconds) / Decimal(3600)),
+            "billable_money": money(week_money),
+        })
+
+    labor_hours = sum(
+        (D(r.get("hours"), Decimal("0")) for r in hours_out if r.get("end")),
+        Decimal("0"),
+    )
+
+    # Fields whose doors do not exist (the program has no such door, or only a partial one).
     not_compared.extend([
-        "report.billable_money",
         "report.budget_money",
-        "report.labor_cost",
-        "report.weekly",
         "report.prepaid",
         "report.prepaid_summaries",
         "hours[*].prepaid_hours",
@@ -1749,11 +2118,14 @@ def run_scenario(client: TwbClient, sc: dict, admin_username: str, db_path: str 
         "fee_checks": fee_checks,
         "report": {
             "hours_total_seconds": finished_seconds,
-            # No report door in the new program yet (crates/areas/reports is empty).
-            "billable_money": "0.00",
+            "billable_money": billable_money_total,
             "budget_money": "0.00",
-            "labor_cost": {"cost": "0.00", "hours": "0.00", "unknown_hours": "0.00"},
-            "weekly": [],
+            "labor_cost": {
+                "cost": money(pt.get("labor_cost") or 0),
+                "hours": money(labor_hours),
+                "unknown_hours": money(pt.get("unknown_cost_hours") or 0),
+            },
+            "weekly": weekly_out,
             "projects": projects_out,
             "clients": clients_out,
             "prepaid": [],
@@ -1767,6 +2139,7 @@ def run_scenario(client: TwbClient, sc: dict, admin_username: str, db_path: str 
             "currencies": currencies_out,
             "today": today,
         },
+        "reports": reports,
     }
 
 

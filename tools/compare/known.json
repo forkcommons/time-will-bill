@@ -1090,5 +1090,530 @@
     "old": "400.00",
     "new": "100.00",
     "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "currency_decimals",
+    "path": "reports.tax_summary.rows[0].amount",
+    "old": "151.17",
+    "new": "151.06",
+    "reason": "MONEY.md line 6: each currency has its own decimals and halves round up; the old program stored every money amount with two decimals."
+  },
+  {
+    "scenario": "currency_decimals",
+    "path": "reports.tax_summary.rows[0].taxable",
+    "old": "1511.60",
+    "new": "1512.56",
+    "reason": "MONEY.md line 6: each currency has its own decimals and halves round up; the old program stored every money amount with two decimals."
+  },
+  {
+    "scenario": "currency_decimals",
+    "path": "reports.tax_summary.rows[1].taxable",
+    "old": "10.55",
+    "new": "10.56",
+    "reason": "MONEY.md line 6: each currency has its own decimals and halves round up; the old program stored every money amount with two decimals."
+  },
+  {
+    "scenario": "currency_decimals",
+    "path": "reports.tax_summary.total_amount",
+    "old": "153.39",
+    "new": "153.28",
+    "reason": "MONEY.md line 6: each currency has its own decimals and halves round up; the old program stored every money amount with two decimals."
+  },
+  {
+    "scenario": "currency_decimals",
+    "path": "reports.tax_summary.total_taxable",
+    "old": "1522.15",
+    "new": "1523.12",
+    "reason": "MONEY.md line 6: each currency has its own decimals and halves round up; the old program stored every money amount with two decimals."
+  },
+  {
+    "scenario": "discount_invoice_percent",
+    "path": "reports.tax_summary.rows[1].amount",
+    "old": "86.97",
+    "new": "86.98",
+    "reason": "MONEY.md line 7: the tax total is the sum of the printed rows; each rate group is rounded once."
+  },
+  {
+    "scenario": "discount_invoice_percent",
+    "path": "reports.tax_summary.total_amount",
+    "old": "107.16",
+    "new": "107.17",
+    "reason": "MONEY.md line 7: the tax total is the sum of the printed rows; each rate group is rounded once."
+  },
+  {
+    "scenario": "hours_dst_changes",
+    "path": "report.weekly[0].billable_hours",
+    "old": "2.00",
+    "new": "1.00",
+    "reason": "MONEY.md line 10: clock change nights count the time that really passed; 01:30 to 03:30 is 1 hour when the clock goes forward and 3 hours when it goes back (old fault: 2 hours both)."
+  },
+  {
+    "scenario": "hours_dst_changes",
+    "path": "report.weekly[0].billable_money",
+    "old": "200.00",
+    "new": "100.00",
+    "reason": "MONEY.md line 10: clock change nights count the time that really passed; 01:30 to 03:30 is 1 hour when the clock goes forward and 3 hours when it goes back (old fault: 2 hours both)."
+  },
+  {
+    "scenario": "hours_dst_changes",
+    "path": "report.weekly[0].billable_seconds",
+    "old": 7200,
+    "new": 3600,
+    "reason": "MONEY.md line 10: clock change nights count the time that really passed; 01:30 to 03:30 is 1 hour when the clock goes forward and 3 hours when it goes back (old fault: 2 hours both)."
+  },
+  {
+    "scenario": "hours_dst_changes",
+    "path": "report.weekly[0].tracked_hours",
+    "old": "2.00",
+    "new": "1.00",
+    "reason": "MONEY.md line 10: clock change nights count the time that really passed; 01:30 to 03:30 is 1 hour when the clock goes forward and 3 hours when it goes back (old fault: 2 hours both)."
+  },
+  {
+    "scenario": "hours_dst_changes",
+    "path": "report.weekly[0].tracked_seconds",
+    "old": 7200,
+    "new": 3600,
+    "reason": "MONEY.md line 10: clock change nights count the time that really passed; 01:30 to 03:30 is 1 hour when the clock goes forward and 3 hours when it goes back (old fault: 2 hours both)."
+  },
+  {
+    "scenario": "hours_dst_changes",
+    "path": "report.weekly[2].billable_hours",
+    "old": "2.00",
+    "new": "3.00",
+    "reason": "MONEY.md line 10: clock change nights count the time that really passed; 01:30 to 03:30 is 1 hour when the clock goes forward and 3 hours when it goes back (old fault: 2 hours both)."
+  },
+  {
+    "scenario": "hours_dst_changes",
+    "path": "report.weekly[2].billable_money",
+    "old": "200.00",
+    "new": "300.00",
+    "reason": "MONEY.md line 10: clock change nights count the time that really passed; 01:30 to 03:30 is 1 hour when the clock goes forward and 3 hours when it goes back (old fault: 2 hours both)."
+  },
+  {
+    "scenario": "hours_dst_changes",
+    "path": "report.weekly[2].billable_seconds",
+    "old": 7200,
+    "new": 10800,
+    "reason": "MONEY.md line 10: clock change nights count the time that really passed; 01:30 to 03:30 is 1 hour when the clock goes forward and 3 hours when it goes back (old fault: 2 hours both)."
+  },
+  {
+    "scenario": "hours_dst_changes",
+    "path": "report.weekly[2].tracked_hours",
+    "old": "2.00",
+    "new": "3.00",
+    "reason": "MONEY.md line 10: clock change nights count the time that really passed; 01:30 to 03:30 is 1 hour when the clock goes forward and 3 hours when it goes back (old fault: 2 hours both)."
+  },
+  {
+    "scenario": "hours_dst_changes",
+    "path": "report.weekly[2].tracked_seconds",
+    "old": 7200,
+    "new": 10800,
+    "reason": "MONEY.md line 10: clock change nights count the time that really passed; 01:30 to 03:30 is 1 hour when the clock goes forward and 3 hours when it goes back (old fault: 2 hours both)."
+  },
+  {
+    "scenario": "hours_rounding_quantities",
+    "path": "reports.tax_summary.rows[0].amount",
+    "old": "39.27",
+    "new": "40.11",
+    "reason": "MONEY.md line 3: half values are always half-up, also for hours on a bill line (old rounded bill-line hours half-even)."
+  },
+  {
+    "scenario": "hours_rounding_quantities",
+    "path": "reports.tax_summary.rows[0].taxable",
+    "old": "187.00",
+    "new": "191.00",
+    "reason": "MONEY.md line 3: half values are always half-up, also for hours on a bill line (old rounded bill-line hours half-even)."
+  },
+  {
+    "scenario": "hours_rounding_quantities",
+    "path": "reports.tax_summary.total_amount",
+    "old": "39.27",
+    "new": "40.11",
+    "reason": "MONEY.md line 3: half values are always half-up, also for hours on a bill line (old rounded bill-line hours half-even)."
+  },
+  {
+    "scenario": "hours_rounding_quantities",
+    "path": "reports.tax_summary.total_taxable",
+    "old": "187.00",
+    "new": "191.00",
+    "reason": "MONEY.md line 3: half values are always half-up, also for hours on a bill line (old rounded bill-line hours half-even)."
+  },
+  {
+    "scenario": "hours_rounding_quantities",
+    "path": "reports.uninvoiced.projects[0].amount",
+    "old": "1.00",
+    "new": "0.39",
+    "reason": "MONEY.md line 3: half values are always half-up, also for hours on a bill line (old left the 18 s entry off the bill and still listed it unbilled); MONEY.md line 2: the quantity keeps four decimals, so the 14 s entry is 0.39 not 0.00."
+  },
+  {
+    "scenario": "hours_rounding_quantities",
+    "path": "reports.uninvoiced.projects[0].entry_count",
+    "old": 2,
+    "new": 1,
+    "reason": "MONEY.md line 3: half values are always half-up, also for hours on a bill line (old left the 18 s entry off the bill and still listed it unbilled); MONEY.md line 2: the quantity keeps four decimals, so the 14 s entry is 0.39 not 0.00."
+  },
+  {
+    "scenario": "hours_rounding_quantities",
+    "path": "reports.uninvoiced.projects[0].hours",
+    "old": "0.01",
+    "new": "0.00",
+    "reason": "MONEY.md line 3: half values are always half-up, also for hours on a bill line (old left the 18 s entry off the bill and still listed it unbilled); MONEY.md line 2: the quantity keeps four decimals, so the 14 s entry is 0.39 not 0.00."
+  },
+  {
+    "scenario": "hours_rounding_quantities",
+    "path": "reports.uninvoiced.total_amount",
+    "old": "1.00",
+    "new": "0.39",
+    "reason": "MONEY.md line 3: half values are always half-up, also for hours on a bill line (old left the 18 s entry off the bill and still listed it unbilled); MONEY.md line 2: the quantity keeps four decimals, so the 14 s entry is 0.39 not 0.00."
+  },
+  {
+    "scenario": "hours_rounding_quantities",
+    "path": "reports.uninvoiced.total_hours",
+    "old": "0.01",
+    "new": "0.00",
+    "reason": "MONEY.md line 3: half values are always half-up, also for hours on a bill line (old left the 18 s entry off the bill and still listed it unbilled); MONEY.md line 2: the quantity keeps four decimals, so the 14 s entry is 0.39 not 0.00."
+  },
+  {
+    "scenario": "prepaid_cancel_release",
+    "path": "report.billable_money",
+    "old": "900.00",
+    "new": "500.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_cancel_release",
+    "path": "report.weekly[1].billable_money",
+    "old": "600.00",
+    "new": "200.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_cancel_release",
+    "path": "reports.profit.rows[0].margin",
+    "old": "900.00",
+    "new": "500.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_cancel_release",
+    "path": "reports.profit.rows[0].work_value",
+    "old": "900.00",
+    "new": "500.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_cancel_release",
+    "path": "reports.profit.totals.margin",
+    "old": "900.00",
+    "new": "500.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_cancel_release",
+    "path": "reports.profit.totals.work_value",
+    "old": "900.00",
+    "new": "500.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_cancel_release",
+    "path": "reports.time.client.billable_amount",
+    "old": "900.00",
+    "new": "500.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_cancel_release",
+    "path": "reports.time.client.rows[0].billable_amount",
+    "old": "900.00",
+    "new": "500.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_cancel_release",
+    "path": "reports.time.person.billable_amount",
+    "old": "900.00",
+    "new": "500.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_cancel_release",
+    "path": "reports.time.person.rows[0].billable_amount",
+    "old": "900.00",
+    "new": "500.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_cancel_release",
+    "path": "reports.time.project.billable_amount",
+    "old": "900.00",
+    "new": "500.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_cancel_release",
+    "path": "reports.time.project.rows[0].billable_amount",
+    "old": "900.00",
+    "new": "500.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_cancel_release",
+    "path": "reports.time.task.billable_amount",
+    "old": "900.00",
+    "new": "500.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_cancel_release",
+    "path": "reports.time.task.rows[0].billable_amount",
+    "old": "900.00",
+    "new": "500.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_full_partial",
+    "path": "report.billable_money",
+    "old": "2300.00",
+    "new": "900.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_full_partial",
+    "path": "report.weekly[1].billable_money",
+    "old": "600.00",
+    "new": "200.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_full_partial",
+    "path": "report.weekly[4].billable_money",
+    "old": "1200.00",
+    "new": "200.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_full_partial",
+    "path": "reports.profit.rows[0].margin",
+    "old": "2300.00",
+    "new": "900.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_full_partial",
+    "path": "reports.profit.rows[0].work_value",
+    "old": "2300.00",
+    "new": "900.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_full_partial",
+    "path": "reports.profit.totals.margin",
+    "old": "2300.00",
+    "new": "900.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_full_partial",
+    "path": "reports.profit.totals.work_value",
+    "old": "2300.00",
+    "new": "900.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_full_partial",
+    "path": "reports.time.client.billable_amount",
+    "old": "2300.00",
+    "new": "900.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_full_partial",
+    "path": "reports.time.client.rows[0].billable_amount",
+    "old": "2300.00",
+    "new": "900.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_full_partial",
+    "path": "reports.time.person.billable_amount",
+    "old": "2300.00",
+    "new": "900.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_full_partial",
+    "path": "reports.time.person.rows[0].billable_amount",
+    "old": "2300.00",
+    "new": "900.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_full_partial",
+    "path": "reports.time.project.billable_amount",
+    "old": "2300.00",
+    "new": "900.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_full_partial",
+    "path": "reports.time.project.rows[0].billable_amount",
+    "old": "2300.00",
+    "new": "900.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_full_partial",
+    "path": "reports.time.task.billable_amount",
+    "old": "2300.00",
+    "new": "900.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_full_partial",
+    "path": "reports.time.task.rows[0].billable_amount",
+    "old": "2300.00",
+    "new": "900.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_reset_cross_month",
+    "path": "report.billable_money",
+    "old": "400.00",
+    "new": "100.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_reset_cross_month",
+    "path": "report.weekly[3].billable_money",
+    "old": "400.00",
+    "new": "100.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_reset_cross_month",
+    "path": "reports.profit.rows[1].margin",
+    "old": "400.00",
+    "new": "100.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_reset_cross_month",
+    "path": "reports.profit.rows[1].work_value",
+    "old": "400.00",
+    "new": "100.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_reset_cross_month",
+    "path": "reports.profit.totals.margin",
+    "old": "400.00",
+    "new": "100.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_reset_cross_month",
+    "path": "reports.profit.totals.work_value",
+    "old": "400.00",
+    "new": "100.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_reset_cross_month",
+    "path": "reports.time.client.billable_amount",
+    "old": "400.00",
+    "new": "100.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_reset_cross_month",
+    "path": "reports.time.client.rows[0].billable_amount",
+    "old": "400.00",
+    "new": "100.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_reset_cross_month",
+    "path": "reports.time.person.billable_amount",
+    "old": "400.00",
+    "new": "100.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_reset_cross_month",
+    "path": "reports.time.person.rows[0].billable_amount",
+    "old": "400.00",
+    "new": "100.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_reset_cross_month",
+    "path": "reports.time.project.billable_amount",
+    "old": "400.00",
+    "new": "100.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_reset_cross_month",
+    "path": "reports.time.project.rows[1].billable_amount",
+    "old": "400.00",
+    "new": "100.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_reset_cross_month",
+    "path": "reports.time.task.billable_amount",
+    "old": "400.00",
+    "new": "100.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "prepaid_reset_cross_month",
+    "path": "reports.time.task.rows[0].billable_amount",
+    "old": "400.00",
+    "new": "100.00",
+    "reason": "MONEY.md line 5: money reports count only the part of an hour that is billed, not the part paid by prepaid hours (old fault)."
+  },
+  {
+    "scenario": "rounding_half_cents",
+    "path": "reports.tax_summary.rows[0].amount",
+    "old": "4.02",
+    "new": "4.03",
+    "reason": "MONEY.md line 4: no rounding through float; halves round up, a quantity keeps four decimals, and the line amount is rounded once after quantity x price."
+  },
+  {
+    "scenario": "rounding_half_cents",
+    "path": "reports.tax_summary.rows[0].taxable",
+    "old": "19.14",
+    "new": "19.21",
+    "reason": "MONEY.md line 4: no rounding through float; halves round up, a quantity keeps four decimals, and the line amount is rounded once after quantity x price."
+  },
+  {
+    "scenario": "rounding_half_cents",
+    "path": "reports.tax_summary.total_amount",
+    "old": "4.03",
+    "new": "4.04",
+    "reason": "MONEY.md line 4: no rounding through float; halves round up, a quantity keeps four decimals, and the line amount is rounded once after quantity x price."
+  },
+  {
+    "scenario": "rounding_half_cents",
+    "path": "reports.tax_summary.total_taxable",
+    "old": "19.15",
+    "new": "19.22",
+    "reason": "MONEY.md line 4: no rounding through float; halves round up, a quantity keeps four decimals, and the line amount is rounded once after quantity x price."
+  },
+  {
+    "scenario": "tax_line_rates_mixed",
+    "path": "reports.tax_summary.rows[4].amount",
+    "old": "41.99",
+    "new": "42.00",
+    "reason": "MONEY.md line 7: the tax total is the sum of the printed rows; each rate group is rounded once."
+  },
+  {
+    "scenario": "tax_line_rates_mixed",
+    "path": "reports.tax_summary.total_amount",
+    "old": "51.03",
+    "new": "51.04",
+    "reason": "MONEY.md line 7: the tax total is the sum of the printed rows; each rate group is rounded once."
   }
 ]

@@ -1,0 +1,260 @@
+{
+  "name": "full_week_mixed",
+  "what": "Two people track a full week, one with rounding on and one without, across three projects priced by project, by task and by person override; one bill, a part payment and an amount credit note.",
+  "clock": "2026-06-15T10:00:00",
+  "office": {
+    "timezone": "Europe/Brussels",
+    "currency": "EUR",
+    "invoice_group_time_entries": true,
+    "rounding": {
+      "minutes": 1,
+      "method": "nearest",
+      "minimum_minutes": 0,
+      "enforce_global": false
+    },
+    "date_format": "YYYY-MM-DD",
+    "invoice_prefix": "INV",
+    "invoice_start_number": 1000
+  },
+  "currencies": [
+    {
+      "code": "EUR",
+      "name": "Euro",
+      "symbol": "EUR",
+      "decimal_places": 2
+    }
+  ],
+  "users": [
+    {
+      "key": "owner",
+      "name": "owner",
+      "full_name": "Owner",
+      "role": "admin"
+    },
+    {
+      "key": "ana",
+      "name": "ana",
+      "full_name": "Ana",
+      "role": "user",
+      "rounding": {
+        "enabled": true,
+        "minutes": 15,
+        "method": "nearest",
+        "minimum_minutes": 0
+      },
+      "cost_rates": [
+        {
+          "from": null,
+          "rate": "30"
+        }
+      ]
+    },
+    {
+      "key": "ben",
+      "name": "ben",
+      "full_name": "Ben",
+      "role": "user",
+      "rounding": {
+        "enabled": false,
+        "minutes": 1,
+        "method": "nearest",
+        "minimum_minutes": 0
+      },
+      "cost_rates": [
+        {
+          "from": null,
+          "rate": "22"
+        }
+      ]
+    }
+  ],
+  "clients": [
+    {
+      "key": "acme",
+      "name": "Acme",
+      "default_hourly_rate": "60"
+    }
+  ],
+  "projects": [
+    {
+      "key": "p_hourly",
+      "name": "Hourly",
+      "client": "acme",
+      "hourly_rate": "100"
+    },
+    {
+      "key": "p_task",
+      "name": "Task priced",
+      "client": "acme",
+      "hourly_rate": null
+    },
+    {
+      "key": "p_person",
+      "name": "Person price",
+      "client": "acme",
+      "hourly_rate": "90"
+    }
+  ],
+  "tasks": [
+    {
+      "key": "t_hourly",
+      "name": "Build",
+      "project": "p_hourly"
+    },
+    {
+      "key": "t_rate",
+      "name": "Design",
+      "project": "p_task",
+      "hourly_rate": "85"
+    }
+  ],
+  "rate_overrides": [
+    {
+      "project": "p_person",
+      "user": "ana",
+      "rate": "110",
+      "from": "2026-01-01",
+      "to": "2026-12-31"
+    }
+  ],
+  "tax_rules": [],
+  "milestones": [],
+  "time_entries": [
+    {
+      "key": "e_a1",
+      "user": "ana",
+      "project": "p_hourly",
+      "task": "t_hourly",
+      "start": "2026-06-08T09:00:00",
+      "end": "2026-06-08T10:08:00",
+      "notes": "Monday hourly"
+    },
+    {
+      "key": "e_a2",
+      "user": "ana",
+      "project": "p_task",
+      "task": "t_rate",
+      "start": "2026-06-09T09:00:00",
+      "end": "2026-06-09T11:07:00",
+      "notes": "Tuesday task price"
+    },
+    {
+      "key": "e_a3",
+      "user": "ana",
+      "project": "p_person",
+      "start": "2026-06-10T09:00:00",
+      "end": "2026-06-10T12:08:00",
+      "notes": "Wednesday person price"
+    },
+    {
+      "key": "e_a4",
+      "user": "ana",
+      "project": "p_hourly",
+      "task": "t_hourly",
+      "start": "2026-06-11T13:00:00",
+      "end": "2026-06-11T15:07:00",
+      "notes": "Thursday hourly"
+    },
+    {
+      "key": "e_a5",
+      "user": "ana",
+      "project": "p_task",
+      "task": "t_rate",
+      "start": "2026-06-12T09:00:00",
+      "end": "2026-06-12T10:08:00",
+      "notes": "Friday task price"
+    },
+    {
+      "key": "e_b1",
+      "user": "ben",
+      "project": "p_hourly",
+      "task": "t_hourly",
+      "start": "2026-06-08T08:30:00",
+      "end": "2026-06-08T12:00:00",
+      "notes": "Monday hourly"
+    },
+    {
+      "key": "e_b2",
+      "user": "ben",
+      "project": "p_task",
+      "task": "t_rate",
+      "start": "2026-06-09T08:15:00",
+      "end": "2026-06-09T11:45:00",
+      "notes": "Tuesday task price"
+    },
+    {
+      "key": "e_b3",
+      "user": "ben",
+      "project": "p_person",
+      "start": "2026-06-10T13:00:00",
+      "end": "2026-06-10T17:00:00",
+      "notes": "Wednesday project price"
+    },
+    {
+      "key": "e_b4",
+      "user": "ben",
+      "project": "p_hourly",
+      "task": "t_hourly",
+      "start": "2026-06-11T08:00:00",
+      "end": "2026-06-11T10:30:00",
+      "notes": "Thursday hourly"
+    },
+    {
+      "key": "e_b5",
+      "user": "ben",
+      "project": "p_person",
+      "start": "2026-06-12T09:00:00",
+      "end": "2026-06-12T11:30:00",
+      "notes": "Friday project price"
+    }
+  ],
+  "expenses": [],
+  "mileage": [],
+  "per_diems": [],
+  "project_costs": [],
+  "fees": [],
+  "monthly_fees": [],
+  "bills": [
+    {
+      "key": "b1",
+      "client": "acme",
+      "project": "p_hourly",
+      "issue_date": "2026-06-15",
+      "due_date": "2026-07-15",
+      "currency": "EUR",
+      "tax_rate": "21",
+      "status": "sent",
+      "hours": {
+        "projects": [
+          "p_hourly",
+          "p_task",
+          "p_person"
+        ],
+        "period": {
+          "start": "2026-06-08",
+          "end": "2026-06-14"
+        },
+        "layout": "detailed"
+      },
+      "payments": [
+        {
+          "amount": "1000",
+          "date": "2026-06-20",
+          "method": "bank_transfer",
+          "reference": "PART-1"
+        }
+      ],
+      "credits": [
+        {
+          "kind": "amount",
+          "amount": "250",
+          "reason": "Service credit",
+          "description": "Goodwill credit",
+          "auto_issue": true
+        }
+      ]
+    }
+  ],
+  "recurring_bills": [],
+  "fee_checks": []
+}

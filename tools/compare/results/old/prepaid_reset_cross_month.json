@@ -478,5 +478,193 @@
       }
     ]
   },
+  "reports": {
+    "budgets": {
+      "critical": 0,
+      "healthy": 0,
+      "over_budget": 0,
+      "projects": [],
+      "total_budget": "0.00",
+      "total_consumed": "0.00",
+      "total_projects": 0,
+      "warning": 0
+    },
+    "expenses": {
+      "by_category": [],
+      "by_project": [],
+      "by_user": [],
+      "count": 0,
+      "total_amount": "0.00"
+    },
+    "payments": {
+      "rows": [],
+      "stats": {
+        "by_method": {},
+        "by_month": {},
+        "by_status": {},
+        "total_amount": "0.00",
+        "total_fees": "0.00",
+        "total_net": "0.00",
+        "total_payments": 0
+      }
+    },
+    "profit": {
+      "rows": [
+        {
+          "expenses": "0.00",
+          "labor_cost": "0.00",
+          "margin": "0.00",
+          "margin_percent": "0.00",
+          "project_costs": "0.00",
+          "project_name": "No project",
+          "revenue": "0.00",
+          "total_cost": "0.00",
+          "unknown_cost_hours": "4.00",
+          "work_value": "0.00"
+        },
+        {
+          "expenses": "0.00",
+          "labor_cost": "0.00",
+          "margin": "400.00",
+          "margin_percent": "100.00",
+          "project_costs": "0.00",
+          "project_name": "P",
+          "revenue": "0.00",
+          "total_cost": "0.00",
+          "unknown_cost_hours": "16.00",
+          "work_value": "400.00"
+        }
+      ],
+      "totals": {
+        "expenses": "0.00",
+        "labor_cost": "0.00",
+        "margin": "400.00",
+        "margin_percent": "100.00",
+        "project_costs": "0.00",
+        "revenue": "0.00",
+        "total_cost": "0.00",
+        "unknown_cost_hours": "20.00",
+        "work_value": "400.00"
+      }
+    },
+    "receivables": {
+      "as_of": "2026-06-15",
+      "invoice_count": 0,
+      "rows": [],
+      "total_open_amount": null,
+      "totals": []
+    },
+    "tax_summary": {
+      "rows": [
+        {
+          "amount": "21.00",
+          "compound": false,
+          "kind": "first",
+          "rate": "21",
+          "taxable": "100.00"
+        }
+      ],
+      "total_amount": "21.00",
+      "total_taxable": "100.00"
+    },
+    "time": {
+      "client": {
+        "billable_amount": "400.00",
+        "billable_hours": "4.00",
+        "entry_count": 6,
+        "non_billable_hours": "16.00",
+        "rows": [
+          {
+            "billable_amount": "400.00",
+            "billable_hours": "4.00",
+            "entry_count": 4,
+            "name": "Acme",
+            "non_billable_hours": "12.00",
+            "total_hours": "16.00"
+          },
+          {
+            "billable_amount": "0.00",
+            "billable_hours": "0.00",
+            "entry_count": 2,
+            "name": "Reset 31",
+            "non_billable_hours": "4.00",
+            "total_hours": "4.00"
+          }
+        ],
+        "total_hours": "20.00"
+      },
+      "person": {
+        "billable_amount": "400.00",
+        "billable_hours": "4.00",
+        "entry_count": 6,
+        "non_billable_hours": "16.00",
+        "rows": [
+          {
+            "billable_amount": "400.00",
+            "billable_hours": "4.00",
+            "entry_count": 6,
+            "key": "ana",
+            "name": "Ana",
+            "non_billable_hours": "16.00",
+            "total_hours": "20.00"
+          }
+        ],
+        "total_hours": "20.00"
+      },
+      "project": {
+        "billable_amount": "400.00",
+        "billable_hours": "4.00",
+        "entry_count": 6,
+        "non_billable_hours": "16.00",
+        "rows": [
+          {
+            "billable_amount": "0.00",
+            "billable_hours": "0.00",
+            "entry_count": 2,
+            "key": null,
+            "name": "No project",
+            "non_billable_hours": "4.00",
+            "total_hours": "4.00"
+          },
+          {
+            "billable_amount": "400.00",
+            "billable_hours": "4.00",
+            "entry_count": 4,
+            "key": "p",
+            "name": "P",
+            "non_billable_hours": "12.00",
+            "total_hours": "16.00"
+          }
+        ],
+        "total_hours": "20.00"
+      },
+      "task": {
+        "billable_amount": "400.00",
+        "billable_hours": "4.00",
+        "entry_count": 6,
+        "non_billable_hours": "16.00",
+        "rows": [
+          {
+            "billable_amount": "400.00",
+            "billable_hours": "4.00",
+            "entry_count": 6,
+            "key": null,
+            "name": "No task",
+            "non_billable_hours": "16.00",
+            "total_hours": "20.00"
+          }
+        ],
+        "total_hours": "20.00"
+      }
+    },
+    "uninvoiced": {
+      "currency": "EUR",
+      "pending_approval_count": 0,
+      "projects": [],
+      "total_amount": "0.00",
+      "total_hours": "0.00",
+      "warning": null
+    }
+  },
   "scenario": "prepaid_reset_cross_month"
 }
