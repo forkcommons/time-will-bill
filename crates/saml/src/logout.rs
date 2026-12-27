@@ -522,7 +522,11 @@ fn hex_value(digit: u8) -> Option<u8> {
         .and_then(|value| u8::try_from(value).ok())
 }
 
-fn decode_message_base64_bytes(text: &str) -> Option<Vec<u8>> {
+/// Reads base64 the way saml-rs reads it: ASCII whitespace is ignored and the
+/// padded standard alphabet is used when the compact text ends with `=`,
+/// otherwise the unpadded standard alphabet. Used for both login responses
+/// and logout messages so the scan sees the same bytes the library checks.
+pub(crate) fn decode_message_base64_bytes(text: &str) -> Option<Vec<u8>> {
     use base64::Engine as _;
     let compact: Vec<u8> = text.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
     let engine = if compact.last() == Some(&b'=') {

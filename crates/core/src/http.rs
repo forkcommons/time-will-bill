@@ -187,11 +187,15 @@ fn private_error() -> Error {
 
 /// True when this program was started with `TWB_NO_OUTSIDE` set to a value other than empty
 /// or `0`: every call to another program fails. It is for the walk of the real program and is
-/// not an office setting; a normal start never sets it.
+/// not an office setting; a normal start never sets it. The environment is read once for the
+/// life of the process; changing it afterwards does not change this answer.
 pub fn outside_blocked() -> bool {
-    std::env::var_os("TWB_NO_OUTSIDE").is_some_and(|value| {
-        let value = value.to_string_lossy();
-        !value.is_empty() && value != "0"
+    static OUTSIDE_BLOCKED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *OUTSIDE_BLOCKED.get_or_init(|| {
+        std::env::var_os("TWB_NO_OUTSIDE").is_some_and(|value| {
+            let value = value.to_string_lossy();
+            !value.is_empty() && value != "0"
+        })
     })
 }
 
