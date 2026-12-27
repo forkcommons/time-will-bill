@@ -32,8 +32,12 @@ fn job_status_code(reply: &Value) -> StatusCode {
 
 /// `GET /api/v1/harvest-move-in/status` and the old `GET /api/harvest-move-in/status`.
 pub async fn status(c: Ctx) -> Result<Json<StatusReply>> {
-    let _user = c.user()?;
-    Ok(Json(jobs::status_reply(&c.app)?))
+    let user = c.user()?;
+    let mut reply = jobs::status_reply(&c.app)?;
+    if !user.see_prices() {
+        reply.hide_prices();
+    }
+    Ok(Json(reply))
 }
 
 /// `POST /api/v1/harvest-move-in/fetch`: copy the Harvest data with the account number and token.
@@ -41,28 +45,28 @@ pub async fn fetch(c: Ctx, Json(input): Json<FetchInput>) -> Result<(StatusCode,
     let user = c.user()?;
     let account_id = input.account_id.unwrap_or_default();
     let token = input.token.unwrap_or_default();
-    let reply = jobs::start_fetch(&c.app, user.id, &account_id, &token).map_err(with_job_error)?;
+    let reply = jobs::start_fetch(&c.app, user.id, &account_id, &token, user.see_prices()).map_err(with_job_error)?;
     Ok((job_status_code(&reply), Json(reply)))
 }
 
 /// `POST /api/v1/harvest-move-in/check`.
 pub async fn check(c: Ctx) -> Result<(StatusCode, Json<Value>)> {
     let user = c.user()?;
-    let reply = jobs::start_check(&c.app, user.id).map_err(with_job_error)?;
+    let reply = jobs::start_check(&c.app, user.id, user.see_prices()).map_err(with_job_error)?;
     Ok((job_status_code(&reply), Json(reply)))
 }
 
 /// `POST /api/v1/harvest-move-in/load`.
 pub async fn load(c: Ctx) -> Result<(StatusCode, Json<Value>)> {
     let user = c.user()?;
-    let reply = jobs::start_load(&c.app, user.id).map_err(with_job_error)?;
+    let reply = jobs::start_load(&c.app, user.id, user.see_prices()).map_err(with_job_error)?;
     Ok((job_status_code(&reply), Json(reply)))
 }
 
 /// `POST /api/v1/harvest-move-in/retry-files`.
 pub async fn retry_files(c: Ctx) -> Result<(StatusCode, Json<Value>)> {
     let user = c.user()?;
-    let reply = jobs::retry_files(&c.app, user.id).map_err(with_job_error)?;
+    let reply = jobs::retry_files(&c.app, user.id, user.see_prices()).map_err(with_job_error)?;
     Ok((job_status_code(&reply), Json(reply)))
 }
 

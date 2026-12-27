@@ -107,6 +107,17 @@ pub struct StatusReply {
     pub done_report: Option<ReportView>,
 }
 
+impl StatusReply {
+    pub fn hide_prices(&mut self) {
+        if let Some(report) = &mut self.check_report {
+            report.hide_prices();
+        }
+        if let Some(report) = &mut self.done_report {
+            report.hide_prices();
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Step {
     Fetch,
@@ -745,8 +756,8 @@ pub fn status_reply(app: &App) -> Result<StatusReply> {
     Ok(reply)
 }
 
-fn job_reply_from_status(app: &App, started: bool) -> Value {
-    let mut reply = serde_json::to_value(status_reply(app).unwrap_or_else(|_| StatusReply {
+fn job_reply_from_status(app: &App, started: bool, see_prices: bool) -> Value {
+    let fallback = || StatusReply {
         status: "failed".to_owned(),
         state: "failed".to_owned(),
         step: None,
@@ -774,8 +785,12 @@ fn job_reply_from_status(app: &App, started: bool) -> Value {
         missing_files: None,
         check_report: None,
         done_report: None,
-    }))
-    .unwrap_or_else(|_| json!({}));
+    };
+    let mut status_value = status_reply(app).unwrap_or_else(|_| fallback());
+    if !see_prices {
+        status_value.hide_prices();
+    }
+    let mut reply = serde_json::to_value(status_value).unwrap_or_else(|_| json!({}));
     let status = reply
         .get("status")
         .and_then(Value::as_str)
@@ -911,7 +926,7 @@ fn write_check_result(
     report: &Report,
     folder: &Path,
     secrets: &[String],
-) {
+) -> std::io::Result<()> {
     let payload = json!({
         "export_id": export_id,
         "folder_hash": folder_hash(Some(folder)),
@@ -920,7 +935,7 @@ fn write_check_result(
         "dry_run": true,
         "report": clean_value(&serde_json::to_value(report).unwrap_or(Value::Null), secrets),
     });
-    let _ = atomic_write_json(&check_result_path(root, export_id), &payload);
+    atomic_write_json(&check_result_path(root, export_id), &payload)
 }
 
 fn write_load_result(
@@ -996,6 +1011,10 @@ fn record_missing_files(
                 .is_some_and(|p| !p.is_empty());
             let has_error = entry.get("error").is_some_and(|e| !e.is_null());
             if has_path && !has_error {
+                continue;
+            }
+            // No path and no error: an expense without a receipt is not a missing file.
+            if !has_path && !has_error {
                 continue;
             }
             let original = if receipts {
@@ -1211,7 +1230,14 @@ fn spawn_job(app: &App, step: Step, job: JobInput) {
                         })
                         .await
                         .map_err(|e| (e.message, false))?;
-                    write_check_result(&job_root, &export_id, &report, &folder, &secrets);
+                    write_check_result(&job_root, &export_id, &report, &folder, &secrets)
+                        .map_err(|_| {
+                            (
+                                "Could not save the result of the check. Check that the data folder can be written to and try again."
+                                    .to_owned(),
+                                false,
+                            )
+                        })?;
                     let ok = report.ok;
                     let message = if ok {
                         "Check passed. Nothing is saved yet.".to_owned()
@@ -1368,7 +1394,7 @@ fn spawn_job(app: &App, step: Step, job: JobInput) {
     });
 }
 
-pub fn start_fetch(app: &App, admin_user_id: i64, account_id: &str, token: &str) -> Result<Value> {
+pub fn start_fetch(app: &App, admin_user_id: i64, account_id: &str, token: &str, see_prices: bool) -> Result<Value> {
     if account_id.trim().is_empty() || token.trim().is_empty() {
         return Err(Error::invalid("Enter the Account ID and token."));
     }
@@ -1410,10 +1436,10 @@ pub fn start_fetch(app: &App, admin_user_id: i64, account_id: &str, token: &str)
             guard,
         },
     );
-    Ok(job_reply_from_status(app, true))
+    Ok(job_reply_from_status(app, true, see_prices))
 }
 
-pub fn start_check(app: &App, admin_user_id: i64) -> Result<Value> {
+pub fn start_check(app: &App, admin_user_id: i64, see_prices: bool) -> Result<Value> {
     let root = ensure_root(&root(app));
     if is_job_active(&root) {
         return Ok(busy_reply(app));
@@ -1457,10 +1483,10 @@ pub fn start_check(app: &App, admin_user_id: i64) -> Result<Value> {
             guard,
         },
     );
-    Ok(job_reply_from_status(app, true))
+    Ok(job_reply_from_status(app, true, see_prices))
 }
 
-pub fn start_load(app: &App, admin_user_id: i64) -> Result<Value> {
+pub fn start_load(app: &App, admin_user_id: i64, see_prices: bool) -> Result<Value> {
     let root = ensure_root(&root(app));
     if is_job_active(&root) {
         return Ok(busy_reply(app));
@@ -1502,10 +1528,10 @@ pub fn start_load(app: &App, admin_user_id: i64) -> Result<Value> {
             guard,
         },
     );
-    Ok(job_reply_from_status(app, true))
+    Ok(job_reply_from_status(app, true, see_prices))
 }
 
-pub fn retry_files(app: &App, admin_user_id: i64) -> Result<Value> {
+pub fn retry_files(app: &App, admin_user_id: i64, see_prices: bool) -> Result<Value> {
     let root = ensure_root(&root(app));
     let status = read_status(&root);
     let folder = find_export_folder(&root, status.as_ref()).or_else(|| loaded_export_folder(&root));
@@ -1540,7 +1566,7 @@ pub fn retry_files(app: &App, admin_user_id: i64) -> Result<Value> {
             guard,
         },
     );
-    Ok(job_reply_from_status(app, true))
+    Ok(job_reply_from_status(app, true, see_prices))
 }
 
 pub fn start_over(app: &App) -> Result<Value> {
@@ -1612,7 +1638,9 @@ pub fn build_bill_pdf_zip(app: &App) -> Result<Option<Vec<u8>>> {
         .is_some_and(|(built, newest)| built >= newest)
         && destination.is_file();
     if reuse {
-        return Ok(std::fs::read(&destination).ok());
+        return std::fs::read(&destination).map(Some).map_err(|e| {
+            Error::internal(format!("Could not read the ZIP of bill PDFs: {}", e))
+        });
     }
     let temp = root.join(format!(
         ".bill-pdfs-{export_id}.{}.zip.tmp",
@@ -1636,11 +1664,16 @@ pub fn build_bill_pdf_zip(app: &App) -> Result<Option<Vec<u8>>> {
         std::fs::rename(&temp, &destination)?;
         Ok(())
     };
-    if build().is_err() {
+    if let Err(e) = build() {
         let _ = std::fs::remove_file(&temp);
-        return Ok(None);
+        return Err(Error::internal(format!(
+            "Could not make the ZIP of bill PDFs: {}",
+            e
+        )));
     }
-    Ok(std::fs::read(&destination).ok())
+    std::fs::read(&destination).map(Some).map_err(|e| {
+        Error::internal(format!("Could not read the ZIP of bill PDFs: {}", e))
+    })
 }
 
 #[allow(dead_code)]

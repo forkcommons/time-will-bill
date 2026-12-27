@@ -598,7 +598,11 @@ pub async fn fetch_files_with_delay_scale(
             .and_then(|r| r.get("url"))
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty());
-        let has_receipt = receipt_data.is_some_and(|r| r.get("url").is_some_and(|u| !u.is_null()));
+        let has_receipt = receipt_data.is_some_and(|r| {
+            r.get("url").is_some_and(|u| {
+                !u.is_null() && !u.as_str().is_some_and(|s| s.trim().is_empty())
+            })
+        });
         let original_name = receipt_data
             .and_then(|r| r.get("file_name"))
             .and_then(Value::as_str)
@@ -626,10 +630,7 @@ pub async fn fetch_files_with_delay_scale(
             continue;
         }
         if !has_receipt {
-            receipt_index.insert(
-                expense_id,
-                json!({"path": null, "error": null, "original_name": original_name}),
-            );
+            // An expense without a receipt is not a missing file; leave it out of the index.
             counts.receipts.skipped += 1;
             advance_batch!();
             continue;

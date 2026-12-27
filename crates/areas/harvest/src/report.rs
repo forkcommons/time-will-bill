@@ -516,6 +516,18 @@ pub struct ReportView {
     pub harvest_admin_count: i64,
 }
 
+impl ReportView {
+    /// For a person who may not see prices: removes the rows whose keys are shared with hours and
+    /// the text rows that print amounts (the other money keys are hidden by core).
+    pub fn hide_prices(&mut self) {
+        self.amount_rows.clear();
+        self.wrong_rates.clear();
+        self.rate_examples.clear();
+        self.different_rows.clear();
+        self.warnings.clear();
+    }
+}
+
 fn kind_rows(counts: &KindCounts) -> Vec<KindRow> {
     let mut out = Vec::new();
     for kind in REPORT_KINDS {

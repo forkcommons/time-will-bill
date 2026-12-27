@@ -456,7 +456,8 @@ fn prepare_export(folder: &Path) -> Result<PreparedExport> {
         let file_name = meta
             .and_then(|m| m.get("file"))
             .and_then(Value::as_str)
-            .unwrap_or(name);
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("{name}.json"));
         let path = folder.join(file_name);
         if !path.exists() {
             if meta.is_some_and(|m| !m.is_empty()) {
@@ -2063,7 +2064,11 @@ fn not_loaded_resources(ctx: &Context) -> BTreeMap<String, i64> {
             if skip(name) {
                 continue;
             }
-            let file_name = meta.get("file").and_then(Value::as_str).unwrap_or(name);
+            let file_name = meta
+                .get("file")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+                .unwrap_or_else(|| format!("{name}.json"));
             let path = ctx.folder.join(file_name);
             if !path.exists() {
                 continue;

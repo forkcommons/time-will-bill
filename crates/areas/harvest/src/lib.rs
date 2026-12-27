@@ -12,7 +12,22 @@ pub mod report;
 use twb_core::{Area, Need};
 
 pub fn area() -> Area {
-    Area::new("harvest").routes(|r| {
+    Area::new("harvest")
+        // Money keys of the move-in comparison report (old `_report_view`).
+        .price_keys(&[
+            "total",
+            "tax",
+            "paid",
+            "owed",
+            "wrong_total",
+            "rate_difference_money",
+            "money_difference",
+            "harvest_value",
+            "local_value",
+            "harvest_rate",
+            "local_rate",
+        ])
+        .routes(|r| {
         r.get("/api/v1/harvest-move-in/status", Need::admin(), api::status)
             .get("/api/harvest-move-in/status", Need::admin(), api::status)
             .post("/api/v1/harvest-move-in/fetch", Need::admin(), api::fetch)

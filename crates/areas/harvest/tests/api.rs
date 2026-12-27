@@ -9,6 +9,7 @@ use twb_core::axum::extract::{Path, Query, State};
 use twb_core::axum::http::{HeaderMap, StatusCode};
 use twb_core::axum::response::IntoResponse;
 use twb_core::axum::routing::get;
+use twb_core::rusqlite::params;
 use twb_core::testing::{Client, TestApp};
 
 const TOKEN: &str = "made-up-token-123";
@@ -40,6 +41,7 @@ struct Stand {
     fail_receipt: Arc<Mutex<bool>>,
     server_error_once: Arc<Mutex<bool>>,
     foreign_next: Arc<Mutex<bool>>,
+    no_receipt: Arc<Mutex<bool>>,
 }
 
 impl Stand {
@@ -51,6 +53,7 @@ impl Stand {
             fail_receipt: Arc::new(Mutex::new(false)),
             server_error_once: Arc::new(Mutex::new(false)),
             foreign_next: Arc::new(Mutex::new(false)),
+            no_receipt: Arc::new(Mutex::new(false)),
         }
     }
 }
@@ -218,6 +221,11 @@ async fn api_resource(
         ["pto", "balances"] => ("pto_balances", resource_rows("pto_balances")),
         [name] => {
             let mut rows = resource_rows(name);
+            if *name == "expenses" && *stand.no_receipt.lock().unwrap() {
+                for row in &mut rows {
+                    row["receipt"] = Value::Null;
+                }
+            }
             if *name == "clients" && *stand.paginate.lock().unwrap() && rows.len() > 1 {
                 if query.get("page").map(String::as_str) == Some("2") {
                     return twb_core::axum::Json(list("clients", rows.split_off(1)))
@@ -671,4 +679,125 @@ async fn fetch_retries_a_server_error_and_refuses_a_foreign_next_link() {
         "{error}"
     );
     let _ = std::fs::remove_dir_all(&dir2);
+}
+
+
+#[tokio::test]
+async fn an_expense_without_a_receipt_is_not_a_missing_file() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let stand = Stand::new();
+    *stand.no_receipt.lock().unwrap() = true;
+    app.stand_in(stand_router(stand)).await;
+    let started = admin
+        .post(
+            "/api/v1/harvest-move-in/fetch",
+            json!({"account_id": ACCOUNT, "token": TOKEN}),
+        )
+        .await;
+    assert_eq!(started.status, 200, "{}", started.json);
+    let status = wait_job(&admin).await;
+    assert_eq!(status["status"], "ok", "{}", status);
+    assert_eq!(status["missing_files"], Value::Null, "{}", status);
+    assert_eq!(status["can_retry_files"], false);
+}
+
+#[tokio::test]
+async fn a_check_that_cannot_be_saved_is_not_reported_as_passed() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let stand = Stand::new();
+    app.stand_in(stand_router(stand)).await;
+    let started = admin
+        .post(
+            "/api/v1/harvest-move-in/fetch",
+            json!({"account_id": ACCOUNT, "token": TOKEN}),
+        )
+        .await;
+    assert_eq!(started.status, 200, "{}", started.json);
+    let status = wait_job(&admin).await;
+    let export_id = status["export_id"].as_str().unwrap().to_owned();
+    let root = app.app.data_dir().join("harvest_move_in");
+    // A folder where the check result file must go makes that write fail.
+    std::fs::create_dir_all(root.join(format!("check-{export_id}.json"))).unwrap();
+    let check = admin
+        .post("/api/v1/harvest-move-in/check", json!({}))
+        .await;
+    assert_eq!(check.status, 200, "{}", check.json);
+    let status = wait_job(&admin).await;
+    println!("status after unsaved check: {status}");
+    assert_eq!(status["status"], "failed", "{}", status);
+    assert_ne!(status["message"], "Check passed. Nothing is saved yet.");
+    assert_eq!(status["check_ok"], false);
+    assert_eq!(status["can_load"], false);
+}
+
+#[tokio::test]
+async fn a_bill_pdf_zip_that_cannot_be_made_is_not_reported_as_no_pdfs() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let stand = Stand::new();
+    app.stand_in(stand_router(stand)).await;
+    let started = admin
+        .post(
+            "/api/v1/harvest-move-in/fetch",
+            json!({"account_id": ACCOUNT, "token": TOKEN}),
+        )
+        .await;
+    assert_eq!(started.status, 200, "{}", started.json);
+    let status = wait_job(&admin).await;
+    let export_id = status["export_id"].as_str().unwrap().to_owned();
+    let root = app.app.data_dir().join("harvest_move_in");
+    std::fs::create_dir_all(root.join(format!("bill-pdfs-{export_id}.zip"))).unwrap();
+    let zip = admin.get("/api/v1/harvest-move-in/bill-pdfs.zip").await;
+    assert_eq!(zip.status, 500, "{}", zip.text());
+    assert_eq!(zip.json["code"], "internal");
+}
+
+#[tokio::test]
+async fn harvest_status_hides_money_rows_from_a_person_without_see_prices() {
+    let app = app().await;
+    let stand = Stand::new();
+    app.stand_in(stand_router(stand)).await;
+    let admin = app.admin().await;
+    let started = admin
+        .post(
+            "/api/v1/harvest-move-in/fetch",
+            json!({"account_id": ACCOUNT, "token": TOKEN}),
+        )
+        .await;
+    assert_eq!(started.status, 200, "{}", started.json);
+    let _ = wait_job(&admin).await;
+    let check = admin.post("/api/v1/harvest-move-in/check", json!({})).await;
+    assert_eq!(check.status, 200, "{}", check.json);
+    let _ = wait_job(&admin).await;
+    // A person who passes the admin door but has no see_prices permission.
+    let token = app
+        .write(move |tx| {
+            let now = tx.now();
+            tx.execute(
+                "INSERT INTO users (username, email, role, created_at) VALUES ('limitedadmin', 'limited@example.test', 'admin', ?1)",
+                [now],
+            )?;
+            let id = tx.last_insert_rowid();
+            tx.execute(
+                "INSERT INTO user_roles (user_id, role_id, assigned_at) SELECT ?1, id, ?2 FROM roles WHERE name = 'user'",
+                params![id, now],
+            )?;
+            twb_core::auth::create_session(tx, id, true)
+        })
+        .await;
+    let limited = app
+        .anonymous()
+        .with_header("cookie", format!("twb_session={token}"));
+    let status = limited.get("/api/v1/harvest-move-in/status").await;
+    assert_eq!(status.status, 200, "{}", status.json);
+    let report = &status.json["check_report"];
+    assert_eq!(report["amount_rows"].as_array().unwrap().len(), 0);
+    assert_eq!(report["wrong_rates"].as_array().unwrap().len(), 0);
+    assert_eq!(report["rate_examples"].as_array().unwrap().len(), 0);
+    assert_eq!(report["different_rows"].as_array().unwrap().len(), 0);
+    assert_eq!(report["invoice_rows_here"][0]["total"], Value::Null);
+    assert_eq!(report["wrong_total"], Value::Null);
+    assert_eq!(report["uninvoiced_hours"]["file"], json!(28));
 }
