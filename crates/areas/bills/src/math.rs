@@ -376,21 +376,21 @@ pub fn open_amount(total: Dec4, late_fee: Dec4, paid: Dec4, credited: Dec4) -> R
     total.add(late_fee)?.sub(paid)?.sub(credited)
 }
 
-/// What counts as money owed: nothing for a written off or cancelled bill, and never less
-/// than zero (money paid over the bill is shown by [`overpaid`], not as a negative amount to pay).
-pub fn owed(status: Status, open: Dec4) -> Dec4 {
+/// What counts as money owed: nothing for a written off or cancelled bill. Money paid over the
+/// bill is not a negative amount to pay (see [`overpaid`]). A minus bill (the office owes the
+/// client) stays negative.
+pub fn owed(status: Status, open: Dec4, paid: Dec4) -> Dec4 {
     match status {
         Status::Cancelled | Status::WrittenOff => Dec4::ZERO,
-        _ if open.is_negative() => Dec4::ZERO,
-        _ => open,
+        _ => open.add(overpaid(status, open, paid)).unwrap_or(open),
     }
 }
 
 /// The part of the payments that is more than the bill (zero on a cancelled or written off bill).
-pub fn overpaid(status: Status, open: Dec4) -> Dec4 {
+pub fn overpaid(status: Status, open: Dec4, paid: Dec4) -> Dec4 {
     match status {
         Status::Cancelled | Status::WrittenOff => Dec4::ZERO,
-        _ if open.is_negative() => open.neg().unwrap_or(Dec4::ZERO),
+        _ if open.is_negative() && paid > Dec4::ZERO => open.neg().unwrap_or(Dec4::ZERO).min(paid),
         _ => Dec4::ZERO,
     }
 }
@@ -811,9 +811,9 @@ mod rule_tests {
     fn a_written_off_or_cancelled_bill_is_not_money_owed() {
         let open = open_amount(d("121"), d("5"), d("50"), d("10")).unwrap();
         assert_eq!(open, d("66"));
-        assert_eq!(owed(Status::Overdue, open), d("66"));
-        assert_eq!(owed(Status::WrittenOff, open), Dec4::ZERO);
-        assert_eq!(owed(Status::Cancelled, open), Dec4::ZERO);
+        assert_eq!(owed(Status::Overdue, open, Dec4::ZERO), d("66"));
+        assert_eq!(owed(Status::WrittenOff, open, Dec4::ZERO), Dec4::ZERO);
+        assert_eq!(owed(Status::Cancelled, open, Dec4::ZERO), Dec4::ZERO);
     }
 
     #[test]

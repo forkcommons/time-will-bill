@@ -615,8 +615,8 @@ pub fn portal_invoice(
 ) -> Result<PortalInvoice> {
     let overdue = twb_bills::math::is_overdue(inv.status(), inv.due_date, today);
     let raw_open = twb_bills::calc::open_amount(r, inv)?;
-    let open = twb_bills::math::owed(inv.status(), raw_open);
-    let overpaid = twb_bills::math::overpaid(inv.status(), raw_open);
+    let open = twb_bills::math::owed(inv.status(), raw_open, inv.amount_paid);
+    let overpaid = twb_bills::math::overpaid(inv.status(), raw_open, inv.amount_paid);
     Ok(PortalInvoice {
         id: inv.id,
         invoice_number: inv.invoice_number.clone(),
@@ -721,8 +721,8 @@ pub fn invoice_detail(r: &Reader, client_id: i64, invoice_id: i64) -> Result<Por
     let today = r.today()?;
     let overdue = twb_bills::math::is_overdue(inv.status(), inv.due_date, today);
     let raw_open = twb_bills::calc::open_amount(r, &inv)?;
-    let open = twb_bills::math::owed(inv.status(), raw_open);
-    let overpaid = twb_bills::math::overpaid(inv.status(), raw_open);
+    let open = twb_bills::math::owed(inv.status(), raw_open, inv.amount_paid);
+    let overpaid = twb_bills::math::overpaid(inv.status(), raw_open, inv.amount_paid);
     let totals = twb_bills::calc::totals(r, &inv)?;
     let items = twb_bills::store::items(r, inv.id)?
         .into_iter()

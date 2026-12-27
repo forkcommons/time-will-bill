@@ -101,7 +101,10 @@ fn amounts(
 ) -> Result<(Dec4, Dec4)> {
     let status = Status::parse(status).unwrap_or(Status::Draft);
     let open = math::open_amount(total, late, paid, credited)?;
-    Ok((math::owed(status, open), math::overpaid(status, open)))
+    Ok((
+        math::owed(status, open, paid),
+        math::overpaid(status, open, paid),
+    ))
 }
 
 pub fn page(r: &Reader, user: &User, query: &ListQuery, asked: &ListFilter) -> Result<Page<Row>> {
@@ -385,8 +388,8 @@ pub fn detail(r: &Reader, id: i64) -> Result<Detail> {
     let today = r.today()?;
     let overdue = math::is_overdue(inv.status(), inv.due_date, today);
     let raw_open = calc::open_amount(r, &inv)?;
-    let open = math::owed(inv.status(), raw_open);
-    let overpaid_amount = math::overpaid(inv.status(), raw_open);
+    let open = math::owed(inv.status(), raw_open, inv.amount_paid);
+    let overpaid_amount = math::overpaid(inv.status(), raw_open, inv.amount_paid);
     let project_name = match inv.project_id {
         Some(p) => r
             .query_row("SELECT name FROM projects WHERE id = ?1", [p], |x| x.get(0))
@@ -525,8 +528,8 @@ pub fn public(r: &Reader, token: &str) -> Result<PublicBill> {
         tax_lines: tax_rows(r, &inv)?,
         total_amount: inv.total_amount,
         amount_paid: inv.amount_paid,
-        outstanding: math::owed(inv.status(), raw_open),
-        overpaid_amount: math::overpaid(inv.status(), raw_open),
+        outstanding: math::owed(inv.status(), raw_open, inv.amount_paid),
+        overpaid_amount: math::overpaid(inv.status(), raw_open, inv.amount_paid),
         lines,
         notes: inv.notes.clone(),
         terms: inv.terms.clone(),

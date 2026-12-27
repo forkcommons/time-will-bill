@@ -252,8 +252,8 @@ pub fn collect(r: &Reader, id: i64, as_sent: bool) -> Result<Collected> {
         });
     }
     let raw_open = crate::calc::open_amount(r, &inv)?;
-    let open = math::owed(inv.status(), raw_open);
-    let overpaid = math::overpaid(inv.status(), raw_open);
+    let open = math::owed(inv.status(), raw_open, inv.amount_paid);
+    let overpaid = math::overpaid(inv.status(), raw_open, inv.amount_paid);
     doc.outstanding = Some(money(open));
     if !overpaid.is_zero() {
         doc.payments.push(AmountLine {

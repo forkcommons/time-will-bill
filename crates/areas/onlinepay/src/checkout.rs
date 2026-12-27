@@ -69,7 +69,7 @@ async fn reserve(
     app.write(move |tx| {
         let invoice = twb_bills::store::get(tx, invoice_id)?;
         let open = twb_bills::calc::open_amount(tx, &invoice)?;
-        let outstanding = twb_bills::math::owed(invoice.status(), open);
+        let outstanding = twb_bills::math::owed(invoice.status(), open, invoice.amount_paid);
         let gateway = get_checkout_gateway(tx, provider_filter.as_deref())?;
         let Some(gateway) = gateway else {
             return Ok(ReserveStep::Done(StartResult {

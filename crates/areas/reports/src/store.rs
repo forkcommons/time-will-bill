@@ -939,7 +939,7 @@ pub fn receivables(r: &Reader, f: &ReceivablesFilters) -> Result<ReceivablesRepo
             Dec4::ZERO
         };
         let open = twb_bills::math::open_amount(total, late_fee, paid, credited)?;
-        let owed = twb_bills::math::owed(status.as_str().into_status()?, open);
+        let owed = twb_bills::math::owed(status.as_str().into_status()?, open, paid);
         if owed <= Dec4::ZERO {
             continue;
         }

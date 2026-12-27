@@ -1617,27 +1617,6 @@
     "reason": "MONEY.md line 7: the tax total is the sum of the printed rows; each rate group is rounded once."
   },
   {
-    "scenario": "minus_lines",
-    "path": "bills[0].outstanding_amount",
-    "old": "-60.50",
-    "new": "0.00",
-    "reason": "MONEY.md line 12: a bill never shows a negative amount to pay; an overpaid bill shows 0 to pay and the excess as paid more than the bill."
-  },
-  {
-    "scenario": "minus_lines",
-    "path": "bills[1].outstanding_amount",
-    "old": "-121.00",
-    "new": "0.00",
-    "reason": "MONEY.md line 12: a bill never shows a negative amount to pay; an overpaid bill shows 0 to pay and the excess as paid more than the bill."
-  },
-  {
-    "scenario": "minus_lines",
-    "path": "bills[2].outstanding_amount",
-    "old": "-60.50",
-    "new": "0.00",
-    "reason": "MONEY.md line 12: a bill never shows a negative amount to pay; an overpaid bill shows 0 to pay and the excess as paid more than the bill."
-  },
-  {
     "scenario": "payments_partial_over",
     "path": "bills[1].outstanding_amount",
     "old": "-10.00",

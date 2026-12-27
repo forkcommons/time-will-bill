@@ -876,7 +876,7 @@ pub async fn invoice_pay(c: Ctx, Path(id): Path<i64>) -> Result<Json<PayInfo>> {
                     message: Some("This invoice is already paid.".to_owned()),
                 });
             }
-            let open = twb_bills::math::owed(inv.status(), twb_bills::calc::open_amount(r, &inv)?);
+            let open = twb_bills::math::owed(inv.status(), twb_bills::calc::open_amount(r, &inv)?, inv.amount_paid);
             if open <= Dec4::ZERO {
                 return Ok(PayInfo {
                     invoice_id: id,
@@ -938,7 +938,11 @@ pub async fn invoice_checkout(
             if inv.payment_status == "fully_paid" || inv.payment_status == "overpaid" {
                 return Err(Error::conflict("This invoice is already paid."));
             }
-            let open = twb_bills::math::owed(inv.status(), twb_bills::calc::open_amount(r, &inv)?);
+            let open = twb_bills::math::owed(
+                inv.status(),
+                twb_bills::calc::open_amount(r, &inv)?,
+                inv.amount_paid,
+            );
             if open <= Dec4::ZERO {
                 return Err(Error::conflict("This invoice cannot be paid online."));
             }

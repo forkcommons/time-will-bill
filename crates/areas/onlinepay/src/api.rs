@@ -178,8 +178,8 @@ pub async fn pay_page(c: Ctx, Path(id): Path<i64>) -> Result<Json<PayInfo>> {
         .read(move |r| {
             let invoice = store::invoice_visible(r, &user, id)?;
             let open = twb_bills::calc::open_amount(r, &invoice)?;
-            let outstanding = twb_bills::math::owed(invoice.status(), open);
-            let overpaid = twb_bills::math::overpaid(invoice.status(), open);
+            let outstanding = twb_bills::math::owed(invoice.status(), open, invoice.amount_paid);
+            let overpaid = twb_bills::math::overpaid(invoice.status(), open, invoice.amount_paid);
             let gateway = checkout::get_checkout_gateway(r, None)?;
             Ok(PayInfo {
                 invoice: PayInvoice {
@@ -343,7 +343,11 @@ pub async fn public_pay(
             if matches!(inv.payment_status.as_str(), "fully_paid" | "overpaid") {
                 return Err(Error::conflict("This invoice is already paid."));
             }
-            let open = twb_bills::math::owed(inv.status(), twb_bills::calc::open_amount(r, &inv)?);
+            let open = twb_bills::math::owed(
+                inv.status(),
+                twb_bills::calc::open_amount(r, &inv)?,
+                inv.amount_paid,
+            );
             if open <= Dec4::ZERO {
                 return Err(Error::conflict("This invoice cannot be paid online."));
             }

@@ -229,7 +229,11 @@ pub async fn invoice_overdue(app: App, event: Event) -> Result<()> {
             return Ok(());
         }
         let number = inv.display_number().to_owned();
-        let open = twb_bills::math::owed(inv.status(), twb_bills::calc::open_amount(tx, &inv)?);
+        let open = twb_bills::math::owed(
+            inv.status(),
+            twb_bills::calc::open_amount(tx, &inv)?,
+            inv.amount_paid,
+        );
         store::notify(
             tx,
             NewNotification {
