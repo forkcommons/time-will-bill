@@ -23,6 +23,7 @@ async fn app() -> TestApp {
         twb_issues::area(),
         twb_quotes::area(),
         twb_users::area(),
+        twb_onlinepay::area(),
         twb_portal::area(),
     ])
     .await
@@ -782,25 +783,34 @@ async fn a_portal_only_user_signs_in_through_the_portal_door_only() {
     let profile = session.get(&format!("{BASE}/profile")).await;
     assert_eq!(profile.status, 200, "{}", profile.json);
     assert_eq!(profile.json["client"]["name"], "Acme");
-    // The portal account that the sign-in made has no office permissions.
+    // The portal account that the sign-in made has no office permissions and no office doors.
     assert_eq!(
         session.get("/api/v1/admin/client-surveys").await.status,
         403
     );
-    let shadow: (String, bool, Option<i64>, bool) = app
-        .read(move |r| {
+    assert_eq!(session.get("/api/v1/me").await.status, 403);
+    assert_eq!(session.get("/api/v1/invoices").await.status, 403);
+    // No hidden users row is made: the session itself knows the client.
+    let hidden: i64 = app
+        .read(|r| {
             Ok(r.query_row(
-                "SELECT username, client_portal_enabled, client_id, portal_only FROM users
-                 WHERE username = 'portal-client-1'",
+                "SELECT count(*) FROM users WHERE username LIKE 'portal-client-%'",
                 [],
-                |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?, x.get(3)?)),
+                |x| x.get(0),
             )?)
         })
         .await;
-    assert_eq!(
-        shadow,
-        ("portal-client-1".to_owned(), true, Some(acme), false)
-    );
+    assert_eq!(hidden, 0);
+    let (kind, client): (String, Option<i64>) = app
+        .read(|r| {
+            Ok(r.query_row(
+                "SELECT kind, client_id FROM core_sessions ORDER BY created_at DESC, rowid DESC LIMIT 1",
+                [],
+                |x| Ok((x.get(0)?, x.get(1)?)),
+            )?)
+        })
+        .await;
+    assert_eq!((kind, client), ("client".to_owned(), Some(acme)));
     let portal_only_still: bool = app
         .read(|r| {
             Ok(r.query_row(
@@ -2118,4 +2128,761 @@ async fn payment_return_writes_the_ledger_and_pay_reports_the_gateway() {
         .post(&format!("{BASE}/invoices/{invoice}/checkout"), json!({}))
         .await;
     assert_eq!(paid_checkout.status, 409);
+}
+
+async fn native_portal_client(app: &TestApp, client_id: i64, username: &str) -> Client {
+    let hash = twb_core::auth::hash_password("clientpass1").unwrap();
+    let uname = username.to_owned();
+    app.write(move |tx| {
+        tx.execute(
+            "UPDATE clients SET portal_enabled = 1, portal_username = ?1, portal_password_hash = ?2 WHERE id = ?3",
+            params![uname, hash, client_id],
+        )?;
+        Ok(())
+    })
+    .await;
+    let login = app
+        .anonymous()
+        .post(
+            &format!("{BASE}/login"),
+            json!({"username": username, "password": "clientpass1"}),
+        )
+        .await;
+    assert_eq!(login.status, 200, "{}", login.json);
+    let cookie = session_cookie(&login);
+    app.anonymous()
+        .with_header("cookie", format!("twb_session={cookie}"))
+}
+
+struct ClientRows {
+    client_id: i64,
+    project: i64,
+    invoice: i64,
+    approval: i64,
+    notification: i64,
+    document: i64,
+    quote: i64,
+}
+
+async fn cross_client_refusals(app: &TestApp, attacker: &Client, owner: &ClientRows, issue: i64) {
+    let before = app.mails().await.len();
+    // Projects: comments of another client are not found.
+    assert_eq!(
+        attacker
+            .get(&format!("{BASE}/projects/{}/comments", owner.project))
+            .await
+            .status,
+        404
+    );
+    assert_eq!(
+        attacker
+            .post(
+                &format!("{BASE}/projects/{}/comments", owner.project),
+                json!({"comment": "Peeking"}),
+            )
+            .await
+            .status,
+        404
+    );
+    // Invoices and their files.
+    assert_eq!(
+        attacker
+            .get(&format!("{BASE}/invoices/{}", owner.invoice))
+            .await
+            .status,
+        404
+    );
+    assert_eq!(
+        attacker
+            .get(&format!("{BASE}/invoices/{}/pdf", owner.invoice))
+            .await
+            .status,
+        404
+    );
+    assert_eq!(
+        attacker
+            .get(&format!("{BASE}/invoices/{}/pay", owner.invoice))
+            .await
+            .status,
+        404
+    );
+    assert_eq!(
+        attacker
+            .post(
+                &format!("{BASE}/invoices/{}/checkout", owner.invoice),
+                json!({}),
+            )
+            .await
+            .status,
+        404
+    );
+    // Approvals.
+    assert_eq!(
+        attacker
+            .get(&format!("{BASE}/approvals/{}", owner.approval))
+            .await
+            .status,
+        404
+    );
+    assert_eq!(
+        attacker
+            .post(
+                &format!("{BASE}/approvals/{}/approve", owner.approval),
+                json!({}),
+            )
+            .await
+            .status,
+        404
+    );
+    assert_eq!(
+        attacker
+            .post(
+                &format!("{BASE}/approvals/{}/reject", owner.approval),
+                json!({"reason": "No"}),
+            )
+            .await
+            .status,
+        404
+    );
+    // Notifications.
+    assert_eq!(
+        attacker
+            .post(
+                &format!("{BASE}/notifications/{}/read", owner.notification),
+                json!({}),
+            )
+            .await
+            .status,
+        404
+    );
+    // Documents.
+    assert_eq!(
+        attacker
+            .get(&format!("{BASE}/documents/{}/download", owner.document))
+            .await
+            .status,
+        404
+    );
+    // Issues.
+    assert_eq!(
+        attacker.get(&format!("{BASE}/issues/{issue}")).await.status,
+        404
+    );
+    // Quotes (client doors in the quotes area).
+    assert_eq!(
+        attacker
+            .get(&format!("/api/v1/client-portal/quotes/{}", owner.quote))
+            .await
+            .status,
+        404
+    );
+    assert_eq!(
+        attacker
+            .post(
+                &format!("/api/v1/client-portal/quotes/{}/accept", owner.quote),
+                json!({}),
+            )
+            .await
+            .status,
+        404
+    );
+    assert_eq!(
+        attacker
+            .post(
+                &format!("/api/v1/client-portal/quotes/{}/sign", owner.quote),
+                json!({"signature_data": "data:image/png;base64,AAAA", "signed_by_name": "Pat"}),
+            )
+            .await
+            .status,
+        404
+    );
+    assert_eq!(
+        attacker
+            .post(
+                &format!("/api/v1/client-portal/quotes/{}/reject", owner.quote),
+                json!({"reason": "No"}),
+            )
+            .await
+            .status,
+        404
+    );
+    // Nothing was changed by the refused calls.
+    let kept: (i64, i64, i64) = app
+        .read({
+            let owner = owner.client_id;
+            move |r| {
+                Ok(r.query_row(
+                    "SELECT (SELECT count(*) FROM client_notifications WHERE client_id = ?1 AND is_read = 1),
+                            (SELECT count(*) FROM quotes WHERE client_id = ?1 AND status <> 'draft' AND status <> 'sent'),
+                            (SELECT count(*) FROM issues WHERE client_id = ?1 AND status <> 'open')",
+                    [owner],
+                    |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?)),
+                )?)
+            }
+        })
+        .await;
+    assert_eq!(kept, (0, 0, 0));
+    let _ = before;
+}
+
+#[tokio::test]
+async fn two_clients_never_reach_each_others_client_doors() {
+    let app = app().await;
+    let acme = make_client(&app, "Acme").await;
+    let bolt = make_client(&app, "Bolt").await;
+    let admin = app.admin().await;
+    let admin_id = admin.user_id;
+    let mut rows = Vec::new();
+    for (client_id, name) in [(acme, "Acme"), (bolt, "Bolt")] {
+        let project = make_project(&app, client_id, &format!("{name} project"), "active").await;
+        let invoice = make_invoice(&admin, client_id, "sent").await;
+        let entry = make_entry(&app, admin_id, project, "2026-03-02", 3600, true).await;
+        let approval = app
+            .write(move |tx| twb_portal::store::request_approval(tx, entry, admin_id, None))
+            .await
+            .id;
+        let notification = app
+            .write(move |tx| {
+                twb_portal::store::notify(
+                    tx,
+                    twb_portal::store::NewNotification {
+                        client_id,
+                        kind: "general".to_owned(),
+                        title: "Hello".to_owned(),
+                        message: "A notice".to_owned(),
+                        link_url: None,
+                        link_text: None,
+                        metadata: json!({}),
+                        send_email: false,
+                    },
+                )
+            })
+            .await
+            .id;
+        let document = app
+            .write(move |tx| {
+                tx.execute(
+                    "INSERT INTO client_attachments (client_id, filename, original_filename, file_path, file_size,
+                         mime_type, is_visible_to_client, uploaded_by, uploaded_at)
+                     VALUES (?1, 'f.txt', 'f.txt', 'missing/file.txt', 1, 'text/plain', 1, ?2, ?3)",
+                    params![client_id, admin_id, tx.now()],
+                )?;
+                Ok(tx.last_insert_rowid())
+            })
+            .await;
+        let quote = admin
+            .post(
+                "/api/v1/quotes",
+                json!({"client_id": client_id, "title": format!("{name} quote"),
+                       "items": [{"description": "Work", "quantity": 1, "unit_price": 100}]}),
+            )
+            .await;
+        assert_eq!(quote.status, 201, "{}", quote.json);
+        let quote_id = quote.json["quote"]["id"].as_i64().unwrap();
+        let shown = admin
+            .put(
+                &format!("/api/v1/quotes/{quote_id}"),
+                json!({"visible_to_client": true}),
+            )
+            .await;
+        assert_eq!(shown.status, 200, "{}", shown.json);
+        rows.push(ClientRows {
+            client_id,
+            project,
+            invoice,
+            approval,
+            notification,
+            document,
+            quote: quote_id,
+        });
+    }
+    let a = native_portal_client(&app, acme, "acme-portal").await;
+    let b = native_portal_client(&app, bolt, "bolt-portal").await;
+    let issue_a = a
+        .post(&format!("{BASE}/issues"), json!({"title": "Acme issue"}))
+        .await;
+    assert_eq!(issue_a.status, 201, "{}", issue_a.json);
+    let issue_a = issue_a.json["issue"]["id"].as_i64().unwrap();
+    let issue_b = b
+        .post(&format!("{BASE}/issues"), json!({"title": "Bolt issue"}))
+        .await;
+    assert_eq!(issue_b.status, 201, "{}", issue_b.json);
+    let issue_b = issue_b.json["issue"]["id"].as_i64().unwrap();
+
+    // Each client reaches its own doors first.
+    assert_eq!(
+        a.get(&format!("{BASE}/invoices/{}", rows[0].invoice))
+            .await
+            .status,
+        200
+    );
+    assert_eq!(
+        b.get(&format!("{BASE}/invoices/{}", rows[1].invoice))
+            .await
+            .status,
+        200
+    );
+    assert_eq!(
+        a.get(&format!("/api/v1/client-portal/quotes/{}", rows[0].quote))
+            .await
+            .status,
+        200
+    );
+    assert_eq!(
+        b.get(&format!("/api/v1/client-portal/quotes/{}", rows[1].quote))
+            .await
+            .status,
+        200
+    );
+
+    // Then each client tries every client door with the other client's ids.
+    cross_client_refusals(&app, &a, &rows[1], issue_b).await;
+    cross_client_refusals(&app, &b, &rows[0], issue_a).await;
+}
+
+// ---------------------------------------------------------------------------
+// Paying online through the client page: one capture test for each provider
+// ---------------------------------------------------------------------------
+
+async fn pay_ready(app: &TestApp, provider: &str, config: Value) -> (Client, Client, i64) {
+    let admin = app.admin().await;
+    let acme = make_client(app, &format!("Pay {provider}")).await;
+    let client = native_portal_client(app, acme, &format!("{provider}-portal")).await;
+    app.write(|tx| tx.set_setting("app_base_url", "http://office.test"))
+        .await;
+    let gateway = admin
+        .post(
+            "/api/v1/payment-gateways",
+            json!({
+                "name": format!("{provider} gateway"),
+                "provider": provider,
+                "is_test_mode": true,
+                "api_key": config.get("api_key").cloned().unwrap_or(Value::Null),
+                "publishable_key": "pk_test_example",
+                "webhook_secret": config.get("webhook_secret").cloned().unwrap_or(Value::Null),
+                "client_id": config.get("client_id").cloned().unwrap_or(Value::Null),
+                "client_secret": config.get("client_secret").cloned().unwrap_or(Value::Null),
+                "webhook_id": config.get("webhook_id").cloned().unwrap_or(Value::Null),
+            }),
+        )
+        .await;
+    assert_eq!(gateway.status, 201, "{}", gateway.json);
+    let invoice = make_invoice(&admin, acme, "sent").await;
+    (admin, client, invoice)
+}
+
+async fn bill_is_paid(app: &TestApp, invoice: i64) -> (String, i64) {
+    let status: String = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT coalesce(payment_status, '') FROM invoices WHERE id = ?1",
+                [invoice],
+                |x| x.get(0),
+            )?)
+        })
+        .await;
+    let payments: i64 = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT count(*) FROM payments WHERE invoice_id = ?1 AND status = 'completed'",
+                [invoice],
+                |x| x.get(0),
+            )?)
+        })
+        .await;
+    (status, payments)
+}
+
+#[tokio::test]
+async fn a_client_pays_a_bill_online_with_stripe_from_the_client_page() {
+    use twb_core::axum::Router;
+    use twb_core::axum::http::Method;
+    use twb_core::axum::routing::post;
+
+    let app = app().await;
+    let (_admin, client, invoice) = pay_ready(
+        &app,
+        "stripe",
+        json!({"api_key": "sk_test_example", "webhook_secret": "whsec_example"}),
+    )
+    .await;
+    let stand_in = Router::new().route(
+        "/v1/checkout/sessions",
+        post(|| async {
+            twb_core::axum::Json(json!({
+                "id": "cs_test_1",
+                "url": "https://checkout.stripe.com/c/pay/cs_test_1",
+                "status": "open"
+            }))
+        }),
+    );
+    app.stand_in(stand_in).await;
+
+    let pay = client.get(&format!("{BASE}/invoices/{invoice}/pay")).await;
+    assert_eq!(pay.status, 200, "{}", pay.json);
+    assert_eq!(pay.json["payable"], true);
+    assert_eq!(pay.json["provider"], "stripe");
+    let started = client
+        .post(&format!("{BASE}/invoices/{invoice}/checkout"), json!({}))
+        .await;
+    assert_eq!(started.status, 200, "{}", started.json);
+    assert_eq!(started.json["success"], true);
+    assert_eq!(
+        started.json["url"],
+        "https://checkout.stripe.com/c/pay/cs_test_1"
+    );
+    assert_eq!(started.json["session_id"], "cs_test_1");
+
+    // Stripe confirms the payment by webhook; the bill is paid once.
+    let payload = json!({
+        "id": "evt_1",
+        "type": "checkout.session.completed",
+        "data": {"object": {
+            "id": "cs_test_1",
+            "payment_intent": "pi_1",
+            "currency": "eur",
+            "amount_total": 10000,
+            "metadata": {"invoice_id": invoice.to_string()}
+        }}
+    })
+    .to_string();
+    let now = app.read(|r| Ok(r.now().unix())).await;
+    let signature = twb_onlinepay::stripe::sign_for_test("whsec_example", now, payload.as_bytes());
+    let webhook = app
+        .anonymous()
+        .with_header("stripe-signature", format!("t={now},v1={signature}"))
+        .send(
+            Method::POST,
+            "/api/v1/payment-gateways/stripe/webhook",
+            "application/json",
+            payload.into_bytes(),
+        )
+        .await;
+    assert_eq!(webhook.status, 200, "{}", webhook.json);
+    assert_eq!(
+        bill_is_paid(&app, invoice).await,
+        ("fully_paid".to_owned(), 1)
+    );
+    let pay = client.get(&format!("{BASE}/invoices/{invoice}/pay")).await;
+    assert_eq!(pay.json["payable"], false);
+    assert_eq!(pay.json["message"], "This invoice is already paid.");
+}
+
+fn paypal_capture_stand_in() -> twb_core::axum::Router {
+    use twb_core::axum::extract::Path as AxumPath;
+    use twb_core::axum::http::{HeaderMap, StatusCode};
+    use twb_core::axum::response::IntoResponse;
+    use twb_core::axum::routing::{get, post};
+    use twb_core::axum::{Json, Router};
+
+    Router::new()
+        .route(
+            "/v1/oauth2/token",
+            post(|| async {
+                Json(json!({"access_token": "TOKEN1", "token_type": "Bearer", "expires_in": 3600}))
+            }),
+        )
+        .route(
+            "/v2/checkout/orders",
+            post(|| async {
+                (
+                    StatusCode::CREATED,
+                    Json(json!({
+                        "id": "ORDER1",
+                        "status": "PAYER_ACTION_REQUIRED",
+                        "links": [
+                            {"href": "https://www.sandbox.paypal.com/checkoutnow?token=ORDER1", "rel": "payer-action", "method": "GET"}
+                        ]
+                    })),
+                )
+            }),
+        )
+        .route(
+            "/v2/checkout/orders/{id}/capture",
+            post(|AxumPath(id): AxumPath<String>, headers: HeaderMap| async move {
+                let auth = headers
+                    .get("authorization")
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("");
+                if auth != "Bearer TOKEN1" || id != "ORDER1" {
+                    return (StatusCode::UNAUTHORIZED, Json(json!({"name": "UNAUTHORIZED"})))
+                        .into_response();
+                }
+                (
+                    StatusCode::CREATED,
+                    Json(json!({
+                        "id": "ORDER1",
+                        "status": "COMPLETED",
+                        "purchase_units": [{
+                            "payments": {"captures": [{
+                                "id": "CAP1",
+                                "status": "COMPLETED",
+                                "amount": {"currency_code": "EUR", "value": "100.00"}
+                            }]}
+                        }]
+                    })),
+                )
+                    .into_response()
+            }),
+        )
+        .route(
+            "/v2/checkout/orders/{id}",
+            get(|AxumPath(id): AxumPath<String>| async move {
+                if id != "ORDER1" {
+                    return (StatusCode::NOT_FOUND, Json(json!({"name": "RESOURCE_NOT_FOUND"})))
+                        .into_response();
+                }
+                (StatusCode::OK, Json(json!({"id": "ORDER1", "status": "APPROVED"}))).into_response()
+            }),
+        )
+}
+
+#[tokio::test]
+async fn a_client_pays_a_bill_online_with_paypal_from_the_client_page() {
+    let app = app().await;
+    let (_admin, client, invoice) = pay_ready(
+        &app,
+        "paypal",
+        json!({"client_id": "client_example", "client_secret": "secret_example", "webhook_id": "WH_example"}),
+    )
+    .await;
+    app.stand_in(paypal_capture_stand_in()).await;
+
+    let pay = client.get(&format!("{BASE}/invoices/{invoice}/pay")).await;
+    assert_eq!(pay.status, 200, "{}", pay.json);
+    assert_eq!(pay.json["payable"], true);
+    assert_eq!(pay.json["provider"], "paypal");
+    let started = client
+        .post(&format!("{BASE}/invoices/{invoice}/checkout"), json!({}))
+        .await;
+    assert_eq!(started.status, 200, "{}", started.json);
+    assert_eq!(started.json["success"], true);
+    assert_eq!(
+        started.json["url"],
+        "https://www.sandbox.paypal.com/checkoutnow?token=ORDER1"
+    );
+    assert_eq!(started.json["session_id"], "ORDER1");
+
+    // The payer comes back to the client page; the client page captures the order.
+    let done = client
+        .get(&format!(
+            "{BASE}/payment/success?invoice_id={invoice}&token=ORDER1"
+        ))
+        .await;
+    assert_eq!(done.status, 200, "{}", done.json);
+    assert_eq!(done.json["is_paid"], true);
+    assert_eq!(done.json["ledger_written"], true);
+    assert_eq!(
+        done.json["message"],
+        "Thank you! Your payment has been received."
+    );
+    assert_eq!(
+        bill_is_paid(&app, invoice).await,
+        ("fully_paid".to_owned(), 1)
+    );
+}
+
+fn mollie_capture_stand_in() -> twb_core::axum::Router {
+    use std::sync::{Arc, Mutex};
+    use twb_core::axum::extract::Path as AxumPath;
+    use twb_core::axum::http::{HeaderMap, StatusCode};
+    use twb_core::axum::response::IntoResponse;
+    use twb_core::axum::routing::{get, post};
+    use twb_core::axum::{Json, Router};
+
+    let created: Arc<Mutex<Value>> = Arc::new(Mutex::new(Value::Null));
+    Router::new()
+        .route(
+            "/v2/payments",
+            post({
+                let created = created.clone();
+                move |headers: HeaderMap, body: String| {
+                    let created = created.clone();
+                    async move {
+                        let auth = headers
+                            .get("authorization")
+                            .and_then(|v| v.to_str().ok())
+                            .unwrap_or("");
+                        if auth != "Bearer test_mollie_key" {
+                            return (
+                                StatusCode::UNAUTHORIZED,
+                                Json(json!({"title": "Invalid API key"})),
+                            )
+                                .into_response();
+                        }
+                        let Ok(payload) = serde_json::from_str::<Value>(&body) else {
+                            return (
+                                StatusCode::BAD_REQUEST,
+                                Json(json!({"title": "Body is not JSON"})),
+                            )
+                                .into_response();
+                        };
+                        *created.lock().unwrap() = payload.clone();
+                        (
+                            StatusCode::CREATED,
+                            Json(json!({
+                                "id": "tr_test1",
+                                "resource": "payment",
+                                "status": "open",
+                                "amount": payload["amount"],
+                                "description": payload["description"],
+                                "metadata": payload["metadata"],
+                                "_links": {
+                                    "checkout": {"href": "https://www.mollie.com/checkout/tr_test1", "type": "text/html"},
+                                    "self": {"href": "https://api.mollie.com/v2/payments/tr_test1", "type": "application/hal+json"}
+                                }
+                            })),
+                        )
+                            .into_response()
+                    }
+                }
+            }),
+        )
+        .route(
+            "/v2/payments/{id}",
+            get({
+                move |AxumPath(id): AxumPath<String>, headers: HeaderMap| {
+                    let created = created.clone();
+                    async move {
+                        let auth = headers
+                            .get("authorization")
+                            .and_then(|v| v.to_str().ok())
+                            .unwrap_or("");
+                        if auth != "Bearer test_mollie_key" {
+                            return (
+                                StatusCode::UNAUTHORIZED,
+                                Json(json!({"title": "Invalid API key"})),
+                            )
+                                .into_response();
+                        }
+                        if id != "tr_test1" {
+                            return (
+                                StatusCode::NOT_FOUND,
+                                Json(json!({"title": "Payment not found"})),
+                            )
+                                .into_response();
+                        }
+                        let stored = created.lock().unwrap().clone();
+                        (
+                            StatusCode::OK,
+                            Json(json!({
+                                "id": "tr_test1",
+                                "resource": "payment",
+                                "status": "paid",
+                                "amount": stored["amount"],
+                                "description": stored["description"],
+                                "metadata": stored["metadata"],
+                                "_links": {
+                                    "self": {"href": "https://api.mollie.com/v2/payments/tr_test1", "type": "application/hal+json"}
+                                }
+                            })),
+                        )
+                            .into_response()
+                    }
+                }
+            }),
+        )
+}
+
+#[tokio::test]
+async fn a_client_pays_a_bill_online_with_mollie_from_the_client_page() {
+    let app = app().await;
+    let (_admin, client, invoice) =
+        pay_ready(&app, "mollie", json!({"api_key": "test_mollie_key"})).await;
+    app.stand_in(mollie_capture_stand_in()).await;
+
+    let pay = client.get(&format!("{BASE}/invoices/{invoice}/pay")).await;
+    assert_eq!(pay.status, 200, "{}", pay.json);
+    assert_eq!(pay.json["payable"], true);
+    assert_eq!(pay.json["provider"], "mollie");
+    let started = client
+        .post(&format!("{BASE}/invoices/{invoice}/checkout"), json!({}))
+        .await;
+    assert_eq!(started.status, 200, "{}", started.json);
+    assert_eq!(started.json["success"], true);
+    assert_eq!(
+        started.json["url"],
+        "https://www.mollie.com/checkout/tr_test1"
+    );
+    assert_eq!(started.json["session_id"], "tr_test1");
+
+    // Mollie confirms the payment by webhook; the bill is paid once.
+    let webhook = app
+        .anonymous()
+        .send(
+            twb_core::axum::http::Method::POST,
+            "/api/v1/payment-gateways/mollie/webhook",
+            "application/x-www-form-urlencoded",
+            b"id=tr_test1".to_vec(),
+        )
+        .await;
+    assert_eq!(webhook.status, 200, "{}", webhook.json);
+    assert_eq!(webhook.json, json!({"status": "success"}));
+    assert_eq!(
+        bill_is_paid(&app, invoice).await,
+        ("fully_paid".to_owned(), 1)
+    );
+}
+
+#[tokio::test]
+async fn a_client_api_key_is_closed_out_of_office_doors_and_open_on_its_portal_api() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let acme = make_client(&app, "Acme").await;
+    // A portal-only account with an app token.
+    let hash = twb_core::auth::hash_password("password123").unwrap();
+    let (portal_only_id, portal_token) = app
+        .write(move |tx| {
+            tx.execute(
+                "INSERT INTO users (username, password_hash, role, client_id, client_portal_enabled,
+                     portal_only, created_at, is_active) VALUES ('portalonly', ?1, 'user', ?2, 1, 1, ?3, 1)",
+                params![hash, acme, tx.now()],
+            )?;
+            let id = tx.last_insert_rowid();
+            let (_, token) = twb_core::auth::create_api_token(tx, id, "App login", &["read:invoices"], None)?;
+            Ok((id, token))
+        })
+        .await;
+    assert!(portal_only_id > 0);
+    let portal_key = app
+        .anonymous()
+        .with_header("authorization", format!("Bearer {portal_token}"));
+    assert_eq!(portal_key.get("/api/v1/invoices").await.status, 403);
+    assert_eq!(portal_key.get("/api/v1/me").await.status, 403);
+    assert_eq!(portal_key.get("/api/v1/push/config").await.status, 403);
+
+    // A key bound to the client: refused on office doors, accepted by the portal API doors.
+    let portal_hash = twb_core::auth::hash_password("clientpass1").unwrap();
+    app.write(move |tx| {
+        tx.execute(
+            "UPDATE clients SET portal_enabled = 1, portal_username = 'acme-api',
+                 portal_password_hash = ?1 WHERE id = ?2",
+            params![portal_hash, acme],
+        )?;
+        Ok(())
+    })
+    .await;
+    let admin_id = admin.user_id;
+    let bound_token = app
+        .write(move |tx| {
+            let (_, token) = twb_core::auth::create_api_token(
+                tx,
+                admin_id,
+                "Portal API",
+                &["portal:read", "read:invoices"],
+                None,
+            )?;
+            tx.execute(
+                "UPDATE api_tokens SET client_id = ?1 WHERE id = (SELECT max(id) FROM api_tokens)",
+                [acme],
+            )?;
+            Ok(token)
+        })
+        .await;
+    let bound = app
+        .anonymous()
+        .with_header("authorization", format!("Bearer {bound_token}"));
+    assert_eq!(bound.get("/api/v1/invoices").await.status, 403);
+    let invoices = bound.get("/api/v1/portal/invoices").await;
+    assert_eq!(invoices.status, 200, "{}", invoices.json);
 }

@@ -283,17 +283,6 @@ fn rate_limited(conversation_id: &str, now: i64) -> bool {
     false
 }
 
-fn valid_bot_auth(auth_header: Option<&str>) -> bool {
-    let Some(raw) = auth_header else {
-        return false;
-    };
-    let lower = raw.trim();
-    if !lower.to_ascii_lowercase().starts_with("bearer ") {
-        return false;
-    }
-    !lower[7..].trim().is_empty()
-}
-
 async fn resolve_teams_user(app: &App, activity: &Value) -> Option<User> {
     let from = activity
         .get("from")
@@ -412,7 +401,12 @@ fn adaptive_card(text: &str) -> Value {
 
 /// `POST /api/integrations/teams/bot/messages` (old `teams_bot_messages` / `handle_bot_command`).
 pub async fn teams_bot(app: &App, activity: &Value, auth_header: Option<&str>) -> (u16, Value) {
-    if !valid_bot_auth(auth_header) {
+    let audience: String = app
+        .read(|r| r.setting::<String>("microsoft_teams_client_id"))
+        .await
+        .unwrap_or_default();
+    if let Err(reason) = crate::teams_auth::verify(app, auth_header, activity, &audience).await {
+        tracing::warn!("Microsoft Teams bot request refused: {reason}");
         return (401, json!({"type": "message", "text": "Unauthorized"}));
     }
     if !activity.is_object() {

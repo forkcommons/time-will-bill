@@ -11,7 +11,7 @@ use rusqlite::OptionalExtension;
 use tokio::sync::{Notify, broadcast, watch};
 
 use crate::auth::{RateLimit, random_token};
-use crate::db::{Actor, Db, Reader, Shared, Tx, open_writer};
+use crate::db::{Actor, Change, Db, Reader, Shared, Tx, open_writer};
 use crate::error::{Error, Result};
 use crate::events::Signal;
 use crate::files::Files;
@@ -492,6 +492,77 @@ impl App {
         );
         write_private(&self.data_dir().join(SETUP_LINK_FILE), &link)?;
         Ok(Some(link))
+    }
+
+    /// A one-time sign-in link for an active administrator, made on the server computer
+    /// (`twb setup-link`) when the company sign-in service cannot be reached. The link works once
+    /// and for 15 minutes. Without `username` the first active administrator is chosen.
+    pub async fn recovery_link(&self, base: &str, username: Option<&str>) -> Result<String> {
+        let configured: String = if self.0.shared.registry.settings.contains_key("app_base_url") {
+            self.read(|r| r.setting::<String>("app_base_url")).await?
+        } else {
+            String::new()
+        };
+        let base = if configured.trim().is_empty() {
+            base.to_owned()
+        } else {
+            configured.trim().to_owned()
+        };
+        let code = crate::auth::random_token();
+        let until = self
+            .now()
+            .add_seconds(crate::doors::RECOVERY_SECONDS)
+            .unix();
+        let code_for_write = code.clone();
+        let wanted = username
+            .map(str::trim)
+            .filter(|u| !u.is_empty())
+            .map(str::to_owned);
+        self.write(move |tx| {
+            let admin: Option<(i64, String)> = match &wanted {
+                Some(name) => tx
+                    .query_row(
+                        "SELECT id, username FROM users WHERE lower(username) = lower(?1) AND is_active = 1
+                         AND (role = 'admin' OR EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+                              WHERE ur.user_id = users.id AND r.name IN ('admin', 'super_admin')))",
+                        [name],
+                        |x| Ok((x.get(0)?, x.get(1)?)),
+                    )
+                    .optional()?,
+                None => tx
+                    .query_row(
+                        "SELECT id, username FROM users WHERE is_active = 1
+                         AND (role = 'admin' OR EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+                              WHERE ur.user_id = users.id AND r.name IN ('admin', 'super_admin')))
+                         ORDER BY id ASC LIMIT 1",
+                        [],
+                        |x| Ok((x.get(0)?, x.get(1)?)),
+                    )
+                    .optional()?,
+            };
+            let Some((id, name)) = admin else {
+                return Err(Error::conflict(
+                    "There is no active administrator for a one-time sign-in link.",
+                ));
+            };
+            let payload = format!("recovery:{id}:{until}:{code_for_write}");
+            let sealed = tx.seal(&payload)?;
+            tx.execute(
+                "INSERT INTO core_settings (key, value) VALUES (?1, ?2)
+                 ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                (crate::doors::RECOVERY_KEY, sealed),
+            )?;
+            tx.log(
+                Change::new("recovery_link", "user", id, &name)
+                    .describe("One-time sign-in link made on the server computer"),
+            )?;
+            Ok(())
+        })
+        .await?;
+        Ok(format!(
+            "{}/sign-in#recovery={code}",
+            base.trim_end_matches('/')
+        ))
     }
 
     /// Closes the database connections now (tests remove their folder after this).

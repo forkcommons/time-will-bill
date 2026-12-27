@@ -103,7 +103,11 @@ pub struct ExpiringReply {
 
 /// `GET /api/v1/api-tokens`: one page of keys.
 pub async fn list(c: Ctx, Query(query): Query<ListQuery>) -> Result<Json<Value>> {
-    let page = c.read(move |r| store::page(r, &query)).await?;
+    let actor = c.user()?;
+    let hide_admin_owners = !actor.is_admin;
+    let page = c
+        .read(move |r| store::page(r, &query, hide_admin_owners))
+        .await?;
     Ok(Json(page.also_as("tokens")?))
 }
 
@@ -136,8 +140,12 @@ pub struct ExpiringQuery {
 
 /// `GET /api/v1/api-tokens/expiring?days=7`: active keys that end soon (`get_expiring_tokens`).
 pub async fn expiring(c: Ctx, Query(query): Query<ExpiringQuery>) -> Result<Json<ExpiringReply>> {
+    let actor = c.user()?;
+    let hide_admin_owners = !actor.is_admin;
     let days = query.days.unwrap_or(7);
-    let tokens = c.read(move |r| store::expiring(r, days)).await?;
+    let tokens = c
+        .read(move |r| store::expiring(r, days, hide_admin_owners))
+        .await?;
     Ok(Json(ExpiringReply { tokens }))
 }
 
@@ -165,8 +173,7 @@ pub async fn create(
             }
             let target =
                 User::load(tx, user_id)?.ok_or_else(|| Error::not_found("User not found"))?;
-            let capped =
-                rules::scopes_allowed_for_token_owner(actor.is_admin, &target, &raw_scopes)?;
+            let capped = rules::scopes_allowed_for_token_owner(&actor, &target, &raw_scopes)?;
             let description = input
                 .description
                 .map(|d| d.trim().to_owned())

@@ -34,6 +34,8 @@ async fn app() -> TestApp {
         twb_stock::area(),
         twb_bills::area(),
         twb_frame::area(),
+        twb_quotes::area(),
+        twb_portal::area(),
         twb_reminders::area(),
     ])
     .await;
@@ -459,7 +461,23 @@ async fn the_overdue_job_marks_bills_tells_the_office_and_the_portal_once() {
         .into_iter()
         .map(|(name, _)| name)
         .collect();
-    assert_eq!(events, ["invoice.overdue"]);
+    assert_eq!(events[0], "invoice.overdue");
+    // The portal notice goes through the portal function: one for each bill, never twice.
+    assert_eq!(
+        events
+            .iter()
+            .filter(|name| name.as_str() == "client_notification.created")
+            .count(),
+        2,
+        "one portal notice for each bill: {events:?}"
+    );
+    assert!(
+        events.iter().all(|name| matches!(
+            name.as_str(),
+            "invoice.overdue" | "client_notification.created" | "portal.refresh"
+        )),
+        "{events:?}"
+    );
     let payload: Value = app
         .events()
         .await

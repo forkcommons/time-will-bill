@@ -1,11 +1,8 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
-import {
-  api, Badge, Button, Card, Data, DateText, Dialog, ErrorBox, Facts, Grid, Hours, LinkButton, Loading, Money, Num,
-  PageHead, Row, Stack, StatTile, t, useLive, useToast,
-} from "../../kit";
-import { PortalNav, invoiceStatusLabel, invoiceTone, portalApi } from "./parts.tsx";
+import { api, Badge, Button, Card, Data, DateText, Dialog, ErrorBox, Facts, Grid, Hours, LinkButton, Loading, Money, Num, PageHead, Row, Stack, StatTile, t, useToast } from "../../kit";
+import { PortalNav, invoiceStatusLabel, invoiceTone, portalApi, usePortalLive as useLive } from "./parts.tsx";
 import type { Dashboard as DashboardData, PortalProfile } from "./types/index.ts";
 
 const WIDGETS: { id: string; label: string }[] = [

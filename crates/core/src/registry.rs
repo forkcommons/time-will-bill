@@ -31,6 +31,8 @@ use crate::time::Date;
 pub enum Rule {
     Public(&'static str),
     SignedIn,
+    /// A signed-in person or a client of the client portal. The handler checks the client.
+    Client,
     Admin,
     Permission(&'static str),
     AnyPermission(&'static [&'static str]),
@@ -59,6 +61,8 @@ pub struct Need {
     pub idempotency: Option<&'static str>,
     /// No 20 MB body limit. The handler reads the body itself and limits it.
     pub(crate) streamed_body: bool,
+    /// This door is open to a client of the client portal. Every other door is closed to a client.
+    pub client: bool,
 }
 
 impl Need {
@@ -73,6 +77,7 @@ impl Need {
             takes: &[],
             idempotency: None,
             streamed_body: false,
+            client: false,
         }
     }
 
@@ -83,6 +88,21 @@ impl Need {
 
     pub const fn signed_in() -> Self {
         Self::new(Rule::SignedIn)
+    }
+
+    /// A client door: a signed-in person or a client of the client portal. Closed to clients
+    /// everywhere else, and opened here only.
+    pub const fn client() -> Self {
+        let mut need = Self::new(Rule::Client);
+        need.client = true;
+        need
+    }
+
+    /// Also lets a client of the client portal use this door (sign-out, the public portal doors,
+    /// the portal API with its client token).
+    pub const fn allows_client(mut self) -> Self {
+        self.client = true;
+        self
     }
 
     pub const fn admin() -> Self {

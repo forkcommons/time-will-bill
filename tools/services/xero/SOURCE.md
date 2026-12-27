@@ -2,6 +2,7 @@
 
 - Read: 2026-12-26.
 - Docs:
+  - OpenAPI (vendor repository): `https://raw.githubusercontent.com/XeroAPI/Xero-OpenAPI/master/xero_accounting.yaml` and `https://raw.githubusercontent.com/XeroAPI/Xero-OpenAPI/master/xero-projects.yaml`
   - Invoices: `https://developer.xero.com/documentation/api/accounting/invoices`
   - Expense Claims: `https://developer.xero.com/documentation/api/accounting/expense-claims`
   - Organisation: `https://developer.xero.com/documentation/api/accounting/organisation`
@@ -17,9 +18,10 @@ Xero Accounting API 2.0 (`https://api.xero.com/api.xro/2.0`), Xero Projects API 
 - Authorize with scopes `accounting.invoices accounting.payments accounting.contacts accounting.settings projects offline_access` and `state`.
 - Token exchange and refresh with HTTP Basic; after exchange the tenant id is read from `/connections`.
 - All API calls send `Authorization: Bearer` and `Xero-tenant-id`.
-- `GET /api.xro/2.0/Organisation` for the connection test.
-- `POST /api.xro/2.0/Invoices` with `Type: ACCREC`, `Contact` (ContactID or Name) and `LineItems`.
-- `POST /api.xro/2.0/ExpenseClaims` for expenses and `POST /projects.xro/2.0/Projects/{projectId}/Time` for project time.
+- `GET /api.xro/2.0/Organisation` for the connection test; `GET /api.xro/2.0/Users` gives the `UserID` needed by expense claims.
+- `POST /api.xro/2.0/Invoices` with `Invoices[].Type: ACCREC`, `Contact` (ContactID or Name), `Date`, `DueDate` and `LineItems[]` (`Description`, `Quantity`, `UnitAmount`, `LineAmount`, optional `ItemCode`).
+- Expenses: Xero creates expense claims from draft receipts. The client first does `PUT /api.xro/2.0/Receipts` with `Receipts[]` (`Date`, `Contact`, `LineItems[]` with `AccountCode`, `User.UserID`), reads `Receipts[0].ReceiptID`, then does `PUT /api.xro/2.0/ExpenseClaims` with `ExpenseClaims[]` (`Status: SUBMITTED`, `User.UserID`, `Receipts[].ReceiptID`). The claim id is `ExpenseClaims[0].ExpenseClaimID`. `POST /ExpenseClaims` is not a documented method and is refused by the stand-in.
+- `POST /projects.xro/2.0/Projects/{projectId}/Time` with `userId`, `dateUtc`, `duration` (minutes), `description`; `timeEntryId` is saved.
 
 ## Limits and error replies
 
@@ -27,4 +29,4 @@ Errors use the HTTP status and a JSON `Message` or OAuth `error` field. A 401 me
 
 ## Where the docs leave a doubt
 
-The Projects time endpoint is on a separate API surface; the docs do not publish a fixed rate number on the page read, so the client applies backoff on 429/5xx.
+The rendered Xero developer pages returned "Not Authorized" to automated reads on 2026-12-26; the request fields above were checked against Xero's public OpenAPI files on GitHub. Xero line items for a real organisation may need an `AccountCode` or `ItemCode` with a default sales account; this build sends `ItemCode` only when the office set an item mapping.

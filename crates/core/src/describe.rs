@@ -10,6 +10,7 @@ fn need_text(rule: Rule) -> String {
     match rule {
         Rule::Public(reason) => format!("public: {reason}"),
         Rule::SignedIn => "signed_in".to_owned(),
+        Rule::Client => "client".to_owned(),
         Rule::Admin => "admin".to_owned(),
         Rule::Permission(p) => format!("perm: {p}"),
         Rule::AnyPermission(list) => format!("any: {}", list.join(", ")),
@@ -37,6 +38,7 @@ pub fn describe(areas: Vec<Area>) -> Result<Value> {
                    "token_scope": route.need.scopes().first().copied(), "token_scopes": route.need.scopes(),
                    "module": route.need.module,
                    "shows": route.need.shows, "takes": route.need.takes,
+                   "client": route.need.client,
                    "idempotency": route.need.idempotency})
         })
         .collect();

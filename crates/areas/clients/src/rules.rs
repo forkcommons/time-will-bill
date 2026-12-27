@@ -68,8 +68,17 @@ pub fn clean(text: &str) -> Option<String> {
     (!t.is_empty()).then(|| t.to_owned())
 }
 
+/// Trimmed text cut to `max` characters, as the old `sanitize_input(..., max_length=...)`.
+pub fn clean_max(text: &str, max: usize) -> Option<String> {
+    clean(text).map(|s| s.chars().take(max).collect())
+}
+
 pub fn clean_upper(text: &str) -> Option<String> {
     clean(text).map(|s| s.to_uppercase())
+}
+
+pub fn clean_upper_max(text: &str, max: usize) -> Option<String> {
+    clean_max(text, max).map(|s| s.to_uppercase())
 }
 
 /// Two letters, as the old model cut country and provincia.

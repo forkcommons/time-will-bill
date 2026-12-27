@@ -304,7 +304,9 @@ pub fn area() -> Area {
             // --- Per diem rates ---
             .get(
                 "/api/v1/per-diem-rates",
-                Need::signed_in().token("read:per_diem").module("per_diem"),
+                Need::admin_or("per_diem_rates.view")
+                    .token("read:per_diem")
+                    .module("per_diem"),
                 api::list_rates,
             )
             .get(
@@ -314,7 +316,9 @@ pub fn area() -> Area {
             )
             .get(
                 "/api/v1/per-diem-rates/{id}",
-                Need::signed_in().token("read:per_diem").module("per_diem"),
+                Need::admin_or("per_diem_rates.view")
+                    .token("read:per_diem")
+                    .module("per_diem"),
                 api::get_rate,
             )
             .post(

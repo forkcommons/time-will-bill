@@ -18,11 +18,12 @@ import {
   type Values,
 } from "../../kit";
 import type { LdapSummary, LdapTestResult } from "./types/index.ts";
-import { ldapFields, ssoApi , Wrap } from "./parts.tsx";
+import { ldapFields, ssoApi , useNoneConfirm, Wrap } from "./parts.tsx";
 
 export default function LdapPage() {
   const client = useQueryClient();
   const toast = useToast();
+  const none = useNoneConfirm();
   const [result, setResult] = useState<LdapTestResult | null>(null);
   const summary = useQuery({ queryKey: ["sso", "ldap"], queryFn: () => api.get<LdapSummary>(`${ssoApi}/ldap`) });
   const values = useQuery({ queryKey: ["sso", "settings", "sso_ldap"], queryFn: () => api.get<Values>("/api/v1/settings/sso_ldap") });
@@ -89,6 +90,7 @@ export default function LdapPage() {
           values={values.data}
           submitLabel={t("Save")}
           onSubmit={async (input) => {
+            if (!(await none.ask(values.data?.auth_method, input.auth_method))) return;
             await api.put("/api/v1/settings/sso_ldap", input);
             await Promise.all([
               client.invalidateQueries({ queryKey: ["sso"] }),
@@ -98,6 +100,7 @@ export default function LdapPage() {
           }}
         />
       </Card>
+      {none.dialog}
     </Stack>
   );
 }

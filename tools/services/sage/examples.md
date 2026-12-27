@@ -3,5 +3,33 @@
 This is stand-in test data, not copied docs.
 
 ```
-GET https://www.sageone.com/oauth2/auth/central?response_type=code&client_id=CLIENT&redirect_uri=https://office.example.test/api/v1/integrations/sage/callback&scope=full_access&state=STATE&filter=apiv3.1\n\nPOST https://oauth.accounting.sage.com/token\nContent-Type: application/x-www-form-urlencoded\n\ngrant_type=authorization_code&code=AUTH_CODE&redirect_uri=...&client_id=CLIENT&client_secret=SECRET\n\nHTTP/1.1 200 OK\n{"access_token":"ACCESS","refresh_token":"REFRESH","expires_in":3600,"token_type":"Bearer"}\n\nPOST https://api.accounting.sage.com/v3.1/sales_invoices\nAuthorization: Bearer ACCESS\nContent-Type: application/json\n\n{"sales_invoice":{"reference":"INV-9","date":"2026-03-01","due_date":"2026-03-31","contact_name":"Client One","notes":"","invoice_lines":[{"description":"Service","quantity":1,"unit_price":50.0}]}}\n\nHTTP/1.1 201 Created\n{"id":"1"}
+GET https://api.accounting.sage.com/v3.1/ledger_accounts?visible_in=sales&items_per_page=25
+Authorization: Bearer ACCESS
+
+HTTP/1.1 200 OK
+{"$total":1,"$page":1,"$next":null,"$items":[{"id":"LEDGER1","displayed_as":"Sales"}]}
+
+GET https://api.accounting.sage.com/v3.1/contacts?search=Client%20One&contact_type_id=CUSTOMER&items_per_page=25
+Authorization: Bearer ACCESS
+
+HTTP/1.1 200 OK
+{"$total":0,"$items":[]}
+
+POST https://api.accounting.sage.com/v3.1/contacts
+Authorization: Bearer ACCESS
+Content-Type: application/json
+
+{"contact":{"name":"Client One","contact_type_ids":["CUSTOMER"]}}
+
+HTTP/1.1 201 Created
+{"id":"CONTACT1"}
+
+POST https://api.accounting.sage.com/v3.1/sales_invoices
+Authorization: Bearer ACCESS
+Content-Type: application/json
+
+{"sales_invoice":{"contact_id":"CONTACT1","date":"2026-03-01","due_date":"2026-03-31","reference":"INV-9","notes":"","invoice_lines":[{"description":"Service","ledger_account_id":"LEDGER1","unit_price":50.0,"quantity":1}]}}
+
+HTTP/1.1 201 Created
+{"id":"1"}
 ```

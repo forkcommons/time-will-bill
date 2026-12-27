@@ -15,6 +15,11 @@ use twb_core::{
 
 use crate::rules;
 
+/// Admin events go only to people who may manage the office settings (live screens).
+fn admin_audience() -> Audience {
+    Audience::new().permission("manage_settings")
+}
+
 pub const MODULE_ID: &str = "billing_entities";
 pub const CLIENT_ENTITIES_MODULE_ID: &str = "client_entities";
 
@@ -385,6 +390,15 @@ fn insert_default_series(tx: &Tx, entity_id: i64, number_format: &str) -> Result
          VALUES (?1, NULL, NULL, ?2, ?3, 0, 'active', ?4, ?4)",
         params![entity_id, number_format, rules::DEFAULT_PRINTED_FORMAT, now],
     )?;
+    let id = tx.last_insert_rowid();
+    let saved = get_series(tx, entity_id, id)?;
+    let label = crate::numbering::series_label(tx, &saved)?;
+    tx.log(Change::created("billing_entity_number_series", id, &label).after(&saved))?;
+    tx.event_for(
+        "billing_entity_series.created",
+        serde_json::json!({"id": id, "billing_entity_id": entity_id}),
+        &admin_audience(),
+    )?;
     Ok(())
 }
 
@@ -431,9 +445,10 @@ pub fn create_entity(
     }
     let entity = get_entity(tx, id)?;
     tx.log(Change::created("billing_entity", id, &entity.short_name).after(&entity))?;
-    tx.event(
+    tx.event_for(
         "billing_entity.created",
         serde_json::json!({"id": id, "short_name": entity.short_name}),
+        &admin_audience(),
     )?;
     Ok(entity)
 }
@@ -494,9 +509,10 @@ pub fn set_entity_logo(
             .before(entity)
             .after(&new),
     )?;
-    tx.event(
+    tx.event_for(
         "billing_entity.updated",
         serde_json::json!({"id": entity.id}),
+        &admin_audience(),
     )?;
     Ok(new)
 }
@@ -524,7 +540,11 @@ pub fn toggle_entity_archive(tx: &Tx, id: i64) -> Result<BillingEntity> {
             .before(&old)
             .after(&new),
     )?;
-    tx.event("billing_entity.updated", serde_json::json!({"id": id}))?;
+    tx.event_for(
+        "billing_entity.updated",
+        serde_json::json!({"id": id}),
+        &admin_audience(),
+    )?;
     Ok(new)
 }
 
@@ -536,7 +556,11 @@ pub fn delete_entity(tx: &Tx, id: i64) -> Result<()> {
     }
     tx.execute("DELETE FROM billing_entities WHERE id = ?1", [id])?;
     tx.log(Change::deleted("billing_entity", id, &old.short_name).before(&old))?;
-    tx.event("billing_entity.deleted", serde_json::json!({"id": id}))?;
+    tx.event_for(
+        "billing_entity.deleted",
+        serde_json::json!({"id": id}),
+        &admin_audience(),
+    )?;
     Ok(())
 }
 
@@ -755,9 +779,10 @@ fn save_account(
             let id = tx.last_insert_rowid();
             let account = get_account(tx, entity.id, id)?;
             tx.log(Change::created("payment_account", id, account.label()).after(&account))?;
-            tx.event(
+            tx.event_for(
                 "payment_account.created",
                 serde_json::json!({"id": id, "billing_entity_id": entity.id}),
+                &admin_audience(),
             )?;
             Ok(account)
         }
@@ -773,9 +798,10 @@ fn save_account(
                     .before(old)
                     .after(&account),
             )?;
-            tx.event(
+            tx.event_for(
                 "payment_account.updated",
                 serde_json::json!({"id": old.id, "billing_entity_id": entity.id}),
+                &admin_audience(),
             )?;
             Ok(account)
         }
@@ -822,9 +848,10 @@ pub fn toggle_account_archive(tx: &Tx, entity_id: i64, account_id: i64) -> Resul
             .before(&old)
             .after(&new),
     )?;
-    tx.event(
+    tx.event_for(
         "payment_account.updated",
         serde_json::json!({"id": account_id, "billing_entity_id": entity.id}),
+        &admin_audience(),
     )?;
     Ok(new)
 }
@@ -837,9 +864,10 @@ pub fn delete_account(tx: &Tx, entity_id: i64, account_id: i64) -> Result<()> {
     }
     tx.execute("DELETE FROM payment_accounts WHERE id = ?1", [account_id])?;
     tx.log(Change::deleted("payment_account", account_id, old.label()).before(&old))?;
-    tx.event(
+    tx.event_for(
         "payment_account.deleted",
         serde_json::json!({"id": account_id, "billing_entity_id": entity_id}),
+        &admin_audience(),
     )?;
     Ok(())
 }
@@ -1081,6 +1109,22 @@ pub fn save_series(
     next_seq_0: Option<i64>,
 ) -> Result<crate::numbering::CheckOutcome> {
     let entity = get_entity(tx, entity_id)?;
+    let client_exists: Option<i64> = tx
+        .query_row("SELECT id FROM clients WHERE id = ?1", [client_id], |x| {
+            x.get(0)
+        })
+        .optional()?;
+    if client_exists.is_none() {
+        return Ok(crate::numbering::CheckOutcome {
+            errors: vec![crate::numbering::CheckItem {
+                field: "client_id".to_owned(),
+                message: "This client does not exist.".to_owned(),
+                use_number: None,
+            }],
+            warnings: Vec::new(),
+            saved: None,
+        });
+    }
     let now = tx.now();
     let target = Series {
         id: existing.map(|s| s.id).unwrap_or(0),
@@ -1196,9 +1240,10 @@ pub fn save_series(
     match existing {
         None => {
             tx.log(Change::created("billing_entity_number_series", id, &label).after(&saved))?;
-            tx.event(
+            tx.event_for(
                 "billing_entity_series.created",
                 serde_json::json!({"id": id, "billing_entity_id": entity_id}),
+                &admin_audience(),
             )?;
         }
         Some(old) => {
@@ -1207,9 +1252,10 @@ pub fn save_series(
                     .before(old)
                     .after(&saved),
             )?;
-            tx.event(
+            tx.event_for(
                 "billing_entity_series.updated",
                 serde_json::json!({"id": id, "billing_entity_id": entity_id}),
+                &admin_audience(),
             )?;
         }
     }
@@ -1255,9 +1301,10 @@ pub fn toggle_series_archive(tx: &Tx, entity_id: i64, series_id: i64) -> Result<
             .before(&old)
             .after(&new),
     )?;
-    tx.event(
+    tx.event_for(
         "billing_entity_series.updated",
         serde_json::json!({"id": series_id, "billing_entity_id": entity_id}),
+        &admin_audience(),
     )?;
     Ok(new)
 }
@@ -1414,12 +1461,12 @@ pub fn can_edit_client(user: &User, client: &ClientRecord) -> bool {
     user.can("edit_own_clients") && client.created_by == Some(user.id)
 }
 
-/// The client if this person may see it; 404 if it is not there, 403 when the scope hides it.
+/// The client if this person may see it; 404 when it is not there or the scope hides it.
 pub fn client_for_view(r: &Reader, user: &User, client_id: i64) -> Result<ClientRecord> {
     let client = get_client(r, client_id)?.ok_or_else(|| Error::not_found("Client not found"))?;
     let scope = user.scope(r)?;
     if !scope.allows_client(client_id) {
-        return Err(Error::forbidden());
+        return Err(Error::not_found("Client not found"));
     }
     Ok(client)
 }

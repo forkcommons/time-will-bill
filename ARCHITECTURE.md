@@ -42,6 +42,7 @@ An area may READ tables of any area with SQL. It may WRITE only its own tables. 
 - Lists: `page`, `per_page` (max 100), `sort`, `q`, reply `{items, total, page, per_page}` plus the old key where the old door had one.
 - Sign-in by cookie needs the `X-TWB` header on every change (against forged requests), on public routes too when there is a session. API keys use `Authorization: Bearer`; on a public route a key counts only when the route names a token scope the key has.
 - A person with `password_change_required` gets only `/api/v1/me`, `/api/v1/auth/change-password` and sign-out; on public routes they are nobody.
+- Company sign-in only (`auth_method` `oidc`, `saml` or `ldap`): a local password never opens a session or an app token. `none` signs in a person without a password, never an administrator. An account that signs in from outside never gets a local password. The way back when the sign-in service is lost: `twb setup-link` on the server computer prints a one-time link for an active administrator (`/sign-in#recovery=...`, 15 minutes, one use).
 - A screen that may not see a price gets `null`; a change that sends it back as `null` must leave the stored value.
 - List search and `twb_lower(..)` in SQL ignore case in every language; `lower` and `LIKE` of SQLite know only a to z.
 
@@ -83,8 +84,8 @@ An area may call only areas on a lower line (add the crate in its own Cargo.toml
 3. time (`save_entry`, `release_billed`), expenses, budgets, stock, workday, hourtemplates, projecttemplates, repeattasks, kanban, gantt, issues, planning
 4. mileage, timerules, calendar, bills (`math`, `create_bill`), design
 5. quotes, credits, payments, repeatbills, einvoice, bank, crm, goals, belgium
-6. onlinepay, reminders, reports, portal, exchange, harvest, calsync, links, chat, kiosk, sso
-7. dashboard, ownreports, timedreports, salesreports, leaderboard, ai, workflows, mcp, search, activity, backup, monitoring
+6. portal, reports, exchange, harvest, calsync, links, chat, kiosk, sso
+7. onlinepay, reminders, dashboard, ownreports, timedreports, salesreports, leaderboard, ai, workflows, mcp, search, activity, backup, monitoring
 
 `bills` does not depend on `design` (both are on line 4). `design` gives `bills` its printing
 hook through the registry (`BillPrintHook`): print a bill with its chosen design, and freeze that
@@ -93,4 +94,6 @@ with its own built-in layout.
 
 Mileage is on line 4 and expenses on line 3 on purpose: a mileage entry or a per diem claim can
 make an expense (`create_expense`), and expenses never calls mileage. The call goes one way only,
-so there is no circle.
+so there is no circle. `portal` is on line 6 and `onlinepay` on line 7 because the portal starts
+the online payment of a bill through `twb_onlinepay::checkout`. `reminders` is on line 7 because
+an overdue client notice goes through the portal's notify function.

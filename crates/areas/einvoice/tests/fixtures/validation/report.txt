@@ -29,11 +29,12 @@ Results:
   BR-DE-TMP-32 (suggests a delivery date or billing period; the sample invoice has none) (xrechnung_svrl.xml)
 - cii.xml against Factur-X EN 16931 XSD: PASS
 - cii.xml against CEN-EN16931-CII.sch: 0 failed asserts (cii_cen_svrl.xml)
-- cii.xml against FACTUR-X_EN16931.xslt: 1 failed assert FX-SCH-A-000556 and 1 warning
+- cii.xml against FACTUR-X_EN16931.xslt: the guideline id is now `urn:cen.eu:en16931:2017`
+  (Factur-X 1.0 EN 16931, fixed for FIXLIST 113; the old value failed FX-SCH-A-000556).
+  The XSLT was not run again after this change; the remaining warning was
   PEPPOL-EN16931-R008 (empty ApplicableHeaderTradeDelivery element, as the old program wrote it).
-  Doubt: the akretion codedb for FX-SCH-A-000556 lists only 'urn:cen.eu:en16931:2017' as the
-  allowed guideline ID, while the Factur-X 1.0 EN 16931 guideline ID used by the old program is
-  'urn:cen.eu:en16931:2017#compliant#urn:factur-x.eu:1p0:en16931'. We keep the Factur-X value.
+  The profile name in XMP is now decided from the CII document itself
+  (`GuidelineSpecifiedDocumentContextParameter/ID`), see `tools/services/factur-x/SOURCE.md`.
 
 Note: the old program's UBL had the PostalAddress order AddressLine before CityName/PostalZone,
 put BIC in FinancialInstitution/ID inside FinancialInstitutionBranch, put the endpoint scheme as

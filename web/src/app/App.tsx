@@ -177,6 +177,11 @@ const router = createBrowserRouter(all);
 setSignedOutHandler(() => {
   const { pathname, search } = router.state.location;
   if (pathname === "/sign-in" || pathname === "/setup") return;
+  if (pathname.startsWith("/client-portal")) {
+    if (pathname === "/client-portal/login") return;
+    void router.navigate("/client-portal/login");
+    return;
+  }
   void router.navigate(withParams("/sign-in", { next: pathname + search }));
 });
 

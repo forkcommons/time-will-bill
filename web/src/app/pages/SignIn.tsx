@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Navigate, useNavigate, useSearchParams } from "react-router";
 import { api, ApiError } from "../../kit/api.ts";
@@ -22,8 +22,27 @@ export function Bare({ title, children }: { title: string; children: ReactNode }
   );
 }
 
-/** Only an address inside this program. */
-export const safeNext = (next: string | null) => (next && /^\/(?![/\\])/.test(next) ? next : "/");
+/** Only an address inside this program. Same rule as `safe_next` in Rust: no other host, no
+ * protocol-relative address, no backslash trick, no control characters (also percent-encoded). */
+export const safeNext = (next: string | null) => {
+  if (!next) return "/";
+  const value = next.trim();
+  if (!value.startsWith("/") || value.startsWith("//") || value.startsWith("/\\")) return "/";
+  let decoded = value;
+  try {
+    decoded = decodeURIComponent(value.replace(/%(?![0-9A-Fa-f]{2})/g, "%25"));
+  } catch {
+    return "/";
+  }
+  for (const ch of decoded) {
+    const code = ch.codePointAt(0) ?? 0;
+    if (code < 32 || code === 127) return "/";
+  }
+  if (decoded.startsWith("//") || decoded.startsWith("/\\")) return "/";
+  const beforeQuery = value.split(/[?#]/)[0] ?? value;
+  if (beforeQuery.includes("://")) return "/";
+  return value;
+};
 
 /** GET /api/v1/auth/providers, as the sso area gives it. */
 interface Providers {
@@ -87,6 +106,32 @@ export default function SignIn() {
   const [step, setStep] = useState<"password" | "code" | "forgot" | "sent">("password");
   const [login, setLogin] = useState({ username: "", password: "" });
   const [localForm, setLocalForm] = useState(false);
+  // The one-time administrator link from `twb setup-link` carries its code behind "#".
+  const [recovery] = useState(() => {
+    const code = new URLSearchParams(location.hash.slice(1)).get("recovery") ?? "";
+    if (code) history.replaceState(history.state, "", location.pathname + location.search);
+    return code;
+  });
+  const [recovering, setRecovering] = useState(Boolean(recovery));
+  const [recoveryError, setRecoveryError] = useState<string | null>(null);
+  const recoveryStarted = useRef(false);
+  useEffect(() => {
+    // The link works once: send it once, also when React runs the effect twice in development.
+    if (!recovery || recoveryStarted.current) return;
+    recoveryStarted.current = true;
+    (async () => {
+      try {
+        await api.postOpen("/api/v1/auth/recovery", { code: recovery });
+        client.clear();
+        await navigate("/", { replace: true });
+      } catch (e) {
+        setRecoveryError(
+          e instanceof Error ? e.message : t("This sign-in link is not valid or has expired. Ask an administrator to make a new one on the computer that runs Time Will Bill."),
+        );
+        setRecovering(false);
+      }
+    })();
+  }, [recovery, client, navigate]);
   const setup = useQuery({ queryKey: ["setup"], queryFn: () => api.get<{ needed: boolean }>("/api/v1/setup/state") });
   const ready = useOfficeLanguage();
   const providers = useQuery({
@@ -95,6 +140,13 @@ export default function SignIn() {
     retry: false,
   });
   if (!ready) return <Loading />;
+  if (recovering) {
+    return (
+      <Bare title={t("Sign in")}>
+        <Loading />
+      </Bare>
+    );
+  }
   if (setup.data?.needed) return <Navigate to="/setup" replace />;
 
   const next = safeNext(params.get("next"));
@@ -108,7 +160,7 @@ export default function SignIn() {
       </Bare>
     );
   }
-  const errorText = errorCode ? ssoErrorText(errorCode) : null;
+  const errorText = recoveryError ?? (errorCode ? ssoErrorText(errorCode) : null);
   const showPassword = info.requires_password_form || info.allows_passwordless_login || localForm;
   const collectPassword = info.requires_password_form || localForm;
   const withNext = (path: string) => (next !== "/" ? `${path}?next=${encodeURIComponent(next)}` : path);

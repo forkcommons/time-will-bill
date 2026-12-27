@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router";
 import {
   api, ApiError, Button, Card, ConfirmDelete, DateText, Dialog, ErrorBox, Facts, Form, Grid, LinkButton, Loading, Menu, Money, PageHead,
-  Row, Stack, StatTile, t, tn, toFormData, useLive, type Field, type Page, type Values,
+  Row, Stack, StatTile, t, tn, toFormData, useLive, useMe, type Field, type Page, type Values,
 } from "../../kit";
 import { hoursText, invoicesApi, StatusBadge, vatCategories } from "./parts.tsx";
 import { useAct } from "./act.ts";
@@ -73,6 +73,14 @@ export default function InvoiceDetail() {
     queryKey: ["invoices", "email-templates"],
     queryFn: () => api.get<Page<{ id: number; name: string }>>("/api/v1/email-templates", { per_page: 100 }),
     enabled: asked === "send",
+  });
+  const me = useMe();
+  // The old "Pay Online" button: the module is on and a payment service is ready.
+  const payOnline = useQuery({
+    queryKey: ["invoices", "pay", id],
+    queryFn: () => api.get<{ gateway: unknown | null }>(`/api/v1/invoices/${encodeURIComponent(id ?? "")}/pay`),
+    enabled: me.modules.includes("payment_gateways"),
+    retry: false,
   });
   if (!query.data) return query.error ? <ErrorBox error={query.error} /> : <Loading />;
   const bill = query.data.invoice;
@@ -165,6 +173,9 @@ export default function InvoiceDetail() {
             <a className="btn" href={`${base}/pdf`} download>{t("PDF")}</a>
             <a className="btn" href={`${base}/export/csv`} download>{t("CSV")}</a>
             <a className="btn" href={`${base}/export/csv?format=xlsx`} download>{t("Excel")}</a>
+            {Boolean(payOnline.data?.gateway) && !["paid", "cancelled"].includes(bill.status) && (
+              <LinkButton to={`/invoices/${bill.id}/pay`}>{t("Pay Online")}</LinkButton>
+            )}
             <Button onClick={() => setAsked("edit")}>{t("Edit")}</Button>
             <Menu label={t("More actions")} items={menu} />
           </Row>

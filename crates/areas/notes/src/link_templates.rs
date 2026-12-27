@@ -106,7 +106,7 @@ pub fn page(
                 .replace('_', "\\_")
         );
         clauses.push(
-            "(name LIKE ? ESCAPE '\\' OR coalesce(description, '') LIKE ? ESCAPE '\\' OR url_template LIKE ? ESCAPE '\\' OR field_key LIKE ? ESCAPE '\\')"
+            "(twb_lower(name) LIKE twb_lower(?) ESCAPE '\\' OR twb_lower(coalesce(description, '')) LIKE twb_lower(?) ESCAPE '\\' OR twb_lower(coalesce(url_template, '')) LIKE twb_lower(?) ESCAPE '\\' OR twb_lower(field_key) LIKE twb_lower(?) ESCAPE '\\')"
                 .to_owned(),
         );
         for _ in 0..4 {
@@ -131,13 +131,14 @@ pub fn page(
         Some(n) => (n, true),
         None => (wanted, false),
     };
-    let column = match name {
-        "name" => "name",
-        "field_key" => "field_key",
-        "order" => "\"order\", name",
-        "is_active" => "is_active",
-        "created_at" => "created_at",
-        "updated_at" => "updated_at",
+    let direction = if desc { "DESC" } else { "ASC" };
+    let order_by = match name {
+        "name" => format!("name {direction}"),
+        "field_key" => format!("field_key {direction}"),
+        "order" => format!("\"order\" {direction}, name {direction}"),
+        "is_active" => format!("is_active {direction}"),
+        "created_at" => format!("created_at {direction}"),
+        "updated_at" => format!("updated_at {direction}"),
         _ => {
             return Err(Error::field(
                 "sort",
@@ -145,14 +146,13 @@ pub fn page(
             ));
         }
     };
-    let direction = if desc { "DESC" } else { "ASC" };
     let total: i64 = r.query_row(
         &format!("SELECT count(*) FROM link_templates WHERE {condition}"),
         twb_core::rusqlite::params_from_iter(&values),
         |row| row.get(0),
     )?;
     let mut q = r.prepare(&format!(
-        "SELECT {COLUMNS} FROM link_templates WHERE {condition} ORDER BY {column} {direction}, id ASC LIMIT {per_page} OFFSET {}",
+        "SELECT {COLUMNS} FROM link_templates WHERE {condition} ORDER BY {order_by}, id ASC LIMIT {per_page} OFFSET {}",
         (page as u64 - 1) * per_page as u64
     ))?;
     let rows = q.query_map(twb_core::rusqlite::params_from_iter(&values), read)?;

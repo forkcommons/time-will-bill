@@ -70,9 +70,9 @@ function entityFields(record: EntityRecord): Field[] {
       name: "logo",
       label: t("Logo"),
       type: "file",
-      accept: "image/png,image/jpeg,image/gif,image/webp",
+      accept: "image/png,image/jpeg",
       current: e.logo_filename ? `${legalEntitiesApi}/${e.id}/logo?v=${encodeURIComponent(e.logo_filename)}` : undefined,
-      help: t("Printed on invoices from this entity. PNG, JPG, GIF or WebP."),
+      help: t("Printed on invoices from this entity. PNG or JPG."),
     },
   ];
   if (e.logo_filename) fields.push({ name: "remove_logo", label: t("Remove the current logo"), type: "switch" });
@@ -209,7 +209,7 @@ export default function EntityPage() {
     setFormError(null);
     setWarnings([]);
     try {
-      const logo = Array.isArray(next.logo) ? (next.logo[0] as File | undefined) : undefined;
+      const logo = next.logo as File | undefined;
       if (logo) {
         const form = new FormData();
         form.append("logo", logo);

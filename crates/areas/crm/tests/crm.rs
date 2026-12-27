@@ -526,7 +526,8 @@ async fn converting_a_lead_to_a_client_makes_the_client_the_contact_and_marks_it
 #[tokio::test]
 async fn converting_a_lead_to_a_deal_carries_its_value_currency_notes_and_link() {
     let app = app().await;
-    let (ann, admin) = (app.member().await, app.admin().await);
+    // A manager may see the client of the office; deals stay owner-only.
+    let (ann, admin) = (app.manager().await, app.admin().await);
     let client_id = new_client(&admin, "Client One").await;
     let id = new_lead(
         &ann,
@@ -619,7 +620,8 @@ async fn converting_a_lead_to_a_deal_carries_its_value_currency_notes_and_link()
 #[tokio::test]
 async fn deals_are_created_listed_read_changed_moved_and_deleted() {
     let app = app().await;
-    let (ann, bob, admin) = (app.member().await, app.member().await, app.admin().await);
+    // A manager may see the client of the office; deals stay owner-only.
+    let (ann, bob, admin) = (app.manager().await, app.member().await, app.admin().await);
     let client_id = new_client(&admin, "Client One").await;
     let reply = ann
         .post(

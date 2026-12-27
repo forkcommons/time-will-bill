@@ -253,6 +253,10 @@ pub fn area() -> Area {
             "contact.deleted",
             "client_message.sent",
         ])
+        .listen(
+            "custom_field_definition.deleted",
+            store::on_custom_field_definition_deleted,
+        )
 }
 
 twb_core::export_types!(

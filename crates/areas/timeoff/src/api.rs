@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use twb_core::axum::http::{StatusCode, header};
 use twb_core::axum::response::{IntoResponse, Response};
+use twb_core::rusqlite::OptionalExtension;
 use twb_core::serde_json::{Map, Value, json};
 use twb_core::{Ctx, Date, Dec4, Error, Json, ListQuery, Path, Query, Result};
 
@@ -204,26 +205,25 @@ pub async fn update_leave_type(
     Json(body): Json<Value>,
 ) -> Result<Json<Value>> {
     let _user = c.user()?;
-    let base = c
-        .read(move |r| {
-            store::find_leave_type(r, id)?.ok_or_else(|| Error::not_found("Leave type not found"))
-        })
-        .await?;
-    let values = leave_type_values(
-        LeaveTypeValues {
-            name: base.name,
-            code: base.code,
-            is_paid: base.is_paid,
-            annual_allowance_hours: base.annual_allowance_hours,
-            accrual_hours_per_month: base.accrual_hours_per_month,
-            enabled: base.enabled,
-            carryover_max_hours: base.carryover_max_hours,
-            carryover_expiry: base.carryover_expiry,
-        },
-        &body,
-    )?;
     let saved = c
-        .write(move |tx| store::update_leave_type(tx, id, values))
+        .write(move |tx| {
+            let base = store::find_leave_type(tx, id)?
+                .ok_or_else(|| Error::not_found("Leave type not found"))?;
+            let values = leave_type_values(
+                LeaveTypeValues {
+                    name: base.name,
+                    code: base.code,
+                    is_paid: base.is_paid,
+                    annual_allowance_hours: base.annual_allowance_hours,
+                    accrual_hours_per_month: base.accrual_hours_per_month,
+                    enabled: base.enabled,
+                    carryover_max_hours: base.carryover_max_hours,
+                    carryover_expiry: base.carryover_expiry,
+                },
+                &body,
+            )?;
+            store::update_leave_type(tx, id, values)
+        })
         .await?;
     Ok(Json(
         json!({"message": "Leave type updated", "leave_type": saved}),
@@ -440,10 +440,14 @@ pub async fn request_pdf(c: Ctx, Path(id): Path<i64>) -> Result<Response> {
                         [id],
                         |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?)),
                     )
-                    .ok();
+                    .optional()?;
                 Ok(row.unwrap_or((None, None, String::new())))
             };
             let (full_name, email, username) = person(found.user_id)?;
+            let zone = match twb_core::User::load(r, found.user_id)? {
+                Some(owner) => r.zone_of(&owner)?,
+                None => r.office_zone()?,
+            };
             let user_name = full_name
                 .filter(|n| !n.trim().is_empty())
                 .unwrap_or_else(|| username.clone());
@@ -473,6 +477,7 @@ pub async fn request_pdf(c: Ctx, Path(id): Path<i64>) -> Result<Response> {
                 review_comment: found.review_comment.clone(),
                 company_name,
                 generated_at: r.now(),
+                zone,
             };
             pdf::build(&doc)
         })
@@ -522,7 +527,12 @@ pub async fn balances(c: Ctx, Query(which): Query<BalancesQuery>) -> Result<Json
             };
             let day = match as_of {
                 Some(d) => d,
-                None => r.today_for(&user)?,
+                None if target == user.id => r.today_for(&user)?,
+                None => {
+                    let target_user = twb_core::User::load(r, target)?
+                        .ok_or_else(|| Error::not_found("User not found"))?;
+                    r.today_for(&target_user)?
+                }
             };
             let approver = store::can_approve(r, &user)?;
             let balances = store::balances(r, target, day)?;

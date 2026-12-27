@@ -15,7 +15,9 @@ pub mod providers;
 pub mod slack;
 pub mod store;
 pub mod sync;
+pub mod teams_auth;
 pub mod webhooks;
+pub mod zapier;
 
 use twb_core::{App, Area, Event, Job, Need, Permission, Result, Setting};
 
@@ -365,6 +367,92 @@ pub fn area() -> Area {
                 )
                 .post("/api/v1/payroll-sync", admin_need(), api::payroll_sync)
                 .get("/api/v1/payroll-sync/logs", admin_need(), api::payroll_logs)
+                // Zapier app doors: REST hooks, samples, polling, choices, test and actions.
+                .get(
+                    "/api/v1/zapier/test",
+                    Need::signed_in().token("read:clients"),
+                    zapier::test,
+                )
+                .post(
+                    "/api/v1/zapier/hooks",
+                    Need::signed_in().token("read:clients"),
+                    zapier::subscribe_door,
+                )
+                .delete(
+                    "/api/v1/zapier/hooks/{id}",
+                    Need::signed_in().token("read:clients"),
+                    zapier::unsubscribe_door,
+                )
+                .get(
+                    "/api/v1/zapier/triggers/new_bill/sample",
+                    Need::signed_in().token("read:invoices"),
+                    zapier::sample_new_bill,
+                )
+                .get(
+                    "/api/v1/zapier/triggers/new_bill/poll",
+                    Need::signed_in().token("read:invoices"),
+                    zapier::poll_new_bill,
+                )
+                .get(
+                    "/api/v1/zapier/triggers/bill_paid/sample",
+                    Need::signed_in().token("read:invoices"),
+                    zapier::sample_bill_paid,
+                )
+                .get(
+                    "/api/v1/zapier/triggers/bill_paid/poll",
+                    Need::signed_in().token("read:invoices"),
+                    zapier::poll_bill_paid,
+                )
+                .get(
+                    "/api/v1/zapier/triggers/new_client/sample",
+                    Need::signed_in().token("read:clients"),
+                    zapier::sample_new_client,
+                )
+                .get(
+                    "/api/v1/zapier/triggers/new_client/poll",
+                    Need::signed_in().token("read:clients"),
+                    zapier::poll_new_client,
+                )
+                .get(
+                    "/api/v1/zapier/triggers/new_hours/sample",
+                    Need::signed_in().token("read:time_entries"),
+                    zapier::sample_new_hours,
+                )
+                .get(
+                    "/api/v1/zapier/triggers/new_hours/poll",
+                    Need::signed_in().token("read:time_entries"),
+                    zapier::poll_new_hours,
+                )
+                .get(
+                    "/api/v1/zapier/choices/clients",
+                    Need::signed_in().token("read:clients"),
+                    zapier::choices_clients,
+                )
+                .get(
+                    "/api/v1/zapier/choices/projects",
+                    Need::signed_in().token("read:projects"),
+                    zapier::choices_projects,
+                )
+                .get(
+                    "/api/v1/zapier/choices/tasks",
+                    Need::signed_in().token("read:tasks"),
+                    zapier::choices_tasks,
+                )
+                .post(
+                    "/api/v1/zapier/actions/time-entries",
+                    Need::signed_in().token("write:time_entries"),
+                    zapier::create_hours_action,
+                )
+                .post(
+                    "/api/v1/zapier/actions/clients",
+                    Need::signed_in().token("write:clients"),
+                    zapier::create_client_action,
+                )
+                .post(
+                    "/api/v1/zapier/actions/tasks",
+                    Need::signed_in().token("write:tasks"),
+                    zapier::create_task_action,
+                )
         })
         .events(&[
             "integration.created",
@@ -386,6 +474,11 @@ pub fn area() -> Area {
         .listen("invoice.paid", on_billing_event)
         .listen("invoice.updated", on_billing_event)
         .listen("expense.approved", on_billing_event)
+        .listen("invoice.created", zapier::on_event)
+        .listen("invoice.paid", zapier::on_event)
+        .listen("client.created", zapier::on_event)
+        .listen("time_entry.created", zapier::on_event)
+        .listen("time_entry.stopped", zapier::on_event)
 }
 
 /// The hourly job that syncs integrations with `auto_sync` (old `sync_integrations`).
@@ -505,7 +598,6 @@ twb_core::export_types!(
     providers::SyncResult,
     providers::TestResult,
     activitywatch::ActivityWatchRule,
-    activitywatch::PendingActivity,
     activitywatch::BucketsReply,
     payroll::PayrollTemplate,
     payroll::PayrollSyncLog,

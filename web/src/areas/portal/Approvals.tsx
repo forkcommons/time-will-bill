@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router";
-import { api, Badge, Card, Data, DateText, ErrorBox, Hours, Loading, Num, PageHead, Stack, Tabs, t, useLive } from "../../kit";
-import { PortalNav, approvalLabel, approvalTone, portalApi } from "./parts.tsx";
+import { api, Badge, Card, Data, DateText, ErrorBox, Hours, Loading, Num, PageHead, Stack, Tabs, t } from "../../kit";
+import { PortalNav, approvalLabel, approvalTone, portalApi, usePortalLive as useLive } from "./parts.tsx";
 import type { ApprovalsReply } from "./types/index.ts";
 
 const FILTERS = ["pending", "approved", "rejected", "all"] as const;

@@ -165,8 +165,17 @@ pub async fn comment_create(
     // Tell mentioned people by browser push (old notify_mentioned_users; best-effort).
     let push_target = {
         let comment_for_push = comment.clone();
-        c.read(move |r| comments::mention_push(r, &comment_for_push, &actor_name))
-            .await?
+        match c
+            .read(move |r| comments::mention_push(r, &comment_for_push, &actor_name))
+            .await
+        {
+            Ok(target) => target,
+            Err(error) => {
+                // The comment is already saved: a failed read must not make a retry duplicate it.
+                tracing::warn!("mention push lookup failed: {error}");
+                None
+            }
+        }
     };
     if let Some(target) = push_target {
         let users: Vec<i64> = target

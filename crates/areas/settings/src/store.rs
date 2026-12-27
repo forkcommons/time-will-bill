@@ -747,6 +747,8 @@ pub async fn process_remind_to_log(app: App) -> Result<()> {
             })?;
             rows.collect::<twb_core::rusqlite::Result<_>>()?
         };
+        let midnight = chrono::NaiveTime::from_hms_opt(0, 0, 0)
+            .ok_or_else(|| Error::internal("midnight"))?;
         for (id, username, full_name, email, timezone, reminder_time) in users {
             let tz = timezone
                 .as_deref()
@@ -754,18 +756,27 @@ pub async fn process_remind_to_log(app: App) -> Result<()> {
                 .unwrap_or(office);
             let local = now.local(tz);
             let hour: u32 = local.format("%H").to_string().parse().unwrap_or(99);
-            let minute: u32 = local.format("%M").to_string().parse().unwrap_or(99);
             let Some((wanted_hour, _)) = rules::parse_time(&reminder_time) else {
                 continue;
             };
-            if hour != wanted_hour || minute >= 30 {
+            // The whole hour counts: the job may run at any minute of it.
+            if hour != wanted_hour {
                 continue;
             }
             let today: Date = now.date_in(tz);
-            let midnight = chrono::NaiveTime::from_hms_opt(0, 0, 0)
-                .ok_or_else(|| Error::internal("midnight"))?;
+            // One mail for a person on a day, also over a clock change or when the wanted time moved.
+            let already: bool = tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM remind_to_log_runs WHERE user_id = ?1 AND local_date = ?2)",
+                params![id, today],
+                |x| x.get(0),
+            )?;
+            if already {
+                continue;
+            }
+            // The local day on a clock change is not 86,400 seconds long: the next local midnight
+            // is the true end of the day.
             let start = Instant::from_local(today, midnight, tz)?;
-            let end = start.add_seconds(86_400);
+            let end = Instant::from_local(today.add_days(1), midnight, tz)?;
             let seconds: i64 = tx.query_row(
                 "SELECT coalesce(sum(duration_seconds), 0) FROM time_entries
                  WHERE user_id = ?1 AND end_time IS NOT NULL AND start_time >= ?2 AND start_time < ?3",
@@ -996,4 +1007,96 @@ pub fn office_enabled_modules(r: &Reader) -> Result<Vec<&'static str>> {
 pub fn setup_required(r: &Reader) -> Result<bool> {
     let count: i64 = r.query_row("SELECT count(*) FROM users", [], |x| x.get(0))?;
     Ok(count == 0)
+}
+
+// ---------------------------------------------------------------------------- e-mail threads
+
+/// One thread for the CRM e-mail sync. The settings area owns the `email_threads` table.
+#[derive(Debug, Clone)]
+pub struct EmailThreadInput {
+    pub provider: String,
+    pub external_thread_id: String,
+    pub subject: Option<String>,
+    pub snippet: Option<String>,
+    pub participants: Vec<String>,
+    pub client_id: Option<i64>,
+    pub lead_id: Option<i64>,
+    pub deal_id: Option<i64>,
+}
+
+/// Finds a thread by its external id or makes one. Returns `(thread_id, created)`.
+pub fn upsert_email_thread(tx: &Tx, input: EmailThreadInput) -> Result<(i64, bool)> {
+    let existing: Option<i64> = tx
+        .query_row(
+            "SELECT id FROM email_threads WHERE provider = ?1 AND external_thread_id = ?2 LIMIT 1",
+            params![input.provider, input.external_thread_id],
+            |x| x.get(0),
+        )
+        .optional()?;
+    let now = tx.now();
+    let participants = serde_json::json!(input.participants).to_string();
+    let (thread_id, created) = match existing {
+        Some(id) => {
+            tx.execute(
+                "UPDATE email_threads SET subject = coalesce(?2, subject), snippet = coalesce(?3, snippet),
+                     participants = ?4, client_id = coalesce(?5, client_id), lead_id = coalesce(?6, lead_id),
+                     deal_id = coalesce(?7, deal_id), updated_at = ?8 WHERE id = ?1",
+                params![
+                    id,
+                    input.subject,
+                    input.snippet,
+                    participants,
+                    input.client_id,
+                    input.lead_id,
+                    input.deal_id,
+                    now
+                ],
+            )?;
+            (id, false)
+        }
+        None => {
+            tx.execute(
+                "INSERT INTO email_threads (provider, external_thread_id, subject, snippet, participants,
+                     client_id, lead_id, deal_id, last_message_at, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL, ?9, ?9)",
+                params![
+                    input.provider,
+                    input.external_thread_id,
+                    input.subject,
+                    input.snippet,
+                    participants,
+                    input.client_id,
+                    input.lead_id,
+                    input.deal_id,
+                    now
+                ],
+            )?;
+            (tx.last_insert_rowid(), true)
+        }
+    };
+    Ok((thread_id, created))
+}
+
+/// Moves `last_message_at` forward to the newest message time, or to now when it was never set.
+pub fn set_email_thread_last_message(
+    tx: &Tx,
+    thread_id: i64,
+    sent_at: Option<Instant>,
+    now: Instant,
+) -> Result<()> {
+    match sent_at {
+        Some(at) => {
+            tx.execute(
+                "UPDATE email_threads SET last_message_at = ?2 WHERE id = ?1 AND (last_message_at IS NULL OR last_message_at < ?2)",
+                params![thread_id, at],
+            )?;
+        }
+        None => {
+            tx.execute(
+                "UPDATE email_threads SET last_message_at = ?2 WHERE id = ?1 AND last_message_at IS NULL",
+                params![thread_id, now],
+            )?;
+        }
+    }
+    Ok(())
 }

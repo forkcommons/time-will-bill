@@ -11,6 +11,9 @@ export default function GatewayList() {
         actions={<LinkButton to="/payment-gateways/new" variant="primary">{t("Add Gateway")}</LinkButton>}
       />
       <Card>
+        <p>{t("If the program moves to a new web address, change the webhook address at Stripe, PayPal or Mollie in the provider's dashboard.")}</p>
+      </Card>
+      <Card>
         <DataTable<PaymentGateway>
           id="payment-gateways"
           load={(params) => api.get<Page<PaymentGateway>>(gatewaysApi, params)}

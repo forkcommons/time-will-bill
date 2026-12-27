@@ -106,7 +106,16 @@ pub(crate) fn core_area() -> Area {
                 setup,
             )
             .post("/api/v1/auth/login", Need::public("sign-in"), login)
-            .post("/api/v1/auth/logout", Need::public("sign-out"), logout)
+            .post(
+                "/api/v1/auth/recovery",
+                Need::public("one-time sign-in link made on the server computer"),
+                recovery,
+            )
+            .post(
+                "/api/v1/auth/logout",
+                Need::public("sign-out").allows_client(),
+                logout,
+            )
             .post(
                 "/api/v1/auth/forgot",
                 Need::public("forgotten password"),
@@ -550,6 +559,98 @@ async fn forgot(headers: HeaderMap, Json(_input): Json<Forgot>) -> Result<Respon
     ))
 }
 
+/// The key in `core_settings` that holds the one-time administrator link made on the server
+/// computer (`twb setup-link`). Not a declared setting: no screen can read or change it.
+pub(crate) const RECOVERY_KEY: &str = "core_recovery_link";
+
+/// The time a one-time administrator link works.
+pub const RECOVERY_SECONDS: i64 = 900;
+
+fn same_secret(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    if a.len() != b.len() {
+        return false;
+    }
+    a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+#[derive(Deserialize)]
+struct Recovery {
+    code: String,
+}
+
+/// `POST /api/v1/auth/recovery`: the one-time link for an administrator, made on the server
+/// computer when the company sign-in service cannot be reached. Works once, for one active
+/// administrator. It opens a session only; never an API token and never a local password.
+async fn recovery(c: Ctx, headers: HeaderMap, Json(input): Json<Recovery>) -> Result<Response> {
+    need_header(&headers)?;
+    let code = input.code.trim().to_owned();
+    let bad = || {
+        Error::new(
+            StatusCode::UNAUTHORIZED,
+            "invalid_recovery",
+            "This sign-in link is not valid or has expired. Ask an administrator to make a new one on the computer that runs Time Will Bill.",
+        )
+    };
+    if code.is_empty() {
+        return Err(bad());
+    }
+    let (id, token) = c
+        .write(move |tx| {
+            let stored: Option<String> = tx
+                .query_row(
+                    "SELECT value FROM core_settings WHERE key = ?1",
+                    [RECOVERY_KEY],
+                    |x| x.get(0),
+                )
+                .optional()?;
+            let Some(stored) = stored else {
+                return Err(bad());
+            };
+            let opened = tx.unseal(&stored).map_err(|_| bad())?;
+            let mut parts = opened.splitn(4, ':');
+            let (tag, id, until, expected) =
+                (parts.next(), parts.next(), parts.next(), parts.next());
+            if tag != Some("recovery") {
+                return Err(bad());
+            }
+            let (Some(id), Some(until), Some(expected)) = (id, until, expected) else {
+                return Err(bad());
+            };
+            let id: i64 = id.parse().map_err(|_| bad())?;
+            let until: i64 = until.parse().map_err(|_| bad())?;
+            if until < tx.now().unix() || !same_secret(expected, &code) {
+                return Err(bad());
+            }
+            let is_active_admin: bool = tx.query_row(
+                "SELECT is_active = 1 AND (role = 'admin' OR EXISTS (
+                    SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+                    WHERE ur.user_id = users.id AND r.name IN ('admin', 'super_admin')))
+                 FROM users WHERE id = ?1",
+                [id],
+                |x| x.get(0),
+            )?;
+            if !is_active_admin {
+                return Err(bad());
+            }
+            // One time: the link is used up now.
+            tx.execute("DELETE FROM core_settings WHERE key = ?1", [RECOVERY_KEY])?;
+            let username: String =
+                tx.query_row("SELECT username FROM users WHERE id = ?1", [id], |x| {
+                    x.get(0)
+                })?;
+            tx.log(
+                Change::new("recovery_sign_in", "user", id, &username)
+                    .describe("One-time sign-in link from the server computer"),
+            )?;
+            let token = auth::create_session(tx, id, false)?;
+            Ok((id, token))
+        })
+        .await?;
+    c.app.recheck_live();
+    signed_in(&c, id, token, false, None).await
+}
+
 async fn me(c: Ctx) -> Result<Json<Value>> {
     let user = c.user()?;
     c.read(move |r| me_value(r, &user)).await.map(Json)
@@ -732,15 +833,7 @@ async fn login(c: Ctx, headers: HeaderMap, Json(input): Json<Login>) -> Result<R
         })
         .await?;
     tokio::time::sleep(delay).await;
-    let name = username.clone();
-    let found: Option<(i64, Option<String>, bool, bool, String)> = c
-        .read(move |r| {
-            let mut q = r.prepare("SELECT id, password_hash, is_active = 1 AND portal_only = 0, two_factor_enabled, auth_provider FROM users WHERE username = ?1")?;
-            let mut rows = q.query_map([name], |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?, x.get(3)?, x.get(4)?)))?;
-            Ok(rows.next().transpose()?)
-        })
-        .await?;
-    let wanted_token = input.token;
+    let method = c.read(crate::settings::sign_in_method).await?;
     let wrong = || {
         Error::new(
             StatusCode::UNAUTHORIZED,
@@ -748,62 +841,123 @@ async fn login(c: Ctx, headers: HeaderMap, Json(input): Json<Login>) -> Result<R
             "Wrong user name or password.",
         )
     };
-    let hash = found.as_ref().and_then(|f| f.1.clone());
-    let password = input.password.clone();
-    let right =
-        tokio::task::spawn_blocking(move || auth::verify_password(&password, hash.as_deref()))
-            .await
-            .map_err(Error::internal)?;
-    // A person whose local password matched and who may sign in locally; and any such person at all
-    // (the second is for the last administrator, when the outside sign-in service is lost).
-    let local_matched = found.as_ref().filter(|f| right && f.2).map(|f| f.0);
-    let local_id = found
-        .as_ref()
-        .filter(|f| right && f.2 && (f.4 == "local" || f.4 == "ldap"))
-        .map(|f| f.0);
-    // Another way of signing in (LDAP) may check the name and password.
-    let mut outside: Option<i64> = None;
-    if let Some(check) = c.app.registry().login_check {
-        match check(
-            c.app.clone(),
-            username.clone(),
-            input.password.clone(),
-            local_matched,
-            right,
-        )
-        .await?
-        {
-            crate::registry::LoginCheck::NotHandled => {}
-            crate::registry::LoginCheck::Refused => return Err(wrong()),
-            crate::registry::LoginCheck::Verified(id) => outside = Some(id),
-        }
+    // Company sign-in only: the browser uses the sign-in service, never a local password.
+    if matches!(method, "oidc" | "saml") {
+        return Err(wrong());
     }
-    let (id, two_step) = if let Some(id) = outside {
-        let state: Option<(bool, bool)> = c
-            .read(move |r| {
-                Ok(r.query_row(
-                    "SELECT is_active, two_factor_enabled FROM users WHERE id = ?1",
-                    [id],
-                    |x| Ok((x.get(0)?, x.get(1)?)),
-                )
-                .optional()?)
-            })
-            .await?;
-        let Some((active, two_step)) = state else {
-            return Err(wrong());
+    let name = username.clone();
+    let found: Option<(i64, Option<String>, bool, bool, String, bool)> = c
+        .read(move |r| {
+            let mut q = r.prepare(
+                "SELECT id, password_hash, is_active = 1 AND portal_only = 0, two_factor_enabled,
+                        auth_provider,
+                        (role = 'admin' OR EXISTS (SELECT 1 FROM user_roles ur JOIN roles ro ON ro.id = ur.role_id
+                         WHERE ur.user_id = users.id AND ro.name IN ('admin', 'super_admin')))
+                 FROM users WHERE username = ?1",
+            )?;
+            let mut rows = q.query_map([name], |x| {
+                Ok((x.get(0)?, x.get(1)?, x.get(2)?, x.get(3)?, x.get(4)?, x.get(5)?))
+            })?;
+            Ok(rows.next().transpose()?)
+        })
+        .await?;
+    let wanted_token = input.token;
+    // An administrator without a password, under `none`, sets one of 8+ characters at sign-in.
+    let mut initial_admin_hash: Option<String> = None;
+    let (id, two_step) = if method == "none" {
+        let Some((id, hash, active, two_step, _provider, is_admin)) = found.clone() else {
+            return self_register(c, username, input.password, wanted_token).await;
         };
         if !active {
             return Err(wrong());
         }
+        if is_admin {
+            let has_hash = hash.as_deref().is_some_and(|h| !h.is_empty());
+            let password = input.password.clone();
+            if has_hash {
+                if password.is_empty() {
+                    return Err(wrong());
+                }
+                let right = tokio::task::spawn_blocking(move || {
+                    auth::verify_password(&password, hash.as_deref())
+                })
+                .await
+                .map_err(Error::internal)?;
+                if !right {
+                    return Err(wrong());
+                }
+            } else {
+                if password.chars().count() < auth::MIN_PASSWORD {
+                    return Err(Error::field(
+                        "password",
+                        "Administrator accounts require a password of at least 8 characters. Enter a new password to set one and sign in.",
+                    ));
+                }
+                initial_admin_hash = Some(
+                    tokio::task::spawn_blocking(move || auth::hash_password(&password))
+                        .await
+                        .map_err(Error::internal)??,
+                );
+            }
+        }
         (id, two_step)
-    } else if let Some(id) = local_id {
-        let two_step = found.as_ref().is_some_and(|f| f.3);
-        (id, two_step)
-    } else if found.is_none() {
-        // Self-registration when the office allows it and the person types a new name with a password.
-        return self_register(c, username, input.password, wanted_token).await;
     } else {
-        return Err(wrong());
+        let hash = found.as_ref().and_then(|f| f.1.clone());
+        let password = input.password.clone();
+        let right =
+            tokio::task::spawn_blocking(move || auth::verify_password(&password, hash.as_deref()))
+                .await
+                .map_err(Error::internal)?;
+        let includes_local = matches!(method, "local" | "both" | "all");
+        // Only a local account signs in with a local password. Outside accounts never do.
+        let local_id = found
+            .as_ref()
+            .filter(|f| includes_local && right && f.2 && f.4 == "local")
+            .map(|f| f.0);
+        // Another way of signing in (LDAP) may check the name and password.
+        let mut outside: Option<i64> = None;
+        if let Some(check) = c.app.registry().login_check {
+            match check(
+                c.app.clone(),
+                username.clone(),
+                input.password.clone(),
+                local_id,
+                local_id.is_some(),
+            )
+            .await?
+            {
+                crate::registry::LoginCheck::NotHandled => {}
+                crate::registry::LoginCheck::Refused => return Err(wrong()),
+                crate::registry::LoginCheck::Verified(id) => outside = Some(id),
+            }
+        }
+        if let Some(id) = outside {
+            let state: Option<(bool, bool)> = c
+                .read(move |r| {
+                    Ok(r.query_row(
+                        "SELECT is_active, two_factor_enabled FROM users WHERE id = ?1",
+                        [id],
+                        |x| Ok((x.get(0)?, x.get(1)?)),
+                    )
+                    .optional()?)
+                })
+                .await?;
+            let Some((active, two_step)) = state else {
+                return Err(wrong());
+            };
+            if !active {
+                return Err(wrong());
+            }
+            (id, two_step)
+        } else if let Some(id) = local_id {
+            let two_step = found.as_ref().is_some_and(|f| f.3);
+            (id, two_step)
+        } else if found.is_none() && includes_local {
+            // Self-registration when the office allows it and the person types a new name with a password.
+            return self_register(c, username, input.password, wanted_token).await;
+        } else {
+            return Err(wrong());
+        }
     };
     if two_step {
         let Some(code) = input
@@ -870,6 +1024,12 @@ async fn login(c: Ctx, headers: HeaderMap, Json(input): Json<Login>) -> Result<R
         .app
         .write_as(actor, move |tx| {
             tx.execute("DELETE FROM core_login_attempts WHERE id = ?1", [attempt])?;
+            if let Some(hash) = &initial_admin_hash {
+                tx.execute(
+                    "UPDATE users SET password_hash = ?1 WHERE id = ?2",
+                    rusqlite::params![hash, id],
+                )?;
+            }
             tx.log(Change::new("login", "user", id, username_for_log))?;
             let session = auth::create_session(tx, id, remember)?;
             let api_token = if wanted_token {

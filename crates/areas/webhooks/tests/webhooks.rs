@@ -714,8 +714,9 @@ async fn a_wrong_input_is_refused() {
 async fn a_person_sees_and_changes_only_own_webhooks() {
     let app = app().await;
     let admin = app.admin().await;
-    let member = app.member().await;
-    let other = app.member().await;
+    // Webhooks through the browser need `manage_webhooks`; both people have it for their own rows.
+    let member = app.with_permissions(&["manage_webhooks"]).await;
+    let other = app.with_permissions(&["manage_webhooks"]).await;
 
     let (admin_id, _, _) = create_webhook(
         &admin,

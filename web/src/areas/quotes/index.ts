@@ -1,5 +1,6 @@
 import { msg } from "../../kit/t.ts";
 import type { Area } from "../../kit/area.ts";
+import { withPortal } from "../portal/parts.tsx";
 
 const module = "quotes";
 const portalModule = "client_portal";
@@ -13,8 +14,12 @@ export const routes: Area["routes"] = [
   { path: "/quotes/:id", module, sample: "/quotes/1", load: () => import("./Detail.tsx") },
   { path: "/quotes/:id/edit", module, permission: "edit_quotes", sample: "/quotes/1/edit", load: () => import("./Edit.tsx") },
   { path: "/quotes/:id/accept", module, permission: "accept_quotes", sample: "/quotes/2/accept", load: () => import("./Accept.tsx") },
-  { path: "/client-portal/quotes", module: portalModule, load: () => import("./PortalList.tsx") },
-  { path: "/client-portal/quotes/:id", module: portalModule, sample: "/client-portal/quotes/2", load: () => import("./PortalDetail.tsx") },
+];
+
+// Client quote pages live outside the office frame, inside the portal layout.
+export const publicRoutes: Area["publicRoutes"] = [
+  { path: "/client-portal/quotes", module: portalModule, load: withPortal(() => import("./PortalList.tsx")) },
+  { path: "/client-portal/quotes/:id", module: portalModule, sample: "/client-portal/quotes/2", load: withPortal(() => import("./PortalDetail.tsx")) },
 ];
 
 export const menu: Area["menu"] = [
