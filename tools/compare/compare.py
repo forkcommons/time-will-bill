@@ -338,7 +338,19 @@ def known_match(known_rows, scenario, path, old_value, new_value):
     return None
 
 
+PORT_TAKEN = ("Only one usage of each socket address", "Address already in use")
+
+
 def run_new(twb: str, scenario_path: str, new_out: str, keep_new: bool = False):
+    """run_new_once, again when another program took the free port before twb could open it."""
+    for _ in range(4):
+        result = run_new_once(twb, scenario_path, new_out, keep_new)
+        if result["ok"] or not any(text in result["log"] for text in PORT_TAKEN):
+            break
+    return result
+
+
+def run_new_once(twb: str, scenario_path: str, new_out: str, keep_new: bool = False):
     """Start twb on an empty temp data folder and a free port, set it up, run new.py,
     stop it by its PID and remove the folder."""
     data_dir = tempfile.mkdtemp(prefix="twb_compare_new_")

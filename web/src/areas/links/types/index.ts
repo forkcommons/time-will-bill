@@ -12,7 +12,6 @@ export type { IntegrationSyncError } from "./IntegrationSyncError.ts";
 export type { PayrollPushResult } from "./PayrollPushResult.ts";
 export type { PayrollSyncLog } from "./PayrollSyncLog.ts";
 export type { PayrollTemplate } from "./PayrollTemplate.ts";
-export type { PendingActivity } from "./PendingActivity.ts";
 export type { ProviderSummary } from "./ProviderSummary.ts";
 export type { SyncResult } from "./SyncResult.ts";
 export type { TestResult } from "./TestResult.ts";

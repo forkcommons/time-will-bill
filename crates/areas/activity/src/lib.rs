@@ -86,6 +86,7 @@ twb_core::export_types!(
     store::UserActivity,
     store::ActivityStats,
     store::TimelineEntry,
+    store::PendingActivity,
     store::AuditUserChoice,
     api::ActivityChoices,
     api::TimelineReply,

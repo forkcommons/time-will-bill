@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, Badge, Button, Card, Data, DateText, EmptyState, ErrorBox, Facts, LinkButton, Loading, PageHead, Row, Stack, t, useToast } from "../../kit";
 import { integrationsApi } from "./parts.tsx";
-import type { PendingActivity } from "./types/index.ts";
+import type { PendingActivity } from "../activity/types/index.ts";
 
 export default function ActivityWatchInbox() {
   const client = useQueryClient();

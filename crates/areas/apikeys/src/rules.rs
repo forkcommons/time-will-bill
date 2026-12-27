@@ -136,12 +136,9 @@ pub fn cap_scopes_for_user(user: &User, raw: &str) -> String {
 }
 
 /// `scopes_allowed_for_token_owner`: checks the list and returns what may be stored.
-/// Only an administrator may give an administrative scope.
-pub fn scopes_allowed_for_token_owner(
-    actor_is_admin: bool,
-    target: &User,
-    raw: &str,
-) -> Result<String> {
+/// Only an administrator may give an administrative scope, and a person who is not an
+/// administrator may never make a key for an administrator.
+pub fn scopes_allowed_for_token_owner(actor: &User, target: &User, raw: &str) -> Result<String> {
     let (valid, invalid) = validate_scopes(raw);
     if !valid {
         return Err(Error::field(
@@ -153,7 +150,7 @@ pub fn scopes_allowed_for_token_owner(
     if parts.is_empty() {
         return Err(Error::field("scopes", "At least one scope is required"));
     }
-    if !actor_is_admin
+    if !actor.is_admin
         && parts
             .iter()
             .any(|s| s == "admin:all" || s == "*" || s.starts_with("admin:"))
@@ -162,6 +159,9 @@ pub fn scopes_allowed_for_token_owner(
             "scopes",
             "Only admins can create tokens with admin scopes",
         ));
+    }
+    if !actor.is_admin && target.is_admin {
+        return Err(Error::forbidden());
     }
     let capped = cap_scopes_for_user(target, raw);
     if capped.is_empty() {

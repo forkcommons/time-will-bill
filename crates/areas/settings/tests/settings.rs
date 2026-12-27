@@ -1041,3 +1041,56 @@ async fn the_remaining_settings_pages_keep_their_values() {
         .await;
     assert_eq!(bad.status, 400);
 }
+
+#[tokio::test]
+async fn email_threads_are_kept_once_and_move_to_the_newest_message() {
+    let app = app().await;
+    let first_at = twb_core::Instant::parse("2026-03-04T09:00:00Z").expect("instant");
+    let newer_at = twb_core::Instant::parse("2026-03-04T10:00:00Z").expect("instant");
+    let (id, created, same_id, created_again) = app
+        .write(move |tx| {
+            let input = || twb_settings::store::EmailThreadInput {
+                provider: "gmail".to_owned(),
+                external_thread_id: "T1".to_owned(),
+                subject: Some("Hello".to_owned()),
+                snippet: Some("First".to_owned()),
+                participants: vec!["client@example.test".to_owned()],
+                client_id: None,
+                lead_id: None,
+                deal_id: None,
+            };
+            let (id, created) = twb_settings::store::upsert_email_thread(tx, input())?;
+            let mut changed = input();
+            changed.subject = Some("Hello again".to_owned());
+            changed.snippet = None;
+            let (same, created_again) = twb_settings::store::upsert_email_thread(tx, changed)?;
+            Ok((id, created, same, created_again))
+        })
+        .await;
+    assert_eq!(id, same_id);
+    assert!(created);
+    assert!(!created_again);
+    app.write(move |tx| {
+        twb_settings::store::set_email_thread_last_message(tx, id, Some(first_at), first_at)?;
+        twb_settings::store::set_email_thread_last_message(tx, id, Some(newer_at), newer_at)?;
+        // An older message does not move it back.
+        twb_settings::store::set_email_thread_last_message(tx, id, Some(first_at), newer_at)
+    })
+    .await;
+    let (subject, participants, last): (Option<String>, Option<String>, Option<String>) = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT subject, participants, last_message_at FROM email_threads WHERE id = ?1",
+                [id],
+                |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?)),
+            )?)
+        })
+        .await;
+    assert_eq!(subject.as_deref(), Some("Hello again"));
+    assert!(
+        participants
+            .unwrap_or_default()
+            .contains("client@example.test")
+    );
+    assert_eq!(last, Some(newer_at.to_string()));
+}

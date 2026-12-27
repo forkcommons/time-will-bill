@@ -304,11 +304,19 @@ fn check_client(
 pub async fn authorize_get(
     c: Ctx,
     headers: HeaderMap,
+    uri: twb_core::axum::http::Uri,
     twb_core::Query(query): twb_core::Query<HashMap<String, String>>,
 ) -> Result<Response> {
     let Some(user) = c.user().ok() else {
         if wants_html(&headers) {
-            return redirect_found("/sign-in");
+            // After sign-in the person comes back to this consent address.
+            let target = uri
+                .path_and_query()
+                .map(|p| p.as_str().to_owned())
+                .filter(|p| p.starts_with("/oauth/authorize"))
+                .unwrap_or_else(|| "/oauth/authorize".to_owned());
+            let location = append_query("/sign-in", &[("next", target)]);
+            return redirect_found(&location);
         }
         return Err(Error::unauthorized());
     };

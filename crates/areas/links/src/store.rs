@@ -67,6 +67,7 @@ pub const HIDDEN_CONFIG_KEYS: &[&str] = &[
     "oauth_state",
     "oauth_state_timestamp",
     "last_scheduled_sync_at",
+    "last_daily_summary_date",
     "last_export_path",
     "last_export_content",
 ];

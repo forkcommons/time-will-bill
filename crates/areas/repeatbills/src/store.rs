@@ -614,10 +614,7 @@ pub fn deactivate(tx: &Tx, user: &User, id: i64) -> Result<RecurringInvoice> {
 pub fn delete(tx: &Tx, user: &User, id: i64) -> Result<()> {
     let old = visible(tx, user, id)?;
     // Old delete unlinked the bills it made (the old relationship set the foreign key to null).
-    tx.execute(
-        "UPDATE invoices SET recurring_invoice_id = NULL WHERE recurring_invoice_id = ?1",
-        [id],
-    )?;
+    twb_bills::import::clear_recurring_link(tx, id)?;
     tx.execute("DELETE FROM recurring_invoices WHERE id = ?1", [id])?;
     tx.log(Change::deleted("recurring_invoice", id, &old.name).before(&old))?;
     tx.event_for(

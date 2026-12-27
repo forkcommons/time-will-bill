@@ -526,3 +526,97 @@ async fn another_persons_credit_note_is_not_found_and_prices_are_hidden() {
         mine.json
     );
 }
+
+#[tokio::test]
+async fn an_imported_credit_note_writes_a_log_and_changes_nothing_else() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let admin_id = admin.user_id;
+    let invoice = sent_bill(
+        &admin,
+        json!({
+            "client_id": 1,
+            "tax_rate": "0",
+            "lines": [{ "description": "Work", "quantity": "1", "unit_price": "100" }],
+        }),
+    )
+    .await;
+    let events_before = app.events().await.len();
+    let note = app
+        .write(move |tx| {
+            let fifty = twb_core::Dec4::parse("50").expect("50");
+            twb_credits::import::import_credit_note(
+                tx,
+                &twb_credits::import::ImportCreditNote {
+                    invoice_id: invoice,
+                    credit_number: "IMP-1".into(),
+                    amount: fifty,
+                    reason: Some("Imported".into()),
+                    created_by: admin_id,
+                    status: Some("issued".into()),
+                    issue_date: None,
+                    currency_code: "EUR".into(),
+                    subtotal: fifty,
+                    tax_amount: twb_core::Dec4::ZERO,
+                    tax2_amount: twb_core::Dec4::ZERO,
+                    total_amount: fifty,
+                    tax_rate: twb_core::Dec4::ZERO,
+                    tax2_rate: None,
+                    tax2_compound: false,
+                    vat_category: None,
+                    notes: None,
+                    created_at: None,
+                    description: Some("Loaded from a test".into()),
+                    items: vec![twb_credits::import::ImportCreditItem {
+                        description: "Work".into(),
+                        quantity: twb_core::Dec4::from_int(1).expect("1"),
+                        unit_price: fifty,
+                        total_amount: fifty,
+                        tax_rate: Some(twb_core::Dec4::ZERO),
+                        tax2_applies: true,
+                        vat_category: None,
+                        discount_percent: twb_core::Dec4::ZERO,
+                        discount_amount: twb_core::Dec4::ZERO,
+                        position: 0,
+                        invoice_item_id: None,
+                        created_at: None,
+                    }],
+                },
+            )
+        })
+        .await;
+    assert_eq!(note.credit_number, "IMP-1");
+    assert_eq!(note.status, "issued");
+    let status: String = app
+        .read(move |r| {
+            r.query_row(
+                "SELECT status FROM invoices WHERE id = ?1",
+                [invoice],
+                |x| x.get::<_, String>(0),
+            )
+            .map_err(Into::into)
+        })
+        .await;
+    assert_eq!(
+        status, "sent",
+        "an imported credit note does not cancel the bill"
+    );
+    let events = app.events().await;
+    assert!(
+        events[events_before..]
+            .iter()
+            .all(|(name, _)| name != "credit_note.created"),
+        "import mode writes no event"
+    );
+    let logged: i64 = app
+        .read(move |r| {
+            r.query_row(
+                "SELECT count(*) FROM audit_logs WHERE entity_type = 'credit_note' AND change_description = 'Loaded from a test'",
+                [],
+                |x| x.get(0),
+            )
+            .map_err(Into::into)
+        })
+        .await;
+    assert_eq!(logged, 1, "the import logs its change");
+}

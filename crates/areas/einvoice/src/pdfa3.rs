@@ -174,11 +174,21 @@ pub fn facturx_pdfa_extension_schema_xml() -> String {
     )
 }
 
-/// Return the Factur-X XMP RDF description block.
-pub fn facturx_rdf_description() -> String {
+/// Return the Factur-X XMP RDF description block for a profile name (`EN 16931` when unknown).
+pub fn facturx_rdf_description_with(conformance_level: &str) -> String {
+    let level = if conformance_level.trim().is_empty() {
+        "EN 16931"
+    } else {
+        conformance_level.trim()
+    };
     format!(
-        r#"<rdf:Description rdf:about="" xmlns:fx="{FACTURX_XMP_NS}"><fx:DocumentType>INVOICE</fx:DocumentType><fx:DocumentFileName>{FACTURX_EMBEDDED_FILENAME}</fx:DocumentFileName><fx:Version>1.0</fx:Version><fx:ConformanceLevel>EN 16931</fx:ConformanceLevel></rdf:Description>"#
+        r#"<rdf:Description rdf:about="" xmlns:fx="{FACTURX_XMP_NS}"><fx:DocumentType>INVOICE</fx:DocumentType><fx:DocumentFileName>{FACTURX_EMBEDDED_FILENAME}</fx:DocumentFileName><fx:Version>1.0</fx:Version><fx:ConformanceLevel>{level}</fx:ConformanceLevel></rdf:Description>"#
     )
+}
+
+/// Return the Factur-X XMP RDF description block of the EN 16931 profile.
+pub fn facturx_rdf_description() -> String {
+    facturx_rdf_description_with("EN 16931")
 }
 
 /// Return PDF/A identification RDF description.
