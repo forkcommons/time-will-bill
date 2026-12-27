@@ -14,6 +14,7 @@ use twb_core::{Area, Need};
 
 pub fn area() -> Area {
     Area::new("ai")
+        .ai(llm::hook())
         .settings_page(
             "ai",
             &[

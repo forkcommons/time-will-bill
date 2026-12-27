@@ -1,11 +1,9 @@
-//! The AI helper chat of the old `app/services/llm_service.py`: settings, context, the call to the
-//! provider and the proposed actions it reads from the reply.
-
-use std::time::{Duration, Instant as StdInstant};
+//! The AI helper chat of the old `app/services/llm_service.py`: the context of this person, the
+//! messages and the proposed actions. The provider call is the shared AI helper of the `ai` area,
+//! reached through the registry (`twb_core::registry::AiHook`).
 
 use serde_json::{Value, json};
-use twb_core::axum::http::StatusCode;
-use twb_core::http::Request;
+use twb_core::registry::AiPrompt;
 use twb_core::rusqlite::params;
 use twb_core::{Ctx, Dec4, Error, Reader, Result, User};
 
@@ -41,242 +39,6 @@ type RecentRow = (
 );
 type SuggestionGroup = ((Option<i64>, Option<i64>), i64, i64, String, Option<String>);
 type ActiveTaskRow = (i64, i64, String, Option<String>, i64, String, String);
-
-struct Preset {
-    name: &'static str,
-    base_url: &'static str,
-    default_model: &'static str,
-    requires_key: bool,
-    chat_path: &'static str,
-    sdk: bool,
-}
-
-const PRESETS: &[Preset] = &[
-    Preset {
-        name: "ollama",
-        base_url: "http://127.0.0.1:11434",
-        default_model: "llama3.1",
-        requires_key: false,
-        chat_path: "/v1/chat/completions",
-        sdk: false,
-    },
-    Preset {
-        name: "openai",
-        base_url: "https://api.openai.com",
-        default_model: "gpt-4o-mini",
-        requires_key: true,
-        chat_path: "/v1/chat/completions",
-        sdk: false,
-    },
-    Preset {
-        name: "anthropic",
-        base_url: "https://api.anthropic.com",
-        default_model: "claude-sonnet-4-5",
-        requires_key: true,
-        chat_path: "/v1/chat/completions",
-        sdk: false,
-    },
-    Preset {
-        name: "gemini",
-        base_url: "https://generativelanguage.googleapis.com/v1beta/openai",
-        default_model: "gemini-2.0-flash",
-        requires_key: true,
-        chat_path: "/chat/completions",
-        sdk: false,
-    },
-    Preset {
-        name: "orcarouter",
-        base_url: "https://api.orcarouter.ai",
-        default_model: "auto",
-        requires_key: true,
-        chat_path: "/v1/chat/completions",
-        sdk: false,
-    },
-    Preset {
-        name: "atlascloud",
-        base_url: "https://api.atlascloud.ai",
-        default_model: "deepseek-ai/deepseek-v4.1-flash",
-        requires_key: true,
-        chat_path: "/v1/chat/completions",
-        sdk: false,
-    },
-    Preset {
-        name: "litellm",
-        base_url: "",
-        default_model: "",
-        requires_key: false,
-        chat_path: "/v1/chat/completions",
-        sdk: true,
-    },
-    Preset {
-        name: "openai_compatible",
-        base_url: "",
-        default_model: "",
-        requires_key: true,
-        chat_path: "/v1/chat/completions",
-        sdk: false,
-    },
-];
-
-fn preset(name: &str) -> &'static Preset {
-    PRESETS
-        .iter()
-        .find(|p| p.name == name)
-        .unwrap_or(&PRESETS[7])
-}
-
-pub struct AiConfig {
-    pub enabled: bool,
-    provider: String,
-    base_url: String,
-    model: String,
-    api_key: String,
-    timeout_seconds: u64,
-    context_limit: i64,
-    system_prompt: String,
-    routing_strategy: String,
-    requires_key: bool,
-    chat_path: &'static str,
-    sdk: bool,
-}
-
-impl AiConfig {
-    pub fn public_dict(&self) -> Value {
-        json!({
-            "enabled": self.enabled,
-            "provider": self.provider,
-            "base_url": self.base_url,
-            "model": self.model,
-            "api_key_set": !self.api_key.is_empty(),
-            "timeout_seconds": self.timeout_seconds,
-            "context_limit": self.context_limit,
-            "routing_strategy": if self.routing_strategy.is_empty() { Value::Null } else { json!(self.routing_strategy) },
-        })
-    }
-}
-
-fn config(r: &Reader) -> Result<AiConfig> {
-    let enabled: bool = r.setting("ai_enabled")?;
-    let mut provider: String = r.setting("ai_provider")?;
-    provider = provider.trim().to_ascii_lowercase();
-    if provider.is_empty() {
-        provider = "ollama".to_owned();
-    }
-    if provider == "custom" {
-        provider = "openai_compatible".to_owned();
-    }
-    if !PRESETS.iter().any(|p| p.name == provider) {
-        provider = "ollama".to_owned();
-    }
-    let p = preset(&provider);
-    let stored_base: String = r.setting("ai_base_url")?;
-    let base_url = {
-        let stored = stored_base.trim().trim_end_matches('/').to_owned();
-        if stored.is_empty() {
-            p.base_url.trim_end_matches('/').to_owned()
-        } else {
-            stored
-        }
-    };
-    let stored_model: String = r.setting("ai_model")?;
-    let model = {
-        let stored = stored_model.trim().to_owned();
-        if stored.is_empty() {
-            p.default_model.to_owned()
-        } else {
-            stored
-        }
-    };
-    let api_key = r.secret_setting("ai_api_key")?.trim().to_owned();
-    let timeout_seconds = r.setting::<i64>("ai_timeout_seconds")?.max(1) as u64;
-    let context_limit = r.setting::<i64>("ai_context_limit")?.max(5);
-    let system_prompt: String = r.setting("ai_system_prompt")?;
-    let routing: String = r.setting("ai_routing_strategy")?;
-    let routing_strategy = {
-        let lower = routing.trim().to_ascii_lowercase();
-        if matches!(lower.as_str(), "cost" | "quality" | "balanced") {
-            lower
-        } else {
-            String::new()
-        }
-    };
-    Ok(AiConfig {
-        enabled,
-        provider,
-        base_url,
-        model,
-        api_key,
-        timeout_seconds,
-        context_limit,
-        system_prompt: system_prompt.trim().to_owned(),
-        routing_strategy,
-        requires_key: p.requires_key,
-        chat_path: p.chat_path,
-        sdk: p.sdk,
-    })
-}
-
-#[derive(Debug)]
-pub(crate) struct AiError {
-    status: StatusCode,
-    code: &'static str,
-    message: &'static str,
-}
-
-impl AiError {
-    fn into_error(self) -> Error {
-        Error::new(self.status, self.code, self.message)
-            .with("success", false)
-            .with("message", self.message)
-            .with("error_code", self.code)
-    }
-}
-
-fn check_ready(cfg: &AiConfig) -> std::result::Result<(), AiError> {
-    if !cfg.enabled {
-        return Err(AiError {
-            status: StatusCode::SERVICE_UNAVAILABLE,
-            code: "ai_disabled",
-            message: "AI helper is disabled.",
-        });
-    }
-    if cfg.model.is_empty() || (cfg.base_url.is_empty() && !cfg.sdk) {
-        return Err(AiError {
-            status: StatusCode::BAD_REQUEST,
-            code: "ai_not_configured",
-            message: "AI helper is not fully configured.",
-        });
-    }
-    if cfg.requires_key && cfg.api_key.is_empty() {
-        return Err(AiError {
-            status: StatusCode::BAD_REQUEST,
-            code: "ai_missing_api_key",
-            message: "Hosted AI provider requires an API key.",
-        });
-    }
-    Ok(())
-}
-
-/// The old `chat_completions_url`.
-pub(crate) fn chat_completions_url(
-    cfg_base: &str,
-    cfg_path: &str,
-) -> std::result::Result<String, AiError> {
-    let base = cfg_base.trim_end_matches('/');
-    if base.is_empty() {
-        return Err(AiError {
-            status: StatusCode::BAD_REQUEST,
-            code: "ai_not_configured",
-            message: "AI helper is not fully configured.",
-        });
-    }
-    let path = if cfg_path.starts_with("/v1/") && base.ends_with("/v1") {
-        &cfg_path[3..]
-    } else {
-        cfg_path
-    };
-    Ok(format!("{base}{path}"))
-}
 
 fn dec_hours(seconds: i64) -> Dec4 {
     Dec4::hours_from_seconds(seconds)
@@ -623,14 +385,14 @@ fn context_preview(context: &Value) -> Value {
 }
 
 fn build_messages(
-    cfg: &AiConfig,
+    system_prompt: &str,
     prompt: &str,
     context: &Value,
     history: &Value,
 ) -> Result<Vec<Value>> {
     let instructions = format!(
         "{}\n\nUse only the Time Will Bill context provided. If suggesting a write action, include a short explanation and a JSON block like {{\"actions\":[{{\"type\":\"create_time_entry\",\"label\":\"...\",\"payload\":{{...}}}}]}}. Supported action types are create_time_entry, start_timer, and summary. Never claim an action was executed.",
-        cfg.system_prompt
+        system_prompt
     );
     let mut messages = vec![
         json!({"role": "system", "content": instructions}),
@@ -697,120 +459,82 @@ fn extract_actions(content: &str) -> Vec<Value> {
     Vec::new()
 }
 
-async fn chat_completion(
-    c: &Ctx,
-    cfg: &AiConfig,
-    messages: &[Value],
-    max_tokens: i64,
-) -> std::result::Result<String, AiError> {
-    if cfg.sdk {
-        return Err(AiError {
-            status: StatusCode::SERVICE_UNAVAILABLE,
-            code: "ai_not_configured",
-            message: "The LiteLLM provider needs the litellm package installed on the server.",
-        });
-    }
-    let url = chat_completions_url(&cfg.base_url, cfg.chat_path)?;
-    let payload = json!({
-        "model": cfg.model,
-        "messages": messages,
-        "temperature": 0.2,
-        "max_tokens": max_tokens,
-    });
-    let mut request = Request::post(&url).json(&payload).map_err(|_| AiError {
-        status: StatusCode::BAD_GATEWAY,
-        code: "ai_invalid_response",
-        message: "AI provider returned an invalid response.",
-    })?;
-    request = request.header("accept", "application/json");
-    if cfg.requires_key && !cfg.api_key.is_empty() {
-        request = request.header("authorization", format!("Bearer {}", cfg.api_key));
-    }
-    if cfg.provider == "orcarouter" && !cfg.routing_strategy.is_empty() {
-        request = request.header("x-routing-strategy", cfg.routing_strategy.clone());
-    }
-    if cfg.provider == "anthropic" && !cfg.api_key.is_empty() {
-        request = request.header("anthropic-version", "2023-06-01");
-    }
-    request.timeout = Some(Duration::from_secs(cfg.timeout_seconds));
-    let started = StdInstant::now();
-    let reply = match c.app.send(request).await {
-        Ok(reply) => reply,
-        Err(_) => {
-            if started.elapsed() >= Duration::from_secs(cfg.timeout_seconds) {
-                return Err(AiError {
-                    status: StatusCode::GATEWAY_TIMEOUT,
-                    code: "ai_timeout",
-                    message: "AI provider timed out.",
-                });
-            }
-            return Err(AiError {
-                status: StatusCode::BAD_GATEWAY,
-                code: "ai_unreachable",
-                message: "AI provider is not reachable.",
-            });
-        }
-    };
-    if !reply.ok() {
-        let status = StatusCode::from_u16(reply.status).unwrap_or(StatusCode::BAD_GATEWAY);
-        return Err(AiError {
-            status,
-            code: "ai_provider_error",
-            message: "AI provider rejected the request.",
-        });
-    }
-    let data: Value = match reply.json() {
-        Ok(value) => value,
-        Err(_) => {
-            return Err(AiError {
-                status: StatusCode::BAD_GATEWAY,
-                code: "ai_invalid_response",
-                message: "AI provider returned an invalid response.",
-            });
-        }
-    };
-    let content = data["choices"][0]["message"]["content"]
-        .as_str()
-        .unwrap_or("")
-        .trim()
-        .to_owned();
-    Ok(content)
-}
-
 /// `LLMService.chat`: ask the configured model with the context of this person.
-pub async fn chat(
-    c: &Ctx,
-    user: &User,
-    prompt: &str,
-    history: &Value,
-) -> std::result::Result<Value, Error> {
-    let cfg = c.read(config).await?;
-    check_ready(&cfg).map_err(AiError::into_error)?;
+pub async fn chat(c: &Ctx, user: &User, prompt: &str, history: &Value) -> Result<Value> {
+    let Some(hook) = c.app.registry().ai().cloned() else {
+        return Err(ai_unavailable("ai_not_configured"));
+    };
     let prompt = prompt.trim();
+    let (system_prompt, context_limit, provider) = c
+        .read(move |r| {
+            (hook.check_ready)(r)?;
+            let system_prompt = (hook.system_prompt)(r)?;
+            let context_limit = (hook.context_limit)(r)?;
+            let provider = (hook.public_dict)(r)?;
+            Ok((system_prompt, context_limit, provider))
+        })
+        .await?;
     if prompt.is_empty() {
         return Err(Error::field("prompt", "Prompt is required."));
     }
-    let (context, preview) = {
-        let cfg_limit = cfg.context_limit;
-        let user_clone = user.clone();
-        c.read(move |r| {
-            let context = build_context(r, &user_clone, cfg_limit)?;
+    let user_clone = user.clone();
+    let (context, preview) = c
+        .read(move |r| {
+            let context = build_context(r, &user_clone, context_limit)?;
             let preview = context_preview(&context);
             Ok((context, preview))
         })
-        .await?
+        .await?;
+    let messages = build_messages(&system_prompt, prompt, &context, history)?;
+    let content = match (hook.complete)(
+        c.app.clone(),
+        AiPrompt {
+            messages: Value::Array(messages),
+            max_tokens: 700,
+        },
+    )
+    .await
+    {
+        Ok(content) => content.trim().to_owned(),
+        // The old chat door named a private address refusal "provider not reachable".
+        Err(e) if e.code == "private_address" => return Err(ai_unavailable("ai_unreachable")),
+        Err(e) => return Err(e),
     };
-    let messages = build_messages(&cfg, prompt, &context, history)?;
-    let content = chat_completion(c, &cfg, &messages, 700)
-        .await
-        .map_err(AiError::into_error)?;
     let actions = extract_actions(&content);
     Ok(json!({
         "reply": content,
         "actions": actions,
         "context_preview": preview,
-        "provider": cfg.public_dict(),
+        "provider": provider,
     }))
+}
+
+fn chat_error(
+    status: twb_core::axum::http::StatusCode,
+    code: &'static str,
+    message: &str,
+) -> Error {
+    Error::new(status, code, message)
+        .with("success", false)
+        .with("message", message)
+        .with("error_code", code)
+}
+
+fn ai_unavailable(code: &'static str) -> Error {
+    let message = match code {
+        "ai_disabled" => "AI helper is disabled.",
+        "ai_missing_api_key" => "Hosted AI provider requires an API key.",
+        "ai_unreachable" => "AI provider is not reachable.",
+        _ => "AI helper is not fully configured.",
+    };
+    let status = if code == "ai_disabled" {
+        twb_core::axum::http::StatusCode::SERVICE_UNAVAILABLE
+    } else if code == "ai_unreachable" {
+        twb_core::axum::http::StatusCode::BAD_GATEWAY
+    } else {
+        twb_core::axum::http::StatusCode::BAD_REQUEST
+    };
+    chat_error(status, code, message)
 }
 
 /// The old `context_preview` helper is in the `ai` area; this exposes it for a test.
@@ -821,19 +545,6 @@ pub fn preview_of(context: &Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_chat_address_does_not_double_v1() {
-        assert_eq!(
-            chat_completions_url("https://api.example.test", "/v1/chat/completions").unwrap(),
-            "https://api.example.test/v1/chat/completions"
-        );
-        assert_eq!(
-            chat_completions_url("https://api.example.test/v1", "/v1/chat/completions").unwrap(),
-            "https://api.example.test/v1/chat/completions"
-        );
-        assert!(chat_completions_url("", "/v1/chat/completions").is_err());
-    }
 
     #[test]
     fn actions_are_read_from_code_blocks() {

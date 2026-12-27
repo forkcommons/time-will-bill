@@ -820,29 +820,46 @@ pub async fn kiosk_login(c: Ctx, Json(input): Json<KioskLoginInput>) -> Result<R
         .await?;
     twb_core::tokio::time::sleep(delay).await;
     let name = username.clone();
-    let found: Option<(i64, Option<String>, bool, String)> = c
+    let found: Option<(i64, Option<String>, bool, String, bool)> = c
         .read(move |r| {
             let mut q = r.prepare(
-                "SELECT id, password_hash, is_active, role FROM users
-                 WHERE username = ?1 AND portal_only = 0",
+                "SELECT id, password_hash, is_active, role,
+                        EXISTS (SELECT 1 FROM user_roles ur JOIN roles ro ON ro.id = ur.role_id
+                                WHERE ur.user_id = users.id AND ro.name IN ('admin', 'super_admin'))
+                 FROM users WHERE username = ?1 AND portal_only = 0",
             )?;
             let mut rows = q.query_map([name], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
             })?;
             Ok(rows.next().transpose()?)
         })
         .await?;
-    let Some((id, hash, active, role)) = found.filter(|f| f.2) else {
+    let Some((id, hash, active, role, admin_role)) = found.filter(|f| f.2) else {
         return Err(wrong());
     };
     let _ = active;
-    let needs_password = kiosk_requires_password(&method);
+    // An administrator by any role (the old `role` column or an assigned admin role) must type
+    // their password, also when the office signs in without passwords (`auth_method` none) and
+    // has no password set yet.
+    let is_admin = role == "admin" || role == "super_admin" || admin_role;
+    let office_password = kiosk_requires_password(&method);
+    let needs_password = office_password || is_admin;
     if needs_password {
         let Some(hash) = hash else {
             return Err(Error::new(
                 StatusCode::UNAUTHORIZED,
                 "wrong_login",
-                "No password is set for this account. Please set a password in your profile first.",
+                if is_admin && !office_password {
+                    "Administrator accounts require a password before kiosk login."
+                } else {
+                    "No password is set for this account. Please set a password in your profile first."
+                },
             ));
         };
         let password = input.password.clone();
@@ -854,12 +871,6 @@ pub async fn kiosk_login(c: Ctx, Json(input): Json<KioskLoginInput>) -> Result<R
         if !right || input.password.is_empty() {
             return Err(wrong());
         }
-    } else if (role == "admin" || role == "super_admin") && hash.is_none() {
-        return Err(Error::new(
-            StatusCode::UNAUTHORIZED,
-            "wrong_login",
-            "Administrator accounts require a password before kiosk login.",
-        ));
     }
     let username_for_log = username.clone();
     let (user, token) = c

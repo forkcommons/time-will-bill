@@ -202,6 +202,9 @@ pub fn area() -> Area {
             30,
             store::deadline_check,
         ))
+        // Inside the project delete and copy transactions of the projects area.
+        .project_delete(store::delete_for_project)
+        .project_copy(store::copy_for_project)
 }
 
 twb_core::export_types!(

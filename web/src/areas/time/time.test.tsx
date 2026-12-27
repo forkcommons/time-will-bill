@@ -8,6 +8,7 @@ import { mock as frameMock } from "../frame/mock.ts";
 import TimesheetDay from "./TimesheetDay.tsx";
 import TimerPage from "./Timer.tsx";
 import TimerWidget from "./TimerWidget.tsx";
+import ManualPage from "./Manual.tsx";
 import { mock } from "./mock.ts";
 
 afterEach(() => {
@@ -23,11 +24,11 @@ const me = {
   settings: { currency: "EUR", timezone: "UTC" },
 } as unknown as Me;
 
-const show = (element: React.ReactNode, path = "/", pattern = "*", routes = mock()) => {
+const show = (element: React.ReactNode, path = "/", pattern = "*", routes = mock(), who: Me = me) => {
   vi.stubGlobal("fetch", mockFetch(routes));
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <MeContext.Provider value={me}>
+      <MeContext.Provider value={who}>
         <ToastProvider>
           <RouterProvider router={createMemoryRouter([{ path: pattern, element }], { initialEntries: [path] })} />
         </ToastProvider>
@@ -69,4 +70,35 @@ it("creates a new task from the day entry dialog", async () => {
   fireEvent.change(within(taskDialog).getByLabelText(/Task Name/), { target: { value: "Fresh task" } });
   fireEvent.click(within(taskDialog).getByRole("button", { name: "Create Task" }));
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Create Task" })).toBeNull());
+});
+
+
+const withAi = { ...me, settings: { ...me.settings, ai_enabled: "true" } } as unknown as Me;
+
+it("shows the AI suggestions on the timer screen and fills the form from one", async () => {
+  show(<TimerPage />, "/timer", "/timer", mock(), withAi);
+  expect(await screen.findByText("Suggested for you")).toBeTruthy();
+  fireEvent.click(await screen.findByRole("button", { name: /Lease review/ }));
+  await waitFor(() => expect((screen.getAllByLabelText("Project")[0] as HTMLSelectElement).value).toBe("2"));
+  expect((screen.getByLabelText("Notes") as HTMLTextAreaElement).value).toBe("Check the annexes");
+});
+
+it("shows the AI suggestions on the manual entry screen and fills the form from one", async () => {
+  show(<ManualPage />, "/timer/manual", "/timer/manual", mock(), withAi);
+  expect(await screen.findByText("Suggested for you")).toBeTruthy();
+  fireEvent.click(await screen.findByRole("button", { name: /Lease review/ }));
+  await waitFor(() => expect((screen.getByLabelText("Project") as HTMLSelectElement).value).toBe("2"));
+  expect((screen.getByLabelText("Notes") as HTMLTextAreaElement).value).toBe("Check the annexes");
+  expect((screen.getByLabelText("Billable") as HTMLInputElement).checked).toBe(true);
+});
+
+it("shows the budget warning after a saved entry takes the project over its budget", async () => {
+  show(<TimesheetDay />, "/timesheet", "/timesheet");
+  await screen.findByText("First pass through the annexes");
+  fireEvent.click(screen.getAllByRole("button", { name: "Track time" })[0]!);
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.change(within(dialog).getByLabelText("Project"), { target: { value: "2" } });
+  fireEvent.change(within(dialog).getByLabelText(/Hours/), { target: { value: "2" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Save entry" }));
+  expect(await screen.findByText(/85.0% of its budget/)).toBeTruthy();
 });

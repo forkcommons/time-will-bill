@@ -14,7 +14,7 @@ pub fn area() -> Area {
             r.get("/api/gantt/data", Need::signed_in(), api::gantt_data)
                 .get(
                     "/api/v1/gantt",
-                    Need::signed_in().token("read:projects"),
+                    Need::signed_in().token_any(&["read:projects", "read:tasks"]),
                     api::gantt_data,
                 )
         })

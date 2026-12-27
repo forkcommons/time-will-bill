@@ -12,6 +12,8 @@ async fn app() -> TestApp {
         twb_time::area(),
         twb_tasks::area(),
         twb_projects::area(),
+        // The `ai` area brings the shared AI helper that chat calls through the registry.
+        twb_ai::area(),
     ])
     .await
 }

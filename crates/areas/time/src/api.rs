@@ -35,6 +35,31 @@ fn with_notice(mut reply: Value, notice: Option<Value>) -> Value {
     reply
 }
 
+/// The budget warnings of the entry this person is about to save (from the budgets area). The
+/// time area shows them in its reply; the check runs before the entry is written, so the entry
+/// is not counted twice. A project the actor cannot open gives no warnings.
+fn budget_warnings(
+    tx: &Tx,
+    user: &User,
+    project_id: Option<i64>,
+    task_id: Option<i64>,
+    day: Date,
+    seconds: i64,
+) -> Result<Vec<twb_budgets::store::TimesheetWarning>> {
+    let Some(project_id) = project_id else {
+        return Ok(Vec::new());
+    };
+    if seconds <= 0 {
+        return Ok(Vec::new());
+    }
+    let hours = Dec4::hours_from_seconds(seconds)?;
+    match twb_budgets::store::timesheet_warnings(tx, user, project_id, task_id, day, hours) {
+        Ok(list) => Ok(list),
+        Err(e) if e.code == "not_found" => Ok(Vec::new()),
+        Err(e) => Err(e),
+    }
+}
+
 fn body_or_default<T: DeserializeOwned + Default>(bytes: &Bytes) -> Result<T> {
     let trimmed = bytes
         .iter()
@@ -1106,6 +1131,22 @@ pub async fn entry_create(
         .write(move |tx| {
             let owner_id = input.user_id.unwrap_or(actor_id);
             let times = resolve_times(tx, owner_id, &input)?;
+            let warn_day = times.start.date_in(owner_tz(tx, owner_id)?);
+            let break_seconds = input.break_seconds.unwrap_or(0).max(0);
+            let warn_seconds = match (times.duration, times.end) {
+                (Some(d), _) => d,
+                (None, Some(end)) => end.seconds_since(times.start) - break_seconds,
+                (None, None) => 0,
+            };
+            // The budget warnings of the entry that is about to be saved.
+            let warnings = budget_warnings(
+                tx,
+                &user,
+                input.project_id,
+                input.task_id,
+                warn_day,
+                warn_seconds,
+            )?;
             let mut new = NewEntry::new(times.start);
             new.user_id = input.user_id;
             new.project_id = input.project_id;
@@ -1127,10 +1168,10 @@ pub async fn entry_create(
             } else {
                 None
             };
-            Ok((entry, notice))
+            Ok((entry, notice, warnings))
         })
         .await;
-    let (entry, notice) = match entry_result {
+    let (entry, notice, warnings) = match entry_result {
         Ok(found) => found,
         Err(e) => {
             if let Some(key) = &idem_key {
@@ -1153,7 +1194,11 @@ pub async fn entry_create(
         }
     };
     let reply = with_notice(
-        json!({"message": "Time entry created successfully", "time_entry": entry}),
+        json!({
+            "message": "Time entry created successfully",
+            "time_entry": entry,
+            "warnings": warnings,
+        }),
         notice,
     );
     if let Some(key) = idem_key {
@@ -2211,6 +2256,7 @@ pub async fn timesheet_create_entry(
                 })?,
             };
             let (start, end) = timesheet::place_duration_entry(tx, user.id, day, seconds, None)?;
+            let warnings = budget_warnings(tx, &user, Some(project_id), task_id, day, seconds)?;
             let mut new = NewEntry::new(start);
             new.project_id = Some(project_id);
             new.task_id = task_id;
@@ -2232,6 +2278,7 @@ pub async fn timesheet_create_entry(
                     "day_total": view.day_total,
                     "week_seconds": view.week_seconds,
                     "week_total": view.week_total,
+                    "warnings": warnings,
                 }),
                 notice,
             ))

@@ -81,7 +81,7 @@ F14879,route:POST /api/chat/channels/{channel_id}/messages;test:twb-chat::slash_
 F14880,route:POST /api/chat/channels/{channel_id}/messages;test:twb-chat::slash_commands_change_topic_mute_invite_and_timer,/mute [hours]
 F14881,route:POST /api/chat/channels/{channel_id}/messages;test:twb-chat::slash_commands_change_topic_mute_invite_and_timer,/topic text
 F14882,route:POST /api/chat/channels/{channel_id}/messages;test:twb-chat::slash_commands_change_topic_mute_invite_and_timer,/tt start|stop|status|today; /task new in a project channel
-F14883,test:twb-chat::ai_chat_uses_settings_and_the_provider_reply,presets of the old llm_service; litellm SDK is not in the new program and returns ai_not_configured
+F14883,test:twb-chat::ai_chat_uses_settings_and_the_provider_reply,presets of the old llm_service; the provider call is the ai area's shared AI function through the registry; LiteLLM is an OpenAI-compatible address
 F14884,test:twb-chat::ai_chat_uses_settings_and_the_provider_reply,"model, messages, temperature, max_tokens"
 F14885,test:twb-chat::direct_messages_are_found_once_and_hidden_from_admins,peer of a direct channel
 F14886,event:chat.member.changed;test:twb-chat::channels_messages_and_access_follow_the_old_rules,"joined, left, added, removed, admin_changed"
@@ -179,7 +179,7 @@ F14977,test:twb-chat::channels_messages_and_access_follow_the_old_rules,"channel
 F14978,test:twb-chat::admin_can_change_member_admin_and_archived_channel_refuses_posts,members of an open channel only
 F14979,test:twb-chat::channels_messages_and_access_follow_the_old_rules,"member, or admin on public/private"
 F14980,test:twb-chat::ai_chat_uses_settings_and_the_provider_reply,"LLMService.chat with context, history and actions"
-F14981,test:twb-chat::the_chat_address_does_not_double_v1,base URL and /v1 not doubled
+F14981,test:twb-ai::the_chat_address_does_not_double_v1,base URL and /v1 not doubled (the shared AI function is in the ai area)
 F14982,route:POST /api/chat/channels;test:twb-chat::channels_messages_and_access_follow_the_old_rules,creator becomes admin
 F14983,route:POST /api/chat/group-dm;test:twb-chat::direct_messages_are_found_once_and_hidden_from_admins,
 F14984,test:twb-notes::mentions_skip_email_addresses_and_trim_punctuation,the mention rule of notes is called by chat

@@ -163,3 +163,22 @@ pub fn review_correction(
 ) -> Result<ReviewOutcome> {
     workday::review_correction(tx, correction_id, reviewer_id, approve, review_comment)
 }
+
+// ---------------------------------------------------------------------------
+// Attendance records cannot be deleted for good (old `IMMUTABLE_DELETE_MODELS`)
+// ---------------------------------------------------------------------------
+
+/// The old audit hook refused a hard delete of `DailyAttendanceRecord`.
+pub fn delete_day(tx: &Tx, id: i64) -> Result<()> {
+    workday::delete_day(tx, id)
+}
+
+/// The old audit hook refused a hard delete of `AttendanceWorkPeriod`.
+pub fn delete_work_period(tx: &Tx, id: i64) -> Result<()> {
+    workday::delete_work_period(tx, id)
+}
+
+/// The old audit hook refused a hard delete of `AttendanceBreak`.
+pub fn delete_break(tx: &Tx, id: i64) -> Result<()> {
+    workday::delete_break(tx, id)
+}

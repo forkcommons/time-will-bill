@@ -6624,6 +6624,7 @@ dependencies = [
  "tokio",
  "tracing",
  "ts-rs",
+ "twb-ai",
  "twb-core",
  "twb-notes",
  "twb-projects",
@@ -7203,9 +7204,12 @@ dependencies = [
  "serde_json",
  "tokio",
  "ts-rs",
+ "twb-ai",
+ "twb-budgets",
  "twb-core",
  "twb-prices",
  "twb-projects",
+ "twb-settings",
  "twb-tasks",
 ]
 
@@ -7261,6 +7265,7 @@ dependencies = [
  "ts-rs",
  "twb-core",
  "twb-prices",
+ "twb-tasks",
 ]
 
 [[package]]
@@ -7422,6 +7427,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "ts-rs",
+ "twb-chat",
  "twb-core",
 ]
 
@@ -7596,6 +7602,7 @@ dependencies = [
  "ts-rs",
  "twb-apikeys",
  "twb-approvals",
+ "twb-budgets",
  "twb-core",
  "twb-notes",
  "twb-pdf",

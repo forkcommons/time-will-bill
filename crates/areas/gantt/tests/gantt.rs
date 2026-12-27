@@ -256,3 +256,18 @@ async fn the_api_key_needs_read_projects() {
     assert_eq!(app.anonymous().get("/api/v1/gantt").await.status, 401);
     assert_eq!(app.anonymous().get("/api/gantt/data").await.status, 401);
 }
+
+#[tokio::test]
+async fn the_gantt_key_door_takes_read_projects_or_read_tasks() {
+    let app = TestApp::new(vec![twb_gantt::area()]).await;
+    let admin = app.admin().await;
+    let ann = app.member().await;
+    world(&app, admin.user_id, ann.user_id).await;
+    // The old route `@require_api_token(("read:projects", "read:tasks"))`: either scope opens it.
+    let tasks = app.api_key(&admin, &["read:tasks"]).await;
+    let both = app.api_key(&admin, &["read:tasks", "read:projects"]).await;
+    let other = app.api_key(&admin, &["read:users"]).await;
+    assert_eq!(tasks.get("/api/v1/gantt").await.status, 200);
+    assert_eq!(both.get("/api/v1/gantt").await.status, 200);
+    assert_eq!(other.get("/api/v1/gantt").await.status, 403);
+}
