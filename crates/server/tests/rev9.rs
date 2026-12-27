@@ -332,6 +332,13 @@ async fn sign_in_without_passwords_never_signs_in_a_hidden_portal_account() {
         )
         .await;
     assert_eq!(kiosk.status, 401, "{}", kiosk.json);
+    // The same kiosk door lets a person without the portal role in.
+    let name = app.member().await.username.clone();
+    let control = app
+        .anonymous()
+        .post("/api/v1/kiosk/login", json!({ "username": name }))
+        .await;
+    assert_eq!(control.status, 200, "{}", control.json);
 }
 
 #[tokio::test]
@@ -358,4 +365,21 @@ async fn sign_in_without_passwords_refuses_a_portal_role_at_the_portal_door() {
         )
         .await;
     assert_eq!(login.status, 401, "{}", login.json);
+    // The same set-up with another role signs in.
+    app.write(|tx| {
+        tx.execute(
+            "UPDATE users SET role = 'user' WHERE username = 'hidden'",
+            [],
+        )?;
+        Ok(())
+    })
+    .await;
+    let control = app
+        .anonymous()
+        .post(
+            "/api/v1/client-portal/login",
+            json!({"username": "hidden", "password": "anything"}),
+        )
+        .await;
+    assert_eq!(control.status, 200, "{}", control.json);
 }

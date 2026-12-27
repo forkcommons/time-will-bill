@@ -521,6 +521,7 @@ pub async fn set_password(c: Ctx, Json(input): Json<SetPasswordInput>) -> Result
         Ok(())
     })
     .await?;
+    c.app.recheck_live();
     Ok(Json(json!({
         "ok": true,
         "message": "Password set successfully! You can now log in to the portal.",

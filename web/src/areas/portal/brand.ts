@@ -108,6 +108,9 @@ function simpleCss(css: string): string | null {
     } else if (ch === "@") {
       const dropped = DROPPED_RULE.exec(rest);
       if (dropped) {
+        // A space, so that the text on both sides never joins into a new word.
+        out += " ";
+        bare += " ";
         i += dropped[0].length;
         continue;
       }

@@ -29,6 +29,17 @@ it("refuses addresses outside, fixed positions and @ rules other than media", ()
   }
 });
 
+it("never glues text together around a dropped rule", () => {
+  for (const css of [
+    `.a { background: ur@import x;l(https://example.test/p.png) }`,
+    `.a { background: image-s@import x;et("https://example.test/p.png" 1x) }`,
+    `.a { background: ur@import x;l( { ) } } .x { color: red }`,
+  ]) {
+    const out = scopeCss(css);
+    expect(out, css).not.toMatch(/url\(|image-set\(/);
+  }
+});
+
 it("keeps simple CSS", () => {
   const simple = `.a { content: "hello"; background: url('/uploads/portal_customization/a.png'); position: relative }`;
   expect(scopeCss(simple)).toBe(wrapped(simple));
