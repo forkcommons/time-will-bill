@@ -153,6 +153,34 @@ pub fn parse(data: &Map<String, Value>) -> Result<Parsed> {
     })
 }
 
+/// Removes every price or cost key that the person may not see, at every depth, from a value
+/// that was parsed from text (`actions` or `trigger_conditions` sent as a JSON string).
+pub fn strip_hidden_money(
+    value: &mut Value,
+    see_prices: bool,
+    see_costs: bool,
+    price_keys: &[&str],
+    cost_keys: &[&str],
+) {
+    match value {
+        Value::Object(map) => {
+            map.retain(|key, _| {
+                (see_prices || !price_keys.contains(&key.as_str()))
+                    && (see_costs || !cost_keys.contains(&key.as_str()))
+            });
+            for child in map.values_mut() {
+                strip_hidden_money(child, see_prices, see_costs, price_keys, cost_keys);
+            }
+        }
+        Value::Array(list) => {
+            for child in list {
+                strip_hidden_money(child, see_prices, see_costs, price_keys, cost_keys);
+            }
+        }
+        _ => {}
+    }
+}
+
 /// The old `_evaluate_conditions`: every condition must hold, and its field must be present.
 pub fn evaluate_conditions(conditions: &Value, event_data: &Value) -> Result<bool> {
     let Some(list) = conditions.as_array() else {

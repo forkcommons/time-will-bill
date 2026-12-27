@@ -294,6 +294,7 @@ pub async fn mcp_post(c: Ctx, headers: HeaderMap, body: Bytes) -> Result<Respons
         toolset_override: std::env::var("MCP_TOOLSET")
             .ok()
             .filter(|s| !s.trim().is_empty()),
+        peer: c.ip,
     };
     match protocol::handle_http(&backend, &message).await {
         None => Ok(StatusCode::ACCEPTED.into_response()),

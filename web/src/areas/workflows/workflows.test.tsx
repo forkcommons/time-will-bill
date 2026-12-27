@@ -170,3 +170,20 @@ it("names the saved fields, comparisons and actions that the form cannot show", 
   expect(actions[0]?.foo).toBe("bar");
   expect(actions[1]?.extra_flag).toBe("keep");
 });
+
+it("keeps a numeric condition value as a number in the editor", async () => {
+  const { ConditionRowEditor } = await import("./RuleEditor.tsx");
+  let changed: Record<string, unknown> | null = null;
+  render(
+    <ConditionRowEditor
+      condition={{ field: "duration_seconds", operator: ">", value: 0 }}
+      trigger="time_logged"
+      onChange={(next) => {
+        changed = next as unknown as Record<string, unknown>;
+      }}
+    />,
+  );
+  fireEvent.change(screen.getByLabelText("Value"), { target: { value: "60" } });
+  expect(changed).toBeTruthy();
+  expect((changed as unknown as Record<string, unknown>).value).toBe(60);
+});

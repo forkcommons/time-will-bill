@@ -880,3 +880,332 @@ async fn a_chosen_day_and_hour_sets_the_next_run_of_a_schedule() {
         "2026-03-09T09:00:00Z"
     );
 }
+
+#[tokio::test]
+async fn a_schedule_on_a_team_view_uses_the_schedule_owners_scope() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let bob = app.member().await;
+    let admin_id = admin.user_id;
+    let bob_id = bob.user_id;
+    let admin_client = add_client(&app, "Secret Admin Client", true, None).await;
+    let admin_project = add_project(&app, "AdminSecret", admin_client).await;
+    add_entry(&app, admin_id, admin_project, "2026-03-03", 2, true).await;
+    let bob_client = add_client(&app, "Bob Client", true, None).await;
+    let bob_project = add_project(&app, "BobWork", bob_client).await;
+    add_entry(&app, bob_id, bob_project, "2026-03-03", 1, true).await;
+    let view = add_view(
+        &app,
+        admin_id,
+        "Team hours",
+        r#"{"report":"time-entries","filters":{"start_date":"2026-03-01","end_date":"2026-03-04"}}"#,
+    )
+    .await;
+    app.write(move |tx| {
+        tx.execute(
+            "UPDATE saved_report_views SET scope = 'team' WHERE id = ?1",
+            [view],
+        )?;
+        Ok(())
+    })
+    .await;
+    let id = create_schedule(
+        &bob,
+        json!({"saved_view_id": view, "recipients": "bob@example.test", "cadence": "daily"}),
+    )
+    .await;
+    let reply = bob.post(&format!("{API}/{id}/trigger"), json!({})).await;
+    assert_eq!(reply.status, 200, "{}", reply.json);
+    let mails = app.mails().await;
+    assert_eq!(mails.len(), 1);
+    let html = mails[0].html.clone().unwrap_or_default();
+    assert!(html.contains("BobWork"), "{html}");
+    assert!(!html.contains("AdminSecret"), "{html}");
+}
+
+#[tokio::test]
+async fn a_member_cannot_get_receivables_through_a_scheduled_report() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let bob = app.member().await;
+    let admin_id = admin.user_id;
+    let bob_id = bob.user_id;
+    let client = add_client(&app, "Secret Admin Client", true, None).await;
+    app.write(move |tx| {
+        let now = tx.now();
+        tx.execute(
+            "INSERT INTO invoices (invoice_number, client_name, client_id, issue_date, due_date, status,
+                 payment_status, subtotal, tax_amount, total_amount, currency_code, created_by, created_at, updated_at)
+             VALUES ('INV-SECRET', 'Secret Admin Client', ?1, '2026-02-01', '2026-02-15', 'sent', 'unpaid',
+                 100, 0, 100, 'EUR', ?2, ?3, ?3)",
+            twb_core::rusqlite::params![client, admin_id, now],
+        )?;
+        Ok(())
+    })
+    .await;
+    let view = add_view(
+        &app,
+        bob_id,
+        "Bob receivables",
+        r#"{"data_source":"receivables","filters":{}}"#,
+    )
+    .await;
+    let id = create_schedule(
+        &bob,
+        json!({"saved_view_id": view, "recipients": "bob@example.test", "cadence": "daily"}),
+    )
+    .await;
+    let reply = bob.post(&format!("{API}/{id}/trigger"), json!({})).await;
+    assert_eq!(reply.status, 403, "{}", reply.json);
+    assert!(app.mails().await.is_empty());
+}
+
+#[tokio::test]
+async fn a_one_day_filter_sends_only_that_day() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let admin_id = admin.user_id;
+    let client = add_client(&app, "Acme", true, None).await;
+    let project = add_project(&app, "Website", client).await;
+    add_entry(&app, admin_id, project, "2026-03-03", 2, true).await;
+    add_entry(&app, admin_id, project, "2026-03-04", 3, true).await;
+    let view = add_view(
+        &app,
+        admin_id,
+        "One day",
+        r#"{"report":"time-entries","filters":{"start_date":"2026-03-03","end_date":"2026-03-03"}}"#,
+    )
+    .await;
+    let id = create_schedule(
+        &admin,
+        json!({"saved_view_id": view, "recipients": "one@example.test", "cadence": "daily"}),
+    )
+    .await;
+    let reply = admin.post(&format!("{API}/{id}/trigger"), json!({})).await;
+    assert_eq!(reply.status, 200, "{}", reply.json);
+    let mails = app.mails().await;
+    assert_eq!(mails.len(), 1);
+    let html = mails[0].html.clone().unwrap_or_default();
+    assert!(html.contains("<td>2026-03-03</td>"), "{html}");
+    assert!(!html.contains("<td>2026-03-04</td>"), "{html}");
+}
+
+#[tokio::test]
+async fn update_refuses_empty_recipients_and_an_empty_run_does_not_advance() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let admin_id = admin.user_id;
+    let client = add_client(&app, "Acme", true, None).await;
+    let project = add_project(&app, "Website", client).await;
+    add_entry(&app, admin_id, project, "2026-03-03", 2, true).await;
+    let view = add_view(
+        &app,
+        admin_id,
+        "Monthly time",
+        r#"{"report":"time-entries","filters":{}}"#,
+    )
+    .await;
+    let id = create_schedule(
+        &admin,
+        json!({"saved_view_id": view, "recipients": "one@example.test", "cadence": "daily"}),
+    )
+    .await;
+    let updated = admin
+        .put(
+            &format!("/api/v1/reports/scheduled/{id}"),
+            json!({"recipients": ""}),
+        )
+        .await;
+    assert_eq!(updated.status, 400, "{}", updated.json);
+    let still: String = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT recipients FROM report_email_schedules WHERE id = ?1",
+                [id],
+                |x| x.get(0),
+            )?)
+        })
+        .await;
+    assert_eq!(still, "one@example.test");
+    let before: Option<String> = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT next_run_at FROM report_email_schedules WHERE id = ?1",
+                [id],
+                |x| x.get(0),
+            )?)
+        })
+        .await;
+    // A row with nothing to send must not move its next run.
+    app.write(move |tx| {
+        tx.execute(
+            "UPDATE report_email_schedules SET recipients = '' WHERE id = ?1",
+            [id],
+        )?;
+        Ok(())
+    })
+    .await;
+    let trigger = admin.post(&format!("{API}/{id}/trigger"), json!({})).await;
+    assert_eq!(trigger.status, 400, "{}", trigger.json);
+    assert!(app.mails().await.is_empty());
+    let after: Option<String> = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT next_run_at FROM report_email_schedules WHERE id = ?1",
+                [id],
+                |x| x.get(0),
+            )?)
+        })
+        .await;
+    assert_eq!(after, before);
+}
+
+#[tokio::test]
+async fn unpaid_only_honours_the_user_and_project_filters_by_id() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let bob = app.member().await;
+    let admin_id = admin.user_id;
+    let bob_id = bob.user_id;
+    let admin_client = add_client(&app, "Admin Client", true, None).await;
+    let admin_project = add_project(&app, "AdminProject", admin_client).await;
+    add_entry(&app, admin_id, admin_project, "2026-03-03", 2, true).await;
+    let bob_client = add_client(&app, "Bob Client", true, None).await;
+    let bob_project = add_project(&app, "BobProject", bob_client).await;
+    add_entry(&app, bob_id, bob_project, "2026-03-03", 3, true).await;
+    // Filter by user: only Bob's entry.
+    let config_user = r#"{"data_source":"time_entries","filters":{"unpaid_only":true,"user_id":"USERID","start_date":"2026-03-01","end_date":"2026-03-05"}}"#
+        .replace("USERID", &bob_id.to_string());
+    let view_user = add_view(&app, admin_id, "Bob unpaid", &config_user).await;
+    let id = create_schedule(
+        &admin,
+        json!({"saved_view_id": view_user, "recipients": "u@example.test", "cadence": "daily"}),
+    )
+    .await;
+    let reply = admin.post(&format!("{API}/{id}/trigger"), json!({})).await;
+    assert_eq!(reply.status, 200, "{}", reply.json);
+    let mails = app.mails().await;
+    let html = mails.last().unwrap().html.clone().unwrap_or_default();
+    assert!(html.contains("BobProject"), "{html}");
+    assert!(!html.contains("AdminProject"), "{html}");
+    // Filter by project id: only that project.
+    let config_project = r#"{"data_source":"time_entries","filters":{"unpaid_only":true,"project_id":"PID","start_date":"2026-03-01","end_date":"2026-03-05"}}"#
+        .replace("PID", &bob_project.to_string());
+    let view_project = add_view(&app, admin_id, "Bob project unpaid", &config_project).await;
+    let id2 = create_schedule(
+        &admin,
+        json!({"saved_view_id": view_project, "recipients": "p@example.test", "cadence": "daily"}),
+    )
+    .await;
+    let reply = admin.post(&format!("{API}/{id2}/trigger"), json!({})).await;
+    assert_eq!(reply.status, 200, "{}", reply.json);
+    let mails = app.mails().await;
+    let html = mails.last().unwrap().html.clone().unwrap_or_default();
+    assert!(html.contains("BobProject"), "{html}");
+    assert!(!html.contains("AdminProject"), "{html}");
+}
+
+#[tokio::test]
+async fn a_split_schedule_takes_the_custom_field_values_of_the_owners_scope() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let bob = app.member().await;
+    let admin_id = admin.user_id;
+    let bob_id = bob.user_id;
+    let admin_client = add_client(
+        &app,
+        "Admin Client",
+        true,
+        Some(json!({"salesman": "SECRET"})),
+    )
+    .await;
+    let admin_project = add_project(&app, "AdminProject", admin_client).await;
+    add_entry(&app, admin_id, admin_project, "2026-03-03", 2, true).await;
+    let bob_client = add_client(
+        &app,
+        "Bob Client",
+        true,
+        Some(json!({"salesman": "BOBVAL"})),
+    )
+    .await;
+    app.write(move |tx| {
+        tx.execute(
+            "UPDATE clients SET created_by = ?1 WHERE id = ?2",
+            [bob_id, bob_client],
+        )?;
+        Ok(())
+    })
+    .await;
+    let bob_project = add_project(&app, "BobProject", bob_client).await;
+    add_entry(&app, bob_id, bob_project, "2026-03-03", 1, true).await;
+    let view = add_view(
+        &app,
+        bob_id,
+        "Bob split",
+        r#"{"report":"time-entries","filters":{"start_date":"2026-03-01","end_date":"2026-03-05"}}"#,
+    )
+    .await;
+    app.write(move |tx| {
+        tx.execute(
+            "UPDATE saved_report_views SET iterative_report_generation = 1,
+                 iterative_custom_field_name = 'salesman' WHERE id = ?1",
+            [view],
+        )?;
+        Ok(())
+    })
+    .await;
+    let id = create_schedule(
+        &bob,
+        json!({"saved_view_id": view, "recipients": "bob@example.test", "cadence": "daily"}),
+    )
+    .await;
+    let reply = bob.post(&format!("{API}/{id}/trigger"), json!({})).await;
+    assert_eq!(reply.status, 200, "{}", reply.json);
+    let mails = app.mails().await;
+    assert_eq!(mails.len(), 1, "only the owner's scope value");
+    let html = mails[0].html.clone().unwrap_or_default();
+    assert!(mails[0].text.contains("BOBVAL"), "{}", mails[0].text);
+    assert!(!html.contains("SECRET"), "{html}");
+}
+
+#[tokio::test]
+async fn the_default_end_date_of_a_schedule_is_the_owners_local_today() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let bob = app.member().await;
+    let _admin_id = admin.user_id;
+    let bob_id = bob.user_id;
+    app.set_now("2026-03-04T02:00:00Z");
+    app.write(move |tx| {
+        tx.execute(
+            "UPDATE users SET timezone = 'America/New_York' WHERE id = ?1",
+            [bob_id],
+        )?;
+        Ok(())
+    })
+    .await;
+    let client = add_client(&app, "Acme", true, None).await;
+    let project = add_project(&app, "Website", client).await;
+    add_entry(&app, bob_id, project, "2026-03-03", 1, true).await;
+    add_entry(&app, bob_id, project, "2026-03-04", 2, true).await;
+    let view = add_view(
+        &app,
+        bob_id,
+        "Bob time",
+        r#"{"report":"time-entries","filters":{}}"#,
+    )
+    .await;
+    let id = create_schedule(
+        &bob,
+        json!({"saved_view_id": view, "recipients": "bob@example.test", "cadence": "daily"}),
+    )
+    .await;
+    let reply = bob.post(&format!("{API}/{id}/trigger"), json!({})).await;
+    assert_eq!(reply.status, 200, "{}", reply.json);
+    let mails = app.mails().await;
+    assert_eq!(mails.len(), 1);
+    let html = mails[0].html.clone().unwrap_or_default();
+    // Office date is 4 March; Bob's local date in New York is 3 March.
+    assert!(html.contains("<td>2026-03-03</td>"), "{html}");
+    assert!(!html.contains("<td>2026-03-04</td>"), "{html}");
+}

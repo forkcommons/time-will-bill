@@ -553,6 +553,32 @@ pub fn clone_to_rule(tx: &Tx, user: &User, template_id: i64, name: Option<String
         .map(|n| n.trim().to_owned())
         .filter(|n| !n.is_empty())
         .unwrap_or_else(|| template.name.clone());
+    let price_keys = tx.registry().price_keys();
+    let cost_keys = tx.registry().cost_keys();
+    let mut conditions = if template.trigger_conditions.is_null() {
+        Value::Array(Vec::new())
+    } else {
+        template.trigger_conditions.clone()
+    };
+    let mut actions = if template.actions.is_null() {
+        Value::Array(Vec::new())
+    } else {
+        template.actions.clone()
+    };
+    crate::rules::strip_hidden_money(
+        &mut conditions,
+        user.see_prices(),
+        user.see_costs(),
+        &price_keys,
+        &cost_keys,
+    );
+    crate::rules::strip_hidden_money(
+        &mut actions,
+        user.see_prices(),
+        user.see_costs(),
+        &price_keys,
+        &cost_keys,
+    );
     let rule = create_rule(
         tx,
         user,
@@ -560,16 +586,8 @@ pub fn clone_to_rule(tx: &Tx, user: &User, template_id: i64, name: Option<String
             name: rule_name,
             description: template.description.clone(),
             trigger_type: template.trigger_type.clone(),
-            trigger_conditions: if template.trigger_conditions.is_null() {
-                Value::Array(Vec::new())
-            } else {
-                template.trigger_conditions.clone()
-            },
-            actions: if template.actions.is_null() {
-                Value::Array(Vec::new())
-            } else {
-                template.actions.clone()
-            },
+            trigger_conditions: conditions,
+            actions,
             enabled: true,
             priority: 0,
         },

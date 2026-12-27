@@ -2034,6 +2034,7 @@ pub fn bulk_action(
                     skip(SKIP_ALREADY_INVOICED, &mut result);
                     continue;
                 }
+                let old_key = twb_prices::snapshot::entry_key(tx, e.id)?;
                 if clear_task {
                     tx.execute(
                         "UPDATE time_entries SET task_id = NULL, updated_at = ?1 WHERE id = ?2",
@@ -2050,6 +2051,7 @@ pub fn bulk_action(
                         params![tid, now, e.id],
                     )?;
                 }
+                twb_prices::snapshot::pin_changed(tx, e.id, &old_key)?;
                 log_bulk_update(tx, e, "Changed the task of time entry")?;
             }
             "add_tag" | "remove_tag" => {

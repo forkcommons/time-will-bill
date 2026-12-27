@@ -174,7 +174,11 @@ fn clean(text: Option<String>) -> Option<String> {
 pub fn create_schedule(tx: &Tx, user: &User, new: NewSchedule) -> Result<Schedule> {
     let recipients = new.recipients.trim().to_owned();
     let cadence = new.cadence.trim().to_owned();
-    if new.saved_view_id <= 0 || recipients.is_empty() || cadence.is_empty() {
+    if new.saved_view_id <= 0
+        || recipients.is_empty()
+        || cadence.is_empty()
+        || !rules::CADENCES.contains(&cadence.as_str())
+    {
         return Err(Error::invalid("Please fill in all required fields."));
     }
     let view = find_view(tx, new.saved_view_id)?
@@ -251,6 +255,7 @@ pub fn update_schedule(tx: &Tx, user_id: i64, id: i64, edit: ScheduleEdit) -> Re
         Some(value) => value.trim().to_owned(),
         None => old.recipients.clone(),
     };
+    let cadence_changed = edit.cadence.is_some();
     let cadence = match edit.cadence {
         Some(value) => value.trim().to_owned(),
         None => old.cadence.clone(),
@@ -264,6 +269,12 @@ pub fn update_schedule(tx: &Tx, user_id: i64, id: i64, edit: ScheduleEdit) -> Re
         None => old.timezone.clone(),
     };
     let active = edit.active.unwrap_or(old.active);
+    if recipients.is_empty() || cadence.is_empty() {
+        return Err(Error::invalid("Please fill in all required fields."));
+    }
+    if cadence_changed && !rules::CADENCES.contains(&cadence.as_str()) {
+        return Err(Error::invalid("Please fill in all required fields."));
+    }
     let now = tx.now();
     let next_run_at = if recalc {
         let office = tx.office_zone()?;
@@ -499,7 +510,7 @@ fn generate_in_tx(tx: &Tx, schedule_id: i64) -> Result<TriggerOutcome> {
             "Invalid report configuration. Please check the saved report view.",
         ));
     }
-    let data = report_data::generate(tx, &config, view.owner_id)?;
+    let data = report_data::generate(tx, &config, schedule.created_by)?;
     let (text, html) = emails::scheduled_report(
         &view.name,
         &view.name,
@@ -515,6 +526,9 @@ fn generate_in_tx(tx: &Tx, schedule_id: i64) -> Result<TriggerOutcome> {
         if queue_mail(tx, recipient, &subject, &text, &html)? {
             sent_count += 1;
         }
+    }
+    if sent_count == 0 {
+        return Err(Error::invalid("No recipients were sent the report."));
     }
     finish_run(tx, &schedule, office, &view.name)?;
     Ok(TriggerOutcome {
@@ -566,7 +580,8 @@ fn send_split_in_tx(
         .and_then(rules::parse_date_loose)
         .unwrap_or_else(|| end_date.add_days(-30));
 
-    let values = report_data::custom_field_values(tx, start_date, end_date, field)?;
+    let values =
+        report_data::custom_field_values_for(tx, schedule.created_by, start_date, end_date, field)?;
     if values.is_empty() {
         return Err(Error::invalid(format!(
             "No unique values found for custom field '{field}'"
@@ -628,6 +643,9 @@ fn send_split_in_tx(
     if !errors.is_empty() {
         message.push_str(&format!(" Errors: {}", errors.len()));
     }
+    if sent_count == 0 {
+        return Err(Error::invalid("No recipients were sent the report."));
+    }
     finish_run(tx, schedule, office, &view.name)?;
     Ok(TriggerOutcome {
         message,
@@ -651,16 +669,18 @@ fn finish_run(tx: &Tx, schedule: &Schedule, office: twb_core::Tz, name: &str) ->
     Ok(())
 }
 
-/// The unique values of a field for a test or a screen, oldest first.
+/// The unique values of a field for a test or a screen, oldest first, in the owner's scope.
 pub fn field_values(
     r: &Reader,
+    owner_id: i64,
     start: twb_core::Date,
     end: twb_core::Date,
     field: &str,
 ) -> Result<Vec<String>> {
-    let values: BTreeSet<String> = report_data::custom_field_values(r, start, end, field)?
-        .into_iter()
-        .collect();
+    let values: BTreeSet<String> =
+        report_data::custom_field_values(r, owner_id, start, end, field)?
+            .into_iter()
+            .collect();
     Ok(values.into_iter().collect())
 }
 

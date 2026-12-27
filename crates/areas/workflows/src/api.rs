@@ -5,7 +5,7 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 use ts_rs::TS;
 use twb_core::axum::http::StatusCode;
-use twb_core::{Ctx, Error, Json, Path, Query, Result};
+use twb_core::{Ctx, Error, Json, Path, Query, Result, User};
 
 use crate::engine;
 use crate::rules;
@@ -22,8 +22,30 @@ fn rule_error_field(data: &Map<String, Value>, key: &str) -> bool {
     data.contains_key(key)
 }
 
-fn created_rule(data: Map<String, Value>) -> Result<store::NewRule> {
-    let parsed = rules::parse(&data)?;
+/// A parsed rule keeps no price or cost key that its owner may not see, also when the field came
+/// as JSON text.
+fn strip_parsed_money(c: &Ctx, user: &User, parsed: &mut rules::Parsed) {
+    let price_keys = c.app.registry().price_keys();
+    let cost_keys = c.app.registry().cost_keys();
+    rules::strip_hidden_money(
+        &mut parsed.actions,
+        user.see_prices(),
+        user.see_costs(),
+        &price_keys,
+        &cost_keys,
+    );
+    rules::strip_hidden_money(
+        &mut parsed.trigger_conditions,
+        user.see_prices(),
+        user.see_costs(),
+        &price_keys,
+        &cost_keys,
+    );
+}
+
+fn created_rule(c: &Ctx, user: &User, data: Map<String, Value>) -> Result<store::NewRule> {
+    let mut parsed = rules::parse(&data)?;
+    strip_parsed_money(c, user, &mut parsed);
     let name = parsed
         .name
         .ok_or_else(|| Error::field("name", "Workflow name is required"))?;
@@ -53,7 +75,7 @@ pub async fn api_list(c: Ctx) -> Result<Json<Value>> {
 pub async fn api_create(c: Ctx, Json(body): Json<Value>) -> Result<(StatusCode, Json<Value>)> {
     let user = c.user()?;
     let data = object(body);
-    let new = created_rule(data)?;
+    let new = created_rule(&c, &user, data)?;
     let rule = c
         .write(move |tx| store::create_rule(tx, &user, new))
         .await?;
@@ -82,7 +104,8 @@ pub async fn api_update(
     let old = c
         .read(move |r| store::visible(r, &viewer, workflow_id))
         .await?;
-    let parsed = rules::parse(&data)?;
+    let mut parsed = rules::parse(&data)?;
+    strip_parsed_money(&c, &user, &mut parsed);
     let mut edit = RuleEdit {
         name: if rule_error_field(&data, "name") {
             Some(parsed.name.clone().unwrap_or_default())
@@ -168,7 +191,8 @@ pub async fn builder_save(
     let old = c
         .read(move |r| store::visible(r, &viewer, workflow_id))
         .await?;
-    let parsed = rules::parse(&data)?;
+    let mut parsed = rules::parse(&data)?;
+    strip_parsed_money(&c, &user, &mut parsed);
     let edit = RuleEdit {
         name: parsed.name.clone().filter(|n| !n.is_empty()),
         description: if rule_error_field(&data, "description") {
@@ -415,7 +439,8 @@ fn optional_text(value: Option<&Value>) -> Option<String> {
 pub async fn create_template(c: Ctx, Json(body): Json<Value>) -> Result<(StatusCode, Json<Value>)> {
     let user = c.user()?;
     let data = object(body);
-    let parsed = rules::parse(&data)?;
+    let mut parsed = rules::parse(&data)?;
+    strip_parsed_money(&c, &user, &mut parsed);
     let name = parsed
         .name
         .ok_or_else(|| Error::field("name", "Template name is required"))?;
@@ -450,9 +475,10 @@ pub async fn edit_template(
     Path(template_id): Path<i64>,
     Json(body): Json<Value>,
 ) -> Result<Json<Value>> {
-    let _ = c.user()?;
+    let user = c.user()?;
     let data = object(body);
-    let parsed = rules::parse(&data)?;
+    let mut parsed = rules::parse(&data)?;
+    strip_parsed_money(&c, &user, &mut parsed);
     let edit = TemplateEdit {
         name: if data.contains_key("name") {
             parsed.name.clone()

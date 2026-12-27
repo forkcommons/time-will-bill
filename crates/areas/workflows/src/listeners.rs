@@ -83,6 +83,26 @@ pub async fn on_time_entry_stopped(app: App, event: Event) -> Result<()> {
     let Some(id) = entry_id(&event.payload) else {
         return Ok(());
     };
+    // An idle or review stop writes `time_entry.stopped` and then `time_entry.idle_prompt_resolved`
+    // in the same transaction; that second event fires `time_logged`, so this one stays quiet.
+    let event_id = event.id;
+    let at = event.at;
+    let follows_idle = app
+        .read(move |r| {
+            let found: i64 = r.query_row(
+                "SELECT EXISTS(SELECT 1 FROM core_events
+                     WHERE name = 'time_entry.idle_prompt_resolved' AND id > ?1 AND created_at = ?2
+                       AND json_extract(payload, '$.entry_id') = ?3
+                       AND json_extract(payload, '$.stopped') = 1)",
+                twb_core::rusqlite::params![event_id, at, id],
+                |x| x.get(0),
+            )?;
+            Ok(found)
+        })
+        .await?;
+    if follows_idle != 0 {
+        return Ok(());
+    }
     let Some(entry) = load_entry(&app, id).await? else {
         return Ok(());
     };

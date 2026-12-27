@@ -96,13 +96,8 @@ pub fn stats(r: &Reader, user: &User) -> Result<DashboardStats> {
     let week_hours = hours_between(week_start, week_start.add_days(6))?;
     let month_hours = hours_between(month_start, month_end)?;
     let today_ot = twb_timerules::store::calculate_period_overtime(r, user, today, today, None)?;
-    let week_ot = twb_timerules::store::calculate_period_overtime(
-        r,
-        user,
-        week_start,
-        week_start.add_days(6),
-        None,
-    )?;
+    let week_ot =
+        twb_timerules::store::calculate_period_overtime(r, user, week_start, today, None)?;
     let ytd = twb_timerules::store::overtime_ytd(r, user)?;
     Ok(DashboardStats {
         success: true,
@@ -280,12 +275,13 @@ pub fn value_dashboard(r: &Reader, user: &User) -> Result<ValueDashboard> {
     for row in money_rows {
         estimated = estimated.add(row.amount)?;
     }
-    let estimated = estimated.round_to(2)?;
     let currency: String = r
         .setting::<String>("currency")
-        .ok()
-        .filter(|c| !c.trim().is_empty())
-        .unwrap_or_else(|| "EUR".to_owned());
+        .unwrap_or_else(|_| "EUR".to_owned())
+        .trim()
+        .to_ascii_uppercase();
+    let decimals = twb_core::currency_decimals(&currency);
+    let estimated = estimated.round_to(decimals)?;
     Ok(ValueDashboard {
         total_hours,
         entries_count,
@@ -875,9 +871,13 @@ pub fn overdue_invoices(r: &Reader, user: &User) -> Result<Option<OverdueSummary
     if count == 0 {
         Ok(None)
     } else {
+        let currency: String = r
+            .setting::<String>("currency")
+            .unwrap_or_else(|_| "EUR".to_owned());
+        let decimals = twb_core::currency_decimals(currency.trim());
         Ok(Some(OverdueSummary {
             count,
-            total_outstanding: total.round_to(2)?,
+            total_outstanding: total.round_to(decimals)?,
             url: "/invoices?status=overdue".to_owned(),
         }))
     }

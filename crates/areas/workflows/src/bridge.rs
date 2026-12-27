@@ -36,9 +36,7 @@ pub async fn trigger_workflow_event(
     {
         map.insert("user_id".to_owned(), created_by);
     }
-    if let Err(error) = engine::trigger_event(app, resolved, payload).await {
-        tracing::error!("Workflow trigger failed for {resolved}: {error}");
-    }
+    engine::trigger_event(app, resolved, payload).await?;
     Ok(())
 }
 

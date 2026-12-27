@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Map, Value, json};
-use twb_core::rusqlite::{OptionalExtension, params, params_from_iter};
+use twb_core::rusqlite::{params, params_from_iter};
 use twb_core::{Date, Dec4, Error, Reader, Result, User};
 
 use crate::rules;
@@ -54,13 +54,46 @@ fn dates_of(filters: &Map<String, Value>, today: Date) -> Dates {
         fallback_start,
     );
     let mut end = parse_date_or(filters.get("end_date").and_then(Value::as_str), today);
-    if end <= start {
-        end = start.add_days(1);
+    if end < start {
+        end = start;
     }
     if start > end {
         start = end;
     }
     Dates { start, end }
+}
+
+/// The report sources that every report reader may see only with `view_all_reports` (or as an
+/// administrator), as the direct API doors require.
+fn require_all_reports(user: &User) -> Result<()> {
+    if user.is_admin || user.can("view_all_reports") {
+        Ok(())
+    } else {
+        Err(Error::forbidden())
+    }
+}
+
+/// The owner id and project id of each entry, to filter a report by them by id, not by name.
+fn entry_owner_project(r: &Reader, ids: &[i64]) -> Result<BTreeMap<i64, (i64, Option<i64>)>> {
+    let mut out = BTreeMap::new();
+    if ids.is_empty() {
+        return Ok(out);
+    }
+    let placeholders = ids.iter().map(|_| "?").collect::<Vec<_>>().join(",");
+    let sql =
+        format!("SELECT id, user_id, project_id FROM time_entries WHERE id IN ({placeholders})");
+    let mut q = r.prepare(&sql)?;
+    let rows = q.query_map(params_from_iter(ids.iter()), |x| {
+        Ok((
+            x.get::<_, i64>(0)?,
+            (x.get::<_, i64>(1)?, x.get::<_, Option<i64>>(2)?),
+        ))
+    })?;
+    for row in rows {
+        let (id, pair) = row?;
+        out.insert(id, pair);
+    }
+    Ok(out)
 }
 
 fn client_custom_fields(r: &Reader) -> Result<BTreeMap<i64, Value>> {
@@ -151,14 +184,14 @@ fn time_entry_rows(
                 client_id,
             },
         )?;
-        let project_name: Option<String> = match project_id {
-            Some(pid) => r
-                .query_row("SELECT name FROM projects WHERE id = ?1", [pid], |x| {
-                    x.get(0)
-                })
-                .optional()?,
-            None => None,
-        };
+        let can_view_all = twb_reports::store::can_view_all(owner);
+        let effective_user = if can_view_all { user_id } else { None };
+        let entry_ids: Vec<i64> = report
+            .client_data
+            .iter()
+            .flat_map(|client| client.entries.iter().map(|entry| entry.id))
+            .collect();
+        let owners = entry_owner_project(r, &entry_ids)?;
         let mut data = Vec::new();
         let mut total_hours = Dec4::ZERO;
         for client in &report.client_data {
@@ -169,8 +202,15 @@ fn time_entry_rows(
             }
             let salesman = client_field(&fields, Some(client.client_id), "salesman");
             for entry in &client.entries {
-                if let Some(name) = &project_name
-                    && &entry.project_name != name
+                if let Some(uid) = effective_user
+                    && owners.get(&entry.id).is_none_or(|(owner, _)| *owner != uid)
+                {
+                    continue;
+                }
+                if let Some(pid) = project_id
+                    && owners
+                        .get(&entry.id)
+                        .is_none_or(|(_, project)| *project != Some(pid))
                 {
                     continue;
                 }
@@ -736,7 +776,21 @@ fn unpaid_rows(
             client_id: rules::number_of(filters.get("client_id")),
         },
     )?;
+    let can_view_all = twb_reports::store::can_view_all(owner);
+    let effective_user = if can_view_all {
+        rules::number_of(filters.get("user_id"))
+    } else {
+        None
+    };
+    let project_id = rules::number_of(filters.get("project_id"));
+    let entry_ids: Vec<i64> = report
+        .client_data
+        .iter()
+        .flat_map(|client| client.entries.iter().map(|entry| entry.id))
+        .collect();
+    let owners = entry_owner_project(r, &entry_ids)?;
     let mut data = Vec::new();
+    let mut total_hours = Dec4::ZERO;
     for client in &report.client_data {
         if let Some(filter) = &custom_filter
             && !matches_custom_filter(&fields, Some(client.client_id), filter)
@@ -745,6 +799,19 @@ fn unpaid_rows(
         }
         let salesman = client_field(&fields, Some(client.client_id), "salesman");
         for entry in &client.entries {
+            if let Some(uid) = effective_user
+                && owners.get(&entry.id).is_none_or(|(owner, _)| *owner != uid)
+            {
+                continue;
+            }
+            if let Some(pid) = project_id
+                && owners
+                    .get(&entry.id)
+                    .is_none_or(|(_, project)| *project != Some(pid))
+            {
+                continue;
+            }
+            total_hours = total_hours.add(entry.hours)?;
             data.push(row(vec![
                 ("id", json!(entry.id)),
                 ("date", json!(entry.work_date.to_string())),
@@ -761,7 +828,7 @@ fn unpaid_rows(
     }
     let summary = row(vec![
         ("total_entries", json!(data.len())),
-        ("total_hours", json!(report.summary.total_unpaid_hours)),
+        ("total_hours", json!(total_hours.round_to(2)?)),
         ("unpaid_only", json!(true)),
     ]);
     Ok(ReportData {
@@ -801,7 +868,8 @@ fn report_summary(r: &Reader, owner: &User) -> Result<ReportData> {
     })
 }
 
-fn report_profit(r: &Reader, date: &Dates) -> Result<ReportData> {
+fn report_profit(r: &Reader, owner: &User, date: &Dates) -> Result<ReportData> {
+    require_all_reports(owner)?;
     let report = twb_reports::store::profitability(
         r,
         &twb_reports::store::ProfitFilters {
@@ -809,14 +877,16 @@ fn report_profit(r: &Reader, date: &Dates) -> Result<ReportData> {
             end: date.end,
         },
     )?;
+    let see_costs = owner.see_costs();
     let data = report
         .rows
         .iter()
         .map(|p| {
-            row(vec![
-                ("project", json!(p.project_name)),
-                ("unknown_cost_hours", json!(p.unknown_cost_hours)),
-            ])
+            let mut fields: Vec<(&str, Value)> = vec![("project", json!(p.project_name))];
+            if see_costs {
+                fields.push(("unknown_cost_hours", json!(p.unknown_cost_hours)));
+            }
+            row(fields)
         })
         .collect();
     let count = report.rows.len();
@@ -835,7 +905,7 @@ fn report_receivables(
     filters: &Map<String, Value>,
     today: Date,
 ) -> Result<ReportData> {
-    let _ = owner;
+    require_all_reports(owner)?;
     let as_of = filters
         .get("as_of")
         .and_then(Value::as_str)
@@ -878,7 +948,13 @@ fn report_receivables(
     })
 }
 
-fn report_uninvoiced(r: &Reader, date: &Dates, filters: &Map<String, Value>) -> Result<ReportData> {
+fn report_uninvoiced(
+    r: &Reader,
+    owner: &User,
+    date: &Dates,
+    filters: &Map<String, Value>,
+) -> Result<ReportData> {
+    require_all_reports(owner)?;
     let report = twb_reports::store::uninvoiced(
         r,
         &twb_reports::store::UninvoicedFilters {
@@ -946,11 +1022,14 @@ fn report_estimates(r: &Reader, owner: &User, filters: &Map<String, Value>) -> R
     })
 }
 
-fn split_values(r: &Reader, date: &Dates, field: &str) -> Result<BTreeSet<String>> {
+fn split_values(r: &Reader, owner: &User, date: &Dates, field: &str) -> Result<BTreeSet<String>> {
     let mut values = BTreeSet::new();
-    let mut q = r.prepare(
-        "SELECT custom_fields FROM clients WHERE status = 'active' AND custom_fields IS NOT NULL",
-    )?;
+    let scope = owner.scope(r)?;
+    let client_sql = format!(
+        "SELECT custom_fields FROM clients WHERE status = 'active' AND custom_fields IS NOT NULL AND {}",
+        scope.clients("id")
+    );
+    let mut q = r.prepare(&client_sql)?;
     let rows = q.query_map([], |x| x.get::<_, String>(0))?;
     for item in rows {
         let text = item?;
@@ -960,12 +1039,15 @@ fn split_values(r: &Reader, date: &Dates, field: &str) -> Result<BTreeSet<String
             values.insert(value);
         }
     }
-    let mut q = r.prepare(
+    let all = twb_reports::store::can_view_all(owner);
+    let entry_scope = twb_reports::store::entry_scope(r, owner, all)?;
+    let entry_sql = format!(
         "SELECT c.custom_fields FROM time_entries t
          LEFT JOIN projects p ON p.id = t.project_id
          LEFT JOIN clients c ON c.id = coalesce(p.client_id, t.client_id)
-         WHERE t.end_time IS NOT NULL AND t.work_date BETWEEN ?1 AND ?2 AND c.custom_fields IS NOT NULL",
-    )?;
+         WHERE {entry_scope} AND t.work_date BETWEEN ?1 AND ?2 AND c.custom_fields IS NOT NULL"
+    );
+    let mut q = r.prepare(&entry_sql)?;
     let rows = q.query_map(params![date.start, date.end], |x| x.get::<_, String>(0))?;
     for item in rows {
         let text = item?;
@@ -978,11 +1060,30 @@ fn split_values(r: &Reader, date: &Dates, field: &str) -> Result<BTreeSet<String
     Ok(values)
 }
 
-/// The unique values of a custom field for the split scheduled report.
-pub fn custom_field_values(r: &Reader, start: Date, end: Date, field: &str) -> Result<Vec<String>> {
-    Ok(split_values(r, &Dates { start, end }, field)?
+/// The unique values of a custom field for the split scheduled report, in the scope of the owner.
+pub fn custom_field_values_for(
+    r: &Reader,
+    owner_id: i64,
+    start: Date,
+    end: Date,
+    field: &str,
+) -> Result<Vec<String>> {
+    let owner = User::load(r, owner_id)?
+        .ok_or_else(|| Error::not_found(format!("User {owner_id} not found")))?;
+    Ok(split_values(r, &owner, &Dates { start, end }, field)?
         .into_iter()
         .collect())
+}
+
+/// The unique values of a custom field for the split scheduled report.
+pub fn custom_field_values(
+    r: &Reader,
+    owner_id: i64,
+    start: Date,
+    end: Date,
+    field: &str,
+) -> Result<Vec<String>> {
+    custom_field_values_for(r, owner_id, start, end, field)
 }
 
 /// The old `generate_report_data(config, user_id)`. `config` is the saved view's JSON.
@@ -1009,7 +1110,7 @@ pub fn generate(r: &Reader, config: &Value, owner_id: i64) -> Result<ReportData>
             },
         },
     };
-    let today = r.today()?;
+    let today = r.today_for(&owner)?;
     let date = dates_of(&filters, today);
     match kind.as_str() {
         "time_entries" | "time-entries" | "time" => {
@@ -1033,9 +1134,9 @@ pub fn generate(r: &Reader, config: &Value, owner_id: i64) -> Result<ReportData>
         "expenses" => old_expenses(r, &owner, &date, &filters),
         "invoices" | "invoice" => old_invoices(r, &owner, &date, &filters),
         "summary" => report_summary(r, &owner),
-        "profit" => report_profit(r, &date),
+        "profit" => report_profit(r, &owner, &date),
         "receivables" => report_receivables(r, &owner, &filters, today),
-        "uninvoiced" => report_uninvoiced(r, &date, &filters),
+        "uninvoiced" => report_uninvoiced(r, &owner, &date, &filters),
         "estimates-vs-actuals" => report_estimates(r, &owner, &filters),
         _ => Ok(ReportData {
             summary: Map::new(),
