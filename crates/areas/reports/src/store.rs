@@ -211,6 +211,8 @@ struct EntryLine {
     user_id: i64,
     project_id: Option<i64>,
     client_id: Option<i64>,
+    /// The client of the hour, or else the client of its project (the row of the client report).
+    shown_client_id: Option<i64>,
     task_id: Option<i64>,
     work_date: Date,
     seconds: i64,
@@ -252,7 +254,8 @@ fn load_lines(r: &Reader, cond: &str, values: &[Sql]) -> Result<Vec<EntryLine>> 
     let sql = format!(
         "SELECT t.id, t.user_id, t.project_id, t.client_id, t.task_id, t.work_date, coalesce(t.duration_seconds, 0),
                 t.billable, coalesce(p.billable, 1), p.name, c.name, k.name,
-                coalesce(nullif(trim(u.full_name), ''), u.username)
+                coalesce(nullif(trim(u.full_name), ''), u.username),
+                coalesce(t.client_id, p.client_id)
          FROM time_entries t
          LEFT JOIN projects p ON p.id = t.project_id
          LEFT JOIN clients c ON c.id = coalesce(t.client_id, p.client_id)
@@ -276,6 +279,7 @@ fn load_lines(r: &Reader, cond: &str, values: &[Sql]) -> Result<Vec<EntryLine>> 
             client_name: x.get(10)?,
             task_name: x.get(11)?,
             user_name: x.get(12)?,
+            shown_client_id: x.get(13)?,
         })
     })?;
     Ok(rows.collect::<twb_core::rusqlite::Result<_>>()?)
@@ -348,7 +352,7 @@ pub fn time_report(r: &Reader, user: &User, f: &TimeFilters) -> Result<TimeRepor
     for e in &lines {
         let (key, name) = match group_by {
             "client" => (
-                e.client_id,
+                e.shown_client_id,
                 e.client_name.clone().unwrap_or_else(|| "No client".into()),
             ),
             "project" => (
