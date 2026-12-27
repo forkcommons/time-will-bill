@@ -682,17 +682,10 @@ pub fn collect(r: &Reader, id: i64, date_format: &str, as_sent: bool) -> Result<
         .add(inv.late_fee_amount)?
         .sub(inv.amount_paid)?
         .sub(credited(r, inv.id)?)?;
-    let closed = matches!(inv.status.as_str(), "cancelled" | "written_off");
-    let open = if closed || raw_open.is_negative() {
-        Dec4::ZERO
-    } else {
-        raw_open
-    };
-    let overpaid = if closed || !raw_open.is_negative() {
-        Dec4::ZERO
-    } else {
-        raw_open.neg().unwrap_or(Dec4::ZERO)
-    };
+    let bill_status = twb_bills::math::Status::parse(inv.status.as_str())
+        .ok_or_else(|| twb_core::Error::internal("the bill has an unknown status"))?;
+    let open = twb_bills::math::owed(bill_status, raw_open, inv.amount_paid);
+    let overpaid = twb_bills::math::overpaid(bill_status, raw_open, inv.amount_paid);
     doc.outstanding = Some(money(open));
     if !overpaid.is_zero() {
         doc.payments.push(AmountLine {

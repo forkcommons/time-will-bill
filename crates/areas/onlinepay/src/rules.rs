@@ -79,9 +79,24 @@ impl RefundOutcome {
     }
 }
 
-/// An amount in the two-decimal text that PayPal and Mollie expect (`19.99`).
-pub fn major_units(amount: Dec4) -> Result<String> {
-    amount.format(2)
+/// An amount in the major-unit text that PayPal and Mollie expect, with the decimals of the
+/// currency: `19.99` for EUR, `1000` for JPY. A currency with three decimals (or an amount with
+/// more decimals than the provider can send) is refused before anything is charged.
+pub fn major_units(amount: Dec4, currency: &str) -> Result<String> {
+    let currency = currency.trim();
+    let currency = if currency.is_empty() { "EUR" } else { currency };
+    let decimals = twb_core::currency_decimals(currency);
+    if decimals > 2 {
+        return Err(Error::invalid(format!(
+            "This payment service cannot charge an amount in {currency} exactly: the currency has {decimals} decimals."
+        )));
+    }
+    if amount.round_to(decimals)? != amount {
+        return Err(Error::invalid(format!(
+            "This payment service cannot charge an amount in {currency} with more than {decimals} decimals exactly."
+        )));
+    }
+    amount.format(decimals)
 }
 
 /// The amount of a provider reply like `{"amount": {"value": "19.99"}}`.

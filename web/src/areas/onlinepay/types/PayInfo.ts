@@ -3,6 +3,7 @@ import type { PayInvoice } from "./PayInvoice";
 import type { PaymentGateway } from "./PaymentGateway";
 
 /**
- * What `GET /api/v1/invoices/{id}/pay` gives: the bill and the active gateway (none when none).
+ * What `GET /api/v1/invoices/{id}/pay` gives: the bill, the active gateway (none when none)
+ * and a plain problem with that gateway, when it cannot safely take payments.
  */
-export type PayInfo = { invoice: PayInvoice, gateway: PaymentGateway | null, };
+export type PayInfo = { invoice: PayInvoice, gateway: PaymentGateway | null, problem: string | null, };

@@ -201,6 +201,23 @@ pub fn mark_session_failed(tx: &Tx, id: i64, now: Instant) -> Result<()> {
     Ok(())
 }
 
+/// Marks the checkout session of a bill that the confirmed payment belongs to by its gateway
+/// id (a Stripe Checkout Session id, a Mollie payment id or a PayPal order id). Returns how many
+/// rows matched; zero means the event names no checkout session we know.
+pub fn mark_session_paid_by_ref(
+    tx: &Tx,
+    invoice_id: i64,
+    session_id: &str,
+    now: Instant,
+) -> Result<usize> {
+    let changed = tx.execute(
+        "UPDATE onlinepay_checkout_sessions SET status = 'paid', updated_at = ?1
+         WHERE invoice_id = ?2 AND session_id = ?3",
+        params![now, invoice_id, session_id],
+    )?;
+    Ok(changed)
+}
+
 /// A payment was confirmed on the bill: its open checkout session is no longer open.
 pub fn close_open_sessions(tx: &Tx, invoice_id: i64, now: Instant) -> Result<()> {
     tx.execute(

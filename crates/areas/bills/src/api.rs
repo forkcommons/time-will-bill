@@ -1049,11 +1049,13 @@ pub async fn public_bill_page(
     let asked = q.contains_key("paid");
     let page = c
         .read(move |r| {
-            let decimals = send::by_token(r, &token)?.decimals();
+            let inv = send::by_token(r, &token)?;
+            let decimals = inv.decimals();
             let bill = view::public(r, &token)?;
-            // The address never decides the notice: only the bill showing the payment does.
+            // The address never decides the notice: only a payment of this checkout that is
+            // booked does (never an older payment of the bill).
             let notice = if asked {
-                if bill.amount_paid > twb_core::Dec4::ZERO || bill.status == "paid" {
+                if view::checkout_payment_booked(r, &inv)? {
                     Some("Payment received. Thank you!")
                 } else {
                     Some("We are waiting for the payment service")

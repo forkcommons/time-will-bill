@@ -98,13 +98,17 @@ pub async fn create_checkout_session(
     cancel_url: &str,
     description: &str,
 ) -> Result<CheckoutResult> {
-    let Some(token) = access_token(app, config, is_test_mode).await? else {
-        return Ok(CheckoutResult::failed("PayPal credentials not configured"));
-    };
     let currency = if currency.trim().is_empty() {
         "EUR"
     } else {
         currency.trim()
+    };
+    let value = match major_units(amount, currency) {
+        Ok(value) => value,
+        Err(error) => return Ok(CheckoutResult::failed(error.message)),
+    };
+    let Some(token) = access_token(app, config, is_test_mode).await? else {
+        return Ok(CheckoutResult::failed("PayPal credentials not configured"));
     };
     let description = if description.trim().is_empty() {
         format!("Invoice #{invoice_id}")
@@ -119,7 +123,7 @@ pub async fn create_checkout_session(
             "custom_id": invoice_id.to_string(),
             "amount": {
                 "currency_code": currency.to_uppercase(),
-                "value": major_units(amount)?,
+                "value": value,
             }
         }],
         "payment_source": {
@@ -233,7 +237,9 @@ async fn order_call(
             .header("prefer", "return=representation")
             .json(&json!({}))?
     } else {
-        http::Request::get(url).header("authorization", bearer)
+        http::Request::get(url)
+            .header("authorization", bearer)
+            .header("prefer", "return=representation")
     };
     let reply = app.send(request).await?;
     if !reply.ok() {
@@ -400,6 +406,15 @@ pub async fn refund(
     currency: &str,
     reason: Option<&str>,
 ) -> Result<RefundOutcome> {
+    let currency = if currency.trim().is_empty() {
+        "EUR"
+    } else {
+        currency.trim()
+    };
+    let value = match major_units(amount, currency) {
+        Ok(value) => value,
+        Err(error) => return Ok(RefundOutcome::failed(error.message)),
+    };
     let Some(token) = access_token(app, config, is_test_mode).await? else {
         return Ok(RefundOutcome::failed("PayPal credentials not configured"));
     };
@@ -407,14 +422,9 @@ pub async fn refund(
     if !safe_id(capture_id) {
         return Ok(RefundOutcome::failed("Invalid PayPal capture id"));
     }
-    let currency = if currency.trim().is_empty() {
-        "EUR"
-    } else {
-        currency.trim()
-    };
     let mut payload = json!({
         "amount": {
-            "value": major_units(amount)?,
+            "value": value,
             "currency_code": currency.to_uppercase()
         }
     });
