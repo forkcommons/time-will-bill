@@ -628,7 +628,7 @@ function Designer({ size, template, onSaved }: { size: string; template: QuotePd
         <Stack gap="small">
           {[...elements].reverse().map((element) => (
             <Row key={element.id} between>
-              <Button small variant={selected.includes(element.id) ? "primary" : "plain"} onClick={() => setSelected([element.id])}>
+              <Button small variant={selected.includes(element.id) ? "primary" : "plain"} aria-pressed={selected.length === 1 && selected[0] === element.id} onClick={() => setSelected([element.id])}>
                 <span data-raw="">{`${element.type}: ${label(element)}`}</span>
               </Button>
               <span className="muted" data-fmt="">{`${element.x}, ${element.y}`}</span>

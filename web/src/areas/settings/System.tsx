@@ -217,7 +217,7 @@ export default function System() {
             {logs.data.file && <p className="muted"><Data>{logs.data.file}</Data></p>}
             {logs.data.items.length === 0 && <p className="muted">{t("No log lines yet.")}</p>}
             {logs.data.items.length > 0 && (
-              <pre data-raw="" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: "24rem", overflowY: "auto", margin: 0 }}>
+              <pre data-raw="" tabIndex={0} style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: "24rem", overflowY: "auto", margin: 0 }}>
                 {logs.data.items.join("\n")}
               </pre>
             )}

@@ -185,8 +185,9 @@ const snapshot = (page) =>
 /** Clicks the safe buttons of the page: each must do something; the others are listed. */
 async function checkButtons(page, path, way) {
   const done = new Set();
+  const retried = new Set();
   let rounds = 0;
-  for (; rounds < 250; rounds += 1) {
+  while (rounds < 250) {
     const buttons = await page.evaluate(() => {
       const seen = new Map();
       return [...document.querySelectorAll("button")].map((b, i) => {
@@ -229,7 +230,7 @@ async function checkButtons(page, path, way) {
       continue;
     }
     // A module preset (it has a description as its title) switches parts off for the whole office.
-    if (label === "⠿" || path.endsWith("/pay") || (path === "/settings/modules" && next.reason) || SKIP_BUTTON.test(`${label} ${next.name}`)) {
+    if (label === "⠿" || path.endsWith("/pay") || (path === "/settings/modules" && next.reason) || SKIP_BUTTON.test(label) || (next.name && SKIP_BUTTON.test(next.name))) {
       skippedButtons.push(`${path}: ${label}`);
       continue;
     }
@@ -241,6 +242,7 @@ async function checkButtons(page, path, way) {
     }
     lastClick = `${path}: ${label}`;
     if (process.env.TWB_TRACE) console.log(`CLICK ${new Date().toISOString()} ${path}: ${label}`);
+    rounds += 1;
     const before = await snapshot(page);
     let effect = false;
     const mark = () => (effect = true);
@@ -252,16 +254,7 @@ async function checkButtons(page, path, way) {
     };
     page.on("dialog", native);
     try {
-      await page
-        .locator("button")
-        .nth(next.i)
-        .click({ timeout: 2500 })
-        .catch(async () => {
-          // Something an earlier click left open may lie over it.
-          await page.goto(base + path);
-          await settle(page);
-          await page.locator("button").nth(next.i).click({ timeout: 2500 });
-        });
+      await page.locator("button").nth(next.i).click({ timeout: 2500 });
       await page.waitForTimeout(250);
       const after = await snapshot(page);
       const changed = effect || after.href !== before.href || after.dom !== before.dom || after.form !== before.form || after.printed !== before.printed;
@@ -281,7 +274,17 @@ async function checkButtons(page, path, way) {
         }
       }
     } catch (e) {
-      failures.push(`${way} ${path}: button "${label}" could not be clicked (${String(e.message).split("\n")[0]})`);
+      // One more try on a fresh page, where the button is looked up anew: something an earlier
+      // click left open may lie over it, or the list may have been drawn again.
+      if (!retried.has(next.key)) {
+        retried.add(next.key);
+        done.delete(next.key);
+        clickedFrame.delete(next.key.replace(/\d+/g, "#"));
+        await page.goto(base + path);
+        await settle(page);
+        continue;
+      }
+      failures.push(`${way} ${path}: button "${label}" could not be clicked (${String(e.message).split("\n")[0]} ${/.*(intercepts pointer events|not visible|not stable|not enabled|outside of the viewport).*/.exec(String(e.message))?.[0] ?? ""})`);
       await page.goto(base + path);
       await settle(page);
     } finally {
