@@ -63,7 +63,8 @@ export function ProposalStatusBadge({ status }: { status: ProposalStatus }) {
 
 export function SyncStatusBadge({ status }: { status: string | null }) {
   if (!status) return <Badge>{t("Never synced")}</Badge>;
-  const tone: Tone = status === "success" ? "good" : status === "error" ? "bad" : status === "partial" ? "warn" : "neutral";
+  const tone: Tone =
+    status === "success" ? "good" : status === "error" ? "bad" : status === "partial" || status === "enter_again" ? "warn" : "neutral";
   const label =
     status === "success"
       ? t("Success")
@@ -71,7 +72,9 @@ export function SyncStatusBadge({ status }: { status: string | null }) {
         ? t("Error")
         : status === "partial"
           ? t("Partial")
-          : status;
+          : status === "enter_again"
+            ? t("Enter again")
+            : status;
   return <Badge tone={tone}>{label}</Badge>;
 }
 

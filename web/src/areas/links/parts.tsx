@@ -72,8 +72,15 @@ export const authKindLabel = (kind: string): string => {
 
 export function SyncStatusBadge({ status }: { status: string | null }) {
   if (!status) return <Badge tone="neutral">{t("Never synced")}</Badge>;
-  const tone: Tone = status === "success" ? "good" : status === "error" ? "bad" : "neutral";
-  const label = status === "success" ? t("Success") : status === "error" ? t("Error") : status;
+  const tone: Tone = status === "success" ? "good" : status === "error" ? "bad" : status === "enter_again" ? "warn" : "neutral";
+  const label =
+    status === "success"
+      ? t("Success")
+      : status === "error"
+        ? t("Error")
+        : status === "enter_again"
+          ? t("Enter again")
+          : status;
   return <Badge tone={tone}>{label}</Badge>;
 }
 

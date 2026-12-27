@@ -21,4 +21,6 @@ libc = "0.2"
 [dev-dependencies]
 twb-core = { workspace = true, features = ["testing"] }
 twb-users = { path = "../users" }
+twb-links = { path = "../links" }
+twb-calsync = { path = "../calsync" }
 tokio.workspace = true
