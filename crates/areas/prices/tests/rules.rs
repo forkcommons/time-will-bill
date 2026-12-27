@@ -257,13 +257,13 @@ async fn the_currency_is_the_projects_then_the_clients_then_the_offices() {
 }
 
 #[tokio::test]
-async fn a_saved_price_counts_and_is_rounded_half_up_as_a_bill_line() {
+async fn a_saved_price_counts_and_keeps_its_decimals() {
     let (app, ann) = world().await;
     let q = query(ann, "2026-03-04");
     let got = app
         .read(move |r| entry_rate(r, Some(m("12.345")), &q))
         .await;
-    assert_eq!(got, Some(m("12.35")));
+    assert_eq!(got, Some(m("12.345")));
     let live = app.read(move |r| entry_rate(r, None, &q)).await;
     assert_eq!(live, Some(m("50")));
 }
@@ -286,4 +286,26 @@ async fn a_cost_is_the_latest_row_that_began_else_the_undated_row_else_unknown()
     assert_eq!(cost("2026-02-28").await, Some(m("20")));
     assert_eq!(cost("2026-03-01").await, Some(m("30")));
     assert_eq!(cost("2026-04-02").await, Some(m("35")));
+}
+
+#[tokio::test]
+async fn each_hour_is_rounded_once_after_hours_times_price() {
+    let (app, ann) = world().await;
+    for start in ["09", "10"] {
+        sql(
+            &app,
+            format!(
+                "INSERT INTO time_entries (user_id, project_id, work_date, start_time, end_time,
+                   duration_seconds, billable, billable_rate, created_at, updated_at)
+                 VALUES ({ann}, 1, '2026-03-04', '2026-03-04T{start}:00:00Z',
+                   '2026-03-04T{start}:59:00Z', 3600, 1, 333350, '{NOW}', '{NOW}')"
+            ),
+        )
+        .await;
+    }
+    // 33.335 twice: each hour is 33.34 (as on a bill line), not 66.67 in one sum.
+    let total = app
+        .read(|r| twb_prices::money::project_billable_money(r, 1, false))
+        .await;
+    assert_eq!(total, m("66.68"));
 }

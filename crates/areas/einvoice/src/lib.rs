@@ -23,7 +23,7 @@ pub mod xrechnung;
 pub mod zugferd;
 
 use twb_core::serde_json::Value;
-use twb_core::{Area, Error, Job, Need, Setting};
+use twb_core::{Area, Error, Job, Money, Need, Setting};
 
 const fn inv_read() -> Need {
     Need::signed_in().token("read:invoices").module("invoices")
@@ -142,117 +142,125 @@ pub fn area() -> Area {
         )
         .routes(|r| {
             // Invoice exports and sends
-            r.get("/api/v1/invoices/{id}/ubl", inv_read(), api::export_ubl)
-                .get(
-                    "/api/v1/invoices/{id}/xrechnung",
-                    inv_read(),
-                    api::export_xrechnung,
-                )
-                .get(
-                    "/api/v1/invoices/{id}/fatturapa",
-                    inv_read(),
-                    api::export_fatturapa,
-                )
-                .get(
-                    "/api/v1/invoices/{id}/einvoice",
-                    inv_read(),
-                    api::invoice_einvoice,
-                )
-                .post(
-                    "/api/v1/invoices/{id}/send-peppol",
-                    inv_write(),
-                    api::send_peppol,
-                )
-                .post("/api/v1/invoices/{id}/send-sdi", inv_write(), api::send_sdi)
-                .post(
-                    "/api/v1/invoices/sdi/{id}/refresh",
-                    inv_write(),
-                    api::refresh_sdi,
-                )
-                // Peppol inbox
-                .get(
-                    "/api/v1/peppol-inbox",
-                    Need::signed_in().module("invoices"),
-                    api::inbox_list,
-                )
-                .get(
-                    "/api/v1/peppol-inbox/{id}",
-                    Need::signed_in().module("invoices"),
-                    api::inbox_get,
-                )
-                .get(
-                    "/api/v1/peppol-inbox/{id}/ubl",
-                    Need::signed_in().module("invoices"),
-                    api::inbox_ubl,
-                )
-                .post(
-                    "/api/v1/peppol-inbox/poll",
-                    Need::admin_or("send_invoices").module("invoices"),
-                    api::inbox_poll,
-                )
-                // Peppol setup wizard
-                .get(
-                    "/api/v1/peppol/setup-wizard",
-                    Need::admin_or("manage_settings"),
-                    api::wizard_view,
-                )
-                .post(
-                    "/api/v1/peppol/setup-wizard/check-bridge",
-                    Need::admin_or("manage_settings"),
-                    api::wizard_check_bridge,
-                )
-                .post(
-                    "/api/v1/peppol/setup-wizard/apply",
-                    Need::admin_or("manage_settings"),
-                    api::wizard_apply,
-                )
-                .post(
-                    "/api/v1/peppol/setup-wizard/send-test",
-                    Need::admin_or("manage_settings"),
-                    api::wizard_send_test,
-                )
-                // DATEV export
-                .get(
-                    "/api/v1/datev/export.csv",
-                    Need::admin_or("manage_settings").token("read:invoices"),
-                    api::datev_export,
-                )
-                // The bridge, with its own bearer token
-                .get(
-                    "/api/v1/peppol-bridge",
-                    Need::public("the Peppol bridge API, with its own bearer token"),
-                    api::bridge_index,
-                )
-                .get(
-                    "/api/v1/peppol-bridge/health",
-                    Need::public("the Peppol bridge API, with its own bearer token"),
-                    api::bridge_health,
-                )
-                .post(
-                    "/api/v1/peppol-bridge/test",
-                    Need::public("the Peppol bridge API, with its own bearer token"),
-                    api::bridge_test,
-                )
-                .post(
-                    "/api/v1/peppol-bridge/send",
-                    Need::public("the Peppol bridge API, with its own bearer token"),
-                    api::bridge_send,
-                )
-                .get(
-                    "/api/v1/peppol-bridge/message/{id}/status",
-                    Need::public("the Peppol bridge API, with its own bearer token"),
-                    api::bridge_message_status,
-                )
-                .get(
-                    "/api/v1/peppol-bridge/inbox",
-                    Need::public("the Peppol bridge API, with its own bearer token"),
-                    api::bridge_inbox,
-                )
-                .post(
-                    "/api/v1/peppol-bridge/inbox/ack",
-                    Need::public("the Peppol bridge API, with its own bearer token"),
-                    api::bridge_inbox_ack,
-                )
+            r.get(
+                "/api/v1/invoices/{id}/ubl",
+                inv_read().file_money(Money::Prices),
+                api::export_ubl,
+            )
+            .get(
+                "/api/v1/invoices/{id}/xrechnung",
+                inv_read().file_money(Money::Prices),
+                api::export_xrechnung,
+            )
+            .get(
+                "/api/v1/invoices/{id}/fatturapa",
+                inv_read().file_money(Money::Prices),
+                api::export_fatturapa,
+            )
+            .get(
+                "/api/v1/invoices/{id}/einvoice",
+                inv_read(),
+                api::invoice_einvoice,
+            )
+            .post(
+                "/api/v1/invoices/{id}/send-peppol",
+                inv_write(),
+                api::send_peppol,
+            )
+            .post("/api/v1/invoices/{id}/send-sdi", inv_write(), api::send_sdi)
+            .post(
+                "/api/v1/invoices/sdi/{id}/refresh",
+                inv_write(),
+                api::refresh_sdi,
+            )
+            // Peppol inbox
+            .get(
+                "/api/v1/peppol-inbox",
+                Need::signed_in().module("invoices"),
+                api::inbox_list,
+            )
+            .get(
+                "/api/v1/peppol-inbox/{id}",
+                Need::signed_in().module("invoices"),
+                api::inbox_get,
+            )
+            .get(
+                "/api/v1/peppol-inbox/{id}/ubl",
+                Need::signed_in()
+                    .module("invoices")
+                    .file_money(Money::Prices),
+                api::inbox_ubl,
+            )
+            .post(
+                "/api/v1/peppol-inbox/poll",
+                Need::admin_or("send_invoices").module("invoices"),
+                api::inbox_poll,
+            )
+            // Peppol setup wizard
+            .get(
+                "/api/v1/peppol/setup-wizard",
+                Need::admin_or("manage_settings"),
+                api::wizard_view,
+            )
+            .post(
+                "/api/v1/peppol/setup-wizard/check-bridge",
+                Need::admin_or("manage_settings"),
+                api::wizard_check_bridge,
+            )
+            .post(
+                "/api/v1/peppol/setup-wizard/apply",
+                Need::admin_or("manage_settings"),
+                api::wizard_apply,
+            )
+            .post(
+                "/api/v1/peppol/setup-wizard/send-test",
+                Need::admin_or("manage_settings"),
+                api::wizard_send_test,
+            )
+            // DATEV export
+            .get(
+                "/api/v1/datev/export.csv",
+                Need::admin_or("manage_settings")
+                    .token("read:invoices")
+                    .file_money(Money::Prices),
+                api::datev_export,
+            )
+            // The bridge, with its own bearer token
+            .get(
+                "/api/v1/peppol-bridge",
+                Need::public("the Peppol bridge API, with its own bearer token"),
+                api::bridge_index,
+            )
+            .get(
+                "/api/v1/peppol-bridge/health",
+                Need::public("the Peppol bridge API, with its own bearer token"),
+                api::bridge_health,
+            )
+            .post(
+                "/api/v1/peppol-bridge/test",
+                Need::public("the Peppol bridge API, with its own bearer token"),
+                api::bridge_test,
+            )
+            .post(
+                "/api/v1/peppol-bridge/send",
+                Need::public("the Peppol bridge API, with its own bearer token"),
+                api::bridge_send,
+            )
+            .get(
+                "/api/v1/peppol-bridge/message/{id}/status",
+                Need::public("the Peppol bridge API, with its own bearer token"),
+                api::bridge_message_status,
+            )
+            .get(
+                "/api/v1/peppol-bridge/inbox",
+                Need::public("the Peppol bridge API, with its own bearer token"),
+                api::bridge_inbox,
+            )
+            .post(
+                "/api/v1/peppol-bridge/inbox/ack",
+                Need::public("the Peppol bridge API, with its own bearer token"),
+                api::bridge_inbox_ack,
+            )
         })
         .job(Job::every("poll_peppol_inbox", 600, |app| async move {
             let result = inbound::poll_and_import(&app, 100).await;

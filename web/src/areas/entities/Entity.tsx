@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router";
-import {
+import { useSees,
   api,
   ApiError,
   Badge,
@@ -173,6 +173,7 @@ function entityInput(values: Values, numbering: NumberingContext): EntityInput {
 }
 
 export default function EntityPage() {
+  const sees = useSees();
   const { id } = useParams();
   const navigate = useNavigate();
   const client = useQueryClient();
@@ -254,9 +255,11 @@ export default function EntityPage() {
 
   const actions = (
     <>
-      <Button small onClick={() => window.open(previewUrl, "_blank", "noopener,noreferrer")}>
+      {sees.prices && (
+        <Button small onClick={() => window.open(previewUrl, "_blank", "noopener,noreferrer")}>
         {t("Preview invoice PDF")}
       </Button>
+      )}
       <Button small onClick={() => void archive()}>
         {entity.status === "archived" ? t("Restore") : t("Archive")}
       </Button>

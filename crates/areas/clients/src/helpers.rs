@@ -726,7 +726,7 @@ pub fn set_portal_password(tx: &Tx, client_id: i64, password_hash: Option<&str>)
         "UPDATE clients SET portal_password_hash = ?1, updated_at = ?2 WHERE id = ?3",
         params![password_hash, tx.now(), client_id],
     )?;
-    twb_core::auth::end_client_sessions(tx, client_id)?;
+    twb_core::auth::end_own_client_sessions(tx, client_id)?;
     Ok(())
 }
 

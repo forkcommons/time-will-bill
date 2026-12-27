@@ -231,7 +231,7 @@ F05513,test:twb-prices::a_saved_price_stays_when_the_settings_change_and_is_save
 F05514,route:POST /api/v1/prices/reprice;test:twb-prices::a_new_price_from_a_day_reaches_only_unbilled_hours_from_that_day,
 F05515,test:twb-prices::each_rule_wins_over_the_ones_below_it,
 F05516,test:twb-prices::a_cost_row_saves_its_cost_on_the_hours_of_its_days_also_billed_ones_and_deleting_it_goes_back,
-F05517,test:twb-prices::a_saved_price_counts_and_is_rounded_half_up_as_a_bill_line,
+F05517,test:twb-prices::a_saved_price_counts_and_keeps_its_decimals,
 F05518,test:twb-prices::goods_move_on_and_off_a_draft_and_a_cancelled_bill_hands_them_back,
 F05519,test:twb-prices::a_cost_row_saves_its_cost_on_the_hours_of_its_days_also_billed_ones_and_deleting_it_goes_back,
 F05520,test:twb-prices::a_saved_price_stays_when_the_settings_change_and_is_saved_again_when_the_hour_moves,the time area must call snapshot::pin_new and pin_changed when it writes an entry
@@ -281,7 +281,7 @@ F05563,route:DELETE /api/v1/project-costs/{id};screen:/projects/:id/costs,
 F05564,merged:F02858,"rate override pages belong to projects, which calls lines::remove"
 F05565,route:PUT /api/v1/project-costs/{id};screen:/projects/:id/costs,
 F05566,screen:/projects/:id/costs;test:twb-prices::a_wrong_cost_is_refused_with_the_field,
-F05567,test:twb-prices::a_saved_price_counts_and_is_rounded_half_up_as_a_bill_line,
+F05567,test:twb-prices::a_saved_price_counts_and_keeps_its_decimals,
 F05568,test:twb-prices::money_counts_billed_hours_rounded_per_hour_and_not_the_prepaid_part,
 F05569,test:twb-prices::money_counts_billed_hours_rounded_per_hour_and_not_the_prepaid_part,
 F05570,test:twb-prices::a_billed_fee_cannot_change_and_keeps_its_project_fixed,

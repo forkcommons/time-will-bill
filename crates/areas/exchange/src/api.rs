@@ -214,9 +214,15 @@ pub async fn export_get(c: Ctx, Path(id): Path<i64>) -> Result<Json<ExportRecord
 
 pub async fn export_download(c: Ctx, Path(id): Path<i64>) -> Result<Response> {
     let user = c.user()?;
+    let reader = user.clone();
     let record = c
-        .read(move |r| history::visible_export(r, &user, id))
+        .read(move |r| history::visible_export(r, &reader, id))
         .await?;
+    // An export is built with the rights of its owner, so the owner keeps it. Another person (an
+    // administrator) needs to see all that may be in it.
+    if record.user_id != user.id {
+        twb_core::Money::PricesAndCosts.check(&user)?;
+    }
     if record.status != "completed" {
         return Err(Error::new(
             StatusCode::BAD_REQUEST,

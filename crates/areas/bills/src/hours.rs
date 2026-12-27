@@ -192,7 +192,7 @@ pub(crate) fn refused(r: &Reader, ids: &[i64]) -> Result<Error> {
     )))
 }
 
-/// The hourly price of an hour as a bill line keeps it; `None`: nobody has one.
+/// The hourly price of an hour, with all its decimals; `None`: nobody has one.
 pub fn rate_of(r: &Reader, e: &BillEntry) -> Result<Option<Dec4>> {
     let q = PriceQuery {
         user_id: e.user_id,
@@ -201,10 +201,7 @@ pub fn rate_of(r: &Reader, e: &BillEntry) -> Result<Option<Dec4>> {
         task_id: e.task_id,
         work_date: e.date,
     };
-    match twb_prices::entry_rate(r, e.saved_rate, &q)? {
-        Some(rate) => Ok(Some(twb_prices::bill_rate(rate)?)),
-        None => Ok(None),
-    }
+    twb_prices::entry_rate(r, e.saved_rate, &q)
 }
 
 fn text_of(e: &BillEntry) -> EntryText {
