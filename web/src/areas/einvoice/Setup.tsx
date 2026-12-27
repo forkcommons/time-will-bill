@@ -72,7 +72,7 @@ export default function Setup() {
       ],
     },
     { name: "bridge_token", label: t("Bridge auth token (recommended)"), type: "password", help: t("Leave empty to keep the saved token.") },
-    { name: "bridge_base_url", label: t("Bridge base URL (from Time Will Bill container)"), type: "text", required: true, placeholder: defaultBridgeBase() },
+    { name: "bridge_base_url", label: t("Bridge base URL (from Time Will Bill container)"), type: "text", required: true, placeholder: t("https://office.example.test/api/v1/peppol-bridge") },
     { name: "provider_label", label: t("Provider label (stored for audit)"), type: "text" },
     { name: "sender_endpoint_id", label: t("Sender Endpoint ID"), type: "text", required: true, placeholder: t("e.g. 0208:BE0123456789") },
     { name: "sender_scheme_id", label: t("Sender Scheme ID"), type: "text", required: true, placeholder: t("e.g. 0208") },
