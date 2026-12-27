@@ -7430,6 +7430,7 @@ name = "twb-saml"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "bergshamra",
  "flate2",
  "roxmltree 0.21.3",
  "saml-rs",

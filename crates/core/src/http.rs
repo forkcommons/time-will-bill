@@ -52,17 +52,19 @@ pub fn is_private(ip: IpAddr) -> bool {
                 return private_v4(v4);
             }
             let s = a.segments();
-            // NAT64 and 6to4 carry an IPv4 address inside.
+            // NAT64, 6to4 and IPv4-translated addresses carry an IPv4 address inside.
             let inside = |h: u16, l: u16| Ipv4Addr::from(((h as u32) << 16) | l as u32);
             a == Ipv6Addr::LOCALHOST
                 || a.is_unspecified()
                 || a.is_multicast()
                 || (s[0] & 0xfe00) == 0xfc00
                 || (s[0] & 0xffc0) == 0xfe80
+                || (s[0] & 0xffc0) == 0xfec0
                 || (s[0] == 0x2001 && s[1] == 0x0db8)
                 || (s[0] == 0x2001 && s[1] == 0)
                 || (s[0] == 0x0064 && s[1] == 0xff9b && private_v4(inside(s[6], s[7])))
                 || (s[0] == 0x2002 && private_v4(inside(s[1], s[2])))
+                || (s[..5] == [0, 0, 0, 0, 0xffff] && s[5] == 0 && private_v4(inside(s[6], s[7])))
                 || s[..6] == [0, 0, 0, 0, 0, 0]
         }
     }
@@ -115,33 +117,64 @@ pub fn check_url(text: &str, allow_private: bool) -> Result<Url> {
     Ok(url)
 }
 
+/// The addresses of a host that a call that is not HTTP (for example an SMTP mail server)
+/// may connect to. The host is resolved here once, so the caller can connect to an address
+/// that passed this check and no later look-up can change it. An address or name inside this
+/// computer or network is refused unless the office allows private addresses
+/// (`allow_private_addresses`), the same setting as for every other outside call. A blank
+/// host or a name that cannot be resolved is refused with a clear text (fail closed).
+pub async fn resolve_outbound_host(
+    host: &str,
+    port: u16,
+    allow_private: bool,
+) -> Result<Vec<SocketAddr>> {
+    let host = host.trim().trim_start_matches('[').trim_end_matches(']');
+    if host.is_empty() {
+        return Err(Error::field(
+            "mail_server",
+            "Enter the mail server address in the settings.",
+        ));
+    }
+    let lowered = host.trim_end_matches('.').to_ascii_lowercase();
+    if let Ok(ip) = lowered.parse::<IpAddr>() {
+        if is_private(ip) && !allow_private {
+            return Err(private_error());
+        }
+        return Ok(vec![SocketAddr::new(ip, port)]);
+    }
+    if (lowered == "localhost" || lowered.ends_with(".localhost")) && !allow_private {
+        return Err(private_error());
+    }
+    let unresolved = || {
+        Error::field(
+            "mail_server",
+            "The mail server address could not be found. Check the address in the settings.",
+        )
+    };
+    let found: Vec<SocketAddr> = tokio::time::timeout(
+        Duration::from_secs(10),
+        tokio::net::lookup_host((host, port)),
+    )
+    .await
+    .map_err(|_| unresolved())?
+    .map_err(|_| unresolved())?
+    .collect();
+    if found.is_empty() {
+        return Err(unresolved());
+    }
+    if !allow_private && found.iter().any(|address| is_private(address.ip())) {
+        return Err(private_error());
+    }
+    Ok(found)
+}
+
 /// The host of a call that is not HTTP (for example an SMTP mail server): an address or name
 /// inside this computer or network is refused unless the office allows private addresses
 /// (`allow_private_addresses`), the same setting as for every other outside call.
 pub async fn check_outbound_host(host: &str, allow_private: bool) -> Result<()> {
-    let host = host.trim().trim_start_matches('[').trim_end_matches(']');
-    if host.is_empty() || allow_private {
-        return Ok(());
-    }
-    let lowered = host.trim_end_matches('.').to_ascii_lowercase();
-    if let Ok(ip) = lowered.parse::<IpAddr>() {
-        return if is_private(ip) {
-            Err(private_error())
-        } else {
-            Ok(())
-        };
-    }
-    if lowered == "localhost" || lowered.ends_with(".localhost") {
-        return Err(private_error());
-    }
-    let found: Vec<SocketAddr> = tokio::net::lookup_host((host, 0))
+    resolve_outbound_host(host, 0, allow_private)
         .await
-        .map(|addresses| addresses.collect())
-        .unwrap_or_default();
-    if found.iter().any(|address| is_private(address.ip())) {
-        return Err(private_error());
-    }
-    Ok(())
+        .map(|_| ())
 }
 
 fn private_error() -> Error {
@@ -149,6 +182,24 @@ fn private_error() -> Error {
         StatusCode::BAD_REQUEST,
         "private_address",
         "This address is inside your own computer or network. The office can allow this in the settings.",
+    )
+}
+
+/// True when this program was started with `TWB_NO_OUTSIDE` set to a value other than empty
+/// or `0`: every call to another program fails. It is for the walk of the real program and is
+/// not an office setting; a normal start never sets it.
+pub fn outside_blocked() -> bool {
+    std::env::var_os("TWB_NO_OUTSIDE").is_some_and(|value| {
+        let value = value.to_string_lossy();
+        !value.is_empty() && value != "0"
+    })
+}
+
+pub(crate) fn outside_blocked_error() -> Error {
+    Error::new(
+        StatusCode::BAD_GATEWAY,
+        "outside_blocked",
+        "Calls to other programs are switched off in this copy of the program.",
     )
 }
 
@@ -345,6 +396,9 @@ pub struct CertificateProbe {
 /// Connects to an `https://` address only to read the certificate it shows. It does not send a
 /// request and does not trust the certificate. The same address guard as other calls applies.
 pub async fn probe_certificate(app: &App, url: &str) -> Result<CertificateProbe> {
+    if outside_blocked() {
+        return Err(outside_blocked_error());
+    }
     let stand_in = app.stand_in_url();
     let allow_private =
         stand_in.is_some() || app.read(|r| r.setting("allow_private_addresses")).await?;
@@ -653,6 +707,9 @@ fn host_of(url: &str) -> String {
 
 /// Sends a request. Use `app.send(..)`.
 pub(crate) async fn send(app: &App, request: Request) -> Result<Reply> {
+    if outside_blocked() {
+        return Err(outside_blocked_error());
+    }
     let hook = app.registry().hooks.as_ref().and_then(|h| h.outside_call);
     let host = if hook.is_some() {
         host_of(&request.url)

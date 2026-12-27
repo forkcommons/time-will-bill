@@ -630,6 +630,11 @@ async fn wrap_tls(stream: TcpStream, cfg: &LdapConfig) -> std::result::Result<St
 
 impl Conn {
     async fn open(cfg: &LdapConfig) -> std::result::Result<Conn, LdapError> {
+        if twb_core::http::outside_blocked() {
+            return Err(LdapError(
+                "Calls to other programs are switched off in this copy of the program.".into(),
+            ));
+        }
         let timeout = Duration::from_secs(cfg.timeout.clamp(1, 120) as u64);
         let host = cfg.host.trim();
         let resolved =

@@ -628,10 +628,11 @@ try {
     await context.close();
   }
   if (!server) {
-    // The member with few rights: every office page, in the light and on the phone.
+    // The member with few rights: every office page, in the light and on the phone. The safe
+    // buttons are clicked as the member too, in the light.
     const officePaths = paths.filter((path) => !path.startsWith("/client-portal"));
     for (const way of WAYS.filter((w) => w.name !== "dark")) {
-      await walkPaths(officePaths, way, "member", (status, url) => EXPECTED.clientPortalSignedOut("member", status, url), false);
+      await walkPaths(officePaths, way, "member", (status, url) => EXPECTED.clientPortalSignedOut("member", status, url), way.name === "light");
     }
     // The client: the client pages with a signed-in client.
     const clientPaths = paths.filter((path) => path.startsWith("/client-portal"));

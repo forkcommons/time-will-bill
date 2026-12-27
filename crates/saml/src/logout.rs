@@ -14,7 +14,7 @@ use crate::error::Error;
 use crate::login::{delivery_of, Delivery, RequestBinding};
 use crate::settings::Settings;
 use crate::store::{OneUseStore, StoreAdapter, StoreError};
-use crate::{build_context, profile_for, Context};
+use crate::{build_context, check_encrypted_content, profile_for, Context};
 
 /// Fallback maximum age for an inbound LogoutRequest without `NotOnOrAfter`.
 const LOGOUT_REQUEST_MAX_AGE_SECONDS: u64 = 300;
@@ -288,7 +288,9 @@ pub fn check_logout_response(
     now: SystemTime,
 ) -> Result<LogoutResult, Error> {
     settings.check_idp_certs()?;
-    let profile = profile_for(message_xml(input, &["SAMLResponse", "SAMLRequest"]).as_deref())?;
+    let xml = message_xml(input, &["SAMLResponse", "SAMLRequest"]);
+    let profile = profile_for(xml.as_deref())?;
+    check_encrypted_content(settings, xml.as_deref())?;
     let context = build_context(settings, false, now, profile)?;
     let sp_slo = require_slo_settings(settings, &context)?;
     let completed = {
@@ -341,7 +343,9 @@ pub fn check_logout_request(
     now: SystemTime,
 ) -> Result<InboundLogout, Error> {
     settings.check_idp_certs()?;
-    let profile = profile_for(message_xml(input, &["SAMLRequest"]).as_deref())?;
+    let xml = message_xml(input, &["SAMLRequest"]);
+    let profile = profile_for(xml.as_deref())?;
+    check_encrypted_content(settings, xml.as_deref())?;
     let context = build_context(settings, false, now, profile)?;
     let sp_slo = require_slo_settings(settings, &context)?;
     let mut adapter = StoreAdapter::new(store, now);
@@ -424,7 +428,14 @@ pub fn respond_logout(
     delivery_of(&outbound, binding)
 }
 
+/// The largest raw-DEFLATE result accepted for a Redirect message, the same limit as saml-rs.
+const MAX_DEFLATE_RAW_DECODE_BYTES: usize = 1024 * 1024;
+
 /// The XML of a LogoutRequest or LogoutResponse, when its base64 can be read.
+///
+/// Reads the query the same way the library does (form decoding of names and
+/// values, standard base64 without padding) and stops an inflate bomb at the
+/// library's own size limit, so the scan sees the bytes that saml-rs checks.
 fn message_xml(input: MessageInput<'_>, names: &[&str]) -> Option<String> {
     match input {
         MessageInput::Post(fields) => {
@@ -435,54 +446,93 @@ fn message_xml(input: MessageInput<'_>, names: &[&str]) -> Option<String> {
             decode_message_base64(value)
         }
         MessageInput::Redirect(query) => {
-            for pair in query.trim_start_matches('?').split('&') {
-                let Some((name, value)) = pair.split_once('=') else {
-                    continue;
-                };
-                if !names.contains(&name) {
-                    continue;
-                }
-                let decoded = percent_decode(value);
-                let bytes = decode_message_base64_bytes(&decoded)?;
-                let mut out = Vec::new();
-                std::io::Read::read_to_end(
-                    &mut flate2::read::DeflateDecoder::new(&bytes[..]),
-                    &mut out,
-                )
-                .ok()?;
-                return String::from_utf8(out).ok();
+            let raw = query.trim_start_matches('?');
+            let encoding = single_query_value(raw, "SAMLEncoding")?;
+            match encoding.as_deref() {
+                None | Some("urn:oasis:names:tc:SAML:2.0:bindings:URL-Encoding:DEFLATE") => {}
+                Some(_) => return None,
             }
-            None
+            let value = single_query_value(raw, names[0])??;
+            let bytes = decode_message_base64_bytes(&value)?;
+            let mut out = Vec::new();
+            let limit = MAX_DEFLATE_RAW_DECODE_BYTES.saturating_add(1) as u64;
+            std::io::Read::read_to_end(
+                &mut std::io::Read::take(&mut flate2::read::DeflateDecoder::new(&bytes[..]), limit),
+                &mut out,
+            )
+            .ok()?;
+            if out.len() > MAX_DEFLATE_RAW_DECODE_BYTES {
+                return None;
+            }
+            String::from_utf8(out).ok()
         }
     }
 }
 
-fn percent_decode(text: &str) -> String {
-    let bytes = text.as_bytes();
-    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).ok();
-            if let Some(byte) = hex.and_then(|h| u8::from_str_radix(h, 16).ok()) {
-                out.push(byte);
-                i += 3;
+/// One raw query parameter, decoded the way `application/x-www-form-urlencoded`
+/// reads it (`+` is a space, `%XX` is a byte, a bad escape stays as it is).
+/// `None` when the parameter is absent or repeated.
+fn single_query_value(query: &str, name: &str) -> Option<Option<String>> {
+    let mut found: Option<String> = None;
+    for segment in query.split('&').filter(|segment| !segment.is_empty()) {
+        let (encoded_name, encoded_value) = segment.split_once('=').unwrap_or((segment, ""));
+        if form_decode(encoded_name) != name.as_bytes() {
+            continue;
+        }
+        if found.is_some() {
+            return None;
+        }
+        found = Some(String::from_utf8(form_decode(encoded_value)).ok()?);
+    }
+    Some(found)
+}
+
+fn form_decode(encoded: &str) -> Vec<u8> {
+    let mut bytes = encoded.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    while let Some((&byte, tail)) = bytes.split_first() {
+        match byte {
+            b'+' => decoded.push(b' '),
+            b'%' => {
+                if let [high, low, rest @ ..] = tail {
+                    if let Some((high, low)) = hex_value(*high).zip(hex_value(*low)) {
+                        decoded.push((high << 4) | low);
+                        bytes = rest;
+                        continue;
+                    }
+                }
+                decoded.push(b'%');
+            }
+            _ => {
+                let end = tail
+                    .iter()
+                    .position(|byte| matches!(byte, b'%' | b'+'))
+                    .map_or(bytes.len(), |offset| offset + 1);
+                decoded.extend_from_slice(&bytes[..end]);
+                bytes = &bytes[end..];
                 continue;
             }
         }
-        out.push(bytes[i]);
-        i += 1;
+        bytes = tail;
     }
-    String::from_utf8_lossy(&out).into_owned()
+    decoded
+}
+
+fn hex_value(digit: u8) -> Option<u8> {
+    char::from(digit)
+        .to_digit(16)
+        .and_then(|value| u8::try_from(value).ok())
 }
 
 fn decode_message_base64_bytes(text: &str) -> Option<Vec<u8>> {
     use base64::Engine as _;
-    let compact: String = text.chars().filter(|c| !c.is_whitespace()).collect();
-    base64::engine::general_purpose::STANDARD
-        .decode(&compact)
-        .or_else(|_| base64::engine::general_purpose::URL_SAFE.decode(&compact))
-        .ok()
+    let compact: Vec<u8> = text.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
+    let engine = if compact.last() == Some(&b'=') {
+        &base64::engine::general_purpose::STANDARD
+    } else {
+        &base64::engine::general_purpose::STANDARD_NO_PAD
+    };
+    engine.decode(&compact).ok()
 }
 
 fn decode_message_base64(text: &str) -> Option<String> {

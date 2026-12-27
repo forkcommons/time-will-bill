@@ -1,11 +1,16 @@
 //! Mail: `tx.mail(&Mail { .. })` puts it in a queue in the database; the job `core.mail` sends it by SMTP
 //! with the mail settings of the office, and tries again when the server does not take it.
 
+use std::net::SocketAddr;
+use std::time::Duration;
+
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use lettre::Message;
 use lettre::message::{Attachment as Part, Mailbox, MultiPart, SinglePart, header::ContentType};
-use lettre::transport::smtp::authentication::Credentials;
-use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
+use lettre::transport::smtp::authentication::{Credentials, Mechanism};
+use lettre::transport::smtp::client::{AsyncSmtpConnection, TlsParameters};
+use lettre::transport::smtp::extension::ClientId;
 use serde::{Deserialize, Serialize};
 
 use crate::app::App;
@@ -143,7 +148,10 @@ async fn server(app: &App) -> Result<Server> {
     .await
 }
 
-async fn deliver(server: &Server, mail: &Mail) -> Result<()> {
+/// Connects only to the addresses that the host guard resolved and checked. The host name is
+/// kept for TLS (the certificate is checked against it) and for the EHLO name, but it is never
+/// looked up again, so a name that changes its address cannot send the mail to another server.
+async fn deliver(server: &Server, mail: &Mail, addresses: &[SocketAddr]) -> Result<()> {
     let failed = |e: lettre::transport::smtp::Error| {
         Error::new(
             axum::http::StatusCode::BAD_GATEWAY,
@@ -151,33 +159,62 @@ async fn deliver(server: &Server, mail: &Mail) -> Result<()> {
             format!("The mail server did not take the mail: {e}"),
         )
     };
-    let mut builder = if server.ssl {
-        AsyncSmtpTransport::<Tokio1Executor>::relay(&server.host).map_err(failed)?
-    } else if server.starttls {
-        AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(&server.host).map_err(failed)?
-    } else {
-        AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(&server.host)
-    };
-    builder = builder
-        .port(server.port)
-        .timeout(Some(std::time::Duration::from_secs(30)));
-    if !server.user.is_empty() {
-        builder = builder.credentials(Credentials::new(
-            server.user.clone(),
-            server.password.clone(),
-        ));
+    let message = mail.message(&server.from)?;
+    let hello = ClientId::default();
+    let tls_name = server
+        .host
+        .trim()
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .to_owned();
+    let tls = || TlsParameters::new(tls_name.clone()).map_err(failed);
+    let mut last_error: Option<Error> = None;
+    for address in addresses {
+        let attempt: Result<()> = async {
+            let implicit_tls = if server.ssl { Some(tls()?) } else { None };
+            let mut connection = AsyncSmtpConnection::connect_tokio1(
+                *address,
+                Some(Duration::from_secs(30)),
+                &hello,
+                implicit_tls,
+                None,
+            )
+            .await
+            .map_err(failed)?;
+            if server.starttls {
+                connection.starttls(tls()?, &hello).await.map_err(failed)?;
+            }
+            if !server.user.is_empty() {
+                connection
+                    .auth(
+                        &[Mechanism::Plain, Mechanism::Login],
+                        &Credentials::new(server.user.clone(), server.password.clone()),
+                    )
+                    .await
+                    .map_err(failed)?;
+            }
+            let raw = message.formatted();
+            connection
+                .send(message.envelope(), &raw)
+                .await
+                .map_err(failed)?;
+            Ok(())
+        }
+        .await;
+        match attempt {
+            Ok(()) => return Ok(()),
+            Err(error) => last_error = Some(error),
+        }
     }
-    builder
-        .build()
-        .send(mail.message(&server.from)?)
-        .await
-        .map_err(failed)?;
-    Ok(())
+    Err(last_error.unwrap_or_else(|| Error::internal("no address for the mail server")))
 }
 
 /// Sends at once, for "send a test mail". Other mails go through `tx.mail`.
 pub async fn send_now(app: &App, mail: &Mail) -> Result<()> {
     mail.check()?;
+    if http::outside_blocked() {
+        return Err(http::outside_blocked_error());
+    }
     if let Some(sink) = app.mail_sink() {
         sink.lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -185,12 +222,9 @@ pub async fn send_now(app: &App, mail: &Mail) -> Result<()> {
         return Ok(());
     }
     let server = server(app).await?;
-    http::check_outbound_host(
-        &server.host,
-        app.read(|r| r.setting("allow_private_addresses")).await?,
-    )
-    .await?;
-    deliver(&server, mail).await
+    let allow_private = app.read(|r| r.setting("allow_private_addresses")).await?;
+    let addresses = http::resolve_outbound_host(&server.host, server.port, allow_private).await?;
+    deliver(&server, mail, &addresses).await
 }
 
 /// Sends what waits in the queue. Returns how many went out.
@@ -200,6 +234,13 @@ pub async fn send_queue(app: &App) -> Result<usize> {
     if sink.is_none() && !server.enabled {
         return Ok(0);
     }
+    let blocked = http::outside_blocked();
+    let addresses = if !blocked && sink.is_none() {
+        let allow_private = app.read(|r| r.setting("allow_private_addresses")).await?;
+        Some(http::resolve_outbound_host(&server.host, server.port, allow_private).await?)
+    } else {
+        None
+    };
     let now = app.now();
     let waiting: Vec<(i64, String, i64)> = app
         .read(move |r| {
@@ -217,18 +258,13 @@ pub async fn send_queue(app: &App) -> Result<usize> {
             break;
         }
         let result = match serde_json::from_str::<Mail>(&message) {
+            Ok(_) if blocked => Err(http::outside_blocked_error()),
             Ok(mail) => match &sink {
                 Some(sink) => {
                     sink.lock().unwrap_or_else(|e| e.into_inner()).push(mail);
                     Ok(())
                 }
-                None => {
-                    let allow_private = app.read(|r| r.setting("allow_private_addresses")).await?;
-                    match http::check_outbound_host(&server.host, allow_private).await {
-                        Ok(()) => deliver(&server, &mail).await,
-                        Err(e) => Err(e),
-                    }
-                }
+                None => deliver(&server, &mail, addresses.as_deref().unwrap_or(&[])).await,
             },
             Err(e) => Err(Error::internal(e)),
         };

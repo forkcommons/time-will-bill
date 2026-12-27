@@ -8,6 +8,7 @@ export function mock(): MockRoute[] {
   let gateways: PaymentGateway[] = [
     { id: 1, name: "Stripe Test", provider: "stripe", is_active: true, is_test_mode: true, created_at: now, updated_at: now },
     { id: 2, name: "PayPal Live", provider: "paypal", is_active: true, is_test_mode: false, created_at: now, updated_at: now },
+    { id: 3, name: "Stripe Restored", provider: "stripe", is_active: false, is_test_mode: true, created_at: now, updated_at: now },
   ];
   const payInfo = (id: string) => ({
     invoice: {
