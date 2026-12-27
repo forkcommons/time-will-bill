@@ -66,6 +66,10 @@ const CHECKS_ITSELF: &[(&str, &str)] = &[
 /// No price and no cost is inside.
 const NO_MONEY: &[(&str, &str)] = &[
     ("GET /public/bill.css", "a style sheet"),
+    (
+        "GET /public/bill.js",
+        "the script of the private bill page, no bill data",
+    ),
     ("GET /api/calendar/export", "calendar events and times"),
     ("GET /api/v1/reports/summary.pdf", "hours only"),
     ("GET /api/v1/reports/user.pdf", "hours only"),

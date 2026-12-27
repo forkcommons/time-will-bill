@@ -186,7 +186,7 @@ function report(days: number): ReportData {
       { project: { id: 1, name: "Harbour lease", status: "active" }, hours: 2.5, billable_hours: 1.5, estimated_hours: 10, budget_amount: null },
       { project: { id: 2, name: "Pier works", status: "active" }, hours: 1.5, billable_hours: 1.5, estimated_hours: null, budget_amount: null },
     ],
-    invoice_summary: { total: 350, paid: 250, unpaid: 100, overdue: 0, currency: "EUR" },
+    invoice_summary: { total: 350, paid_amount: 250, unpaid: 100, overdue: 0, currency: "EUR" },
     task_summary: { by_status: { todo: 1, done: 1 }, total: 2, by_project: [{ project_id: 1, by_status: { todo: 1, done: 1 } }] },
     time_by_date: [
       { date: "2026-03-03", hours: 2.5 },

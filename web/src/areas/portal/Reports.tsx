@@ -39,7 +39,7 @@ export default function PortalReports() {
           <Grid min={10}>
             <StatTile label={t("Total Hours")} value={<Hours hours={data.total_hours} />} hint={t("Hours tracked")} />
             <StatTile label={t("Total Invoiced")} value={<Money value={data.invoice_summary.total} currency={data.currency} />} />
-            <StatTile tone="good" label={t("Paid")} value={<Money value={data.invoice_summary.paid} currency={data.currency} />} />
+            <StatTile tone="good" label={t("Paid")} value={<Money value={data.invoice_summary.paid_amount} currency={data.currency} />} />
             <StatTile tone="warn" label={t("Outstanding")} value={<Money value={data.invoice_summary.unpaid} currency={data.currency} />} />
           </Grid>
           <Card title={t("Project progress")}>

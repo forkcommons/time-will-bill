@@ -99,7 +99,7 @@ fn saved_client_address(tx: &Tx, client_id: i64, address: &str) -> Result<bool> 
     }
     let found: i64 = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM contacts WHERE client_id = ?1 AND email IS NOT NULL
-                       AND lower(trim(email)) = ?2)",
+                       AND twb_lower(trim(email)) = ?2)",
         params![client_id, wanted],
         |x| x.get(0),
     )?;

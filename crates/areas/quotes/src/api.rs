@@ -468,7 +468,7 @@ pub async fn send_email(
                 let saved = own.is_some_and(|email| email.trim().to_lowercase() == wanted)
                     || r.query_row(
                         "SELECT EXISTS(SELECT 1 FROM contacts WHERE client_id = ?1 AND email IS NOT NULL
-                         AND lower(trim(email)) = ?2)",
+                         AND twb_lower(trim(email)) = ?2)",
                         twb_core::rusqlite::params![quote.client_id, wanted],
                         |x| x.get::<_, bool>(0),
                     )?;

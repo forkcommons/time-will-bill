@@ -76,8 +76,14 @@ pub fn area() -> Area {
             )
             .post(
                 "/api/v1/public/bills/{token}/pay",
-                Need::public("a client pays a bill with its private link"),
+                Need::public("a client pays a bill with its private link").allows_client(),
                 api::public_pay,
+            )
+            .get(
+                "/public/bills/{token}/return",
+                Need::public("a payer returns from a gateway to a bill's private link")
+                    .allows_client(),
+                api::public_return,
             )
         })
 }

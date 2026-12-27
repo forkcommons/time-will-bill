@@ -964,7 +964,11 @@ pub fn fatturapa_credit_note(
             xml.push_str("<ScontoMaggiorazione>");
             xml.push_str(&tag("Tipo", "SC", ""));
             if !discount_percent.is_zero() {
-                xml.push_str(&tag("Percentuale", &money(*discount_percent, d), ""));
+                xml.push_str(&tag(
+                    "Percentuale",
+                    &twb_core::rate_text(*discount_percent, 2),
+                    "",
+                ));
             }
             if !discount_amount.is_zero() {
                 xml.push_str(&tag("Importo", &money(*discount_amount, d), ""));

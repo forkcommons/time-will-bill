@@ -1976,7 +1976,7 @@ pub struct ReportProjectHours {
 #[derive(Debug, Clone, Serialize, TS)]
 pub struct InvoiceSummary {
     pub total: Dec4,
-    pub paid: Dec4,
+    pub paid_amount: Dec4,
     pub unpaid: Dec4,
     pub overdue: Dec4,
     pub currency: String,
@@ -2073,7 +2073,7 @@ pub fn report_data(r: &Reader, client_id: i64, days: i64) -> Result<ReportData> 
         .unwrap_or_else(|| r.setting("currency").unwrap_or_else(|_| "EUR".to_owned()));
     let invoice_summary = InvoiceSummary {
         total: Dec4::sum(invoices.iter().map(|i| i.total_amount))?,
-        paid: Dec4::sum(
+        paid_amount: Dec4::sum(
             invoices
                 .iter()
                 .filter(|i| i.payment_status == "fully_paid" || i.payment_status == "overpaid")

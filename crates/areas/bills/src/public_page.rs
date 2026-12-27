@@ -18,7 +18,61 @@ th,td{text-align:left;padding:.4rem .25rem;border-bottom:1px solid color-mix(in 
 .pre{white-space:pre-wrap}\
 a.button,button.button{display:inline-block;padding:.5rem 1rem;border:1px solid currentColor;border-radius:.4rem;color:inherit;text-decoration:none;background:transparent;font:inherit;cursor:pointer}\
 .actions{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}\
-form.pay{margin:0}";
+form.pay{margin:0}\
+.notice{font-weight:600}";
+
+/// The small script of the page: a Pay button posts the form with the header the program asks
+/// for, reads the checkout address and takes the payer to the gateway. A signed-in visitor and a
+/// portal client work too; a form forged by another site has no such header.
+pub const SCRIPT: &str = r#"(function () {
+  var forms = document.querySelectorAll("form.pay");
+  for (var i = 0; i < forms.length; i++) {
+    forms[i].addEventListener("submit", function (event) {
+      event.preventDefault();
+      var form = event.currentTarget;
+      var button = form.querySelector("button");
+      if (button) { button.disabled = true; }
+      var body = new URLSearchParams(new FormData(form));
+      fetch(form.getAttribute("action"), {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "X-TWB": "1",
+          "Accept": "application/json"
+        },
+        body: body
+      }).then(function (reply) {
+        return reply.json().then(function (data) {
+          return { ok: reply.ok, data: data };
+        });
+      }).then(function (result) {
+        if (result.ok && result.data && result.data.success && result.data.url) {
+          window.location.assign(result.data.url);
+          return;
+        }
+        var text = (result.data && (result.data.message || result.data.error))
+          || "The payment could not be started. Please try again.";
+        showError(form, text);
+        if (button) { button.disabled = false; }
+      }).catch(function () {
+        showError(form, "The payment could not be started. Please try again.");
+        if (button) { button.disabled = false; }
+      });
+    });
+  }
+  function showError(form, text) {
+    var holder = form.parentNode;
+    var note = holder.querySelector(".pay-error");
+    if (!note) {
+      note = document.createElement("p");
+      note.className = "pay-error";
+      note.setAttribute("role", "alert");
+      holder.appendChild(note);
+    }
+    note.textContent = text;
+    note.hidden = false;
+  }
+})();"#;
 
 fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
@@ -40,12 +94,14 @@ fn status_word(status: &str) -> &str {
 }
 
 /// `decimals`: of the bill's currency. `token`: as it stands in the address. `gateways`:
-/// `(provider, name)` of each active payment gateway, one Pay button each.
+/// `(provider, name)` of each active payment gateway, one Pay button each. `notice`: a plain
+/// line above the table, such as the gateway return message.
 pub fn html(
     bill: &PublicBill,
     decimals: u32,
     token: &str,
     gateways: &[(String, String)],
+    notice: Option<&str>,
 ) -> String {
     let money = |v: Dec4| v.format(decimals).unwrap_or_else(|_| v.to_string());
     let rate = |v: Dec4| twb_core::rate_text(v, decimals);
@@ -100,6 +156,12 @@ pub fn html(
             bill.status.as_str(),
             "paid" | "written_off" | "cancelled" | "draft"
         );
+    let notice_html = match notice {
+        Some(text) if !text.trim().is_empty() => {
+            format!("<p class=notice role=status>{}</p>", escape(text))
+        }
+        _ => String::new(),
+    };
     let pay_buttons: String = if payable {
         gateways
             .iter()
@@ -119,13 +181,15 @@ pub fn html(
         "<!doctype html><html lang=en><head><meta charset=utf-8>\
 <meta name=viewport content=\"width=device-width,initial-scale=1\">\
 <meta name=robots content=noindex><meta name=referrer content=no-referrer>\
-<title>Invoice {number}</title><link rel=stylesheet href=/public/bill.css></head><body><main>\
-<p>{company}</p><h1>Invoice {number}</h1><p>{client}<br>Issued {issued} · Due {due} · {status}</p>\
+<title>Invoice {number}</title><link rel=stylesheet href=/public/bill.css>\
+<script src=/public/bill.js defer></script></head><body><main>\
+<p>{company}</p><h1>Invoice {number}</h1><p>{client}<br>Issued {issued} · Due {due} · {status}</p>{notice}\
 <p class=due>To pay: {outstanding} {currency}</p>\
 <p class=actions><a class=button href=\"/api/v1/public/bills/{token}/pdf\">Download PDF</a>{pay_buttons}</p>\
 <table><thead><tr><th>Description</th><th class=n>Quantity</th><th class=n>Price</th><th class=n>Amount</th></tr></thead>\
 <tbody>{lines}</tbody><tfoot>{sums}</tfoot></table>{pay}{notes}{terms}</main></body></html>",
         company = escape(&bill.company_name),
+        notice = notice_html,
         client = escape(&bill.client_name),
         issued = bill.issue_date,
         due = bill.due_date,

@@ -1753,6 +1753,7 @@ struct PayrollBucket {
     seconds: i64,
     billable_seconds: i64,
     rate: Option<Dec4>,
+    places: u32,
     amount: Dec4,
 }
 
@@ -1889,7 +1890,9 @@ pub fn payroll(r: &Reader, user: &User, query: &HashMap<String, String>) -> Resu
         let places =
             twb_core::currency_decimals(&twb_prices::currency_for(r, project_id, client_id)?);
         let amount = match rate {
-            Some(rate) => rules::hours(seconds).mul_round(rate, places)?,
+            // MONEY.md rule 2: the hours quantity keeps four decimals; round the amount once,
+            // to the currency's decimals, when the bucket is written out.
+            Some(rate) => Dec4::hours_from_seconds(seconds.max(0))?.mul_round(rate, 4)?,
             None => Dec4::ZERO,
         };
         if approved_only || closed_only {
@@ -1970,6 +1973,7 @@ pub fn payroll(r: &Reader, user: &User, query: &HashMap<String, String>) -> Resu
                     } else {
                         None
                     },
+                    places,
                     amount: Dec4::ZERO,
                 },
             ));
@@ -1992,7 +1996,7 @@ pub fn payroll(r: &Reader, user: &User, query: &HashMap<String, String>) -> Resu
         let non_billable = rules::hours(bucket.seconds - bucket.billable_seconds);
         let rate = if sees_prices { bucket.rate } else { None };
         let amount = if sees_prices {
-            bucket.amount
+            bucket.amount.round_to(bucket.places)?
         } else {
             Dec4::ZERO
         };

@@ -1039,9 +1039,20 @@ pub async fn public_bill(c: Ctx, Path(token): Path<String>) -> Result<Json<Value
 }
 
 /// The private link as a page.
-pub async fn public_bill_page(c: Ctx, Path(token): Path<String>) -> Result<Response> {
+pub async fn public_bill_page(
+    c: Ctx,
+    Path(token): Path<String>,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+) -> Result<Response> {
     let address = token.clone();
     let hook = c.app.registry().bill_pay().cloned();
+    let notice = match q.get("paid").map(String::as_str) {
+        Some("failed") => {
+            Some("Your payment was not confirmed. Please try again or contact the office.")
+        }
+        Some("1") => Some("Payment received. Thank you!"),
+        _ => None,
+    };
     let page = c
         .read(move |r| {
             let decimals = send::by_token(r, &token)?.decimals();
@@ -1051,7 +1062,7 @@ pub async fn public_bill_page(c: Ctx, Path(token): Path<String>) -> Result<Respo
                 None => Vec::new(),
             };
             Ok(crate::public_page::html(
-                &bill, decimals, &address, &gateways,
+                &bill, decimals, &address, &gateways, notice,
             ))
         })
         .await?;
@@ -1069,6 +1080,17 @@ pub async fn public_bill_css() -> Response {
     (
         [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
         crate::public_page::CSS,
+    )
+        .into_response()
+}
+
+pub async fn public_bill_js() -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, "text/javascript; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        crate::public_page::SCRIPT,
     )
         .into_response()
 }

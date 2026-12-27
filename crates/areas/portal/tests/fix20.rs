@@ -120,7 +120,7 @@ async fn a_portal_person_keeps_taxable_and_paid_of_the_clients_own_bill_and_repo
         report.json
     );
     assert_eq!(
-        report.json["invoice_summary"]["paid"].as_f64(),
+        report.json["invoice_summary"]["paid_amount"].as_f64(),
         Some(121.0),
         "{}",
         report.json

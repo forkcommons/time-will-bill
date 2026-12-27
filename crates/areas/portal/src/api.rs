@@ -34,6 +34,7 @@ pub const PORTAL_MONEY: &[&str] = &[
     "tax2_amount",
     "total_amount",
     "amount_paid",
+    "paid_amount",
     "outstanding_amount",
     "late_fee_amount",
     "discount_amount",
@@ -41,7 +42,6 @@ pub const PORTAL_MONEY: &[&str] = &[
     "budget_amount",
     "amount",
     "taxable",
-    "paid",
 ];
 
 /// The client of this client door and the office person behind it, when there is one. The core
@@ -1734,7 +1734,7 @@ fn reports_csv(client_name: &str, data: &ReportData) -> String {
         "Total Invoiced".to_owned(),
         money(data.invoice_summary.total),
     ]);
-    row(&["Paid".to_owned(), money(data.invoice_summary.paid)]);
+    row(&["Paid".to_owned(), money(data.invoice_summary.paid_amount)]);
     row(&["Outstanding".to_owned(), money(data.invoice_summary.unpaid)]);
     row(&[]);
     row(&["Hours by Project".to_owned()]);

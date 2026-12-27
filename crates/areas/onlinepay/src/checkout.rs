@@ -25,8 +25,135 @@ pub struct StartResult {
     pub message: Option<String>,
 }
 
+/// How long a checkout session may be reused: Stripe's default lifetime of a Checkout Session.
+const SESSION_TTL_SECONDS: i64 = 24 * 3600;
+/// Wait for a request that is starting the one open session for a bill (about 6 seconds).
+const START_WAIT_STEPS: u32 = 240;
+
+enum ReserveStep {
+    Reserved {
+        row_id: i64,
+        invoice_id: i64,
+        invoice_number: String,
+        outstanding: Dec4,
+        gateway: PaymentGateway,
+        config: Value,
+        provider_name: String,
+        currency: String,
+    },
+    Reuse(StartResult),
+    Wait,
+    Done(StartResult),
+}
+
+/// One transaction that checks the bill, finds the one open checkout session or reserves the slot
+/// before any call to the gateway goes out. Two requests at once cannot both call the gateway.
+async fn reserve(
+    app: &App,
+    invoice_id: i64,
+    provider_filter: Option<String>,
+    success_url: String,
+    cancel_url: String,
+) -> Result<ReserveStep> {
+    app.write(move |tx| {
+        let invoice = twb_bills::store::get(tx, invoice_id)?;
+        let open = twb_bills::calc::open_amount(tx, &invoice)?;
+        let outstanding = twb_bills::math::owed(invoice.status(), open);
+        let gateway = get_checkout_gateway(tx, provider_filter.as_deref())?;
+        let Some(gateway) = gateway else {
+            return Ok(ReserveStep::Done(StartResult {
+                success: false,
+                message: Some("No payment gateway configured".to_owned()),
+                ..StartResult::default()
+            }));
+        };
+        if outstanding <= Dec4::ZERO {
+            return Ok(ReserveStep::Done(StartResult {
+                success: false,
+                message: Some("Invoice has no outstanding balance".to_owned()),
+                ..StartResult::default()
+            }));
+        }
+        let provider_name = provider_of(&gateway.provider)?;
+        let currency = if invoice.currency_code.trim().is_empty() {
+            "EUR".to_owned()
+        } else {
+            invoice.currency_code.clone()
+        };
+        let now = tx.now();
+        if let Some(existing) = store::open_session(tx, invoice_id)? {
+            if existing.expires_at <= now {
+                store::expire_session(tx, existing.id, now)?;
+            } else if existing.gateway_id == gateway.id
+                && existing.provider == provider_name
+                && existing.amount == outstanding
+                && existing.currency == currency
+                && existing.success_url == success_url
+                && existing.cancel_url == cancel_url
+            {
+                if existing.status == "open" && existing.url.is_some() {
+                    return Ok(ReserveStep::Reuse(StartResult {
+                        success: true,
+                        url: existing.url,
+                        gateway: Some(gateway),
+                        session_id: existing.session_id,
+                        message: None,
+                    }));
+                }
+                if existing.status == "starting" {
+                    return Ok(ReserveStep::Wait);
+                }
+                return Ok(ReserveStep::Done(StartResult {
+                    success: false,
+                    gateway: Some(gateway),
+                    message: Some(
+                        "A payment for this invoice is already open. Finish it or try again shortly."
+                            .to_owned(),
+                    ),
+                    ..StartResult::default()
+                }));
+            } else {
+                return Ok(ReserveStep::Done(StartResult {
+                    success: false,
+                    gateway: Some(gateway),
+                    message: Some(
+                        "A payment for this invoice is already open. Finish it or try again shortly."
+                            .to_owned(),
+                    ),
+                    ..StartResult::default()
+                }));
+            }
+        }
+        let config = twb_payments::gateway::gateway_config(tx, gateway.id)?;
+        let row_id = store::reserve_session(
+            tx,
+            invoice_id,
+            gateway.id,
+            &provider_name,
+            outstanding,
+            &currency,
+            &success_url,
+            &cancel_url,
+            now,
+            now.add_seconds(SESSION_TTL_SECONDS),
+        )?;
+        Ok(ReserveStep::Reserved {
+            row_id,
+            invoice_id,
+            invoice_number: invoice.invoice_number.clone(),
+            outstanding,
+            gateway,
+            config,
+            provider_name,
+            currency,
+        })
+    })
+    .await
+}
+
 /// Old `CheckoutService.start_checkout`: the outstanding amount of the bill, a Checkout Session
-/// at the active provider, and the URL to send the payer to.
+/// at the active provider, and the URL to send the payer to. One bill has at most one open
+/// session; a second request before payment reuses it.
 pub async fn start_checkout(
     app: &App,
     invoice_id: i64,
@@ -34,117 +161,146 @@ pub async fn start_checkout(
     success_url: &str,
     cancel_url: &str,
 ) -> Result<StartResult> {
-    let provider_filter = provider.map(str::to_owned);
-    let read = app
-        .read(move |r| {
-            let invoice = twb_bills::store::get(r, invoice_id)?;
-            let open = twb_bills::calc::open_amount(r, &invoice)?;
-            let outstanding = twb_bills::math::owed(invoice.status(), open);
-            let gateway = get_checkout_gateway(r, provider_filter.as_deref())?;
-            let config = match &gateway {
-                Some(gateway) => twb_payments::gateway::gateway_config(r, gateway.id)?,
-                None => Value::Null,
-            };
-            Ok((invoice, outstanding, gateway, config))
-        })
-        .await?;
-    let (invoice, outstanding, gateway, config) = read;
-    let Some(gateway) = gateway else {
-        return Ok(StartResult {
-            success: false,
-            message: Some("No payment gateway configured".to_owned()),
-            ..StartResult::default()
-        });
-    };
-    if outstanding <= Dec4::ZERO {
-        return Ok(StartResult {
-            success: false,
-            message: Some("Invoice has no outstanding balance".to_owned()),
-            ..StartResult::default()
-        });
-    }
-    let name = provider_of(&gateway.provider)?;
-    let currency = if invoice.currency_code.trim().is_empty() {
-        "EUR".to_owned()
-    } else {
-        invoice.currency_code.clone()
-    };
-    let description = format!("Invoice {}", invoice.invoice_number);
-    let result: CheckoutResult = match name.as_str() {
-        "stripe" => {
-            let api_key = config
-                .get("api_key")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .trim();
-            if api_key.is_empty() {
-                CheckoutResult::failed("Stripe API key not configured")
-            } else {
-                stripe::create_checkout_session(
-                    app,
-                    api_key,
-                    invoice.id,
-                    outstanding,
-                    &currency,
-                    success_url,
-                    cancel_url,
-                    &description,
-                )
-                .await?
+    let requested = provider
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .map(str::to_owned);
+    let success = success_url.to_owned();
+    let cancel = cancel_url.to_owned();
+    let mut waits = 0;
+    loop {
+        match reserve(
+            app,
+            invoice_id,
+            requested.clone(),
+            success.clone(),
+            cancel.clone(),
+        )
+        .await?
+        {
+            ReserveStep::Done(result) | ReserveStep::Reuse(result) => return Ok(result),
+            ReserveStep::Wait => {
+                waits += 1;
+                if waits > START_WAIT_STEPS {
+                    return Ok(StartResult {
+                        success: false,
+                        message: Some(
+                            "The payment is taking too long to start. Try again in a moment."
+                                .to_owned(),
+                        ),
+                        ..StartResult::default()
+                    });
+                }
+                twb_core::tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+            }
+            ReserveStep::Reserved {
+                row_id,
+                invoice_id,
+                invoice_number,
+                outstanding,
+                gateway,
+                config,
+                provider_name,
+                currency,
+            } => {
+                let description = format!("Invoice {invoice_number}");
+                let result: Result<CheckoutResult> = match provider_name.as_str() {
+                    "stripe" => {
+                        let api_key = config
+                            .get("api_key")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .trim();
+                        if api_key.is_empty() {
+                            Ok(CheckoutResult::failed("Stripe API key not configured"))
+                        } else {
+                            stripe::create_checkout_session(
+                                app,
+                                api_key,
+                                invoice_id,
+                                outstanding,
+                                &currency,
+                                &success,
+                                &cancel,
+                                &description,
+                            )
+                            .await
+                        }
+                    }
+                    "paypal" => {
+                        paypal::create_checkout_session(
+                            app,
+                            &config,
+                            gateway.is_test_mode,
+                            invoice_id,
+                            outstanding,
+                            &currency,
+                            &success,
+                            &cancel,
+                            &description,
+                        )
+                        .await
+                    }
+                    "mollie" => {
+                        mollie::create_checkout_session(
+                            app,
+                            &config,
+                            invoice_id,
+                            outstanding,
+                            &currency,
+                            &success,
+                            &cancel,
+                            &description,
+                        )
+                        .await
+                    }
+                    other => Err(Error::invalid(format!(
+                        "Unsupported payment provider: {other}"
+                    ))),
+                };
+                match result {
+                    Ok(res) if res.success && res.url.is_some() => {
+                        let url = res.url.clone().unwrap_or_default();
+                        let session_id = res.session_id.clone();
+                        let saved_url = url.clone();
+                        app.write(move |tx| {
+                            store::mark_session_open(
+                                tx,
+                                row_id,
+                                session_id.as_deref(),
+                                &saved_url,
+                                tx.now(),
+                            )
+                        })
+                        .await?;
+                        return Ok(StartResult {
+                            success: true,
+                            url: res.url,
+                            gateway: Some(gateway),
+                            session_id: res.session_id,
+                            message: None,
+                        });
+                    }
+                    Ok(res) => {
+                        app.write(move |tx| store::mark_session_failed(tx, row_id, tx.now()))
+                            .await?;
+                        return Ok(StartResult {
+                            success: false,
+                            gateway: Some(gateway),
+                            message: Some(
+                                res.message.unwrap_or_else(|| "Checkout failed".to_owned()),
+                            ),
+                            ..StartResult::default()
+                        });
+                    }
+                    Err(error) => {
+                        app.write(move |tx| store::mark_session_failed(tx, row_id, tx.now()))
+                            .await?;
+                        return Err(error);
+                    }
+                }
             }
         }
-        "paypal" => {
-            paypal::create_checkout_session(
-                app,
-                &config,
-                gateway.is_test_mode,
-                invoice.id,
-                outstanding,
-                &currency,
-                success_url,
-                cancel_url,
-                &description,
-            )
-            .await?
-        }
-        "mollie" => {
-            mollie::create_checkout_session(
-                app,
-                &config,
-                invoice.id,
-                outstanding,
-                &currency,
-                success_url,
-                cancel_url,
-                &description,
-            )
-            .await?
-        }
-        other => {
-            return Err(Error::invalid(format!(
-                "Unsupported payment provider: {other}"
-            )));
-        }
-    };
-    if result.success {
-        Ok(StartResult {
-            success: true,
-            url: result.url,
-            gateway: Some(gateway),
-            session_id: result.session_id,
-            message: None,
-        })
-    } else {
-        Ok(StartResult {
-            success: false,
-            gateway: Some(gateway),
-            message: Some(
-                result
-                    .message
-                    .unwrap_or_else(|| "Checkout failed".to_owned()),
-            ),
-            ..StartResult::default()
-        })
     }
 }
 
@@ -307,9 +463,26 @@ pub fn apply_completed_webhook(
     let open = twb_bills::calc::open_amount(tx, &invoice)?;
     let outstanding = twb_bills::math::owed(invoice.status(), open);
     if amount > outstanding {
-        return Err(Error::invalid(
-            "The payment amount is more than the invoice outstanding balance.",
-        ));
+        // A second confirmed payment for a bill that already has a completed payment is booked
+        // as an overpayment instead of being dropped; a first payment above the open amount is
+        // still refused.
+        let has_prior: bool = tx.query_row(
+            "SELECT EXISTS (SELECT 1 FROM payments WHERE invoice_id = ?1
+               AND coalesce(status, 'completed') = 'completed')",
+            [invoice.id],
+            |x| x.get(0),
+        )?;
+        let paid_through_checkout: bool = tx.query_row(
+            "SELECT EXISTS (SELECT 1 FROM onlinepay_checkout_sessions
+               WHERE invoice_id = ?1 AND status = 'paid')",
+            [invoice.id],
+            |x| x.get(0),
+        )?;
+        if !has_prior || !paid_through_checkout {
+            return Err(Error::invalid(
+                "The payment amount is more than the invoice outstanding balance.",
+            ));
+        }
     }
     twb_payments::gateway::ensure_transaction(
         tx,
@@ -347,6 +520,7 @@ pub fn apply_completed_webhook(
         provider,
         webhook.event_type.as_deref(),
     )?;
+    store::close_open_sessions(tx, invoice.id, tx.now())?;
     Ok(())
 }
 

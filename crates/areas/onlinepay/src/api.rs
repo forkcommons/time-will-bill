@@ -6,7 +6,8 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use twb_core::axum::body::Bytes;
-use twb_core::axum::http::{HeaderMap, StatusCode};
+use twb_core::axum::http::{HeaderMap, StatusCode, header};
+use twb_core::axum::response::{Html, IntoResponse, Redirect, Response};
 use twb_core::serde_json::{Map, Value, json};
 use twb_core::{Ctx, Date, Dec4, Error, Json, ListQuery, Path, Query, Result};
 use twb_payments::gateway::PaymentGateway;
@@ -238,20 +239,69 @@ pub async fn pay_invoice(c: Ctx, Path(id): Path<i64>) -> Result<Json<StartChecko
     }))
 }
 
+fn escape_html(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
+}
+
+/// A browser form post gets a plain page, never a JSON reply; an API caller keeps the JSON error.
+fn public_error(browser_form: bool, token: &str, error: Error) -> Response {
+    if !browser_form {
+        return error.into_response();
+    }
+    let link = escape_html(token);
+    Html(format!(
+        "<!doctype html><html lang=en><head><meta charset=utf-8>\
+<meta name=viewport content=\"width=device-width,initial-scale=1\">\
+<meta name=robots content=noindex><title>Payment</title></head><body><main>\
+<h1>Payment</h1><p role=alert>{}</p>\
+<p><a href=\"/public/bills/{link}\">Back to the invoice</a></p></main></body></html>",
+        escape_html(&error.message)
+    ))
+    .into_response()
+}
+
 /// `POST /api/v1/public/bills/{token}/pay`: a client pays a bill through its private link without
-/// an account. The token names the one bill; only its open amount is charged.
+/// an account. The token names the one bill; only its open amount is charged. A browser form post
+/// is sent on to the gateway by a redirect; an API call (JSON) gets the checkout address.
 pub async fn public_pay(
     c: Ctx,
     Path(token): Path<String>,
     Query(query): Query<HashMap<String, String>>,
+    headers: HeaderMap,
     body: Bytes,
-) -> Result<Json<StartCheckoutReply>> {
+) -> Result<Response> {
+    let accept = headers
+        .get(header::ACCEPT)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let content_type = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let browser_form = accept
+        .split(',')
+        .any(|part| part.trim().split(';').next() == Some("text/html"))
+        && !content_type.contains("application/json");
     const NAME: &str = "__public_bill_pay__";
     let ip = c.ip;
-    c.read(move |r| twb_core::auth::check_ip_limit(r, ip, NAME, 60, 60))
-        .await?;
-    c.write(move |tx| twb_core::auth::record_ip_limit(tx, ip, NAME))
-        .await?;
+    if let Err(error) = c
+        .read(move |r| twb_core::auth::check_ip_limit(r, ip, NAME, 60, 60))
+        .await
+    {
+        return Ok(public_error(browser_form, &token, error));
+    }
+    if let Err(error) = c
+        .write(move |tx| twb_core::auth::record_ip_limit(tx, ip, NAME))
+        .await
+    {
+        return Ok(public_error(browser_form, &token, error));
+    }
     let mut provider = query
         .get("provider")
         .map(|p| p.trim().to_owned())
@@ -278,7 +328,7 @@ pub async fn public_pay(
         }
     }
     let wanted_token = token.clone();
-    let (invoice_id, base) = c
+    let checked = c
         .read(move |r| {
             let inv = twb_bills::send::by_token(r, &wanted_token)?;
             if matches!(
@@ -297,29 +347,97 @@ pub async fn public_pay(
             let base: String = r.setting("app_base_url")?;
             Ok((inv.id, base.trim().trim_end_matches('/').to_owned()))
         })
-        .await?;
+        .await;
+    let (invoice_id, base) = match checked {
+        Ok(found) => found,
+        Err(error) => return Ok(public_error(browser_form, &token, error)),
+    };
     if base.is_empty() {
-        return Err(Error::invalid(
-            "Set the web address of the program in the settings first.",
+        return Ok(public_error(
+            browser_form,
+            &token,
+            Error::invalid("Set the web address of the program in the settings first."),
         ));
     }
-    let success_url = format!("{base}/public/bills/{token}?paid=1");
+    let success_url = format!("{base}/public/bills/{token}/return");
     let cancel_url = format!("{base}/public/bills/{token}");
-    let result = checkout::start_checkout(
+    let result = match checkout::start_checkout(
         &c.app,
         invoice_id,
         provider.as_deref(),
         &success_url,
         &cancel_url,
     )
-    .await?;
+    .await
+    {
+        Ok(result) => result,
+        Err(error) => return Ok(public_error(browser_form, &token, error)),
+    };
+    if browser_form {
+        if result.success
+            && let Some(url) = result.url.as_deref()
+        {
+            return Ok(Redirect::to(url).into_response());
+        }
+        let message = result
+            .message
+            .unwrap_or_else(|| "The payment could not be started. Please try again.".to_owned());
+        return Ok(Html(format!(
+            "<!doctype html><html lang=en><head><meta charset=utf-8>\
+<meta name=viewport content=\"width=device-width,initial-scale=1\">\
+<meta name=robots content=noindex><title>Payment</title></head><body><main>\
+<h1>Payment</h1><p role=alert>{}</p>\
+<p><a href=\"/public/bills/{}\">Back to the invoice</a></p></main></body></html>",
+            escape_html(&message),
+            escape_html(&token)
+        ))
+        .into_response());
+    }
     Ok(Json(StartCheckoutReply {
         success: result.success,
         url: result.url,
         gateway: result.gateway,
         session_id: result.session_id,
         message: result.message,
-    }))
+    })
+    .into_response())
+}
+
+/// `GET /public/bills/{token}/return`: the payer comes back from the gateway. For PayPal the
+/// order the gateway names is captured, only after the bill number in the order matches the bill
+/// of the private link. Stripe confirms by its signed webhook; nothing is booked here for it.
+pub async fn public_return(
+    c: Ctx,
+    Path(token): Path<String>,
+    Query(query): Query<HashMap<String, String>>,
+) -> Result<Response> {
+    let wanted = token.clone();
+    let invoice_id = c
+        .read(move |r| twb_bills::send::by_token(r, &wanted).map(|inv| inv.id))
+        .await?;
+    let order_id = query
+        .get("token")
+        .map(|t| t.trim().to_owned())
+        .filter(|t| !t.is_empty());
+    let mut paid = true;
+    if let Some(order_id) = order_id {
+        paid = false;
+        let paypal = c
+            .read(|r| twb_payments::gateway::active_gateway_with_config(r, "paypal"))
+            .await?;
+        if let Some((gateway, config)) = paypal {
+            let outcome =
+                checkout::capture_paypal_return(&c.app, &gateway, &config, &order_id, invoice_id)
+                    .await?;
+            paid = outcome.success;
+        }
+    }
+    let target = if paid {
+        format!("/public/bills/{token}?paid=1")
+    } else {
+        format!("/public/bills/{token}?paid=failed")
+    };
+    Ok(Redirect::to(&target).into_response())
 }
 
 /// `POST /api/v1/payment-gateways/stripe/webhook` (old `POST /payment-gateways/stripe/webhook`).

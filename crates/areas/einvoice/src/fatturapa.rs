@@ -654,7 +654,11 @@ pub fn build_fatturapa_xml(
             x.open("ScontoMaggiorazione", &[]);
             x.leaf("Tipo", "SC", &[]);
             if !line.discount_percent.is_zero() {
-                x.leaf("Percentuale", &money(line.discount_percent, decimals), &[]);
+                x.leaf(
+                    "Percentuale",
+                    &twb_core::rate_text(line.discount_percent, 2),
+                    &[],
+                );
             }
             if !line.discount_amount.is_zero() {
                 x.leaf("Importo", &money(line.discount_amount, decimals), &[]);

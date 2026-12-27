@@ -348,22 +348,27 @@ pub fn area() -> Area {
                 )
                 .get(
                     "/public/bills/{token}",
-                    Need::public("a client opens the bill by its private link"),
+                    Need::public("a client opens the bill by its private link").allows_client(),
                     api::public_bill_page,
                 )
                 .get(
                     "/public/bill.css",
-                    Need::public("the style of the private bill page"),
+                    Need::public("the style of the private bill page").allows_client(),
                     api::public_bill_css,
                 )
                 .get(
+                    "/public/bill.js",
+                    Need::public("the script of the private bill page").allows_client(),
+                    api::public_bill_js,
+                )
+                .get(
                     "/api/v1/public/bills/{token}",
-                    Need::public("a client reads a bill with its private link"),
+                    Need::public("a client reads a bill with its private link").allows_client(),
                     api::public_bill,
                 )
                 .get(
                     "/api/v1/public/bills/{token}/pdf",
-                    Need::public("a client downloads a bill with its private link"),
+                    Need::public("a client downloads a bill with its private link").allows_client(),
                     api::public_pdf,
                 )
         })

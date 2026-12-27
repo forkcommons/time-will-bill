@@ -1694,9 +1694,9 @@ pub async fn email_purchase_order(
                 ));
             }
             if !see_costs
-                && !supplier_email
-                    .as_deref()
-                    .is_some_and(|saved| saved.eq_ignore_ascii_case(recipient.trim()))
+                && !supplier_email.as_deref().is_some_and(|saved| {
+                    saved.trim().to_lowercase() == recipient.trim().to_lowercase()
+                })
             {
                 return Err(forbidden(
                     "You may not see costs, so a purchase order can only be emailed to the supplier's saved address.",
