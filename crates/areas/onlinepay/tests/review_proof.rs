@@ -1,6 +1,6 @@
 //! Tests from review 7 that stay: the faults they once showed must not come back.
 use twb_core::axum::http::StatusCode;
-use twb_core::axum::routing::post;
+use twb_core::axum::routing::{get, post};
 use twb_core::axum::{Json, Router};
 use twb_core::serde_json::json;
 use twb_core::testing::{Client, TestApp};
@@ -91,6 +91,8 @@ async fn a_paypal_capture_pays_only_the_invoice_the_order_was_made_for() {
         .await;
     // Stand-in PayPal: the capture was created for invoice `own`.
     let own_for_route = own;
+    let captures = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let captured = captures.clone();
     let router = Router::new()
         .route(
             "/v1/oauth2/token",
@@ -103,24 +105,37 @@ async fn a_paypal_capture_pays_only_the_invoice_the_order_was_made_for() {
             }),
         )
         .route(
+            "/v2/checkout/orders/{id}",
+            get(move || async move {
+                Json(json!({
+                    "id": "ORDER_OWN",
+                    "status": "APPROVED",
+                    "purchase_units": [{"reference_id": own_for_route.to_string()}]
+                }))
+            }),
+        )
+        .route(
             "/v2/checkout/orders/{id}/capture",
-            post(move || async move {
-                (
-                    StatusCode::CREATED,
-                    Json(json!({
-                        "id": "ORDER_OWN",
-                        "status": "COMPLETED",
-                        "purchase_units": [{
-                            "reference_id": own_for_route.to_string(),
-                            "custom_id": own_for_route.to_string(),
-                            "payments": {"captures": [{
-                                "id": "CAP_OWN",
-                                "status": "COMPLETED",
-                                "amount": {"currency_code": "EUR", "value": "10.00"}
-                            }]}
-                        }]
-                    })),
-                )
+            post(move || {
+                captured.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                async move {
+                    (
+                        StatusCode::CREATED,
+                        Json(json!({
+                            "id": "ORDER_OWN",
+                            "status": "COMPLETED",
+                            "purchase_units": [{
+                                "reference_id": own_for_route.to_string(),
+                                "custom_id": own_for_route.to_string(),
+                                "payments": {"captures": [{
+                                    "id": "CAP_OWN",
+                                    "status": "COMPLETED",
+                                    "amount": {"currency_code": "EUR", "value": "10.00"}
+                                }]}
+                            }]
+                        })),
+                    )
+                }
             }),
         );
     let _url = app.stand_in(router).await;
@@ -131,6 +146,11 @@ async fn a_paypal_capture_pays_only_the_invoice_the_order_was_made_for() {
             .await
             .expect("capture call");
     assert!(!wrong.success, "{:?}", wrong.message);
+    assert_eq!(
+        captures.load(std::sync::atomic::Ordering::SeqCst),
+        0,
+        "no money is taken for a wrong bill"
+    );
     let victim_after =
         admin.get(&format!("/api/v1/invoices/{victim}")).await.json["invoice"].clone();
     assert_eq!(victim_after["amount_paid"], 0);

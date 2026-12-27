@@ -42,30 +42,10 @@ pub const PORTAL_MONEY: &[&str] = &[
     "amount",
 ];
 
-/// The client of this client door (a client session, or an office person with portal access).
+/// The client of this client door and the office person behind it, when there is one. The core
+/// checked both before the handler ran.
 async fn portal_client(c: &Ctx) -> Result<(i64, Option<i64>)> {
-    let client_id = c.portal_client_id()?;
-    let user_id = c.portal_user_id();
-    c.read(move |r| {
-        let active: Option<bool> = r
-            .query_row(
-                "SELECT status = 'active' FROM clients WHERE id = ?1",
-                [client_id],
-                |x| x.get(0),
-            )
-            .optional()?;
-        match active {
-            None => Err(Error::forbidden()),
-            Some(false) => Err(Error::new(
-                StatusCode::FORBIDDEN,
-                "inactive_client",
-                "Your client account is inactive.",
-            )),
-            Some(true) => Ok(()),
-        }
-    })
-    .await?;
-    Ok((client_id, user_id))
+    Ok((c.portal_client_id()?, c.portal_user_id()))
 }
 
 // ---------------------------------------------------------------------------
@@ -344,8 +324,14 @@ pub async fn login(c: Ctx, headers: HeaderMap, Json(input): Json<LoginInput>) ->
                     portal_only: false,
                     ..
                 } => (auth::create_session(tx, user_id, remember)?, Some(user_id)),
-                // A native client or a portal-only account is a client session: no users row is made.
-                _ => (auth::create_client_session(tx, client_id, remember)?, None),
+                // A portal-only account and the login of a client get a client session.
+                Identity::User { user_id, .. } => (
+                    auth::create_portal_person_session(tx, user_id, client_id, remember)?,
+                    None,
+                ),
+                Identity::Client(_) => {
+                    (auth::create_client_session(tx, client_id, remember)?, None)
+                }
             };
             tx.log(twb_core::Change::new(
                 "login",
@@ -535,6 +521,7 @@ pub async fn set_password(c: Ctx, Json(input): Json<SetPasswordInput>) -> Result
         Ok(())
     })
     .await?;
+    c.app.recheck_live();
     Ok(Json(json!({
         "ok": true,
         "message": "Password set successfully! You can now log in to the portal.",
@@ -2013,19 +2000,10 @@ async fn token_client(
         ));
     }
     if let Some(client_id) = key.client_id {
-        let valid: Option<bool> = c
-            .read(move |r| {
-                Ok(r.query_row(
-                    "SELECT status = 'active' AND portal_enabled = 1 AND portal_username IS NOT NULL
-                            AND portal_password_hash IS NOT NULL
-                     FROM clients WHERE id = ?1",
-                    [client_id],
-                    |x| x.get(0),
-                )
-                .optional()?)
-            })
+        let valid = c
+            .read(move |r| auth::portal_client_of(r, auth::PortalWho::Client(client_id)))
             .await?;
-        if valid != Some(true) {
+        if valid.is_none() {
             return Err(Error::new(
                 StatusCode::FORBIDDEN,
                 "forbidden",

@@ -759,7 +759,7 @@ pub fn update(tx: &Tx, user: &User, id: i64, edit: ClientEdit) -> Result<(Client
             reset_day,
             portal_enabled,
             portal_username,
-            portal_password_hash,
+            &portal_password_hash,
             portal_issues_enabled,
             custom_domain,
             custom_fields,
@@ -770,6 +770,13 @@ pub fn update(tx: &Tx, user: &User, id: i64, edit: ClientEdit) -> Result<(Client
             id,
         ],
     )?;
+
+    // A new password or a portal switched off ends the sessions of the client's login.
+    let switched_off = stored.portal_enabled && !portal_enabled;
+    let new_password = portal_enabled && portal_password_hash != stored.portal_password_hash;
+    if switched_off || new_password {
+        twb_core::auth::end_client_sessions(tx, id)?;
+    }
 
     let cascaded = if stored.billable && !billable {
         cascade_projects_non_billable(tx, id)?
@@ -848,6 +855,7 @@ pub fn delete(tx: &Tx, user: &User, id: i64) -> Result<Vec<String>> {
         "DELETE FROM client_notification_preferences WHERE client_id = ?1",
         [id],
     )?;
+    twb_core::auth::end_client_sessions(tx, id)?;
     tx.execute("DELETE FROM clients WHERE id = ?1", [id])?;
     tx.log(Change::deleted("client", id, &stored.name).before(&before))?;
     tx.event_for(
@@ -943,6 +951,9 @@ fn apply_status(
         "UPDATE clients SET status = ?1, updated_at = ?2 WHERE id = ?3",
         params![status, tx.now(), stored.id],
     )?;
+    if status == ClientStatus::Inactive {
+        twb_core::auth::end_client_sessions(tx, stored.id)?;
+    }
     let after =
         read_client(tx, stored.id, user)?.ok_or_else(|| Error::internal("client vanished"))?;
     tx.log(

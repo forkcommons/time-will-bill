@@ -84,6 +84,14 @@ fn password_mark(hash: Option<&str>) -> String {
 
 /// Starts a session and returns the text for the cookie.
 pub fn create_session(tx: &Tx, user_id: i64, remember: bool) -> Result<String> {
+    // One place for every door that signs in without a password.
+    if crate::settings::sign_in_method(tx)? == "none" && has_portal_role(tx, user_id)? {
+        return Err(Error::new(
+            crate::axum::http::StatusCode::UNAUTHORIZED,
+            "wrong_login",
+            "Invalid username or password.",
+        ));
+    }
     let token = random_token();
     let now = tx.now();
     let hash: Option<String> = tx.query_row(
@@ -115,6 +123,55 @@ pub fn create_session(tx: &Tx, user_id: i64, remember: bool) -> Result<String> {
         (now, user_id),
     )?;
     Ok(token)
+}
+
+fn has_portal_role(r: &Reader, user_id: i64) -> Result<bool> {
+    Ok(r.query_row(
+        "SELECT EXISTS (SELECT 1 FROM users WHERE id = ?1 AND role = 'client_portal')
+             OR EXISTS (SELECT 1 FROM user_roles ur JOIN roles ro ON ro.id = ur.role_id
+                        WHERE ur.user_id = ?1 AND ro.name = 'client_portal')",
+        [user_id],
+        |x| x.get(0),
+    )?)
+}
+
+/// Who asks for the client portal.
+#[derive(Debug, Clone, Copy)]
+pub enum PortalWho {
+    /// The login of the client itself: its client session, or a portal key bound to it.
+    Client(i64),
+    /// A person with portal access.
+    Person(i64),
+}
+
+/// The client that this one speaks for, `None` when the portal is closed to them. Checked at every
+/// request: the client is active, and the portal is switched on (for the login of a client: the
+/// switch, user name and password of the client; for a person: their switch, and they are active).
+pub fn portal_client_of(r: &Reader, who: PortalWho) -> Result<Option<i64>> {
+    let (sql, id) = match who {
+        PortalWho::Client(id) => (
+            "SELECT id FROM clients WHERE id = ?1 AND status = 'active' AND portal_enabled = 1
+                 AND portal_username IS NOT NULL AND portal_password_hash IS NOT NULL",
+            id,
+        ),
+        PortalWho::Person(id) => (
+            "SELECT c.id FROM users u JOIN clients c ON c.id = u.client_id
+             WHERE u.id = ?1 AND u.is_active = 1 AND u.client_portal_enabled = 1
+                 AND c.status = 'active'",
+            id,
+        ),
+    };
+    Ok(r.query_row(sql, [id], |x| x.get(0)).optional()?)
+}
+
+/// Ends every client session of this client: after a new password, when the portal is switched off,
+/// and when the client is archived or deleted.
+pub fn end_client_sessions(tx: &Tx, client_id: i64) -> Result<()> {
+    tx.execute(
+        "DELETE FROM core_sessions WHERE kind = 'client' AND client_id = ?1",
+        [client_id],
+    )?;
+    Ok(())
 }
 
 /// The value of the `Set-Cookie` header. An empty token removes the cookie.
@@ -211,19 +268,17 @@ pub(crate) fn session_user(r: &Reader, token: &str) -> Result<Option<SessionWho>
         return Ok(None);
     }
     if kind == "client" {
-        let Some(client_id) = client_id else {
+        // A session with a person is one of a portal-only account: it lives and dies with them.
+        let who = match (user_id, client_id) {
+            (Some(user_id), Some(_)) if mark == password_mark(hash.as_deref()) => {
+                PortalWho::Person(user_id)
+            }
+            (None, Some(client_id)) => PortalWho::Client(client_id),
+            _ => return Ok(None),
+        };
+        let Some(client_id) = portal_client_of(r, who)?.filter(|id| client_id == Some(*id)) else {
             return Ok(None);
         };
-        let active: Option<bool> = r
-            .query_row(
-                "SELECT status = 'active' FROM clients WHERE id = ?1",
-                [client_id],
-                |x| x.get(0),
-            )
-            .optional()?;
-        if active != Some(true) {
-            return Ok(None);
-        }
         return Ok(Some(SessionWho::Client {
             client_id,
             touch: now.seconds_since(seen) > 300,
@@ -247,6 +302,31 @@ pub(crate) fn session_user(r: &Reader, token: &str) -> Result<Option<SessionWho>
 
 /// Starts a session for a client of the client portal. No users row is made.
 pub fn create_client_session(tx: &Tx, client_id: i64, remember: bool) -> Result<String> {
+    client_session(tx, client_id, None, remember)
+}
+
+/// Starts the client session of a portal-only account: it remembers the person, so that switching
+/// them off or changing their password ends it.
+pub fn create_portal_person_session(
+    tx: &Tx,
+    user_id: i64,
+    client_id: i64,
+    remember: bool,
+) -> Result<String> {
+    client_session(tx, client_id, Some(user_id), remember)
+}
+
+fn client_session(tx: &Tx, client_id: i64, user_id: Option<i64>, remember: bool) -> Result<String> {
+    let mark = match user_id {
+        Some(id) => {
+            let hash: Option<String> =
+                tx.query_row("SELECT password_hash FROM users WHERE id = ?1", [id], |r| {
+                    r.get(0)
+                })?;
+            password_mark(hash.as_deref())
+        }
+        None => String::new(),
+    };
     let token = random_token();
     let now = tx.now();
     let life = if remember {
@@ -257,7 +337,7 @@ pub fn create_client_session(tx: &Tx, client_id: i64, remember: bool) -> Result<
     tx.execute(
         "INSERT INTO core_sessions (token_hash, user_id, client_id, kind, password_mark, created_at,
              last_seen_at, expires_at, remember, ip_address, user_agent)
-         VALUES (?1, NULL, ?2, 'client', '', ?3, ?3, ?4, ?5, ?6, ?7)",
+         VALUES (?1, ?8, ?2, 'client', ?9, ?3, ?3, ?4, ?5, ?6, ?7)",
         rusqlite::params![
             sha256(&token),
             client_id,
@@ -265,7 +345,9 @@ pub fn create_client_session(tx: &Tx, client_id: i64, remember: bool) -> Result<
             now.add_seconds(life),
             remember,
             tx.actor().ip.map(|ip| ip.to_string()),
-            tx.actor().user_agent
+            tx.actor().user_agent,
+            user_id,
+            mark
         ],
     )?;
     Ok(token)
@@ -534,12 +616,9 @@ pub(crate) fn key_user(r: &Reader, token: &str, ip: Option<IpAddr>) -> Result<Op
     };
     let hidden_portal_role = user.roles.iter().any(|role| role == "client_portal");
     if portal_only || hidden_portal_role {
-        let Some(client_id) = user.client_id else {
+        let Some(client_id) = portal_client_of(r, PortalWho::Person(user.id))? else {
             return Ok(None);
         };
-        if !client_active(client_id)? {
-            return Ok(None);
-        }
         return Ok(Some(KeyUser {
             user: None,
             client_id: Some(client_id),
@@ -647,6 +726,10 @@ pub async fn check_account_sign_in(
         return Ok(SignInOutcome::Refused);
     }
     if method == "none" {
+        let id = account.user_id;
+        if app.read(move |r| has_portal_role(r, id)).await? {
+            return Ok(SignInOutcome::Refused);
+        }
         if account.is_admin {
             let hash = account.password_hash.map(str::to_owned);
             let password = password.to_owned();

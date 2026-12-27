@@ -26,6 +26,11 @@
   `user_action: "PAY_NOW"`. Reply: `id`, `status`, `links[]`; the checkout link has `rel`
   `approve` (order made without `payment_source`) or `payer-action` (order made with
   `payment_source`). We accept either.
+- `GET /v2/checkout/orders/{id}` (200): the order before the capture; we read the bill number from
+  `purchase_units[0].custom_id` or `reference_id` and stop before the capture when it is another
+  bill. Source: `openapi/checkout_orders_v2.json` 2.32 in github.com/paypal/paypal-rest-api-specifications
+  (read 2026-12-26). In its examples the capture reply has `custom_id` inside
+  `payments.captures[]` and `reference_id` in the purchase unit.
 - `POST /v2/checkout/orders/{id}/capture`: `Authorization: Bearer`, `Content-Type:
   application/json`, optional body (we send `{}`), header `Prefer: return=representation`, so
   the reply includes `purchase_units[].payments.captures[]` with `id`, `status`, `amount`.

@@ -421,6 +421,8 @@ pub async fn update(
     let (client, cascaded) = c
         .write(move |tx| store::update(tx, &user, id, edit))
         .await?;
+    // The portal may have been switched off or given a new password.
+    c.app.recheck_live();
     Ok(Json(json!({
         "message": "Client updated successfully",
         "client": client,
@@ -431,6 +433,7 @@ pub async fn update(
 pub async fn delete(c: Ctx, Path(id): Path<i64>) -> Result<StatusCode> {
     let user = c.user()?;
     let paths = c.write(move |tx| store::delete(tx, &user, id)).await?;
+    c.app.recheck_live();
     for path in paths {
         let _ = c.app.files().delete(&path).await;
     }
@@ -442,6 +445,7 @@ pub async fn archive(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
     let client = c
         .write(move |tx| store::set_status(tx, &user, id, ClientStatus::Inactive))
         .await?;
+    c.app.recheck_live();
     Ok(Json(
         json!({"message": format!("Client \"{}\" archived successfully", client.name), "client": client}),
     ))
@@ -486,6 +490,7 @@ pub async fn bulk_delete(c: Ctx, Json(input): Json<BulkIds>) -> Result<Json<Bulk
     let (result, files) = c
         .write(move |tx| store::bulk_delete(tx, &user, &ids))
         .await?;
+    c.app.recheck_live();
     for path in files {
         let _ = c.app.files().delete(&path).await;
     }
@@ -508,6 +513,7 @@ pub async fn bulk_status(c: Ctx, Json(input): Json<BulkStatusInput>) -> Result<J
     let result = c
         .write(move |tx| store::bulk_status(tx, &user, &ids, status))
         .await?;
+    c.app.recheck_live();
     Ok(Json(result))
 }
 
