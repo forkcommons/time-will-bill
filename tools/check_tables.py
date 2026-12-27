@@ -13,66 +13,43 @@ import argparse, pathlib, re, sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 MIGRATIONS = ROOT / "crates" / "schema" / "migrations"
 
-# Cases that have to stay, with the reason. One line per case: (path, line, table, reason).
+# Cases that have to stay: (path, table, how many writes, reason). No line numbers, so an edit
+# above a write does not break the check; one write more than the number is a new case.
 ALLOW = [
-    # push_subscriptions: the phone migration declares it and there is no phone crate yet.
-    ("crates/areas/apikeys/src/push.rs", 124, "push_subscriptions", "push_subscriptions is declared in the phone migration; there is no phone crate (apikeys keeps the old phone doors)"),
-    ("crates/areas/apikeys/src/push.rs", 135, "push_subscriptions", "push_subscriptions is declared in the phone migration; there is no phone crate (apikeys keeps the old phone doors)"),
-    ("crates/areas/apikeys/src/push.rs", 159, "push_subscriptions", "push_subscriptions is declared in the phone migration; there is no phone crate (apikeys keeps the old phone doors)"),
-    ("crates/areas/apikeys/src/push.rs", 178, "push_subscriptions", "push_subscriptions is declared in the phone migration; there is no phone crate (apikeys keeps the old phone doors)"),
-    ("crates/areas/apikeys/src/push.rs", 216, "push_subscriptions", "push_subscriptions is declared in the phone migration; there is no phone crate (apikeys keeps the old phone doors)"),
-    ("crates/areas/apikeys/src/push.rs", 227, "push_subscriptions", "push_subscriptions is declared in the phone migration; there is no phone crate (apikeys keeps the old phone doors)"),
-    ("crates/areas/apikeys/src/push.rs", 238, "push_subscriptions", "push_subscriptions is declared in the phone migration; there is no phone crate (apikeys keeps the old phone doors)"),
-    # backup: a restore puts the whole backup file back.
-    ("crates/areas/backup/src/store.rs", 961, "users", "backup restore rewrites every table from the backup file"),
-    ("crates/areas/backup/src/store.rs", 964, "user_recovery_codes", "backup restore rewrites every table from the backup file"),
-    ("crates/areas/backup/src/store.rs", 966, "user_recovery_codes", "backup restore rewrites every table from the backup file"),
-    ("crates/areas/backup/src/store.rs", 974, "users", "backup restore rewrites every table from the backup file"),
-    ("crates/areas/backup/src/store.rs", 994, "settings", "backup restore rewrites every table from the backup file"),
-    ("crates/areas/backup/src/store.rs", 999, "core_settings", "backup restore rewrites every table from the backup file"),
-    ("crates/areas/backup/src/store.rs", 1008, "webhooks", "backup restore rewrites every table from the backup file"),
-    ("crates/areas/backup/src/store.rs", 1015, "calendar_integrations", "backup restore rewrites every table from the backup file"),
-    ("crates/areas/backup/src/store.rs", 1024, "invoice_links", "backup restore rewrites every table from the backup file"),
-    ("crates/areas/backup/src/store.rs", 1031, "api_tokens", "backup restore rewrites every table from the backup file"),
-    # tables are a fixed list in the function, all owned by the same area.
-    ("crates/areas/bills/src/status.rs", 467, "{table}", "the tables come from a fixed list in this function, all owned by bills (invoice_items, invoice_emails, invoice_approvals, invoice_images)"),
-    ("crates/areas/monitoring/src/lib.rs", 105, "{table}", "the tables come from a fixed list in this function, all owned by monitoring"),
-    # ARCHITECTURE.md line 24: prices alone writes billable_rate, cost_rate and billable of time_entries.
-    ("crates/areas/prices/src/costs.rs", 104, "time_entries", "ARCHITECTURE.md line 24: prices alone writes billable_rate, cost_rate and billable of time_entries in the same transaction as the price change"),
-    ("crates/areas/prices/src/prepaid.rs", 189, "time_entries", "ARCHITECTURE.md line 24: prices alone writes billable_rate, cost_rate and billable of time_entries in the same transaction as the price change"),
-    ("crates/areas/prices/src/snapshot.rs", 91, "time_entries", "ARCHITECTURE.md line 24: prices alone writes billable_rate, cost_rate and billable of time_entries in the same transaction as the price change"),
-    ("crates/areas/prices/src/snapshot.rs", 99, "time_entries", "ARCHITECTURE.md line 24: prices alone writes billable_rate, cost_rate and billable of time_entries in the same transaction as the price change"),
-    ("crates/areas/prices/src/snapshot.rs", 115, "time_entries", "ARCHITECTURE.md line 24: prices alone writes billable_rate, cost_rate and billable of time_entries in the same transaction as the price change"),
-    # the table comes from List::table(), a closed enum of prices tables.
-    ("crates/areas/prices/src/lines.rs", 305, "{}", "the table comes from List::table(), a closed enum of prices tables (rate_overrides, person_rates, client_rates)"),
-    ("crates/areas/prices/src/lines.rs", 323, "{}", "the table comes from List::table(), a closed enum of prices tables (rate_overrides, person_rates, client_rates)"),
-    ("crates/areas/prices/src/lines.rs", 393, "{}", "the table comes from List::table(), a closed enum of prices tables (rate_overrides, person_rates, client_rates)"),
-    ("crates/areas/prices/src/lines.rs", 415, "{}", "the table comes from List::table(), a closed enum of prices tables (rate_overrides, person_rates, client_rates)"),
-    # core is the base layer, below every area: it cannot call an area function.
-    ("crates/core/src/auth.rs", 122, "users", "core is the base layer, not an area; it holds sign-in, sessions, seeding, settings and the audit log before the areas"),
-    ("crates/core/src/auth.rs", 374, "users", "core is the base layer, not an area; it holds sign-in, sessions, seeding, settings and the audit log before the areas"),
-    ("crates/core/src/auth.rs", 495, "api_tokens", "core is the base layer, not an area; it holds sign-in, sessions, seeding, settings and the audit log before the areas"),
-    ("crates/core/src/auth.rs", 820, "api_tokens", "core is the base layer, not an area; it holds sign-in, sessions, seeding, settings and the audit log before the areas"),
-    ("crates/core/src/db.rs", 552, "audit_logs", "core is the base layer, not an area; it holds sign-in, sessions, seeding, settings and the audit log before the areas"),
-    ("crates/core/src/db.rs", 572, "activities", "core is the base layer, not an area; it holds sign-in, sessions, seeding, settings and the audit log before the areas"),
-    ("crates/core/src/doors.rs", 393, "users", "core is the base layer, not an area; it holds sign-in, sessions, seeding, settings and the audit log before the areas"),
-    ("crates/core/src/doors.rs", 753, "users", "core is the base layer, not an area; it holds sign-in, sessions, seeding, settings and the audit log before the areas"),
-    ("crates/core/src/doors.rs", 758, "user_roles", "core is the base layer, not an area; it holds sign-in, sessions, seeding, settings and the audit log before the areas"),
-    ("crates/core/src/doors.rs", 1033, "users", "core is the base layer, not an area; it holds sign-in, sessions, seeding, settings and the audit log before the areas"),
-    ("crates/core/src/doors.rs", 1142, "users", "core is the base layer, not an area; it holds sign-in, sessions, seeding, settings and the audit log before the areas"),
-    ("crates/core/src/doors.rs", 1148, "user_roles", "core is the base layer, not an area; it holds sign-in, sessions, seeding, settings and the audit log before the areas"),
-    ("crates/core/src/seed.rs", 17, "permissions", "core is the base layer, not an area; it holds sign-in, sessions, seeding, settings and the audit log before the areas"),
-    ("crates/core/src/seed.rs", 32, "roles", "core is the base layer, not an area; it holds sign-in, sessions, seeding, settings and the audit log before the areas"),
-    ("crates/core/src/seed.rs", 48, "role_permissions", "core is the base layer, not an area; it holds sign-in, sessions, seeding, settings and the audit log before the areas"),
-    ("crates/core/src/seed.rs", 58, "settings", "core is the base layer, not an area; it holds sign-in, sessions, seeding, settings and the audit log before the areas"),
-    ("crates/core/src/settings.rs", 365, "settings", "core is the base layer, not an area; it holds sign-in, sessions, seeding, settings and the audit log before the areas"),
-    ("crates/core/src/settings.rs", 377, "users", "core is the base layer, not an area; it holds sign-in, sessions, seeding, settings and the audit log before the areas"),
-    # push subscriptions are written by the one shared browser-push sender in core (no phone crate).
-    ("crates/core/src/push.rs", 293, "push_subscriptions", "core::push is the one shared browser-push sender; push_subscriptions is declared in the phone migration (there is no phone crate)"),
-    ("crates/core/src/push.rs", 305, "push_subscriptions", "core::push is the one shared browser-push sender; push_subscriptions is declared in the phone migration (there is no phone crate)"),
-    ("crates/core/src/web.rs", 931, "api_tokens", "core is the base layer, not an area; it holds sign-in, sessions, seeding, settings and the audit log before the areas"),
-    ("crates/core/src/web.rs", 966, "api_tokens", "core is the base layer, not an area; it holds sign-in, sessions, seeding, settings and the audit log before the areas"),
+    ('crates/areas/apikeys/src/push.rs', 'push_subscriptions', 7, 'push_subscriptions is declared in the phone migration; there is no phone crate (apikeys keeps the old phone doors)'),
+    ('crates/areas/backup/src/store.rs', 'users', 2, 'backup restore rewrites every table from the backup file'),
+    ('crates/areas/backup/src/store.rs', 'user_recovery_codes', 2, 'backup restore rewrites every table from the backup file'),
+    ('crates/areas/backup/src/store.rs', 'settings', 1, 'backup restore rewrites every table from the backup file'),
+    ('crates/areas/backup/src/store.rs', 'core_settings', 1, 'backup restore rewrites every table from the backup file'),
+    ('crates/areas/backup/src/store.rs', 'webhooks', 1, 'backup restore rewrites every table from the backup file'),
+    ('crates/areas/backup/src/store.rs', 'calendar_integrations', 1, 'backup restore rewrites every table from the backup file'),
+    ('crates/areas/backup/src/store.rs', 'invoice_links', 1, 'backup restore rewrites every table from the backup file'),
+    ('crates/areas/backup/src/store.rs', 'api_tokens', 1, 'backup restore rewrites every table from the backup file'),
+    ('crates/areas/bills/src/status.rs', '{table}', 1, 'the tables come from a fixed list in this function, all owned by bills (invoice_items, invoice_emails, invoice_approvals, invoice_images)'),
+    ('crates/areas/monitoring/src/lib.rs', '{table}', 1, 'the tables come from a fixed list in this function, all owned by monitoring'),
+    ('crates/areas/prices/src/costs.rs', 'time_entries', 1, 'ARCHITECTURE.md line 24: prices alone writes billable_rate, cost_rate and billable of time_entries in the same transaction as the price change'),
+    ('crates/areas/prices/src/prepaid.rs', 'time_entries', 1, 'ARCHITECTURE.md line 24: prices alone writes billable_rate, cost_rate and billable of time_entries in the same transaction as the price change'),
+    ('crates/areas/prices/src/snapshot.rs', 'time_entries', 3, 'ARCHITECTURE.md line 24: prices alone writes billable_rate, cost_rate and billable of time_entries in the same transaction as the price change'),
+    ('crates/areas/prices/src/lines.rs', '{}', 4, 'the table comes from List::table(), a closed enum of prices tables (rate_overrides, person_rates, client_rates)'),
+    ('crates/core/src/auth.rs', 'users', 2, 'core is the base layer, not an area; it holds sign-in, sessions, seeding, settings and the audit log before the areas'),
+    ('crates/core/src/auth.rs', 'api_tokens', 2, 'core is the base layer, not an area; it holds sign-in, sessions, seeding, settings and the audit log before the areas'),
+    ('crates/core/src/db.rs', 'audit_logs', 1, 'core is the base layer, not an area; it holds sign-in, sessions, seeding, settings and the audit log before the areas'),
+    ('crates/core/src/db.rs', 'activities', 1, 'core is the base layer, not an area; it holds sign-in, sessions, seeding, settings and the audit log before the areas'),
+    ('crates/core/src/doors.rs', 'users', 4, 'core is the base layer, not an area; it holds sign-in, sessions, seeding, settings and the audit log before the areas'),
+    ('crates/core/src/doors.rs', 'user_roles', 2, 'core is the base layer, not an area; it holds sign-in, sessions, seeding, settings and the audit log before the areas'),
+    ('crates/core/src/seed.rs', 'permissions', 1, 'core is the base layer, not an area; it holds sign-in, sessions, seeding, settings and the audit log before the areas'),
+    ('crates/core/src/seed.rs', 'roles', 1, 'core is the base layer, not an area; it holds sign-in, sessions, seeding, settings and the audit log before the areas'),
+    ('crates/core/src/seed.rs', 'role_permissions', 1, 'core is the base layer, not an area; it holds sign-in, sessions, seeding, settings and the audit log before the areas'),
+    ('crates/core/src/seed.rs', 'settings', 1, 'core is the base layer, not an area; it holds sign-in, sessions, seeding, settings and the audit log before the areas'),
+    ('crates/core/src/settings.rs', 'settings', 1, 'core is the base layer, not an area; it holds sign-in, sessions, seeding, settings and the audit log before the areas'),
+    ('crates/core/src/settings.rs', 'users', 1, 'core is the base layer, not an area; it holds sign-in, sessions, seeding, settings and the audit log before the areas'),
+    ('crates/core/src/push.rs', 'push_subscriptions', 2, 'core::push is the one shared browser-push sender; push_subscriptions is declared in the phone migration (there is no phone crate)'),
+    ('crates/core/src/web.rs', 'api_tokens', 2, 'core is the base layer, not an area; it holds sign-in, sessions, seeding, settings and the audit log before the areas'),
+    ('crates/areas/backup/src/store.rs', 'integrations', 2, 'a restore without secret.key clears the sealed secrets it cannot read'),
+    ('crates/areas/backup/src/store.rs', 'integration_credentials', 1, 'a restore without secret.key clears the sealed secrets it cannot read'),
+    ('crates/areas/backup/src/store.rs', 'payment_gateways', 1, 'a restore without secret.key clears the sealed secrets it cannot read'),
 ]
+
 
 def table_owners():
     """{table: area} from CREATE TABLE in the migrations."""
@@ -247,9 +224,9 @@ def cases():
 
 
 def allowed(rel, line, table, used):
-    for i, (p, l, t, _why) in enumerate(ALLOW):
-        if rel == p and line == l and table == t:
-            used.add(i)
+    for i, (p, t, count, _why) in enumerate(ALLOW):
+        if rel == p and table == t and used.get(i, 0) < count:
+            used[i] = used.get(i, 0) + 1
             return True
     return False
 
@@ -259,8 +236,8 @@ def main():
     parser.add_argument("--list-allow", action="store_true")
     args = parser.parse_args()
     if args.list_allow:
-        for p, l, t, why in ALLOW:
-            print(f"{p}:{l}: {t}: {why}")
+        for p, t, count, why in ALLOW:
+            print(f"{p}: {t} x{count}: {why}")
         return 0
     found = list(cases())
     used = set()
@@ -273,9 +250,9 @@ def main():
         else:
             print(f"{rel}:{line}: table {table} (owner: {owner})")
         bad += 1
-    for i, (p, l, t, why) in enumerate(ALLOW):
-        if i not in used:
-            print(f"allow entry no longer matches a case: {p}:{l}: {t} ({why})")
+    for i, (p, t, count, why) in enumerate(ALLOW):
+        if used.get(i, 0) < count:
+            print(f"allow entry allows more writes than there are: {p}: {t} x{count} ({why})")
             bad += 1
     if bad:
         print(f"{bad} case(s) outside the allow list.")
