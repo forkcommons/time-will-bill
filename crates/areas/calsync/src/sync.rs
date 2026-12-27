@@ -1265,15 +1265,15 @@ pub async fn sync_due_job(app: App) -> Result<()> {
         if app.stopping() {
             break;
         }
-        if let Err(e) = sync_integration(&app, id).await {
-            if let Err(mark) = failure_message(&app, id, e.message.clone()).await {
-                tracing::warn!(
-                    "calendar sync {} failed: {}; recording the failure also failed: {}",
-                    id,
-                    e.message,
-                    mark.message
-                );
-            }
+        if let Err(e) = sync_integration(&app, id).await
+            && let Err(mark) = failure_message(&app, id, e.message.clone()).await
+        {
+            tracing::warn!(
+                "calendar sync {} failed: {}; recording the failure also failed: {}",
+                id,
+                e.message,
+                mark.message
+            );
         }
     }
     Ok(())
