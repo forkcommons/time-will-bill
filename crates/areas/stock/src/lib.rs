@@ -122,6 +122,7 @@ pub fn area() -> Area {
             3600,
             api::expire_job,
         ))
+        .project_delete(reservations::delete_for_project)
         .routes(|r| {
             // Stock items (old /api/v1/inventory/items and the old screens).
             r.get("/api/v1/inventory/items", READ, api::list_items)

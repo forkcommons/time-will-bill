@@ -1613,3 +1613,102 @@ pub fn total_hours_for_period(c: &Connection, which: &EntryFilter) -> Result<Dec
     )?;
     rules::hours(seconds)
 }
+
+// ---------------------------------------------------------------------------
+// Client portal time approvals (`client_time_approvals`)
+// ---------------------------------------------------------------------------
+
+/// What `request_client_approval` made: the new row and the facts portal tells the client about.
+pub struct RequestedClientApproval {
+    pub id: i64,
+    pub client_id: i64,
+    pub project_name: Option<String>,
+    pub time_entry_id: i64,
+}
+
+/// Asks the client to approve a time entry (old `ClientApprovalService.request_approval`).
+/// The client portal logs, tells the live screens and sends the notice after this.
+pub fn request_client_approval(
+    tx: &Tx,
+    time_entry_id: i64,
+    requested_by: i64,
+    comment: Option<&str>,
+) -> Result<RequestedClientApproval> {
+    let row: Option<(Option<i64>, Option<i64>, Option<String>)> = tx
+        .query_row(
+            "SELECT t.project_id, p.client_id, p.name FROM time_entries t
+             LEFT JOIN projects p ON p.id = t.project_id WHERE t.id = ?1",
+            [time_entry_id],
+            |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?)),
+        )
+        .optional()?;
+    let Some((project_id, Some(client_id), project_name)) = row else {
+        return Err(Error::not_found("Time entry not found"));
+    };
+    let Some(project_id) = project_id else {
+        return Err(Error::conflict("Project has no associated client").with("error", "no_client"));
+    };
+    let pending: bool = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM client_time_approvals WHERE time_entry_id = ?1 AND status = 'pending')",
+        [time_entry_id],
+        |x| x.get(0),
+    )?;
+    if pending {
+        return Err(Error::conflict("Approval already pending").with("error", "already_pending"));
+    }
+    let now = tx.now();
+    tx.execute(
+        "INSERT INTO client_time_approvals (time_entry_id, project_id, client_id, status, requested_by,
+             requested_at, request_comment, created_at, updated_at)
+         VALUES (?1, ?2, ?3, 'pending', ?4, ?5, ?6, ?5, ?5)",
+        params![
+            time_entry_id,
+            project_id,
+            client_id,
+            requested_by,
+            now,
+            clean(comment.map(str::to_owned))
+        ],
+    )?;
+    let id = tx.last_insert_rowid();
+    Ok(RequestedClientApproval {
+        id,
+        client_id,
+        project_name,
+        time_entry_id,
+    })
+}
+
+/// Marks a client time approval approved (old `ClientTimeApproval.approve`).
+pub fn approve_client_approval(
+    tx: &Tx,
+    id: i64,
+    contact_id: i64,
+    comment: Option<&str>,
+) -> Result<()> {
+    tx.execute(
+        "UPDATE client_time_approvals SET status = 'approved', approved_by = ?1, approved_at = ?2,
+             approval_comment = ?3, updated_at = ?2 WHERE id = ?4",
+        params![contact_id, tx.now(), comment, id],
+    )?;
+    Ok(())
+}
+
+/// Marks a client time approval rejected (old `ClientTimeApproval.reject`).
+pub fn reject_client_approval(tx: &Tx, id: i64, contact_id: i64, reason: &str) -> Result<()> {
+    tx.execute(
+        "UPDATE client_time_approvals SET status = 'rejected', approved_by = ?1, rejected_at = ?2,
+             rejection_reason = ?3, updated_at = ?2 WHERE id = ?4",
+        params![contact_id, tx.now(), reason, id],
+    )?;
+    Ok(())
+}
+
+/// Cancels a client time approval (old `ClientTimeApproval.cancel`).
+pub fn cancel_client_approval(tx: &Tx, id: i64) -> Result<()> {
+    tx.execute(
+        "UPDATE client_time_approvals SET status = 'cancelled', updated_at = ?1 WHERE id = ?2",
+        params![tx.now(), id],
+    )?;
+    Ok(())
+}

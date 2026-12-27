@@ -816,7 +816,7 @@ pub fn save_scim_user(
         ],
     )?;
     if !fields.is_active {
-        tx.execute("DELETE FROM core_sessions WHERE user_id = ?1", [user_id])?;
+        twb_core::auth::end_sessions(tx, user_id, None)?;
     }
     let user = load_scim_user(tx, user_id)?.ok_or_else(|| Error::not_found("User not found"))?;
     log_scim_change(tx, false, &user, description)?;

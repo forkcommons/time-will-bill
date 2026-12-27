@@ -1,12 +1,13 @@
-//! The tables of the portal (`client_notifications`, `client_notification_preferences`,
-//! `client_portal_customizations`, `client_portal_dashboard_preferences`, `client_surveys`,
-//! `client_messages`) and the client-scoped reads of the old portal pages.
+//! The tables of the portal (`client_portal_customizations`, `client_portal_dashboard_preferences`,
+//! `client_surveys`, `client_approval_policies`) and the client-scoped reads of the old portal pages.
 //!
 //! Tables of other areas are read with SQL, as the old pages did: `clients`, `projects`,
 //! `time_entries`, `invoices`, `invoice_items`, `contacts`, `client_attachments`,
-//! `project_attachments`, `issues`, `comments`, `activities`, `tasks`, `users`. Writes to other
-//! areas go through their public functions (`twb_clients::store::create_contact`,
-//! `twb_clients::helpers::approve_approval`, `twb_issues::store::create`, `twb_users::store::*`).
+//! `project_attachments`, `issues`, `comments`, `activities`, `tasks`, `users`,
+//! `client_notifications`, `client_notification_preferences`, `client_messages`. Writes to other
+//! areas go through their public functions (`twb_clients::store::*`,
+//! `twb_approvals::store::*`, `twb_notes::comments::*`, `twb_issues::store::create`,
+//! `twb_users::store::*`).
 
 use std::collections::BTreeMap;
 
@@ -1124,43 +1125,16 @@ pub fn reject(
 }
 
 /// `ClientApprovalService.request_approval`: asks the client to approve a time entry.
-/// The `client_time_approvals` table belongs to `approvals`, which has no client function yet.
+/// The `client_time_approvals` row is written by the approvals area inside this transaction.
 pub fn request_approval(
     tx: &Tx,
     time_entry_id: i64,
     requested_by: i64,
     comment: Option<&str>,
 ) -> Result<ApprovalView> {
-    let row: Option<(Option<i64>, Option<i64>, Option<String>)> = tx
-        .query_row(
-            "SELECT t.project_id, p.client_id, p.name FROM time_entries t
-             LEFT JOIN projects p ON p.id = t.project_id WHERE t.id = ?1",
-            [time_entry_id],
-            |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?)),
-        )
-        .optional()?;
-    let Some((project_id, Some(client_id), project_name)) = row else {
-        return Err(Error::not_found("Time entry not found"));
-    };
-    let Some(project_id) = project_id else {
-        return Err(Error::conflict("Project has no associated client").with("error", "no_client"));
-    };
-    let pending: bool = tx.query_row(
-        "SELECT EXISTS (SELECT 1 FROM client_time_approvals WHERE time_entry_id = ?1 AND status = 'pending')",
-        [time_entry_id],
-        |x| x.get(0),
-    )?;
-    if pending {
-        return Err(Error::conflict("Approval already pending").with("error", "already_pending"));
-    }
-    let now = tx.now();
-    tx.execute(
-        "INSERT INTO client_time_approvals (time_entry_id, project_id, client_id, status, requested_by,
-             requested_at, request_comment, created_at, updated_at)
-         VALUES (?1, ?2, ?3, 'pending', ?4, ?5, ?6, ?5, ?5)",
-        params![time_entry_id, project_id, client_id, requested_by, now, rules::clean(comment)],
-    )?;
-    let id = tx.last_insert_rowid();
+    let made =
+        twb_approvals::store::request_client_approval(tx, time_entry_id, requested_by, comment)?;
+    let (id, client_id) = (made.id, made.client_id);
     tx.log(Change::created(
         "client_time_approval",
         id,
@@ -1171,7 +1145,7 @@ pub fn request_approval(
         json!({"id": id, "approval_id": id, "status": "pending", "event": "requested", "client_id": client_id}),
         &Audience::new().client(client_id),
     )?;
-    let project_label = project_name.unwrap_or_else(|| "project".to_owned());
+    let project_label = made.project_name.unwrap_or_else(|| "project".to_owned());
     let _ = notify(
         tx,
         NewNotification {
@@ -1300,27 +1274,16 @@ fn notification_reloads(kind: &str) -> bool {
 /// its live screens and, when the client's preferences allow it, mails the client's contacts.
 /// Safe to call twice for the same thing: callers check `already_notified` first.
 pub fn notify(tx: &Tx, new: NewNotification) -> Result<PortalNotification> {
-    let now = tx.now();
-    let metadata = if new.metadata.is_null() {
-        json!({})
-    } else {
-        new.metadata
-    };
-    tx.execute(
-        "INSERT INTO client_notifications (client_id, type, title, message, link_url, link_text, is_read,
-             extra_data, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7, ?8)",
-        params![
-            new.client_id,
-            new.kind,
-            new.title,
-            new.message,
-            new.link_url,
-            new.link_text,
-            metadata.to_string(),
-            now
-        ],
+    let id = twb_clients::store::insert_notification(
+        tx,
+        new.client_id,
+        &new.kind,
+        &new.title,
+        &new.message,
+        new.link_url.as_deref(),
+        new.link_text.as_deref(),
+        &new.metadata,
     )?;
-    let id = tx.last_insert_rowid();
     let stored = tx.query_row(
         &format!("SELECT {NOTIFICATION_COLS} FROM client_notifications WHERE id = ?1"),
         [id],
@@ -1440,18 +1403,11 @@ pub fn notifications_of_client(
 
 /// `ClientNotificationService.mark_as_read`: false when the row is not of this client.
 pub fn mark_notification_read(tx: &Tx, client_id: i64, id: i64) -> Result<bool> {
-    let changed = tx.execute(
-        "UPDATE client_notifications SET is_read = 1, read_at = ?1 WHERE id = ?2 AND client_id = ?3",
-        params![tx.now(), id, client_id],
-    )?;
-    Ok(changed == 1)
+    twb_clients::store::mark_notification_read_for_client(tx, client_id, id)
 }
 
 pub fn mark_all_notifications_read(tx: &Tx, client_id: i64) -> Result<usize> {
-    Ok(tx.execute(
-        "UPDATE client_notifications SET is_read = 1, read_at = ?1 WHERE client_id = ?2 AND is_read = 0",
-        params![tx.now(), client_id],
-    )?)
+    twb_clients::store::mark_all_notifications_read(tx, client_id)
 }
 
 // ---------------------------------------------------------------------------
@@ -1549,10 +1505,7 @@ pub fn messages_of_client(
 
 /// Marks the messages of the team as read for the client (`mark_thread_read for_sender_type='client'`).
 pub fn mark_client_thread_read(tx: &Tx, client_id: i64) -> Result<usize> {
-    Ok(tx.execute(
-        "UPDATE client_messages SET read_at = ?1 WHERE client_id = ?2 AND sender_type = 'team' AND read_at IS NULL",
-        params![tx.now(), client_id],
-    )?)
+    twb_clients::store::mark_messages_read_by_client(tx, client_id)
 }
 
 pub fn unread_for_client(r: &Connection, client_id: i64) -> Result<i64> {
@@ -1575,14 +1528,8 @@ pub fn send_client_message(
         return Err(Error::field("body", "Message cannot be empty."));
     }
     let attachments = attachments.unwrap_or_else(|| json!([]));
-    let attachment_text = serde_json::to_string(&attachments)?;
-    let now = tx.now();
-    tx.execute(
-        "INSERT INTO client_messages (client_id, sender_type, sender_id, sender_name, body, attachments,
-             created_at, updated_at) VALUES (?1, 'client', ?1, ?2, ?3, ?4, ?5, ?5)",
-        params![client_id, client_name, body, attachment_text, now],
-    )?;
-    let id = tx.last_insert_rowid();
+    let id =
+        twb_clients::store::insert_client_message(tx, client_id, client_name, body, &attachments)?;
     tx.log(Change::created("client_message", id, "Client message"))?;
     tx.event_for(
         "client_message.sent",
@@ -1825,21 +1772,17 @@ pub fn add_project_comment(
     }
     let contact = resolve_portal_contact(tx, client_id)?
         .ok_or_else(|| Error::conflict("Unable to post comment. Please contact support."))?;
-    let now = tx.now();
-    tx.execute(
-        "INSERT INTO comments (content, project_id, client_contact_id, is_internal, is_client_comment,
-             created_at, updated_at) VALUES (?1, ?2, ?3, 0, 1, ?4, ?4)",
-        params![content, project_id, contact.id, now],
-    )?;
-    let id = tx.last_insert_rowid();
-    tx.log(
-        Change::created("comment", id, &project_name)
-            .describe(format!("Added a comment on project \"{project_name}\"")),
+    let (id, created_at) = twb_notes::comments::create_client_comment(
+        tx,
+        project_id,
+        contact.id,
+        content,
+        &project_name,
     )?;
     Ok(CommentView {
         id,
         content: content.to_owned(),
-        created_at: now,
+        created_at,
         is_client_comment: true,
         author_name: Some(contact.full_name.clone()),
     })

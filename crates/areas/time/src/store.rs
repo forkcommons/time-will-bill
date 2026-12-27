@@ -861,19 +861,15 @@ pub fn save_entry(tx: &Tx, actor: &User, entry: NewEntry) -> Result<Entry> {
 
 fn touch_project(tx: &Tx, project_id: Option<i64>) -> Result<()> {
     if let Some(pid) = project_id {
-        tx.execute(
-            "UPDATE projects SET last_used_at = ?1 WHERE id = ?2",
-            params![tx.now(), pid],
-        )?;
+        twb_projects::store::touch_last_used(tx, pid)?;
     }
     Ok(())
 }
 
 fn use_template(tx: &Tx, template_id: i64, user_id: i64) -> Result<()> {
-    tx.execute(
-        "UPDATE time_entry_templates SET usage_count = usage_count + 1, last_used_at = ?1, updated_at = ?1
-         WHERE id = ?2 AND user_id = ?3",
-        params![tx.now(), template_id, user_id],
+    tx.in_tx(
+        "time_entry.template_used",
+        json!({"id": template_id, "user_id": user_id}),
     )?;
     Ok(())
 }
@@ -2110,3 +2106,63 @@ fn log_bulk_update(tx: &Tx, e: &Entry, text: &str) -> Result<()> {
 }
 
 // ---- the timesheet day and week views live in timesheet.rs, other features in extras.rs ----
+
+/// Fields an import gives a time entry (the Harvest move).
+pub struct ImportEntry {
+    pub user_id: i64,
+    pub project_id: Option<i64>,
+    pub client_id: Option<i64>,
+    pub task_id: Option<i64>,
+    pub work_date: Date,
+    pub start_time: Instant,
+    pub end_time: Instant,
+    pub duration_seconds: i64,
+    pub notes: Option<String>,
+    pub billable: bool,
+    pub billable_rate: Option<Dec4>,
+    pub cost_rate: Option<Dec4>,
+    pub paid: bool,
+    pub invoice_number: Option<String>,
+    pub label: String,
+}
+
+/// Import mode: makes a finished time entry with the given fields and logs it
+/// (`Loaded from Harvest`). No rules that change the price, no lock check, no events.
+#[allow(clippy::too_many_arguments)]
+pub fn import_entry(tx: &Tx, new: ImportEntry) -> Result<i64> {
+    let now = tx.now();
+    tx.execute(
+        "INSERT INTO time_entries (user_id, project_id, client_id, task_id, work_date, start_time, end_time,
+             duration_seconds, break_seconds, notes, source, billable, billable_rate, cost_rate, paid,
+             invoice_number, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0, ?9, 'harvest', ?10, ?11, ?12, ?13, ?14, ?15, ?15)",
+        params![
+            new.user_id,
+            new.project_id,
+            if new.project_id.is_none() {
+                new.client_id
+            } else {
+                None
+            },
+            new.task_id,
+            new.work_date,
+            new.start_time,
+            new.end_time,
+            new.duration_seconds,
+            new.notes,
+            new.billable,
+            new.billable_rate,
+            new.cost_rate,
+            new.paid,
+            new.invoice_number,
+            now
+        ],
+    )?;
+    let id = tx.last_insert_rowid();
+    tx.log(
+        Change::created("time_entry", id, &new.label)
+            .describe("Loaded from Harvest")
+            .after(&json!({"user_id": new.user_id, "duration_seconds": new.duration_seconds})),
+    )?;
+    Ok(id)
+}

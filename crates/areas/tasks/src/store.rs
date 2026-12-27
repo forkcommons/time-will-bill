@@ -1977,24 +1977,6 @@ pub fn assign(tx: &Tx, user: &User, id: i64, ids: &[i64]) -> Result<Task> {
     Ok(task)
 }
 
-/// Rows that may lose their link to a task lose it when the task is deleted. Rows that cannot
-/// exist without the task (its activity history) go with it.
-fn detach_task_links(tx: &Tx, id: i64) -> Result<()> {
-    for statement in [
-        "UPDATE activitywatch_rules SET task_id = NULL WHERE task_id = ?1",
-        "UPDATE pending_activities SET suggested_task_id = NULL WHERE suggested_task_id = ?1",
-        "UPDATE calendar_events SET task_id = NULL WHERE task_id = ?1",
-        "UPDATE time_entry_templates SET task_id = NULL WHERE task_id = ?1",
-        "UPDATE issues SET task_id = NULL WHERE task_id = ?1",
-        "UPDATE focus_sessions SET task_id = NULL WHERE task_id = ?1",
-        "UPDATE recurring_blocks SET task_id = NULL WHERE task_id = ?1",
-        "DELETE FROM task_activities WHERE task_id = ?1",
-    ] {
-        tx.execute(statement, [id])?;
-    }
-    Ok(())
-}
-
 pub fn delete(tx: &Tx, user: &User, id: i64) -> Result<()> {
     let old = require_raw(tx, id)?;
     let access = access_for(tx, user, &old)?;
@@ -2026,7 +2008,6 @@ pub fn delete(tx: &Tx, user: &User, id: i64) -> Result<()> {
             "This task has {comments} comments. Delete its comments before deleting the task."
         )));
     }
-    detach_task_links(tx, id)?;
     tx.execute("DELETE FROM tasks WHERE id = ?1", [id])?;
     tx.log(
         Change::deleted("task", id, &old_task.name)
@@ -3443,7 +3424,6 @@ pub fn bulk_delete(tx: &Tx, user: &User, ids: &[i64]) -> Result<BulkOutcome> {
             continue;
         }
         let old_task = get(tx, id, today)?;
-        detach_task_links(tx, id)?;
         match tx.execute("DELETE FROM tasks WHERE id = ?1", [id]) {
             Ok(_) => {}
             Err(rusqlite::Error::SqliteFailure(f, _))
@@ -3829,4 +3809,39 @@ pub struct SimpleTask {
     pub description: Option<String>,
     pub status: String,
     pub priority: String,
+}
+
+/// Fields an import gives a task (the Harvest move).
+pub struct ImportTask {
+    pub project_id: i64,
+    pub name: String,
+    pub status: String,
+    pub hourly_rate: Option<Dec4>,
+    pub created_by: i64,
+    pub label: String,
+}
+
+/// Import mode: makes a task with the given fields and logs it (`Loaded from Harvest`).
+/// No events, no notices, no status change.
+pub fn import_task(tx: &Tx, new: ImportTask) -> Result<i64> {
+    let now = tx.now();
+    tx.execute(
+        "INSERT INTO tasks (project_id, name, status, hourly_rate, created_by, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
+        params![
+            new.project_id,
+            new.name,
+            new.status,
+            new.hourly_rate,
+            new.created_by,
+            now
+        ],
+    )?;
+    let id = tx.last_insert_rowid();
+    tx.log(
+        Change::created("task", id, &new.label)
+            .describe("Loaded from Harvest")
+            .after(&json!({"project_id": new.project_id})),
+    )?;
+    Ok(id)
 }

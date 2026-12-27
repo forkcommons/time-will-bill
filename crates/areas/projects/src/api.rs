@@ -527,38 +527,38 @@ async fn set_favorite(c: Ctx, id: i64, on: bool) -> Result<Json<Value>> {
     let message = c
         .write(move |tx| {
             let raw = store::visible(tx, &user, id)?;
-            let exists: i64 = tx.query_row(
-                "SELECT count(*) FROM user_favorite_projects WHERE user_id = ?1 AND project_id = ?2",
-                [user.id, id],
-                |x| x.get(0),
-            )?;
+            let exists = store::is_favorite(tx, user.id, id)?;
             if on {
-                if exists > 0 {
-                    return Ok(json!({"success": false, "message": "Project is already in favorites"}));
+                if exists {
+                    return Ok(
+                        json!({"success": false, "message": "Project is already in favorites"}),
+                    );
                 }
-                tx.execute(
-                    "INSERT INTO user_favorite_projects (user_id, project_id, created_at) VALUES (?1, ?2, ?3)",
-                    rusqlite::params![user.id, id, tx.now()],
-                )?;
+                store::add_favorite(tx, user.id, id)?;
                 tx.log(
                     Change::new("favorited", "project", id, &raw.name)
                         .describe(format!("Added project \"{}\" to favorites", raw.name)),
                 )?;
-                tx.event_for("project.favorited", json!({"id": id, "project_id": id}), &Audience::new().user(user.id).project(id))?;
+                tx.event_for(
+                    "project.favorited",
+                    json!({"id": id, "project_id": id}),
+                    &Audience::new().user(user.id).project(id),
+                )?;
                 Ok(json!({"success": true, "message": "Project added to favorites"}))
             } else {
-                if exists == 0 {
+                if !exists {
                     return Ok(json!({"success": false, "message": "Project is not in favorites"}));
                 }
-                tx.execute(
-                    "DELETE FROM user_favorite_projects WHERE user_id = ?1 AND project_id = ?2",
-                    [user.id, id],
-                )?;
+                store::remove_favorite(tx, user.id, id)?;
                 tx.log(
                     Change::new("unfavorited", "project", id, &raw.name)
                         .describe(format!("Removed project \"{}\" from favorites", raw.name)),
                 )?;
-                tx.event_for("project.unfavorited", json!({"id": id, "project_id": id}), &Audience::new().user(user.id).project(id))?;
+                tx.event_for(
+                    "project.unfavorited",
+                    json!({"id": id, "project_id": id}),
+                    &Audience::new().user(user.id).project(id),
+                )?;
                 Ok(json!({"success": true, "message": "Project removed from favorites"}))
             }
         })

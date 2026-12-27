@@ -397,6 +397,10 @@ pub type ProjectDelete = fn(&Tx, i64) -> Result<()>;
 /// `(tx, source project id, new project id, actor id)`.
 pub type ProjectCopy = fn(&Tx, i64, i64, i64) -> Result<()>;
 
+/// A listener that runs inside the transaction of another area, when it calls `Tx::in_tx` with
+/// this name (or pattern ending `*`). The value it answers is handed back to the caller.
+pub type InTxListener = fn(&Tx, &serde_json::Value) -> Result<serde_json::Value>;
+
 /// One chat completion through the office AI helper.
 #[derive(Debug, Clone)]
 pub struct AiPrompt {
@@ -532,6 +536,21 @@ impl Listener {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct InTxHook {
+    pub pattern: &'static str,
+    pub run: InTxListener,
+}
+
+impl InTxHook {
+    pub fn matches(&self, name: &str) -> bool {
+        match self.pattern.strip_suffix('*') {
+            Some(start) => name.starts_with(start),
+            None => name == self.pattern,
+        }
+    }
+}
+
 /// A finished bill PDF made by the design area's hook.
 #[derive(Clone, Debug)]
 pub struct PrintedBill {
@@ -583,6 +602,7 @@ pub struct Area {
     settings_saved: Option<SettingsSaved>,
     project_deletes: Vec<ProjectDelete>,
     project_copies: Vec<ProjectCopy>,
+    in_tx: Vec<InTxHook>,
     ai: Option<AiHook>,
 }
 
@@ -610,8 +630,17 @@ impl Area {
             settings_saved: None,
             project_deletes: Vec::new(),
             project_copies: Vec::new(),
+            in_tx: Vec::new(),
             ai: None,
         }
+    }
+
+    /// A listener that runs inside the transaction of an area below this one, when that area calls
+    /// `Tx::in_tx` with this name. For writes upward in the line order (ARCHITECTURE.md line 24).
+    /// A failure fails the whole write, so nothing is left half done. Safe to run twice.
+    pub fn on_in_tx(mut self, pattern: &'static str, run: InTxListener) -> Area {
+        self.in_tx.push(InTxHook { pattern, run });
+        self
     }
 
     /// A step inside the transaction of a project delete (tasks, milestones, chat channel, bills).
@@ -810,7 +839,8 @@ pub struct Registry {
     pub(crate) hooks: Option<Hooks>,
     pub(crate) project_deletes: Vec<ProjectDelete>,
     pub(crate) project_copies: Vec<ProjectCopy>,
-    pub(crate) ai: Option<AiHook>,
+    pub(crate) in_tx: Vec<InTxHook>,
+    ai: Option<AiHook>,
 }
 
 impl Registry {
@@ -822,6 +852,11 @@ impl Registry {
     /// The steps other areas added inside a project copy transaction.
     pub fn project_copies(&self) -> &[ProjectCopy] {
         &self.project_copies
+    }
+
+    /// The listeners that run inside the transaction of another area (`Tx::in_tx`).
+    pub(crate) fn in_tx_listeners(&self) -> &[InTxHook] {
+        &self.in_tx
     }
 
     /// The office AI helper, when the `ai` area is part of the program.
@@ -895,6 +930,7 @@ impl Registry {
             hooks: None,
             project_deletes: Vec::new(),
             project_copies: Vec::new(),
+            in_tx: Vec::new(),
             ai: None,
         };
         for (name, description, category) in crate::seed_data::PERMISSIONS.iter().copied() {
@@ -1026,6 +1062,7 @@ impl Registry {
             }
             r.project_deletes.extend(area.project_deletes);
             r.project_copies.extend(area.project_copies);
+            r.in_tx.extend(area.in_tx);
             for job in area.jobs {
                 if let Some(first) = job_owner.get(job.name) {
                     errors.push(format!(

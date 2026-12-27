@@ -145,6 +145,7 @@ pub fn area() -> Area {
             app.write(idempotency::cleanup).await?;
             Ok(())
         }))
+        .on_in_tx("user.purging", store::on_user_purging)
 }
 
 twb_core::export_types!(

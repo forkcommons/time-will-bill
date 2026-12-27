@@ -11,6 +11,11 @@ twb-bills = { path = "../bills" }
 twb-expenses = { path = "../expenses" }
 twb-payments = { path = "../payments" }
 twb-prices = { path = "../prices" }
+twb-time = { path = "../time" }
+twb-tasks = { path = "../tasks" }
+twb-projects = { path = "../projects" }
+twb-clients = { path = "../clients" }
+twb-users = { path = "../users" }
 twb-reminders = { path = "../reminders" }
 rusqlite.workspace = true
 serde.workspace = true

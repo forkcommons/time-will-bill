@@ -9,6 +9,7 @@ publish.workspace = true
 twb-core.workspace = true
 twb-approvals = { path = "../approvals" }
 twb-workday = { path = "../workday" }
+twb-users = { path = "../users" }
 chrono.workspace = true
 hmac.workspace = true
 rusqlite.workspace = true
@@ -19,6 +20,7 @@ ts-rs.workspace = true
 url.workspace = true
 
 [dev-dependencies]
+twb-links = { path = "../links" }
 twb-core = { workspace = true, features = ["testing"] }
 twb-settings = { path = "../settings" }
 tokio.workspace = true

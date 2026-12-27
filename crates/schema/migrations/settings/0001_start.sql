@@ -1,16 +1,3 @@
-CREATE TABLE company_holidays (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT NOT NULL,
-    start_date TEXT NOT NULL, -- date
-    end_date TEXT NOT NULL, -- date
-    region TEXT,
-    enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0,1)), -- bool
-    created_at TEXT NOT NULL, -- instant
-    updated_at TEXT NOT NULL -- instant
-) STRICT;
-CREATE INDEX ix_company_holidays_end_date ON company_holidays (end_date);
-CREATE INDEX ix_company_holidays_start_date ON company_holidays (start_date);
-
 CREATE TABLE settings (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     timezone TEXT NOT NULL DEFAULT 'Europe/Rome',

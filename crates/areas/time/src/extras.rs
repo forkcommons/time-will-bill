@@ -69,20 +69,13 @@ pub fn add_favorite(tx: &Tx, user_id: i64, project_id: i64) -> Result<(Favorite,
     if let Some(f) = find_one(tx)? {
         return Ok((f, false));
     }
-    tx.execute(
-        "INSERT INTO user_favorite_projects (user_id, project_id, created_at) VALUES (?1, ?2, ?3)",
-        params![user_id, project_id, tx.now()],
-    )?;
+    twb_projects::store::add_favorite(tx, user_id, project_id)?;
     let fav = find_one(tx)?.ok_or_else(|| Error::internal("favorite was not stored"))?;
     Ok((fav, true))
 }
 
 pub fn remove_favorite(tx: &Tx, user_id: i64, project_id: i64) -> Result<()> {
-    let done = tx.execute(
-        "DELETE FROM user_favorite_projects WHERE user_id = ?1 AND project_id = ?2",
-        params![user_id, project_id],
-    )?;
-    if done == 0 {
+    if !twb_projects::store::remove_favorite(tx, user_id, project_id)? {
         return Err(Error::not_found("Favorite not found"));
     }
     Ok(())

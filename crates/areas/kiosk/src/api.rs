@@ -875,7 +875,7 @@ pub async fn kiosk_login(c: Ctx, Json(input): Json<KioskLoginInput>) -> Result<R
     let username_for_log = username.clone();
     let (user, token) = c
         .write(move |tx| {
-            tx.execute("DELETE FROM core_login_attempts WHERE id = ?1", [attempt])?;
+            twb_core::auth::clear_login_attempt(tx, attempt)?;
             tx.log(
                 twb_core::Change::new("login", "user", id, &username_for_log)
                     .describe("Kiosk sign-in"),

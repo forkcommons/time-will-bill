@@ -15,6 +15,7 @@ async fn app() -> TestApp {
         twb_approvals::area(),
         twb_workday::area(),
         twb_belgium::area(),
+        twb_links::area(),
     ])
     .await
 }

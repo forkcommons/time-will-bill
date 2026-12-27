@@ -378,3 +378,16 @@ pub fn expiring(r: &Reader, days: i64, hide_admin_owners: bool) -> Result<Vec<Ap
     let rows = q.query_map(params![now, until], |row| read_row(row, now))?;
     Ok(rows.collect::<twb_core::rusqlite::Result<_>>()?)
 }
+
+/// Listener for `user.purging` (users area): removes the API keys of a deleted or erased person.
+pub fn on_user_purging(
+    tx: &Tx,
+    payload: &twb_core::serde_json::Value,
+) -> Result<twb_core::serde_json::Value> {
+    let user_id = payload
+        .get("id")
+        .and_then(twb_core::serde_json::Value::as_i64)
+        .ok_or_else(|| Error::internal("user.purging needs id"))?;
+    tx.execute("DELETE FROM api_tokens WHERE user_id = ?1", [user_id])?;
+    Ok(twb_core::serde_json::Value::Null)
+}

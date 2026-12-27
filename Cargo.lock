@@ -6533,7 +6533,9 @@ dependencies = [
  "ts-rs",
  "twb-approvals",
  "twb-core",
+ "twb-links",
  "twb-settings",
+ "twb-users",
  "twb-workday",
  "url",
 ]
@@ -6646,8 +6648,10 @@ dependencies = [
  "serde_json",
  "tokio",
  "ts-rs",
+ "twb-approvals",
  "twb-core",
  "twb-prices",
+ "twb-projects",
 ]
 
 [[package]]
@@ -6916,12 +6920,17 @@ dependencies = [
  "tracing",
  "ts-rs",
  "twb-bills",
+ "twb-clients",
  "twb-core",
  "twb-expenses",
  "twb-payments",
  "twb-prices",
+ "twb-projects",
  "twb-reminders",
  "twb-settings",
+ "twb-tasks",
+ "twb-time",
+ "twb-users",
  "zip",
 ]
 
@@ -7241,6 +7250,7 @@ dependencies = [
  "twb-entities",
  "twb-expenses",
  "twb-issues",
+ "twb-notes",
  "twb-onlinepay",
  "twb-payments",
  "twb-prices",
@@ -7289,6 +7299,7 @@ dependencies = [
  "ts-rs",
  "twb-core",
  "twb-projects",
+ "twb-tasks",
 ]
 
 [[package]]
