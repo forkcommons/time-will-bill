@@ -915,3 +915,95 @@ async fn the_bridge_fires_rules_for_task_time_invoice_budget_and_deadline_events
             .any(|m| m.to == vec!["budget-threshold@example.test".to_owned()])
     );
 }
+
+#[tokio::test]
+async fn a_dry_try_checks_the_draft_rule_and_changes_nothing() {
+    let app = app().await;
+    let admin = app.admin().await;
+    let admin_id = admin.user_id;
+    let (project_id, _) = seed_project_task(&app, admin_id, "Try project").await;
+    let before_entries: i64 = app
+        .read(|r| Ok(r.query_row("SELECT count(*) FROM time_entries", [], |x| x.get(0))?))
+        .await;
+    let before_runs: i64 = app
+        .read(|r| Ok(r.query_row("SELECT count(*) FROM workflow_executions", [], |x| x.get(0))?))
+        .await;
+    let draft = json!({
+        "trigger_type": "task_completed",
+        "trigger_conditions": [
+            {"field": "new_status", "operator": "==", "value": "done"},
+            {"field": "duration_seconds", "operator": ">=", "value": 60}
+        ],
+        "actions": [
+            {"type": "log_time", "project_id": project_id, "duration": "1"},
+            {"type": "send_notification", "title": "Done", "message": "Task done"}
+        ]
+    });
+    let matched = admin
+        .post(
+            "/api/v1/workflows/try",
+            json!({
+                "trigger_type": "task_completed",
+                "trigger_conditions": draft["trigger_conditions"],
+                "actions": draft["actions"],
+                "data": {"new_status": "done", "duration_seconds": 120}
+            }),
+        )
+        .await;
+    assert_eq!(matched.status, 200, "{}", matched.json);
+    assert_eq!(matched.json["ok"], true);
+    assert_eq!(matched.json["matched"], true);
+    assert_eq!(matched.json["actions"].as_array().unwrap().len(), 2);
+    assert_eq!(matched.json["actions"][0]["type"], "log_time");
+    assert_eq!(matched.json["actions"][0]["label"], "Log Time Entry");
+    assert_eq!(matched.json["actions"][1]["label"], "Send Notification");
+
+    let not_matched = admin
+        .post(
+            "/api/v1/workflows/try",
+            json!({
+                "trigger_type": "task_completed",
+                "trigger_conditions": draft["trigger_conditions"],
+                "actions": draft["actions"],
+                "data": {"new_status": "todo", "duration_seconds": 120}
+            }),
+        )
+        .await;
+    assert_eq!(not_matched.status, 200, "{}", not_matched.json);
+    assert_eq!(not_matched.json["ok"], true);
+    assert_eq!(not_matched.json["matched"], false);
+    assert_eq!(not_matched.json["actions"].as_array().unwrap().len(), 0);
+
+    // A wrong input is named, not run.
+    let wrong = admin
+        .post(
+            "/api/v1/workflows/try",
+            json!({
+                "trigger_type": "task_completed",
+                "trigger_conditions": [{"field": "new_status", "operator": ">", "value": 5}],
+                "actions": draft["actions"],
+                "data": {"new_status": "done"}
+            }),
+        )
+        .await;
+    assert_eq!(wrong.status, 200, "{}", wrong.json);
+    assert_eq!(wrong.json["ok"], false);
+    assert_eq!(wrong.json["matched"], false);
+    assert!(wrong.json["error"].as_str().unwrap().contains("Cannot compare"));
+
+    let missing_trigger = admin
+        .post("/api/v1/workflows/try", json!({"actions": []}))
+        .await;
+    assert_eq!(missing_trigger.status, 400);
+
+    // Nothing was written by any try.
+    let after_entries: i64 = app
+        .read(|r| Ok(r.query_row("SELECT count(*) FROM time_entries", [], |x| x.get(0))?))
+        .await;
+    let after_runs: i64 = app
+        .read(|r| Ok(r.query_row("SELECT count(*) FROM workflow_executions", [], |x| x.get(0))?))
+        .await;
+    assert_eq!(after_entries, before_entries);
+    assert_eq!(after_runs, before_runs);
+    assert_eq!(app.mails().await.len(), 0);
+}

@@ -1,6 +1,6 @@
 //! Reading and writing `report_email_schedules`, as the old `app/services/scheduled_report_service.py`
-//! and `app/routes/scheduled_reports.py`. Saved views live in `saved_report_views` (area
-//! `ownreports`, still empty: read here with SQL).
+//! and `app/routes/scheduled_reports.py`. Saved views are read through the public functions of
+//! `twb_ownreports`; this area has no SQL on their table.
 
 use std::collections::BTreeSet;
 
@@ -38,7 +38,7 @@ pub struct Schedule {
     pub updated_at: Instant,
 }
 
-const COLUMNS: &str = "s.id, s.saved_view_id, v.name, s.recipients, s.cadence, s.cron, s.timezone,
+const COLUMNS: &str = "s.id, s.saved_view_id, s.recipients, s.cadence, s.cron, s.timezone,
     s.next_run_at, s.last_run_at, s.active, s.split_by_salesman, s.salesman_field_name,
     s.email_distribution_mode, s.recipient_email_template, s.use_last_month_dates, s.created_by,
     s.created_at, s.updated_at";
@@ -47,73 +47,57 @@ fn from_row(x: &Row) -> twb_core::rusqlite::Result<Schedule> {
     Ok(Schedule {
         id: x.get(0)?,
         saved_view_id: x.get(1)?,
-        saved_view_name: x.get(2)?,
-        recipients: x.get(3)?,
-        cadence: x.get(4)?,
-        cron: x.get(5)?,
-        timezone: x.get(6)?,
-        next_run_at: x.get(7)?,
-        last_run_at: x.get(8)?,
-        active: x.get(9)?,
-        split_by_salesman: x.get(10)?,
-        salesman_field_name: x.get(11)?,
-        email_distribution_mode: x.get(12)?,
-        recipient_email_template: x.get(13)?,
-        use_last_month_dates: x.get(14)?,
-        created_by: x.get(15)?,
-        created_at: x.get(16)?,
-        updated_at: x.get(17)?,
+        saved_view_name: None,
+        recipients: x.get(2)?,
+        cadence: x.get(3)?,
+        cron: x.get(4)?,
+        timezone: x.get(5)?,
+        next_run_at: x.get(6)?,
+        last_run_at: x.get(7)?,
+        active: x.get(8)?,
+        split_by_salesman: x.get(9)?,
+        salesman_field_name: x.get(10)?,
+        email_distribution_mode: x.get(11)?,
+        recipient_email_template: x.get(12)?,
+        use_last_month_dates: x.get(13)?,
+        created_by: x.get(14)?,
+        created_at: x.get(15)?,
+        updated_at: x.get(16)?,
     })
 }
 
-/// A saved report view row (owned by `ownreports`).
-#[derive(Debug, Clone)]
-pub struct ViewRow {
-    pub id: i64,
-    pub name: String,
-    pub owner_id: i64,
-    pub scope: String,
-    pub config_json: String,
-    pub iterative_report_generation: bool,
-    pub iterative_custom_field_name: Option<String>,
+/// A saved report view, read through `ownreports` (the owner of that table).
+pub fn find_view(
+    r: &Reader,
+    id: i64,
+) -> Result<Option<twb_ownreports::store::SavedViewRow>> {
+    twb_ownreports::store::saved_view_find(r, id)
 }
 
-fn view_from_row(x: &Row) -> twb_core::rusqlite::Result<ViewRow> {
-    Ok(ViewRow {
-        id: x.get(0)?,
-        name: x.get(1)?,
-        owner_id: x.get(2)?,
-        scope: x.get(3)?,
-        config_json: x.get(4)?,
-        iterative_report_generation: x.get(5)?,
-        iterative_custom_field_name: x.get(6)?,
-    })
-}
-
-pub fn find_view(r: &Reader, id: i64) -> Result<Option<ViewRow>> {
-    Ok(r.query_row(
-        "SELECT id, name, owner_id, scope, config_json, iterative_report_generation, iterative_custom_field_name
-         FROM saved_report_views WHERE id = ?1",
-        [id],
-        view_from_row,
-    )
-    .optional()?)
-}
-
-fn view_visible(view: &ViewRow, user: &User) -> bool {
+fn view_visible(view: &twb_ownreports::store::SavedViewRow, user: &User) -> bool {
     view.owner_id == user.id || view.scope == "team" || view.scope == "public" || user.is_admin
 }
 
+fn with_view_name(r: &Reader, schedule: &mut Schedule) -> Result<()> {
+    schedule.saved_view_name = find_view(r, schedule.saved_view_id)?.map(|view| view.name);
+    Ok(())
+}
+
 pub fn find(r: &Reader, id: i64) -> Result<Option<Schedule>> {
-    Ok(r.query_row(
-        &format!(
-            "SELECT {COLUMNS} FROM report_email_schedules s
-             LEFT JOIN saved_report_views v ON v.id = s.saved_view_id WHERE s.id = ?1"
-        ),
-        [id],
-        from_row,
-    )
-    .optional()?)
+    let schedule: Option<Schedule> = r
+        .query_row(
+            &format!("SELECT {COLUMNS} FROM report_email_schedules s WHERE s.id = ?1"),
+            [id],
+            from_row,
+        )
+        .optional()?;
+    match schedule {
+        Some(mut schedule) => {
+            with_view_name(r, &mut schedule)?;
+            Ok(Some(schedule))
+        }
+        None => Ok(None),
+    }
 }
 
 pub fn get(r: &Reader, id: i64) -> Result<Schedule> {
@@ -137,12 +121,18 @@ pub fn list_schedules(
     }
     let sql = format!(
         "SELECT {COLUMNS} FROM report_email_schedules s
-         LEFT JOIN saved_report_views v ON v.id = s.saved_view_id
          WHERE {cond} ORDER BY s.next_run_at ASC, s.id ASC"
     );
     let mut q = r.prepare(&sql)?;
-    let rows = q.query_map(twb_core::rusqlite::params_from_iter(values), from_row)?;
-    Ok(rows.collect::<twb_core::rusqlite::Result<_>>()?)
+    let rows = q
+        .query_map(twb_core::rusqlite::params_from_iter(values), from_row)?
+        .collect::<twb_core::rusqlite::Result<Vec<_>>>()?;
+    let mut out = Vec::with_capacity(rows.len());
+    for mut schedule in rows {
+        with_view_name(r, &mut schedule)?;
+        out.push(schedule);
+    }
+    Ok(out)
 }
 
 /// One choice of the old `GET /api/reports/saved-views` (the views of this person).
@@ -154,17 +144,16 @@ pub struct SavedViewChoice {
 }
 
 pub fn list_saved_views(r: &Reader, user_id: i64) -> Result<Vec<SavedViewChoice>> {
-    let mut q = r.prepare(
-        "SELECT id, name, scope FROM saved_report_views WHERE owner_id = ?1 ORDER BY id",
-    )?;
-    let rows = q.query_map([user_id], |x| {
-        Ok(SavedViewChoice {
-            id: x.get(0)?,
-            name: x.get(1)?,
-            scope: x.get(2)?,
+    let mut rows = twb_ownreports::store::saved_views_of_owner(r, user_id)?;
+    rows.sort_by_key(|row| row.id);
+    Ok(rows
+        .into_iter()
+        .map(|row| SavedViewChoice {
+            id: row.id,
+            name: row.name,
+            scope: row.scope,
         })
-    })?;
-    Ok(rows.collect::<twb_core::rusqlite::Result<_>>()?)
+        .collect())
 }
 
 pub struct NewSchedule {
@@ -540,7 +529,7 @@ fn generate_in_tx(tx: &Tx, schedule_id: i64) -> Result<TriggerOutcome> {
 fn send_split_in_tx(
     tx: &Tx,
     schedule: &Schedule,
-    view: &ViewRow,
+    view: &twb_ownreports::store::SavedViewRow,
     config: &Value,
     field: &str,
     office: twb_core::Tz,
