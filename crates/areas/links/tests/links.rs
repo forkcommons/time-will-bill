@@ -3,7 +3,11 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+use base64::Engine;
 use hmac::{Hmac, Mac};
+use rsa::pkcs8::DecodePrivateKey;
+use rsa::traits::PublicKeyParts;
+use rsa::{PrivateKey, sha2::Sha256 as RsaSha256};
 use sha2::Sha256;
 use twb_core::axum::Router;
 use twb_core::axum::body::Body;
@@ -41,6 +45,9 @@ struct Call {
     path: String,
     query: String,
     auth: Option<String>,
+    realm_header: Option<String>,
+    xero_tenant: Option<String>,
+    gusto_version: Option<String>,
     body: String,
 }
 
@@ -64,6 +71,14 @@ struct Mock {
     slack_post_fails: bool,
     aw_events_empty: bool,
     rate_once: bool,
+    teams_jwk: Option<Value>,
+    teams_jwk2: Option<Value>,
+    teams_keys_calls: u32,
+    teams_keys_fail: bool,
+    teams_second_key: bool,
+    slow_ms: u64,
+    cut_off: bool,
+    down: bool,
 }
 
 impl Mock {
@@ -100,6 +115,9 @@ async fn handler(State(state): State<Arc<Mutex<Mock>>>, request: Request) -> Res
     let path = request.uri().path().to_owned();
     let query = request.uri().query().unwrap_or("").to_owned();
     let auth = header_of(&request, "authorization");
+    let realm_header = header_of(&request, "realmid");
+    let xero_tenant = header_of(&request, "xero-tenant-id");
+    let gusto_version = header_of(&request, "x-gusto-api-version");
     let (_parts, body) = request.into_parts();
     let bytes = twb_core::axum::body::to_bytes(body, usize::MAX)
         .await
@@ -109,10 +127,30 @@ async fn handler(State(state): State<Arc<Mutex<Mock>>>, request: Request) -> Res
         path,
         query,
         auth,
+        realm_header,
+        xero_tenant,
+        gusto_version,
         body: String::from_utf8_lossy(&bytes).into_owned(),
     };
+    let (slow_ms, down, cut_off) = {
+        let m = state.lock().expect("mock");
+        (m.slow_ms, m.down, m.cut_off)
+    };
+    if slow_ms > 0 {
+        tokio::time::sleep(std::time::Duration::from_millis(slow_ms)).await;
+    }
     let mut m = state.lock().expect("mock");
     m.calls.push(call.clone());
+    if down {
+        return json_reply(503, json!({"error": "service is down"}));
+    }
+    if cut_off {
+        return Response::builder()
+            .status(StatusCode::OK)
+            .header("content-type", "application/json")
+            .body(Body::from("{\"Invoice\":"))
+            .expect("response");
+    }
     dispatch(&mut m, &call)
 }
 
@@ -157,7 +195,1337 @@ fn query_map(text: &str) -> HashMap<String, String> {
         .collect()
 }
 
+fn created_invoices(mock: &Arc<Mutex<Mock>>) -> usize {
+    mock.lock()
+        .expect("mock")
+        .calls
+        .iter()
+        .filter(|c| {
+            c.method == "POST"
+                && c.path.contains("/v3/company/REALM1/invoice")
+                && c.json().get("CustomerRef").is_some()
+        })
+        .count()
+}
+
+// ---------------------------------------------------------------------------- strict stand-in checks
+
+#[derive(Clone, Copy)]
+enum Ty {
+    Str,
+    Num,
+    Int,
+    Bool,
+    Arr,
+    Obj,
+}
+
+fn ty_name(t: Ty) -> &'static str {
+    match t {
+        Ty::Str => "text",
+        Ty::Num => "number",
+        Ty::Int => "whole number",
+        Ty::Bool => "true or false",
+        Ty::Arr => "array",
+        Ty::Obj => "object",
+    }
+}
+
+fn type_ok(v: &Value, t: Ty) -> bool {
+    match t {
+        Ty::Str => v.is_string(),
+        Ty::Num => v.is_number(),
+        Ty::Int => v.as_i64().is_some(),
+        Ty::Bool => v.is_boolean(),
+        Ty::Arr => v.is_array(),
+        Ty::Obj => v.is_object(),
+    }
+}
+
+fn check_obj(
+    value: &Value,
+    name: &str,
+    required: &[&str],
+    allowed: &[(&str, Ty)],
+) -> Result<(), String> {
+    let Some(obj) = value.as_object() else {
+        return Err(format!("{name} must be an object"));
+    };
+    for key in required {
+        if !obj.contains_key(*key) {
+            return Err(format!("missing field {key} in {name}"));
+        }
+    }
+    for (key, v) in obj {
+        let Some((_, t)) = allowed.iter().find(|(a, _)| *a == key.as_str()) else {
+            return Err(format!("unknown field {key} in {name}"));
+        };
+        if v.is_null() {
+            if required.contains(&key.as_str()) {
+                return Err(format!("field {key} in {name} must be {}", ty_name(*t)));
+            }
+            continue;
+        }
+        if !type_ok(v, *t) {
+            return Err(format!("field {key} in {name} must be {}", ty_name(*t)));
+        }
+    }
+    Ok(())
+}
+
+fn as_obj<'a>(v: &'a Value, name: &str) -> Result<&'a serde_json::Map<String, Value>, String> {
+    v.as_object()
+        .ok_or_else(|| format!("{name} must be an object"))
+}
+
+fn as_items<'a>(v: &'a Value, name: &str) -> Result<&'a Vec<Value>, String> {
+    v.as_array()
+        .ok_or_else(|| format!("{name} must be an array"))
+}
+
+fn check_query_allowed(
+    c: &Call,
+    allowed: &[&str],
+    required: &[&str],
+) -> Result<HashMap<String, String>, String> {
+    let params = query_map(&c.query);
+    for key in params.keys() {
+        if !allowed.contains(&key.as_str()) {
+            return Err(format!("unknown query field {key} for {}", c.path));
+        }
+    }
+    for key in required {
+        if !params.contains_key(*key) {
+            return Err(format!("missing query field {key} for {}", c.path));
+        }
+    }
+    Ok(params)
+}
+
+fn query_int(
+    params: &HashMap<String, String>,
+    key: &str,
+    min: i64,
+    max: i64,
+) -> Result<(), String> {
+    let Some(raw) = params.get(key) else {
+        return Ok(());
+    };
+    let n: i64 = raw
+        .parse()
+        .map_err(|_| format!("query field {key} must be a whole number"))?;
+    if n < min || n > max {
+        return Err(format!("query field {key} must be between {min} and {max}"));
+    }
+    Ok(())
+}
+
+fn body_json(c: &Call) -> Result<Value, String> {
+    if c.body.trim().is_empty() {
+        return Err(format!("{} needs a JSON body", c.path));
+    }
+    serde_json::from_str(&c.body).map_err(|_| format!("{} body is not JSON", c.path))
+}
+
+fn auth_bearer(c: &Call) -> Result<(), String> {
+    match c.auth.as_deref() {
+        Some(a) if a.starts_with("Bearer ") && a.len() > 7 => Ok(()),
+        Some(_) => Err("Authorization must be a Bearer token".to_owned()),
+        None => Err("missing Authorization header".to_owned()),
+    }
+}
+
+fn auth_token_or_bearer(c: &Call) -> Result<(), String> {
+    match c.auth.as_deref() {
+        Some(a)
+            if (a.starts_with("token ") && a.len() > 6)
+                || (a.starts_with("Bearer ") && a.len() > 7) =>
+        {
+            Ok(())
+        }
+        Some(_) => Err("Authorization must be a token or Bearer header".to_owned()),
+        None => Err("missing Authorization header".to_owned()),
+    }
+}
+
+fn auth_basic(c: &Call) -> Result<(), String> {
+    match c.auth.as_deref() {
+        Some(a) if a.starts_with("Basic ") && a.len() > 6 => Ok(()),
+        _ => Err("missing Basic Authorization header".to_owned()),
+    }
+}
+
+fn validate_form(c: &Call, allowed: &[&str]) -> Result<HashMap<String, String>, String> {
+    let form = c.form();
+    for key in form.keys() {
+        if !allowed.contains(&key.as_str()) {
+            return Err(format!("unknown form field {key}"));
+        }
+    }
+    if !form.contains_key("grant_type")
+        && !form.contains_key("code")
+        && !form.contains_key("refresh_token")
+    {
+        return Err("the token request needs grant_type, code or refresh_token".to_owned());
+    }
+    Ok(form)
+}
+
+fn validate(c: &Call) -> Result<(), String> {
+    let (method, path) = (c.method.as_str(), c.path.as_str());
+    if method == "POST"
+        && (path.ends_with("/oauth2/v1/tokens/bearer")
+            || path.ends_with("/connect/token")
+            || path == "/oauth/token"
+            || path == "/token"
+            || path.ends_with("/oauth2/v2.0/token")
+            || path.ends_with("/auth/oauth/v2/token")
+            || path == "/api/oauth.v2.access"
+            || path == "/login/oauth/access_token"
+            || path == "/api/1.0/oauth_token"
+            || path == "/plugins/servlet/oauth/token"
+            || path.ends_with("/oauth/v2/token"))
+    {
+        let (allowed, basic, secret_body) =
+            if path.ends_with("/oauth2/v1/tokens/bearer") || path.ends_with("/connect/token") {
+                (
+                    &["grant_type", "code", "redirect_uri", "refresh_token"][..],
+                    true,
+                    false,
+                )
+            } else if path == "/api/oauth.v2.access" || path == "/login/oauth/access_token" {
+                (
+                    &[
+                        "grant_type",
+                        "code",
+                        "redirect_uri",
+                        "refresh_token",
+                        "client_id",
+                        "client_secret",
+                    ][..],
+                    false,
+                    false,
+                )
+            } else {
+                (
+                    &[
+                        "grant_type",
+                        "code",
+                        "redirect_uri",
+                        "refresh_token",
+                        "client_id",
+                        "client_secret",
+                        "scope",
+                        "code_verifier",
+                    ][..],
+                    false,
+                    true,
+                )
+            };
+        let form = validate_form(c, allowed)?;
+        if basic {
+            auth_basic(c)?;
+        }
+        let grant = form.get("grant_type").map(String::as_str).unwrap_or("");
+        if grant == "authorization_code" || grant.is_empty() {
+            if !form.contains_key("code") {
+                return Err("token exchange needs code".to_owned());
+            }
+            if !form.contains_key("redirect_uri") {
+                return Err("token exchange needs redirect_uri".to_owned());
+            }
+        }
+        if grant == "refresh_token" && !form.contains_key("refresh_token") {
+            return Err("refresh needs refresh_token".to_owned());
+        }
+        if secret_body && !form.contains_key("client_id") {
+            return Err("token exchange needs client_id".to_owned());
+        }
+        return Ok(());
+    }
+    // Bot Framework keys
+    if path == "/v1/.well-known/openidconfiguration" || path == "/v1/.well-known/keys" {
+        return if method == "GET" {
+            Ok(())
+        } else {
+            Err("Bot Framework key documents are GET".to_owned())
+        };
+    }
+    if path.starts_with("/zapier-hook") {
+        let value = body_json(c)?;
+        let obj = as_obj(&value, "Zapier payload")?;
+        if !obj
+            .get("id")
+            .and_then(Value::as_i64)
+            .is_some_and(|id| id > 0)
+        {
+            return Err("Zapier payload needs a numeric id".to_owned());
+        }
+        return Ok(());
+    }
+    // QuickBooks
+    if path.starts_with("/v3/company/") {
+        auth_bearer(c)?;
+        let realm = path.split('/').nth(3).unwrap_or("");
+        if c.realm_header.as_deref() != Some(realm) {
+            return Err("QuickBooks calls need the realmId header of the company".to_owned());
+        }
+        if path.contains("/companyinfo/") {
+            return if method == "GET" {
+                Ok(())
+            } else {
+                Err("companyinfo is GET".to_owned())
+            };
+        }
+        if path.ends_with("/query") {
+            if method != "GET" {
+                return Err("QuickBooks query is GET".to_owned());
+            }
+            let params = check_query_allowed(c, &["query", "minorversion"], &["query"])?;
+            if params.get("query").is_none_or(|q| q.trim().is_empty()) {
+                return Err("query needs a query".to_owned());
+            }
+            return Ok(());
+        }
+        if path.ends_with("/invoice") && method == "POST" {
+            let v = body_json(c)?;
+            let obj = as_obj(&v, "QuickBooks invoice")?;
+            if obj.contains_key("Id") {
+                return check_obj(
+                    &v,
+                    "QuickBooks invoice update",
+                    &["Id", "SyncToken", "sparse", "DueDate"],
+                    &[
+                        ("Id", Ty::Str),
+                        ("SyncToken", Ty::Str),
+                        ("sparse", Ty::Bool),
+                        ("DueDate", Ty::Str),
+                        ("CustomerMemo", Ty::Obj),
+                    ],
+                );
+            }
+            check_obj(
+                &v,
+                "QuickBooks invoice",
+                &["CustomerRef", "Line", "TxnDate", "DueDate"],
+                &[
+                    ("CustomerRef", Ty::Obj),
+                    ("Line", Ty::Arr),
+                    ("TxnDate", Ty::Str),
+                    ("DueDate", Ty::Str),
+                    ("CustomerMemo", Ty::Obj),
+                ],
+            )?;
+            let cust = as_obj(&obj["CustomerRef"], "CustomerRef")?;
+            check_obj(
+                &obj["CustomerRef"],
+                "CustomerRef",
+                &["value"],
+                &[("value", Ty::Str)],
+            )?;
+            if cust
+                .get("value")
+                .and_then(Value::as_str)
+                .is_none_or(str::is_empty)
+            {
+                return Err("CustomerRef.value must not be empty".to_owned());
+            }
+            for line in as_items(&obj["Line"], "Line")? {
+                check_obj(
+                    line,
+                    "Line",
+                    &["Amount", "DetailType", "SalesItemLineDetail"],
+                    &[
+                        ("Amount", Ty::Num),
+                        ("DetailType", Ty::Str),
+                        ("SalesItemLineDetail", Ty::Obj),
+                    ],
+                )?;
+                let detail = as_obj(&line["SalesItemLineDetail"], "SalesItemLineDetail")?;
+                check_obj(
+                    &line["SalesItemLineDetail"],
+                    "SalesItemLineDetail",
+                    &["Qty", "UnitPrice", "ItemRef"],
+                    &[
+                        ("Qty", Ty::Num),
+                        ("UnitPrice", Ty::Num),
+                        ("ItemRef", Ty::Obj),
+                    ],
+                )?;
+                check_obj(
+                    &detail["ItemRef"],
+                    "ItemRef",
+                    &[],
+                    &[("value", Ty::Str), ("name", Ty::Str)],
+                )?;
+            }
+            if let Some(memo) = obj.get("CustomerMemo") {
+                check_obj(memo, "CustomerMemo", &["value"], &[("value", Ty::Str)])?;
+            }
+            return Ok(());
+        }
+        if path.ends_with("/purchase") && method == "POST" {
+            let v = body_json(c)?;
+            let obj = as_obj(&v, "QuickBooks purchase")?;
+            check_obj(
+                &v,
+                "QuickBooks purchase",
+                &["PaymentType", "AccountRef", "Line", "TxnDate"],
+                &[
+                    ("PaymentType", Ty::Str),
+                    ("AccountRef", Ty::Obj),
+                    ("Line", Ty::Arr),
+                    ("TxnDate", Ty::Str),
+                    ("EntityRef", Ty::Obj),
+                ],
+            )?;
+            check_obj(
+                &obj["AccountRef"],
+                "AccountRef",
+                &["value"],
+                &[("value", Ty::Str)],
+            )?;
+            if let Some(entity) = obj.get("EntityRef") {
+                check_obj(entity, "EntityRef", &["name"], &[("name", Ty::Str)])?;
+            }
+            for line in as_items(&obj["Line"], "Line")? {
+                check_obj(
+                    line,
+                    "Line",
+                    &["Amount", "DetailType", "AccountBasedExpenseLineDetail"],
+                    &[
+                        ("Amount", Ty::Num),
+                        ("DetailType", Ty::Str),
+                        ("AccountBasedExpenseLineDetail", Ty::Obj),
+                        ("Description", Ty::Str),
+                    ],
+                )?;
+                let detail = as_obj(
+                    &line["AccountBasedExpenseLineDetail"],
+                    "AccountBasedExpenseLineDetail",
+                )?;
+                check_obj(
+                    &line["AccountBasedExpenseLineDetail"],
+                    "AccountBasedExpenseLineDetail",
+                    &["AccountRef"],
+                    &[("AccountRef", Ty::Obj)],
+                )?;
+                check_obj(
+                    &detail["AccountRef"],
+                    "AccountRef",
+                    &["value"],
+                    &[("value", Ty::Str)],
+                )?;
+            }
+            return Ok(());
+        }
+        if path.ends_with("/payment") && method == "POST" {
+            let v = body_json(c)?;
+            let obj = as_obj(&v, "QuickBooks payment")?;
+            check_obj(
+                &v,
+                "QuickBooks payment",
+                &["CustomerRef", "TotalAmt", "Line"],
+                &[
+                    ("CustomerRef", Ty::Obj),
+                    ("TotalAmt", Ty::Num),
+                    ("Line", Ty::Arr),
+                ],
+            )?;
+            check_obj(
+                &obj["CustomerRef"],
+                "CustomerRef",
+                &["value"],
+                &[("value", Ty::Str)],
+            )?;
+            for line in as_items(&obj["Line"], "Line")? {
+                check_obj(
+                    line,
+                    "Line",
+                    &["Amount", "LinkedTxn"],
+                    &[("Amount", Ty::Num), ("LinkedTxn", Ty::Arr)],
+                )?;
+                for txn in as_items(&line["LinkedTxn"], "LinkedTxn")? {
+                    check_obj(
+                        txn,
+                        "LinkedTxn",
+                        &["TxnId", "TxnType"],
+                        &[("TxnId", Ty::Str), ("TxnType", Ty::Str)],
+                    )?;
+                }
+            }
+            return Ok(());
+        }
+        if path.ends_with("/timeactivity") && method == "POST" {
+            let v = body_json(c)?;
+            let obj = as_obj(&v, "QuickBooks timeactivity")?;
+            check_obj(
+                &v,
+                "QuickBooks timeactivity",
+                &["NameOf", "EmployeeRef", "TxnDate", "Hours", "Minutes"],
+                &[
+                    ("NameOf", Ty::Str),
+                    ("EmployeeRef", Ty::Obj),
+                    ("TxnDate", Ty::Str),
+                    ("Hours", Ty::Int),
+                    ("Minutes", Ty::Int),
+                    ("Description", Ty::Str),
+                    ("ItemRef", Ty::Obj),
+                ],
+            )?;
+            check_obj(
+                &obj["EmployeeRef"],
+                "EmployeeRef",
+                &["value"],
+                &[("value", Ty::Str)],
+            )?;
+            if let Some(item) = obj.get("ItemRef") {
+                check_obj(item, "ItemRef", &["value"], &[("value", Ty::Str)])?;
+            }
+            return Ok(());
+        }
+        return Err(format!("wrong method {method} for {path}"));
+    }
+    // Xero
+    if path.starts_with("/api.xro/2.0/") || path.starts_with("/projects.xro/2.0/") {
+        auth_bearer(c)?;
+        if c.xero_tenant.as_deref().is_none_or(|t| t.trim().is_empty()) {
+            return Err("Xero calls need Xero-tenant-id".to_owned());
+        }
+        if path == "/api.xro/2.0/Organisation" || path == "/api.xro/2.0/Users" {
+            return if method == "GET" {
+                Ok(())
+            } else {
+                Err("Xero list is GET".to_owned())
+            };
+        }
+        if path == "/api.xro/2.0/Invoices" && method == "POST" {
+            let v = body_json(c)?;
+            let obj = as_obj(&v, "Xero invoices")?;
+            check_obj(&v, "Xero invoices", &["Invoices"], &[("Invoices", Ty::Arr)])?;
+            let list = as_items(&obj["Invoices"], "Invoices")?;
+            if list.is_empty() {
+                return Err("Invoices must not be empty".to_owned());
+            }
+            for inv in list {
+                check_obj(
+                    inv,
+                    "Invoice",
+                    &["Type", "Contact", "LineItems"],
+                    &[
+                        ("Type", Ty::Str),
+                        ("Date", Ty::Str),
+                        ("DueDate", Ty::Str),
+                        ("Contact", Ty::Obj),
+                        ("LineItems", Ty::Arr),
+                    ],
+                )?;
+                if inv["Type"].as_str() != Some("ACCREC") {
+                    return Err("Invoice Type must be ACCREC".to_owned());
+                }
+                let contact = as_obj(&inv["Contact"], "Contact")?;
+                check_obj(
+                    &inv["Contact"],
+                    "Contact",
+                    &[],
+                    &[("ContactID", Ty::Str), ("Name", Ty::Str)],
+                )?;
+                if !contact.contains_key("ContactID") && !contact.contains_key("Name") {
+                    return Err("Contact needs ContactID or Name".to_owned());
+                }
+                for line in as_items(&inv["LineItems"], "LineItems")? {
+                    check_obj(
+                        line,
+                        "LineItem",
+                        &["Description", "Quantity", "UnitAmount"],
+                        &[
+                            ("Description", Ty::Str),
+                            ("Quantity", Ty::Num),
+                            ("UnitAmount", Ty::Num),
+                            ("LineAmount", Ty::Num),
+                            ("ItemCode", Ty::Str),
+                            ("AccountCode", Ty::Str),
+                        ],
+                    )?;
+                }
+            }
+            return Ok(());
+        }
+        if path == "/api.xro/2.0/Receipts" && method == "PUT" {
+            let v = body_json(c)?;
+            let obj = as_obj(&v, "Xero receipts")?;
+            check_obj(&v, "Xero receipts", &["Receipts"], &[("Receipts", Ty::Arr)])?;
+            for receipt in as_items(&obj["Receipts"], "Receipts")? {
+                check_obj(
+                    receipt,
+                    "Receipt",
+                    &["Date", "Contact", "LineItems", "User"],
+                    &[
+                        ("Date", Ty::Str),
+                        ("Contact", Ty::Obj),
+                        ("LineItems", Ty::Arr),
+                        ("User", Ty::Obj),
+                    ],
+                )?;
+                check_obj(
+                    &receipt["Contact"],
+                    "Contact",
+                    &[],
+                    &[("ContactID", Ty::Str), ("Name", Ty::Str)],
+                )?;
+                check_obj(
+                    &receipt["User"],
+                    "User",
+                    &["UserID"],
+                    &[("UserID", Ty::Str)],
+                )?;
+                for line in as_items(&receipt["LineItems"], "LineItems")? {
+                    check_obj(
+                        line,
+                        "Receipt LineItem",
+                        &["Description", "Quantity", "UnitAmount", "AccountCode"],
+                        &[
+                            ("Description", Ty::Str),
+                            ("Quantity", Ty::Num),
+                            ("UnitAmount", Ty::Num),
+                            ("LineAmount", Ty::Num),
+                            ("AccountCode", Ty::Str),
+                        ],
+                    )?;
+                }
+            }
+            return Ok(());
+        }
+        if path == "/api.xro/2.0/ExpenseClaims" {
+            if method != "PUT" {
+                return Err("Xero creates expense claims with PUT /ExpenseClaims".to_owned());
+            }
+            let v = body_json(c)?;
+            let obj = as_obj(&v, "Xero expense claims")?;
+            check_obj(
+                &v,
+                "Xero expense claims",
+                &["ExpenseClaims"],
+                &[("ExpenseClaims", Ty::Arr)],
+            )?;
+            for claim in as_items(&obj["ExpenseClaims"], "ExpenseClaims")? {
+                check_obj(
+                    claim,
+                    "ExpenseClaim",
+                    &["Status", "User", "Receipts"],
+                    &[
+                        ("Status", Ty::Str),
+                        ("User", Ty::Obj),
+                        ("Receipts", Ty::Arr),
+                    ],
+                )?;
+                check_obj(&claim["User"], "User", &["UserID"], &[("UserID", Ty::Str)])?;
+                for receipt in as_items(&claim["Receipts"], "Receipts")? {
+                    check_obj(
+                        receipt,
+                        "Receipt reference",
+                        &["ReceiptID"],
+                        &[("ReceiptID", Ty::Str)],
+                    )?;
+                }
+            }
+            return Ok(());
+        }
+        if path.starts_with("/projects.xro/2.0/Projects/") && path.ends_with("/Time") {
+            if method != "POST" {
+                return Err("Xero project time is POST".to_owned());
+            }
+            let v = body_json(c)?;
+            let obj = as_obj(&v, "Xero time entry")?;
+            check_obj(
+                &v,
+                "Xero time entry",
+                &["userId", "dateUtc", "duration"],
+                &[
+                    ("userId", Ty::Str),
+                    ("taskId", Ty::Str),
+                    ("dateUtc", Ty::Str),
+                    ("duration", Ty::Int),
+                    ("description", Ty::Str),
+                ],
+            )?;
+            if obj["userId"].as_str().is_none_or(str::is_empty) {
+                return Err("Xero time entry needs userId".to_owned());
+            }
+            return Ok(());
+        }
+        return Err(format!("wrong Xero call {method} {path}"));
+    }
+    // Sage
+    if path.starts_with("/v3.1/") {
+        auth_bearer(c)?;
+        if path == "/v3.1/businesses" {
+            return if method == "GET" {
+                Ok(())
+            } else {
+                Err("businesses is GET".to_owned())
+            };
+        }
+        if path == "/v3.1/ledger_accounts" && method == "GET" {
+            let params = check_query_allowed(
+                c,
+                &[
+                    "visible_in",
+                    "items_per_page",
+                    "page",
+                    "updated_or_created_since",
+                    "not_visible_in",
+                ],
+                &[],
+            )?;
+            query_int(&params, "items_per_page", 25, 500)?;
+            query_int(&params, "page", 1, 1_000_000)?;
+            if let Some(visible) = params.get("visible_in")
+                && ![
+                    "banking",
+                    "sales",
+                    "expenses",
+                    "other_payments",
+                    "other_receipts",
+                    "journals",
+                    "reporting",
+                ]
+                .contains(&visible.as_str())
+            {
+                return Err("ledger_accounts visible_in is not a Sage area".to_owned());
+            }
+            return Ok(());
+        }
+        if path == "/v3.1/contacts" {
+            if method == "GET" {
+                let params = check_query_allowed(
+                    c,
+                    &[
+                        "search",
+                        "contact_type_id",
+                        "items_per_page",
+                        "page",
+                        "email",
+                        "filter_inactive_contacts",
+                    ],
+                    &[],
+                )?;
+                query_int(&params, "items_per_page", 25, 500)?;
+                return Ok(());
+            }
+            if method == "POST" {
+                let v = body_json(c)?;
+                let obj = as_obj(&v, "Sage contact")?;
+                check_obj(&v, "Sage contact", &["contact"], &[("contact", Ty::Obj)])?;
+                check_obj(
+                    &obj["contact"],
+                    "contact",
+                    &["name", "contact_type_ids"],
+                    &[
+                        ("name", Ty::Str),
+                        ("contact_type_ids", Ty::Arr),
+                        ("reference", Ty::Str),
+                        ("notes", Ty::Str),
+                        ("email", Ty::Str),
+                        ("locale", Ty::Str),
+                    ],
+                )?;
+                let types = as_items(&obj["contact"]["contact_type_ids"], "contact_type_ids")?;
+                if types.is_empty() || !types.iter().all(|x| x.is_string()) {
+                    return Err("contact_type_ids must be a list of text".to_owned());
+                }
+                return Ok(());
+            }
+            return Err("contacts is GET or POST".to_owned());
+        }
+        if path == "/v3.1/sales_invoices" && method == "POST" {
+            let v = body_json(c)?;
+            let obj = as_obj(&v, "Sage sales invoice")?;
+            check_obj(
+                &v,
+                "Sage sales invoice",
+                &["sales_invoice"],
+                &[("sales_invoice", Ty::Obj)],
+            )?;
+            let inv = &obj["sales_invoice"];
+            check_obj(
+                inv,
+                "sales_invoice",
+                &["contact_id", "date", "invoice_lines"],
+                &[
+                    ("contact_id", Ty::Str),
+                    ("date", Ty::Str),
+                    ("due_date", Ty::Str),
+                    ("reference", Ty::Str),
+                    ("notes", Ty::Str),
+                    ("invoice_lines", Ty::Arr),
+                    ("contact_name", Ty::Str),
+                ],
+            )?;
+            let lines = as_items(&inv["invoice_lines"], "invoice_lines")?;
+            if lines.is_empty() {
+                return Err("sales_invoice invoice_lines must not be empty".to_owned());
+            }
+            for line in lines {
+                check_obj(
+                    line,
+                    "invoice_line",
+                    &["description", "ledger_account_id", "unit_price"],
+                    &[
+                        ("description", Ty::Str),
+                        ("ledger_account_id", Ty::Str),
+                        ("unit_price", Ty::Num),
+                        ("quantity", Ty::Num),
+                        ("tax_rate_id", Ty::Str),
+                        ("tax_amount", Ty::Num),
+                    ],
+                )?;
+            }
+            return Ok(());
+        }
+        return Err(format!("wrong Sage call {method} {path}"));
+    }
+    // Gusto
+    if path.starts_with("/v1/companies/") {
+        auth_bearer(c)?;
+        if c.gusto_version
+            .as_deref()
+            .is_none_or(|v| v.trim().is_empty())
+        {
+            return Err("Gusto calls need X-Gusto-API-Version".to_owned());
+        }
+        if method == "GET" && path.split('/').count() == 4 {
+            return Ok(());
+        }
+        if method == "POST" && path.ends_with("/payrolls") {
+            let v = body_json(c)?;
+            let obj = as_obj(&v, "Gusto payroll")?;
+            check_obj(
+                &v,
+                "Gusto payroll",
+                &["off_cycle", "off_cycle_reason", "start_date", "end_date"],
+                &[
+                    ("off_cycle", Ty::Bool),
+                    ("off_cycle_reason", Ty::Str),
+                    ("start_date", Ty::Str),
+                    ("end_date", Ty::Str),
+                    ("pay_schedule_uuid", Ty::Str),
+                    ("employee_uuids", Ty::Arr),
+                    ("check_date", Ty::Str),
+                    ("withholding_pay_period", Ty::Str),
+                    ("skip_regular_deductions", Ty::Bool),
+                    ("fixed_withholding_rate", Ty::Bool),
+                    ("is_check_only_payroll", Ty::Bool),
+                ],
+            )?;
+            if obj["off_cycle"].as_bool() != Some(true) {
+                return Err("off_cycle must be true".to_owned());
+            }
+            let reasons = [
+                "Bonus",
+                "Correction",
+                "Dismissed employee",
+                "Transition from old pay schedule",
+                "Adhoc",
+            ];
+            if !obj["off_cycle_reason"]
+                .as_str()
+                .is_some_and(|r| reasons.contains(&r))
+            {
+                return Err("off_cycle_reason is not a Gusto reason".to_owned());
+            }
+            for id in as_items(&obj["employee_uuids"], "employee_uuids")? {
+                if !id.is_string() {
+                    return Err("employee_uuids must be text".to_owned());
+                }
+            }
+            return Ok(());
+        }
+        if method == "PUT" && path.contains("/payrolls/") {
+            let v = body_json(c)?;
+            let obj = as_obj(&v, "Gusto payroll update")?;
+            check_obj(
+                &v,
+                "Gusto payroll update",
+                &["employee_compensations"],
+                &[("employee_compensations", Ty::Arr)],
+            )?;
+            for comp in as_items(&obj["employee_compensations"], "employee_compensations")? {
+                check_obj(
+                    comp,
+                    "employee_compensation",
+                    &["employee_uuid", "job_uuid", "hourly_compensations"],
+                    &[
+                        ("version", Ty::Str),
+                        ("employee_uuid", Ty::Str),
+                        ("job_uuid", Ty::Str),
+                        ("excluded", Ty::Bool),
+                        ("payment_method", Ty::Str),
+                        ("memo", Ty::Str),
+                        ("fixed_compensations", Ty::Arr),
+                        ("hourly_compensations", Ty::Arr),
+                        ("paid_time_off", Ty::Arr),
+                    ],
+                )?;
+                for hourly in as_items(&comp["hourly_compensations"], "hourly_compensations")? {
+                    check_obj(
+                        hourly,
+                        "hourly_compensation",
+                        &["name", "hours", "job_uuid"],
+                        &[("name", Ty::Str), ("hours", Ty::Str), ("job_uuid", Ty::Str)],
+                    )?;
+                }
+            }
+            return Ok(());
+        }
+        return Err(format!("wrong Gusto call {method} {path}"));
+    }
+    // ADP
+    if path.contains("/hr/v2/workers") {
+        auth_bearer(c)?;
+        if method != "GET" {
+            return Err("workers is GET".to_owned());
+        }
+        let params = check_query_allowed(c, &["$top", "$skip", "$select", "$filter"], &[])?;
+        query_int(&params, "$top", 1, 1000)?;
+        return Ok(());
+    }
+    if path.contains("/events/payroll/v1/pay-data-input.add") {
+        auth_bearer(c)?;
+        if method != "POST" {
+            return Err("pay-data-input.add is POST".to_owned());
+        }
+        let v = body_json(c)?;
+        let obj = as_obj(&v, "ADP pay data input")?;
+        check_obj(
+            &v,
+            "ADP pay data input",
+            &["events"],
+            &[("events", Ty::Arr)],
+        )?;
+        let events = as_items(&obj["events"], "events")?;
+        if events.is_empty() {
+            return Err("events must not be empty".to_owned());
+        }
+        for event in events {
+            check_obj(event, "event", &["data"], &[("data", Ty::Obj)])?;
+            let data = as_obj(&event["data"], "data")?;
+            check_obj(
+                &event["data"],
+                "data",
+                &["eventContext", "transform"],
+                &[("eventContext", Ty::Obj), ("transform", Ty::Obj)],
+            )?;
+            check_obj(
+                &data["eventContext"],
+                "eventContext",
+                &["payrollGroupCode", "payrollProcessingJobID"],
+                &[
+                    ("payrollGroupCode", Ty::Obj),
+                    ("payrollProcessingJobID", Ty::Str),
+                    ("payrollWeekNumber", Ty::Str),
+                    ("payrollRunNumber", Ty::Str),
+                ],
+            )?;
+            check_obj(
+                &data["eventContext"]["payrollGroupCode"],
+                "payrollGroupCode",
+                &["codeValue"],
+                &[("codeValue", Ty::Str)],
+            )?;
+            check_obj(
+                &data["transform"],
+                "transform",
+                &["payDataInput"],
+                &[("payDataInput", Ty::Obj)],
+            )?;
+            let pay = as_obj(&data["transform"]["payDataInput"], "payDataInput")?;
+            check_obj(
+                &data["transform"]["payDataInput"],
+                "payDataInput",
+                &["payeePayInputs"],
+                &[("payeePayInputs", Ty::Arr)],
+            )?;
+            for payee in as_items(&pay["payeePayInputs"], "payeePayInputs")? {
+                check_obj(
+                    payee,
+                    "payeePayInput",
+                    &["associateOID", "payNumber", "payrollProfilePayInputs"],
+                    &[
+                        ("associateOID", Ty::Str),
+                        ("payNumber", Ty::Str),
+                        ("payrollProfilePayInputs", Ty::Arr),
+                    ],
+                )?;
+                for profile in
+                    as_items(&payee["payrollProfilePayInputs"], "payrollProfilePayInputs")?
+                {
+                    check_obj(
+                        profile,
+                        "payrollProfilePayInput",
+                        &["payrollFileNumber", "payInputs"],
+                        &[("payrollFileNumber", Ty::Str), ("payInputs", Ty::Arr)],
+                    )?;
+                    for input in as_items(&profile["payInputs"], "payInputs")? {
+                        check_obj(
+                            input,
+                            "payInput",
+                            &["earningInputs"],
+                            &[
+                                ("payAllocation", Ty::Obj),
+                                ("earningInputs", Ty::Arr),
+                                ("deductionInputs", Ty::Arr),
+                                ("reimbursementInputs", Ty::Arr),
+                                ("memoInputs", Ty::Arr),
+                            ],
+                        )?;
+                        if let Some(alloc) = input.get("payAllocation") {
+                            check_obj(
+                                alloc,
+                                "payAllocation",
+                                &["allocationID", "allocationTypeCode"],
+                                &[("allocationID", Ty::Str), ("allocationTypeCode", Ty::Obj)],
+                            )?;
+                            check_obj(
+                                &alloc["allocationTypeCode"],
+                                "allocationTypeCode",
+                                &["codeValue"],
+                                &[("codeValue", Ty::Str)],
+                            )?;
+                        }
+                        for earning in as_items(&input["earningInputs"], "earningInputs")? {
+                            check_obj(
+                                earning,
+                                "earningInput",
+                                &["numberOfHours"],
+                                &[
+                                    ("earningCode", Ty::Obj),
+                                    ("modifierCode", Ty::Obj),
+                                    ("rateCode", Ty::Obj),
+                                    ("rate", Ty::Obj),
+                                    ("numberOfHours", Ty::Num),
+                                    ("earningsAmount", Ty::Num),
+                                    ("configurationTags", Ty::Arr),
+                                ],
+                            )?;
+                            if let Some(code) = earning.get("earningCode") {
+                                check_obj(
+                                    code,
+                                    "earningCode",
+                                    &["codeValue"],
+                                    &[("codeValue", Ty::Str)],
+                                )?;
+                            }
+                            if let Some(code) = earning.get("modifierCode") {
+                                check_obj(
+                                    code,
+                                    "modifierCode",
+                                    &["codeValue"],
+                                    &[("codeValue", Ty::Str)],
+                                )?;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return Ok(());
+    }
+    if path.contains("/events/payroll/") {
+        return Err(format!("{path} is not the documented add door"));
+    }
+    // Jira
+    if path.starts_with("/rest/api/3/") {
+        auth_bearer(c)?;
+        if path == "/rest/api/3/myself" {
+            return if method == "GET" {
+                Ok(())
+            } else {
+                Err("myself is GET".to_owned())
+            };
+        }
+        if path == "/rest/api/3/search" {
+            if method != "GET" {
+                return Err("Jira search is GET".to_owned());
+            }
+            let params =
+                check_query_allowed(c, &["jql", "maxResults", "fields", "startAt"], &["jql"])?;
+            query_int(&params, "maxResults", 1, 100)?;
+            query_int(&params, "startAt", 0, 1_000_000)?;
+            return Ok(());
+        }
+        if path.starts_with("/rest/api/3/issue/") {
+            if method != "GET" {
+                return Err("Jira issue read is GET".to_owned());
+            }
+            let key = path.trim_start_matches("/rest/api/3/issue/");
+            let mut parts = key.splitn(2, '-');
+            let ok = matches!((parts.next(), parts.next()), (Some(p), Some(n)) if !p.is_empty() && !n.is_empty() && n.chars().all(|ch| ch.is_ascii_digit()));
+            if !ok {
+                return Err("Jira issue key must look like PROJ-1".to_owned());
+            }
+            return Ok(());
+        }
+    }
+    // Asana
+    if path.starts_with("/api/1.0/") {
+        auth_bearer(c)?;
+        if method != "GET" {
+            return Err("Asana reads are GET".to_owned());
+        }
+        if path == "/api/1.0/users/me" {
+            return Ok(());
+        }
+        if path == "/api/1.0/projects" {
+            let params = check_query_allowed(
+                c,
+                &["workspace", "opt_fields", "limit", "offset"],
+                &["workspace"],
+            )?;
+            if params.get("workspace").is_none_or(|w| w.trim().is_empty()) {
+                return Err("Asana projects need workspace".to_owned());
+            }
+            query_int(&params, "limit", 1, 100)?;
+            query_int(&params, "offset", 0, 1_000_000)?;
+            return Ok(());
+        }
+        if path.ends_with("/tasks") || path.starts_with("/api/1.0/tasks/") {
+            let params = check_query_allowed(c, &["opt_fields", "limit", "offset"], &[])?;
+            query_int(&params, "limit", 1, 100)?;
+            query_int(&params, "offset", 0, 1_000_000)?;
+            return Ok(());
+        }
+        return Err(format!("unknown Asana call {path}"));
+    }
+    // Trello
+    if path.starts_with("/1/") {
+        let params =
+            check_query_allowed(c, &["key", "token", "filter", "fields"], &["key", "token"])?;
+        for key in ["key", "token"] {
+            if params.get(key).is_none_or(|v| v.trim().is_empty()) {
+                return Err(format!("Trello calls need {key}"));
+            }
+        }
+        if method == "POST" || method == "PUT" {
+            if !(path == "/1/cards" || path.starts_with("/1/cards/")) {
+                return Err(format!("Trello does not take a body at {path}"));
+            }
+            let v = body_json(c)?;
+            check_obj(
+                &v,
+                "Trello card",
+                &["name", "desc", "idList"],
+                &[("name", Ty::Str), ("desc", Ty::Str), ("idList", Ty::Str)],
+            )?;
+        }
+        return Ok(());
+    }
+    // GitHub
+    if path == "/user" || path == "/user/repos" || path.starts_with("/repos/") {
+        auth_token_or_bearer(c)?;
+        if method != "GET" {
+            return Err("GitHub reads are GET".to_owned());
+        }
+        if path == "/user/repos" {
+            check_query_allowed(c, &["per_page", "page", "type", "sort", "direction"], &[])?;
+        }
+        if path.starts_with("/repos/") && path.ends_with("/issues") {
+            let params =
+                check_query_allowed(c, &["state", "per_page", "page", "labels", "assignee"], &[])?;
+            query_int(&params, "per_page", 1, 100)?;
+            if let Some(state) = params.get("state")
+                && !["open", "closed", "all"].contains(&state.as_str())
+            {
+                return Err("GitHub issue state is not open, closed or all".to_owned());
+            }
+        }
+        return Ok(());
+    }
+    // GitLab
+    if path.starts_with("/api/v4/") {
+        auth_bearer(c)?;
+        if method != "GET" {
+            return Err("GitLab reads are GET".to_owned());
+        }
+        if path == "/api/v4/projects" {
+            let params = check_query_allowed(c, &["membership", "per_page", "page"], &[])?;
+            query_int(&params, "per_page", 1, 100)?;
+            if let Some(m) = params.get("membership")
+                && !["true", "false"].contains(&m.as_str())
+            {
+                return Err("membership must be true or false".to_owned());
+            }
+            return Ok(());
+        }
+        if path.ends_with("/issues") {
+            let params = check_query_allowed(c, &["state", "per_page", "page"], &[])?;
+            query_int(&params, "per_page", 1, 100)?;
+            if let Some(state) = params.get("state")
+                && !["opened", "closed", "all"].contains(&state.as_str())
+            {
+                return Err("GitLab issue state is not opened, closed or all".to_owned());
+            }
+            return Ok(());
+        }
+        return Ok(());
+    }
+    // Gmail
+    if path.starts_with("/gmail/v1/") {
+        auth_bearer(c)?;
+        if method != "GET" {
+            return Err("Gmail reads are GET".to_owned());
+        }
+        if path == "/gmail/v1/users/me/profile" {
+            return Ok(());
+        }
+        if path == "/gmail/v1/users/me/threads" {
+            let params = check_query_allowed(
+                c,
+                &[
+                    "maxResults",
+                    "pageToken",
+                    "q",
+                    "labelIds",
+                    "includeSpamTrash",
+                ],
+                &[],
+            )?;
+            query_int(&params, "maxResults", 1, 500)?;
+            return Ok(());
+        }
+        if path.starts_with("/gmail/v1/users/me/threads/") {
+            let params = check_query_allowed(c, &["format", "metadataHeaders"], &[])?;
+            if let Some(format) = params.get("format")
+                && !["full", "metadata", "minimal"].contains(&format.as_str())
+            {
+                return Err("Gmail format is not full, metadata or minimal".to_owned());
+            }
+            return Ok(());
+        }
+        return Err(format!("unknown Gmail call {path}"));
+    }
+    // Microsoft Graph
+    if path.starts_with("/v1.0/") {
+        auth_bearer(c)?;
+        if method != "GET" {
+            return Err("Graph reads are GET".to_owned());
+        }
+        if path == "/v1.0/me" || path == "/v1.0/me/joinedTeams" {
+            check_query_allowed(c, &[], &[])?;
+            return Ok(());
+        }
+        if path == "/v1.0/me/messages" {
+            let params = check_query_allowed(
+                c,
+                &["$top", "$orderby", "$select", "$filter", "$skiptoken"],
+                &[],
+            )?;
+            query_int(&params, "$top", 1, 1000)?;
+            return Ok(());
+        }
+        return Err(format!("unknown Graph call {path}"));
+    }
+    // Linear
+    if path == "/graphql" {
+        if c.auth.as_deref().is_none_or(|a| a.trim().is_empty()) {
+            return Err("Linear needs an API key".to_owned());
+        }
+        if method != "POST" {
+            return Err("Linear GraphQL is POST".to_owned());
+        }
+        let v = body_json(c)?;
+        let obj = as_obj(&v, "Linear request")?;
+        check_obj(
+            &v,
+            "Linear request",
+            &["query"],
+            &[
+                ("query", Ty::Str),
+                ("variables", Ty::Obj),
+                ("operationName", Ty::Str),
+            ],
+        )?;
+        if obj["query"].as_str().is_none_or(|q| q.trim().is_empty()) {
+            return Err("Linear query must not be empty".to_owned());
+        }
+        return Ok(());
+    }
+    // Slack
+    if path.starts_with("/api/")
+        && !path.starts_with("/api/0/")
+        && !path.starts_with("/api/1.0/")
+        && !path.contains("oauth")
+    {
+        auth_bearer(c)?;
+        if path == "/api/auth.test" {
+            return if method == "POST" {
+                Ok(())
+            } else {
+                Err("auth.test is POST".to_owned())
+            };
+        }
+        if path == "/api/chat.postMessage" {
+            if method != "POST" {
+                return Err("chat.postMessage is POST".to_owned());
+            }
+            let v = body_json(c)?;
+            let obj = as_obj(&v, "Slack message")?;
+            check_obj(
+                &v,
+                "Slack message",
+                &["channel", "text"],
+                &[("channel", Ty::Str), ("text", Ty::Str)],
+            )?;
+            if obj["channel"].as_str().is_none_or(|s| s.trim().is_empty())
+                || obj["text"].as_str().is_none_or(|s| s.trim().is_empty())
+            {
+                return Err("Slack message needs channel and text".to_owned());
+            }
+            return Ok(());
+        }
+        if method == "GET" && (path == "/api/conversations.list" || path == "/api/users.list") {
+            let params =
+                check_query_allowed(c, &["types", "exclude_archived", "limit", "cursor"], &[])?;
+            if let Some(v) = params.get("exclude_archived")
+                && !["true", "false"].contains(&v.as_str())
+            {
+                return Err("exclude_archived must be true or false".to_owned());
+            }
+            return Ok(());
+        }
+        return Err(format!("wrong Slack call {method} {path}"));
+    }
+    // ActivityWatch
+    if path.starts_with("/api/0/") {
+        if method != "GET" {
+            return Err("ActivityWatch reads are GET".to_owned());
+        }
+        if path == "/api/0/buckets/" {
+            return Ok(());
+        }
+        if path.ends_with("/events") {
+            let params = check_query_allowed(c, &["start", "end", "limit"], &[])?;
+            query_int(&params, "limit", 1, 5000)?;
+            for key in ["start", "end"] {
+                if let Some(v) = params.get(key)
+                    && !v.ends_with('Z')
+                {
+                    return Err(format!(
+                        "ActivityWatch {key} must be an ISO time ending in Z"
+                    ));
+                }
+            }
+            return Ok(());
+        }
+        return Err(format!("unknown ActivityWatch call {path}"));
+    }
+    Ok(())
+}
+
 fn dispatch(m: &mut Mock, c: &Call) -> Response {
+    if let Err(message) = validate(c) {
+        return json_reply(400, json!({"error": message}));
+    }
     let (method, path) = (c.method.as_str(), c.path.as_str());
     // Token endpoints
     if method == "POST"
@@ -166,6 +1534,7 @@ fn dispatch(m: &mut Mock, c: &Call) -> Response {
             || path == "/oauth/token"
             || path == "/token"
             || path.ends_with("/oauth2/v2.0/token")
+            || path.ends_with("/auth/oauth/v2/token")
             || path == "/api/oauth.v2.access"
             || path == "/login/oauth/access_token"
             || path == "/api/1.0/oauth_token"
@@ -235,13 +1604,25 @@ fn dispatch(m: &mut Mock, c: &Call) -> Response {
     if path.contains("/api.xro/2.0/Organisation") {
         return json_reply(200, json!({"Organisations": [{"Name": "Acme Xero"}]}));
     }
+    if path == "/connections" {
+        return json_reply(
+            200,
+            json!([{"tenantId": "TENANT1", "tenantName": "Acme Xero"}]),
+        );
+    }
+    if path.contains("/api.xro/2.0/Users") && method == "GET" {
+        return json_reply(200, json!({"Users": [{"UserID": "XUSER1"}]}));
+    }
     if path.contains("/api.xro/2.0/Invoices") && method == "POST" {
         return json_reply(200, json!({"Invoices": [{"InvoiceID": "XINV1"}]}));
     }
-    if path.contains("/api.xro/2.0/ExpenseClaims") && method == "POST" {
+    if path.contains("/api.xro/2.0/Receipts") && method == "PUT" {
+        return json_reply(200, json!({"Receipts": [{"ReceiptID": "XREC1"}]}));
+    }
+    if path.contains("/api.xro/2.0/ExpenseClaims") && method == "PUT" {
         return json_reply(200, json!({"ExpenseClaims": [{"ExpenseClaimID": "XEXP1"}]}));
     }
-    if path.contains("/projects.xro/2.0/Projects/") && path.ends_with("/Time") {
+    if path.contains("/projects.xro/2.0/Projects/") && path.ends_with("/Time") && method == "POST" {
         return json_reply(200, json!({"timeEntryId": "XTIME1"}));
     }
     // Sage
@@ -250,6 +1631,18 @@ fn dispatch(m: &mut Mock, c: &Call) -> Response {
     }
     if path.contains("/v3.1/businesses") {
         return json_reply(200, json!({"businesses": []}));
+    }
+    if path.contains("/v3.1/ledger_accounts") && method == "GET" {
+        return json_reply(
+            200,
+            json!({"$items": [{"id": "LEDGER1", "displayed_as": "Sales"}]}),
+        );
+    }
+    if path == "/v3.1/contacts" && method == "GET" {
+        return json_reply(200, json!({"$items": []}));
+    }
+    if path == "/v3.1/contacts" && method == "POST" {
+        return json_reply(201, json!({"id": "CONTACT1"}));
     }
     // Jira
     if path.contains("/rest/api/3/myself") {
@@ -441,6 +1834,12 @@ fn dispatch(m: &mut Mock, c: &Call) -> Response {
         }
         return json_reply(200, json!({"uuid": "GUSTO-BATCH-1"}));
     }
+    if path.contains("/v1/companies/") && path.contains("/payrolls/") && method == "PUT" {
+        if m.fail_gusto {
+            return json_reply(500, json!({"error": "boom"}));
+        }
+        return json_reply(200, json!({"uuid": "GUSTO-BATCH-1"}));
+    }
     if path.contains("/v1/companies/") && method == "GET" {
         return json_reply(200, json!({"name": "Gusto Co"}));
     }
@@ -448,7 +1847,7 @@ fn dispatch(m: &mut Mock, c: &Call) -> Response {
     if path.contains("/hr/v2/workers") {
         return json_reply(200, json!({"workers": []}));
     }
-    if path.contains("/events/payroll/v1/pay-data-input.modify") {
+    if path.contains("/events/payroll/v1/pay-data-input.add") && method == "POST" {
         if m.fail_adp {
             return json_reply(500, json!({"error": "boom"}));
         }
@@ -498,6 +1897,42 @@ fn dispatch(m: &mut Mock, c: &Call) -> Response {
             json!([{"timestamp": "2026-03-04T09:20:00Z", "duration": 300, "data": {"url": "https://docs.example.test", "title": "Docs"}}]),
         );
     }
+    // Bot Framework OpenID metadata and signing keys.
+    if path == "/v1/.well-known/openidconfiguration" {
+        if m.teams_keys_fail {
+            return json_reply(500, json!({"error": "keys down"}));
+        }
+        return json_reply(
+            200,
+            json!({
+                "issuer": "https://api.botframework.com",
+                "jwks_uri": "https://login.botframework.com/v1/.well-known/keys",
+                "id_token_signing_alg_values_supported": ["RS256"]
+            }),
+        );
+    }
+    if path == "/v1/.well-known/keys" {
+        m.teams_keys_calls += 1;
+        if m.teams_keys_fail {
+            return json_reply(500, json!({"error": "keys down"}));
+        }
+        let mut keys = Vec::new();
+        if let Some(jwk) = &m.teams_jwk {
+            keys.push(jwk.clone());
+        }
+        if m.teams_second_key
+            && let Some(jwk) = &m.teams_jwk2
+        {
+            keys.push(jwk.clone());
+        }
+        return json_reply(200, json!({"keys": keys}));
+    }
+    if path == "/v1/.well-known/openidconfig" {
+        return json_reply(200, json!({}));
+    }
+    if path.starts_with("/zapier-hook") && method == "POST" {
+        return json_reply(200, json!({"ok": true}));
+    }
     json_reply(
         404,
         json!({"error": format!("no stand-in for {method} {path}")}),
@@ -514,6 +1949,55 @@ fn hmac_hex(secret: &str, data: &[u8]) -> String {
     let mut mac = Hmac::<Sha256>::new_from_slice(secret.as_bytes()).expect("hmac");
     mac.update(data);
     hex(&mac.finalize().into_bytes())
+}
+
+fn b64url(bytes: &[u8]) -> String {
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
+}
+
+fn jwt_part(value: &Value) -> String {
+    b64url(value.to_string().as_bytes())
+}
+
+fn test_key() -> Arc<PrivateKey> {
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../sso/tests/data/test_key.pem");
+    let pem = std::fs::read_to_string(path).expect("test key");
+    Arc::new(PrivateKey::from_pkcs8_pem(&pem).expect("private key"))
+}
+
+fn public_jwk(key: &PrivateKey, kid: &str) -> Value {
+    let public = key.to_public_key();
+    let n_full = public.n().to_be_bytes();
+    let start = n_full
+        .iter()
+        .position(|b| *b != 0)
+        .unwrap_or(n_full.len() - 1);
+    let e_full = public.e().to_be_bytes();
+    let e_start = e_full
+        .iter()
+        .position(|b| *b != 0)
+        .unwrap_or(e_full.len() - 1);
+    json!({
+        "kty": "RSA",
+        "kid": kid,
+        "use": "sig",
+        "alg": "RS256",
+        "n": b64url(&n_full[start..]),
+        "e": b64url(&e_full[e_start..]),
+    })
+}
+
+fn teams_token(key: &PrivateKey, kid: &str, claims: &Value, alg: &str) -> String {
+    let header = json!({"alg": alg, "kid": kid, "typ": "JWT"});
+    let input = format!("{}.{}", jwt_part(&header), jwt_part(claims));
+    if alg != "RS256" {
+        return format!("{input}.{}", b64url(b"not-a-signature"));
+    }
+    let signature = key
+        .pkcs1v15_sign::<RsaSha256>(input.as_bytes())
+        .expect("sign");
+    format!("{input}.{}", b64url(&signature))
 }
 
 // ---------------------------------------------------------------------------- test data helpers
@@ -1442,6 +2926,14 @@ async fn slack_bot_signature_slash_commands_test_and_timer_notice() {
 #[tokio::test]
 async fn teams_bot_checks_auth_replies_and_rate_limits() {
     let app = app().await;
+    let key = test_key();
+    let mock = Arc::new(Mutex::new(Mock {
+        teams_jwk: Some(public_jwk(&key, "a")),
+        teams_jwk2: Some(public_jwk(&key, "b")),
+        ..Mock::default()
+    }));
+    stand_in(&app, mock.clone()).await;
+    set_setting(&app, "microsoft_teams_client_id", "BOT-APP-ID").await;
     let ann = app.member().await;
     let unauthenticated = app.anonymous();
     let no_auth = unauthenticated
@@ -1451,12 +2943,23 @@ async fn teams_bot_checks_auth_replies_and_rate_limits() {
         )
         .await;
     assert_eq!(no_auth.status, 401, "{}", no_auth.json);
-    let auth = "Bearer token-1".to_string();
+    let now = 1_772_618_400i64; // 2026-03-04T10:00:00Z
+    let service_url = "https://smba.trafficmanager.net/teams/";
+    let claims = json!({
+        "iss": "https://api.botframework.com",
+        "aud": "BOT-APP-ID",
+        "exp": now + 3600,
+        "nbf": now - 60,
+        "serviceUrl": service_url,
+        "channelId": "msteams",
+    });
+    let auth = format!("Bearer {}", teams_token(&key, "a", &claims, "RS256"));
     let activity = json!({
         "type": "message",
         "id": "a1",
         "conversation": {"id": "conv-1"},
         "from": {"email": "member1@example.test"},
+        "serviceUrl": service_url,
         "text": "<at>Time Will Bill</at> /tt status",
     });
     let reply = unauthenticated
@@ -1470,6 +2973,121 @@ async fn teams_bot_checks_auth_replies_and_rate_limits() {
         text.contains("No active timer") || text.contains("Available commands"),
         "{text}"
     );
+    // The key document is cached: a second valid call does not fetch it again.
+    let second = unauthenticated
+        .clone()
+        .with_header("Authorization", auth.clone())
+        .post("/api/integrations/teams/bot/messages", activity.clone())
+        .await;
+    assert_eq!(second.status, 200, "{}", second.json);
+    assert_eq!(mock.lock().expect("mock").teams_keys_calls, 1);
+    // A new key id makes the cache fetch the key document again (key rotation).
+    mock.lock().expect("mock").teams_second_key = true;
+    let rotated = format!("Bearer {}", teams_token(&key, "b", &claims, "RS256"));
+    let with_new = unauthenticated
+        .clone()
+        .with_header("Authorization", rotated)
+        .post("/api/integrations/teams/bot/messages", activity.clone())
+        .await;
+    assert_eq!(with_new.status, 200, "{}", with_new.json);
+    assert_eq!(mock.lock().expect("mock").teams_keys_calls, 2);
+    // Bad tokens are refused.
+    let claim_with = |key_name: &str, value: Value| {
+        let mut obj = claims.as_object().expect("object").clone();
+        obj.insert(key_name.to_owned(), value);
+        Value::Object(obj)
+    };
+    let bad_cases = vec![
+        ("Bearer token-1".to_owned(), activity.clone()),
+        (
+            format!("Bearer {}", teams_token(&key, "a", &claims, "none")),
+            activity.clone(),
+        ),
+        (
+            format!(
+                "Bearer {}",
+                teams_token(
+                    &key,
+                    "a",
+                    &claim_with("iss", json!("https://other.test")),
+                    "RS256"
+                )
+            ),
+            activity.clone(),
+        ),
+        (
+            format!(
+                "Bearer {}",
+                teams_token(&key, "a", &claim_with("aud", json!("OTHER")), "RS256")
+            ),
+            activity.clone(),
+        ),
+        (
+            format!(
+                "Bearer {}",
+                teams_token(&key, "a", &claim_with("exp", json!(now - 1000)), "RS256")
+            ),
+            activity.clone(),
+        ),
+        (
+            format!(
+                "Bearer {}",
+                teams_token(&key, "a", &claim_with("nbf", json!(now + 1000)), "RS256")
+            ),
+            activity.clone(),
+        ),
+        (
+            format!(
+                "Bearer {}",
+                teams_token(
+                    &key,
+                    "a",
+                    &claim_with("serviceUrl", json!("https://evil.test/")),
+                    "RS256"
+                )
+            ),
+            activity.clone(),
+        ),
+        (
+            format!("Bearer {}", teams_token(&key, "z", &claims, "RS256")),
+            activity.clone(),
+        ),
+    ];
+    for (auth, act) in bad_cases {
+        let refused = unauthenticated
+            .clone()
+            .with_header("Authorization", auth)
+            .post("/api/integrations/teams/bot/messages", act)
+            .await;
+        assert_eq!(refused.status, 401, "{}", refused.json);
+    }
+    // An activity without serviceUrl or a tampered signature is refused too.
+    let no_url = json!({
+        "type": "message",
+        "id": "a1",
+        "conversation": {"id": "conv-1"},
+        "text": "status",
+    });
+    assert_eq!(
+        unauthenticated
+            .clone()
+            .with_header("Authorization", auth.clone())
+            .post("/api/integrations/teams/bot/messages", no_url)
+            .await
+            .status,
+        401
+    );
+    let mut tampered = auth.clone();
+    tampered.push('x');
+    assert_eq!(
+        unauthenticated
+            .clone()
+            .with_header("Authorization", tampered)
+            .post("/api/integrations/teams/bot/messages", activity.clone())
+            .await
+            .status,
+        401
+    );
     // Rate limit after twenty messages in the same conversation.
     let mut last = 200;
     for _ in 0..21 {
@@ -1482,6 +3100,42 @@ async fn teams_bot_checks_auth_replies_and_rate_limits() {
     }
     assert_eq!(last, 429);
     let _ = ann;
+}
+
+#[tokio::test]
+async fn teams_bot_refuses_when_keys_cannot_be_read() {
+    let app = app().await;
+    let key = test_key();
+    let mock = Arc::new(Mutex::new(Mock {
+        teams_jwk: Some(public_jwk(&key, "a")),
+        teams_keys_fail: true,
+        ..Mock::default()
+    }));
+    stand_in(&app, mock.clone()).await;
+    set_setting(&app, "microsoft_teams_client_id", "BOT-APP-ID").await;
+    let now = 1_772_618_400i64;
+    let service_url = "https://smba.trafficmanager.net/teams/";
+    let claims = json!({
+        "iss": "https://api.botframework.com",
+        "aud": "BOT-APP-ID",
+        "exp": now + 3600,
+        "nbf": now - 60,
+        "serviceUrl": service_url,
+    });
+    let auth = format!("Bearer {}", teams_token(&key, "a", &claims, "RS256"));
+    let activity = json!({
+        "type": "message",
+        "id": "a1",
+        "conversation": {"id": "conv-1"},
+        "serviceUrl": service_url,
+        "text": "/tt status",
+    });
+    let refused = app
+        .anonymous()
+        .with_header("Authorization", auth)
+        .post("/api/integrations/teams/bot/messages", activity)
+        .await;
+    assert_eq!(refused.status, 401, "{}", refused.json);
 }
 
 #[tokio::test]
@@ -1781,9 +3435,15 @@ async fn payroll_push_posts_hours_and_writes_a_log() {
     let project = make_project(&app, boss_id, client, "P").await;
     make_time_entry(&app, boss_id, Some(project), 7200).await;
     let gusto = app
-        .write(|tx| {
+        .write(move |tx| {
             let row = twb_links::store::ensure(tx, "gusto", "Gusto", None, true)?;
-            twb_links::store::save_config(tx, row.id, &json!({"company_uuid": "COMP1"}))?;
+            let mapping =
+                json!({boss_id.to_string(): {"employee_uuid": "EMP1", "job_uuid": "JOB1"}});
+            twb_links::store::save_config(
+                tx,
+                row.id,
+                &json!({"company_uuid": "COMP1", "employee_mapping": mapping}),
+            )?;
             Ok(row.id)
         })
         .await;
@@ -1804,7 +3464,17 @@ async fn payroll_push_posts_hours_and_writes_a_log() {
         .expect("mock")
         .last("POST", "/payrolls")
         .expect("payrolls");
-    assert_eq!(call.json()["employee_compensations"][0]["hours"], 2);
+    assert_eq!(call.json()["off_cycle"], true);
+    assert_eq!(call.json()["employee_uuids"][0], "EMP1");
+    let update = mock
+        .lock()
+        .expect("mock")
+        .last("PUT", "/payrolls/GUSTO-BATCH-1")
+        .expect("payroll update");
+    assert_eq!(
+        update.json()["employee_compensations"][0]["hourly_compensations"][0]["hours"],
+        "2"
+    );
     // A failed push is logged as failed.
     mock.lock().expect("mock").fail_gusto = true;
     let failed = boss
@@ -1818,9 +3488,19 @@ async fn payroll_push_posts_hours_and_writes_a_log() {
     assert_eq!(failed.json["log"]["status"], "failed");
     // ADP push.
     let adp = app
-        .write(|tx| {
+        .write(move |tx| {
             let row = twb_links::store::ensure(tx, "adp", "ADP Workforce Now", None, true)?;
-            twb_links::store::save_config(tx, row.id, &json!({"payroll_group_code": "G1"}))?;
+            let mapping =
+                json!({boss_id.to_string(): {"associate_oid": "OID1", "payroll_file_number": "003001"}});
+            twb_links::store::save_config(
+                tx,
+                row.id,
+                &json!({
+                    "payroll_group_code": "G1",
+                    "payroll_processing_job_id": "JOB123",
+                    "employee_mapping": mapping,
+                }),
+            )?;
             Ok(row.id)
         })
         .await;
@@ -1834,6 +3514,15 @@ async fn payroll_push_posts_hours_and_writes_a_log() {
     assert_eq!(push.status, 200, "{}", push.json);
     assert_eq!(push.json["success"], true, "{}", push.json);
     assert_eq!(push.json["log"]["external_batch_id"], "ADP-BATCH-1");
+    let adp_call = mock
+        .lock()
+        .expect("mock")
+        .last("POST", "/pay-data-input.add")
+        .expect("adp add");
+    assert_eq!(
+        adp_call.json()["events"][0]["data"]["eventContext"]["payrollProcessingJobID"],
+        "JOB123"
+    );
     // Bad input and permissions.
     assert_eq!(
         boss.post(
@@ -2264,4 +3953,1098 @@ async fn disabled_module_hides_the_integrations_doors() {
         .await;
     let reply = boss.get(INTEGRATIONS).await;
     assert_eq!(reply.status, 403, "{}", reply.json);
+}
+
+// ---------------------------------------------------------------------------- billing app helpers
+
+async fn billing_app() -> TestApp {
+    TestApp::new(vec![
+        twb_settings::area(),
+        twb_users::area(),
+        twb_taxes::area(),
+        twb_entities::area(),
+        twb_approvals::area(),
+        twb_clients::area(),
+        twb_prices::area(),
+        twb_expenses::area(),
+        twb_stock::area(),
+        twb_bills::area(),
+        twb_projects::area(),
+        twb_tasks::area(),
+        twb_time::area(),
+        twb_links::area(),
+    ])
+    .await
+}
+
+async fn make_bill_through_api(boss: &twb_core::testing::Client, client_id: i64) -> i64 {
+    let reply = boss
+        .post(
+            "/api/v1/invoices",
+            json!({
+                "client_id": client_id,
+                "tax_rate": "0",
+                "lines": [{"description": "Design", "quantity": "1", "unit_price": "100"}],
+            }),
+        )
+        .await;
+    assert_eq!(reply.status, 201, "{}", reply.json);
+    reply.json["invoice"]["id"].as_i64().expect("bill id")
+}
+
+// ---------------------------------------------------------------------------- Zapier
+
+#[tokio::test]
+async fn zapier_hooks_samples_polling_choices_actions_and_prices() {
+    let app = billing_app().await;
+    let mock = Arc::new(Mutex::new(Mock::default()));
+    stand_in(&app, mock.clone()).await;
+    let boss = app.admin().await;
+    let member = app.member().await;
+    let member_id = member.user_id;
+    let client = make_client(&app, member_id, "Client One", "client@example.test").await;
+    let project = make_project(&app, member_id, client, "Project One").await;
+    let first_invoice = make_invoice(&app, member_id, client, "INV-1", "1000000").await;
+    let second_invoice = make_invoice(&app, member_id, client, "INV-2", "2000000").await;
+    make_time_entry(&app, member_id, Some(project), 7200).await;
+    app.write(move |tx| {
+        tx.execute(
+            "INSERT INTO tasks (project_id, name, description, status, priority, created_by, created_at, updated_at)
+             VALUES (?1, 'Member Task', '', 'todo', 'medium', ?2, '2026-03-01T08:00:00Z', '2026-03-01T08:00:00Z')",
+            twb_core::rusqlite::params![project, member_id],
+        )?;
+        Ok(())
+    })
+    .await;
+
+    let admin_key = app
+        .api_key(
+            &boss,
+            &[
+                "read:invoices",
+                "read:clients",
+                "write:clients",
+                "read:time_entries",
+                "write:time_entries",
+                "read:projects",
+                "read:tasks",
+                "write:tasks",
+            ],
+        )
+        .await;
+    let member_key = app
+        .api_key(
+            &member,
+            &["read:invoices", "read:clients", "read:time_entries"],
+        )
+        .await;
+    assert_eq!(app.anonymous().get("/api/v1/zapier/test").await.status, 401);
+    let test = admin_key.get("/api/v1/zapier/test").await;
+    assert_eq!(test.status, 200, "{}", test.json);
+    assert_eq!(test.json["ok"], true);
+    assert_eq!(test.json["user"]["id"], boss.user_id);
+
+    // Subscribe, duplicate subscribe and unsubscribe.
+    let hook_url = "https://hooks.zapier.example.test/zapier-hook/abc";
+    let hook = admin_key
+        .post(
+            "/api/v1/zapier/hooks",
+            json!({"event": "new_bill", "url": hook_url}),
+        )
+        .await;
+    assert_eq!(hook.status, 201, "{}", hook.json);
+    let hook_id = hook.json["id"].as_i64().expect("hook id");
+    let again = admin_key
+        .post(
+            "/api/v1/zapier/hooks",
+            json!({"event": "new_bill", "url": hook_url}),
+        )
+        .await;
+    assert_eq!(again.json["id"], hook_id);
+    let bad_event = admin_key
+        .post(
+            "/api/v1/zapier/hooks",
+            json!({"event": "nope", "url": hook_url}),
+        )
+        .await;
+    assert_eq!(bad_event.status, 404);
+
+    // A new bill event is posted to the hook once.
+    let bill_id = second_invoice;
+    app.write(move |tx| {
+        tx.event(
+            "invoice.created",
+            json!({"id": bill_id, "invoice_id": bill_id, "status": "sent"}),
+        )
+    })
+    .await;
+    let _ = admin_key.get("/api/v1/zapier/test").await;
+    {
+        let calls = mock.lock().expect("mock");
+        let delivered = calls
+            .calls
+            .iter()
+            .filter(|c| c.method == "POST" && c.path == "/zapier-hook/abc")
+            .collect::<Vec<_>>();
+        assert_eq!(delivered.len(), 1, "{:?}", calls.calls.len());
+        assert_eq!(delivered[0].json()["id"], bill_id);
+        assert_eq!(delivered[0].json()["invoice_number"], "INV-2");
+    }
+
+    // Sample lists are newest first and have an id on every row.
+    let sample = admin_key
+        .get("/api/v1/zapier/triggers/new_bill/sample")
+        .await;
+    assert_eq!(sample.status, 200, "{}", sample.json);
+    let rows = sample.json.as_array().expect("array");
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["id"], second_invoice);
+    assert_eq!(rows[1]["id"], first_invoice);
+    assert!(rows[0]["total_amount"].is_number());
+
+    // Prices are hidden from a key whose owner may not see prices.
+    let member_sample = member_key
+        .get("/api/v1/zapier/triggers/new_bill/sample")
+        .await;
+    assert_eq!(member_sample.status, 200, "{}", member_sample.json);
+    assert!(member_sample.json[0]["total_amount"].is_null());
+    let hours_sample = member_key
+        .get("/api/v1/zapier/triggers/new_hours/sample")
+        .await;
+    assert_eq!(hours_sample.status, 200, "{}", hours_sample.json);
+    assert!(hours_sample.json[0]["billable_rate"].is_null());
+    let clients_sample = member_key
+        .get("/api/v1/zapier/triggers/new_client/sample")
+        .await;
+    assert_eq!(clients_sample.status, 200, "{}", clients_sample.json);
+    assert!(clients_sample.json[0]["default_hourly_rate"].is_null());
+
+    // Polling door with since_id returns only newer rows.
+    let poll = admin_key
+        .get(&format!(
+            "/api/v1/zapier/triggers/new_bill/poll?since_id={first_invoice}"
+        ))
+        .await;
+    assert_eq!(poll.status, 200, "{}", poll.json);
+    assert_eq!(poll.json.as_array().map(Vec::len), Some(1));
+    assert_eq!(poll.json[0]["id"], second_invoice);
+
+    // Drop-down names.
+    let choices = admin_key.get("/api/v1/zapier/choices/projects").await;
+    assert_eq!(choices.status, 200, "{}", choices.json);
+    assert_eq!(choices.json["paging_token"], Value::Null);
+    assert_eq!(choices.json["results"][0]["label"], "Project One");
+    assert!(choices.json["results"][0]["id"].is_string());
+    let task_choices = admin_key.get("/api/v1/zapier/choices/tasks").await;
+    assert_eq!(task_choices.status, 200, "{}", task_choices.json);
+    assert_eq!(task_choices.json["results"][0]["label"], "Member Task");
+
+    // Actions: create client, task and hours.
+    let new_client = admin_key
+        .post(
+            "/api/v1/zapier/actions/clients",
+            json!({"name": "Zap Client", "email": "zap@example.test", "city": "Ghent"}),
+        )
+        .await;
+    assert_eq!(new_client.status, 201, "{}", new_client.json);
+    assert!(new_client.json["id"].is_number());
+    assert_eq!(
+        admin_key
+            .post(
+                "/api/v1/zapier/actions/clients",
+                json!({"name": "Bad", "unknown_field": true}),
+            )
+            .await
+            .status,
+        400
+    );
+    assert_eq!(
+        admin_key
+            .post("/api/v1/zapier/actions/clients", json!({"name": 5}))
+            .await
+            .status,
+        400
+    );
+    let new_task = admin_key
+        .post(
+            "/api/v1/zapier/actions/tasks",
+            json!({"project_id": project, "name": "Zap Task", "priority": "high"}),
+        )
+        .await;
+    assert_eq!(new_task.status, 201, "{}", new_task.json);
+    assert!(new_task.json["id"].is_number());
+    assert_eq!(
+        member_key
+            .post(
+                "/api/v1/zapier/actions/tasks",
+                json!({"project_id": project, "name": "No scope"}),
+            )
+            .await
+            .status,
+        403
+    );
+    let new_hours = admin_key
+        .post(
+            "/api/v1/zapier/actions/time-entries",
+            json!({"project_id": project, "date": "2026-03-04", "hours": 2, "notes": "from zap"}),
+        )
+        .await;
+    assert_eq!(new_hours.status, 201, "{}", new_hours.json);
+    let hours_id = new_hours.json["id"].as_i64().expect("hours id");
+    let (duration, source): (i64, String) = app
+        .read(move |r| {
+            Ok(r.query_row(
+                "SELECT duration_seconds, source FROM time_entries WHERE id = ?1",
+                [hours_id],
+                |x| Ok((x.get(0)?, x.get(1)?)),
+            )?)
+        })
+        .await;
+    assert_eq!(duration, 7200);
+    assert_eq!(source, "api");
+    assert_eq!(
+        admin_key
+            .post(
+                "/api/v1/zapier/actions/time-entries",
+                json!({"project_id": project, "date": "2026-03-04", "hours": "many"}),
+            )
+            .await
+            .status,
+        400
+    );
+
+    // Unsubscribe: only the owner, and no more deliveries after it.
+    assert_eq!(
+        member_key
+            .delete(&format!("/api/v1/zapier/hooks/{hook_id}"))
+            .await
+            .status,
+        404
+    );
+    let removed = admin_key
+        .delete(&format!("/api/v1/zapier/hooks/{hook_id}"))
+        .await;
+    assert_eq!(removed.status, 200, "{}", removed.json);
+    assert_eq!(removed.json["deleted"], true);
+    app.write(move |tx| {
+        tx.event(
+            "invoice.created",
+            json!({"id": first_invoice, "invoice_id": first_invoice, "status": "sent"}),
+        )
+    })
+    .await;
+    let _ = admin_key.get("/api/v1/zapier/test").await;
+    assert_eq!(
+        mock.lock()
+            .expect("mock")
+            .calls
+            .iter()
+            .filter(|c| c.method == "POST" && c.path == "/zapier-hook/abc")
+            .count(),
+        1
+    );
+}
+
+// ---------------------------------------------------------------------------- jobs, listeners and slow services
+
+#[tokio::test]
+async fn sync_integrations_job_runs_twice_without_duplicates() {
+    let app = app().await;
+    let mock = Arc::new(Mutex::new(Mock::default()));
+    stand_in(&app, mock.clone()).await;
+    let boss = app.admin().await;
+    let client = make_client(&app, boss.user_id, "Client One", "client@example.test").await;
+    make_invoice(&app, boss.user_id, client, "INV-1", "1000000").await;
+    let id = app
+        .write(|tx| {
+            let row = twb_links::store::ensure(tx, "quickbooks", "QuickBooks Online", None, true)?;
+            let cfg = json!({
+                "realm_id": "REALM1",
+                "sync_direction": "timetracker_to_quickbooks",
+                "sync_items": ["invoices"],
+                "sync_invoices": true,
+                "auto_sync": true,
+                "sync_interval": "1",
+            });
+            twb_links::store::save_config(tx, row.id, &cfg)?;
+            twb_links::store::set_active(tx, row.id, true, None)?;
+            Ok(row.id)
+        })
+        .await;
+    set_credentials(&app, id, "qb-access", None, None).await;
+    let _ = boss;
+    app.run_job("sync_integrations").await;
+    app.run_job("sync_integrations").await;
+    assert_eq!(created_invoices(&mock), 1);
+    // After the interval the sync runs again, but the linked invoice is not made twice.
+    app.set_now("2026-03-04T10:02:00Z");
+    app.run_job("sync_integrations").await;
+    assert_eq!(created_invoices(&mock), 1);
+}
+
+#[tokio::test]
+async fn post_slack_daily_summaries_posts_once_for_a_day() {
+    let app = app().await;
+    let mock = Arc::new(Mutex::new(Mock::default()));
+    stand_in(&app, mock.clone()).await;
+    let boss = app.admin().await;
+    let user_id = boss.user_id;
+    app.write(move |tx| {
+        let row = twb_links::store::ensure(
+            tx,
+            "slack_connector",
+            "Slack notifications",
+            Some(user_id),
+            false,
+        )?;
+        twb_links::slack::save_config(
+            tx,
+            &row,
+            &json!({
+                "bot_token": "xoxb-test",
+                "channel_id": "C1",
+                "daily_summary": true,
+                "daily_summary_time": "10:00",
+            }),
+        )?;
+        twb_links::store::set_active(tx, row.id, true, None)?;
+        Ok(())
+    })
+    .await;
+    app.run_job("post_slack_daily_summaries").await;
+    app.run_job("post_slack_daily_summaries").await;
+    assert_eq!(
+        mock.lock()
+            .expect("mock")
+            .count("POST", "/api/chat.postMessage"),
+        1
+    );
+    app.set_now("2026-03-05T10:00:00Z");
+    app.run_job("post_slack_daily_summaries").await;
+    assert_eq!(
+        mock.lock()
+            .expect("mock")
+            .count("POST", "/api/chat.postMessage"),
+        2
+    );
+}
+
+#[tokio::test]
+async fn sync_email_threads_job_runs_twice_without_duplicates() {
+    let app = app().await;
+    let mock = Arc::new(Mutex::new(Mock::default()));
+    stand_in(&app, mock.clone()).await;
+    let boss = app.admin().await;
+    let client = make_client(&app, boss.user_id, "Client One", "client@example.test").await;
+    app.write(move |tx| {
+        tx.execute(
+            "INSERT INTO contacts (client_id, first_name, last_name, email, created_by, created_at, updated_at)
+             VALUES (?1, 'Jane', '', 'client@example.test', ?2, '2026-03-01T08:00:00Z', '2026-03-01T08:00:00Z')",
+            twb_core::rusqlite::params![client, boss.user_id],
+        )?;
+        Ok(())
+    })
+    .await;
+    let id = app
+        .write(|tx| {
+            let row = twb_links::store::ensure(tx, "gmail", "Gmail", None, true)?;
+            twb_links::store::save_config(tx, row.id, &json!({"auto_sync": true}))?;
+            twb_links::store::set_active(tx, row.id, true, None)?;
+            Ok(row.id)
+        })
+        .await;
+    set_credentials(&app, id, "gmail-access", None, None).await;
+    let _ = boss;
+    app.run_job("sync_email_threads").await;
+    app.run_job("sync_email_threads").await;
+    let (threads, messages): (i64, i64) = app
+        .read(|r| {
+            Ok(r.query_row(
+                "SELECT (SELECT count(*) FROM email_threads), (SELECT count(*) FROM email_messages)",
+                [],
+                |x| Ok((x.get(0)?, x.get(1)?)),
+            )?)
+        })
+        .await;
+    assert_eq!(threads, 1);
+    assert_eq!(messages, 1);
+}
+
+#[tokio::test]
+async fn billing_listeners_send_once_when_events_repeat() {
+    let app = billing_app().await;
+    let mock = Arc::new(Mutex::new(Mock::default()));
+    stand_in(&app, mock.clone()).await;
+    let boss = app.admin().await;
+    let client = make_client(&app, boss.user_id, "Client One", "client@example.test").await;
+    let id = app
+        .write(|tx| {
+            let row = twb_links::store::ensure(tx, "quickbooks", "QuickBooks Online", None, true)?;
+            let cfg = json!({
+                "realm_id": "REALM1",
+                "sync_direction": "timetracker_to_quickbooks",
+                "sync_items": ["invoices", "expenses"],
+                "sync_invoices": true,
+                "sync_expenses": true,
+                "sync_approved_expenses_only": true,
+                "auto_sync": true,
+            });
+            twb_links::store::save_config(tx, row.id, &cfg)?;
+            twb_links::store::set_active(tx, row.id, true, None)?;
+            Ok(row.id)
+        })
+        .await;
+    set_credentials(&app, id, "qb-access", None, None).await;
+    let expense = make_expense(&app, boss.user_id, 500000).await;
+    app.write(move |tx| {
+        tx.event(
+            "expense.approved",
+            json!({"id": expense, "expense_id": expense}),
+        )
+    })
+    .await;
+    let _ = boss.get(INTEGRATIONS).await;
+    assert_eq!(
+        mock.lock()
+            .expect("mock")
+            .count("POST", "/v3/company/REALM1/purchase"),
+        1
+    );
+    app.write(move |tx| {
+        tx.event(
+            "expense.approved",
+            json!({"id": expense, "expense_id": expense}),
+        )
+    })
+    .await;
+    let _ = boss.get(INTEGRATIONS).await;
+    assert_eq!(
+        mock.lock()
+            .expect("mock")
+            .count("POST", "/v3/company/REALM1/purchase"),
+        1
+    );
+    let invoice = make_invoice(&app, boss.user_id, client, "INV-L1", "1000000").await;
+    app.write(move |tx| {
+        tx.event(
+            "invoice.sent",
+            json!({"id": invoice, "invoice_id": invoice}),
+        )
+    })
+    .await;
+    let _ = boss.get(INTEGRATIONS).await;
+    assert_eq!(created_invoices(&mock), 1);
+    app.write(move |tx| {
+        tx.event(
+            "invoice.sent",
+            json!({"id": invoice, "invoice_id": invoice}),
+        )
+    })
+    .await;
+    let _ = boss.get(INTEGRATIONS).await;
+    assert_eq!(created_invoices(&mock), 1);
+}
+
+#[tokio::test]
+async fn slow_cut_off_or_down_service_never_holds_up_saving_a_bill() {
+    let app = billing_app().await;
+    let mock = Arc::new(Mutex::new(Mock::default()));
+    stand_in(&app, mock.clone()).await;
+    let boss = app.admin().await;
+    let client = make_client(&app, boss.user_id, "Client One", "client@example.test").await;
+    let id = app
+        .write(|tx| {
+            let row = twb_links::store::ensure(tx, "quickbooks", "QuickBooks Online", None, true)?;
+            let cfg = json!({
+                "realm_id": "REALM1",
+                "sync_direction": "timetracker_to_quickbooks",
+                "sync_items": ["invoices"],
+                "sync_invoices": true,
+                "auto_sync": true,
+            });
+            twb_links::store::save_config(tx, row.id, &cfg)?;
+            twb_links::store::set_active(tx, row.id, true, None)?;
+            Ok(row.id)
+        })
+        .await;
+    set_credentials(&app, id, "qb-access", None, None).await;
+    // Slow service: the status is saved before the outside call has an answer.
+    let bill = make_bill_through_api(&boss, client).await;
+    mock.lock().expect("mock").slow_ms = 700;
+    let sender = boss.clone();
+    let path = format!("/api/v1/invoices/{bill}/status");
+    let task = tokio::spawn(async move { sender.post(&path, json!({"new_status": "sent"})).await });
+    let mut saved = false;
+    for _ in 0..15 {
+        tokio::time::sleep(std::time::Duration::from_millis(40)).await;
+        let status: String = app
+            .read(move |r| {
+                Ok(
+                    r.query_row("SELECT status FROM invoices WHERE id = ?1", [bill], |x| {
+                        x.get(0)
+                    })?,
+                )
+            })
+            .await;
+        if status == "sent" {
+            saved = true;
+            break;
+        }
+    }
+    assert!(saved, "the bill was not saved while the service was slow");
+    let reply = task.await.expect("task");
+    assert_eq!(reply.status, 200, "{}", reply.json);
+    // Cut-off reply.
+    mock.lock().expect("mock").slow_ms = 0;
+    mock.lock().expect("mock").cut_off = true;
+    let bill2 = make_bill_through_api(&boss, client).await;
+    let reply = boss
+        .post(
+            &format!("/api/v1/invoices/{bill2}/status"),
+            json!({"new_status": "sent"}),
+        )
+        .await;
+    assert_eq!(reply.status, 200, "{}", reply.json);
+    let status: String = app
+        .read(move |r| {
+            Ok(
+                r.query_row("SELECT status FROM invoices WHERE id = ?1", [bill2], |x| {
+                    x.get(0)
+                })?,
+            )
+        })
+        .await;
+    assert_eq!(status, "sent");
+    // Down service.
+    mock.lock().expect("mock").cut_off = false;
+    mock.lock().expect("mock").down = true;
+    let bill3 = make_bill_through_api(&boss, client).await;
+    let reply = boss
+        .post(
+            &format!("/api/v1/invoices/{bill3}/status"),
+            json!({"new_status": "sent"}),
+        )
+        .await;
+    assert_eq!(reply.status, 200, "{}", reply.json);
+    let status: String = app
+        .read(move |r| {
+            Ok(
+                r.query_row("SELECT status FROM invoices WHERE id = ?1", [bill3], |x| {
+                    x.get(0)
+                })?,
+            )
+        })
+        .await;
+    assert_eq!(status, "sent");
+}
+
+// ---------------------------------------------------------------------------- strict stand-in refusal
+
+fn vcall(method: &str, path: &str, query: &str, auth: &str, body: Value) -> Call {
+    let realm_header = if path.starts_with("/v3/company/") {
+        Some(path.split('/').nth(3).unwrap_or("").to_owned())
+    } else {
+        None
+    };
+    let xero_tenant = if path.starts_with("/api.xro/") || path.starts_with("/projects.xro/") {
+        Some("TENANT1".to_owned())
+    } else {
+        None
+    };
+    let gusto_version = if path.starts_with("/v1/companies/") {
+        Some("2026-06-15".to_owned())
+    } else {
+        None
+    };
+    Call {
+        method: method.to_owned(),
+        path: path.to_owned(),
+        query: query.to_owned(),
+        auth: if auth.is_empty() {
+            None
+        } else {
+            Some(auth.to_owned())
+        },
+        realm_header,
+        xero_tenant,
+        gusto_version,
+        body: if body.is_null() {
+            String::new()
+        } else {
+            body.to_string()
+        },
+    }
+}
+
+#[test]
+fn stand_ins_refuse_wrong_field_names_and_types_for_each_service() {
+    let bearer = "Bearer token";
+    let cases: Vec<(&str, Call, Call, Call)> = vec![
+        (
+            "quickbooks",
+            vcall(
+                "POST",
+                "/v3/company/REALM1/invoice",
+                "",
+                bearer,
+                json!({
+                    "CustomerRef": {"value": "CUST1"},
+                    "Line": [{"Amount": 10, "DetailType": "SalesItemLineDetail", "SalesItemLineDetail": {"Qty": 1, "UnitPrice": 10, "ItemRef": {"value": "ITEM1"}}}],
+                    "TxnDate": "2026-03-01", "DueDate": "2026-03-31"
+                }),
+            ),
+            vcall(
+                "POST",
+                "/v3/company/REALM1/invoice",
+                "",
+                bearer,
+                json!({
+                    "CustomerRef": {"value": "CUST1"}, "Line": [], "TxnDate": "2026-03-01", "DueDate": "2026-03-31", "NoSuchField": 1
+                }),
+            ),
+            vcall(
+                "POST",
+                "/v3/company/REALM1/invoice",
+                "",
+                bearer,
+                json!({
+                    "CustomerRef": {"value": "CUST1"}, "Line": [], "TxnDate": 5, "DueDate": "2026-03-31"
+                }),
+            ),
+        ),
+        (
+            "xero",
+            vcall(
+                "PUT",
+                "/api.xro/2.0/Receipts",
+                "",
+                bearer,
+                json!({
+                    "Receipts": [{
+                        "Date": "2026-03-01", "Contact": {"Name": "Cafe"},
+                        "LineItems": [{"Description": "Lunch", "Quantity": 1, "UnitAmount": 10, "LineAmount": 10, "AccountCode": "200"}],
+                        "User": {"UserID": "XUSER1"}
+                    }]
+                }),
+            ),
+            vcall(
+                "PUT",
+                "/api.xro/2.0/Receipts",
+                "",
+                bearer,
+                json!({
+                    "Receipts": [{"Date": "2026-03-01", "Contact": {"Name": "Cafe"}, "LineItems": [], "User": {"UserID": "XUSER1"}, "Extra": true}]
+                }),
+            ),
+            vcall(
+                "PUT",
+                "/api.xro/2.0/ExpenseClaims",
+                "",
+                bearer,
+                json!({
+                    "ExpenseClaims": [{"Status": "SUBMITTED", "User": {"UserID": "XUSER1"}, "Receipts": [{"ReceiptID": 5}]}]
+                }),
+            ),
+        ),
+        (
+            "sage",
+            vcall(
+                "POST",
+                "/v3.1/sales_invoices",
+                "",
+                bearer,
+                json!({
+                    "sales_invoice": {
+                        "contact_id": "CONTACT1", "date": "2026-03-01",
+                        "invoice_lines": [{"description": "Work", "ledger_account_id": "LEDGER1", "unit_price": 10, "quantity": 1}]
+                    }
+                }),
+            ),
+            vcall(
+                "POST",
+                "/v3.1/sales_invoices",
+                "",
+                bearer,
+                json!({
+                    "sales_invoice": {"contact_name": "Client", "date": "2026-03-01", "invoice_lines": []}
+                }),
+            ),
+            vcall(
+                "POST",
+                "/v3.1/sales_invoices",
+                "",
+                bearer,
+                json!({
+                    "sales_invoice": {
+                        "contact_id": "CONTACT1", "date": "2026-03-01",
+                        "invoice_lines": [{"description": "Work", "ledger_account_id": "LEDGER1", "unit_price": "ten"}]
+                    }
+                }),
+            ),
+        ),
+        (
+            "gusto",
+            vcall(
+                "POST",
+                "/v1/companies/COMP1/payrolls",
+                "",
+                bearer,
+                json!({
+                    "off_cycle": true, "off_cycle_reason": "Correction",
+                    "start_date": "2026-03-01", "end_date": "2026-03-07", "employee_uuids": ["EMP1"]
+                }),
+            ),
+            vcall(
+                "POST",
+                "/v1/companies/COMP1/payrolls",
+                "",
+                bearer,
+                json!({
+                    "off_cycle": true, "off_cycle_reason": "Correction",
+                    "start_date": "2026-03-01", "end_date": "2026-03-07", "employee_compensations": []
+                }),
+            ),
+            vcall(
+                "PUT",
+                "/v1/companies/COMP1/payrolls/G1",
+                "",
+                bearer,
+                json!({
+                    "employee_compensations": [{"employee_uuid": "EMP1", "job_uuid": "JOB1",
+                        "hourly_compensations": [{"name": "Regular Hours", "hours": 2, "job_uuid": "JOB1"}]}]
+                }),
+            ),
+        ),
+        (
+            "adp",
+            vcall(
+                "POST",
+                "/events/payroll/v1/pay-data-input.add",
+                "",
+                bearer,
+                json!({
+                    "events": [{"data": {
+                        "eventContext": {"payrollGroupCode": {"codeValue": "G1"}, "payrollProcessingJobID": "JOB1"},
+                        "transform": {"payDataInput": {"payeePayInputs": [{
+                            "associateOID": "OID1", "payNumber": "1",
+                            "payrollProfilePayInputs": [{"payrollFileNumber": "003001", "payInputs": [{
+                                "earningInputs": [{"numberOfHours": 2}]
+                            }]}]
+                        }]}}
+                    }}]
+                }),
+            ),
+            vcall(
+                "POST",
+                "/events/payroll/v1/pay-data-input.add",
+                "",
+                bearer,
+                json!({
+                    "events": [{"data": {"eventContext": {"payrollGroupCode": "G1"}, "transform": {"payDataInput": {"payrollPeriodStartDate": "2026-03-01", "workers": []}}}}]
+                }),
+            ),
+            vcall(
+                "POST",
+                "/events/payroll/v1/pay-data-input.add",
+                "",
+                bearer,
+                json!({
+                    "events": [{"data": {
+                        "eventContext": {"payrollGroupCode": {"codeValue": "G1"}, "payrollProcessingJobID": "JOB1"},
+                        "transform": {"payDataInput": {"payeePayInputs": [{
+                            "associateOID": "OID1", "payNumber": "1",
+                            "payrollProfilePayInputs": [{"payrollFileNumber": "003001", "payInputs": [{
+                                "earningInputs": [{"numberOfHours": "two"}]
+                            }]}]
+                        }]}}
+                    }}]
+                }),
+            ),
+        ),
+        (
+            "slack",
+            vcall(
+                "POST",
+                "/api/chat.postMessage",
+                "",
+                bearer,
+                json!({"channel": "C1", "text": "Hello"}),
+            ),
+            vcall(
+                "POST",
+                "/api/chat.postMessage",
+                "",
+                bearer,
+                json!({"channel": "C1", "message": "Hello"}),
+            ),
+            vcall(
+                "POST",
+                "/api/chat.postMessage",
+                "",
+                bearer,
+                json!({"channel": "C1", "text": 5}),
+            ),
+        ),
+        (
+            "jira",
+            vcall(
+                "GET",
+                "/rest/api/3/search",
+                "jql=project%3DPROJ&maxResults=100&fields=summary",
+                bearer,
+                Value::Null,
+            ),
+            vcall(
+                "GET",
+                "/rest/api/3/search",
+                "query=project%3DPROJ",
+                bearer,
+                Value::Null,
+            ),
+            vcall(
+                "GET",
+                "/rest/api/3/search",
+                "jql=project%3DPROJ&maxResults=many",
+                bearer,
+                Value::Null,
+            ),
+        ),
+        (
+            "asana",
+            vcall(
+                "GET",
+                "/api/1.0/projects",
+                "workspace=W1&opt_fields=name%2Cnotes",
+                bearer,
+                Value::Null,
+            ),
+            vcall(
+                "GET",
+                "/api/1.0/projects",
+                "workspace=W1&fields=name",
+                bearer,
+                Value::Null,
+            ),
+            vcall(
+                "GET",
+                "/api/1.0/projects",
+                "workspace=W1&limit=ten",
+                bearer,
+                Value::Null,
+            ),
+        ),
+        (
+            "trello",
+            vcall(
+                "POST",
+                "/1/cards",
+                "key=K&token=T",
+                "",
+                json!({"name": "Card", "desc": "", "idList": "L1"}),
+            ),
+            vcall(
+                "POST",
+                "/1/cards",
+                "key=K&token=T",
+                "",
+                json!({"name": "Card", "desc": ""}),
+            ),
+            vcall(
+                "POST",
+                "/1/cards",
+                "key=K&token=T",
+                "",
+                json!({"name": 5, "desc": "", "idList": "L1"}),
+            ),
+        ),
+        (
+            "github",
+            vcall(
+                "GET",
+                "/repos/octo/repo1/issues",
+                "state=open&per_page=100",
+                "token ghp_test",
+                Value::Null,
+            ),
+            vcall(
+                "GET",
+                "/repos/octo/repo1/issues",
+                "status=open",
+                "token ghp_test",
+                Value::Null,
+            ),
+            vcall(
+                "GET",
+                "/repos/octo/repo1/issues",
+                "state=open&per_page=500",
+                "token ghp_test",
+                Value::Null,
+            ),
+        ),
+        (
+            "gitlab",
+            vcall(
+                "GET",
+                "/api/v4/projects/10/issues",
+                "state=opened&per_page=100",
+                bearer,
+                Value::Null,
+            ),
+            vcall(
+                "GET",
+                "/api/v4/projects/10/issues",
+                "state=bad",
+                bearer,
+                Value::Null,
+            ),
+            vcall(
+                "GET",
+                "/api/v4/projects/10/issues",
+                "state=opened&per_page=200",
+                bearer,
+                Value::Null,
+            ),
+        ),
+        (
+            "gmail",
+            vcall(
+                "GET",
+                "/gmail/v1/users/me/threads/T1",
+                "format=metadata&metadataHeaders=From",
+                bearer,
+                Value::Null,
+            ),
+            vcall(
+                "GET",
+                "/gmail/v1/users/me/threads/T1",
+                "format=raw",
+                bearer,
+                Value::Null,
+            ),
+            vcall(
+                "GET",
+                "/gmail/v1/users/me/threads",
+                "maxResults=many",
+                bearer,
+                Value::Null,
+            ),
+        ),
+        (
+            "outlook_email",
+            vcall(
+                "GET",
+                "/v1.0/me/messages",
+                "%24top=25&%24select=id%2Csubject",
+                bearer,
+                Value::Null,
+            ),
+            vcall("GET", "/v1.0/me/messages", "%24bad=25", bearer, Value::Null),
+            vcall(
+                "GET",
+                "/v1.0/me/messages",
+                "%24top=many",
+                bearer,
+                Value::Null,
+            ),
+        ),
+        (
+            "linear",
+            vcall(
+                "POST",
+                "/graphql",
+                "",
+                "lin_key",
+                json!({"query": "{ viewer { id } }", "variables": {}}),
+            ),
+            vcall(
+                "POST",
+                "/graphql",
+                "",
+                "lin_key",
+                json!({"query": "{ viewer { id } }", "extra": 1}),
+            ),
+            vcall("POST", "/graphql", "", "lin_key", json!({"query": 5})),
+        ),
+        (
+            "microsoft_teams",
+            vcall(
+                "GET",
+                "/v1/.well-known/openidconfiguration",
+                "",
+                "",
+                Value::Null,
+            ),
+            vcall(
+                "POST",
+                "/v1/.well-known/openidconfiguration",
+                "",
+                "",
+                json!({}),
+            ),
+            vcall(
+                "GET",
+                "/v1.0/me/joinedTeams",
+                "%24top=1",
+                bearer,
+                Value::Null,
+            ),
+        ),
+        (
+            "activitywatch",
+            vcall(
+                "GET",
+                "/api/0/buckets/aw-watcher-window_host/events",
+                "start=2026-03-01T00%3A00%3A00Z&end=2026-03-02T00%3A00%3A00Z&limit=5000",
+                "",
+                Value::Null,
+            ),
+            vcall(
+                "GET",
+                "/api/0/buckets/aw-watcher-window_host/events",
+                "start=2026-03-01&unknown=1",
+                "",
+                Value::Null,
+            ),
+            vcall(
+                "GET",
+                "/api/0/buckets/aw-watcher-window_host/events",
+                "limit=many",
+                "",
+                Value::Null,
+            ),
+        ),
+        (
+            "zapier_hook",
+            vcall(
+                "POST",
+                "/zapier-hook/abc",
+                "",
+                "",
+                json!({"id": 1, "invoice_number": "INV-1"}),
+            ),
+            vcall(
+                "POST",
+                "/zapier-hook/abc",
+                "",
+                "",
+                json!({"invoice_number": "INV-1"}),
+            ),
+            vcall("POST", "/zapier-hook/abc", "", "", json!({"id": "one"})),
+        ),
+    ];
+    for (service, valid, wrong_name, wrong_type) in cases {
+        assert!(
+            validate(&valid).is_ok(),
+            "{service} valid call was refused: {:?}",
+            validate(&valid)
+        );
+        assert!(
+            validate(&wrong_name).is_err(),
+            "{service} accepted a wrong field name"
+        );
+        assert!(
+            validate(&wrong_type).is_err(),
+            "{service} accepted a wrong field type"
+        );
+    }
 }

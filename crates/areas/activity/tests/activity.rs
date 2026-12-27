@@ -453,3 +453,100 @@ async fn a_wrong_input_is_refused() {
         403
     );
 }
+
+#[tokio::test]
+async fn pending_activities_are_owned_and_reviewed_through_the_store() {
+    let app = app().await;
+    let ann = app.member().await;
+    let bob = app.member().await;
+    let admin = app.admin().await;
+    let ann_id = ann.user_id;
+    let start = twb_core::Instant::parse("2026-03-04T09:00:00Z").expect("instant");
+    let queued = app
+        .write(move |tx| {
+            let first = twb_activity::store::queue_pending(
+                tx,
+                twb_activity::store::NewPendingActivity {
+                    user_id: ann_id,
+                    aw_bucket: Some("aw-watcher-window_host".to_owned()),
+                    app_name: Some("Editor".to_owned()),
+                    title: Some("main.rs".to_owned()),
+                    url: None,
+                    started_at: start,
+                    duration_seconds: 600,
+                    matched_rule_id: None,
+                    suggested_project_id: None,
+                    suggested_task_id: None,
+                    suggested_billable: true,
+                    external_uid: Some("uid-1".to_owned()),
+                    notes: None,
+                },
+            )?;
+            let duplicate = twb_activity::store::queue_pending(
+                tx,
+                twb_activity::store::NewPendingActivity {
+                    user_id: ann_id,
+                    aw_bucket: Some("aw-watcher-window_host".to_owned()),
+                    app_name: Some("Editor".to_owned()),
+                    title: Some("main.rs".to_owned()),
+                    url: None,
+                    started_at: start,
+                    duration_seconds: 600,
+                    matched_rule_id: None,
+                    suggested_project_id: None,
+                    suggested_task_id: None,
+                    suggested_billable: true,
+                    external_uid: Some("uid-1".to_owned()),
+                    notes: None,
+                },
+            )?;
+            Ok((first, duplicate))
+        })
+        .await;
+    assert_eq!(queued, (true, false));
+    let inbox = app
+        .read(move |r| twb_activity::store::pending_inbox(r, ann_id))
+        .await;
+    assert_eq!(inbox.len(), 1);
+    let pending_id = inbox[0].id;
+    let owner = app
+        .read(move |r| twb_core::User::load(r, ann_id))
+        .await
+        .expect("user");
+    let stranger = app
+        .read(move |r| twb_core::User::load(r, bob.user_id))
+        .await
+        .expect("user");
+    let refused = app
+        .app
+        .write(move |tx| {
+            twb_activity::store::set_pending_status(tx, &stranger, pending_id, "approved")
+        })
+        .await;
+    assert!(refused.is_err());
+    let owner_for_approve = owner.clone();
+    let approved = app
+        .app
+        .write(move |tx| {
+            twb_activity::store::set_pending_status(tx, &owner_for_approve, pending_id, "approved")
+        })
+        .await
+        .expect("approved");
+    assert_eq!(approved.status, "approved");
+    let again = app
+        .app
+        .write(move |tx| {
+            twb_activity::store::set_pending_status(tx, &owner, pending_id, "discarded")
+        })
+        .await;
+    assert!(again.is_err());
+    let admin_user = app
+        .read(move |r| twb_core::User::load(r, admin.user_id))
+        .await
+        .expect("user");
+    let _ = admin_user;
+    app.app
+        .write(move |tx| twb_activity::store::clear_pending_rule(tx, 99))
+        .await
+        .expect("clear");
+}

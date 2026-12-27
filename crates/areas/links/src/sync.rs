@@ -1463,6 +1463,7 @@ async fn xero(
             .read(move |r| expense_ids(r, since, approved_only))
             .await
             .unwrap_or_default();
+        let mut xero_user: Option<String> = None;
         for id in ids {
             let expense = match app.read(move |r| load_expense(r, id)).await {
                 Ok(Some(e)) => e,
@@ -1479,13 +1480,45 @@ async fn xero(
                 synced += 1;
                 continue;
             }
+            if xero_user.is_none() {
+                let configured = text(config, "xero_user_id");
+                xero_user = Some(if configured.is_empty() {
+                    match providers::api_json(
+                        app,
+                        "GET",
+                        "https://api.xero.com/api.xro/2.0/Users",
+                        &token,
+                        None,
+                        Some(("Xero-tenant-id", &tenant)),
+                    )
+                    .await
+                    {
+                        Ok(data) => data
+                            .pointer("/Users/0/UserID")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_owned(),
+                        Err(e) => {
+                            errors.push(format!("Xero user for expense claims: {}", e.message));
+                            String::new()
+                        }
+                    }
+                } else {
+                    configured
+                });
+            }
+            let Some(user_id) = xero_user.as_deref().filter(|s| !s.is_empty()) else {
+                errors.push("Xero user for expense claims was not found".to_owned());
+                break;
+            };
             let mut account_code = default_account.clone();
             if let Some(category) = &expense.category
                 && let Some(mapped) = account_mappings.get(category)
             {
                 account_code = mapped.clone();
             }
-            let payload = json!({"ExpenseClaims": [{
+            // Xero makes an expense claim from a DRAFT receipt and the user's claim.
+            let receipt_payload = json!({"Receipts": [{
                 "Date": expense.expense_date.to_string(),
                 "Contact": {"Name": expense.vendor.clone().unwrap_or_else(|| "Unknown".to_owned())},
                 "LineItems": [{
@@ -1495,13 +1528,46 @@ async fn xero(
                     "LineAmount": expense.amount,
                     "AccountCode": account_code,
                 }],
+                "User": {"UserID": user_id},
+            }]});
+            let receipt_id = match providers::api_json(
+                app,
+                "PUT",
+                "https://api.xero.com/api.xro/2.0/Receipts",
+                &token,
+                Some(&receipt_payload),
+                Some(("Xero-tenant-id", &tenant)),
+            )
+            .await
+            {
+                Ok(data) => data
+                    .pointer("/Receipts/0/ReceiptID")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+                Err(e) => {
+                    errors.push(format!(
+                        "Error syncing expense {}: {}",
+                        expense.id, e.message
+                    ));
+                    record_error(app, "xero", "expense", Some(expense.id), &e.message).await;
+                    continue;
+                }
+            };
+            let Some(receipt_id) = receipt_id else {
+                errors.push(format!("Xero receipt for expense {} has no id", expense.id));
+                continue;
+            };
+            let claim_payload = json!({"ExpenseClaims": [{
+                "Status": "SUBMITTED",
+                "User": {"UserID": user_id},
+                "Receipts": [{"ReceiptID": receipt_id}],
             }]});
             match providers::api_json(
                 app,
-                "POST",
+                "PUT",
                 "https://api.xero.com/api.xro/2.0/ExpenseClaims",
                 &token,
-                Some(&payload),
+                Some(&claim_payload),
                 Some(("Xero-tenant-id", &tenant)),
             )
             .await
@@ -1611,26 +1677,143 @@ async fn xero(
 
 // ---------------------------------------------------------------------------- Sage
 
+fn sage_items(data: &Value) -> Vec<Value> {
+    if let Some(list) = data.as_array() {
+        return list.clone();
+    }
+    data.get("$items")
+        .or_else(|| data.get("items"))
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default()
+}
+
 async fn sage(app: &App, integration: &Integration, creds: Option<&Credentials>) -> SyncResult {
     let token = match providers::access_token(app, integration, creds).await {
         Ok(t) => t,
         Err(e) => return SyncResult::failed(e.message),
     };
+    // The documented sales invoice needs a sales ledger account on every line.
+    let mut sales_ledger = text(&integration.config, "sales_ledger_account_id");
+    if sales_ledger.is_empty() {
+        let url = "https://api.accounting.sage.com/v3.1/ledger_accounts?visible_in=sales&items_per_page=25";
+        match providers::api_json(app, "GET", url, &token, None, None).await {
+            Ok(data) => {
+                sales_ledger = sage_items(&data)
+                    .first()
+                    .and_then(|v| providers::json_text(v, "id"))
+                    .unwrap_or_default();
+            }
+            Err(e) => return SyncResult::failed(format!("Sales ledger account: {}", e.message)),
+        }
+    }
+    if sales_ledger.is_empty() {
+        return SyncResult::failed("No sales ledger account found in Sage");
+    }
+    let mut contact_mappings = config_map(&integration.config, "contact_mappings");
     let ids = app
         .read(|r| invoice_ids(r, Instant::from_unix(0)))
         .await
         .unwrap_or_default();
     let mut synced = 0i64;
     let mut errors: Vec<String> = Vec::new();
-    for (index, id) in ids.into_iter().take(50).enumerate() {
+    for id in ids.into_iter().take(50) {
         let invoice = match app.read(move |r| load_invoice(r, id)).await {
             Ok(Some(inv)) => inv,
             _ => continue,
         };
+        let existing = app
+            .read({
+                let meta = invoice.meta.clone();
+                move |r| object_ref(r, "sage", "invoice", id, meta.as_deref(), "invoice_id")
+            })
+            .await
+            .unwrap_or(None);
+        if existing.is_some() {
+            continue;
+        }
+        let client_key = invoice.client_id.to_string();
+        let mut contact_id = contact_mappings.get(&client_key).cloned();
+        if contact_id.is_none() {
+            let search_url = format!(
+                "https://api.accounting.sage.com/v3.1/contacts?search={}&contact_type_id=CUSTOMER&items_per_page=25",
+                providers::url_encode(&invoice.client_name)
+            );
+            if let Ok(data) = providers::api_json(app, "GET", &search_url, &token, None, None).await
+            {
+                let wanted = invoice.client_name.trim().to_ascii_lowercase();
+                for item in sage_items(&data) {
+                    let name = item
+                        .get("displayed_as")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .trim()
+                        .to_ascii_lowercase();
+                    if name == wanted
+                        && let Some(found) = providers::json_text(&item, "id")
+                    {
+                        contact_id = Some(found);
+                        break;
+                    }
+                }
+            }
+        }
+        if contact_id.is_none() {
+            let payload = json!({"contact": {
+                "name": invoice.client_name,
+                "contact_type_ids": ["CUSTOMER"],
+            }});
+            match providers::api_json(
+                app,
+                "POST",
+                "https://api.accounting.sage.com/v3.1/contacts",
+                &token,
+                Some(&payload),
+                None,
+            )
+            .await
+            {
+                Ok(data) => {
+                    contact_id = data
+                        .get("id")
+                        .or_else(|| data.pointer("/contact/id"))
+                        .and_then(Value::as_str)
+                        .map(str::to_owned);
+                }
+                Err(e) => {
+                    errors.push(format!(
+                        "Contact for {}: {}",
+                        invoice.client_name, e.message
+                    ));
+                    continue;
+                }
+            }
+        }
+        let Some(contact_id) = contact_id else {
+            errors.push(format!(
+                "Contact for {} was not found or made",
+                invoice.client_name
+            ));
+            continue;
+        };
+        if !contact_mappings.contains_key(&client_key) {
+            contact_mappings.insert(client_key.clone(), contact_id.clone());
+            let _ = save_mapping(
+                app,
+                integration,
+                "contact_mappings",
+                &client_key,
+                Value::String(contact_id.clone()),
+            )
+            .await;
+        }
         let lines: Vec<Value> = if invoice.items.is_empty() {
-            vec![
-                json!({"description": "Invoice total", "quantity": 1, "unit_price": invoice.total_amount}),
-            ]
+            vec![json!({
+                "description": "Invoice total",
+                "ledger_account_id": sales_ledger,
+                "unit_price": invoice.total_amount,
+                "quantity": 1,
+            })]
         } else {
             invoice
                 .items
@@ -1638,21 +1821,21 @@ async fn sage(app: &App, integration: &Integration, creds: Option<&Credentials>)
                 .map(|i| {
                     json!({
                         "description": if i.description.is_empty() { "Service" } else { &i.description },
-                        "quantity": i.quantity,
+                        "ledger_account_id": sales_ledger,
                         "unit_price": i.unit_price,
+                        "quantity": i.quantity,
                     })
                 })
                 .collect()
         };
         let payload = json!({"sales_invoice": {
-            "reference": invoice.invoice_number,
+            "contact_id": contact_id,
             "date": invoice.issue_date.to_string(),
             "due_date": invoice.due_date.to_string(),
-            "contact_name": invoice.client_name,
+            "reference": invoice.invoice_number,
             "notes": invoice.notes.clone().unwrap_or_default(),
             "invoice_lines": lines,
         }});
-        let _ = index;
         match providers::api_json(
             app,
             "POST",
@@ -1663,7 +1846,19 @@ async fn sage(app: &App, integration: &Integration, creds: Option<&Credentials>)
         )
         .await
         {
-            Ok(_) => synced += 1,
+            Ok(data) => {
+                if let Some(ext) = data
+                    .get("id")
+                    .or_else(|| data.pointer("/sales_invoice/id"))
+                    .and_then(Value::as_str)
+                {
+                    let ext = ext.to_owned();
+                    let _ = app
+                        .write(move |tx| save_object_ref(tx, "sage", "invoice", id, &ext))
+                        .await;
+                }
+                synced += 1;
+            }
             Err(e) => errors.push(format!("{}: {}", invoice.invoice_number, e.message)),
         }
     }

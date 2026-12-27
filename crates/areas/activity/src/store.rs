@@ -8,7 +8,7 @@ use serde_json::Value;
 use ts_rs::TS;
 use twb_core::rusqlite::types::Value as Sql;
 use twb_core::rusqlite::{OptionalExtension, Row, params_from_iter};
-use twb_core::{Error, Instant, Reader, Result, User};
+use twb_core::{Change, Error, Instant, Reader, Result, Tx, User};
 
 /// One row of the activity feed, as old `Activity.to_dict`.
 #[derive(Debug, Clone, Serialize, TS)]
@@ -511,4 +511,173 @@ pub fn audit_choices(r: &Reader) -> Result<AuditChoices> {
         users,
         entity_ids,
     })
+}
+
+// ---------------------------------------------------------------------------- pending activities
+
+/// One activity from ActivityWatch that waits for review, as the old `PendingActivity.to_dict`.
+#[derive(Debug, Clone, Serialize, TS)]
+pub struct PendingActivity {
+    pub id: i64,
+    pub user_id: i64,
+    pub aw_bucket: Option<String>,
+    pub app_name: Option<String>,
+    pub title: Option<String>,
+    pub url: Option<String>,
+    pub started_at: Instant,
+    pub duration_seconds: i64,
+    pub matched_rule_id: Option<i64>,
+    pub suggested_project_id: Option<i64>,
+    pub suggested_task_id: Option<i64>,
+    pub suggested_billable: bool,
+    pub external_uid: Option<String>,
+    pub status: String,
+    pub notes: Option<String>,
+    pub created_at: Instant,
+}
+
+/// A new row for the review queue. With `external_uid` set, the same person gets one row only.
+#[derive(Debug, Clone)]
+pub struct NewPendingActivity {
+    pub user_id: i64,
+    pub aw_bucket: Option<String>,
+    pub app_name: Option<String>,
+    pub title: Option<String>,
+    pub url: Option<String>,
+    pub started_at: Instant,
+    pub duration_seconds: i64,
+    pub matched_rule_id: Option<i64>,
+    pub suggested_project_id: Option<i64>,
+    pub suggested_task_id: Option<i64>,
+    pub suggested_billable: bool,
+    pub external_uid: Option<String>,
+    pub notes: Option<String>,
+}
+
+const PENDING_COLUMNS: &str = "id, user_id, aw_bucket, app_name, title, url, started_at, duration_seconds,
+    matched_rule_id, suggested_project_id, suggested_task_id, suggested_billable, external_uid, status,
+    notes, created_at";
+
+fn pending_from_row(x: &Row) -> twb_core::rusqlite::Result<PendingActivity> {
+    Ok(PendingActivity {
+        id: x.get(0)?,
+        user_id: x.get(1)?,
+        aw_bucket: x.get(2)?,
+        app_name: x.get(3)?,
+        title: x.get(4)?,
+        url: x.get(5)?,
+        started_at: x.get(6)?,
+        duration_seconds: x.get(7)?,
+        matched_rule_id: x.get(8)?,
+        suggested_project_id: x.get(9)?,
+        suggested_task_id: x.get(10)?,
+        suggested_billable: x.get(11)?,
+        external_uid: x.get(12)?,
+        status: x.get(13)?,
+        notes: x.get(14)?,
+        created_at: x.get(15)?,
+    })
+}
+
+/// The waiting activities of one person, newest first, at most 200.
+pub fn pending_inbox(r: &Reader, user_id: i64) -> Result<Vec<PendingActivity>> {
+    let mut q = r.prepare(&format!(
+        "SELECT {PENDING_COLUMNS} FROM pending_activities
+         WHERE user_id = ?1 AND status = 'pending' ORDER BY started_at DESC, id DESC LIMIT 200"
+    ))?;
+    let rows = q.query_map([user_id], pending_from_row)?;
+    Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+}
+
+/// One row of the review queue, by id.
+pub fn find_pending(r: &Reader, id: i64) -> Result<Option<PendingActivity>> {
+    Ok(r.query_row(
+        &format!("SELECT {PENDING_COLUMNS} FROM pending_activities WHERE id = ?1"),
+        [id],
+        pending_from_row,
+    )
+    .optional()?)
+}
+
+/// Adds a row to the review queue. Returns false when the same person already has a row with this
+/// `external_uid`.
+pub fn queue_pending(tx: &Tx, new: NewPendingActivity) -> Result<bool> {
+    if let Some(uid) = new.external_uid.as_deref() {
+        let existing: Option<i64> = tx
+            .query_row(
+                "SELECT id FROM pending_activities WHERE user_id = ?1 AND external_uid = ?2",
+                twb_core::rusqlite::params![new.user_id, uid],
+                |x| x.get(0),
+            )
+            .optional()?;
+        if existing.is_some() {
+            return Ok(false);
+        }
+    }
+    let now = tx.now();
+    tx.execute(
+        "INSERT INTO pending_activities (user_id, aw_bucket, app_name, title, url, started_at,
+             duration_seconds, matched_rule_id, suggested_project_id, suggested_task_id,
+             suggested_billable, external_uid, status, notes, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 'pending', ?13, ?14)",
+        twb_core::rusqlite::params![
+            new.user_id,
+            new.aw_bucket,
+            new.app_name,
+            new.title,
+            new.url,
+            new.started_at,
+            new.duration_seconds,
+            new.matched_rule_id,
+            new.suggested_project_id,
+            new.suggested_task_id,
+            new.suggested_billable,
+            new.external_uid,
+            new.notes,
+            now
+        ],
+    )?;
+    Ok(true)
+}
+
+/// Clears the rule of every waiting row that points at this rule, before the rule is deleted.
+pub fn clear_pending_rule(tx: &Tx, rule_id: i64) -> Result<()> {
+    tx.execute(
+        "UPDATE pending_activities SET matched_rule_id = NULL WHERE matched_rule_id = ?1",
+        [rule_id],
+    )?;
+    Ok(())
+}
+
+/// Marks one waiting row approved or discarded, with a log entry. Only the owner or an admin may.
+pub fn set_pending_status(tx: &Tx, user: &User, id: i64, status: &str) -> Result<PendingActivity> {
+    if !matches!(status, "approved" | "discarded") {
+        return Err(Error::internal("unknown pending activity status"));
+    }
+    let item = find_pending(tx, id)?.ok_or_else(|| Error::not_found("Activity not found"))?;
+    if item.user_id != user.id && !user.is_admin {
+        return Err(Error::not_found("Activity not found"));
+    }
+    if item.status != "pending" {
+        return Err(Error::conflict(
+            "This activity is no longer waiting for review.",
+        ));
+    }
+    tx.execute(
+        "UPDATE pending_activities SET status = ?2 WHERE id = ?1",
+        twb_core::rusqlite::params![id, status],
+    )?;
+    let updated = find_pending(tx, id)?.ok_or_else(|| Error::internal("activity vanished"))?;
+    tx.log(
+        Change::updated(
+            "pending_activity",
+            id,
+            item.app_name
+                .clone()
+                .unwrap_or_else(|| "Activity".to_owned()),
+        )
+        .before(&item)
+        .after(&updated),
+    )?;
+    Ok(updated)
 }

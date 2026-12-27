@@ -9,11 +9,11 @@ import type {
   IntegrationSyncError,
   PayrollSyncLog,
   PayrollTemplate,
-  PendingActivity,
   ProviderSummary,
   SyncResult,
   TestResult,
 } from "./types/index.ts";
+import type { PendingActivity } from "../activity/types/index.ts";
 
 const T0 = "2026-03-01T08:00:00Z";
 

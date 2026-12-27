@@ -489,6 +489,15 @@ pub async fn post_daily_summaries(app: App) -> Result<()> {
         let hours = twb_core::Dec4::hours_from_seconds(seconds)
             .map(|h| h.round_to(2).unwrap_or(h).to_string())
             .unwrap_or_else(|_| "0".to_owned());
+        let today_text = today.to_string();
+        if integration
+            .config
+            .get("last_daily_summary_date")
+            .and_then(Value::as_str)
+            == Some(today_text.as_str())
+        {
+            continue;
+        }
         let text = format!(
             ":bar_chart: *Daily summary for {}*\n*Hours logged:* {}h across {} projects\nHave a great evening!",
             user.display_name(),
@@ -501,7 +510,27 @@ pub async fn post_daily_summaries(app: App) -> Result<()> {
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_owned();
-        let _ = post_message(&app, &integration, &channel, &text).await;
+        if post_message(&app, &integration, &channel, &text)
+            .await
+            .unwrap_or(false)
+        {
+            let id = integration.id;
+            let _ = app
+                .write(move |tx| {
+                    let Some(current) = store::find_opened(tx, id)? else {
+                        return Ok(());
+                    };
+                    let mut cfg = current.config.clone();
+                    if let Some(map) = cfg.as_object_mut() {
+                        map.insert(
+                            "last_daily_summary_date".to_owned(),
+                            Value::String(today_text.clone()),
+                        );
+                    }
+                    store::save_config(tx, id, &cfg)
+                })
+                .await;
+        }
     }
     Ok(())
 }

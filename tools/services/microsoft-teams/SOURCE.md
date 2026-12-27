@@ -8,18 +8,18 @@
 
 ## API version and addresses
 
-Microsoft Graph v1.0 (`https://graph.microsoft.com/v1.0`), Microsoft identity platform v2.0 (`https://login.microsoftonline.com/{tenant}/oauth2/v2.0/authorize|token`), Bot Framework activity replies.
+Microsoft Graph v1.0 (`https://graph.microsoft.com/v1.0`), Microsoft identity platform v2.0 (`https://login.microsoftonline.com/{tenant}/oauth2/v2.0/authorize|token`), Bot Framework activity replies, Bot Framework OpenID metadata `https://login.botframework.com/v1/.well-known/openidconfiguration` and its `jwks_uri` `https://login.botframework.com/v1/.well-known/keys`.
 
 ## What we use
 
 - Authorize scopes `ChannelMessage.Send Chat.ReadWrite offline_access User.Read`; tenant from `microsoft_teams_tenant_id` or `common`; exchange and refresh with form body; `/me` fills user info and tests the connection.
 - `GET /v1.0/me/joinedTeams` for sync; `POST /v1.0/teams/{team}/channels/{channel}/messages` for a channel message.
-- The bot route receives Bot Framework activities at `/api/integrations/teams/bot/messages`: message activities only, conversation rate limit 20 per minute, text commands start, stop, status, today after removing `<at>` mentions and a leading `/tt`. Replies are `{type: message, text, attachments: [AdaptiveCard]}`.
+- The bot route receives Bot Framework activities at `/api/integrations/teams/bot/messages`: it checks every call before doing anything else. The bearer token must be a JWT with header `alg: RS256` and a `kid`; the key is taken from the OpenID key document fetched through `core::http`. Keys are cached for 24 hours, and fetched again when a token names a key id that is not in the cache. The checks are: signature with that RSA key, issuer `https://api.botframework.com`, audience equal to the Microsoft Teams app id (office setting `microsoft_teams_client_id`), `exp`/`nbf` with a five-minute clock skew, and the token `serviceUrl` claim equal to the activity root `serviceUrl`. A request that fails any check, or when the app id is not configured, or when the key document cannot be read, is refused with 401. Message activities then get conversation rate limit 20 per minute and commands start, stop, status, today after removing `<at>` mentions and a leading `/tt`; replies are `{type: message, text, attachments: [AdaptiveCard]}`.
 
 ## Limits and error replies
 
-401 renews the token once; 403 missing consent; 404 missing team; 429 with Retry-After; 5xx retry. Bot Framework requires a valid bearer JWT; the old program fell back to a presence check when its JWT library or key set was unavailable, and this build keeps that fallback (documented as a doubt below).
+401 renews the OAuth token once; 403 missing consent; 404 missing team; 429 with Retry-After; 5xx retry. Bot Framework key documents may be cached but must be refreshed at least once a day; we also refresh on an unknown `kid`. Bad or unverifiable bot tokens get 401 `{"type":"message","text":"Unauthorized"}`. Activities that are not messages get 200 `{}`.
 
 ## Where the docs leave a doubt
 
-Full RS256 validation of Bot Framework JWTs against `https://login.botframework.com/v1/.well-known/keys.json` was not built; only a non-empty Bearer token is required (the old Python code had the same soft fallback when its JWT client was missing). This is listed in the report as NOT DONE for full verification.
+The docs mention optional channel `endorsements` on keys; the brief lists signature, issuer, audience, service address and time, so endorsements are not checked. The Bot Framework Emulator has a second signing path (MSA keys); it is not accepted here. The app id is read from the office setting `microsoft_teams_client_id` only.
