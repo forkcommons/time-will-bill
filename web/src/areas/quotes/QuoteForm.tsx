@@ -291,8 +291,8 @@ export function QuoteForm({ mode, quote }: { mode: "create" | "edit"; quote?: Qu
                       <td data-label={t("Price")} className="end"><Money value={Number(line.unit_price) || 0} currency={mode === "edit" ? quote?.currency_code : undefined} /></td>
                       <td data-label={t("Actions")}>
                         <Row>
-                          <Button small disabled={position === 0} onClick={() => move(index, -1)}>{t("Move up")}</Button>
-                          <Button small disabled={position === rows.length - 1} onClick={() => move(index, 1)}>{t("Move down")}</Button>
+                          <Button small disabled={position === 0} title={position === 0 ? t("This is the first line") : undefined} onClick={() => move(index, -1)}>{t("Move up")}</Button>
+                          <Button small disabled={position === rows.length - 1} title={position === rows.length - 1 ? t("This is the last line") : undefined} onClick={() => move(index, 1)}>{t("Move down")}</Button>
                           <Button small onClick={() => setEditing({ kind, index })}>{t("Edit")}</Button>
                           <Button small variant="danger" onClick={() => remove(index)}>{t("Remove")}</Button>
                         </Row>

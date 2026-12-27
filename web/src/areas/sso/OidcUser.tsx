@@ -39,7 +39,7 @@ export default function OidcUserPage() {
         back={{ to: "/admin/sso/oidc", label: t("OpenID Connect") }}
         actions={
           <>
-            <LinkButton to={`/admin/users/${user.id}/edit`}>{t("Edit user")}</LinkButton>
+            <LinkButton to={`/admin/users/${user.id}`}>{t("Edit user")}</LinkButton>
             <LinkButton to="/admin/users">{t("View all users")}</LinkButton>
           </>
         }

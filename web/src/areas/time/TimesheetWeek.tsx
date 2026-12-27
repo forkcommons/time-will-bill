@@ -349,8 +349,8 @@ export default function TimesheetWeekPage() {
                   {(tasks.data?.tasks ?? []).map((task) => <option key={task.id} value={task.id}>{task.name}</option>)}
                 </select>
               </label>
-              <Button small disabled={!addProject} onClick={() => setNewTaskOpen(true)}>{t("+ New task")}</Button>
-              <Button variant="primary" disabled={!addProject} onClick={addRow}>{t("Add row")}</Button>
+              <Button small disabled={!addProject} title={addProject ? undefined : t("Choose a project first")} onClick={() => setNewTaskOpen(true)}>{t("+ New task")}</Button>
+              <Button variant="primary" disabled={!addProject} title={addProject ? undefined : t("Choose a project first")} onClick={addRow}>{t("Add row")}</Button>
               <Button onClick={() => setAdding(false)}>{t("Cancel")}</Button>
             </Row>
           )}

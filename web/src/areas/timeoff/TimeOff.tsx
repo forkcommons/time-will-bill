@@ -163,7 +163,7 @@ export default function TimeOff() {
             { id: "leave_type", label: t("Type"), sort: true, render: (r) => <span data-raw="">{r.leave_type ?? "—"}</span> },
             { id: "user_name", label: t("Person"), render: (r) => <span data-raw="">{r.user_name ?? "—"}</span> },
             {
-              id: "dates",
+              id: "start_date",
               label: t("Dates"),
               sort: true,
               render: (r) => (

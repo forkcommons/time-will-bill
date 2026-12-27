@@ -326,7 +326,7 @@ export default function TimesheetDayPage() {
             </select>
           </label>
           <div>
-            <Button small disabled={!projectId} onClick={() => setNewTaskOpen(true)}>{t("+ New task")}</Button>
+            <Button small disabled={!projectId} title={projectId ? undefined : t("Choose a project first")} onClick={() => setNewTaskOpen(true)}>{t("+ New task")}</Button>
           </div>
           <label className="field">
             <span>{t("Notes")}</span>

@@ -42,6 +42,8 @@ failures.push = (line) => {
   return report(line);
 };
 const skippedButtons = [];
+const closedPages = [];
+const quietButtons = [];
 // The menu and top bar are the same on every page: each of their buttons is clicked once per person.
 const clickedFrame = new Set();
 const browser = await chromium.launch();
@@ -166,13 +168,14 @@ function linkChecker(context) {
 
 // Buttons that delete, send, save or end the session are listed, not clicked.
 const SKIP_BUTTON =
-  /\b(delete|remove|erase|clear|purge|send|resend|email|submit|save|test|sync|connect|check for|approve|reject|accept|decline|void|archive|deactivate|revoke|reset|restore|pay|reissue|write off|sign out|log out|see as|stop seeing)\b|\bcancel\b \S/i;
+  /\b(delete|remove|erase|clear|purge|send|resend|email|submit|save|test|sync|connect|check for|approve|reject|accept|decline|void|archive|deactivate|revoke|reset|restore|pay|reissue|write off|sign out|log out|see as|stop seeing|activate|complete|reopen|lock|receive|received)\b|\bon hold\b|\bclose \w|\bcancel\b \S/i;
 
 /** Reads what a click could change: the address, the document and the look. */
 const snapshot = (page) =>
   page.evaluate(() => ({
     href: location.href,
     dom: document.documentElement.getAttribute("data-theme") + document.body.innerHTML,
+    form: [...document.querySelectorAll("input, select, textarea")].map((el) => `${el.value}|${el.checked}`).join(","),
     dialogs: [...document.querySelectorAll("[role=dialog], dialog[open], .overlay")].filter((el) => el.checkVisibility()).length,
     printed: window.twbPrinted ?? 0,
   }));
@@ -221,7 +224,8 @@ async function checkButtons(page, path, way) {
       if (!next.reason && !/^(previous|next|‹|›|←|→|↑|↓|<|>)/i.test(label)) failures.push(`${way} ${path}: button "${label}" is switched off without a reason`);
       continue;
     }
-    if (label === "⠿" || SKIP_BUTTON.test(`${label} ${next.name}`)) {
+    // A module preset (it has a description as its title) switches parts off for the whole office.
+    if (label === "⠿" || (path === "/settings/modules" && next.reason) || SKIP_BUTTON.test(`${label} ${next.name}`)) {
       skippedButtons.push(`${path}: ${label}`);
       continue;
     }
@@ -237,11 +241,23 @@ async function checkButtons(page, path, way) {
     };
     page.on("dialog", native);
     try {
-      await page.locator("button").nth(next.i).click({ timeout: 2500 });
+      await page
+        .locator("button")
+        .nth(next.i)
+        .click({ timeout: 2500 })
+        .catch(async () => {
+          // Something an earlier click left open may lie over it.
+          await page.goto(base + path);
+          await settle(page);
+          await page.locator("button").nth(next.i).click({ timeout: 2500 });
+        });
       await page.waitForTimeout(250);
       const after = await snapshot(page);
-      const changed = effect || after.href !== before.href || after.dom !== before.dom || after.printed !== before.printed;
-      if (!changed && !next.chosen) failures.push(`${way} ${path}: button "${label}" opens nothing`);
+      const changed = effect || after.href !== before.href || after.dom !== before.dom || after.form !== before.form || after.printed !== before.printed;
+      if (!changed && !next.chosen) {
+        if (/^(apply|filter|show|update)\b|^show recent|^enable all/i.test(label)) quietButtons.push(`${path}: ${label}`);
+        else failures.push(`${way} ${path}: button "${label}" opens nothing`);
+      }
       if (after.href !== before.href) {
         await page.goto(base + path);
         await settle(page);
@@ -279,10 +295,11 @@ async function visit(page, path, way, data, opts = {}) {
   const onFailed = (r) => !/ERR_ABORTED/.test(r.failure()?.errorText ?? "") && fail(`request failed: ${r.url()}`);
   const onResponse = async (r) => {
     if (r.status() >= 400) {
-      if (mode === "member" && r.status() === 403) return refused.push(new URL(r.url()).pathname);
+      if (r.url().includes("/api/")) strings(await r.json().catch(() => null), data);
+      if (mode === "member" && (r.status() === 403 || r.status() === 404)) return refused.push(`${r.status()} ${new URL(r.url()).pathname}`);
       const { pathname } = new URL(r.url());
-      if (!expected(r.status(), pathname) && !REFUSED.some(([status, path]) => status === r.status() && path.test(pathname))) {
-        const why = await r.json().then((b) => b?.error, () => "");
+      const why = await r.json().then((b) => b?.error ?? "", () => "");
+      if (!expected(r.status(), pathname) && !REFUSED.some(([status, path, text]) => status === r.status() && path.test(pathname) && (!text || text.test(why)))) {
         return fail(`reply ${r.status()}: ${pathname}${why ? ` (${why})` : ""}`);
       }
       return;
@@ -300,11 +317,11 @@ async function visit(page, path, way, data, opts = {}) {
       const state = await page.evaluate(() => ({
         heading: document.querySelector("h1")?.textContent?.trim() ?? "",
         error: document.querySelector(".error-box[role=alert]")?.textContent?.trim() ?? "",
+        closed: [...document.querySelectorAll("h1")].map((h) => h.textContent.replace(/[⟦⟧]/g, "").trim()).find((h) => h === "No permission" || h === "Not found"),
       }));
       state.heading = plain(state.heading);
-      if (mode === "member" && state.heading !== "No permission") {
-        for (const url of refused) fail(`member: refused with 403 but the page does not say so: ${url}`);
-      }
+      if (state.closed) closedPages.push(`${path}: ${state.closed}`);
+      else if (mode === "member") for (const url of refused) fail(`member: refused but the page does not say so: ${url}`);
       if (!state.heading) fail(`${mode}: the page has no heading`);
       if (state.error) fail(`${mode}: the page says: ${state.error.split("\n")[0]}`);
       if (/^Page not found$/i.test(state.heading)) fail(`${mode}: page not found`);
@@ -429,7 +446,7 @@ async function seed() {
     }
     return { status: () => reply.status(), ok: () => reply.ok(), json: async () => data };
   };
-  office = await makeOffice(call);
+  office = await makeOffice(call, base);
   const areas = only.length ? only : readdirSync("src/areas").sort();
   for (const area of areas) {
     if (!existsSync(`src/areas/${area}/walk.ts`)) continue;
@@ -449,6 +466,15 @@ async function seed() {
 
 // Refusals that a click on the walk's made-up office must get, each with its cause; the screen says why.
 const REFUSED = [
+  // Empty forms and second tries of the walk's own clicks.
+  [409, /^\/api\/v1\/weekly-goals$/, /already exists/],
+  [409, /^\/api\/v1\/focus-sessions\/start$/, /already exists/],
+  [400, /^\/api\/v1\/timer\/(pause|stop)$/, /No active timer/],
+  [409, /^\/api\/v1\/timer\/resume\/\d+$/, /already have an active timer/],
+  [400, /^\/api\/v1\/roles$/, /name is required/],
+  [400, /^\/api\/v1\/timer\/start$/, /project or client must be selected/],
+  [400, /^\/api\/v1\/timesheet\/copy$/, /no entries/],
+  [404, /^\/api\/v1\/client-portal\/survey\/demo-token$/], // no door gives a survey link
   [503, /^\/api\/ai\/context-preview$/], // no AI service is set up
   [502, /^\/api\/v1\/calendar-integrations\/\d+\/certificate$/], // the CalDAV server is made up
   [400, /^\/api\/v1\/calendar-integrations\/ics-file$/], // no file was chosen
@@ -594,6 +620,8 @@ try {
       await walkPaths(clientPaths, way, "client", () => false, way.name === "light");
     }
   }
+  if (closedPages.length) console.log(`Pages that tell the member or client they may not see them, ${new Set(closedPages).size}:\n  ${[...new Set(closedPages)].sort().join("\n  ")}`);
+  if (quietButtons.length) console.log(`Buttons that read the same list again, nothing to see (filter unchanged), ${new Set(quietButtons).size}:\n  ${[...new Set(quietButtons)].sort().join("\n  ")}`);
   console.log(`Walked ${paths.length + (server ? 1 : 0)} pages in ${WAYS.length} ways${server ? "" : ", then as member and as client"}.`);
   if (skippedButtons.length) {
     console.log(`Buttons not clicked (delete or send), ${skippedButtons.length}:`);

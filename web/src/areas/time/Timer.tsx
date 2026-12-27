@@ -345,6 +345,7 @@ export default function TimerPage() {
                   <Button
                     small
                     disabled={!favouriteToAdd}
+                    title={favouriteToAdd ? undefined : t("Choose a project first")}
                     onClick={async () => {
                       try {
                         await api.post("/api/v1/users/me/favorites/projects", { project_id: Number(favouriteToAdd) });

@@ -23,7 +23,6 @@ const ADMIN_REPORT: Need = Need::admin().module("reports").token("read:reports")
 const ANALYTICS: Need = Need::signed_in().module("analytics");
 const ANALYTICS_API: Need = Need::signed_in().module("analytics").token("read:reports");
 const PLAIN: Need = Need::signed_in().module("reports").token("read:reports");
-const PLAIN_SESSION: Need = Need::signed_in().module("reports");
 
 pub fn area() -> Area {
     Area::new("reports")
@@ -363,7 +362,6 @@ pub fn area() -> Area {
                     PLAIN,
                     api::week_comparison,
                 )
-                .get("/reports/comparison", PLAIN_SESSION, api::comparison)
                 .post(
                     "/csp-report",
                     Need::public("browsers post Content-Security-Policy reports without a session"),

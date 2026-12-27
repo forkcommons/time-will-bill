@@ -13,7 +13,7 @@ function reason(body) {
   return [error, fields].filter(Boolean).join(" ");
 }
 
-export async function makeOffice(call) {
+export async function makeOffice(call, base) {
   const failures = [];
   const ids = {};
   const samples = new Map();
@@ -69,6 +69,8 @@ export async function makeOffice(call) {
 
   // All parts of the program on, also those that are off by default: every page gets walked.
   await need(await call("PUT", "/api/v1/admin/modules", { disabled_module_ids: [] }), "modules: switching all on");
+
+  await need(await call("PUT", "/api/v1/settings/office", { app_base_url: base }), "settings: the web address of the program");
 
   // ---------------------------------------------------------------- 1. people
   const me = await need(await get("/api/v1/me"), "people: the signed-in administrator");

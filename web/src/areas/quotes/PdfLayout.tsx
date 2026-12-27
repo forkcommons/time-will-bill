@@ -521,7 +521,7 @@ function Designer({ size, template, onSaved }: { size: string; template: QuotePd
       aria-label={t("Quote PDF Layout")}
       style={{ outline: "none" }}
     >
-      <Card title={t("Elements")} actions={<Row><Button small onClick={removeSelected} disabled={!selected.length}>{t("Delete Selected")}</Button></Row>}>
+      <Card title={t("Elements")} actions={<Row><Button small onClick={removeSelected} disabled={!selected.length} title={selected.length ? undefined : t("Select an element first")}>{t("Delete Selected")}</Button></Row>}>
         <Row>
           {palette().map((part) => (
             <Button key={part.key} small onClick={() => add(part.key)}>{part.label}</Button>
