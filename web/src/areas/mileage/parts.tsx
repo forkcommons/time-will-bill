@@ -58,14 +58,29 @@ export function ChangeStatusDialog({ open, ids, path, onClose, onSubmitted }: {
   onSubmitted: (ids: (string | number)[]) => Promise<unknown> | void;
 }) {
   const submit = async (values: Values) => {
-    await api.post(path, { ids, status: values.status });
+    const rejected = values.status === "rejected";
+    await api.post(path, {
+      ids,
+      status: values.status,
+      ...(rejected ? { rejection_reason: values.rejection_reason } : {}),
+    });
     await onSubmitted(ids);
     onClose();
   };
   return (
     <Dialog open={open} title={t("Change Status")} onClose={onClose}>
       <Form
-        fields={[{ name: "status", label: t("Status"), type: "choice", required: true, options: statuses() }]}
+        fields={[
+          { name: "status", label: t("Status"), type: "choice", required: true, options: statuses() },
+          {
+            name: "rejection_reason",
+            label: t("Reason"),
+            type: "textarea",
+            required: true,
+            showIf: (values) => values.status === "rejected",
+            placeholder: t("Explain why these entries are rejected"),
+          },
+        ]}
         submitLabel={t("Update Status")}
         onCancel={onClose}
         onSubmit={submit}

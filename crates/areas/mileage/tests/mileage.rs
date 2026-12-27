@@ -402,11 +402,16 @@ async fn mileage_editing_bulk_actions_and_delete() {
 
     let second = create_mileage(&ann, mileage_body()).await;
     let bobs = create_mileage(&bob, mileage_body()).await;
+    // Only an admin may approve; the bulk door does what the single door does.
     let bulk = json!({"mileage_ids": [id, second, bobs], "status": "approved"});
-    let reply = ann.post(&format!("{MILEAGE}/bulk-status"), bulk).await;
+    let reply = ann.post(&format!("{MILEAGE}/bulk-status"), bulk.clone()).await;
     assert_eq!(reply.status, 200, "{}", reply.json);
-    assert_eq!(reply.json["updated"], 2);
-    assert_eq!(reply.json["skipped"], 1);
+    assert_eq!(reply.json["updated"], 0);
+    assert_eq!(reply.json["skipped"], 3);
+    let reply = admin.post(&format!("{MILEAGE}/bulk-status"), bulk).await;
+    assert_eq!(reply.status, 200, "{}", reply.json);
+    assert_eq!(reply.json["updated"], 3);
+    assert_eq!(reply.json["skipped"], 0);
 
     let reply = ann
         .post(
@@ -555,7 +560,12 @@ async fn mileage_api_keys_need_their_scope() {
     let pd_read = app.api_key(&ann, &["read:per_diem"]).await;
     let reply = pd_read.get(PER_DIEM).await;
     assert_eq!(reply.status, 200);
+    // The rates list also needs the permission of the rates screen.
     let reply = pd_read.get(RATES).await;
+    assert_eq!(reply.status, 403);
+    let admin = app.admin().await;
+    let rates_read = app.api_key(&admin, &["read:per_diem"]).await;
+    let reply = rates_read.get(RATES).await;
     assert_eq!(reply.status, 200);
     let reply = pd_read.delete(&format!("{RATES}/1")).await;
     assert_eq!(reply.status, 403);
@@ -636,7 +646,9 @@ async fn per_diem_rates_are_found_by_city_then_country() {
     let missing = ann.get(&format!("{RATES}/search")).await;
     assert_eq!(missing.status, 400);
 
-    let list = ann.get(RATES).await;
+    // The rates list needs per_diem_rates.view (old /per-diem/rates screen rule).
+    assert_eq!(ann.get(RATES).await.status, 403);
+    let list = admin.get(RATES).await;
     assert_eq!(list.status, 200, "{}", list.json);
     assert_eq!(list.json["total"], 3);
     assert_eq!(list.json["rates"], list.json["items"]);
@@ -960,7 +972,7 @@ async fn per_diem_permissions_and_approval() {
     assert_eq!(mark.status, twb_mileage::rules::Status::Reimbursed);
     assert!(mark.reimbursed_at.is_some());
 
-    // Bulk actions skip rows of another person.
+    // Only an admin may approve; the bulk door does what the single door does.
     let a = create_per_diem(&ann, body.clone()).await;
     let b = create_per_diem(&bob, body).await;
     let reply = ann
@@ -970,8 +982,17 @@ async fn per_diem_permissions_and_approval() {
         )
         .await;
     assert_eq!(reply.status, 200, "{}", reply.json);
-    assert_eq!(reply.json["updated"], 1);
-    assert_eq!(reply.json["skipped"], 1);
+    assert_eq!(reply.json["updated"], 0);
+    assert_eq!(reply.json["skipped"], 2);
+    let reply = admin
+        .post(
+            &format!("{PER_DIEM}/bulk-status"),
+            json!({"per_diem_ids": [a, b], "status": "approved"}),
+        )
+        .await;
+    assert_eq!(reply.status, 200, "{}", reply.json);
+    assert_eq!(reply.json["updated"], 2);
+    assert_eq!(reply.json["skipped"], 0);
     let reply = ann
         .post(
             &format!("{PER_DIEM}/bulk-delete"),
@@ -1019,8 +1040,11 @@ async fn a_member_sees_their_own_per_diem_money_and_rates_stay_hidden() {
     assert_eq!(bob.get(&format!("{PER_DIEM}/{id}")).await.status, 404);
     let bobs = bob.get(PER_DIEM).await;
     assert_eq!(bobs.json["total"], 0);
-    // The per diem rates stay hidden from a person without see_prices.
-    let rates = ann.get(RATES).await;
+    // A member without the rates permission cannot list rates; one with it but without
+    // see_prices hears the rates of the list without the money.
+    assert_eq!(ann.get(RATES).await.status, 403);
+    let rates_reader = app.with_permissions(&["per_diem_rates.view"]).await;
+    let rates = rates_reader.get(RATES).await;
     assert_eq!(rates.status, 200, "{}", rates.json);
     assert!(
         rates.json["items"][0]["full_day_rate"].is_null(),
