@@ -210,14 +210,13 @@ async fn another_persons_bill_is_not_found_and_prices_are_hidden() {
         .with_permissions(&["view_clients", "view_projects"])
         .await;
     let inv = id(&make(&admin, two_lines()).await);
-    for path in [
-        "",
-        "/pdf",
-        "/addable",
-        "/email-history",
-        "/link",
-        "/export/csv",
-    ] {
+    // The PDF is a file with prices: without `see_prices` it is refused for every bill alike, with
+    // the right it is as unseen as the bill.
+    let pdf = format!("{BASE}/{inv}/pdf");
+    assert_eq!(member.get(&pdf).await.status, 403);
+    let sees = app.with_permissions(&["view_clients", "see_prices"]).await;
+    assert_eq!(sees.get(&pdf).await.status, 404);
+    for path in ["", "/addable", "/email-history", "/link", "/export/csv"] {
         let reply = member.get(&format!("{BASE}/{inv}{path}")).await;
         assert_eq!(reply.status, 404, "{path}: {}", reply.json);
     }

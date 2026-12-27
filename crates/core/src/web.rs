@@ -1018,12 +1018,6 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
             }
         }
     }
-    // The one rule for files with money inside (`Need::file_money`).
-    if let (Some(money), Some(person)) = (need.file_money, &user)
-        && !need.file_money_in_handler
-    {
-        money.check(person)?;
-    }
     if let Some(id) = need.module {
         // Also for open doors: without a person, the module must be on for everybody.
         let who = match user.as_deref() {
@@ -1088,6 +1082,14 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
                 None => axum::extract::Request::from_parts(parts, Body::from(bytes)),
             };
         }
+    }
+
+    // The one rule for files with money inside (`Need::file_money`). After the body check, so a
+    // hidden price key that was sent gets its own reply; before anything is done for the door.
+    if let (Some(money), Some(person)) = (need.file_money, &user)
+        && !need.file_money_in_handler
+    {
+        money.check(person)?;
     }
 
     // A door that asks for it replays the saved reply of an API key when the same `Idempotency-Key`
