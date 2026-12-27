@@ -9,7 +9,6 @@ use twb_core::axum::extract::{FromRequest, Request};
 use twb_core::axum::http::StatusCode;
 use twb_core::{Ctx, Error, Json, Path, Query, Result, Upload};
 
-use crate::ai;
 use crate::rules;
 use crate::store::{self, ChannelEdit, ListMessages, NewAttachment, NewMessage, Posted};
 
@@ -1093,42 +1092,4 @@ pub async fn heartbeat(c: Ctx) -> Result<Json<Value>> {
     let user = c.user()?;
     c.write(move |tx| store::heartbeat(tx, &user)).await?;
     Ok(Json(json!({ "ok": true })))
-}
-
-// ---------------------------------------------------------------------------
-// AI helper chat
-// ---------------------------------------------------------------------------
-
-#[derive(Deserialize, Default)]
-pub struct AiChatInput {
-    prompt: Option<String>,
-    history: Option<Value>,
-}
-
-pub async fn ai_chat(c: Ctx, Body(input): Body<AiChatInput>) -> Result<Json<Value>> {
-    let user = c.user()?;
-    let prompt = input.prompt.unwrap_or_default();
-    let history = input
-        .history
-        .filter(|v| v.is_array())
-        .unwrap_or_else(|| json!([]));
-    let mut result = ai::chat(&c, &user, &prompt, &history).await?;
-    if let Some(map) = result.as_object_mut() {
-        map.insert("ok".to_owned(), Value::Bool(true));
-    }
-    Ok(Json(result))
-}
-
-pub async fn ai_chat_v1(c: Ctx, Body(input): Body<AiChatInput>) -> Result<Json<Value>> {
-    let user = c.user()?;
-    let prompt = input.prompt.unwrap_or_default();
-    let history = input
-        .history
-        .filter(|v| v.is_array())
-        .unwrap_or_else(|| json!([]));
-    let mut result = ai::chat(&c, &user, &prompt, &history).await?;
-    if let Some(map) = result.as_object_mut() {
-        map.insert("success".to_owned(), Value::Bool(true));
-    }
-    Ok(Json(result))
 }

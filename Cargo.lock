@@ -7428,6 +7428,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "ts-rs",
+ "twb-chat",
  "twb-core",
 ]
 

@@ -1456,6 +1456,20 @@ pub enum Posted {
     Ephemeral(Value),
 }
 
+fn check_message_ref(tx: &Tx, channel_id: i64, id: i64) -> Result<Option<i64>> {
+    let row: Option<(i64, Option<i64>, bool)> = tx
+        .query_row(
+            "SELECT channel_id, thread_root_id, is_deleted FROM chat_messages WHERE id = ?1",
+            [id],
+            |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?)),
+        )
+        .optional()?;
+    match row {
+        Some((found_channel, root, false)) if found_channel == channel_id => Ok(root),
+        _ => Err(Error::not_found("Message not found")),
+    }
+}
+
 pub fn post_message(tx: &Tx, sender: &User, channel_id: i64, input: NewMessage) -> Result<Posted> {
     let channel = require_channel(tx, channel_id)?;
     require_post(tx, sender, &channel)?;
@@ -1464,6 +1478,19 @@ pub fn post_message(tx: &Tx, sender: &User, channel_id: i64, input: NewMessage) 
         && let Some(reply) = handle_slash_command(tx, sender, &channel, &text)?
     {
         return Ok(reply);
+    }
+    let reply_to = input.reply_to_id;
+    let thread_root = input.thread_root_id;
+    if let Some(id) = reply_to {
+        check_message_ref(tx, channel_id, id)?;
+    }
+    if let Some(id) = thread_root
+        && check_message_ref(tx, channel_id, id)?.is_some()
+    {
+        return Err(Error::field(
+            "thread_root_id",
+            "A thread root must be a main message.",
+        ));
     }
     let mut attachment_url = input.attachment_url;
     let mut attachment_filename = input.attachment_filename;
@@ -1515,8 +1542,8 @@ pub fn post_message(tx: &Tx, sender: &User, channel_id: i64, input: NewMessage) 
             attachment_url,
             attachment_filename,
             attachment_size,
-            input.reply_to_id,
-            input.thread_root_id,
+            reply_to,
+            thread_root,
             if mentions.is_empty() {
                 None
             } else {
@@ -1547,7 +1574,7 @@ pub fn post_message(tx: &Tx, sender: &User, channel_id: i64, input: NewMessage) 
         "UPDATE chat_channels SET updated_at = ?1, last_message_at = ?1 WHERE id = ?2",
         params![now, channel_id],
     )?;
-    if let Some(root_id) = input.thread_root_id {
+    if let Some(root_id) = thread_root {
         tx.execute(
             "UPDATE chat_messages SET reply_count = coalesce(reply_count, 0) + 1,
                  last_reply_at = ?1, updated_at = ?1 WHERE id = ?2",
@@ -2172,10 +2199,7 @@ pub fn heartbeat(tx: &Tx, user: &User) -> Result<()> {
         )
         .optional()?;
     let _ = before.is_some();
-    tx.execute(
-        "UPDATE users SET last_seen_at = ?1 WHERE id = ?2",
-        params![now, user.id],
-    )?;
+    twb_users::store::touch_last_seen(tx, user.id, now)?;
     {
         let peers: Vec<i64> = {
             let mut q = tx.prepare(

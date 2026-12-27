@@ -1,5 +1,4 @@
 use twb_core::axum::http::Method;
-use twb_core::axum::routing::post;
 use twb_core::serde_json::json;
 use twb_core::testing::{Client, TestApp};
 
@@ -1126,109 +1125,6 @@ async fn project_and_task_events_make_the_channel_and_notices() {
         .await;
     let list = messages.json["messages"].as_array().unwrap();
     assert_eq!(list[1]["message"], "Task completed: #9");
-}
-
-#[tokio::test]
-async fn ai_chat_uses_settings_and_the_provider_reply() {
-    let app = app().await;
-    let ann = app.member().await;
-    let admin = app.admin().await;
-
-    let off = ann
-        .post("/api/ai/chat", json!({"prompt": "What did I do today?"}))
-        .await;
-    assert_eq!(off.status, 503, "{}", off.json);
-    assert_eq!(off.json["code"], "ai_disabled");
-    assert_eq!(off.json["error_code"], "ai_disabled");
-    assert_eq!(off.json["success"], false);
-
-    app.write(|tx| {
-        tx.execute(
-            "UPDATE settings SET ai_enabled = 1, ai_provider = 'openai_compatible',
-                 ai_base_url = '', ai_model = '', ai_api_key = ''",
-            [],
-        )?;
-        Ok(())
-    })
-    .await;
-    let unconfigured = ann.post("/api/ai/chat", json!({"prompt": "Hello"})).await;
-    assert_eq!(unconfigured.status, 400, "{}", unconfigured.json);
-    assert_eq!(unconfigured.json["error_code"], "ai_not_configured");
-
-    app.stand_in(
-        twb_core::axum::Router::new().route(
-            "/v1/chat/completions",
-            post(|| async {
-                json!({
-                    "choices": [{
-                        "message": {
-                            "content": "Here you go\n```json\n{\"actions\":[{\"type\":\"summary\",\"label\":\"Summary\",\"payload\":{\"text\":\"done\"}}]}\n```"
-                        }
-                    }]
-                })
-                .to_string()
-            }),
-        ),
-    )
-    .await;
-    app.write(|tx| {
-        tx.execute(
-            "UPDATE settings SET ai_enabled = 1, ai_provider = 'openai_compatible',
-                 ai_base_url = 'https://ai.example.test', ai_model = 'test-model', ai_api_key = 'key'",
-            [],
-        )?;
-        Ok(())
-    })
-    .await;
-
-    let reply = ann
-        .post(
-            "/api/ai/chat",
-            json!({"prompt": "What did I do today?", "history": [{"role": "user", "content": "Hi"}]}),
-        )
-        .await;
-    assert_eq!(reply.status, 200, "{}", reply.json);
-    assert_eq!(reply.json["ok"], true);
-    assert!(
-        reply.json["reply"]
-            .as_str()
-            .unwrap()
-            .starts_with("Here you go")
-    );
-    assert_eq!(reply.json["actions"][0]["type"], "summary");
-    assert!(reply.json["context_preview"]["summary"]["recent_entry_count"].is_i64());
-    assert_eq!(reply.json["provider"]["provider"], "openai_compatible");
-    assert_eq!(reply.json["provider"]["api_key_set"], true);
-    assert!(
-        reply.json.get("api_key").is_none(),
-        "the key never leaves the program"
-    );
-
-    let empty = ann.post("/api/ai/chat", json!({"prompt": "  "})).await;
-    assert_eq!(empty.status, 400, "{}", empty.json);
-    assert!(empty.json["fields"]["prompt"].is_string());
-
-    let key = app.api_key(&ann, &["write:ai"]).await;
-    let via_key = key
-        .post("/api/v1/ai/chat", json!({"prompt": "Hello"}))
-        .await;
-    assert_eq!(via_key.status, 200, "{}", via_key.json);
-    assert_eq!(via_key.json["success"], true);
-    let wrong_scope = app.api_key(&ann, &["read:projects"]).await;
-    let denied = wrong_scope
-        .post("/api/v1/ai/chat", json!({"prompt": "Hello"}))
-        .await;
-    assert_eq!(denied.status, 403, "{}", denied.json);
-
-    // A provider error keeps the old code and status.
-    app.stand_in(twb_core::axum::Router::new().route(
-        "/v1/chat/completions",
-        post(|| async { (twb_core::axum::http::StatusCode::UNAUTHORIZED, "no") }),
-    ))
-    .await;
-    let rejected = admin.post("/api/ai/chat", json!({"prompt": "Hello"})).await;
-    assert_eq!(rejected.status, 401, "{}", rejected.json);
-    assert_eq!(rejected.json["error_code"], "ai_provider_error");
 }
 
 #[tokio::test]

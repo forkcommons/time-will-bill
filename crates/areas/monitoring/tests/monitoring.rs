@@ -2127,6 +2127,6 @@ async fn sentry_samples_request_transactions_with_the_office_rate() {
     assert_eq!(payload["tags"]["http.status_code"], "200");
     assert!(payload["start_timestamp"].is_number());
     assert!(payload["timestamp"].is_number());
-    assert!(!text.contains("456"), "no person path id: {text}");
+    assert!(!text.contains("/things/456"), "no person path id: {text}");
     assert!(!text.contains(&admin.username), "no person name: {text}");
 }

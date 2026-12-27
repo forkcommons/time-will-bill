@@ -1,5 +1,5 @@
-//! Team chat search of the old `TeamChatService.search`, reading the chat tables with SQL
-//! (the chat area is not built yet; see the report).
+//! Team chat search of the old `TeamChatService.search`, reading the chat tables with SQL and
+//! rendering messages with the chat area renderer.
 
 use std::collections::BTreeMap;
 
@@ -19,67 +19,9 @@ pub fn parse_has_file(raw: Option<&str>) -> bool {
     matches!(raw, Some("1" | "true" | "yes"))
 }
 
-fn escape_html(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for ch in text.chars() {
-        match ch {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\'' => out.push_str("&#039;"),
-            _ => out.push(ch),
-        }
-    }
-    out
-}
-
-fn is_handle_char(ch: char) -> bool {
-    ch.is_ascii_alphanumeric() || matches!(ch, '_' | '.' | '-')
-}
-
-/// The old render_message_html: the text with its mentions and task links, nothing unsafe.
+/// The chat renderer of the chat area: markdown, `@name` mentions and `#task-12` links, safe HTML.
 pub fn render_message_html(text: &str) -> String {
-    let escaped = escape_html(text);
-    let chars: Vec<char> = escaped.chars().collect();
-    let mut out = String::new();
-    let mut i = 0;
-    while i < chars.len() {
-        let ch = chars[i];
-        if ch == '#' && chars[i..].starts_with(&['#', 't', 'a', 's', 'k', '-']) {
-            let mut end = i + 6;
-            while end < chars.len() && chars[end].is_ascii_digit() {
-                end += 1;
-            }
-            if end > i + 6 {
-                let id: String = chars[i + 6..end].iter().collect();
-                out.push_str(&format!(
-                    "<a href=\"/tasks/{id}\" class=\"chat-ref\">#task-{id}</a>"
-                ));
-                i = end;
-                continue;
-            }
-        }
-        if ch == '@' {
-            let mut end = i + 1;
-            while end < chars.len() && is_handle_char(chars[end]) {
-                end += 1;
-            }
-            if end > i + 1 {
-                let handle: String = chars[i + 1..end].iter().collect();
-                out.push_str(&format!("<span class=\"chat-mention\">@{handle}</span>"));
-                i = end;
-                continue;
-            }
-        }
-        if ch == '\n' {
-            out.push_str("<br>");
-        } else {
-            out.push(ch);
-        }
-        i += 1;
-    }
-    out
+    twb_chat::render::render_message_html(text)
 }
 
 fn reaction_summary(r: &Reader, message_id: i64, viewer_id: i64) -> Result<Value> {
@@ -386,9 +328,10 @@ mod tests {
     fn mentions_and_task_numbers_are_marked_up_safely() {
         assert_eq!(
             render_message_html("hi @sam see #task-12 & <b>"),
-            "hi <span class=\"chat-mention\">@sam</span> see <a href=\"/tasks/12\" class=\"chat-ref\">#task-12</a> &amp; &lt;b&gt;"
+            "<p>hi <span class=\"chat-mention\" data-username=\"sam\">@sam</span> see <a class=\"chat-task-ref\" href=\"/tasks/12\" data-task-id=\"12\">#task-12</a> &amp; &lt;b&gt;</p>\n"
         );
-        assert_eq!(render_message_html("one\ntwo"), "one<br>two");
+        assert_eq!(render_message_html("one\ntwo"), "<p>one<br>two</p>\n");
+        assert!(render_message_html("please **bold** this").contains("<strong>bold</strong>"));
         assert!(parse_has_file(Some("1")));
         assert!(parse_has_file(Some("true")));
         assert!(parse_has_file(Some("yes")));

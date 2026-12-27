@@ -11,4 +11,13 @@ sync_direction: string, lookback_days: number, lookahead_days: number,
 /**
  * Minutes between automatic syncs (15..1440).
  */
-sync_interval: number, auto_sync: boolean, default_project_id: number | null, calendar_id: string | null, calendar_name: string | null, server_url: string | null, calendar_url: string | null, verify_ssl: boolean, trusted_cert_fingerprint: string | null, trusted_cert_address: string | null, feed_url: string | null, file_name: string | null, file_path: string | null, username: string | null, email: string | null, };
+sync_interval: number, auto_sync: boolean, default_project_id: number | null, calendar_id: string | null, calendar_name: string | null, server_url: string | null, calendar_url: string | null, verify_ssl: boolean, 
+/**
+ * SHA-256 (64 lowercase hex) of the server certificate that an administrator approved for
+ * this connection's server address. `None`: the certificate is checked the normal way.
+ */
+trusted_cert_fingerprint: string | null, 
+/**
+ * `host:port` the approved certificate belongs to. A pin is never used for another address.
+ */
+trusted_cert_address: string | null, feed_url: string | null, file_name: string | null, file_path: string | null, username: string | null, email: string | null, };
