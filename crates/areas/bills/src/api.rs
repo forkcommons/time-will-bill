@@ -35,14 +35,18 @@ where
             Ok(detail)
         })
         .await?;
-    reply(&detail)
+    reply(&detail, c.user()?.see_prices())
 }
 
-fn reply(detail: &Detail) -> Result<Json<Value>> {
-    Ok(Json(json!({
+fn reply(detail: &Detail, see_prices: bool) -> Result<Json<Value>> {
+    let mut out = json!({
         "invoice": detail,
         "warnings": detail.warnings,
-    })))
+    });
+    if !see_prices {
+        out["invoice"]["link"] = Value::Null;
+    }
+    Ok(Json(out))
 }
 
 async fn show(c: &Ctx, id: i64) -> Result<Json<Value>> {
@@ -53,13 +57,13 @@ async fn show(c: &Ctx, id: i64) -> Result<Json<Value>> {
             view::detail(r, id)
         })
         .await?;
-    reply(&detail)
+    reply(&detail, c.user()?.see_prices())
 }
 
 async fn made(c: &Ctx, id: i64, warnings: Vec<String>) -> Result<(StatusCode, Json<Value>)> {
     let mut detail = c.read(move |r| view::detail(r, id)).await?;
     detail.warnings = warnings;
-    Ok((StatusCode::CREATED, reply(&detail)?))
+    Ok((StatusCode::CREATED, reply(&detail, c.user()?.see_prices())?))
 }
 
 pub async fn list(
@@ -817,15 +821,30 @@ pub async fn resend_email(
 }
 
 pub async fn link(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
+    private_link_right(&c)?;
     mine(&c, id).await?;
     let link = c.read(move |r| send::active_link(r, id)).await?;
     Ok(Json(json!({ "link": link })))
 }
 
 pub async fn make_link(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
+    private_link_right(&c)?;
     mine(&c, id).await?;
     let link = c.write(move |tx| send::make_link(tx, id)).await?;
     Ok(Json(json!({ "link": link })))
+}
+
+/// The private link opens a page with the bill's amounts: giving or making it needs `see_prices`.
+fn private_link_right(c: &Ctx) -> Result<()> {
+    if c.user()?.see_prices() {
+        Ok(())
+    } else {
+        Err(Error::new(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "You may not see prices, so the private bill link cannot be shown or made.",
+        ))
+    }
 }
 
 pub async fn revoke_link(c: Ctx, Path(id): Path<i64>) -> Result<Json<Value>> {
@@ -1022,11 +1041,18 @@ pub async fn public_bill(c: Ctx, Path(token): Path<String>) -> Result<Json<Value
 /// The private link as a page.
 pub async fn public_bill_page(c: Ctx, Path(token): Path<String>) -> Result<Response> {
     let address = token.clone();
+    let hook = c.app.registry().bill_pay().cloned();
     let page = c
         .read(move |r| {
             let decimals = send::by_token(r, &token)?.decimals();
             let bill = view::public(r, &token)?;
-            Ok(crate::public_page::html(&bill, decimals, &address))
+            let gateways = match &hook {
+                Some(hook) => (hook.gateways)(r)?,
+                None => Vec::new(),
+            };
+            Ok(crate::public_page::html(
+                &bill, decimals, &address, &gateways,
+            ))
         })
         .await?;
     Ok((
@@ -1079,7 +1105,7 @@ async fn done_msg(
         .await;
     match result {
         Ok(detail) => {
-            let mut out = reply(&detail)?.0;
+            let mut out = reply(&detail, c.user()?.see_prices())?.0;
             out["message"] = json!(message);
             Ok(Json(out))
         }
@@ -1365,7 +1391,7 @@ pub async fn approve_expense(
     match invoice_id {
         Some(id) => {
             let detail = c.read(move |r| view::detail(r, id)).await?;
-            let mut out = reply(&detail)?.0;
+            let mut out = reply(&detail, c.user()?.see_prices())?.0;
             out["message"] = json!("Expense approved.");
             Ok(Json(out))
         }
@@ -1519,7 +1545,7 @@ pub async fn cost_bill(
             if let Some(old) = old_path {
                 let _ = c.app.files().delete(&old).await;
             }
-            let mut out = reply(&detail)?.0;
+            let mut out = reply(&detail, c.user()?.see_prices())?.0;
             out["message"] = json!("Bill saved.");
             Ok(Json(out).into_response())
         }
@@ -1592,7 +1618,7 @@ pub async fn expense_receipt(
             if let Some(old) = old_path {
                 let _ = c.app.files().delete(&old).await;
             }
-            let mut out = reply(&detail)?.0;
+            let mut out = reply(&detail, c.user()?.see_prices())?.0;
             out["message"] = json!("Receipt saved.");
             Ok(Json(out).into_response())
         }
@@ -1848,7 +1874,7 @@ pub async fn step_one_update(
             Ok((detail, warnings))
         })
         .await?;
-    let mut out = reply(&detail)?.0;
+    let mut out = reply(&detail, c.user()?.see_prices())?.0;
     out["message"] = json!("Invoice details saved.");
     let _ = warnings;
     Ok(Json(out))

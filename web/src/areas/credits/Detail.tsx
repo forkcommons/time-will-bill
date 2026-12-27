@@ -90,7 +90,7 @@ export default function CreditNoteDetail() {
                   <tr key={item.id}>
                     <td data-label={t("Description")}><Data>{item.description}</Data></td>
                     <td data-label={t("Qty")} className="end"><Data>{item.quantity}</Data></td>
-                    <td data-label={t("Unit price")} className="end"><Money value={item.unit_price} currency={note.currency_code} /></td>
+                    <td data-label={t("Unit price")} className="end"><Money value={item.unit_price} currency={note.currency_code} rate /></td>
                     <td data-label={t("Total")} className="end"><Money value={item.total_amount} currency={note.currency_code} /></td>
                   </tr>
                 ))}

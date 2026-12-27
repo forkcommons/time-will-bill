@@ -1,7 +1,7 @@
 import type { ButtonHTMLAttributes, CSSProperties, ReactNode } from "react";
 import { Link } from "react-router";
 import { ApiError } from "./api.ts";
-import { formatDate, formatDateTime, formatHours, formatMoney, formatNumber } from "./format.ts";
+import { formatDate, formatDateTime, formatHours, formatMoney, formatNumber, formatRate } from "./format.ts";
 import { useSettings } from "./me.ts";
 import { t } from "./t.ts";
 
@@ -124,11 +124,12 @@ export function Progress({ value, label, tone = "info" }: { value: number; label
   );
 }
 
-export function Money({ value, currency }: { value: number | string | null | undefined; currency?: string }) {
+export function Money({ value, currency, rate }: { value: number | string | null | undefined; currency?: string; rate?: boolean }) {
   const settings = useSettings();
   // A price that the person may not see is missing from the reply.
   if (value === null || value === undefined) return <span className="muted">—</span>;
-  return <span className="num" data-fmt="">{formatMoney(value, currency || settings.currency)}</span>;
+  const format = rate ? formatRate : formatMoney;
+  return <span className="num" data-fmt="">{format(value, currency || settings.currency)}</span>;
 }
 
 /** Give seconds (durations) or hours (Dec4 numbers from the API). */

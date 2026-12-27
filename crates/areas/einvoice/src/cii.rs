@@ -4,7 +4,7 @@ use twb_core::{Dec4, Result};
 use twb_taxes::words::{VatChoice, VatFields, resolve_vat_category as tax_vat_choice};
 
 use crate::model::{ECreditNote, EInvoice, EItem, Office, Party, date_102, money};
-use crate::util::{rate_text, sha256_hex, take_chars};
+use crate::util::{price_rate_text, quantity_text, rate_text_currency, sha256_hex, take_chars};
 use crate::xml::Xml;
 
 pub const NS_RSM: &str = "urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100";
@@ -71,33 +71,16 @@ pub fn resolve_vat_category(invoice: &EInvoice, office: Option<&Office>) -> VatC
     tax_vat_choice(invoice.tax_rate, &bill, &office_fields)
 }
 
-fn money4(v: Dec4) -> String {
-    let q = v.round_to(4).unwrap_or(v);
-    let two = q.round_to(2).unwrap_or(q);
-    if two == q {
-        two.format(2).unwrap_or_else(|_| two.to_string())
-    } else {
-        let text = q.to_string();
-        if text.contains('.') {
-            let trimmed = text.trim_end_matches('0').trim_end_matches('.');
-            if let Some((whole, frac)) = trimmed.split_once('.') {
-                let frac = if frac.len() < 2 {
-                    format!("{frac:0<2}")
-                } else {
-                    frac.to_owned()
-                };
-                format!("{whole}.{frac}")
-            } else {
-                trimmed.to_owned()
-            }
-        } else {
-            text
-        }
-    }
+fn money_el(x: &mut Xml, tag: &str, value: Dec4, currency: Option<&str>, decimals: u32) {
+    let text = money(value, decimals);
+    match currency {
+        Some(c) => x.leaf(tag, &text, &[("currencyID", c)]),
+        None => x.leaf(tag, &text, &[]),
+    };
 }
 
 fn qty(v: Dec4) -> String {
-    v.format(2).unwrap_or_else(|_| v.to_string())
+    quantity_text(v)
 }
 
 fn unit_code_for_line(item: &EItem, description: &str) -> String {
@@ -127,18 +110,6 @@ fn text_el(x: &mut Xml, tag: &str, text: Option<&str>) {
     if let Some(value) = text.map(str::trim).filter(|v| !v.is_empty()) {
         x.leaf(tag, value, &[]);
     }
-}
-
-fn money_el(x: &mut Xml, tag: &str, value: Dec4, currency: Option<&str>, decimals: u32) {
-    let text = if decimals == 4 {
-        money4(value)
-    } else {
-        money(value, 2)
-    };
-    match currency {
-        Some(c) => x.leaf(tag, &text, &[("currencyID", c)]),
-        None => x.leaf(tag, &text, &[]),
-    };
 }
 
 fn date_el(x: &mut Xml, date: Option<twb_core::Date>) {
@@ -243,6 +214,7 @@ fn add_line(
     line_vat_category: Option<&str>,
     tax_category: &str,
     tax_rate: Dec4,
+    decimals: u32,
 ) {
     let id = *line_id;
     *line_id += 1;
@@ -255,7 +227,11 @@ fn add_line(
     x.close("ram:SpecifiedTradeProduct");
     x.open("ram:SpecifiedLineTradeAgreement", &[]);
     x.open("ram:NetPriceProductTradePrice", &[]);
-    money_el(x, "ram:ChargeAmount", unit_price, None, 4);
+    x.leaf(
+        "ram:ChargeAmount",
+        &price_rate_text(unit_price, decimals),
+        &[],
+    );
     x.close("ram:NetPriceProductTradePrice");
     x.close("ram:SpecifiedLineTradeAgreement");
     x.open("ram:SpecifiedLineTradeDelivery", &[]);
@@ -274,10 +250,13 @@ fn add_line(
         .filter(|c| !c.is_empty())
         .unwrap_or(tax_category);
     x.text_lit("ram:CategoryCode", eff_cat);
-    x.text_lit("ram:RateApplicablePercent", &rate_text(eff_rate));
+    x.text_lit(
+        "ram:RateApplicablePercent",
+        &rate_text_currency(eff_rate, decimals),
+    );
     x.close("ram:ApplicableTradeTax");
     x.open("ram:SpecifiedTradeSettlementLineMonetarySummation", &[]);
-    money_el(x, "ram:LineTotalAmount", line_total, None, 2);
+    money_el(x, "ram:LineTotalAmount", line_total, None, decimals);
     x.close("ram:SpecifiedTradeSettlementLineMonetarySummation");
     x.close("ram:SpecifiedLineTradeSettlement");
     x.close("ram:IncludedSupplyChainTradeLineItem");
@@ -305,6 +284,7 @@ pub fn build_invoice(
     } else {
         invoice.currency_code.trim()
     };
+    let decimals = twb_core::currency_decimals(currency);
     let choice = resolve_vat_category(invoice, office);
     let tax_category = choice.category;
     let tax_rate = choice.rate;
@@ -373,6 +353,7 @@ pub fn build_invoice(
             item.vat_category.as_deref(),
             &tax_category,
             tax_rate,
+            decimals,
         );
     }
     for item in &invoice.others {
@@ -388,6 +369,7 @@ pub fn build_invoice(
             None,
             &tax_category,
             tax_rate,
+            decimals,
         );
     }
     if line_id == 1 {
@@ -403,6 +385,7 @@ pub fn build_invoice(
             None,
             &tax_category,
             tax_rate,
+            decimals,
         );
     }
 
@@ -453,7 +436,7 @@ pub fn build_invoice(
     if !invoice.tax_groups.is_empty() {
         for grp in &invoice.tax_groups {
             x.open("ram:ApplicableTradeTax", &[]);
-            money_el(&mut x, "ram:CalculatedAmount", grp.tax, None, 2);
+            money_el(&mut x, "ram:CalculatedAmount", grp.tax, None, decimals);
             text_el(&mut x, "ram:TypeCode", Some("VAT"));
             let grp_cat = if grp.category.trim().is_empty() {
                 tax_category.as_str()
@@ -465,7 +448,7 @@ pub fn build_invoice(
             {
                 text_el(&mut x, "ram:ExemptionReason", Some(reason));
             }
-            money_el(&mut x, "ram:BasisAmount", grp.taxable, None, 2);
+            money_el(&mut x, "ram:BasisAmount", grp.taxable, None, decimals);
             text_el(&mut x, "ram:CategoryCode", Some(grp_cat));
             if is_exemption(grp_cat)
                 && let Some(code) = exemption_code.as_deref()
@@ -475,18 +458,24 @@ pub fn build_invoice(
             text_el(
                 &mut x,
                 "ram:RateApplicablePercent",
-                Some(&rate_text(grp.rate)),
+                Some(&rate_text_currency(grp.rate, decimals)),
             );
             x.close("ram:ApplicableTradeTax");
         }
     } else {
         x.open("ram:ApplicableTradeTax", &[]);
-        money_el(&mut x, "ram:CalculatedAmount", invoice.tax_amount, None, 2);
+        money_el(
+            &mut x,
+            "ram:CalculatedAmount",
+            invoice.tax_amount,
+            None,
+            decimals,
+        );
         text_el(&mut x, "ram:TypeCode", Some("VAT"));
         if let Some(reason) = exemption_reason.as_deref() {
             text_el(&mut x, "ram:ExemptionReason", Some(reason));
         }
-        money_el(&mut x, "ram:BasisAmount", invoice.subtotal, None, 2);
+        money_el(&mut x, "ram:BasisAmount", invoice.subtotal, None, decimals);
         text_el(&mut x, "ram:CategoryCode", Some(&tax_category));
         if let Some(code) = exemption_code.as_deref() {
             text_el(&mut x, "ram:ExemptionReasonCode", Some(code));
@@ -494,7 +483,7 @@ pub fn build_invoice(
         text_el(
             &mut x,
             "ram:RateApplicablePercent",
-            Some(&rate_text(tax_rate)),
+            Some(&rate_text_currency(tax_rate, decimals)),
         );
         x.close("ram:ApplicableTradeTax");
     }
@@ -512,26 +501,38 @@ pub fn build_invoice(
         due_payable = Dec4::ZERO;
     }
     x.open("ram:SpecifiedTradeSettlementHeaderMonetarySummation", &[]);
-    money_el(&mut x, "ram:LineTotalAmount", invoice.subtotal, None, 2);
-    money_el(&mut x, "ram:TaxBasisTotalAmount", invoice.subtotal, None, 2);
+    money_el(
+        &mut x,
+        "ram:LineTotalAmount",
+        invoice.subtotal,
+        None,
+        decimals,
+    );
+    money_el(
+        &mut x,
+        "ram:TaxBasisTotalAmount",
+        invoice.subtotal,
+        None,
+        decimals,
+    );
     money_el(
         &mut x,
         "ram:TaxTotalAmount",
         invoice.tax_amount,
         Some(currency),
-        2,
+        decimals,
     );
     money_el(
         &mut x,
         "ram:GrandTotalAmount",
         invoice.total_amount,
         None,
-        2,
+        decimals,
     );
     if prepaid > Dec4::ZERO {
-        money_el(&mut x, "ram:TotalPrepaidAmount", prepaid, None, 2);
+        money_el(&mut x, "ram:TotalPrepaidAmount", prepaid, None, decimals);
     }
-    money_el(&mut x, "ram:DuePayableAmount", due_payable, None, 2);
+    money_el(&mut x, "ram:DuePayableAmount", due_payable, None, decimals);
     x.close("ram:SpecifiedTradeSettlementHeaderMonetarySummation");
     x.close("ram:ApplicableHeaderTradeSettlement");
     x.close("rsm:SupplyChainTradeTransaction");

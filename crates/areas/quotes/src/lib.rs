@@ -35,6 +35,7 @@ const PORTAL_PRICE: &[&str] = &[
     "tax_amount",
     "total_amount",
     "unit_price",
+    "discount_amount",
 ];
 
 /// Price keys that a quote template takes from a person who may not see prices.
@@ -175,7 +176,8 @@ pub fn area() -> Area {
                     "/api/v1/quotes/attachments/{attachment_id}/download",
                     Need::signed_in()
                         .token("read:quotes")
-                        .file_money_in_handler(Money::Prices),
+                        .file_money_in_handler(Money::Prices)
+                        .allows_client(),
                     api::download_attachment,
                 )
                 .delete(

@@ -18,6 +18,8 @@ fn portal_page() -> Need {
 pub fn area() -> Area {
     Area::new("portal")
         .module("client_portal")
+        // Names that the portal replies show and that are also price keys of other areas.
+        .price_keys(&["taxable", "paid"])
         .settings(&[Setting::bool(
             "ui_show_client_portal",
             true,

@@ -41,15 +41,15 @@ pub use app::{App, Options, SETUP_LINK_FILE, setup_link_command};
 /// still needs the second step and sets it up again after signing in.
 pub const TWO_FACTOR_RESET_MARKER: &str = "twb:set-up-two-step-again";
 pub use db::{Actor, Change, Db, Reader, Tx};
-pub use dec::{Dec4, Dec8, currency_decimals, is_currency};
+pub use dec::{Dec4, Dec8, currency_decimals, is_currency, rate_text};
 pub use error::{Error, Result};
 pub use events::{Audience, Event, FailedEvent, SystemStatus};
 pub use hooks::{HookFuture, Hooks, OutsideCall, ReplyHeaders, RequestInfo, ServerError};
 pub use list::{Filter, ListQuery, ListSpec, Page, list};
 pub use mail::Mail;
 pub use registry::{
-    Area, BillPrintHook, Job, JobSummary, LoginCheck, Money, Need, Permission, PrintedBill, Routes,
-    Schedule, SecondStep, SettingsPage,
+    Area, BillPayHook, BillPrintHook, Job, JobSummary, LoginCheck, Money, Need, Permission,
+    PrintedBill, Routes, Schedule, SecondStep, SettingsPage,
 };
 pub use settings::Setting;
 pub use time::{Clock, Date, Instant, Tz};

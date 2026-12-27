@@ -9,6 +9,7 @@ import TemplateEdit from "./TemplateEdit.tsx";
 import Templates from "./Templates.tsx";
 import CodeEditor from "./CodeEditor.tsx";
 import { mock } from "./mock.ts";
+import { MeContext, type Me } from "../../kit/me.ts";
 
 afterEach(() => {
   cleanup();
@@ -86,4 +87,33 @@ it("opens the designer and adds and edits an element", async () => {
   expect((screen.getByLabelText("Text content") as HTMLTextAreaElement).value).toBe("BILL");
   expect(screen.getByRole("button", { name: "Generate preview" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Save design" })).toBeTruthy();
+});
+
+it("does not offer Preview HTML to a person who may not see prices", async () => {
+  const person = {
+    user: { id: 2, username: "setter", name: "Setter", is_admin: false },
+    permissions: ["manage_settings"],
+    modules: ["bill_design"],
+    settings: {},
+  } as unknown as Me;
+  const routes: MockRoute[] = mock().map((r): MockRoute => {
+    if (r[0] === "GET" && r[1] === "/api/v1/settings/bill_design") {
+      return [r[0], r[1], (input) => {
+        const reply = r[2](input);
+        return { ...reply, body: { ...(reply.body as object), bill_design_code_editor: true } };
+      }];
+    }
+    return r;
+  });
+  vi.stubGlobal("fetch", mockFetch(routes));
+  render(
+    <MeContext.Provider value={person}>
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <RouterProvider router={createMemoryRouter([{ path: "*", element: <CodeEditor /> }])} />
+      </QueryClientProvider>
+    </MeContext.Provider>,
+  );
+  expect(await screen.findByRole("button", { name: "Upload .html" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Preview HTML" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Preview PDF" })).toBeNull();
 });

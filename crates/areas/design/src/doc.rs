@@ -543,6 +543,7 @@ pub fn collect(r: &Reader, id: i64, date_format: &str, as_sent: bool) -> Result<
     }
     let decimals = inv.decimals();
     let money = |v: Dec4| money(v, decimals);
+    let rate = |v: Dec4| twb_core::rate_text(v, decimals);
     let (from, logo) = seller(r, &inv)?;
     let mut doc = BillDoc::invoice(inv.display_number(), from.clone(), buyer(r, &inv)?);
     doc.issue_date = formatted(inv.issue_date, date_format);
@@ -599,7 +600,7 @@ pub fn collect(r: &Reader, id: i64, date_format: &str, as_sent: bool) -> Result<
         doc.lines.push(BillLine {
             description: item.description.clone(),
             quantity: Some(quantity_text(item.quantity)),
-            unit_price: Some(money(item.unit_price)),
+            unit_price: Some(rate(item.unit_price)),
             amount: money(item.total_amount),
             kind: item.kind.clone(),
             ..BillLine::default()
@@ -615,7 +616,7 @@ pub fn collect(r: &Reader, id: i64, date_format: &str, as_sent: bool) -> Result<
         doc.lines.push(BillLine {
             description: other.description.clone(),
             quantity: Some(quantity_text(other.quantity)),
-            unit_price: Some(money(other.unit_price)),
+            unit_price: Some(rate(other.unit_price)),
             amount: money(other.amount),
             kind: other.kind.to_owned(),
             title: other.title.clone(),
@@ -824,7 +825,7 @@ pub fn sample(date_format: &str, today: Date) -> (BillDoc, Option<String>) {
             doc.lines.push(BillLine {
                 description: (*description).to_owned(),
                 quantity: Some(quantity_text(*qty)),
-                unit_price: Some(money(*rate, 2)),
+                unit_price: Some(twb_core::rate_text(*rate, 2)),
                 amount: money(amount, 2),
                 kind: "time".into(),
                 ..BillLine::default()

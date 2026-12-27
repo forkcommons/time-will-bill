@@ -33,21 +33,6 @@ fn money(v: Dec4, d: u32) -> String {
     v.format(d).unwrap_or_else(|_| v.to_string())
 }
 
-/// At least two and up to four decimals, as the old XML rate text.
-fn rate_text(v: Dec4) -> String {
-    let text = v.format(4).unwrap_or_else(|_| v.to_string());
-    let Some((whole, frac)) = text.split_once('.') else {
-        return text;
-    };
-    let trimmed = frac.trim_end_matches('0');
-    let frac = if trimmed.len() < 2 {
-        format!("{trimmed:0<2}")
-    } else {
-        trimmed.to_owned()
-    };
-    format!("{whole}.{frac}")
-}
-
 /// At least two and up to four decimals, for a quantity or a unit price.
 fn number_text(v: Dec4) -> String {
     let text = v.format(4).unwrap_or_else(|_| v.to_string());
@@ -270,7 +255,7 @@ pub fn ubl_credit_note(
         if tax_rate > Dec4::ZERO { "S" } else { "Z" },
         "",
     ));
-    xml.push_str(&tag("cbc:Percent", &rate_text(tax_rate), ""));
+    xml.push_str(&tag("cbc:Percent", &twb_core::rate_text(tax_rate, d), ""));
     xml.push_str("<cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme>");
     xml.push_str("</cac:TaxCategory></cac:TaxSubtotal></cac:TaxTotal>");
     xml.push_str("<cac:LegalMonetaryTotal>");
@@ -313,13 +298,13 @@ pub fn ubl_credit_note(
             if tax_rate > Dec4::ZERO { "S" } else { "Z" },
             "",
         ));
-        xml.push_str(&tag("cbc:Percent", &rate_text(tax_rate), ""));
+        xml.push_str(&tag("cbc:Percent", &twb_core::rate_text(tax_rate, d), ""));
         xml.push_str("<cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme>");
         xml.push_str("</cac:ClassifiedTaxCategory></cac:Item>");
         xml.push_str("<cac:Price>");
         xml.push_str(&tag(
             "cbc:PriceAmount",
-            &money(amount, d),
+            &twb_core::rate_text(amount, d),
             &format!("currencyID=\"{}\"", esc(&currency)),
         ));
         xml.push_str("</cac:Price></cac:CreditNoteLine>");
@@ -351,13 +336,13 @@ pub fn ubl_credit_note(
             if item_rate > Dec4::ZERO { "S" } else { "Z" },
             "",
         ));
-        xml.push_str(&tag("cbc:Percent", &rate_text(item_rate), ""));
+        xml.push_str(&tag("cbc:Percent", &twb_core::rate_text(item_rate, d), ""));
         xml.push_str("<cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme>");
         xml.push_str("</cac:ClassifiedTaxCategory></cac:Item>");
         xml.push_str("<cac:Price>");
         xml.push_str(&tag(
             "cbc:PriceAmount",
-            &money(item.unit_price, d),
+            &twb_core::rate_text(item.unit_price, d),
             &format!("currencyID=\"{}\"", esc(&currency)),
         ));
         xml.push_str("</cac:Price></cac:CreditNoteLine>");
@@ -970,20 +955,24 @@ pub fn fatturapa_credit_note(
             "",
         ));
         xml.push_str(&tag("Quantita", &number_text(*quantity), ""));
-        xml.push_str(&tag("PrezzoUnitario", &number_text(*unit_price), ""));
+        xml.push_str(&tag(
+            "PrezzoUnitario",
+            &twb_core::rate_text(*unit_price, d),
+            "",
+        ));
         if !discount_percent.is_zero() || !discount_amount.is_zero() {
             xml.push_str("<ScontoMaggiorazione>");
             xml.push_str(&tag("Tipo", "SC", ""));
             if !discount_percent.is_zero() {
-                xml.push_str(&tag("Percentuale", &money(*discount_percent, 2), ""));
+                xml.push_str(&tag("Percentuale", &money(*discount_percent, d), ""));
             }
             if !discount_amount.is_zero() {
-                xml.push_str(&tag("Importo", &money(*discount_amount, 2), ""));
+                xml.push_str(&tag("Importo", &money(*discount_amount, d), ""));
             }
             xml.push_str("</ScontoMaggiorazione>");
         }
-        xml.push_str(&tag("PrezzoTotale", &money(*total, 2), ""));
-        xml.push_str(&tag("AliquotaIVA", &rate_text(*line_rate), ""));
+        xml.push_str(&tag("PrezzoTotale", &money(*total, d), ""));
+        xml.push_str(&tag("AliquotaIVA", &twb_core::rate_text(*line_rate, d), ""));
         if let Some(n) = natura.as_deref() {
             xml.push_str(&tag("Natura", n, ""));
         }
@@ -1005,7 +994,7 @@ pub fn fatturapa_credit_note(
             category_natura(&vat_category, row_rate)
         };
         xml.push_str("<DatiRiepilogo>");
-        xml.push_str(&tag("AliquotaIVA", &rate_text(row_rate), ""));
+        xml.push_str(&tag("AliquotaIVA", &twb_core::rate_text(row_rate, d), ""));
         if let Some(n) = riep_natura {
             xml.push_str(&tag("Natura", n, ""));
         }

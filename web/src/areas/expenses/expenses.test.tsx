@@ -22,7 +22,7 @@ afterEach(() => {
 
 const me: Me = {
   user: { id: 1, username: "sam", name: "Sam Example", is_admin: true },
-  permissions: [],
+  permissions: ["view_all_time_entries", "approve_expenses", "see_prices", "see_costs"],
   modules: ["expenses"],
   settings: { currency: "EUR", timezone: "UTC" },
 };

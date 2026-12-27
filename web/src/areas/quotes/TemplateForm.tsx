@@ -98,7 +98,7 @@ export default function QuoteTemplateCreate() {
                     <tr key={item.key}>
                       <td data-label={t("Description")} data-raw="">{item.description}</td>
                       <td data-label={t("Qty")} className="end"><Num value={item.quantity} /></td>
-                      <td data-label={t("Price")} className="end"><Money value={Number(item.unit_price) || 0} /></td>
+                      <td data-label={t("Price")} className="end"><Money value={Number(item.unit_price) || 0} rate /></td>
                       <td data-label={t("Unit")} data-raw="">{item.unit || "—"}</td>
                       <td data-label={t("Actions")}>
                         <Button small variant="danger" onClick={() => setItems((old) => old.filter((_, i) => i !== index))}>{t("Remove")}</Button>

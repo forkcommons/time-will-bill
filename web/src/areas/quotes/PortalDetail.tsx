@@ -89,6 +89,7 @@ export default function ClientPortalQuote() {
   }
   const { quote, attachments } = query.data;
   const money = (value: number | null) => <Money value={value} currency={quote.currency_code} />;
+  const rate = (value: number | null) => <Money value={value} currency={quote.currency_code} rate />;
   const canAct = (quote.status === "draft" || quote.status === "sent") && !quote.is_expired;
 
   const act = async (work: () => Promise<unknown>, done: string) => {
@@ -163,7 +164,7 @@ export default function ClientPortalQuote() {
                     <tr key={item.id}>
                       <td data-label={t("Description")}><span data-raw="">{itemText(item)}</span></td>
                       <td data-label={t("Quantity")} className="end"><Num value={item.quantity} decimals={2} /></td>
-                      <td data-label={t("Unit Price")} className="end">{money(item.unit_price)}</td>
+                      <td data-label={t("Unit Price")} className="end">{rate(item.unit_price)}</td>
                       <td data-label={t("Total")} className="end">{money(item.total_amount)}</td>
                     </tr>
                   ))}

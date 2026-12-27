@@ -67,6 +67,21 @@ pub fn rate_text(rate: twb_core::Dec4) -> String {
     text
 }
 
+/// A percentage sent with the currency's decimals at least, and at most four.
+pub fn rate_text_currency(rate: twb_core::Dec4, currency_decimals: u32) -> String {
+    twb_core::rate_text(rate, currency_decimals)
+}
+
+/// A rate or a quantity: as many decimals as it has, at least two and at most four.
+pub fn quantity_text(value: twb_core::Dec4) -> String {
+    twb_core::rate_text(value, 2)
+}
+
+/// A unit price: as many decimals as it has, at least the currency's and at most four.
+pub fn price_rate_text(value: twb_core::Dec4, currency_decimals: u32) -> String {
+    twb_core::rate_text(value, currency_decimals)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
