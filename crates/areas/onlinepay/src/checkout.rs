@@ -681,7 +681,8 @@ pub async fn capture_paypal_return(
         .and_then(Value::as_str)
         .map(|s| s.trim().to_ascii_uppercase())
         .unwrap_or_default();
-    if capture_status == "PENDING" {
+    if matches!(capture_status.as_str(), "PENDING" | "DECLINED" | "FAILED") {
+        // Not money taken: PENDING is booked later by the webhook, and the page says it waits.
         return Ok(WebhookOutcome::waiting(
             "We are waiting for the payment service",
         ));
@@ -692,7 +693,7 @@ pub async fn capture_paypal_return(
             if capture_status.is_empty() {
                 "PayPal did not report a capture status.".to_owned()
             } else {
-                format!("PayPal did not complete the payment ({capture_status}).")
+                format!("PayPal did not complete a known payment ({capture_status}).")
             },
         ));
     }
