@@ -175,6 +175,7 @@ pub fn create(tx: &Tx, new: NewMapping) -> Result<Mapping> {
 
 #[derive(Default)]
 pub struct MappingEdit {
+    pub salesman_initial: Option<String>,
     pub email_address: Option<Option<String>>,
     pub email_pattern: Option<Option<String>>,
     pub domain: Option<Option<String>>,
@@ -184,6 +185,34 @@ pub struct MappingEdit {
 
 pub fn update(tx: &Tx, id: i64, edit: MappingEdit) -> Result<Mapping> {
     let old = get(tx, id)?;
+    let initial = match edit.salesman_initial {
+        Some(value) => {
+            let normalized = rules::normalize_initial(&value);
+            if normalized.is_empty() {
+                return Err(Error::field(
+                    "salesman_initial",
+                    "Salesman initial is required",
+                ));
+            }
+            if normalized != old.salesman_initial {
+                let taken: Option<i64> = tx
+                    .query_row(
+                        "SELECT id FROM salesman_email_mappings WHERE salesman_initial = ?1 AND id <> ?2",
+                        params![&normalized, id],
+                        |x| x.get(0),
+                    )
+                    .optional()?;
+                if taken.is_some() {
+                    return Err(Error::field(
+                        "salesman_initial",
+                        "Mapping for this initial already exists",
+                    ));
+                }
+            }
+            normalized
+        }
+        None => old.salesman_initial.clone(),
+    };
     let email_address = match edit.email_address {
         Some(v) => clean(v.as_deref()),
         None => old.email_address.clone(),
@@ -202,9 +231,18 @@ pub fn update(tx: &Tx, id: i64, edit: MappingEdit) -> Result<Mapping> {
     };
     let is_active = edit.is_active.unwrap_or(old.is_active);
     tx.execute(
-        "UPDATE salesman_email_mappings SET email_address = ?1, email_pattern = ?2, domain = ?3, is_active = ?4,
-             notes = ?5, updated_at = ?6 WHERE id = ?7",
-        params![email_address, email_pattern, domain, is_active, notes, tx.now(), id],
+        "UPDATE salesman_email_mappings SET salesman_initial = ?1, email_address = ?2, email_pattern = ?3,
+             domain = ?4, is_active = ?5, notes = ?6, updated_at = ?7 WHERE id = ?8",
+        params![
+            initial,
+            email_address,
+            email_pattern,
+            domain,
+            is_active,
+            notes,
+            tx.now(),
+            id
+        ],
     )?;
     let mapping = get(tx, id)?;
     tx.log(
