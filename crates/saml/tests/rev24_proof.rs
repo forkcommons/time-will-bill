@@ -5,11 +5,11 @@
 use std::fs;
 use std::time::{Duration, SystemTime};
 
-use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
+use base64::Engine as _;
 use twb_saml::{
-    MemoryStore, MessageInput, PendingAuthnRequest, PendingAuthnRequestSnapshot, Settings,
-    check_logout_request, check_response,
+    check_logout_request, check_response, MemoryStore, MessageInput, PendingAuthnRequest,
+    PendingAuthnRequestSnapshot, Settings,
 };
 
 const IDP_ENTITY: &str = "https://idp.example.test/metadata";
@@ -130,6 +130,7 @@ fn rev24_normal_signed_and_encrypted_answers_still_pass() {
         ("rev24_prefixes_encrypted_rsa.xml", "_req-valid-1"),
         ("rev24_prefixes_encrypted_ecdsa.xml", "_req-valid-1"),
         ("rev24_enc_inherited_namespaces_ecdsa.xml", "_req-valid-1"),
+        ("rev24_enc_retrieval_key_ecdsa.xml", "_req-valid-1"),
     ] {
         let login = check(name, request_id)
             .unwrap_or_else(|error| panic!("{name} must still pass: {error:?}"));

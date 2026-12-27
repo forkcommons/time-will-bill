@@ -248,6 +248,53 @@ def encrypted_assertion_xml(
     )
 
 
+def encrypted_assertion_retrieval_xml(
+    assertion_plaintext: str,
+    sp_cert_pem: bytes,
+    key_id: str = "ek-rev24",
+) -> tuple[str, str]:
+    """EncryptedAssertion whose EncryptedData names an EncryptedKey by
+    RetrievalMethod; the EncryptedKey travels as a sibling of the wrapper."""
+    public_key = x509.load_pem_x509_certificate(sp_cert_pem).public_key()
+    key = os.urandom(32)
+    iv = os.urandom(16)
+    raw = assertion_plaintext.encode("utf-8")
+    pad_len = 16 - (len(raw) % 16)
+    padded = raw + bytes([pad_len]) * pad_len
+    cipher = Cipher(algorithms.AES(key), modes.CBC(iv))
+    encryptor = cipher.encryptor()
+    encrypted = encryptor.update(padded) + encryptor.finalize()
+    wrapped = public_key.encrypt(
+        key,
+        asym_padding.OAEP(
+            mgf=asym_padding.MGF1(algorithm=hashes.SHA1()),
+            algorithm=hashes.SHA1(),
+            label=None,
+        ),
+    )
+    data_b64 = base64.b64encode(iv + encrypted).decode()
+    key_b64 = base64.b64encode(wrapped).decode()
+    encrypted_assertion = (
+        f'<saml:EncryptedAssertion xmlns:saml="{NS_ASSERTION}">'
+        f'<xenc:EncryptedData xmlns:xenc="{NS_XENC}" xmlns:ds="{NS_DSIG}" '
+        'Type="http://www.w3.org/2001/04/xmlenc#Element">'
+        '<xenc:EncryptionMethod Algorithm="http://www.w3.org/2001/04/xmlenc#aes256-cbc"/>'
+        "<ds:KeyInfo>"
+        f'<ds:RetrievalMethod URI="#{key_id}" Type="http://www.w3.org/2001/04/xmlenc#EncryptedKey"/>'
+        "</ds:KeyInfo>"
+        f"<xenc:CipherData><xenc:CipherValue>{data_b64}</xenc:CipherValue></xenc:CipherData>"
+        "</xenc:EncryptedData>"
+        "</saml:EncryptedAssertion>"
+    )
+    encrypted_key = (
+        f'<xenc:EncryptedKey xmlns:xenc="{NS_XENC}" Id="{key_id}">'
+        '<xenc:EncryptionMethod Algorithm="http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p"/>'
+        f"<xenc:CipherData><xenc:CipherValue>{key_b64}</xenc:CipherValue></xenc:CipherData>"
+        "</xenc:EncryptedKey>"
+    )
+    return encrypted_assertion, encrypted_key
+
+
 def response_xml(
     response_id: str,
     body: str,
@@ -598,6 +645,25 @@ def main() -> None:
             wrapper_declares=False,
             inner_declares=False,
         ),
+    )
+
+    # 8b. Normal encrypted answer whose EncryptedKey is a Response-level
+    # sibling named by RetrievalMethod.
+    retrieval_assertion = sign_assertion(
+        assertion_xml("_assert-rev24-retrieval"),
+        "_assert-rev24-retrieval",
+        rsa256,
+    )
+    encrypted_wrapper, retrieval_key = encrypted_assertion_retrieval_xml(
+        retrieval_assertion, sp_cert
+    )
+    raw = response_xml(
+        "_resp-rev24-retrieval",
+        body=encrypted_wrapper + retrieval_key,
+    )
+    write(
+        "rev24_enc_retrieval_key_ecdsa.xml",
+        sign_root(raw, "_resp-rev24-retrieval", ecdsa256),
     )
 
     # 9. Logout messages: decoy in Extensions refused, normal EncryptedID
