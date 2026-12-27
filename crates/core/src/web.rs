@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::Router;
 use axum::body::{Body, to_bytes};
@@ -42,6 +43,8 @@ const BEFORE_TWO_STEP: [&str; 3] = [
 pub struct Ctx {
     pub app: App,
     user: Option<Arc<User>>,
+    /// The client of a client session (or of a client API key). `None` for an office person.
+    client_id: Option<i64>,
     pub ip: Option<IpAddr>,
     pub user_agent: Option<String>,
     /// The browser runs on this computer (no proxy in between).
@@ -60,6 +63,30 @@ impl Ctx {
     /// The signed-in person; 401 on a public route without one.
     pub fn user(&self) -> Result<Arc<User>> {
         self.user.clone().ok_or_else(Error::unauthorized)
+    }
+
+    /// The client of a client session or a client API key. `None` for an office person.
+    pub fn client_id(&self) -> Option<i64> {
+        self.client_id
+    }
+
+    /// The client of a client door: a client session, or an office person with portal access.
+    pub fn portal_client_id(&self) -> Result<i64> {
+        if let Some(id) = self.client_id {
+            return Ok(id);
+        }
+        let user = self.user()?;
+        if user.client_portal_enabled
+            && let Some(id) = user.client_id
+        {
+            return Ok(id);
+        }
+        Err(Error::forbidden())
+    }
+
+    /// The office person behind a client door, when there is one (a client session has no users row).
+    pub fn portal_user_id(&self) -> Option<i64> {
+        self.user.as_ref().map(|u| u.id)
     }
 
     /// True when this door shows this reply key to a person without `see_prices`.
@@ -468,6 +495,10 @@ enum Who {
     Nobody,
     BadKey,
     Cookie(Box<User>, Option<String>),
+    ClientSession {
+        client_id: i64,
+        touch: Option<String>,
+    },
     Key(Box<auth::KeyUser>),
 }
 
@@ -542,9 +573,13 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
                     None => Who::BadKey,
                 },
                 (None, Some(token)) => match auth::session_user(r, token)? {
-                    Some((user, touch)) => {
-                        Who::Cookie(Box::new(user), touch.then(|| token.clone()))
+                    Some(auth::SessionWho::User { user, touch }) => {
+                        Who::Cookie(user, touch.then(|| token.clone()))
                     }
+                    Some(auth::SessionWho::Client { client_id, touch }) => Who::ClientSession {
+                        client_id,
+                        touch: touch.then(|| token.clone()),
+                    },
                     None => Who::Nobody,
                 },
                 _ => Who::Nobody,
@@ -558,7 +593,7 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
             let https = cookie_https(trusted, forwarded_https, &address, &host_header);
             let person = match &who {
                 Who::Cookie(user, _) => Some(user.id),
-                Who::Key(key) => Some(key.user.id),
+                Who::Key(key) => key.user.as_ref().map(|u| u.id),
                 _ => None,
             };
             let must_change = match person {
@@ -593,7 +628,7 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
                             && r.setting::<bool>("require_2fa_for_admins")?;
                         let admin = match &who {
                             Who::Cookie(u, _) => u.is_admin,
-                            Who::Key(k) => k.user.is_admin,
+                            Who::Key(k) => k.user.as_ref().is_some_and(|u| u.is_admin),
                             _ => false,
                         };
                         required && admin && !enabled
@@ -614,16 +649,34 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
         })
         .await?;
 
-    let (user, key_id): (Option<Arc<User>>, Option<i64>) = match who {
-        Who::Nobody => (None, None),
+    let (user, key_id, client_id): (Option<Arc<User>>, Option<i64>, Option<i64>) = match who {
+        Who::Nobody => (None, None, None),
         // A public route may have its own kind of key.
-        Who::BadKey if public => (None, None),
+        Who::BadKey if public => (None, None, None),
         Who::BadKey => {
             return Err(Error::new(
                 StatusCode::UNAUTHORIZED,
                 "invalid_token",
                 "This API key is not valid.",
             ));
+        }
+        Who::ClientSession { client_id, touch } => {
+            let change = !matches!(
+                *request.method(),
+                Method::GET | Method::HEAD | Method::OPTIONS
+            );
+            if change && !has_csrf_header {
+                return Err(Error::new(
+                    StatusCode::FORBIDDEN,
+                    "missing_header",
+                    "Reload the page and try again.",
+                ));
+            }
+            if let Some(token) = touch {
+                app.write(move |tx| auth::touch_session(tx, &token, None))
+                    .await?;
+            }
+            (None, None, Some(client_id))
         }
         Who::Cookie(user, touch) => {
             let change = !matches!(
@@ -639,10 +692,43 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
             }
             if let Some(token) = touch {
                 let id = user.id;
-                app.write(move |tx| auth::touch_session(tx, &token, id))
+                app.write(move |tx| auth::touch_session(tx, &token, Some(id)))
                     .await?;
             }
-            (Some(Arc::from(user)), None)
+            (Some(Arc::from(user)), None, None)
+        }
+        // A key of the client portal is a client identity, the same as a client session.
+        Who::Key(key) if key.client_id.is_some() => {
+            if !public && need.client {
+                let Some(scope) = need.token else {
+                    return Err(Error::new(
+                        StatusCode::FORBIDDEN,
+                        "forbidden",
+                        "API keys cannot be used here.",
+                    ));
+                };
+                if !auth::scope_allows(&key.scopes, scope) {
+                    return Err(Error::new(
+                        StatusCode::FORBIDDEN,
+                        "forbidden",
+                        format!("This API key needs the scope {scope}."),
+                    ));
+                }
+                if let Some(id) = key.key_id {
+                    let now = app.now();
+                    let (per_minute, per_hour) = limits;
+                    app.limit().take(id, now, per_minute, per_hour)?;
+                    app.write(move |tx| {
+                        tx.execute(
+                            "UPDATE api_tokens SET last_used_at = ?1, usage_count = usage_count + 1 WHERE id = ?2",
+                            (now, id),
+                        )?;
+                        Ok(())
+                    })
+                    .await?;
+                }
+            }
+            (None, key.key_id, key.client_id)
         }
         // On an open door a key is a person only when the door takes keys and this one has the scope.
         Who::Key(key)
@@ -651,7 +737,7 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
                     .token
                     .is_some_and(|s| auth::scope_allows(&key.scopes, s)) =>
         {
-            (None, None)
+            (None, None, None)
         }
         Who::Key(key) => {
             let Some(scope) = need.token else {
@@ -681,9 +767,16 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
                 })
                 .await?;
             }
-            (Some(Arc::new(key.user)), key.key_id)
+            let user = key.user.ok_or_else(Error::unauthorized)?;
+            (Some(Arc::new(user)), key.key_id, None)
         }
     };
+
+    // Closed unless opened: a client session or a client key gets 403 on every door that does not
+    // say `Need::client()` (or mark itself open to clients, as sign-out does). One place for all.
+    if client_id.is_some() && !need.client {
+        return Err(Error::forbidden());
+    }
 
     // Such a person is nobody on an open door, and has only two other doors.
     let user = user.filter(|_| !(must_change && public));
@@ -703,14 +796,21 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
     }
 
     if !public {
-        let user = user.as_ref().ok_or_else(Error::unauthorized)?;
-        match need.rule {
-            Rule::Public(_) | Rule::SignedIn => {}
-            Rule::Admin if user.is_admin => {}
-            Rule::Permission(p) if user.can(p) => {}
-            Rule::AnyPermission(list) if user.can_any(list) => {}
-            Rule::AdminOrPermission(p) if user.is_admin || user.can(p) => {}
-            _ => return Err(Error::forbidden()),
+        if client_id.is_some() {
+            // A client identity only passes the client doors; it never passes a permission door.
+            if !matches!(need.rule, Rule::SignedIn | Rule::Client) {
+                return Err(Error::forbidden());
+            }
+        } else {
+            let user = user.as_ref().ok_or_else(Error::unauthorized)?;
+            match need.rule {
+                Rule::Public(_) | Rule::SignedIn | Rule::Client => {}
+                Rule::Admin if user.is_admin => {}
+                Rule::Permission(p) if user.can(p) => {}
+                Rule::AnyPermission(list) if user.can_any(list) => {}
+                Rule::AdminOrPermission(p) if user.is_admin || user.can(p) => {}
+                _ => return Err(Error::forbidden()),
+            }
         }
     }
     if let Some(id) = need.module {
@@ -854,6 +954,7 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
     let ctx = Ctx {
         app: app.clone(),
         user: user.clone(),
+        client_id,
         ip: Some(ip),
         user_agent,
         local,
@@ -1032,6 +1133,71 @@ fn append_vary(headers: &mut HeaderMap, value: &'static str) {
 /// Runs the hooks of the registry and the core slow-request log after every request. The hooks
 /// that work run in a task of their own, so a slow or failing hook never holds up or changes the
 /// reply. With no hook and no limit on slow requests, the cost is one check.
+/// The live stream of one client of the client portal (`/api/v1/client-portal/live`). It tells
+/// only what belongs to that client's area with a client door and an audience of that client.
+pub async fn client_live(app: &App, token: String, client_id: i64) -> Response {
+    use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
+    use std::convert::Infallible;
+
+    let (send, receive) =
+        tokio::sync::mpsc::channel::<std::result::Result<SseEvent, Infallible>>(64);
+    let mut signals = app.live();
+    let mut stop = app.stopped();
+    let app = app.clone();
+    tokio::spawn(async move {
+        let mut again = tokio::time::interval(Duration::from_secs(5));
+        loop {
+            let (signal, lagged) = tokio::select! {
+                m = signals.recv() => match m {
+                    Ok(signal) => (Some(signal), false),
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => (None, true),
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
+                },
+                _ = again.tick() => (None, false),
+                _ = stop.wait_for(|s| *s) => return,
+                _ = send.closed() => return,
+            };
+            let (token, asked) = (token.clone(), signal.clone());
+            let told = app
+                .read(move |r| {
+                    let still = match auth::session_user(r, &token)? {
+                        Some(auth::SessionWho::Client { client_id: id, .. }) => id == client_id,
+                        Some(auth::SessionWho::User { user, .. }) => {
+                            user.client_portal_enabled && user.client_id == Some(client_id)
+                        }
+                        None => false,
+                    };
+                    if !still {
+                        return Ok(None);
+                    }
+                    Ok(match asked {
+                        Some(crate::events::Signal::Event { message, audience }) => Some(
+                            crate::events::client_may_hear(r, client_id, &message, &audience)?,
+                        ),
+                        _ => Some(false),
+                    })
+                })
+                .await;
+            let Ok(Some(told)) = told else {
+                return;
+            };
+            let text = match signal {
+                Some(crate::events::Signal::Event { message, .. }) if told => {
+                    serde_json::to_string(&message).unwrap_or_default()
+                }
+                _ if lagged => r#"{"event":"reload","data":null}"#.to_owned(),
+                _ => continue,
+            };
+            if send.send(Ok(SseEvent::default().data(text))).await.is_err() {
+                return;
+            }
+        }
+    });
+    Sse::new(tokio_stream::wrappers::ReceiverStream::new(receive))
+        .keep_alive(KeepAlive::default())
+        .into_response()
+}
+
 pub async fn request_hooks(
     State(app): State<App>,
     request: axum::extract::Request,

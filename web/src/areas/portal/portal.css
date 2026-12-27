@@ -1,0 +1,46 @@
+/* The wrapper of the client portal pages: the office's own look around the portal. */
+.portal-root {
+  max-inline-size: 72rem;
+  margin-inline: auto;
+  padding: 1rem;
+  font-family: var(--portal-font-family, var(--body));
+  color: var(--text);
+}
+.portal-root h1,
+.portal-root h2,
+.portal-root h3 {
+  font-family: var(--portal-heading-font, var(--display));
+}
+.portal-root .portal-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-block-end: 1rem;
+}
+.portal-root .portal-bar-title {
+  font-family: var(--portal-heading-font, var(--display));
+  font-weight: 750;
+  font-size: 1.1rem;
+}
+.portal-root .portal-custom-header,
+.portal-root .portal-custom-footer {
+  margin-block: 0.5rem 1rem;
+}
+.portal-root .portal-custom-footer {
+  margin-block: 1rem 0.5rem;
+}
+.portal-root .portal-bar {
+  border-block-start: 4px solid var(--portal-primary-color, var(--accent));
+  padding-block-start: 0.5rem;
+}
+/* On light pages the client's primary colour is the button colour; dark pages keep the
+   readable accent of the theme. */
+:root:not([data-theme="dark"]) .portal-root .btn.primary {
+  background: var(--portal-primary-color, var(--accent));
+  border-color: var(--portal-primary-color, var(--accent));
+}
+:root:not([data-theme="dark"]) .portal-root .nav-links .btn:hover {
+  color: var(--portal-primary-color, var(--accent));
+}

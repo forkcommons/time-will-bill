@@ -37,7 +37,7 @@ pub fn area() -> Area {
         ])
         .routes(|r| {
             r.get("/api/v1/payments", read(), api::list)
-                .post("/api/v1/payments", write(), api::create)
+                .post("/api/v1/payments", write().takes(&["amount"]), api::create)
                 .get("/api/v1/payments/stats", read(), api::stats)
                 .get("/api/v1/payments/export", read(), api::export_file)
                 .post("/api/v1/payments/bulk-delete", write(), api::bulk_delete)

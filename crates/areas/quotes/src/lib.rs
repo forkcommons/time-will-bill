@@ -265,37 +265,27 @@ pub fn area() -> Area {
                 // Client portal quote pages.
                 .get(
                     "/api/v1/client-portal/quotes",
-                    Need::signed_in()
-                        .module("client_portal")
-                        .shows(PORTAL_PRICE),
+                    Need::client().module("client_portal").shows(PORTAL_PRICE),
                     api::portal_list,
                 )
                 .get(
                     "/api/v1/client-portal/quotes/{id}",
-                    Need::signed_in()
-                        .module("client_portal")
-                        .shows(PORTAL_PRICE),
+                    Need::client().module("client_portal").shows(PORTAL_PRICE),
                     api::portal_get,
                 )
                 .post(
                     "/api/v1/client-portal/quotes/{id}/accept",
-                    Need::signed_in()
-                        .module("client_portal")
-                        .shows(PORTAL_PRICE),
+                    Need::client().module("client_portal").shows(PORTAL_PRICE),
                     api::portal_accept,
                 )
                 .post(
                     "/api/v1/client-portal/quotes/{id}/sign",
-                    Need::signed_in()
-                        .module("client_portal")
-                        .shows(PORTAL_PRICE),
+                    Need::client().module("client_portal").shows(PORTAL_PRICE),
                     api::portal_sign,
                 )
                 .post(
                     "/api/v1/client-portal/quotes/{id}/reject",
-                    Need::signed_in()
-                        .module("client_portal")
-                        .shows(PORTAL_PRICE),
+                    Need::client().module("client_portal").shows(PORTAL_PRICE),
                     api::portal_reject,
                 )
         })

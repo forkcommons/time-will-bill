@@ -148,40 +148,130 @@ pub fn end_sessions(tx: &Tx, user_id: i64, keep: Option<&str>) -> Result<()> {
     Ok(())
 }
 
-/// user, password mark, last seen, expires, password hash, active, portal only.
-type SessionRow = (i64, String, Instant, Instant, Option<String>, bool, bool);
+/// Who a session belongs to: an office person, or a client of the client portal.
+pub(crate) enum SessionWho {
+    User { user: Box<User>, touch: bool },
+    Client { client_id: i64, touch: bool },
+}
 
-/// The person of a session, and whether "last seen" is due to be written.
-pub(crate) fn session_user(r: &Reader, token: &str) -> Result<Option<(User, bool)>> {
+/// user, password mark, last seen, expires, password hash, active, portal only, kind, client.
+type SessionRow = (
+    Option<i64>,
+    String,
+    Instant,
+    Instant,
+    Option<String>,
+    Option<bool>,
+    Option<bool>,
+    String,
+    Option<i64>,
+);
+
+/// The person or client of a session, and whether "last seen" is due to be written.
+/// A client session (`kind = 'client'`) has no users row: its client id is the identity.
+pub(crate) fn session_user(r: &Reader, token: &str) -> Result<Option<SessionWho>> {
     let row: Option<SessionRow> = r
         .query_row(
-            "SELECT s.user_id, s.password_mark, s.last_seen_at, s.expires_at, u.password_hash, u.is_active, u.portal_only
-             FROM core_sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?1",
+            "SELECT s.user_id, s.password_mark, s.last_seen_at, s.expires_at, u.password_hash, u.is_active,
+                    u.portal_only, s.kind, s.client_id
+             FROM core_sessions s LEFT JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?1",
             [sha256(token)],
-            |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?, x.get(3)?, x.get(4)?, x.get(5)?, x.get(6)?)),
+            |x| {
+                Ok((
+                    x.get(0)?,
+                    x.get(1)?,
+                    x.get(2)?,
+                    x.get(3)?,
+                    x.get(4)?,
+                    x.get(5)?,
+                    x.get(6)?,
+                    x.get(7)?,
+                    x.get(8)?,
+                ))
+            },
         )
         .optional()?;
-    let Some((user_id, mark, seen, expires, hash, active, portal_only)) = row else {
+    let Some((user_id, mark, seen, expires, hash, active, portal_only, kind, client_id)) = row
+    else {
         return Ok(None);
     };
     let now = r.now();
-    if !active || portal_only || expires <= now || mark != password_mark(hash.as_deref()) {
+    if expires <= now {
         return Ok(None);
     }
-    Ok(User::load(r, user_id)?.map(|u| (u, now.seconds_since(seen) > 300)))
+    if kind == "client" {
+        let Some(client_id) = client_id else {
+            return Ok(None);
+        };
+        let active: Option<bool> = r
+            .query_row(
+                "SELECT status = 'active' FROM clients WHERE id = ?1",
+                [client_id],
+                |x| x.get(0),
+            )
+            .optional()?;
+        if active != Some(true) {
+            return Ok(None);
+        }
+        return Ok(Some(SessionWho::Client {
+            client_id,
+            touch: now.seconds_since(seen) > 300,
+        }));
+    }
+    let Some(user_id) = user_id else {
+        return Ok(None);
+    };
+    if !active.unwrap_or(false)
+        || portal_only.unwrap_or(false)
+        || mark != password_mark(hash.as_deref())
+    {
+        return Ok(None);
+    }
+    Ok(User::load(r, user_id)?.map(|u| SessionWho::User {
+        user: Box::new(u),
+        touch: now.seconds_since(seen) > 300,
+    }))
 }
 
-pub(crate) fn touch_session(tx: &Tx, token: &str, user_id: i64) -> Result<()> {
+/// Starts a session for a client of the client portal. No users row is made.
+pub fn create_client_session(tx: &Tx, client_id: i64, remember: bool) -> Result<String> {
+    let token = random_token();
+    let now = tx.now();
+    let life = if remember {
+        REMEMBER_SECONDS
+    } else {
+        SESSION_SECONDS
+    };
+    tx.execute(
+        "INSERT INTO core_sessions (token_hash, user_id, client_id, kind, password_mark, created_at,
+             last_seen_at, expires_at, remember, ip_address, user_agent)
+         VALUES (?1, NULL, ?2, 'client', '', ?3, ?3, ?4, ?5, ?6, ?7)",
+        rusqlite::params![
+            sha256(&token),
+            client_id,
+            now,
+            now.add_seconds(life),
+            remember,
+            tx.actor().ip.map(|ip| ip.to_string()),
+            tx.actor().user_agent
+        ],
+    )?;
+    Ok(token)
+}
+
+pub(crate) fn touch_session(tx: &Tx, token: &str, user_id: Option<i64>) -> Result<()> {
     let now = tx.now();
     tx.execute(
         "UPDATE core_sessions SET last_seen_at = ?1,
              expires_at = CASE WHEN remember = 1 THEN expires_at ELSE ?2 END WHERE token_hash = ?3",
         (now, now.add_seconds(SESSION_SECONDS), sha256(token)),
     )?;
-    tx.execute(
-        "UPDATE users SET last_seen_at = ?1 WHERE id = ?2",
-        (now, user_id),
-    )?;
+    if let Some(user_id) = user_id {
+        tx.execute(
+            "UPDATE users SET last_seen_at = ?1 WHERE id = ?2",
+            (now, user_id),
+        )?;
+    }
     Ok(())
 }
 
@@ -310,7 +400,10 @@ pub fn scope_allows(scopes: &str, wanted: &str) -> bool {
 }
 
 pub(crate) struct KeyUser {
-    pub user: User,
+    /// The office person of the key. `None` for a key of the client portal.
+    pub user: Option<User>,
+    /// `Some` when the key belongs to a client of the client portal.
+    pub client_id: Option<i64>,
     pub scopes: String,
     /// `None` for an OAuth access token.
     pub key_id: Option<i64>,
@@ -333,44 +426,89 @@ fn address_allowed(list: &str, ip: Option<IpAddr>) -> bool {
 }
 
 /// `None`: unknown, switched off, past its end, from a wrong address, or of a person who may not sign in.
-/// Keys of the client portal (with a client) are not for the office API.
+/// A key with a client (or of a portal-only account) is a client identity: closed unless the door is open
+/// to clients.
 pub(crate) fn key_user(r: &Reader, token: &str, ip: Option<IpAddr>) -> Result<Option<KeyUser>> {
     let hashes = (token_hash(r, token), sha256(token));
     let now = r.now();
-    let found: Option<(Option<i64>, i64, String)> = if token.starts_with("tto_") {
+    // The key's row: key id, user id, the client it is bound to, and its scopes.
+    let found: Option<(Option<i64>, i64, Option<i64>, String)> = if token.starts_with("tto_") {
         r.query_row(
-            "SELECT NULL, user_id, scopes FROM oauth_access_tokens
+            "SELECT NULL, user_id, NULL, scopes FROM oauth_access_tokens
              WHERE token_hash IN (?1, ?2) AND revoked_at IS NULL AND expires_at > ?3",
             (&hashes.0, &hashes.1, now),
-            |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?)),
+            |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?, x.get(3)?)),
         )
         .optional()?
     } else {
-        let row: Option<(i64, i64, Option<String>, Option<String>)> = r
+        type TokenRow = (i64, i64, Option<i64>, Option<String>, Option<String>);
+        let row: Option<TokenRow> = r
             .query_row(
-                "SELECT id, user_id, scopes, ip_whitelist FROM api_tokens
-                 WHERE token_hash IN (?1, ?2) AND is_active = 1 AND client_id IS NULL
+                "SELECT id, user_id, client_id, scopes, ip_whitelist FROM api_tokens
+                 WHERE token_hash IN (?1, ?2) AND is_active = 1
                    AND (expires_at IS NULL OR expires_at > ?3)",
                 (&hashes.0, &hashes.1, now),
-                |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?, x.get(3)?)),
+                |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?, x.get(3)?, x.get(4)?)),
             )
             .optional()?;
-        row.filter(|(_, _, _, list)| address_allowed(list.as_deref().unwrap_or(""), ip))
-            .map(|(id, user, scopes, _)| (Some(id), user, scopes.unwrap_or_default()))
+        row.filter(|(_, _, _, _, list)| address_allowed(list.as_deref().unwrap_or(""), ip))
+            .map(|(id, user, client, scopes, _)| {
+                (Some(id), user, client, scopes.unwrap_or_default())
+            })
     };
-    let Some((key_id, user_id, scopes)) = found else {
+    let Some((key_id, user_id, bound_client, scopes)) = found else {
         return Ok(None);
     };
-    let may: bool = r.query_row(
-        "SELECT is_active = 1 AND portal_only = 0 FROM users WHERE id = ?1",
+    let (active, portal_only): (bool, bool) = r.query_row(
+        "SELECT is_active = 1, portal_only FROM users WHERE id = ?1",
         [user_id],
-        |x| x.get(0),
+        |x| Ok((x.get(0)?, x.get(1)?)),
     )?;
-    if !may {
+    if !active {
         return Ok(None);
     }
-    Ok(User::load(r, user_id)?.map(|user| KeyUser {
-        user,
+    let client_active = |id: i64| -> Result<bool> {
+        let found: Option<bool> = r
+            .query_row(
+                "SELECT status = 'active' FROM clients WHERE id = ?1",
+                [id],
+                |x| x.get(0),
+            )
+            .optional()?;
+        Ok(found == Some(true))
+    };
+    if let Some(client_id) = bound_client {
+        if !client_active(client_id)? {
+            return Ok(None);
+        }
+        return Ok(Some(KeyUser {
+            user: None,
+            client_id: Some(client_id),
+            scopes,
+            key_id,
+        }));
+    }
+    let Some(user) = User::load(r, user_id)? else {
+        return Ok(None);
+    };
+    let hidden_portal_role = user.roles.iter().any(|role| role == "client_portal");
+    if portal_only || hidden_portal_role {
+        let Some(client_id) = user.client_id else {
+            return Ok(None);
+        };
+        if !client_active(client_id)? {
+            return Ok(None);
+        }
+        return Ok(Some(KeyUser {
+            user: None,
+            client_id: Some(client_id),
+            scopes,
+            key_id,
+        }));
+    }
+    Ok(Some(KeyUser {
+        user: Some(user),
+        client_id: None,
         scopes,
         key_id,
     }))

@@ -1,5 +1,10 @@
-import { Link } from "react-router";
-import { Badge, t, type Tone } from "../../kit";
+import { lazy, useEffect, useMemo, useRef, type CSSProperties, type ComponentType, type ReactNode } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useNavigate } from "react-router";
+import { api, Badge, Button, ErrorBox, Loading, MeContext, t, type LiveEvent, type Me, type Tone } from "../../kit";
+import { portalStyle, sanitizeHtml, scopeCss } from "./brand.ts";
+import type { LoginInfo, PortalProfile } from "./types/index.ts";
+import "./portal.css";
 
 export const portalApi = "/api/v1/client-portal";
 
@@ -103,4 +108,162 @@ export function NotificationTypeBadge({ kind }: { kind: string }) {
     return t("Notice");
   })();
   return <Badge tone="info">{label}</Badge>;
+}
+
+
+// ---------------------------------------------------------------------------
+// The client portal layout: the office's own look, the client's settings and the live stream.
+// ---------------------------------------------------------------------------
+
+function usePortalCss(css: string | null | undefined) {
+  useEffect(() => {
+    const text = scopeCss(css);
+    if (!text || typeof CSSStyleSheet === "undefined") return;
+    const doc = document as Document & { adoptedStyleSheets?: CSSStyleSheet[] };
+    if (!doc.adoptedStyleSheets) return;
+    let sheet: CSSStyleSheet;
+    try {
+      sheet = new CSSStyleSheet();
+      sheet.replaceSync(text);
+    } catch {
+      return;
+    }
+    doc.adoptedStyleSheets = [...doc.adoptedStyleSheets, sheet];
+    return () => {
+      doc.adoptedStyleSheets = (doc.adoptedStyleSheets ?? []).filter((s) => s !== sheet);
+    };
+  }, [css]);
+}
+
+/** The wrapper of every client page. `publicPage` is for sign-in, password and survey pages. */
+export function PortalLayout({ children, publicPage = false }: { children?: ReactNode; publicPage?: boolean }) {
+  const navigate = useNavigate();
+  const client = useQueryClient();
+  const profile = useQuery({
+    queryKey: ["portal", "profile"],
+    queryFn: () => api.get<PortalProfile>(`${portalApi}/profile`),
+    enabled: !publicPage,
+    retry: false,
+  });
+  const info = useQuery({
+    queryKey: ["portal", "login-info"],
+    queryFn: () => api.get<LoginInfo>(`${portalApi}/login-info`),
+    enabled: publicPage,
+    retry: false,
+  });
+  const look = publicPage ? info.data?.customization : profile.data?.customization;
+  const style = portalStyle(publicPage ? info.data?.css_variables : profile.data?.css_variables, look);
+  const headerHtml = useMemo(() => sanitizeHtml(look?.custom_header_html), [look?.custom_header_html]);
+  const footerHtml = useMemo(() => sanitizeHtml(look?.custom_footer_html), [look?.custom_footer_html]);
+  usePortalCss(look?.custom_css);
+  const settings = profile.data?.settings;
+  const me = useMemo<Me>(
+    () => ({
+      user: {
+        id: 0,
+        username: profile.data?.client.name ?? "",
+        name: profile.data?.client.name ?? t("Client"),
+        is_admin: false,
+      },
+      permissions: [],
+      modules: ["client_portal"],
+      settings: settings ? { ...settings } : {},
+    }),
+    [profile.data?.client.name, settings],
+  );
+  const signOut = async () => {
+    try {
+      await api.postOpen(`${portalApi}/logout`, {});
+    } finally {
+      client.clear();
+      await navigate("/client-portal/login");
+    }
+  };
+  if (!publicPage && profile.isError) return <ErrorBox error={profile.error} retry={() => void profile.refetch()} />;
+  if (!publicPage && !profile.data) return <div className="portal-root"><Loading /></div>;
+  return (
+    <MeContext.Provider value={me}>
+      <div className="portal-root" style={style as CSSProperties}>
+        {!publicPage && (
+          <header className="portal-bar">
+            <span className="portal-bar-title">{look?.portal_title || profile.data?.client.name || t("Client Portal")}</span>
+            <Button small onClick={() => void signOut()}>{t("Sign out")}</Button>
+          </header>
+        )}
+        {headerHtml && <div className="portal-custom-header" dangerouslySetInnerHTML={{ __html: headerHtml }} />}
+        {children}
+        {footerHtml && <div className="portal-custom-footer" dangerouslySetInnerHTML={{ __html: footerHtml }} />}
+      </div>
+    </MeContext.Provider>
+  );
+}
+
+/** A client page of the portal, inside the portal layout (signed in). */
+export function withPortal(load: () => Promise<{ default: ComponentType }>): () => Promise<{ default: ComponentType }> {
+  return async () => {
+    const Screen = lazy(load);
+    return {
+      default: function PortalScreen() {
+        return (
+          <PortalLayout>
+            <Screen />
+          </PortalLayout>
+        );
+      },
+    };
+  };
+}
+
+/** A client page before sign-in (sign-in, password, survey). */
+export function withPortalPublic(load: () => Promise<{ default: ComponentType }>): () => Promise<{ default: ComponentType }> {
+  return async () => {
+    const Screen = lazy(load);
+    return {
+      default: function PortalPublicScreen() {
+        return (
+          <PortalLayout publicPage>
+            <Screen />
+          </PortalLayout>
+        );
+      },
+    };
+  };
+}
+
+// The live updates of the client portal: only this client's events.
+const portalListeners = new Set<(event: LiveEvent) => void>();
+let portalSource: EventSource | null = null;
+
+function openPortalLive() {
+  if (portalSource || typeof EventSource === "undefined") return;
+  portalSource = new EventSource(`${portalApi}/live`);
+  portalSource.onmessage = (message) => {
+    try {
+      const event = JSON.parse(String(message.data)) as LiveEvent;
+      portalListeners.forEach((listener) => listener(event));
+    } catch {
+      // Not JSON: a sign of life only.
+    }
+  };
+}
+
+export function usePortalLive(prefix: string, onEvent: (event: LiveEvent) => void) {
+  const handler = useRef(onEvent);
+  useEffect(() => {
+    handler.current = onEvent;
+  });
+  useEffect(() => {
+    const listener = (event: LiveEvent) => {
+      if (event.event.startsWith(prefix)) handler.current(event);
+    };
+    portalListeners.add(listener);
+    openPortalLive();
+    return () => {
+      portalListeners.delete(listener);
+      if (!portalListeners.size) {
+        portalSource?.close();
+        portalSource = null;
+      }
+    };
+  }, [prefix]);
 }

@@ -106,7 +106,11 @@ pub(crate) fn core_area() -> Area {
                 setup,
             )
             .post("/api/v1/auth/login", Need::public("sign-in"), login)
-            .post("/api/v1/auth/logout", Need::public("sign-out"), logout)
+            .post(
+                "/api/v1/auth/logout",
+                Need::public("sign-out").allows_client(),
+                logout,
+            )
             .post(
                 "/api/v1/auth/forgot",
                 Need::public("forgotten password"),
