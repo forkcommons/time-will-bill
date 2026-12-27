@@ -238,5 +238,158 @@
     "today": "2026-06-15",
     "weekly": []
   },
+  "reports": {
+    "budgets": {
+      "critical": 0,
+      "healthy": 0,
+      "over_budget": 0,
+      "projects": [],
+      "total_budget": "0.00",
+      "total_consumed": "0.00",
+      "total_projects": 0,
+      "warning": 0
+    },
+    "expenses": {
+      "by_category": [
+        {
+          "category": "meals",
+          "count": 1,
+          "total_amount": "30.25"
+        },
+        {
+          "category": "other",
+          "count": 1,
+          "total_amount": "50.00"
+        },
+        {
+          "category": "supplies",
+          "count": 1,
+          "total_amount": "10.00"
+        },
+        {
+          "category": "travel",
+          "count": 1,
+          "total_amount": "200.00"
+        }
+      ],
+      "by_project": [
+        {
+          "count": 4,
+          "key": "p",
+          "total_amount": "290.25"
+        }
+      ],
+      "by_user": [
+        {
+          "count": 4,
+          "key": "ana",
+          "total_amount": "290.25"
+        }
+      ],
+      "count": 4,
+      "total_amount": "290.25"
+    },
+    "payments": {
+      "rows": [],
+      "stats": {
+        "by_method": {},
+        "by_month": {},
+        "by_status": {},
+        "total_amount": "0.00",
+        "total_fees": "0.00",
+        "total_net": "0.00",
+        "total_payments": 0
+      }
+    },
+    "profit": {
+      "rows": [
+        {
+          "expenses": "240.25",
+          "labor_cost": "0.00",
+          "margin": "-240.25",
+          "margin_percent": "0.00",
+          "project_costs": "0.00",
+          "project_name": "P",
+          "revenue": "0.00",
+          "total_cost": "240.25",
+          "unknown_cost_hours": "0.00",
+          "work_value": "0.00"
+        }
+      ],
+      "totals": {
+        "expenses": "240.25",
+        "labor_cost": "0.00",
+        "margin": "-240.25",
+        "margin_percent": "0.00",
+        "project_costs": "0.00",
+        "revenue": "0.00",
+        "total_cost": "240.25",
+        "unknown_cost_hours": "0.00",
+        "work_value": "0.00"
+      }
+    },
+    "receivables": {
+      "as_of": "2026-06-15",
+      "invoice_count": 0,
+      "rows": [],
+      "total_open_amount": null,
+      "totals": []
+    },
+    "tax_summary": {
+      "rows": [
+        {
+          "amount": "71.45",
+          "compound": false,
+          "kind": "first",
+          "rate": "21",
+          "taxable": "340.25"
+        }
+      ],
+      "total_amount": "71.45",
+      "total_taxable": "340.25"
+    },
+    "time": {
+      "client": {
+        "billable_amount": "0.00",
+        "billable_hours": "0.00",
+        "entry_count": 0,
+        "non_billable_hours": "0.00",
+        "rows": [],
+        "total_hours": "0.00"
+      },
+      "person": {
+        "billable_amount": "0.00",
+        "billable_hours": "0.00",
+        "entry_count": 0,
+        "non_billable_hours": "0.00",
+        "rows": [],
+        "total_hours": "0.00"
+      },
+      "project": {
+        "billable_amount": "0.00",
+        "billable_hours": "0.00",
+        "entry_count": 0,
+        "non_billable_hours": "0.00",
+        "rows": [],
+        "total_hours": "0.00"
+      },
+      "task": {
+        "billable_amount": "0.00",
+        "billable_hours": "0.00",
+        "entry_count": 0,
+        "non_billable_hours": "0.00",
+        "rows": [],
+        "total_hours": "0.00"
+      }
+    },
+    "uninvoiced": {
+      "currency": "EUR",
+      "pending_approval_count": 0,
+      "projects": [],
+      "total_amount": "0.00",
+      "total_hours": "0.00",
+      "warning": null
+    }
+  },
   "scenario": "expenses_tax_bill"
 }
