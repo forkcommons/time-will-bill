@@ -1,0 +1,142 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 580" role="img" aria-labelledby="sc-title sc-desc">
+  <title id="sc-title">Time Will Bill v0.1.1 System Context</title>
+  <desc id="sc-desc">Clients connect over HTTPS or native IPC to a single self-hosted twb binary backed by SQLite WAL storage and local secret key encryption.</desc>
+  <defs>
+    <marker id="arr-navy" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M1 1.5 L8.5 5 L1 8.5 z" fill="#1b4d89"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M1 1.5 L8.5 5 L1 8.5 z" fill="#74480a"/>
+    </marker>
+    <marker id="arr-green" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M1 1.5 L8.5 5 L1 8.5 z" fill="#15602f"/>
+    </marker>
+    <style>
+      .bg { fill: #f4f5f7; }
+      .surface { fill: #ffffff; stroke: #cbd5e1; stroke-width: 1.5; }
+      .host { fill: #ffffff; stroke: #102a4c; stroke-width: 2; }
+      .navy-box { fill: #102a4c; }
+      .cobalt-box { fill: #1b4d89; }
+      .soft-blue { fill: #e1ecfa; stroke: #94b5e4; stroke-width: 1.5; }
+      .soft-green { fill: #e0f1e6; stroke: #8fc7a2; stroke-width: 1.5; }
+      .soft-amber { fill: #fbedcd; stroke: #e0bc72; stroke-width: 1.5; }
+      .pill-bg { fill: #ffffff; stroke: #cbd5e1; stroke-width: 1; }
+      .h1 { font: 700 18px "Public Sans", system-ui, sans-serif; fill: #16202f; }
+      .h2 { font: 700 13.5px "Public Sans", system-ui, sans-serif; fill: #16202f; }
+      .h2-inv { font: 700 13.5px "Public Sans", system-ui, sans-serif; fill: #ffffff; }
+      .body { font: 400 12px "Public Sans", system-ui, sans-serif; fill: #3f4b5e; }
+      .body-inv { font: 400 12px "Public Sans", system-ui, sans-serif; fill: #d3def0; }
+      .kicker { font: 700 11px "Public Sans", system-ui, sans-serif; fill: #1b4d89; letter-spacing: 0.06em; }
+      .pill-text { font: 700 11px "Public Sans", system-ui, sans-serif; fill: #15602f; }
+      .warn-text { font: 700 11px "Public Sans", system-ui, sans-serif; fill: #74480a; }
+      .edge-label { font: 600 11px "Public Sans", system-ui, sans-serif; fill: #16202f; }
+    </style>
+  </defs>
+
+  <rect width="1120" height="580" rx="14" class="bg"/>
+  <text x="36" y="42" class="h1">1. System Context — Single-Binary Modular Monolith</text>
+  <text x="36" y="64" class="body">No separate database daemon, message broker, or background runtime required. Runs on one host; optional reverse proxy adds TLS.</text>
+
+  <!-- Left column: Clients -->
+  <text x="36" y="102" class="kicker">CLIENTS &amp; TOOLS</text>
+
+  <rect x="36" y="118" width="248" height="92" rx="10" class="surface"/>
+  <text x="52" y="146" class="h2">Web Browser SPA</text>
+  <text x="52" y="166" class="body">React 19 + TypeScript UI embedded</text>
+  <text x="52" y="184" class="body">inside the server binary.</text>
+
+  <rect x="36" y="232" width="248" height="92" rx="10" class="surface"/>
+  <text x="52" y="260" class="h2">Browser Extension (MV3)</text>
+  <text x="52" y="280" class="body">Chrome, Edge &amp; Firefox popup</text>
+  <text x="52" y="298" class="body">timer, idle alert, tab hints.</text>
+
+  <rect x="36" y="346" width="248" height="92" rx="10" class="surface"/>
+  <text x="52" y="374" class="h2">Desktop App (Tauri v2)</text>
+  <text x="52" y="394" class="body">Windows &amp; Apple Silicon tray,</text>
+  <text x="52" y="412" class="body">OS keychain, native idle proxy.</text>
+
+  <rect x="36" y="460" width="248" height="84" rx="10" class="surface"/>
+  <text x="52" y="488" class="h2">REST Scripts &amp; MCP Clients</text>
+  <text x="52" y="508" class="body">Scoped tt_ tokens, /api/v1/*,</text>
+  <text x="52" y="526" class="body">OpenAPI &amp; 61 MCP tools.</text>
+
+  <!-- Center box: Single twb host -->
+  <rect x="408" y="96" width="406" height="448" rx="14" class="host"/>
+  <rect x="408" y="96" width="406" height="46" rx="14" class="navy-box"/>
+  <rect x="408" y="124" width="406" height="18" class="navy-box"/>
+  <text x="428" y="125" class="h2-inv">Self-Hosted Runtime: twb (v0.1.1)</text>
+  <text x="712" y="125" class="body-inv">127.0.0.1:8088</text>
+
+  <rect x="428" y="162" width="366" height="74" rx="8" class="soft-blue"/>
+  <text x="444" y="188" class="h2">HTTP Router, Web UI, API &amp; SSE Live Sync</text>
+  <text x="444" y="208" class="body">Axum server · /api/v1/* · /mcp · /api/docs/</text>
+  <text x="444" y="224" class="body">Reverse proxy option: Caddy / Nginx / Cloudflare Tunnel</text>
+
+  <rect x="428" y="254" width="366" height="88" rx="8" class="surface"/>
+  <text x="444" y="280" class="h2">twb-core Guardrail Layer</text>
+  <text x="444" y="300" class="body">Argon2id + Cookie/X-TWB/Bearer auth · Rate limits</text>
+  <text x="444" y="316" class="body">Permission &amp; price/cost redaction · SSRF HTTP guard</text>
+  <text x="444" y="332" class="body">Dec4 exact integer money · XChaCha20 secrets · jobs</text>
+
+  <rect x="428" y="360" width="214" height="86" rx="8" class="cobalt-box"/>
+  <text x="444" y="388" class="h2-inv">65 Domain Area Crates</text>
+  <text x="444" y="408" class="body-inv">7 strict acyclic layers</text>
+  <text x="444" y="426" class="body-inv">Single-writer table rules</text>
+
+  <rect x="654" y="360" width="140" height="86" rx="8" class="soft-green"/>
+  <text x="668" y="388" class="h2">twb-pdf &amp; SAML</text>
+  <text x="668" y="408" class="body">Pure Rust PDFs</text>
+  <text x="668" y="426" class="body">RustCrypto SAML</text>
+
+  <rect x="428" y="464" width="366" height="62" rx="8" class="surface"/>
+  <text x="444" y="490" class="h2">SQLite Pool + Single-Writer Coordinator</text>
+  <text x="444" y="510" class="body">WAL mode, foreign keys enforced, in-tx hooks &amp; audit trail</text>
+
+  <!-- Right column: Persistence & External -->
+  <text x="860" y="102" class="kicker">DATA FOLDER (FILES 0600 · DIR 0700)</text>
+
+  <rect x="860" y="118" width="224" height="106" rx="10" class="soft-green"/>
+  <text x="878" y="146" class="h2">twb.db (SQLite WAL)</text>
+  <text x="878" y="166" class="body">Single relational file for</text>
+  <text x="878" y="182" class="body">time, bills, settings &amp; logs.</text>
+  <text x="878" y="206" class="pill-text">Zero external DB server</text>
+
+  <rect x="860" y="242" width="224" height="114" rx="10" class="soft-green"/>
+  <text x="878" y="270" class="h2">secret.key, Receipts &amp; Zips</text>
+  <text x="878" y="290" class="body">XChaCha20-Poly1305 key,</text>
+  <text x="878" y="306" class="body">uploaded files, full backup zips.</text>
+  <text x="878" y="330" class="pill-text">Portable 1-folder backup</text>
+
+  <text x="860" y="388" class="kicker">EXTERNAL INTEGRATIONS</text>
+
+  <rect x="860" y="404" width="224" height="140" rx="10" class="soft-amber"/>
+  <text x="878" y="432" class="h2">Operator-Configured APIs</text>
+  <text x="878" y="452" class="body">OIDC / SAML / LDAP · SMTP</text>
+  <text x="878" y="468" class="body">Calendars · QuickBooks / Xero</text>
+  <text x="878" y="484" class="body">Stripe / PayPal / Mollie · Peppol</text>
+  <text x="878" y="500" class="body">Webhooks · Zapier (synthetic)</text>
+  <text x="878" y="526" class="warn-text">SSRF private-IP blocked</text>
+
+  <!-- Orthogonal Bus Connectors on Left (no crossing labels) -->
+  <path d="M284 164 H378 V184 H424" fill="none" stroke="#1b4d89" stroke-width="2" marker-end="url(#arr-navy)"/>
+  <path d="M284 278 H378 V196 H424" fill="none" stroke="#1b4d89" stroke-width="2" marker-end="url(#arr-navy)"/>
+  <path d="M284 392 H378 V208 H424" fill="none" stroke="#1b4d89" stroke-width="2" marker-end="url(#arr-navy)"/>
+  <path d="M284 502 H378 V220 H424" fill="none" stroke="#1b4d89" stroke-width="2" marker-end="url(#arr-navy)"/>
+
+  <rect x="292" y="139" width="80" height="20" rx="4" class="pill-bg"/>
+  <text x="332" y="153" text-anchor="middle" class="edge-label">Cookie/TWB</text>
+
+  <rect x="292" y="253" width="80" height="20" rx="4" class="pill-bg"/>
+  <text x="332" y="267" text-anchor="middle" class="edge-label">Bearer tt_</text>
+
+  <rect x="292" y="367" width="80" height="20" rx="4" class="pill-bg"/>
+  <text x="332" y="381" text-anchor="middle" class="edge-label">Rust IPC</text>
+
+  <rect x="292" y="477" width="80" height="20" rx="4" class="pill-bg"/>
+  <text x="332" y="491" text-anchor="middle" class="edge-label">API / stdio</text>
+
+  <!-- Right connectors -->
+  <path d="M794 484 H836 V174 H856" fill="none" stroke="#15602f" stroke-width="2" marker-end="url(#arr-green)"/>
+  <path d="M794 500 H844 V300 H856" fill="none" stroke="#15602f" stroke-width="2" marker-end="url(#arr-green)"/>
+  <path d="M794 300 H836 V462 H856" fill="none" stroke="#74480a" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#arr-amber)"/>
+</svg>

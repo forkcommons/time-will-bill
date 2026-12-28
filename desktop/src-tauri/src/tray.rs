@@ -68,8 +68,9 @@ impl TrayTimerState {
     }
 
     pub fn tooltip(&self) -> String {
+        let base = concat!("Time Will Bill v", env!("CARGO_PKG_VERSION"));
         if !self.running {
-            return "Time Will Bill".to_owned();
+            return base.to_owned();
         }
         let label = if self.elapsed_label.trim().is_empty() {
             "running"
@@ -77,9 +78,9 @@ impl TrayTimerState {
             self.elapsed_label.trim()
         };
         if self.paused {
-            format!("Time Will Bill — Paused: {label}")
+            format!("{base} — Paused: {label}")
         } else {
-            format!("Time Will Bill — Timer: {label}")
+            format!("{base} — Timer: {label}")
         }
     }
 }
@@ -118,7 +119,10 @@ mod tests {
                 .any(|i| i.id == ID_RESUME_TIMER && !i.enabled)
         );
         assert!(r_items.iter().any(|i| i.id == ID_STOP_TIMER && i.enabled));
-        assert_eq!(running.tooltip(), "Time Will Bill — Timer: 01:15");
+        assert_eq!(
+            running.tooltip(),
+            concat!("Time Will Bill v", env!("CARGO_PKG_VERSION"), " — Timer: 01:15")
+        );
 
         let paused = TrayTimerState {
             running: true,
@@ -128,6 +132,9 @@ mod tests {
         let p_items = paused.menu_items();
         assert!(p_items.iter().any(|i| i.id == ID_PAUSE_TIMER && !i.enabled));
         assert!(p_items.iter().any(|i| i.id == ID_RESUME_TIMER && i.enabled));
-        assert_eq!(paused.tooltip(), "Time Will Bill — Paused: 01:15");
+        assert_eq!(
+            paused.tooltip(),
+            concat!("Time Will Bill v", env!("CARGO_PKG_VERSION"), " — Paused: 01:15")
+        );
     }
 }

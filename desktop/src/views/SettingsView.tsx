@@ -184,6 +184,13 @@ export function SettingsView({
           </div>
         </div>
       </Card>
+
+      <Card title="About">
+        <div className="twb-row twb-muted">
+          <span>{`Desktop v${state.appVersion}`}</span>
+          {state.serverVersion ? <span>{`· Server v${state.serverVersion}`}</span> : null}
+        </div>
+      </Card>
     </div>
   );
 }

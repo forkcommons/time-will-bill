@@ -142,7 +142,7 @@ export async function getAppVersion(): Promise<string> {
   if (invoke) {
     return invoke<string>('app_version');
   }
-  return '0.1.0';
+  return '0.1.1';
 }
 
 export async function updateNativeTray(state: {

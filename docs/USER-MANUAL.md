@@ -1,11 +1,17 @@
-# Time Will Bill — User Manual & Architecture Guide
+# Time Will Bill — User Manual & Architecture Guide (v0.1.1)
 
-Welcome to **Time Will Bill**, a self-hosted, open-source time tracking and billing system built by **Fork Commons** (GPL-3.0).
+Welcome to **Time Will Bill (`v0.1.1`)**, a self-hosted, open-source time tracking and billing system built by **Fork Commons** (`GPL-3.0-only`).
+
+- **Website:** [forkcommons.github.io/time-will-bill](https://forkcommons.github.io/time-will-bill/)
+- **Release Status & Scope:** [release-status.md](release-status.md)
+- **Changelog:** [CHANGELOG.md](../CHANGELOG.md)
+- **Downloads:** [GitHub Releases](https://github.com/forkcommons/time-will-bill/releases)
 
 This manual has three parts:
-1. **[Part 1: For Non-Technical Users](#part-1-for-non-technical-users)** — everyday tasks in plain language.
-2. **[Part 2: For Technical Users & Self-Hosting Admins](#part-2-for-technical-users--self-hosting-admins)** — installation, HTTPS, CLI, backups, API, integrations, and building from source.
-3. **[Part 3: Architecture & Diagrams](#part-3-architecture--diagrams)** — how the system fits together, with Mermaid diagrams.
+
+1. **[Part 1: For Non-Technical Users](#part-1-for-non-technical-users)** — everyday workflows in plain English.
+2. **[Part 2: For Technical Users & Self-Hosting Admins](#part-2-for-technical-users--self-hosting-admins)** — installation, HTTPS, CLI, security, backups, API, integrations, and building from source.
+3. **[Part 3: Architecture & Pro-Level Diagrams](#part-3-architecture--pro-level-diagrams)** — system architecture, crate layers, security boundaries, idle sync, money pipeline, and release signing with both bespoke SVG figures and Mermaid source diagrams.
 
 ---
 
@@ -13,111 +19,139 @@ This manual has three parts:
 
 ### 1. First-Time Setup
 
-When you open Time Will Bill for the first time, it asks for a few basics:
-- Your **office name**
-- Your **currency** (for example, `USD` or `EUR`) and **time zone**
-- Your **administrator username and password** (at least 8 characters)
+When you open Time Will Bill for the first time, it guides you through creating your office:
 
-If you opened Time Will Bill using the installer on your own computer, the setup page opens automatically in your browser. On a shared office server, your admin gives you the one-time setup link. Once set up, you sign in normally.
+- **Office name** (for example, *Cedar & Finch Studio*)
+- **Default currency** (such as `USD`, `EUR`, `GBP`, or `CAD`) and **time zone**
+- **First administrator account** (username and password, 8+ characters)
 
-Time Will Bill does **not** collect usage statistics, show donation popups, or lock any features behind a paid key.
+If you installed Time Will Bill on your own Windows or Apple Silicon Mac computer, the setup page opens automatically in your browser. If an administrator set it up on a shared office server, they give you a one-time setup link or create your user account directly.
 
-### 2. Tracking Time
+Time Will Bill has **no** license keys, **no** per-seat fees, **no** donation popups, and **no** usage tracking sent back to Fork Commons.
 
-You can track time in three ways:
-- **Live timer:** Pick a client, project, and (optionally) task, add a short note, and click **Start**. The running time also shows in your browser tab title so you never forget it. Use **Pause**, **Resume**, or **Stop** anytime.
-- **Day & week timesheets:** Enter hours directly for today or fill in the whole weekly grid at once. Use **Copy yesterday** or **Copy last week** to repeat routine work in one click.
-- **Calendar view:** See your logged time, meetings, tasks, holidays, and approved leave on one calendar.
+### 2. Tracking Your Time
 
-#### "Still working?" Idle Check
-If you step away while a timer is running, Time Will Bill asks **Still working?**:
-- **Yes, keep working** keeps the timer going.
-- **No, stop timer** stops it cleanly.
-- If you do not answer, the server follows your office rule (flagging the entry for review or crediting time up to your last activity). It keeps your timer in sync across the web app, browser extension, and desktop app so answering in one place clears the prompt everywhere.
+![Time Will Bill live timer and daily timesheet](assets/screenshots/dashboard-timer.png)
 
-#### Smart Defaults & Rounding
-- **Billable flag:** Each task can default to billable or non-billable.
-- **Required notes:** Admins can require a note (or a minimum length) before an entry saves.
-- **Time rounding:** Account-level rounding (such as nearest 6 or 15 minutes) is applied consistently everywhere.
-- **Favourites & tags:** Star frequent projects for quick start and add tags to filter reports later.
+You can log time whichever way suits your work:
 
-### 3. Clients, Projects & Budgets
+- **Live timer:** Choose a client, project, and (optionally) task, enter a quick note, and press **Start**. The running elapsed clock stays visible in the top bar and your browser tab title. Use **Pause**, **Resume**, or **Stop** at any point.
+- **Day & week timesheets:** Enter hours directly for today or fill in the Monday–Sunday grid at once. Click **Copy yesterday** or **Copy last week** to repeat regular project rows without retyping.
+- **Calendar view:** View your logged hours alongside meetings, tasks, approved time off, and public holidays on one calendar.
 
-- **Clients & contacts:** Store billing details, addresses, payment terms, and multiple contacts per client. Archive old clients instead of deleting them so history stays intact.
-- **Project types:** Choose **Hourly (time & materials)**, **Fixed fee** (one-time, monthly, or split into billable milestones), or **Non-billable / internal**.
-- **Team access:** Assign specific people to a project so only assigned staff can log time against it.
-- **Duplicate a project:** Copy a project along with its tasks, rates, and budgets (without copying old hours).
-- **Budgets & retainers:** Track budgets by hours, money, person, or task with optional monthly reset and email alerts. Set up prepaid retainer hours that draw down automatically as bills are issued.
+![Time Will Bill weekly timesheet view](assets/screenshots/timesheet-week.png)
 
-### 4. Expenses & Receipts
+#### The "Still working?" Idle Check
 
-- Log expenses against any project with a category (including unit-priced categories like mileage per mile or nights at a hotel).
-- Upload receipt images or PDFs directly to an expense.
-- Managers can approve, reject, or mark expenses as reimbursed.
-- Billable expenses can be added to an invoice, and receipt images can be compiled straight into the invoice PDF.
+If you leave a timer running and step away from your desk, Time Will Bill asks **Still working?**:
 
-### 5. Quotes, Invoices & Payments
+- Click **Yes, keep working** to keep every minute running.
+- Click **No, stop timer** to stop cleanly.
+- If nobody answers in time, the office rule applies automatically (flagging the entry for review or crediting up to your last active minute). Your prompt stays synced across the web app, browser extension, and desktop tray app so answering in one place clears it everywhere.
 
-- **Quotes / Estimates:** Draft and send quotes; accepting a quote can create the project automatically.
-- **Creating bills:** Generate an invoice directly from unbilled hours and expenses (grouped by task, person, project, or detailed line items), create a free-form invoice with no project, or combine several projects on one bill.
-- **Editing & locks:** Draft invoices mark hours and expenses as billed. Cancelling or deleting a draft releases those entries so they can be billed again.
-- **Taxes & discounts:** Apply line-level or invoice-level discounts, multi-currency rates, and up to two taxes (simple or compound, with decimal precision down to thousandths of a percent).
-- **PDFs & sending:** Customize your invoice look (colors, logo, layout, legal entity), download a PDF, or email it directly with message history and automatic overdue reminders.
-- **Getting paid:** Record partial or full payments, issue credit notes or write-offs, share a private client link to view/pay a bill, or enable Stripe, PayPal, or Mollie online payments.
+#### Smart Defaults & Time Rounding
 
-### 6. Time Off, Approvals & Planning
+- **Billable defaults:** Tasks can default to billable or non-billable so staff do not have to guess.
+- **Required notes:** Administrators can require a note (or minimum character count) before saving.
+- **Consistent rounding:** Office-wide rounding (for example, up to the nearest 6 or 15 minutes) applies across web, desktop, extension, and API entries.
+- **Favourites & tags:** Star frequent projects for instant starts and attach tags for detailed reporting later.
 
-- **Weekly approvals:** Staff submit timesheets for the week; managers approve or reject them. Closed periods lock past entries against accidental edits.
-- **Time off:** Configure leave types with monthly accrual and carryover rules, import public holiday calendars by country, submit requests, and view leave balances.
-- **Team planning:** Plan who is working on what by week, add open placeholder roles and milestones, and spot overloaded team members with the capacity heatmap.
+### 3. Clients, Projects, Budgets & Retainers
 
-### 7. Browser Extension (Chrome, Edge & Firefox)
+- **Clients & contacts:** Store billing addresses, tax numbers, payment terms, default currencies, and multiple billing contacts per client. Archive completed clients instead of deleting them so past invoices stay intact.
+- **Project billing models:**
+  - **Hourly (time & materials):** Bill at project, task, person, client rate card, or dated override rates.
+  - **Fixed fee:** Set one-time project fees, repeating monthly fees, or scheduled milestones.
+  - **Non-billable / internal:** Track internal operations or unpaid hours without generating client bills.
+- **Project access control:** Assign staff to specific projects so contractors or teammates only see the work assigned to them. Roles without price or cost permission see hours cleanly without seeing hourly billing rates or internal staff cost figures.
+- **Duplicate a project:** Copy a project's tasks, assignments, rates, and budget settings into a fresh project without copying old hours.
+- **Budgets & retainers:** Track project budgets in hours or money with optional monthly resets and threshold email alerts. Prepaid retainers track deposits and draw down balances automatically as bills go out.
 
-The Time Will Bill browser extension puts a live timer right in your toolbar:
-1. Open the extension **Settings** page.
-2. Enter your server address (for example, `http://127.0.0.1:8088` or `https://time.yourcompany.com`).
+### 4. Expenses, Mileage & Receipts
+
+- Record project expenses with categories (including unit-rate items like mileage per mile/km or per-diem nights).
+- Upload receipt images or PDF files straight onto each expense.
+- Managers can approve, reject, or mark staff expenses as reimbursed.
+- Include billable expenses directly on client invoices — Time Will Bill can automatically bundle the uploaded receipt files into the invoice PDF.
+
+### 5. Quotes, Invoices & Getting Paid
+
+![Time Will Bill invoice view with Total, Paid, Outstanding summary and billing line items](assets/screenshots/invoice-detail.png)
+
+- **Quotes / Estimates:** Draft and send estimates to clients. Accepting a quote can spin up the matching project with one click.
+- **Building invoices:** Create invoices automatically from unbilled hours, milestones, and expenses (grouped by task, person, project, or individual lines), issue free-form invoices not tied to a project, or combine several projects on a single client bill.
+- **Draft safety:** Placing hours or expenses onto a draft invoice locks them from double-billing. Deleting or cancelling a draft unlocks those entries back to unbilled automatically.
+- **Taxes, discounts & currencies:** Apply line-level or invoice-level discounts, multi-currency conversion, legal entity letterheads, and up to two taxes (simple or compound, down to thousandths of a percent).
+- **PDFs & client links:** Customize your PDF branding (logo, colors, columns, footer notes), download a clean PDF, or email the bill directly with a private link where clients can view, download, or pay online via your Stripe, PayPal, or Mollie account.
+- **Payments, credits & reminders:** Record partial payments, issue credit notes or write-offs, view receivables aging, and schedule automatic polite overdue reminders.
+
+### 6. Reports, Approvals, Time Off & Team Planning
+
+![Time Will Bill uninvoiced report showing filters, 22.50 uninvoiced hours, and $3,072.50 billable amount](assets/screenshots/reports-overview.png)
+
+- **Reports:** Inspect time logs, uninvoiced balances, budget burn, project profitability, receivables aging, team utilization, and saved custom reports. Export to CSV, Excel (`.xlsx`), or PDF.
+- **Weekly approvals:** Team members submit timesheets at week's end; managers approve or send back for edits. Closed periods lock approved history against accidental edits.
+- **Time off & holidays:** Set up vacation/sick leave policies with monthly accrual and annual carryover, import country holiday calendars, and approve staff time-off requests.
+- **Capacity planning:** Schedule people across projects week by week, map open placeholder hires and milestones, and spot over-booked staff on the capacity grid.
+
+### 7. Moving In From Harvest
+
+Switching from Harvest does not mean starting over:
+
+1. Export your Harvest workspace data (or generate a read-only personal access token for the migration importer).
+2. Open **Move in from Harvest** in Time Will Bill settings.
+3. Preview the mapped clients, projects, tasks, people, rates, time entries, expenses, and invoices before importing into your local database.
+
+### 8. Browser Extension (Chrome, Edge & Firefox)
+
+The Time Will Bill browser extension (`v0.1.1`) puts a live timer right in your toolbar:
+
+1. Open the extension **Settings** page (shows `v0.1.1` beside the title).
+2. Enter your server address (for example `http://127.0.0.1:8088` or `https://time.yourcompany.com`).
 3. Sign in with your username and password (including 2FA code if enabled), **or** paste an API token starting with `tt_`.
-4. Use the popup to search or create clients, projects, and tasks, start/pause/resume/stop timers, and optionally suggest a project from the active tab's URL.
+4. Optionally enable **Suggest project from active tab** so visiting a client's domain or repo highlights the matching project.
+5. Start, pause, resume, or stop timers, filter clients, and create new clients, projects, or tasks inline.
 
-### 8. Desktop Tray App (Windows & Apple Silicon macOS)
+### 9. Desktop Tray App (Windows & Apple Silicon macOS)
 
-The desktop app sits quietly in your system tray/menu bar:
-- **Tray menu:** Show Timer, Start Timer, Pause Timer, Resume Timer, Stop Timer, Quit.
-- **Global shortcuts:**
-  - `Ctrl+Shift+T` (`Cmd+Shift+T` on Mac): toggle the timer.
-  - `Ctrl+Shift+.` (`Cmd+Shift+.` on Mac): show/focus the window.
-- **Idle detection:** Reads your computer's native idle time to know when you are active, while keeping all "Still working?" decisions synchronized through your server.
-- **Secure storage:** Your sign-in token is saved in your computer's OS keychain / Windows Credential Manager, never in plaintext.
+The **Time Will Bill Desktop (`v0.1.1`)** app lives in your system tray / menu bar:
 
-### 9. Protecting Your Data (Backups)
+- **Tray menu:** Show Timer, Start Timer, Pause Timer, Resume Timer, Stop Timer, Quit (hover tooltip displays `Time Will Bill v0.1.1` and running clock).
+- **Global keyboard shortcuts:**
+  - `Ctrl+Shift+T` (`Cmd+Shift+T` on Mac): toggle the active timer.
+  - `Ctrl+Shift+.` (`Cmd+Shift+.` on Mac): show/focus the desktop window.
+- **OS native idle awareness:** Reads keyboard/mouse idle seconds cleanly without polling in the background browser tab, and syncs every "Still working?" decision through your server.
+- **Secure credential storage:** Stores your `tt_` API token in Windows Credential Manager or macOS Keychain, never in plaintext files.
 
-Your office administrator can create and download full backup archives from **Backups** in the web interface. Each backup contains your database, settings, and uploaded receipts/files. Keep backups in a safe second location.
+### 10. Protecting Your Data (Backups)
+
+Your administrator can download a complete **Backup** archive (`.zip`) at any time from **Settings → Backups** (or via CLI). Every backup holds your SQLite database, settings, and uploaded receipts. Keep a copy on an encrypted second drive or off-site storage, along with a copy of `secret.key`.
 
 ---
 
 ## Part 2: For Technical Users & Self-Hosting Admins
 
-### 1. Installing the Server
+### 1. Installing & Upgrading (`v0.1.1`)
 
 #### Windows (x64)
-- Installer: `TimeWillBill-<version>-windows-x64-setup.exe` (Authenticode-signed).
-- Supports two modes:
-  - **Personal mode:** installs per user under `%LOCALAPPDATA%\Programs\Time Will Bill\twb.exe`, stores data in `%LOCALAPPDATA%\Time Will Bill\data`, and binds to `127.0.0.1:8088`.
-  - **Office service mode:** installs as a Windows Service (`TimeWillBill`) via `twb-service.exe`.
-- Desktop tray installer: `TimeWillBill-Desktop-<version>-windows-x64-setup.exe` (Authenticode-signed; checks for Microsoft Edge WebView2 Runtime).
+- **Server installer:** `TimeWillBill-0.1.1-windows-x64-setup.exe` (Azure Authenticode signed, `CN=Scott Converse`).
+  - **Personal mode:** installs under `%LOCALAPPDATA%\Programs\Time Will Bill\twb.exe`, stores data in `%LOCALAPPDATA%\Time Will Bill\data`, and binds to `127.0.0.1:8088`.
+  - **Office service mode:** registers the Windows Service `TimeWillBill` via `twb-service.exe`, with optional firewall prompt when binding `0.0.0.0`.
+- **Desktop tray app installer:** `TimeWillBill-Desktop-0.1.1-windows-x64-setup.exe` (Azure Authenticode signed; checks for Microsoft Edge WebView2 Runtime and prompts with a download link if missing).
+- **Upgrading:** Run the new `0.1.1` installer directly over `0.1.0`; user data and `twb.db` remain intact.
 
 #### macOS (Apple Silicon `arm64` only)
-- Installer: `TimeWillBill-<version>-macos-arm64.pkg` (Developer ID signed, Apple notarized, and stapled).
-- Intel Macs are not built or supported.
+- **Installer:** `TimeWillBill-0.1.1-macos-arm64.pkg` (Developer ID signed, Apple notarized, and stapled).
+- Intel Macs (`x86_64`) are intentionally not built or supported.
 - Installs `/Applications/Time Will Bill.app` and LaunchAgent `/Library/LaunchAgents/org.forkcommons.timewillbill.plist`.
-- Default data directory: `~/Library/Application Support/Time Will Bill`.
-- To uninstall (keeps your data): `sudo bash packaging/macos/uninstall.sh`.
+- Default data folder: `~/Library/Application Support/Time Will Bill`.
+- Uninstall cleanly without deleting data: `sudo bash packaging/macos/uninstall.sh`.
 
-#### Linux (`amd64` / `arm64`)
-- Packages: `.deb`, `.rpm`, and `.tar.gz` (with `install.sh`).
-- Runs as a dedicated unprivileged `twb` user under a hardened `systemd` unit (`twb.service`) with `NoNewPrivileges=true`, `ProtectSystem=strict`, `PrivateTmp=true`, and `UMask=0077`.
-- Data directory: `/var/lib/twb` (verified `0600` file permissions on `twb.db`, `secret.key`, and backup archives).
-- Helper CLI: `twb-configure --help` for reverse-proxy / Cloudflare Tunnel configuration.
+#### Linux (`amd64`)
+- **Packages:** `TimeWillBill-0.1.1-linux-amd64.deb`, `TimeWillBill-0.1.1-linux-amd64.rpm`, and `TimeWillBill-0.1.1-linux-amd64.tar.gz` (with `install.sh`).
+- Runs as an unprivileged system user `twb` under a hardened `systemd` unit (`twb.service`): `NoNewPrivileges=true`, `ProtectSystem=strict`, `PrivateTmp=true`, `UMask=0077`.
+- Data directory: `/var/lib/twb` (`twb.db`, `secret.key`, and backup archives strictly `0600`).
+- **Reverse proxy helper:** Run `sudo twb-configure --help` to configure Caddy or Cloudflare Tunnel HTTPS cleanly (or put Nginx in front and pass `--trusted-proxy` directly to `twb`).
 
 ### 2. Command-Line Reference
 
@@ -131,81 +165,84 @@ twb mcp [--data <folder>] [--api-key <key>]
 
 | Flag / Environment Variable | Default | Purpose |
 |---|---|---|
-| `--data <folder>` / `TWB_DATA` | OS app data dir | Folder holding `twb.db`, `secret.key`, `logs/`, `backups/`, and uploads |
-| `--listen <addr>` / `TWB_LISTEN` | `127.0.0.1` | Bind address (`0.0.0.0` only when behind a firewall/proxy) |
+| `--data <folder>` / `TWB_DATA` | OS app data dir | Directory storing `twb.db`, `secret.key`, `logs/`, `backups/`, and uploads |
+| `--listen <addr>` / `TWB_LISTEN` | `127.0.0.1` | Listen IP (`0.0.0.0` only behind firewall or trusted reverse proxy) |
 | `--port <num>` / `TWB_PORT` | `8088` | HTTP listen port |
-| `--trusted-proxy <cidr>` | none | Reverse proxy IP/CIDR (repeatable) for forwarded client IPs |
-| `--no-browser` | off | Do not auto-open a browser on startup |
-| `--describe` | off | Print JSON manifest of routes, tables, settings, jobs, events, and permissions |
-| `--to <file>` / `-o <file>` | auto path | Copy backup archive to an extra path |
-| `--user <name>` | first active admin | For `setup-link`: choose which administrator receives the recovery link |
-| `--base <url>` | `http://127.0.0.1:8088` | For `setup-link`: public base URL embedded in the recovery link |
-| `--secret-key <file>` | data dir key | Supply old `secret.key` when restoring onto a new server |
-| `--without-key` | off | Restore without old `secret.key` (prints recovery code for 2FA & list of secrets to re-enter) |
-| `--api-key <key>` / `TWB_API_TOKEN` | none | API key (`tt_...`) for stdio MCP server mode |
-| `--version` / `-V` | — | Print version and exit |
-| `--help` / `-h` | — | Print CLI help and exit |
+| `--trusted-proxy <cidr>` | none | Reverse-proxy IP/CIDR (repeatable) for `X-Forwarded-*` client IP trust |
+| `--no-browser` | off | Skip opening default browser automatically at launch |
+| `--describe` | off | Emit full JSON manifest of routes, owned tables, settings, jobs, events, and permissions |
+| `--to <file>` / `-o <file>` | auto name | Write backup `.zip` copy to an explicit path |
+| `--user <name>` | first active admin | Target administrator username for `setup-link` |
+| `--base <url>` | `http://127.0.0.1:8088` | Public base URL embedded into `setup-link` recovery URL |
+| `--secret-key <file>` | data dir key | Existing `secret.key` path when restoring onto a replacement host |
+| `--without-key` | off | Restore archive without old `secret.key`; prints 2FA bypass & rotated-secret list |
+| `--api-key <key>` / `TWB_API_TOKEN` | none | Scoped `tt_` Bearer token for stdio MCP mode |
+| `--version` / `-V` | — | Print `twb 0.1.1` and exit |
+| `--help` / `-h` | — | Print command usage and exit |
 
-### 3. Security Model & Secrets
+### 3. Security, Privacy & Recovery Model
 
-- **Network exposure:** Binds to `127.0.0.1` by default. For multi-user office access, run behind a TLS-terminating reverse proxy (Caddy, Nginx, Traefik) or Cloudflare Tunnel and pass `--trusted-proxy`.
-- **Encryption at rest:** Service secrets stored in SQLite (OAuth tokens, SMTP credentials, payment keys) are encrypted using `secret.key` in the data directory. Always back up `secret.key` separately from database archives.
-- **File permissions:** On Unix, `twb` sets `umask 0077` so `twb.db`, `secret.key`, logs, and backups are mode `0600` (owner read/write only).
-- **Authentication:**
-  - Browser sessions use HTTP-only cookies plus a required `X-TWB` header on state-changing requests (CSRF protection).
-  - API clients (extension, desktop, scripts, MCP) use `Authorization: Bearer tt_...` scoped API tokens (hashes only are stored in SQLite).
-  - Local passwords are hashed with Argon2id.
-  - Supports TOTP two-factor authentication (with admin enforcement option), OIDC, SAML (SHA-256+ signatures; SHA-1 refused), and LDAP.
-  - If an office locks itself out of external SSO, run `twb setup-link --data <folder>` locally on the server to print a 15-minute, single-use recovery link for an active administrator.
-- **Role-based price & cost hiding:** Every `/api/v1/*` JSON reply and every CSV/Excel/PDF export passes through a core filter. Users without `see_prices` or `see_costs` receive `null` instead of monetary figures, and sending `null` back on updates preserves the stored values.
-- **SSRF protection:** Outbound HTTP calls go through `core::http`, which blocks private/loopback IP ranges by default unless explicitly enabled in settings.
+- **Privacy by default. Tracking by choice. Data under your control.** Fork Commons collects zero telemetry, zero phone-home checks, and zero analytics. Optional operator monitoring (OpenTelemetry OTLP/HTTP, Sentry error reporting, and Prometheus `/metrics`) starts turned off; if turned on by your administrator, reports go only to your configured destination.
+- **No expiring keys:** Free software under `GPL-3.0-only` ([LICENSE](../LICENSE)); compiled binaries run indefinitely on your infrastructure.
+- **CSRF & Cookies:** Browser requests authenticate via `HttpOnly` SameSite cookies and require `X-TWB: 1` on state-changing routes.
+- **Token hashing:** API tokens (`tt_...`) store only SHA-256 digests in SQLite; raw tokens are displayed once at creation and stored cleanly in OS credential stores by Desktop clients.
+- **Secrets at rest:** OAuth tokens, SMTP passwords, payment merchant keys, and webhook signing secrets are encrypted using XChaCha20-Poly1305 with the local `secret.key` file.
+- **SSRF boundary:** All outbound webhooks, OIDC discovery, Peppol bridges, and calendar/billing fetches route through `core::http`, which resolves DNS up front and rejects loopback, link-local, and RFC 1918 private addresses unless explicitly permitted by operator configuration.
+- **SAML 2.0 hardening:** Enforces SHA-256+ XML digital signatures (`twb-saml` via pure-Rust `saml-rs` and `bergshamra`), rejects SHA-1 assertions/logout messages, and validates single-use logout IDs.
+- **SSO lockout recovery:** If your external IdP goes offline, run `twb setup-link --data <folder> --base https://time.example.com` directly on the server host to generate a single-use, 15-minute admin recovery URL.
+- **Backup & Restore:** `twb backup` creates an atomic consistent snapshot; `twb restore --secret-key /path/to/old/secret.key <backup.zip>` moves cleanly across servers. Use `--without-key` if the original key was lost to inspect which connected credentials need re-entry.
 
-### 4. REST API, Webhooks & MCP Server
+### 4. REST API, OpenAPI, Webhooks & MCP Server
 
-- **Interactive docs & OpenAPI:** `/api/docs/` and `/api/openapi.json` (served locally with zero external requests).
-- **Base path:** `/api/v1/` (consistent JSON errors: `{"error": "...", "code": "...", "fields": {...}}`).
-- **Pagination:** `page`, `per_page` (max `100`), `sort`, `q`.
-- **Idempotency:** `POST /api/v1/time-entries` supports the `Idempotency-Key` header.
-- **Webhooks:** Configure signed outgoing webhooks with delivery history and automatic retry/backoff.
-- **MCP Server:** Available over HTTP (`POST /mcp` with Bearer token) or over stdio (`twb mcp --data <folder> --api-key tt_...`), exposing 61 tools with preview/confirm safety for writes.
+- **Interactive API docs:** `/api/docs/` and `/api/openapi.json` (self-contained HTML/JSON, zero CDN dependencies).
+- **Consistent JSON envelope & errors:** Standard `{"error": "...", "code": "...", "fields": {...}}` responses with HTTP `401`/`403`/`404`/`422`.
+- **Idempotent time writes:** `POST /api/v1/time-entries` honors `Idempotency-Key` to prevent duplicate timer stops across retries.
+- **MCP Server (61 tools):**
+  - HTTP transport: `POST /mcp` (`Authorization: Bearer tt_...`).
+  - Stdio transport: `twb mcp --data /var/lib/twb --api-key tt_...`.
+  - Write operations return structured previews and require confirmation unless explicitly confirmed.
 
 ### 5. Integrations & Synthetic Testing
 
-- **Built-in integrations:** Google Calendar, Outlook / Microsoft Graph, CalDAV, QuickBooks Online, Xero, Slack, Jira, Asana, Trello, Linear, GitLab, Stripe, PayPal, Mollie, Peppol e-invoicing (AS4 & bridge providers), and Harvest CSV/API import.
-- **Zapier (`tools/zapier/`):** Four REST hook triggers (`new_bill`, `bill_paid`, `new_client`, `new_hours`) and three actions (create hours, client, task). Time Will Bill does **not** use a live Zapier account; the integration is permanently verified against a synthetic stand-in built from Zapier's documented REST hook contract (`tools/services/zapier/`):
+- **Operator-configured connectors:** OIDC, SAML 2.0, LDAP, SMTP, Google Calendar, Outlook / Graph, CalDAV, Stripe, PayPal, Mollie, QuickBooks Online, Xero, Peppol (AS4 & bridges), Slack, Jira, Asana, Trello, Linear, GitLab, and Harvest import.
+- **Zapier (`tools/zapier/`):** Exposes four REST hook triggers (`new_bill`, `bill_paid`, `new_client`, `new_hours`) and three actions (create time entry, client, task). Fork Commons does **not** run a live Zapier developer account; contract compatibility is permanently verified against synthetic stand-ins (`tools/services/zapier/`):
   ```bash
   cargo test -p twb-links zapier
   ```
-- **Offline stand-ins:** All external service integrations are tested locally against documented stand-in servers under `tools/services/<service>/` with synthetic data.
+- **Offline stand-in suite:** All external service connectors are verified deterministically offline under `tools/services/` (`TWB_NO_OUTSIDE=1` mode blocks accidental network calls during test runs).
 
 ### 6. Building & Verifying From Source
 
 ```bash
-# Web screens
-npm --prefix web ci && npm --prefix web run build && npm --prefix web run check
+# 1. Version consistency across every manifest, client, packaging file, and doc
+python tools/check_versions.py
 
-# Server workspace
+# 2. Web frontend check & release bundle (enforces < 400 KB first-page gzip)
+npm --prefix web ci
+npm --prefix web run check
+npm --prefix web run build
+
+# 3. Rust server workspace & strict checks
 cargo fmt --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 
-# Browser extension (Chrome/Edge + Firefox MV3 zips)
+# 4. Browser extension (Chrome/Edge & Firefox MV3 .zip bundles)
 npm --prefix extension ci
 npm --prefix extension run typecheck
 npm --prefix extension run lint
 npm --prefix extension run test
-npm --prefix extension run build -- --zip
+npm --prefix extension run package
 
-# Tauri v2 desktop app (standalone Cargo package)
+# 5. Standalone Tauri v2 Desktop app (no GTK required for server builds)
 npm --prefix desktop ci
 npm --prefix desktop run typecheck
 npm --prefix desktop run lint
 npm --prefix desktop run test
-npm --prefix desktop run build   # builds React frontend into desktop/dist/
+npm --prefix desktop run build
 cargo test --manifest-path desktop/src-tauri/Cargo.toml
-cargo build --release --manifest-path desktop/src-tauri/Cargo.toml
 
-# Parity, table-ownership, and money comparison checks
+# 6. Table ownership, parity index, and reference money comparison
 python tools/check_tables.py
 python tools/check_parity.py
 python tools/compare/compare.py
@@ -213,149 +250,191 @@ python tools/compare/compare.py
 
 ---
 
-## Part 3: Architecture & Diagrams
+## Part 3: Architecture & Pro-Level Diagrams
 
-Time Will Bill is a **modular monolith**: one Rust executable (`twb`) embeds the compiled React + TypeScript web UI and manages a single SQLite database in WAL mode. It ships with two companion clients: a Manifest V3 browser extension and a Tauri v2 desktop tray app (kept as its own Cargo package so headless Linux server builds never require GTK or WebKitGTK).
+Time Will Bill is designed as a **single-binary modular monolith**: one Rust binary (`twb`) serves both the `/api/v1/*` API and the embedded React + TypeScript UI over SQLite WAL storage, accompanied by an MV3 browser extension and a standalone Tauri v2 desktop tray client.
 
-### 1. System Context
+Each architecture diagram below includes a publication-grade SVG figure (rendered identically offline and on the project site) paired with the corresponding Mermaid definition.
+
+---
+
+### 1. System Context — Single-Binary Modular Monolith
+
+![System Context Architecture Diagram](assets/diagrams/system-context.svg)
 
 ```mermaid
-flowchart TD
-    Web["Web Browser (React + TypeScript SPA)"]
-    Ext["Browser Extension (Chrome / Edge / Firefox MV3)"]
-    Desk["Desktop App (Tauri v2: React UI + Rust IPC Proxy)"]
-    ExtSvc["External Services / Stand-Ins (SSO, Calendars, Payments, Peppol, Zapier)"]
-
-    subgraph Host["Single Self-Hosted Binary (twb)"]
-        API["Axum HTTP API (/api/v1/*) + Static Web UI + MCP (/mcp)"]
-        Core["twb-core (Auth, Permissions, Price Filter, Events, Jobs, Seal, HTTP)"]
-        Areas["65 Domain Area Crates (crates/areas/*)"]
-        PDF["twb-pdf (Built-in Invoice & Report PDFs)"]
+flowchart LR
+    subgraph Clients["Clients & Integrations"]
+        Web["Web Browser SPA<br/>(Cookie + X-TWB)"]
+        Ext["MV3 Extension<br/>(Bearer tt_)"]
+        Desk["Tauri v2 Desktop<br/>(Rust reqwest IPC)"]
+        MCP["REST Scripts & MCP<br/>(61 tools / OpenAPI)"]
     end
 
-    DB[("SQLite DB (twb.db, WAL, mode 0600)")]
-    Key["secret.key (mode 0600) & Uploads"]
-    Bak[("Backup Archives (.zip, mode 0600)")]
+    subgraph Runtime["Single Self-Hosted Binary: twb (v0.1.1)"]
+        API["Axum Router · Static Web UI · SSE · /mcp"]
+        Core["twb-core<br/>(Auth, RBAC, Price Filter, Dec4, SSRF Guard, XChaCha20)"]
+        Areas["65 Domain Area Crates (Layers 1..7)"]
+        PDF["twb-pdf (Typst) & twb-saml (RustCrypto)"]
+        SQL["SQLite Pool & Single-Writer Coordinator"]
+        API --> Core --> Areas --> PDF
+        Areas --> SQL
+    end
 
-    Web -->|"Cookie + X-TWB header"| API
-    Ext -->|"Bearer tt_ token"| API
-    Desk -->|"Rust reqwest proxy (Bearer tt_, no CORS)"| API
-    API --> Core
-    Core --> Areas
-    Areas --> PDF
-    Areas --> DB
-    Core --> Key
-    Areas --> Bak
-    Core -->|"Outbound via core::http (SSRF guarded)"| ExtSvc
+    subgraph Data["Local Data Directory (mode 0600)"]
+        DB[("twb.db (SQLite WAL)")]
+        Key["secret.key · Receipts · Backup .zip"]
+    end
+
+    ExtSvc["Operator-Configured APIs<br/>(OIDC, SAML, SMTP, Stripe/PayPal/Mollie, Peppol, Zapier Stand-In)"]
+
+    Web --> API
+    Ext --> API
+    Desk --> API
+    MCP --> API
+    SQL --> DB
+    SQL --> Key
+    Core -. "Outbound via core::http (SSRF guarded)" .-> ExtSvc
 ```
 
-### 2. Seven-Layer Area & Single-Writer Architecture
+---
 
-To prevent circular dependencies and keep data ownership strict, every domain crate sits on one of seven layers (`ARCHITECTURE.md`). An area may **read** any table, but may **write only its own tables** (enforced automatically by `tools/check_tables.py`). Cross-area writes go through public crate functions, transactional hooks (`Area::on_in_tx` / `Tx::in_tx`), or post-commit events (`tx.event`).
+### 2. Seven-Layer Crate Graph & Single-Writer Ownership
+
+Every domain crate sits strictly on one of seven layers above `twb-core` (`ARCHITECTURE.md`). Any area may **read** any SQLite table, while only the owning area crate may **write** to its owned tables (verified mechanically by `tools/check_tables.py`). Cross-area writes happen through public Rust crate APIs, in-transaction hooks (`Tx::in_tx`), or post-commit domain events (`tx.event`).
+
+![Seven-Layer Crate Hierarchy Diagram](assets/diagrams/seven-layer-crates.svg)
 
 ```mermaid
 flowchart TD
-    L1["Layer 1: settings, users, taxes, prices, approvals, entities, filters, notes, languages"]
-    L2["Layer 2: clients, projects, tasks, webhooks, apikeys, timeoff"]
-    L3["Layer 3: time, expenses, budgets, stock, workday, hourtemplates, projecttemplates, repeattasks, kanban, gantt, issues, planning"]
-    L4["Layer 4: mileage, timerules, calendar, bills, design"]
-    L5["Layer 5: quotes, credits, payments, repeatbills, einvoice, bank, crm, goals, belgium"]
-    L6["Layer 6: portal, reports, exchange, harvest, calsync, links, chat, kiosk, sso, frame"]
-    L7["Layer 7: onlinepay, reminders, dashboard, ownreports, timedreports, salesreports, leaderboard, ai, workflows, mcp, search, activity, backup, monitoring"]
-    CORE["twb-core: Dec4 exact integer money, Instant/UTC, SQLite pool, tx.log, tx.event"]
+    L7["Layer 7 (14): onlinepay, reminders, dashboard, ownreports, timedreports, salesreports, leaderboard, ai, workflows, mcp, search, activity, backup, monitoring"]
+    L6["Layer 6 (10): portal, reports, exchange, harvest, calsync, links, chat, kiosk, sso, frame"]
+    L5["Layer 5 (9): quotes, credits, payments, repeatbills, einvoice, bank, crm, goals, belgium"]
+    L4["Layer 4 (5): mileage, timerules, calendar, bills, design"]
+    L3["Layer 3 (12): time, expenses, budgets, stock, workday, hourtemplates, projecttemplates, repeattasks, kanban, gantt, issues, planning"]
+    L2["Layer 2 (6): clients, projects, tasks, webhooks, apikeys, timeoff"]
+    L1["Layer 1 (9): settings, users, taxes, prices, approvals, entities, filters, notes, languages"]
+    CORE["twb-core · twb-schema · twb-pdf · twb-saml"]
 
-    L7 --> L6
-    L6 --> L5
-    L5 --> L4
-    L4 --> L3
-    L3 --> L2
-    L2 --> L1
-    L1 --> CORE
+    L7 --> L6 --> L5 --> L4 --> L3 --> L2 --> L1 --> CORE
 ```
 
-*Exception:* `prices` alone updates `billable_rate`, `cost_rate`, and `billable` on `time_entries` inside the same database transaction as the rate change so saved prices never drift.
+*One explicit exception:* `prices` updates `billable_rate`, `cost_rate`, and `billable` on `time_entries` inside the same database transaction as a price rule update so entry snapshots never drift out of sync.
 
-### 3. Auth, Permissions & Role-Based Price/Cost Filtering
+---
+
+### 3. Request Auth, Scope Isolation & Role-Based Price/Cost Redaction
+
+![Authentication and Price/Cost Redaction Pipeline](assets/diagrams/auth-price-filter.svg)
 
 ```mermaid
 sequenceDiagram
-    participant C as Client (Web, Extension, Desktop)
+    participant C as Client (Web / Extension / Desktop)
     participant S as twb-server (Axum Router)
-    participant A as Auth & Scope Guard
+    participant G as Session, CSRF & Scope Guard
     participant H as Area Handler + SQLite
-    participant F as Core Price/Cost Filter
+    participant R as Core Price/Cost Redactor
 
-    C->>S: HTTP Request (/api/v1/*)
-    S->>A: Check cookie (+ X-TWB) or Bearer tt_ token
-    alt Invalid or missing credentials
-        A-->>C: 401 Unauthorized
+    C->>S: HTTP /api/v1/* request
+    S->>G: Validate HttpOnly Cookie (+ X-TWB) or Bearer tt_ token
+    alt Missing or invalid credentials
+        G-->>C: 401 Unauthorized
     else Authenticated
-        A->>A: Verify route Need::perm(...) & user.scope()
-        alt Missing permission
-            A-->>C: 403 Forbidden
+        G->>G: Enforce Need::perm(...) & token scopes
+        alt Forbidden or hidden project/client
+            G-->>C: 403 Forbidden / 404 Not Found
         else Allowed
-            A->>H: Execute handler (hidden rows return 404)
-            H-->>F: JSON reply or export columns
-            F->>F: Replace money keys with null if lacking see_prices / see_costs
-            F-->>C: Filtered JSON / CSV / Excel / PDF response
+            G->>H: Execute handler (single-writer Tx on writes)
+            H-->>R: JSON / CSV / Excel / PDF / MCP output
+            R->>R: Redact money keys to null if lacking see_prices / see_costs
+            R-->>C: Filtered response
         end
     end
 ```
 
-### 4. Server-Authoritative Idle Timer Sync
+---
 
-All clients share one idle check token (`idle_notified_at`) owned by `twb-server`. Clients never stop a timer locally and never heartbeat while paused or flagged for review.
+### 4. Server-Authoritative "Still Working?" Idle Sync
+
+Clients never terminate running timers locally and suppress heartbeats when paused or awaiting review. One server-owned `idle_notified_at` token ensures answering from any browser tab, extension popup, or desktop tray clears all connected devices consistently.
+
+![Server-Authoritative Idle Timer Sync Diagram](assets/diagrams/idle-sync-flow.svg)
 
 ```mermaid
 sequenceDiagram
-    participant OS as OS / Browser Idle Monitor
-    participant Client as Web / Extension / Tauri Desktop
+    participant OS as OS / Browser Idle API
+    participant Client as Web · Extension · Tauri Desktop
     participant Server as twb-server (/api/v1/timer/*)
     participant Sweep as Server Job (check_idle_timers)
 
-    loop Active working poll
-        Client->>OS: Read idle seconds
-        alt OS active (under 60s) and not paused or flagged
+    loop Active activity poll
+        Client->>OS: Query idle seconds
+        alt Active (< 60s idle) and not paused or flagged
             Client->>Server: POST /api/v1/timer/heartbeat
             Server-->>Client: 204 No Content
-        else OS idle or paused
+        else Idle or paused
             Client->>Client: Suppress heartbeat
         end
     end
 
-    Sweep->>Server: No heartbeat past idle_timeout_minutes
+    Sweep->>Server: Heartbeat gap > idle_timeout_minutes
     Server->>Server: Arm idle_notified + idle_notified_at token
-    Client->>Server: GET /api/v1/timer/status
+    Client->>Server: GET /api/v1/timer/status (or SSE event)
     Server-->>Client: idle_notified=true, idle_notified_at=token
-    Client->>Client: Show Still working? prompt
-    Client->>Server: POST /api/v1/timer/idle-response (answer, notified_at)
-    Note over Server: First answer from any device wins; stale tokens ignored
-    Server-->>Client: Updated timer state (resolved everywhere)
+    Client->>Client: Prompt "Still working?" everywhere
+    Client->>Server: POST /api/v1/timer/idle-response (keep | stop, token)
+    Note over Server: First valid answer wins; stale tokens ignored
+    Server-->>Client: Synchronized timer state across all devices
 ```
 
-### 5. Cross-Platform Build, Packaging & Signing Pipeline
+---
+
+### 5. Exact Integer Money (`Dec4`) & Billing Pipeline
+
+All prices, tax rates, discounts, currency exchanges, and totals run on `Dec4` integer arithmetic (`MONEY.md`) — zero binary floating-point rounding drift.
+
+![Exact Dec4 Money and Invoicing Pipeline Diagram](assets/diagrams/money-billing-pipeline.svg)
 
 ```mermaid
 flowchart LR
-    Src["Source Tag (forkcommons/time-will-bill)"]
-    WebBuild["Build Web UI (npm run build -> web/dist)"]
+    R["1. Rate Precedence<br/>Override -> Member -> Client -> Task/Project -> Office"]
+    S["2. Entry Snapshot<br/>Immutable rate & cost saved on time_entries"]
+    D["3. Draft Invoice Lock<br/>Unbilled time, expenses & milestones locked"]
+    M["4. Dec4 Arithmetic<br/>Discounts, up to 2 taxes (compound), retainers"]
+    P["5. Output & Payment<br/>Typst PDF, receipts bundle, Portal / Stripe / Peppol"]
 
-    WinSrv["Windows x64 Server Setup (Inno Setup)"]
-    WinDesk["Windows x64 Tauri Desktop Setup (Inno Setup)"]
-    AzSign["Azure Code Signing (Authenticode + Timestamp)"]
-
-    MacBuild["Apple Silicon macOS arm64 (.pkg via macos-15)"]
-    MacSign["Developer ID Sign + Apple Notarize + Staple"]
-
-    LinBuild["Linux amd64 / arm64 (.deb, .rpm, .tar.gz via nfpm)"]
-    ExtBuild["MV3 Browser Extension (Chrome/Edge & Firefox .zip)"]
-
-    Src --> WebBuild
-    WebBuild --> WinSrv --> AzSign
-    Src --> WinDesk --> AzSign
-    WebBuild --> MacBuild --> MacSign
-    WebBuild --> LinBuild
-    Src --> ExtBuild
+    R --> S --> D --> M --> P
 ```
 
-*Intel macOS (`x86_64-apple-darwin`) is intentionally excluded; Time Will Bill targets Apple Silicon (`arm64`) on macOS.*
+---
+
+### 6. Cross-Platform Build, Packaging & Signing Pipeline
+
+`desktop/src-tauri` maintains an isolated Cargo `[workspace]` so headless Linux server builds never require GTK or WebKitGTK, while Windows and Apple Silicon binaries are signed/notarized before release checksum generation.
+
+![Release Build and Signing Pipeline Diagram](assets/diagrams/release-signing-pipeline.svg)
+
+```mermaid
+flowchart LR
+    Tag["Git Tag v0.1.1<br/>check_versions.py -> web/dist"]
+
+    WinSrv["Windows x64 Server<br/>(Inno Setup + twb-service)"]
+    WinDesk["Windows x64 Desktop<br/>(Tauri v2 + WebView2 Inno)"]
+    Azure["Azure Code Signing<br/>Authenticode + Timestamp"]
+
+    MacArm["macOS Apple Silicon (arm64)<br/>macos-15 runner · .pkg"]
+    Notary["Apple Developer ID<br/>Notarize + Staple + spctl"]
+
+    LinuxPkg["Linux amd64<br/>.deb, .rpm, .tar.gz + systemd"]
+    ExtZip["MV3 Extensions (esbuild)<br/>Chrome/Edge .zip & Firefox .zip"]
+
+    Out["GitHub Release v0.1.1 + SHA256SUMS<br/>GitHub Pages + forkcommons.org"]
+
+    Tag --> WinSrv --> Azure --> Out
+    Tag --> WinDesk --> Azure
+    Tag --> MacArm --> Notary --> Out
+    Tag --> LinuxPkg --> Out
+    Tag --> ExtZip --> Out
+```
+
+*Intel macOS (`x86_64`) is excluded from release builds; native mobile apps (iOS / Android) are scheduled for v1.1.*

@@ -57,7 +57,7 @@ Windows with PowerShell only: check each line of `SHA256SUMS` by hand:
 
 ```powershell
 Get-Content .\SHA256SUMS
-Get-FileHash -Algorithm SHA256 -Path .\TimeWillBill-0.1.0-windows-x64-setup.exe
+Get-FileHash -Algorithm SHA256 -Path .\TimeWillBill-0.1.1-windows-x64-setup.exe
 ```
 
 The hash from `Get-FileHash` must match the line in `SHA256SUMS`.

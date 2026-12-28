@@ -28,6 +28,7 @@ function byId<T extends HTMLElement>(id: string): T {
 export function initPopup(api: ExtensionApi, fetchImpl?: typeof fetch): void {
   const els = {
     message: byId<HTMLDivElement>('message'),
+    extVersion: document.getElementById('ext-version'),
     idleBanner: byId<HTMLDivElement>('idle-banner'),
     idleYesBtn: byId<HTMLButtonElement>('idle-yes-btn'),
     idleStopBtn: byId<HTMLButtonElement>('idle-stop-btn'),
@@ -65,6 +66,9 @@ export function initPopup(api: ExtensionApi, fetchImpl?: typeof fetch): void {
   let clientPicker: PickerHandle | null = null;
   let projectPicker: PickerHandle | null = null;
   let taskPicker: PickerHandle | null = null;
+
+  const manifestVersion = api.runtime.getManifest?.()?.version ?? '0.1.1';
+  if (els.extVersion) els.extVersion.textContent = `v${manifestVersion}`;
 
   function showMessage(text: string, kind: 'error' | 'success' = 'error'): void {
     els.message.textContent = text;

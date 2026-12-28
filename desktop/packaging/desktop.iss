@@ -2,7 +2,7 @@
   #define ProductName "Time Will Bill Desktop"
 #endif
 #ifndef Version
-  #define Version "0.1.0"
+  #define Version "0.1.1"
 #endif
 #ifndef Publisher
   #define Publisher "Fork Commons"

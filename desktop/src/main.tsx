@@ -10,6 +10,7 @@ import { storage } from './services/storage';
 import { DesktopStore } from './services/store';
 import {
   clearNativeIdleGrace,
+  getAppVersion,
   listenTauriEvent,
   updateNativeShortcuts,
 } from './shared/config';
@@ -78,7 +79,8 @@ export function DesktopApp() {
     }).then((fn) => unlisteners.push(fn));
 
     void (async () => {
-      const [serverUrl, apiToken, tokenServerUrl, username, locale, theme] = await Promise.all([
+      const [appVersion, serverUrl, apiToken, tokenServerUrl, username, locale, theme] = await Promise.all([
+        getAppVersion(),
         storage.get('server_url'),
         storage.get('api_token'),
         storage.get('api_token_server_url'),
@@ -96,6 +98,7 @@ export function DesktopApp() {
       const activeToken = tokenMatchesServer ? apiToken : null;
 
       store.update({
+        appVersion,
         serverUrl: serverUrl ?? '',
         apiToken: activeToken,
         username,
@@ -105,6 +108,9 @@ export function DesktopApp() {
 
       if (serverUrl && activeToken) {
         clientRef.current = new DesktopApiClient(serverUrl, activeToken);
+        void DesktopApiClient.checkServerInfo(serverUrl).then((info) => {
+          if (info.ok && info.version) store.update({ serverVersion: info.version });
+        });
         syncEngine.start(30_000);
       } else {
         setTab('settings');
@@ -117,7 +123,7 @@ export function DesktopApp() {
     };
   }, [store, syncEngine]);
 
-  const applyConnection = async (serverUrl: string, token: string, username?: string) => {
+  const applyConnection = async (serverUrl: string, token: string, username?: string, serverVersion?: string) => {
     clientRef.current = new DesktopApiClient(serverUrl, token);
     await Promise.all([
       storage.set('server_url', serverUrl),
@@ -127,6 +133,7 @@ export function DesktopApp() {
     ]);
     store.update({
       serverUrl,
+      serverVersion: serverVersion ?? store.getState().serverVersion,
       apiToken: token,
       username: username ?? store.getState().username,
       connectionState: CONNECTION_STATE.CONNECTED,
@@ -196,15 +203,16 @@ export function DesktopApp() {
                 return { requires2fa: true, tempToken: login.tempToken };
               }
               if (!login.ok || !login.token) return { error: login.message ?? 'Sign-in failed.' };
-              await applyConnection(valid.url, login.token, username.trim());
+              await applyConnection(valid.url, login.token, username.trim(), info.version);
               return {};
             },
             async onVerify2fa(rawUrl, tempToken, code) {
               const valid = validateServerUrl(rawUrl);
               if (!valid.ok || !valid.url) return valid.message ?? 'Invalid URL.';
+              const info = await DesktopApiClient.checkServerInfo(valid.url);
               const result = await DesktopApiClient.verify2fa(valid.url, tempToken, code);
               if (!result.ok || !result.token) return result.message ?? 'Verification failed.';
-              await applyConnection(valid.url, result.token);
+              await applyConnection(valid.url, result.token, undefined, info.version);
               return null;
             },
             async onConnectToken(rawUrl, token) {
@@ -220,7 +228,7 @@ export function DesktopApp() {
               } catch (error) {
                 return error instanceof Error ? error.message : 'Token validation failed.';
               }
-              await applyConnection(valid.url, trimmed);
+              await applyConnection(valid.url, trimmed, undefined, info.version);
               return null;
             },
             async onDisconnect() {
@@ -234,6 +242,7 @@ export function DesktopApp() {
               ]);
               store.update({
                 apiToken: null,
+                serverVersion: null,
                 username: null,
                 connectionState: CONNECTION_STATE.NOT_CONFIGURED,
                 connectionError: null,

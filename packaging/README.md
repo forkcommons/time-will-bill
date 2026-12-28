@@ -14,12 +14,11 @@ Run the commands from the repository root. Files go into `packaging/dist/`.
 
 | Command | File |
 |---|---|
-| `python packaging/build.py windows --version 0.1.0` | `packaging/dist/TimeWillBill-0.1.0-windows-x64-setup.exe` |
-| `python packaging/build.py linux --arch amd64 --version 0.1.0` | `packaging/dist/TimeWillBill-0.1.0-linux-amd64.deb`, `.rpm` and `.tar.gz` |
-| `python packaging/build.py linux --arch arm64 --version 0.1.0` | `packaging/dist/TimeWillBill-0.1.0-linux-arm64.deb`, `.rpm` and `.tar.gz` |
-| `python packaging/build.py linux --arch all --version 0.1.0` | all six Linux files |
-| `python packaging/build.py macos --arch arm64 --version 0.1.0` (on a Mac) | `packaging/dist/TimeWillBill-0.1.0-macos-arm64.pkg` |
-| `python packaging/build.py macos --arch x64 --version 0.1.0` (on an Intel Mac) | `packaging/dist/TimeWillBill-0.1.0-macos-x64.pkg` |
+| `python packaging/build.py windows --version 0.1.1` | `packaging/dist/TimeWillBill-0.1.1-windows-x64-setup.exe` |
+| `python packaging/build.py linux --arch amd64 --version 0.1.1` | `packaging/dist/TimeWillBill-0.1.1-linux-amd64.deb`, `.rpm` and `.tar.gz` |
+| `python packaging/build.py linux --arch arm64 --version 0.1.1` | `packaging/dist/TimeWillBill-0.1.1-linux-arm64.deb`, `.rpm` and `.tar.gz` |
+| `python packaging/build.py linux --arch all --version 0.1.1` | all six Linux files |
+| `python packaging/build.py macos --arch arm64 --version 0.1.1` (on Apple Silicon Mac) | `packaging/dist/TimeWillBill-0.1.1-macos-arm64.pkg` |
 | `packaging/sign-release.sh <ssh-private-key> packaging/dist` | `SHA256SUMS` and `SHA256SUMS.sig` in `packaging/dist/` |
 | `packaging/macos/sign.sh <unsigned.pkg>` (on a Mac with Apple secrets) | signed, notarized and stapled `.pkg` |
 | `packaging/verify-release.sh <allowed_signers> <identity> packaging/dist` | checks the signature and all files |
@@ -158,8 +157,7 @@ and 0.1.1 and tries install, start, health check, making a file in the data fold
 update, remove, and data still there on:
 
 - `windows-latest` (one-person mode and office service mode, local address only)
-- `ubuntu` (`.deb`, plus the `.tar.gz` install script; `.rpm` is built but not installed on Ubuntu)
-- `macos-15` (arm64)
-- `macos-15-intel` (x64; if GitHub still has this runner label)
+- `ubuntu-latest` (`.deb`, plus the `.tar.gz` install script; `.rpm` is built but not installed on Ubuntu)
+- `macos-15` (Apple Silicon `arm64`; Intel macOS `x86_64` is excluded)
 
 It does not sign and does not publish.

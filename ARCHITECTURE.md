@@ -84,7 +84,7 @@ An area may call only areas on a lower line (add the crate in its own Cargo.toml
 3. time (`save_entry`, `release_billed`), expenses, budgets, stock, workday, hourtemplates, projecttemplates, repeattasks, kanban, gantt, issues, planning
 4. mileage, timerules, calendar, bills (`math`, `create_bill`), design
 5. quotes, credits, payments, repeatbills, einvoice, bank, crm, goals, belgium
-6. portal, reports, exchange, harvest, calsync, links, chat, kiosk, sso
+6. portal, reports, exchange, harvest, calsync, links, chat, kiosk, sso, frame
 7. onlinepay, reminders, dashboard, ownreports, timedreports, salesreports, leaderboard, ai, workflows, mcp, search, activity, backup, monitoring
 
 `bills` does not depend on `design` (both are on line 4). `design` gives `bills` its printing

@@ -1,0 +1,120 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 676" role="img" aria-labelledby="sl-title sl-desc">
+  <title id="sl-title">Seven-Layer Area Crates and Single-Writer Table Ownership</title>
+  <desc id="sl-desc">65 domain crates are arranged into 7 strict layers above twb-core so dependencies flow downward without cycles and each table has a single writer.</desc>
+  <defs>
+    <marker id="arr-down" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M1 1.5 L8.5 5 L1 8.5 z" fill="#1b4d89"/>
+    </marker>
+    <style>
+      .bg { fill: #f4f5f7; }
+      .card { fill: #ffffff; stroke: #cbd5e1; stroke-width: 1.5; }
+      .core { fill: #102a4c; }
+      .badge { fill: #e1ecfa; stroke: #94b5e4; stroke-width: 1; }
+      .rule-box { fill: #e0f1e6; stroke: #8fc7a2; stroke-width: 1.5; }
+      .ex-box { fill: #fbedcd; stroke: #e0bc72; stroke-width: 1.5; }
+      .h1 { font: 700 18px "Public Sans", system-ui, sans-serif; fill: #16202f; }
+      .h2 { font: 700 13px "Public Sans", system-ui, sans-serif; fill: #16202f; }
+      .h2-inv { font: 700 14px "Public Sans", system-ui, sans-serif; fill: #ffffff; }
+      .layer-tag { font: 700 11px "Public Sans", system-ui, sans-serif; fill: #17457f; }
+      .body { font: 400 12px "Public Sans", system-ui, sans-serif; fill: #3f4b5e; }
+      .body-inv { font: 400 12px "Public Sans", system-ui, sans-serif; fill: #d3def0; }
+      .mono { font: 600 11.5px ui-monospace, Consolas, monospace; fill: #16202f; }
+    </style>
+  </defs>
+
+  <rect width="1120" height="676" rx="14" class="bg"/>
+  <text x="36" y="40" class="h1">2. Seven-Layer Crate Graph &amp; Single-Writer Enforcement</text>
+  <text x="36" y="62" class="body">Upper layers may depend only on lower layers. Cross-area writes happen through public crate functions, Tx hooks, or post-commit events.</text>
+
+  <!-- Layer 7 (wrapped cleanly on 2 lines) -->
+  <rect x="36" y="84" width="760" height="74" rx="8" class="card"/>
+  <rect x="48" y="103" width="74" height="36" rx="6" class="badge"/>
+  <text x="61" y="125" class="layer-tag">LAYER 7</text>
+  <text x="136" y="108" class="h2">Analytics, Automation, AI, Backup &amp; Operations (14 crates)</text>
+  <text x="136" y="127" class="mono">onlinepay · reminders · dashboard · ownreports · timedreports · salesreports</text>
+  <text x="136" y="145" class="mono">leaderboard · ai · workflows · mcp · search · activity · backup · monitoring</text>
+
+  <!-- Layer 6 -->
+  <rect x="36" y="170" width="760" height="58" rx="8" class="card"/>
+  <rect x="48" y="181" width="74" height="36" rx="6" class="badge"/>
+  <text x="61" y="203" class="layer-tag">LAYER 6</text>
+  <text x="136" y="195" class="h2">Portals, Reporting, Sync, SSO, Shell &amp; External Links (10 crates)</text>
+  <text x="136" y="213" class="mono">portal · reports · exchange · harvest · calsync · links · chat · kiosk · sso · frame</text>
+
+  <!-- Layer 5 -->
+  <rect x="36" y="240" width="760" height="58" rx="8" class="card"/>
+  <rect x="48" y="251" width="74" height="36" rx="6" class="badge"/>
+  <text x="61" y="273" class="layer-tag">LAYER 5</text>
+  <text x="136" y="265" class="h2">Commercial Downstream, E-Invoicing, Banking &amp; CRM (9 crates)</text>
+  <text x="136" y="283" class="mono">quotes · credits · payments · repeatbills · einvoice · bank · crm · goals · belgium</text>
+
+  <!-- Layer 4 -->
+  <rect x="36" y="310" width="760" height="58" rx="8" class="card"/>
+  <rect x="48" y="321" width="74" height="36" rx="6" class="badge"/>
+  <text x="61" y="343" class="layer-tag">LAYER 4</text>
+  <text x="136" y="335" class="h2">Billing Construction, Schedules &amp; Rules (5 crates)</text>
+  <text x="136" y="353" class="mono">mileage · timerules · calendar · bills · design</text>
+
+  <!-- Layer 3 (wrapped cleanly on 2 lines) -->
+  <rect x="36" y="380" width="760" height="74" rx="8" class="card"/>
+  <rect x="48" y="399" width="74" height="36" rx="6" class="badge"/>
+  <text x="61" y="421" class="layer-tag">LAYER 3</text>
+  <text x="136" y="404" class="h2">Time Entries, Expenses, Budgets &amp; Work Tracking (12 crates)</text>
+  <text x="136" y="423" class="mono">time · expenses · budgets · stock · workday · hourtemplates · projecttemplates</text>
+  <text x="136" y="441" class="mono">repeattasks · kanban · gantt · issues · planning</text>
+
+  <!-- Layer 2 -->
+  <rect x="36" y="466" width="760" height="58" rx="8" class="card"/>
+  <rect x="48" y="477" width="74" height="36" rx="6" class="badge"/>
+  <text x="61" y="499" class="layer-tag">LAYER 2</text>
+  <text x="136" y="491" class="h2">Clients, Projects, Tasks, API Keys &amp; Time Off (6 crates)</text>
+  <text x="136" y="509" class="mono">clients · projects · tasks · webhooks · apikeys · timeoff</text>
+
+  <!-- Layer 1 -->
+  <rect x="36" y="536" width="760" height="58" rx="8" class="card"/>
+  <rect x="48" y="547" width="74" height="36" rx="6" class="badge"/>
+  <text x="61" y="569" class="layer-tag">LAYER 1</text>
+  <text x="136" y="561" class="h2">Users, Permissions, Settings, Taxes, Prices &amp; Approvals (9 crates)</text>
+  <text x="136" y="579" class="mono">settings · users · taxes · prices · approvals · entities · filters · notes · languages</text>
+
+  <!-- Core foundation -->
+  <rect x="36" y="608" width="760" height="46" rx="8" class="core"/>
+  <text x="54" y="636" class="h2-inv">twb-core · twb-schema · twb-pdf · twb-saml</text>
+  <text x="410" y="636" class="body-inv">Dec4 money · Instant/UTC · Auth/CSRF · Seal · Events · SQLite</text>
+
+  <!-- Vertical flow indicators between layers -->
+  <line x1="85" y1="158" x2="85" y2="169" stroke="#1b4d89" stroke-width="1.8" marker-end="url(#arr-down)"/>
+  <line x1="85" y1="228" x2="85" y2="239" stroke="#1b4d89" stroke-width="1.8" marker-end="url(#arr-down)"/>
+  <line x1="85" y1="298" x2="85" y2="309" stroke="#1b4d89" stroke-width="1.8" marker-end="url(#arr-down)"/>
+  <line x1="85" y1="368" x2="85" y2="379" stroke="#1b4d89" stroke-width="1.8" marker-end="url(#arr-down)"/>
+  <line x1="85" y1="454" x2="85" y2="465" stroke="#1b4d89" stroke-width="1.8" marker-end="url(#arr-down)"/>
+  <line x1="85" y1="524" x2="85" y2="535" stroke="#1b4d89" stroke-width="1.8" marker-end="url(#arr-down)"/>
+  <line x1="85" y1="594" x2="85" y2="607" stroke="#1b4d89" stroke-width="1.8" marker-end="url(#arr-down)"/>
+
+  <!-- Right sidebar: Architectural invariants -->
+  <rect x="820" y="84" width="264" height="260" rx="10" class="rule-box"/>
+  <text x="840" y="114" class="h2">Single-Writer Invariants</text>
+  <text x="840" y="138" class="body">• Every SQLite table has one</text>
+  <text x="850" y="156" class="body">owning area crate.</text>
+  <text x="840" y="182" class="body">• Any area may READ any table</text>
+  <text x="850" y="200" class="body">for reporting or lookups.</text>
+  <text x="840" y="226" class="body">• Only the owner may WRITE</text>
+  <text x="850" y="244" class="body">(enforced by check_tables.py).</text>
+  <text x="840" y="270" class="body">• All mutations serialize cleanly</text>
+  <text x="850" y="288" class="body">through SQLite transactions</text>
+  <text x="850" y="306" class="body">and emit typed tx.event hooks.</text>
+
+  <rect x="820" y="362" width="264" height="156" rx="10" class="ex-box"/>
+  <text x="840" y="392" class="h2">One Explicit Exception</text>
+  <text x="840" y="416" class="body">When rate snapshots update,</text>
+  <text x="840" y="434" class="body">prices may update billable_rate,</text>
+  <text x="840" y="452" class="body">cost_rate &amp; billable on</text>
+  <text x="840" y="470" class="body">time_entries inside one DB tx</text>
+  <text x="840" y="488" class="body">so saved money values never drift.</text>
+
+  <rect x="820" y="536" width="264" height="118" rx="10" class="card"/>
+  <text x="840" y="566" class="h2">Isolated Desktop Workspace</text>
+  <text x="840" y="588" class="body">desktop/src-tauri keeps its own</text>
+  <text x="840" y="606" class="body">[workspace] so headless Linux</text>
+  <text x="840" y="624" class="body">builds never require WebKitGTK.</text>
+</svg>

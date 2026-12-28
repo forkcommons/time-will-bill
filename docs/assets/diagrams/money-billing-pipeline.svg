@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 420" role="img" aria-labelledby="mb-title mb-desc">
+  <title id="mb-title">Exact Integer Dec4 Money and Invoicing Pipeline</title>
+  <desc id="mb-desc">Money flows cleanly from rate precedence and immutable entry snapshots into unbilled draft locks, exact Dec4 tax and discount math, and Rust PDF or Peppol output.</desc>
+  <defs>
+    <marker id="arr-m" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M1 1.5 L8.5 5 L1 8.5 z" fill="#1b4d89"/>
+    </marker>
+    <style>
+      .bg { fill: #f4f5f7; }
+      .card { fill: #ffffff; stroke: #cbd5e1; stroke-width: 1.5; }
+      .navy { fill: #102a4c; }
+      .green { fill: #e0f1e6; stroke: #8fc7a2; stroke-width: 1.5; }
+      .blue { fill: #e1ecfa; stroke: #94b5e4; stroke-width: 1.5; }
+      .h1 { font: 700 18px "Public Sans", system-ui, sans-serif; fill: #16202f; }
+      .h2 { font: 700 13.5px "Public Sans", system-ui, sans-serif; fill: #16202f; }
+      .h2-inv { font: 700 13.5px "Public Sans", system-ui, sans-serif; fill: #ffffff; }
+      .body { font: 400 12px "Public Sans", system-ui, sans-serif; fill: #3f4b5e; }
+      .body-inv { font: 400 12px "Public Sans", system-ui, sans-serif; fill: #d3def0; }
+      .kicker { font: 700 11px "Public Sans", system-ui, sans-serif; fill: #17457f; }
+    </style>
+  </defs>
+
+  <rect width="1120" height="420" rx="14" class="bg"/>
+  <text x="36" y="40" class="h1">5. Exact Integer Money (Dec4) &amp; Billing Pipeline</text>
+  <text x="36" y="62" class="body">Zero binary floating point in money arithmetic. Every quantity, rate, discount, tax, and invoice total computes in exact fixed-point integer units.</text>
+
+  <rect x="36" y="96" width="236" height="196" rx="10" class="card"/>
+  <text x="54" y="122" class="kicker">1 · RATE PRECEDENCE</text>
+  <text x="54" y="144" class="h2">Snapshot at Entry Save</text>
+  <text x="54" y="168" class="body">1. Dated override (if active)</text>
+  <text x="54" y="186" class="body">2. Project member rate</text>
+  <text x="54" y="204" class="body">3. Client rate card</text>
+  <text x="54" y="222" class="body">4. Task or project rate</text>
+  <text x="54" y="240" class="body">5. Person / office default</text>
+  <text x="54" y="268" class="kicker">Stored immutably per entry</text>
+
+  <rect x="308" y="96" width="236" height="196" rx="10" class="blue"/>
+  <text x="326" y="122" class="kicker">2 · UNBILLED SELECTION</text>
+  <text x="326" y="144" class="h2">Grouping &amp; Draft Lock</text>
+  <text x="326" y="168" class="body">Includes approved / unbilled</text>
+  <text x="326" y="186" class="body">hours, milestones &amp; expenses.</text>
+  <text x="326" y="212" class="body">Group by task, person,</text>
+  <text x="326" y="230" class="body">project, or detail lines.</text>
+  <text x="326" y="256" class="body">Cancelling a draft unlocks</text>
+  <text x="326" y="274" class="body">entries back to unbilled.</text>
+
+  <rect x="580" y="96" width="244" height="196" rx="10" class="navy"/>
+  <text x="598" y="122" class="body-inv">3 · DEC4 ARITHMETIC</text>
+  <text x="598" y="144" class="h2-inv">Taxes, Discounts &amp; Credits</text>
+  <text x="598" y="168" class="body-inv">Line or invoice discounts</text>
+  <text x="598" y="186" class="body-inv">Up to two taxes (simple or</text>
+  <text x="598" y="204" class="body-inv">compound, per-line rates)</text>
+  <text x="598" y="228" class="body-inv">Retainer hour drawdown &amp;</text>
+  <text x="598" y="246" class="body-inv">multi-currency conversion</text>
+  <text x="598" y="272" class="body-inv">Exact rounding per MONEY.md</text>
+
+  <rect x="860" y="96" width="224" height="196" rx="10" class="green"/>
+  <text x="878" y="122" class="kicker">4 · OUTPUT &amp; SETTLEMENT</text>
+  <text x="878" y="144" class="h2">PDFs, Links &amp; Payments</text>
+  <text x="878" y="168" class="body">Built-in Typst PDF engine +</text>
+  <text x="878" y="186" class="body">compiled receipt attachments.</text>
+  <text x="878" y="212" class="body">Client portal token links,</text>
+  <text x="878" y="230" class="body">Stripe / PayPal / Mollie,</text>
+  <text x="878" y="248" class="body">partial pays &amp; write-offs.</text>
+  <text x="878" y="274" class="body">Peppol AS4 &amp; bank match.</text>
+
+  <rect x="36" y="320" width="1048" height="68" rx="10" class="card"/>
+  <text x="54" y="348" class="h2">Continuous Parity Verification Against Reference Rules (tools/compare/compare.py)</text>
+  <text x="54" y="370" class="body">46 cross-checked financial scenarios compare line amounts, half-up rounding, compound two-tax invoices, credit notes, retainers, and exchange rates to the cent.</text>
+
+  <line x1="272" y1="194" x2="304" y2="194" stroke="#1b4d89" stroke-width="2" marker-end="url(#arr-m)"/>
+  <line x1="544" y1="194" x2="576" y2="194" stroke="#1b4d89" stroke-width="2" marker-end="url(#arr-m)"/>
+  <line x1="824" y1="194" x2="856" y2="194" stroke="#1b4d89" stroke-width="2" marker-end="url(#arr-m)"/>
+</svg>

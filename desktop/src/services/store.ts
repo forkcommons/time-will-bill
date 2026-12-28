@@ -14,6 +14,8 @@ import type {
 } from './api';
 
 export interface DesktopSnapshot {
+  appVersion: string;
+  serverVersion: string | null;
   connectionState: ConnectionState;
   connectionError: string | null;
   serverUrl: string;
@@ -37,6 +39,8 @@ export interface DesktopSnapshot {
 
 export function createInitialSnapshot(): DesktopSnapshot {
   return {
+    appVersion: '0.1.1',
+    serverVersion: null,
     connectionState: CONNECTION_STATE.NOT_CONFIGURED,
     connectionError: null,
     serverUrl: '',

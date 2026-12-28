@@ -22,6 +22,7 @@ export function initOptions(api: ExtensionApi, fetchImpl?: typeof fetch): void {
     tokenBtn: byId<HTMLButtonElement>('token-btn'),
     disconnectBtn: byId<HTMLButtonElement>('disconnect-btn'),
     message: byId<HTMLDivElement>('message'),
+    extVersion: document.getElementById('ext-version'),
     statusLine: byId<HTMLDivElement>('status-line'),
     loginSection: byId<HTMLDivElement>('login-section'),
     totpSection: byId<HTMLDivElement>('totp-section'),
@@ -33,6 +34,9 @@ export function initOptions(api: ExtensionApi, fetchImpl?: typeof fetch): void {
   };
 
   let pending2fa: { serverUrl: string; tempToken: string } | null = null;
+
+  const manifestVersion = api.runtime.getManifest?.()?.version ?? '0.1.1';
+  if (els.extVersion) els.extVersion.textContent = `v${manifestVersion}`;
 
   function applyTheme(pref: unknown): void {
     const root = document.documentElement;

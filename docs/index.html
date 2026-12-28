@@ -1,0 +1,579 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Time Will Bill v0.1.1 — Self-Hosted Time Tracking &amp; Billing</title>
+  <meta name="description" content="Own your time logs, hourly rates, expenses, and client invoices on your own computer or office server. Open source under GPL-3.0 by Fork Commons." />
+  <link rel="icon" href="./assets/mark.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container nav-bar">
+      <a class="brand" href="#top">
+        <img src="./assets/mark.svg" alt="" width="30" height="30" />
+        <span>Time Will Bill</span>
+        <span class="version-chip">v0.1.1</span>
+      </a>
+
+      <nav id="primary-nav" class="nav-links" aria-label="Main navigation">
+        <a href="#screens">Screens</a>
+        <a href="#capabilities">Capabilities</a>
+        <a href="#clients">Clients</a>
+        <a href="#architecture">Architecture</a>
+        <a href="#downloads">Downloads</a>
+        <a href="https://github.com/forkcommons/time-will-bill/blob/rebuild/docs/USER-MANUAL.md" rel="noopener">Manual</a>
+      </nav>
+
+      <div class="nav-actions">
+        <a class="btn btn-secondary btn-sm" href="https://github.com/forkcommons/time-will-bill" rel="noopener">GitHub</a>
+        <a class="btn btn-primary btn-sm" href="#downloads">Download v0.1.1</a>
+        <button id="menu-toggle" class="menu-toggle" type="button" aria-expanded="false" aria-controls="primary-nav">Menu</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section id="top" class="hero">
+      <div class="container hero-grid">
+        <div>
+          <span class="eyebrow">Fork Commons · Self-Hosted Office Suite</span>
+          <h1>Track every hour and issue every bill from software your office owns.</h1>
+          <p class="hero-lead">
+            Run time tracking, project budgets, receipts, and exact client invoices from one self-hosted program. Keep your records on your own machine or server, migrate existing history from Harvest, and stop renting your billing history by the seat.
+          </p>
+          <div class="hero-ctas">
+            <a class="btn btn-inv" href="#downloads">Download v0.1.1</a>
+            <a class="btn btn-secondary" href="https://github.com/forkcommons/time-will-bill/blob/rebuild/docs/USER-MANUAL.md" rel="noopener">Read the User Manual</a>
+          </div>
+          <ul class="hero-meta">
+            <li>One binary + one SQLite database</li>
+            <li>Exact integer money math</li>
+            <li>Web, Desktop Tray &amp; Browser Extension</li>
+            <li>GPL-3.0-only · No Fork Commons telemetry</li>
+          </ul>
+        </div>
+
+        <figure class="hero-shot">
+          <div class="hero-shot-chrome">
+            <span>Cedar &amp; Finch Studio — Live Timer</span>
+            <span class="tnum">v0.1.1</span>
+          </div>
+          <img src="./assets/screenshots/dashboard-timer.png" alt="Time Will Bill v0.1.1 dashboard displaying an active timer, Workday status, and 5.75 of 8.00 hours logged today." width="1440" height="900" />
+        </figure>
+      </div>
+    </section>
+
+    <div class="proof-strip">
+      <div class="container">
+        <dl class="proof-list">
+          <div class="proof-item">
+            <dt>Release</dt>
+            <dd class="tnum">v0.1.1 (Windows · macOS Apple Silicon · Linux)</dd>
+          </div>
+          <div class="proof-item">
+            <dt>Storage</dt>
+            <dd>Single SQLite file + local backup archives</dd>
+          </div>
+          <div class="proof-item">
+            <dt>Billing Math</dt>
+            <dd>Fixed-point integer units, zero float drift</dd>
+          </div>
+          <div class="proof-item">
+            <dt>License &amp; Privacy</dt>
+            <dd>GPL-3.0-only · No license keys or phone-home</dd>
+          </div>
+        </dl>
+      </div>
+    </div>
+
+    <section class="section">
+      <div class="container split">
+        <div class="story-prose">
+          <p class="kicker">Why Teams Switch</p>
+          <h2>Keep your billing workflow when SaaS tools change their terms.</h2>
+          <p>
+            When the commercial tracker your studio relies on gets acquired, prices climb per seat and old client invoices turn into hostage data. Moving out feels risky when projects, rate histories, unbilled expenses, and PDF templates live inside someone else's cloud.
+          </p>
+          <p>
+            Time Will Bill puts that full system back under your roof. One program runs on a single office Windows machine, an Apple Silicon Mac, or a modest Linux box, stores every record in one database file you can inspect and copy anytime, and gives your team web, desktop tray, and browser toolbar timers that stay in sync.
+          </p>
+        </div>
+
+        <div class="pillar-stack">
+          <div class="pillar">
+            <h3>1. Ownership</h3>
+            <p>Your SQLite database, uploaded receipts, client links, and full GPL-3.0 source code live on hardware you choose.</p>
+          </div>
+          <div class="pillar">
+            <h3>2. Consolidation</h3>
+            <p>Timers, approvals, budgets, expenses, PDF invoicing, client portal links, time off, and Harvest import live in one system.</p>
+          </div>
+          <div class="pillar">
+            <h3>3. Permanence</h3>
+            <p>No expiring keys, no mandatory vendor cloud, and no silent price increases. Installed releases run for good.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="screens" class="section section-paper">
+      <div class="container" data-tabs>
+        <div class="section-head">
+          <p class="kicker">Inside Time Will Bill v0.1.1</p>
+          <h2>Inspect the actual workflows before you install anything.</h2>
+          <p>Every capture below comes directly from a clean v0.1.1 installation using synthetic studio data for Cedar &amp; Finch Studio.</p>
+        </div>
+
+        <div class="tabs" role="tablist" aria-label="Product screenshots">
+          <button id="tab-shot-timer" class="tab-btn" type="button" role="tab" aria-selected="true" aria-controls="panel-shot-timer">Live Timer &amp; Dashboard</button>
+          <button id="tab-shot-week" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-shot-week" tabindex="-1">Weekly Timesheet</button>
+          <button id="tab-shot-bill" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-shot-bill" tabindex="-1">Invoicing &amp; Exact Totals</button>
+          <button id="tab-shot-report" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-shot-report" tabindex="-1">Reports &amp; Budgets</button>
+        </div>
+
+        <div class="showcase-frame">
+          <figure id="panel-shot-timer" class="showcase-panel" role="tabpanel" aria-labelledby="tab-shot-timer">
+            <img src="./assets/screenshots/dashboard-timer.png" alt="Live timer bar and dashboard cards showing daily hours by project in Time Will Bill v0.1.1." width="1440" height="900" />
+            <figcaption class="showcase-caption">
+              <span><strong>One-click active tracking:</strong> Start from the dashboard or top bar; elapsed time updates live across your browser, toolbar extension, and desktop tray.</span>
+            </figcaption>
+          </figure>
+
+          <figure id="panel-shot-week" class="showcase-panel" role="tabpanel" aria-labelledby="tab-shot-week" hidden>
+            <img src="./assets/screenshots/timesheet-week.png" alt="Monday through Sunday weekly timesheet grid grouped by client and project." width="1440" height="900" />
+            <figcaption class="showcase-caption">
+              <span><strong>Fast weekly entry:</strong> Log the whole week across active client tasks or copy rows from last week without leaving the keyboard.</span>
+            </figcaption>
+          </figure>
+
+          <figure id="panel-shot-bill" class="showcase-panel" role="tabpanel" aria-labelledby="tab-shot-bill" hidden>
+            <img src="./assets/screenshots/invoice-detail.png" alt="Invoice view showing Sent status, Total $2,656.91, Paid $0.00, Outstanding $2,656.91, and three itemized billing lines." width="1440" height="900" />
+            <figcaption class="showcase-caption">
+              <span><strong>Draft locking &amp; exact taxes:</strong> Pull unbilled time and expenses into an invoice in fixed-point currency units, bundle receipts, and export built-in PDFs.</span>
+            </figcaption>
+          </figure>
+
+          <figure id="panel-shot-report" class="showcase-panel" role="tabpanel" aria-labelledby="tab-shot-report" hidden>
+            <img src="./assets/screenshots/reports-overview.png" alt="Uninvoiced report showing filters and summary totals for 22.50 uninvoiced hours and $3,072.50 across 3 projects." width="1440" height="900" />
+            <figcaption class="showcase-caption">
+              <span><strong>Role-filtered reporting:</strong> Filter unbilled balances, budget burn, and team hours, then export CSV, Excel, or PDF with hidden rates automatically redacted per role.</span>
+            </figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <div class="section-head">
+          <p class="kicker">How An Office Gets Up &amp; Running</p>
+          <h2>From download to your first client invoice in four clear steps.</h2>
+        </div>
+
+        <div class="steps-grid">
+          <article class="step-card">
+            <span class="step-num">1</span>
+            <h3>Install one program</h3>
+            <p>Install the signed Windows or Apple Silicon macOS setup, or the Linux package. No Docker engine or separate database host required.</p>
+          </article>
+          <article class="step-card">
+            <span class="step-num">2</span>
+            <h3>Import or set up your studio</h3>
+            <p>Pick your office name, currency, and admin login—or bring clients, projects, rates, and history in from Harvest.</p>
+          </article>
+          <article class="step-card">
+            <span class="step-num">3</span>
+            <h3>Track across web, tray &amp; browser</h3>
+            <p>Start timers anywhere. Server-synced idle prompts prevent forgotten overnight timers from skewing client hours.</p>
+          </article>
+          <article class="step-card">
+            <span class="step-num">4</span>
+            <h3>Turn approved work into bills</h3>
+            <p>Lock unbilled hours and expenses onto itemized invoices, generate branded PDFs, and back up your whole office in one zip.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="capabilities" class="section section-paper">
+      <div class="container">
+        <div class="section-head">
+          <p class="kicker">What Time Will Bill Does</p>
+          <h2>Complete time-to-cash operations without add-on tiers.</h2>
+          <p>Every workflow below ships inside the base installation. External payment gateways, email relays, and enterprise SSO require your own provider credentials.</p>
+        </div>
+
+        <div class="cap-grid">
+          <div class="cap-block">
+            <h3>Track &amp; Approve Time</h3>
+            <p><strong>Built in</strong> for solo freelancers through multi-project teams.</p>
+            <ul>
+              <li>Live timer widget synced across web tabs, browser toolbar, and desktop tray</li>
+              <li>Server-authoritative "Still working?" idle prompt that clears on every device at once</li>
+              <li>Daily, weekly, calendar, and bulk entry grids with copy-last-week shortcuts</li>
+              <li>Account-level time rounding, required notes enforcement, weekly approvals, and period locks</li>
+            </ul>
+          </div>
+
+          <div class="cap-block">
+            <h3>Price Work &amp; Control Expenses</h3>
+            <p><strong>Built in</strong> exact integer rate snapshots with zero floating-point drift.</p>
+            <ul>
+              <li>Precedence cascade: dated override, project member, client rate card, task/project, or office rate</li>
+              <li>Hourly, one-time fixed fee, recurring monthly fee, and scheduled project milestones</li>
+              <li>Internal staff cost rates separated from client billing rates and redacted by role</li>
+              <li>Expense uploads, unit mileage/per-diem categories, approvals, and compiled receipt PDFs</li>
+            </ul>
+          </div>
+
+          <div class="cap-block">
+            <h3>Invoice, Collect &amp; Forecast</h3>
+            <p><strong>Built in</strong> PDFs, credit notes, retainers, and client payment portals.</p>
+            <ul>
+              <li>Invoices from unbilled hours/expenses, multi-project bills, recurring schedules, and quotes</li>
+              <li>Line and invoice discounts, multi-currency conversion, and up to two compound taxes</li>
+              <li>Prepaid retainer drawdown, partial payments, write-offs, and polite overdue email reminders</li>
+              <li><strong>Connected service:</strong> online checkout links via your own Stripe, PayPal, or Mollie account, plus Peppol e-invoicing</li>
+            </ul>
+          </div>
+
+          <div class="cap-block">
+            <h3>Integrate, Automate &amp; Back Up</h3>
+            <p><strong>Built in</strong> API &amp; MCP server plus self-hosted operations tooling.</p>
+            <ul>
+              <li>Self-contained REST API with local OpenAPI docs, signed webhooks, and stdio/HTTP MCP server</li>
+              <li><strong>Operator-configured:</strong> OIDC, SAML 2.0 (SHA-256+), LDAP, and SMTP relay for your domain</li>
+              <li>Country holiday calendars, accrued time off, capacity heatmaps, and scheduled report exports</li>
+              <li>One-click zip backup &amp; restore enclosing SQLite WAL data, receipts, and encrypted secrets</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="clients" class="section">
+      <div class="container">
+        <div class="section-head">
+          <p class="kicker">Client Suite (v0.1.1)</p>
+          <h2>Use the web app anywhere, or run native timer clients on your desk.</h2>
+          <p>Every client shares the same self-hosted server, scoped token security, and synchronized timer state.</p>
+        </div>
+
+        <div class="clients-grid">
+          <article class="client-card">
+            <span class="client-tag">Built in</span>
+            <h3>Desktop Tray App</h3>
+            <p>Native system tray app with global timer shortcuts, OS-native idle detection, Windows Credential Manager / Keychain token storage, and live server version visibility.</p>
+          </article>
+
+          <article class="client-card">
+            <span class="client-tag">Built in</span>
+            <h3>Browser Extension (Chrome, Edge &amp; Firefox)</h3>
+            <p>Manifest V3 toolbar popup with searchable client/project/task creation, TOTP 2FA support, optional active-tab URL project hints, and synchronized idle alerts.</p>
+          </article>
+
+          <article class="client-card">
+            <span class="client-tag client-tag-plan">Planned (v1.1)</span>
+            <h3>Native Mobile Apps</h3>
+            <p>Today the responsive web interface runs cleanly in phone browsers. Offline-queued native iOS and Android apps are scheduled for v1.1 and omitted from v0.1.1.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="architecture" class="section section-paper">
+      <div class="container" data-tabs>
+        <div class="section-head">
+          <p class="kicker">Architecture &amp; Technical Design</p>
+          <h2>Clean modular monolith built to last without ops sprawl.</h2>
+          <p>Built in Rust, TypeScript, and SQLite. Inspect each subsystem diagram below, or read the full Mermaid source and crate contracts in the <a href="https://github.com/forkcommons/time-will-bill/blob/rebuild/docs/USER-MANUAL.md#part-3-architecture--pro-level-diagrams" rel="noopener">Architecture Guide</a>.</p>
+        </div>
+
+        <div class="tabs" role="tablist" aria-label="Architecture diagrams">
+          <button id="tab-diag-1" class="tab-btn" type="button" role="tab" aria-selected="true" aria-controls="panel-diag-1">1. System Context</button>
+          <button id="tab-diag-2" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-diag-2" tabindex="-1">2. 7-Layer Crates</button>
+          <button id="tab-diag-3" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-diag-3" tabindex="-1">3. Auth &amp; Price Filter</button>
+          <button id="tab-diag-4" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-diag-4" tabindex="-1">4. Idle Timer Sync</button>
+          <button id="tab-diag-5" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-diag-5" tabindex="-1">5. Exact Money Pipeline</button>
+          <button id="tab-diag-6" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-diag-6" tabindex="-1">6. Signing Pipeline</button>
+        </div>
+
+        <div class="diag-box">
+          <figure id="panel-diag-1" class="showcase-panel" role="tabpanel" aria-labelledby="tab-diag-1">
+            <img src="./assets/diagrams/system-context.svg" alt="System context diagram showing web, extension, Tauri desktop, and MCP clients connecting to one twb binary backed by SQLite WAL and local keys." />
+            <figcaption class="showcase-caption">
+              <span><strong>One binary on the server:</strong> Web UI, API, background jobs, and built-in PDF generation compile into one native executable reading a private local data directory.</span>
+            </figcaption>
+          </figure>
+
+          <figure id="panel-diag-2" class="showcase-panel" role="tabpanel" aria-labelledby="tab-diag-2" hidden>
+            <img src="./assets/diagrams/seven-layer-crates.svg" alt="Seven-layer Rust crate architecture diagram showing acyclic dependencies across 65 domain crates above twb-core." />
+            <figcaption class="showcase-caption">
+              <span><strong>Single-writer database discipline:</strong> 65 domain crates are stratified across seven layers so dependencies never cycle and each table has a single owning crate.</span>
+            </figcaption>
+          </figure>
+
+          <figure id="panel-diag-3" class="showcase-panel" role="tabpanel" aria-labelledby="tab-diag-3" hidden>
+            <img src="./assets/diagrams/auth-price-filter.svg" alt="Request pipeline showing cookie CSRF and Bearer token validation, permission scoping, handler execution, and output money redaction." />
+            <figcaption class="showcase-caption">
+              <span><strong>Consistent money redaction:</strong> Every API JSON reply, export file, PDF, and MCP tool strips price and cost fields whenever a role lacks price visibility.</span>
+            </figcaption>
+          </figure>
+
+          <figure id="panel-diag-4" class="showcase-panel" role="tabpanel" aria-labelledby="tab-diag-4" hidden>
+            <img src="./assets/diagrams/idle-sync-flow.svg" alt="Sequence diagram showing active heartbeats, server timeout arming idle_notified_at token, and single-winner prompt resolution." />
+            <figcaption class="showcase-caption">
+              <span><strong>Server-authoritative idle state:</strong> Clients never stop timers unilaterally; one server token guarantees resolving the prompt once clears it everywhere.</span>
+            </figcaption>
+          </figure>
+
+          <figure id="panel-diag-5" class="showcase-panel" role="tabpanel" aria-labelledby="tab-diag-5" hidden>
+            <img src="./assets/diagrams/money-billing-pipeline.svg" alt="Exact integer Dec4 money pipeline from rate precedence snapshots to locked draft invoices, multi-tax math, and payment." />
+            <figcaption class="showcase-caption">
+              <span><strong>Zero floating-point billing bugs:</strong> Immutable rate snapshots feed draft invoice locks, multi-tax rounding, retainers, and pure-Rust PDF rendering.</span>
+            </figcaption>
+          </figure>
+
+          <figure id="panel-diag-6" class="showcase-panel" role="tabpanel" aria-labelledby="tab-diag-6" hidden>
+            <img src="./assets/diagrams/release-signing-pipeline.svg" alt="Release build and code-signing pipeline producing Azure-signed Windows installers, Apple-notarized Silicon macOS pkgs, Linux packages, and extension zips." />
+            <figcaption class="showcase-caption">
+              <span><strong>Signed &amp; checksummed releases:</strong> Windows and Apple Silicon installers receive Authenticode or Apple notarization, and all artifacts ship with SHA256SUMS.</span>
+            </figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <div class="section-head">
+          <p class="kicker">Honest Approach Comparison</p>
+          <h2>Self-hosted ownership vs. hosted per-seat SaaS.</h2>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Question</th>
+                <th>Time Will Bill (v0.1.1)</th>
+                <th>Typical Hosted Time-Tracking SaaS</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Pricing &amp; licensing</strong></td>
+                <td>Free open-source software under GPL-3.0-only with zero expiring keys.</td>
+                <td>Vendor-managed cloud hosting billed per active user or tier.</td>
+              </tr>
+              <tr>
+                <td><strong>Where records live</strong></td>
+                <td>One SQLite file plus uploaded receipts on a machine you control.</td>
+                <td>Multi-tenant vendor databases accessed through vendor APIs.</td>
+              </tr>
+              <tr>
+                <td><strong>Who manages uptime &amp; backups</strong></td>
+                <td>Your administrator (supported by built-in one-click zip backups and HTTPS helper CLI).</td>
+                <td>Included under the vendor's service agreement.</td>
+              </tr>
+              <tr>
+                <td><strong>Migrating your data</strong></td>
+                <td>Copy the data directory directly, or import your workspace from Harvest.</td>
+                <td>Export CSV/JSON within vendor export endpoints.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-paper">
+      <div class="container">
+        <div class="privacy-band">
+          <div>
+            <p class="kicker" style="color: #9dc2f7;">Open Source the World · Why This Is Free</p>
+            <h2>Your software. Your data. Your decision.</h2>
+            <p>
+              Fork Commons builds open-source replacements so teams never stay trapped when an essential tool is bought and squeezed. Because Time Will Bill is licensed under <strong>GPL-3.0-only</strong> with public source code and zero license keys, you can run, inspect, modify, and keep any version you adopt permanently.
+            </p>
+            <p style="margin-bottom: 0;">
+              <strong>Privacy by default. Tracking by choice. Data under your control.</strong> Optional diagnostics (Sentry, OpenTelemetry, or Prometheus metrics) start turned off; if your office turns them on, data goes strictly to the endpoint you configure—never to Fork Commons. Hardware, TLS certificates, backups, and any connected third-party accounts remain yours to operate.
+            </p>
+          </div>
+          <div class="privacy-card">
+            <h3>What Fork Commons never collects</h3>
+            <ul>
+              <li>No usage telemetry, heartbeat pings, or crash uploads to Fork Commons</li>
+              <li>No advertising trackers, marketing pixels, or supporter popups</li>
+              <li>No license activation servers or remote feature gating</li>
+              <li>Audit records stay in your own database; optional monitoring goes only to your chosen server</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="downloads" class="section">
+      <div class="container">
+        <div class="section-head">
+          <p class="kicker">Install Time Will Bill v0.1.1</p>
+          <h2>Signed installers, server packages, and source builds.</h2>
+          <p>Download release <strong class="tnum">v0.1.1</strong> binaries and verify hashes against <code>SHA256SUMS</code> from <a href="https://github.com/forkcommons/time-will-bill/releases/tag/v0.1.1" rel="noopener">GitHub Releases</a>.</p>
+        </div>
+
+        <div class="table-wrap" style="margin-bottom: 2rem;">
+          <table>
+            <thead>
+              <tr>
+                <th>Platform</th>
+                <th>Component</th>
+                <th>Status</th>
+                <th>Download (v0.1.1)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Windows x64</strong></td>
+                <td>Server + Web UI (Personal &amp; Windows Service)</td>
+                <td><span class="status-pill status-built">Built in</span></td>
+                <td><a href="https://github.com/forkcommons/time-will-bill/releases/download/v0.1.1/TimeWillBill-0.1.1-windows-x64-setup.exe" rel="noopener">TimeWillBill-0.1.1-windows-x64-setup.exe</a> (Azure signed)</td>
+              </tr>
+              <tr>
+                <td><strong>Windows x64</strong></td>
+                <td>Desktop Tray App</td>
+                <td><span class="status-pill status-built">Built in</span></td>
+                <td><a href="https://github.com/forkcommons/time-will-bill/releases/download/v0.1.1/TimeWillBill-Desktop-0.1.1-windows-x64-setup.exe" rel="noopener">TimeWillBill-Desktop-0.1.1-windows-x64-setup.exe</a> (Azure signed)</td>
+              </tr>
+              <tr>
+                <td><strong>macOS Apple Silicon (arm64)</strong></td>
+                <td>Server + Web UI (.app + LaunchAgent .pkg)</td>
+                <td><span class="status-pill status-built">Built in</span></td>
+                <td><a href="https://github.com/forkcommons/time-will-bill/releases/download/v0.1.1/TimeWillBill-0.1.1-macos-arm64.pkg" rel="noopener">TimeWillBill-0.1.1-macos-arm64.pkg</a> (Apple notarized)</td>
+              </tr>
+              <tr>
+                <td><strong>macOS Apple Silicon (arm64)</strong></td>
+                <td>Desktop Tray App</td>
+                <td><span class="status-pill status-built">Built in</span></td>
+                <td>Build from source in <code>desktop/</code> (see User Manual)</td>
+              </tr>
+              <tr>
+                <td><strong>Linux (amd64)</strong></td>
+                <td>Debian / Ubuntu package (.deb + systemd)</td>
+                <td><span class="status-pill status-built">Built in</span></td>
+                <td><a href="https://github.com/forkcommons/time-will-bill/releases/download/v0.1.1/TimeWillBill-0.1.1-linux-amd64.deb" rel="noopener">TimeWillBill-0.1.1-linux-amd64.deb</a></td>
+              </tr>
+              <tr>
+                <td><strong>Linux (amd64)</strong></td>
+                <td>Fedora / RHEL package (.rpm) &amp; Portable Tarball</td>
+                <td><span class="status-pill status-built">Built in</span></td>
+                <td><a href="https://github.com/forkcommons/time-will-bill/releases/download/v0.1.1/TimeWillBill-0.1.1-linux-amd64.rpm" rel="noopener">.rpm</a> · <a href="https://github.com/forkcommons/time-will-bill/releases/download/v0.1.1/TimeWillBill-0.1.1-linux-amd64.tar.gz" rel="noopener">.tar.gz</a></td>
+              </tr>
+              <tr>
+                <td><strong>Chrome / Edge / Firefox</strong></td>
+                <td>Browser Toolbar Extension (MV3)</td>
+                <td><span class="status-pill status-ext">Built in</span></td>
+                <td><a href="https://github.com/forkcommons/time-will-bill/releases/download/v0.1.1/TimeWillBill-0.1.1-extension-chrome.zip" rel="noopener">Chrome/Edge .zip</a> · <a href="https://github.com/forkcommons/time-will-bill/releases/download/v0.1.1/TimeWillBill-0.1.1-extension-firefox.zip" rel="noopener">Firefox .zip</a></td>
+              </tr>
+              <tr>
+                <td><strong>iOS / Android Native App</strong></td>
+                <td>Mobile offline companion</td>
+                <td><span class="status-pill status-plan">Planned (v1.1)</span></td>
+                <td>Responsive web app works in mobile browsers today.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="split">
+          <div>
+            <h3 style="margin-top: 0; font-family: var(--display);">Quick start from source</h3>
+            <p class="muted">Requires Rust (stable, edition 2024) and Node.js 24+.</p>
+            <pre class="code-card"><code><span class="cmt"># 1. Build the embedded web interface</span>
+npm --prefix web ci
+npm --prefix web run build
+
+<span class="cmt"># 2. Build and launch the single server binary</span>
+cargo build --release -p twb-server
+./target/release/twb --data ./data --listen 127.0.0.1 --port 8088</code></pre>
+          </div>
+
+          <div class="scope-box">
+            <h3>Honest Status &amp; Scope Boundaries (v0.1.1)</h3>
+            <ul>
+              <li><strong>Apple Silicon only on macOS:</strong> Intel Mac (<code>x86_64</code>) builds are excluded.</li>
+              <li><strong>Mobile native apps deferred:</strong> Dedicated mobile apps are planned for v1.1.</li>
+              <li><strong>External connectors:</strong> Third-party payment processors, SSO providers, SMTP mail, and accounting connectors require your organization's own accounts and credentials.</li>
+              <li><strong>Zapier integration:</strong> Tested permanently against synthetic stand-ins built from official REST hook contracts; no live Zapier developer listing is maintained by Fork Commons.</li>
+              <li>See full verified details in the <a href="https://github.com/forkcommons/time-will-bill/blob/rebuild/docs/release-status.md" rel="noopener">Release Status Matrix</a>.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-paper">
+      <div class="container split" style="align-items: center;">
+        <div>
+          <p class="kicker">Open Contribution</p>
+          <h2>Clean boundaries built for contributors.</h2>
+          <p style="margin-bottom: 0;">
+            Every domain area lives in its own isolated Rust module and React feature slice, guarded by strict layer rules, automated money comparison tests, and offline stand-ins so contributors can verify changes safely without real third-party API keys.
+          </p>
+        </div>
+        <div class="hero-ctas" style="justify-content: flex-end; margin-bottom: 0;">
+          <a class="btn btn-primary" href="https://github.com/forkcommons/time-will-bill/blob/rebuild/docs/USER-MANUAL.md" rel="noopener">Read Full User Manual</a>
+          <a class="btn btn-secondary" href="https://github.com/forkcommons/time-will-bill/issues" rel="noopener">Open Issues on GitHub</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-grid">
+      <div>
+        <div class="footer-brand">
+          <img src="./assets/mark.svg" alt="" width="28" height="28" />
+          <span>Time Will Bill · v0.1.1</span>
+        </div>
+        <p>Self-hosted time tracking and billing built by <a href="https://forkcommons.org" style="color: #ffffff;">Fork Commons</a>.</p>
+        <p>Licensed under GPL-3.0-only. Open Source the World.</p>
+      </div>
+
+      <div class="footer-col">
+        <h3>Documentation</h3>
+        <ul>
+          <li><a href="https://github.com/forkcommons/time-will-bill/blob/rebuild/docs/USER-MANUAL.md" rel="noopener">User Manual &amp; Architecture</a></li>
+          <li><a href="https://github.com/forkcommons/time-will-bill/blob/rebuild/docs/release-status.md" rel="noopener">Release Status &amp; Scope</a></li>
+          <li><a href="https://github.com/forkcommons/time-will-bill/blob/rebuild/CHANGELOG.md" rel="noopener">Changelog</a></li>
+          <li><a href="https://github.com/forkcommons/time-will-bill/blob/rebuild/ARCHITECTURE.md" rel="noopener">Architecture Contract</a></li>
+        </ul>
+      </div>
+
+      <div class="footer-col">
+        <h3>Downloads &amp; Code</h3>
+        <ul>
+          <li><a href="https://github.com/forkcommons/time-will-bill/releases/tag/v0.1.1" rel="noopener">Release v0.1.1</a></li>
+          <li><a href="https://github.com/forkcommons/time-will-bill" rel="noopener">Source Repository</a></li>
+          <li><a href="https://github.com/forkcommons/time-will-bill/issues" rel="noopener">Issue Tracker</a></li>
+          <li><a href="https://github.com/forkcommons/time-will-bill/blob/rebuild/LICENSE" rel="noopener">GPL-3.0 License</a></li>
+        </ul>
+      </div>
+
+      <div class="footer-col">
+        <h3>Fork Commons</h3>
+        <ul>
+          <li><a href="https://forkcommons.org">forkcommons.org</a></li>
+          <li><a href="https://github.com/forkcommons/.github/blob/main/CONTRIBUTING.md" rel="noopener">Contributing Guide</a></li>
+          <li><a href="https://github.com/forkcommons/time-will-bill/blob/rebuild/MONEY.md" rel="noopener">Money Math Rules</a></li>
+        </ul>
+      </div>
+    </div>
+  </footer>
+
+  <script src="./site.js"></script>
+</body>
+</html>

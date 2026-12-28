@@ -65,6 +65,7 @@ function createDomExtApi(initial: Record<string, unknown> = {}): {
       sendMessage: async () => ({ ok: true }),
       connect: () => ({ name: 'popup-keepalive', onDisconnect: { addListener: () => undefined } }),
       openOptionsPage: () => undefined,
+      getManifest: () => ({ version: '0.1.1' }),
     },
     tabs: {
       create: async () => ({}),
@@ -132,6 +133,7 @@ describe('popup UI', () => {
     initPopup(configured.api, fetchMock);
     await new Promise((r) => setTimeout(r, 30));
     expect(document.getElementById('running-view')?.classList.contains('hidden')).toBe(false);
+    expect(document.getElementById('ext-version')?.textContent).toBe('v0.1.1');
     expect(document.getElementById('running-project')?.textContent).toBe('Redesign');
     expect(document.getElementById('idle-banner')?.classList.contains('hidden')).toBe(false);
   });
@@ -162,6 +164,7 @@ describe('options UI', () => {
     await new Promise((r) => setTimeout(r, 40));
 
     expect(env.store.api_token).toBe('tt_saved_token');
+    expect(document.getElementById('ext-version')?.textContent).toBe('v0.1.1');
     expect(document.getElementById('status-line')?.textContent).toContain('scott');
 
     document.getElementById('disconnect-btn')?.click();
