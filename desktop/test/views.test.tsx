@@ -65,6 +65,8 @@ describe('desktop React views', () => {
       </Shell>,
     );
     expect(shell.container.textContent).toContain('Time Will Bill');
+    expect(shell.container.textContent).toContain(`v${snap.appVersion}`);
+    expect(shell.container.textContent).toContain('Desktop v');
     expect(shell.container.textContent).toContain('INV-1');
     expect(shell.container.textContent).toContain('Acme');
   });

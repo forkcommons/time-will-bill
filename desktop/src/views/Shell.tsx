@@ -76,6 +76,7 @@ export function Shell({
             </button>
           ))}
         </nav>
+        <div className="twb-version">{`v${state.appVersion}`}</div>
       </aside>
       <main className="twb-main">{children}</main>
     </div>

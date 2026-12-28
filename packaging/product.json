@@ -2,7 +2,7 @@
   "name": "Time Will Bill",
   "short_name": "TimeWillBill",
   "binary": "twb",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "publisher": "Fork Commons",
   "default_port": 8088,
   "windows_service_name": "TimeWillBill",

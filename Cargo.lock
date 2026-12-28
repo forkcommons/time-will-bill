@@ -6426,7 +6426,7 @@ dependencies = [
 
 [[package]]
 name = "twb-activity"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rusqlite",
  "serde",
@@ -6439,7 +6439,7 @@ dependencies = [
 
 [[package]]
 name = "twb-ai"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -6459,7 +6459,7 @@ dependencies = [
 
 [[package]]
 name = "twb-apikeys"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rusqlite",
  "serde",
@@ -6472,7 +6472,7 @@ dependencies = [
 
 [[package]]
 name = "twb-approvals"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rusqlite",
  "serde",
@@ -6484,7 +6484,7 @@ dependencies = [
 
 [[package]]
 name = "twb-backup"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "libc",
@@ -6503,7 +6503,7 @@ dependencies = [
 
 [[package]]
 name = "twb-bank"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "csv",
@@ -6523,7 +6523,7 @@ dependencies = [
 
 [[package]]
 name = "twb-belgium"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "hmac 0.12.1",
@@ -6544,7 +6544,7 @@ dependencies = [
 
 [[package]]
 name = "twb-bills"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "rusqlite",
@@ -6568,7 +6568,7 @@ dependencies = [
 
 [[package]]
 name = "twb-budgets"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rusqlite",
  "serde",
@@ -6584,7 +6584,7 @@ dependencies = [
 
 [[package]]
 name = "twb-calendar"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "rusqlite",
@@ -6600,7 +6600,7 @@ dependencies = [
 
 [[package]]
 name = "twb-calsync"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -6622,7 +6622,7 @@ dependencies = [
 
 [[package]]
 name = "twb-chat"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "pulldown-cmark",
  "rusqlite",
@@ -6643,7 +6643,7 @@ dependencies = [
 
 [[package]]
 name = "twb-clients"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rusqlite",
  "serde",
@@ -6658,7 +6658,7 @@ dependencies = [
 
 [[package]]
 name = "twb-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -6693,7 +6693,7 @@ dependencies = [
 
 [[package]]
 name = "twb-credits"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rusqlite",
  "serde",
@@ -6717,7 +6717,7 @@ dependencies = [
 
 [[package]]
 name = "twb-crm"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "rusqlite",
@@ -6735,7 +6735,7 @@ dependencies = [
 
 [[package]]
 name = "twb-dashboard"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rusqlite",
  "serde",
@@ -6750,7 +6750,7 @@ dependencies = [
 
 [[package]]
 name = "twb-design"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "rusqlite",
@@ -6774,7 +6774,7 @@ dependencies = [
 
 [[package]]
 name = "twb-einvoice"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -6807,7 +6807,7 @@ dependencies = [
 
 [[package]]
 name = "twb-entities"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rusqlite",
  "serde",
@@ -6820,7 +6820,7 @@ dependencies = [
 
 [[package]]
 name = "twb-exchange"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -6852,7 +6852,7 @@ dependencies = [
 
 [[package]]
 name = "twb-expenses"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "regex",
  "rusqlite",
@@ -6865,7 +6865,7 @@ dependencies = [
 
 [[package]]
 name = "twb-filters"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rusqlite",
  "serde",
@@ -6877,7 +6877,7 @@ dependencies = [
 
 [[package]]
 name = "twb-frame"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "rusqlite",
@@ -6892,7 +6892,7 @@ dependencies = [
 
 [[package]]
 name = "twb-gantt"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rusqlite",
  "serde",
@@ -6904,7 +6904,7 @@ dependencies = [
 
 [[package]]
 name = "twb-goals"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rusqlite",
  "serde",
@@ -6916,7 +6916,7 @@ dependencies = [
 
 [[package]]
 name = "twb-harvest"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "rusqlite",
@@ -6943,7 +6943,7 @@ dependencies = [
 
 [[package]]
 name = "twb-hourtemplates"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rusqlite",
  "serde",
@@ -6955,7 +6955,7 @@ dependencies = [
 
 [[package]]
 name = "twb-issues"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rusqlite",
  "serde",
@@ -6969,7 +6969,7 @@ dependencies = [
 
 [[package]]
 name = "twb-kanban"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rusqlite",
  "serde",
@@ -6982,7 +6982,7 @@ dependencies = [
 
 [[package]]
 name = "twb-kiosk"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rusqlite",
  "serde",
@@ -6999,7 +6999,7 @@ dependencies = [
 
 [[package]]
 name = "twb-languages"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rusqlite",
  "serde",
@@ -7012,7 +7012,7 @@ dependencies = [
 
 [[package]]
 name = "twb-leaderboard"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rusqlite",
  "serde",
@@ -7027,7 +7027,7 @@ dependencies = [
 
 [[package]]
 name = "twb-links"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -7064,7 +7064,7 @@ dependencies = [
 
 [[package]]
 name = "twb-mcp"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "rusqlite",
@@ -7095,7 +7095,7 @@ dependencies = [
 
 [[package]]
 name = "twb-mileage"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rusqlite",
  "serde",
@@ -7109,7 +7109,7 @@ dependencies = [
 
 [[package]]
 name = "twb-monitoring"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "rand 0.8.8",
@@ -7126,7 +7126,7 @@ dependencies = [
 
 [[package]]
 name = "twb-notes"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rusqlite",
  "serde",
@@ -7140,7 +7140,7 @@ dependencies = [
 
 [[package]]
 name = "twb-onlinepay"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "hmac 0.12.1",
@@ -7167,7 +7167,7 @@ dependencies = [
 
 [[package]]
 name = "twb-ownreports"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rusqlite",
  "serde",
@@ -7180,7 +7180,7 @@ dependencies = [
 
 [[package]]
 name = "twb-payments"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "rusqlite",
@@ -7203,7 +7203,7 @@ dependencies = [
 
 [[package]]
 name = "twb-pdf"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.23.1",
  "code128",
@@ -7223,7 +7223,7 @@ dependencies = [
 
 [[package]]
 name = "twb-planning"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rusqlite",
  "serde",
@@ -7241,7 +7241,7 @@ dependencies = [
 
 [[package]]
 name = "twb-portal"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rusqlite",
  "serde",
@@ -7271,7 +7271,7 @@ dependencies = [
 
 [[package]]
 name = "twb-prices"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rusqlite",
  "serde",
@@ -7283,7 +7283,7 @@ dependencies = [
 
 [[package]]
 name = "twb-projects"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rusqlite",
  "serde",
@@ -7301,7 +7301,7 @@ dependencies = [
 
 [[package]]
 name = "twb-projecttemplates"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rusqlite",
  "serde",
@@ -7315,7 +7315,7 @@ dependencies = [
 
 [[package]]
 name = "twb-quotes"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "rusqlite",
@@ -7333,7 +7333,7 @@ dependencies = [
 
 [[package]]
 name = "twb-reminders"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "aes-gcm",
  "base64 0.22.1",
@@ -7367,7 +7367,7 @@ dependencies = [
 
 [[package]]
 name = "twb-repeatbills"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rusqlite",
  "serde",
@@ -7390,7 +7390,7 @@ dependencies = [
 
 [[package]]
 name = "twb-repeattasks"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "rusqlite",
@@ -7404,7 +7404,7 @@ dependencies = [
 
 [[package]]
 name = "twb-reports"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "rusqlite",
@@ -7423,7 +7423,7 @@ dependencies = [
 
 [[package]]
 name = "twb-salesreports"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rusqlite",
  "serde",
@@ -7436,7 +7436,7 @@ dependencies = [
 
 [[package]]
 name = "twb-saml"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "bergshamra",
@@ -7450,14 +7450,14 @@ dependencies = [
 
 [[package]]
 name = "twb-schema"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rusqlite",
 ]
 
 [[package]]
 name = "twb-search"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rusqlite",
  "serde",
@@ -7470,7 +7470,7 @@ dependencies = [
 
 [[package]]
 name = "twb-server"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "directories",
  "libc",
@@ -7553,7 +7553,7 @@ dependencies = [
 
 [[package]]
 name = "twb-settings"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "rusqlite",
@@ -7567,7 +7567,7 @@ dependencies = [
 
 [[package]]
 name = "twb-sso"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "p256",
@@ -7590,7 +7590,7 @@ dependencies = [
 
 [[package]]
 name = "twb-stock"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rusqlite",
  "serde",
@@ -7604,7 +7604,7 @@ dependencies = [
 
 [[package]]
 name = "twb-tasks"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rusqlite",
  "serde",
@@ -7617,7 +7617,7 @@ dependencies = [
 
 [[package]]
 name = "twb-taxes"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rusqlite",
  "serde",
@@ -7629,7 +7629,7 @@ dependencies = [
 
 [[package]]
 name = "twb-time"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "rusqlite",
@@ -7651,7 +7651,7 @@ dependencies = [
 
 [[package]]
 name = "twb-timedreports"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "rusqlite",
@@ -7668,7 +7668,7 @@ dependencies = [
 
 [[package]]
 name = "twb-timeoff"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "rusqlite",
@@ -7683,7 +7683,7 @@ dependencies = [
 
 [[package]]
 name = "twb-timerules"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "rusqlite",
@@ -7701,7 +7701,7 @@ dependencies = [
 
 [[package]]
 name = "twb-users"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rusqlite",
  "serde",
@@ -7715,7 +7715,7 @@ dependencies = [
 
 [[package]]
 name = "twb-webhooks"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "hmac 0.12.1",
  "rusqlite",
@@ -7730,7 +7730,7 @@ dependencies = [
 
 [[package]]
 name = "twb-workday"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "rusqlite",
@@ -7745,7 +7745,7 @@ dependencies = [
 
 [[package]]
 name = "twb-workflows"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rusqlite",
  "serde",

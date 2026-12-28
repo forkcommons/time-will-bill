@@ -211,6 +211,13 @@ export function Frame() {
     staleTime: 60_000,
     retry: false,
   });
+  const infoQuery = useQuery({
+    queryKey: ["info"],
+    queryFn: () => api.get<{ app_version?: string }>("/api/v1/info"),
+    staleTime: 300_000,
+    retry: false,
+  });
+  const appVersion = infoQuery.data?.app_version || __APP_VERSION__;
   const overrides = shortcutQuery.data?.overrides ?? {};
   const otherTimers = timers.filter((w) => w.id !== "frame.timer");
   const ownTimer = timers.find((w) => w.id === "frame.timer");
@@ -278,6 +285,9 @@ export function Frame() {
           <span data-raw="">{me.settings.office_name || "Time Will Bill"}</span>
         </Link>
         <SideMenu onNavigate={() => setDrawer(false)} />
+        <Link to="/about" className="rail-version" onClick={() => setDrawer(false)} data-raw="">
+          {`v${appVersion}`}
+        </Link>
       </aside>
       {drawer && <button type="button" className="shade" aria-label={t("Close the menu")} onClick={() => setDrawer(false)} />}
       <div className="page">

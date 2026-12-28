@@ -2,7 +2,7 @@
 # Sign, notarize and staple the Time Will Bill macOS package.
 #
 # Usage:
-#   UNSIGNED_PKG=packaging/dist/TimeWillBill-0.1.0-macos-arm64.pkg \
+#   UNSIGNED_PKG=packaging/dist/TimeWillBill-0.1.1-macos-arm64.pkg \
 #     packaging/macos/sign.sh [unsigned.pkg]
 #
 # Secrets come from the environment:

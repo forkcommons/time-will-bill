@@ -1,0 +1,119 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 516" role="img" aria-labelledby="rs-title rs-desc">
+  <title id="rs-title">Cross-Platform Release Build and Code-Signing Pipeline</title>
+  <desc id="rs-desc">Source tag builds the embedded web bundle and produces five independent release tracks: Azure-signed Windows server and desktop installers, Apple-notarized Silicon macOS pkg, Linux packages, and Chrome and Firefox extension zips.</desc>
+  <defs>
+    <marker id="arr-p" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M1 1.5 L8.5 5 L1 8.5 z" fill="#1b4d89"/>
+    </marker>
+    <style>
+      .bg { fill: #f4f5f7; }
+      .card { fill: #ffffff; stroke: #cbd5e1; stroke-width: 1.5; }
+      .navy { fill: #102a4c; }
+      .cobalt { fill: #1b4d89; }
+      .green { fill: #e0f1e6; stroke: #8fc7a2; stroke-width: 1.5; }
+      .amber { fill: #fbedcd; stroke: #e0bc72; stroke-width: 1.5; }
+      .h1 { font: 700 18px "Public Sans", system-ui, sans-serif; fill: #16202f; }
+      .h2 { font: 700 13px "Public Sans", system-ui, sans-serif; fill: #16202f; }
+      .h2-inv { font: 700 13px "Public Sans", system-ui, sans-serif; fill: #ffffff; }
+      .body { font: 400 12px "Public Sans", system-ui, sans-serif; fill: #3f4b5e; }
+      .body-inv { font: 400 12px "Public Sans", system-ui, sans-serif; fill: #d3def0; }
+      .ok { font: 700 11.5px "Public Sans", system-ui, sans-serif; fill: #15602f; }
+    </style>
+  </defs>
+
+  <rect width="1120" height="516" rx="14" class="bg"/>
+  <text x="36" y="40" class="h1">6. Release Build, Packaging &amp; Code-Signing Pipeline (v0.1.1)</text>
+  <text x="36" y="62" class="body">Desktop installers are Authenticode-signed or Apple-notarized before SHA256SUMS generation. Intel macOS is excluded; mobile is deferred to v1.1.</text>
+
+  <!-- Source & Web -->
+  <rect x="36" y="210" width="188" height="120" rx="10" class="navy"/>
+  <text x="54" y="240" class="h2-inv">Release Tag (v0.1.1)</text>
+  <text x="54" y="262" class="body-inv">forkcommons/time-will-bill</text>
+  <text x="54" y="282" class="body-inv">1. check_versions.py</text>
+  <text x="54" y="300" class="body-inv">2. web run build -&gt; web/dist</text>
+
+  <!-- Row 1: Windows Server -->
+  <rect x="278" y="88" width="246" height="60" rx="8" class="card"/>
+  <text x="294" y="113" class="h2">Windows x64 Server + Service</text>
+  <text x="294" y="132" class="body">twb.exe + twb-service.exe (Inno)</text>
+
+  <!-- Row 2: Windows Desktop -->
+  <rect x="278" y="160" width="246" height="60" rx="8" class="card"/>
+  <text x="294" y="185" class="h2">Windows x64 Desktop (Tauri)</text>
+  <text x="294" y="204" class="body">twb-desktop.exe (WebView2 Inno)</text>
+
+  <!-- Azure Sign box spanning rows 1 & 2 -->
+  <rect x="564" y="88" width="214" height="132" rx="8" class="green"/>
+  <text x="580" y="114" class="h2">Azure Code Signing</text>
+  <text x="580" y="136" class="body">Authenticode + RFC 3161</text>
+  <text x="580" y="154" class="body">timestamp for binaries</text>
+  <text x="580" y="172" class="body">and both setup .exe files.</text>
+  <text x="580" y="202" class="ok">Valid · CN=Scott Converse</text>
+
+  <!-- Row 3: Apple Silicon -->
+  <rect x="278" y="236" width="246" height="60" rx="8" class="card"/>
+  <text x="294" y="261" class="h2">macOS Apple Silicon (arm64)</text>
+  <text x="294" y="280" class="body">macos-15 runner · .app + LaunchAgent</text>
+
+  <rect x="564" y="236" width="214" height="60" rx="8" class="green"/>
+  <text x="580" y="261" class="h2">Apple Developer ID &amp; Notary</text>
+  <text x="580" y="280" class="ok">Notarize + Staple + spctl OK</text>
+
+  <!-- Row 4: Linux (direct from Source -> Release) -->
+  <rect x="278" y="312" width="246" height="60" rx="8" class="card"/>
+  <text x="294" y="337" class="h2">Linux Server Packages</text>
+  <text x="294" y="356" class="body">.deb, .rpm, .tar.gz + systemd</text>
+
+  <rect x="564" y="312" width="214" height="60" rx="8" class="green"/>
+  <text x="580" y="337" class="h2">Hardened Ubuntu Verify</text>
+  <text x="580" y="356" class="ok">0600 modes · backup/PDF OK</text>
+
+  <!-- Row 5: MV3 Extensions (direct from Source -> Release) -->
+  <rect x="278" y="388" width="246" height="60" rx="8" class="card"/>
+  <text x="294" y="413" class="h2">MV3 Browser Extensions</text>
+  <text x="294" y="432" class="body">extension/ -&gt; esbuild bundles</text>
+
+  <rect x="564" y="388" width="214" height="60" rx="8" class="card"/>
+  <text x="580" y="413" class="h2">Cross-Browser Zips</text>
+  <text x="580" y="432" class="body">Chrome/Edge .zip &amp; Firefox .zip</text>
+
+  <!-- Final Release Column -->
+  <rect x="824" y="88" width="260" height="360" rx="10" class="cobalt"/>
+  <text x="844" y="120" class="h2-inv">Published Release Assets</text>
+  <text x="844" y="144" class="body-inv">GitHub Releases (v0.1.1)</text>
+  <text x="844" y="164" class="body-inv">Unified SHA256SUMS</text>
+  <line x1="844" y1="184" x2="1064" y2="184" stroke="rgba(255,255,255,0.22)" stroke-width="1"/>
+  <text x="844" y="210" class="body-inv">• Windows server setup .exe</text>
+  <text x="844" y="232" class="body-inv">• Windows desktop setup .exe</text>
+  <text x="844" y="254" class="body-inv">• Apple Silicon .pkg</text>
+  <text x="844" y="276" class="body-inv">• Linux .deb / .rpm / .tar.gz</text>
+  <text x="844" y="298" class="body-inv">• Chrome &amp; Firefox MV3 .zip</text>
+  <line x1="844" y1="322" x2="1064" y2="322" stroke="rgba(255,255,255,0.22)" stroke-width="1"/>
+  <text x="844" y="348" class="body-inv">Landing Page (GitHub Pages)</text>
+  <text x="844" y="370" class="body-inv">Listed on forkcommons.org</text>
+  <text x="844" y="394" class="body-inv">Re-verify: verify-release.sh</text>
+
+  <!-- Exclusions footnote -->
+  <rect x="36" y="464" width="1048" height="34" rx="6" class="amber"/>
+  <text x="52" y="486" class="body">Release Scope Note: Apple Silicon (arm64) only on macOS (Intel Macs not built). Native mobile apps (iOS / Android) are planned for v1.1.</text>
+
+  <!-- Orthogonal left bus -->
+  <path d="M224 244 H250 V118 H274" fill="none" stroke="#1b4d89" stroke-width="2" marker-end="url(#arr-p)"/>
+  <path d="M250 190 H274" fill="none" stroke="#1b4d89" stroke-width="2" marker-end="url(#arr-p)"/>
+  <path d="M224 266 H274" fill="none" stroke="#1b4d89" stroke-width="2" marker-end="url(#arr-p)"/>
+  <path d="M224 288 H250 V342 H274" fill="none" stroke="#1b4d89" stroke-width="2" marker-end="url(#arr-p)"/>
+  <path d="M250 342 V418 H274" fill="none" stroke="#1b4d89" stroke-width="2" marker-end="url(#arr-p)"/>
+
+  <!-- Middle connectors -->
+  <line x1="524" y1="118" x2="560" y2="118" stroke="#1b4d89" stroke-width="2" marker-end="url(#arr-p)"/>
+  <line x1="524" y1="190" x2="560" y2="190" stroke="#1b4d89" stroke-width="2" marker-end="url(#arr-p)"/>
+  <line x1="524" y1="266" x2="560" y2="266" stroke="#1b4d89" stroke-width="2" marker-end="url(#arr-p)"/>
+  <line x1="524" y1="342" x2="560" y2="342" stroke="#1b4d89" stroke-width="2" marker-end="url(#arr-p)"/>
+  <line x1="524" y1="418" x2="560" y2="418" stroke="#1b4d89" stroke-width="2" marker-end="url(#arr-p)"/>
+
+  <!-- Right connectors -->
+  <line x1="778" y1="154" x2="820" y2="154" stroke="#1b4d89" stroke-width="2" marker-end="url(#arr-p)"/>
+  <line x1="778" y1="266" x2="820" y2="254" stroke="#1b4d89" stroke-width="2" marker-end="url(#arr-p)"/>
+  <line x1="778" y1="342" x2="820" y2="318" stroke="#1b4d89" stroke-width="2" marker-end="url(#arr-p)"/>
+  <line x1="778" y1="418" x2="820" y2="378" stroke="#1b4d89" stroke-width="2" marker-end="url(#arr-p)"/>
+</svg>

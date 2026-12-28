@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Time Will Bill Timer",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Start, pause, resume, and stop your self-hosted Time Will Bill timers from the browser toolbar.",
   "permissions": [
     "storage",

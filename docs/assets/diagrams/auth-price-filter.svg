@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 430" role="img" aria-labelledby="ap-title ap-desc">
+  <title id="ap-title">Authentication, Permissions, and Role-Based Price/Cost Redaction</title>
+  <desc id="ap-desc">Every HTTP request passes credential checks, route permission and visibility scopes, area handler execution, and output filtering that replaces hidden money fields with null.</desc>
+  <defs>
+    <marker id="arr-b" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M1 1.5 L8.5 5 L1 8.5 z" fill="#1b4d89"/>
+    </marker>
+    <marker id="arr-r" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M1 1.5 L8.5 5 L1 8.5 z" fill="#a3221b"/>
+    </marker>
+    <style>
+      .bg { fill: #f4f5f7; }
+      .card { fill: #ffffff; stroke: #cbd5e1; stroke-width: 1.5; }
+      .navy { fill: #102a4c; }
+      .cobalt { fill: #1b4d89; }
+      .green { fill: #e0f1e6; stroke: #8fc7a2; stroke-width: 1.5; }
+      .red { fill: #fbe3e1; stroke: #df9a95; stroke-width: 1.5; }
+      .h1 { font: 700 18px "Public Sans", system-ui, sans-serif; fill: #16202f; }
+      .h2 { font: 700 13.5px "Public Sans", system-ui, sans-serif; fill: #16202f; }
+      .h2-inv { font: 700 13.5px "Public Sans", system-ui, sans-serif; fill: #ffffff; }
+      .body { font: 400 12px "Public Sans", system-ui, sans-serif; fill: #3f4b5e; }
+      .body-inv { font: 400 12px "Public Sans", system-ui, sans-serif; fill: #d3def0; }
+      .err { font: 700 12px "Public Sans", system-ui, sans-serif; fill: #99201a; }
+      .step { font: 700 11px "Public Sans", system-ui, sans-serif; fill: #17457f; }
+    </style>
+  </defs>
+
+  <rect width="1120" height="430" rx="14" class="bg"/>
+  <text x="36" y="40" class="h1">3. Request Auth, Scope Isolation &amp; Price/Cost Redaction Pipeline</text>
+  <text x="36" y="62" class="body">Core enforces CSRF protection, scoped object visibility, and consistent monetary redaction across API JSON, CSV, Excel, and PDF outputs.</text>
+
+  <!-- Stage 1 -->
+  <rect x="36" y="96" width="184" height="162" rx="10" class="card"/>
+  <text x="52" y="122" class="step">STEP 1 · CLIENT</text>
+  <text x="52" y="144" class="h2">Incoming Request</text>
+  <text x="52" y="168" class="body">Web: HTTP-only cookie</text>
+  <text x="52" y="186" class="body">+ required X-TWB header</text>
+  <text x="52" y="212" class="body">API / Desktop / Ext:</text>
+  <text x="52" y="230" class="body">Bearer tt_ scoped token</text>
+
+  <!-- Stage 2 -->
+  <rect x="254" y="96" width="194" height="162" rx="10" class="navy"/>
+  <text x="270" y="122" class="body-inv">STEP 2 · SESSION GUARD</text>
+  <text x="270" y="144" class="h2-inv">Verify Identity</text>
+  <text x="270" y="168" class="body-inv">SHA-256 token hash lookup</text>
+  <text x="270" y="186" class="body-inv">or signed session cookie.</text>
+  <text x="270" y="212" class="body-inv">Enforces 2FA setup &amp;</text>
+  <text x="270" y="230" class="body-inv">forced password change.</text>
+
+  <!-- Stage 3 -->
+  <rect x="482" y="96" width="194" height="162" rx="10" class="cobalt"/>
+  <text x="498" y="122" class="body-inv">STEP 3 · RBAC &amp; SCOPE</text>
+  <text x="498" y="144" class="h2-inv">Check Permissions</text>
+  <text x="498" y="168" class="body-inv">Route Need::perm(...) &amp;</text>
+  <text x="498" y="186" class="body-inv">token scope validation.</text>
+  <text x="498" y="212" class="body-inv">Project / client membership</text>
+  <text x="498" y="230" class="body-inv">filters invisible records.</text>
+
+  <!-- Stage 4 -->
+  <rect x="710" y="96" width="176" height="162" rx="10" class="card"/>
+  <text x="726" y="122" class="step">STEP 4 · HANDLER</text>
+  <text x="726" y="144" class="h2">Area Logic &amp; DB</text>
+  <text x="726" y="168" class="body">Reads SQLite pool or</text>
+  <text x="726" y="186" class="body">runs single-writer Tx.</text>
+  <text x="726" y="212" class="body">Returns 404 when row</text>
+  <text x="726" y="230" class="body">is outside user scope.</text>
+
+  <!-- Stage 5 -->
+  <rect x="920" y="96" width="164" height="162" rx="10" class="green"/>
+  <text x="936" y="122" class="step">STEP 5 · REDACTOR</text>
+  <text x="936" y="144" class="h2">Core Price Filter</text>
+  <text x="936" y="168" class="body">Strips money keys to</text>
+  <text x="936" y="186" class="body">null if user lacks</text>
+  <text x="936" y="204" class="body">see_prices or see_costs.</text>
+  <text x="936" y="230" class="body">Preserves stored DB</text>
+  <text x="936" y="246" class="body">values on null PATCH.</text>
+
+  <!-- Rejection boxes below -->
+  <rect x="254" y="302" width="194" height="84" rx="8" class="red"/>
+  <text x="270" y="328" class="err">401 Unauthorized</text>
+  <text x="270" y="348" class="body">Missing, expired, or revoked</text>
+  <text x="270" y="366" class="body">cookie / Bearer tt_ token.</text>
+
+  <rect x="482" y="302" width="194" height="84" rx="8" class="red"/>
+  <text x="498" y="328" class="err">403 Forbidden / 404</text>
+  <text x="498" y="348" class="body">Lacks route permission, wrong</text>
+  <text x="498" y="366" class="body">module, or hidden row ID.</text>
+
+  <rect x="710" y="302" width="374" height="84" rx="8" class="card"/>
+  <text x="726" y="328" class="h2">Uniform Enforcement Across Every Export Surface</text>
+  <text x="726" y="350" class="body">Same role redaction applies identically to JSON responses, CSV</text>
+  <text x="726" y="368" class="body">downloads, Excel sheets, PDFs, MCP tools, and webhook payloads.</text>
+
+  <!-- Arrows -->
+  <line x1="220" y1="176" x2="250" y2="176" stroke="#1b4d89" stroke-width="2" marker-end="url(#arr-b)"/>
+  <line x1="448" y1="176" x2="478" y2="176" stroke="#1b4d89" stroke-width="2" marker-end="url(#arr-b)"/>
+  <line x1="676" y1="176" x2="706" y2="176" stroke="#1b4d89" stroke-width="2" marker-end="url(#arr-b)"/>
+  <line x1="886" y1="176" x2="916" y2="176" stroke="#1b4d89" stroke-width="2" marker-end="url(#arr-b)"/>
+
+  <line x1="351" y1="258" x2="351" y2="298" stroke="#a3221b" stroke-width="2" stroke-dasharray="4 3" marker-end="url(#arr-r)"/>
+  <line x1="579" y1="258" x2="579" y2="298" stroke="#a3221b" stroke-width="2" stroke-dasharray="4 3" marker-end="url(#arr-r)"/>
+</svg>

@@ -99,12 +99,12 @@ export function mock(): MockRoute[] {
     { name: "process_remind_to_log", schedule: "every 60 minutes", last_started_at: null, last_finished_at: null, ok: null, error: null },
   ];
   const system = (): SystemInfo => ({
-    version: "0.1.0", data_folder: "/data/time-will-bill", database_size_bytes: 262144, database_size_mb: 0.25,
+    version: "0.1.1", data_folder: "/data/time-will-bill", database_size_bytes: 262144, database_size_mb: 0.25,
     total_users: 3, total_projects: 4, total_entries: 120, active_timers: 1,
     health: { status: "healthy", database: "healthy", disk: "ok" },
     jobs,
   });
-  const version: VersionCheck = { update_available: false, current_version: "0.1.0", latest_version: null, release_notes: null, published_at: null, release_url: null };
+  const version: VersionCheck = { update_available: false, current_version: "0.1.1", latest_version: null, release_notes: null, published_at: null, release_url: null };
 
   return [
     ["GET", "/api/v1/settings/look", () => ok(lookReply())],
@@ -203,6 +203,6 @@ export function mock(): MockRoute[] {
       const theme = (body as { theme?: string }).theme ?? "system";
       return ok({ success: true, theme: theme === "system" || !theme ? "system" : theme });
     }],
-    ["GET", "/api/v1/info", () => ok({ app_version: "0.1.0", api_version: "v1", setup_required: false, enabled_modules: [], documentation_url: "/api/v1/openapi.json", authentication: "API Token", endpoints: {}, timezone: "Europe/Amsterdam", default_locale: "en" })],
+    ["GET", "/api/v1/info", () => ok({ app_version: "0.1.1", api_version: "v1", setup_required: false, enabled_modules: [], documentation_url: "/api/v1/openapi.json", authentication: "API Token", endpoints: {}, timezone: "Europe/Amsterdam", default_locale: "en" })],
   ];
 }

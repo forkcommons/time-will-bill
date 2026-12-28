@@ -109,6 +109,7 @@ export interface ExtensionApi {
     sendMessage(message: unknown): Promise<unknown>;
     connect(connectInfo: { name: string }): PortLike;
     openOptionsPage(): void | Promise<void>;
+    getManifest?: () => { version?: string };
   };
   tabs: {
     create(details: { url: string }): Promise<TabInfo> | void;

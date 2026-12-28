@@ -17,6 +17,7 @@ export function Bare({ title, children }: { title: string; children: ReactNode }
         </p>
         <h1>{title}</h1>
         {children}
+        <p className="bare-version muted" data-raw="">{`Time Will Bill v${__APP_VERSION__}`}</p>
       </div>
     </main>
   );

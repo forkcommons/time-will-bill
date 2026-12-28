@@ -13,20 +13,20 @@ Use the file for the computer's processor (`amd64` or `arm64`).
 Debian or Ubuntu:
 
 ```bash
-sudo apt install ./TimeWillBill-0.1.0-linux-amd64.deb
+sudo apt install ./TimeWillBill-0.1.1-linux-amd64.deb
 ```
 
 Fedora or another rpm system:
 
 ```bash
-sudo dnf install ./TimeWillBill-0.1.0-linux-amd64.rpm
+sudo dnf install ./TimeWillBill-0.1.1-linux-amd64.rpm
 ```
 
 Or unpack the `.tar.gz` and run its script:
 
 ```bash
-tar xzf TimeWillBill-0.1.0-linux-amd64.tar.gz
-cd TimeWillBill-0.1.0-linux-amd64
+tar xzf TimeWillBill-0.1.1-linux-amd64.tar.gz
+cd TimeWillBill-0.1.1-linux-amd64
 sudo ./install.sh
 ```
 
