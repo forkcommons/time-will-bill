@@ -122,7 +122,7 @@ verify_package_info() {
   grep -Fq "identifier=\"$PKG_IDENTIFIER\"" "$f" || fail "PackageInfo identifier mismatch"
   grep -Fq 'install-location="/"' "$f" || fail "PackageInfo install-location is not /"
   info_line="$(grep -m 1 -F '<pkg-info' "$f")"
-  PKG_VERSION="$(printf '%s' "$info_line" | /usr/bin/sed -n 's/.*version="\([^"]*\)".*/\1/p')"
+  PKG_VERSION="$(printf '%s' "$info_line" | /usr/bin/sed -n 's/.*[[:space:]]version="\([^"]*\)".*/\1/p')"
   [ -n "$PKG_VERSION" ] || fail "PackageInfo has no version"
 }
 
@@ -203,7 +203,8 @@ APP_DIR="$PAYLOAD_ROOT/Applications/Time Will Bill.app"
 [ -f "$APP_DIR/Contents/Info.plist" ] || fail "Info.plist missing"
 [ -f "$PAYLOAD_ROOT/Library/LaunchAgents/$PKG_IDENTIFIER.plist" ] || fail "LaunchAgent plist missing"
 [ "$(/usr/bin/plutil -extract CFBundleIdentifier raw -o - "$APP_DIR/Contents/Info.plist")" = "$PKG_IDENTIFIER" ] || fail "bundle identifier mismatch"
-[ "$(/usr/bin/plutil -extract CFBundleShortVersionString raw -o - "$APP_DIR/Contents/Info.plist")" = "$PKG_VERSION" ] || fail "bundle version mismatch"
+ACTUAL_SHORT_VERSION="$(/usr/bin/plutil -extract CFBundleShortVersionString raw -o - "$APP_DIR/Contents/Info.plist")"
+[ "$ACTUAL_SHORT_VERSION" = "$PKG_VERSION" ] || fail "bundle version mismatch: Info.plist=$ACTUAL_SHORT_VERSION PackageInfo=$PKG_VERSION"
 BUNDLE_COUNT="$(find "$PAYLOAD_ROOT" -type d -name '*.app' -print | /usr/bin/wc -l | /usr/bin/tr -d ' ')"
 [ "$BUNDLE_COUNT" = "1" ] || fail "expected exactly one app bundle in the payload, found $BUNDLE_COUNT"
 
