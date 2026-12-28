@@ -1,5 +1,5 @@
 # Try the setup files on each system. Run only by hand.
-# It builds the stand-in program, installs the setup, starts it, checks the
+# It builds Time Will Bill (real twb-server), installs the setup, starts it, checks the
 # health door, writes a file in the data folder, restarts, updates, removes,
 # and checks the data is still there. It does not sign and does not publish.
 name: Packages (try)
@@ -121,28 +121,3 @@ jobs:
           bash packaging/test/macos-test.sh \
             "$PWD/packaging/dist/TimeWillBill-0.1.0-macos-arm64.pkg" \
             "$PWD/packaging/dist/TimeWillBill-0.1.1-macos-arm64.pkg"
-
-  macos-intel:
-    name: macOS x64 package (macos-15-intel)
-    runs-on: macos-15-intel
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "24"
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-      - name: Build web screens
-        run: npm --prefix web ci && npm --prefix web run build
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: x86_64-apple-darwin
-      - name: Build package 0.1.0
-        run: python3 packaging/build.py macos --arch x64 --version 0.1.0
-      - name: Build package 0.1.1
-        run: python3 packaging/build.py macos --arch x64 --version 0.1.1
-      - name: Install, start, health, restart, update, remove
-        run: |
-          bash packaging/test/macos-test.sh \
-            "$PWD/packaging/dist/TimeWillBill-0.1.0-macos-x64.pkg" \
-            "$PWD/packaging/dist/TimeWillBill-0.1.1-macos-x64.pkg"

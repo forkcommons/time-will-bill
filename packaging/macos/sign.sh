@@ -5,8 +5,7 @@
 #   UNSIGNED_PKG=packaging/dist/TimeWillBill-0.1.0-macos-arm64.pkg \
 #     packaging/macos/sign.sh [unsigned.pkg]
 #
-# Secrets come from the environment. The names are the same as the CuePorch
-# signing job:
+# Secrets come from the environment:
 #   MACOS_CERT_APP_P12_BASE64
 #   MACOS_CERT_INSTALLER_P12_BASE64
 #   MACOS_CERT_P12_PASSWORD
@@ -47,6 +46,10 @@ case "$SIGNED_DIR" in
   "$RUNNER_TEMP"/*) ;;
   *) fail "SIGNED_DIR must be under RUNNER_TEMP" ;;
 esac
+case "$SIGNED_DIR" in
+  *..* ) fail "SIGNED_DIR must not contain .." ;;
+esac
+command -v jq >/dev/null 2>&1 || fail "jq is required"
 
 umask 077
 WORK_DIR="$(mktemp -d "$RUNNER_TEMP/twb-sign.XXXXXX")"
@@ -161,12 +164,18 @@ sign_macho_files() {
 verify_macho_files() {
   local root="$1"
   local file_path
+  local bad=0
   while IFS= read -r -d '' file_path; do
     if is_macho_runtime "$file_path"; then
-      verify_signature "$file_path"
-      TOTAL_MACHO_VERIFIED=$((TOTAL_MACHO_VERIFIED + 1))
+      if verify_signature "$file_path"; then
+        TOTAL_MACHO_VERIFIED=$((TOTAL_MACHO_VERIFIED + 1))
+      else
+        echo "BAD_SIG: $file_path" >&2
+        bad=1
+      fi
     fi
   done < <(find "$root" -type f -print0)
+  [ "$bad" -eq 0 ] || fail "pre-notarization signature check failed"
 }
 
 sign_bundles() {
@@ -241,10 +250,10 @@ fi
 verify_macho_files "$SIGNED_EXPANDED/Payload"
 verify_signature "$SIGNED_APP"
 [ "$TOTAL_MACHO_VERIFIED" -eq "$TOTAL_MACHO_SIGNED" ] || fail "signed package holds $TOTAL_MACHO_VERIFIED Mach-O files, signed $TOTAL_MACHO_SIGNED"
+printf 'Gate E OK: %s Mach-O files signed and verified\n' "$TOTAL_MACHO_VERIFIED"
 
 creds=(--key "$API_KEY_P8" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER_ID")
 submit_json=$(/usr/bin/xcrun notarytool submit "$SIGNED_PKG" "${creds[@]}" --output-format json) || fail "notarytool submit failed"
-command -v jq >/dev/null 2>&1 || fail "jq is required"
 submission_id=$(printf '%s' "$submit_json" | jq -er '.id | select(test("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"))') || fail "invalid submission id"
 printf 'Submission ID: %s\n' "$submission_id"
 wait_rc=0
@@ -273,6 +282,7 @@ set -e
 [ "$PKG_SIG_RC" -eq 0 ] || fail "pkgutil --check-signature failed"
 printf '%s' "$PKG_SIG_OUTPUT" | grep -F -- "$INSTALLER_IDENTITY" >/dev/null || fail "package signature missing the expected Installer identity"
 [ "$SPCTL_RC" -eq 0 ] || fail "spctl install assessment failed"
+printf '%s\n' "$SPCTL_OUTPUT"
 printf '%s' "$SPCTL_OUTPUT" | grep -F -- "source=Notarized Developer ID" >/dev/null || fail "spctl source is not Notarized Developer ID"
 
 FINAL_EXPANDED="$WORK_DIR/final-expanded"
@@ -281,6 +291,8 @@ TOTAL_MACHO_VERIFIED=0
 verify_macho_files "$FINAL_EXPANDED/Payload"
 verify_signature "$FINAL_EXPANDED/Payload/Applications/Time Will Bill.app"
 [ "$TOTAL_MACHO_VERIFIED" -eq "$TOTAL_MACHO_SIGNED" ] || fail "stapled package holds $TOTAL_MACHO_VERIFIED Mach-O files, signed $TOTAL_MACHO_SIGNED"
+
+( cd "$SIGNED_DIR" && /usr/bin/shasum -a 256 "$PKG_BASENAME" > SHA256SUMS.txt )
 
 printf 'SIGNED_PKG=%s\nVERSION=%s\nSIGNED_MACHO_COUNT=%s\nVERIFIED_MACHO_COUNT=%s\nSUBMISSION_ID=%s\nNOTARIZATION_STATUS=%s\n' \
   "$SIGNED_PKG" "$PKG_VERSION" "$TOTAL_MACHO_SIGNED" "$TOTAL_MACHO_VERIFIED" "$submission_id" "$status"

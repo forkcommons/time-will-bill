@@ -49,7 +49,9 @@ function Invoke-Setup([string]$Setup, [string]$Label) {
 
 function Firewall-Rule-Present {
     $output = & netsh advfirewall firewall show rule "name=$ruleName" 2>&1
-    return ($LASTEXITCODE -eq 0) -and (($output | Out-String) -match [regex]::Escape($ruleName))
+    $exit = $LASTEXITCODE
+    $global:LASTEXITCODE = 0
+    return ($exit -eq 0) -and (($output | Out-String) -match [regex]::Escape($ruleName))
 }
 
 $tempRoot = $env:RUNNER_TEMP
@@ -111,3 +113,4 @@ try {
         Remove-Item -Path $script:Base -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
+exit 0
