@@ -1,0 +1,26 @@
+# Time Will Bill
+
+> Free, open source software (GPL-3.0) for time tracking, expenses and billing on your own computer or office server. A Fork Commons project.
+
+Time Will Bill is one program with one SQLite database file. It has a live timer and timesheets, rates and expenses, invoices and quotes, user roles, backups, and import from Harvest. It is an alternative to cloud time trackers that charge for each seat.
+
+## Get it
+
+- Price: free
+- Current release: 0.1.1
+- Server: Windows x64 installer, macOS Apple silicon package, and Linux amd64 .deb, .rpm or .tar.gz
+- Desktop tray app for Windows, and browser extensions for Chrome, Edge and Firefox
+- [Download 0.1.1](https://github.com/forkcommons/time-will-bill/releases/tag/v0.1.1)
+
+## Limits
+
+- Intel Macs are not supported.
+- There is no native phone app. The web screens work in a phone browser.
+- Online payments, email and other outside services need your own accounts. Several outside connections are beta and were tested against stand-ins, not live accounts.
+- [Release status and limits](https://github.com/forkcommons/time-will-bill/blob/rebuild/docs/release-status.md)
+
+## Pages
+
+- [Overview](https://forkcommons.github.io/time-will-bill/)
+- [User manual](https://github.com/forkcommons/time-will-bill/blob/rebuild/docs/USER-MANUAL.md)
+- [Source code](https://github.com/forkcommons/time-will-bill)
