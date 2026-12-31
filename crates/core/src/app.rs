@@ -10,6 +10,7 @@ use std::time::Duration;
 use rusqlite::OptionalExtension;
 use tokio::sync::{Notify, broadcast, watch};
 
+use crate::agent_access::AgentAccessStore;
 use crate::auth::{RateLimit, random_token};
 use crate::db::{Actor, Change, Db, Reader, Shared, Tx, open_writer};
 use crate::error::{Error, Result};
@@ -43,6 +44,7 @@ struct Inner {
     has_user: AtomicBool,
     setup_code: String,
     limit: RateLimit,
+    agent_access: AgentAccessStore,
     unknown_proxies: Mutex<BTreeSet<IpAddr>>,
     mail_sink: Mutex<Option<Sink>>,
     stand_in: Mutex<Option<String>>,
@@ -168,6 +170,7 @@ impl App {
             setup_code: saved_code(&dir).unwrap_or_else(|| random_token()[..20].to_owned()),
             tasks: Mutex::default(),
             limit: RateLimit::default(),
+            agent_access: AgentAccessStore::load(&dir),
             unknown_proxies: Mutex::default(),
             mail_sink: Mutex::new(None),
             stand_in: Mutex::new(None),
@@ -256,6 +259,10 @@ impl App {
 
     pub fn data_dir(&self) -> &std::path::Path {
         &self.0.options.data_dir
+    }
+
+    pub fn agent_access(&self) -> &AgentAccessStore {
+        &self.0.agent_access
     }
 
     /// The office web address (`app_base_url`), kept where CORS can read it without a query.

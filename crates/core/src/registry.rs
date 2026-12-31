@@ -211,7 +211,7 @@ impl Need {
         self
     }
 
-    pub(crate) const fn before_setup(mut self) -> Self {
+    pub const fn before_setup(mut self) -> Self {
         self.before_setup = true;
         self
     }

@@ -1,0 +1,80 @@
+{
+  "schema_version": "1.0",
+  "product": "Time Will Bill",
+  "summary": "Self-hosted, open-source time tracking, expense management, and billing on a single SQLite file with REST API and operator-controlled MCP access.",
+  "version": "0.1.1",
+  "license": "GPL-3.0-only",
+  "homepage": "https://forkcommons.github.io/time-will-bill/",
+  "repository": "https://github.com/forkcommons/time-will-bill",
+  "agent_readiness_level": 1,
+  "unreleased_main_level": 3,
+  "platforms": [
+    {
+      "os": "windows",
+      "arch": "x86_64",
+      "install_kind": "exe",
+      "download_url": "https://github.com/forkcommons/time-will-bill/releases/download/v0.1.1/TimeWillBill-0.1.1-windows-x64-setup.exe",
+      "checksums_url": "https://github.com/forkcommons/time-will-bill/releases/download/v0.1.1/SHA256SUMS",
+      "signature_note": "Azure Authenticode-signed Windows x64 installer published on GitHub Releases.",
+      "silent_install": "TimeWillBill-0.1.1-windows-x64-setup.exe /VERYSILENT /NORESTART",
+      "headless_bootstrap": "powershell -NoProfile -Command \"& (Join-Path $env:LOCALAPPDATA 'Programs\\Time Will Bill\\twb.exe') --data (Join-Path $env:LOCALAPPDATA 'Time Will Bill\\data') --listen 127.0.0.1 --port 8088 --no-browser\""
+    },
+    {
+      "os": "macos",
+      "arch": "arm64",
+      "install_kind": "pkg",
+      "download_url": "https://github.com/forkcommons/time-will-bill/releases/download/v0.1.1/TimeWillBill-0.1.1-macos-arm64.pkg",
+      "checksums_url": "https://github.com/forkcommons/time-will-bill/releases/download/v0.1.1/SHA256SUMS",
+      "signature_note": "Apple-signed, notarized, and stapled arm64 package (Intel Macs are not supported). Installer starts the LaunchAgent on 127.0.0.1:8088.",
+      "silent_install": "sudo installer -pkg TimeWillBill-0.1.1-macos-arm64.pkg -target /",
+      "headless_bootstrap": "launchctl print gui/$(id -u)/org.forkcommons.timewillbill"
+    },
+    {
+      "os": "linux",
+      "arch": "x86_64",
+      "install_kind": "deb",
+      "download_url": "https://github.com/forkcommons/time-will-bill/releases/download/v0.1.1/TimeWillBill-0.1.1-linux-amd64.deb",
+      "checksums_url": "https://github.com/forkcommons/time-will-bill/releases/download/v0.1.1/SHA256SUMS",
+      "signature_note": "Verify SHA-256 against SHA256SUMS before installing; installs and starts hardened systemd service on 127.0.0.1:8088 (/var/lib/twb).",
+      "silent_install": "sudo dpkg -i TimeWillBill-0.1.1-linux-amd64.deb",
+      "headless_bootstrap": "sudo systemctl status twb --no-pager"
+    },
+    {
+      "os": "linux",
+      "arch": "x86_64",
+      "install_kind": "source",
+      "download_url": "https://github.com/forkcommons/time-will-bill/releases/download/v0.1.1/TimeWillBill-0.1.1-linux-amd64.tar.gz",
+      "checksums_url": "https://github.com/forkcommons/time-will-bill/releases/download/v0.1.1/SHA256SUMS",
+      "signature_note": "Verify SHA-256 against SHA256SUMS before unpacking.",
+      "silent_install": "tar -xzf TimeWillBill-0.1.1-linux-amd64.tar.gz",
+      "headless_bootstrap": "./TimeWillBill-0.1.1-linux-amd64/twb --data ./data --listen 127.0.0.1 --port 8088 --no-browser"
+    }
+  ],
+  "health_endpoints": [
+    "/api/v1/health"
+  ],
+  "doctor_command": null,
+  "public_endpoints": {
+    "robots_txt": "/robots.txt",
+    "llms_txt": "/llms.txt",
+    "openapi_public": "/api/public/openapi.json",
+    "api_base": "/api/public",
+    "mcp_public": null,
+    "mcp_agent": "/mcp"
+  },
+  "operator_controls": {
+    "public_agents_default": true,
+    "ai_training_default": false,
+    "delegated_agents_default": false,
+    "token_auth": "scoped-bearer",
+    "policy_endpoints": [
+      "/api/v1/agent-access/policy"
+    ],
+    "audit_endpoint": "/api/v1/agent-access/audit"
+  },
+  "human_only_gates": [
+    "Agent Access policy and audit administration (/api/v1/agent-access/*)",
+    "API token administration and OAuth, user, and role mutation administration",
+    "Initial office setup and SSO provider configuration"
+  ]
+}

@@ -79,17 +79,17 @@ pub fn area() -> Area {
             )
             .post(
                 "/api/v1/oauth/applications",
-                Need::signed_in().token("admin:all"),
+                Need::signed_in(),
                 oauth::api_create_application,
             )
             .post(
                 "/api/v1/oauth/applications/{id}/rotate",
-                Need::admin_or("manage_settings").token("admin:all"),
+                Need::admin_or("manage_settings"),
                 oauth::api_rotate_application,
             )
             .delete(
                 "/api/v1/oauth/applications/{id}",
-                Need::admin_or("manage_settings").token("admin:all"),
+                Need::admin_or("manage_settings"),
                 oauth::api_delete_application,
             )
             // OIDC sign-in.

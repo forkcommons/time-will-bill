@@ -64,42 +64,42 @@ pub fn area() -> Area {
             )
             .get(
                 "/api/v1/api-tokens",
-                Need::admin_or("manage_api_tokens").token("admin:all"),
+                Need::admin_or("manage_api_tokens"),
                 api::list,
             )
             .post(
                 "/api/v1/api-tokens",
-                Need::admin_or("manage_api_tokens").token("admin:all"),
+                Need::admin_or("manage_api_tokens"),
                 api::create,
             )
             .get(
                 "/api/v1/api-tokens/scopes",
-                Need::admin_or("manage_api_tokens").token("admin:all"),
+                Need::admin_or("manage_api_tokens"),
                 api::scopes,
             )
             .get(
                 "/api/v1/api-tokens/expiring",
-                Need::admin_or("manage_api_tokens").token("admin:all"),
+                Need::admin_or("manage_api_tokens"),
                 api::expiring,
             )
             .post(
                 "/api/v1/api-tokens/{id}/toggle",
-                Need::admin_or("manage_api_tokens").token("admin:all"),
+                Need::admin_or("manage_api_tokens"),
                 api::toggle,
             )
             .post(
                 "/api/v1/api-tokens/{id}/revoke",
-                Need::signed_in().token("admin:all"),
+                Need::signed_in(),
                 api::revoke,
             )
             .post(
                 "/api/v1/api-tokens/{id}/rotate",
-                Need::signed_in().token("admin:all"),
+                Need::signed_in(),
                 api::rotate,
             )
             .delete(
                 "/api/v1/api-tokens/{id}",
-                Need::admin_or("manage_api_tokens").token("admin:all"),
+                Need::admin_or("manage_api_tokens"),
                 api::delete,
             )
         })

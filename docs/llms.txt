@@ -7,10 +7,16 @@ Time Will Bill is one program with one SQLite database file. It has a live timer
 ## Get it
 
 - Price: free
-- Current release: 0.1.1
+- Current release: 0.1.1 (Agent-Ready Level 1 install manifest)
+- Unreleased `rebuild` branch: Agent-Ready Level 3 (`twb doctor --json`, `/health`, `/robots.txt`, `/llms.txt`, `/api/public/info`, `/api/public/openapi.json`, default-off `/mcp` policy + audit trail, human-only admin gate, and MCP operator UI)
+- Public agent read access (`ai-input`): on by default
+- AI model training crawlers (`ai-train`): off by default
+- Delegated MCP access (`POST /mcp`): off by default until an administrator enables it
 - Server: Windows x64 installer, macOS Apple silicon package, and Linux amd64 .deb, .rpm or .tar.gz
 - Desktop tray app for Windows, and browser extensions for Chrome, Edge and Firefox
 - [Download 0.1.1](https://github.com/forkcommons/time-will-bill/releases/tag/v0.1.1)
+- [Install manifest (v0.1.1)](https://raw.githubusercontent.com/forkcommons/time-will-bill/rebuild/install-manifest.json)
+- [Agent API guide](https://github.com/forkcommons/time-will-bill/blob/rebuild/docs/AGENT-API.md)
 
 ## Limits
 
