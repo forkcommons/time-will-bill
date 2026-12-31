@@ -528,7 +528,7 @@ fn sqlite_ro_uri_from_str(raw: &str) -> String {
     };
     let normalized = raw.replace('\\', "/");
     if let Some(rest) = normalized.strip_prefix("//?/UNC/") {
-        format!("file://{}?mode=ro&immutable=1", encode(rest))
+        format!("file:////{}?mode=ro&immutable=1", encode(rest))
     } else if let Some(rest) = normalized.strip_prefix("//?/") {
         let enc = encode(rest);
         if enc.starts_with('/') {
@@ -537,7 +537,7 @@ fn sqlite_ro_uri_from_str(raw: &str) -> String {
             format!("file:/{enc}?mode=ro&immutable=1")
         }
     } else if let Some(rest) = normalized.strip_prefix("//") {
-        format!("file://{}?mode=ro&immutable=1", encode(rest))
+        format!("file:////{}?mode=ro&immutable=1", encode(rest))
     } else {
         let enc = encode(&normalized);
         if enc.starts_with('/') {
@@ -907,11 +907,48 @@ mod tests {
         );
         assert_eq!(
             sqlite_ro_uri_from_str(r"\\server\share\dir\twb.db"),
-            "file://server/share/dir/twb.db?mode=ro&immutable=1"
+            "file:////server/share/dir/twb.db?mode=ro&immutable=1"
         );
         assert_eq!(
             sqlite_ro_uri_from_str(r"\\?\UNC\server\share\dir\twb.db"),
-            "file://server/share/dir/twb.db?mode=ro&immutable=1"
+            "file:////server/share/dir/twb.db?mode=ro&immutable=1"
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn sqlite_ro_uri_opens_real_windows_unc_database_if_reachable() {
+        let dir = std::env::temp_dir().join(format!(
+            "twb-unc-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("twb.db");
+        {
+            let conn = twb_core::rusqlite::Connection::open(&db).unwrap();
+            conn.execute_batch("CREATE TABLE t(x INT); INSERT INTO t VALUES (1);")
+                .unwrap();
+        }
+        let s = db.to_string_lossy();
+        if let Some(rest) = s.strip_prefix("C:\\").or_else(|| s.strip_prefix("c:\\")) {
+            let unc = format!(r"\\127.0.0.1\C$\{rest}");
+            if std::path::Path::new(&unc).exists() {
+                let uri = sqlite_ro_uri(std::path::Path::new(&unc));
+                let flags = twb_core::rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
+                    | twb_core::rusqlite::OpenFlags::SQLITE_OPEN_URI
+                    | twb_core::rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX;
+                let conn = twb_core::rusqlite::Connection::open_with_flags(&uri, flags)
+                    .expect("SQLite must open four-slash UNC URI");
+                let count: i64 = conn
+                    .query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get(0))
+                    .unwrap();
+                assert!(count >= 1);
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
