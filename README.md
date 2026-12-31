@@ -55,7 +55,8 @@ Third-party payment gateways, email relays, accounting exports, and external SSO
 
 ## Documentation
 
-- **[User Manual (`docs/USER-MANUAL.md`)](docs/USER-MANUAL.md)** — plain-language user guide, admin operations & recovery, and system architecture with SVG + Mermaid diagrams.
+- **[User Manual & Architecture Guide (`docs/USER-MANUAL.md`)](docs/USER-MANUAL.md)** — plain-language user guide, admin operations & recovery, and system architecture with SVG + Mermaid diagrams.
+- **[Agent API & Access Control Guide (`docs/AGENT-API.md`)](docs/AGENT-API.md)** and **[Install Manifest (`v0.1.1`)](install-manifest.json)** — Level 1 installability for `v0.1.1` plus Level 3 agent discovery, default-off MCP policy, human-only gate, `twb doctor --json`, and audit trail on unreleased `rebuild`.
 - **[Release Status (`docs/release-status.md`)](docs/release-status.md)** — verified capability matrix, privacy policy, and platform scope.
 - **[Architecture Contract (`ARCHITECTURE.md`)](ARCHITECTURE.md)** — 7-layer crate rules, single-writer table invariants, security model, and API conventions.
 - **[Money Specification (`MONEY.md`)](MONEY.md)** — fixed-point `Dec4` math, rounding, tax, and invoice formulas.

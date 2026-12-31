@@ -92,6 +92,39 @@ hook through the registry (`BillPrintHook`): print a bill with its chosen design
 design when the bill leaves draft. Without the design area (small test programs), `bills` prints
 with its own built-in layout.
 
+## Agent-Ready Standard v1.0 (unreleased `rebuild`)
+
+`crates/core/src/agent_access.rs` stores operator-controlled agent policy and bounded audit entries in `<data_dir>/agent-access.json` (atomic write, Unix `0600` at creation, fail-closed quarantine backup on corruption). Defaults match the ForkCommons Agent-Ready Standard v1.0: `public_agents_enabled=true`, `ai_training_allowed=false`, `delegated_agents_enabled=false`, `rate_limit_per_minute=60`.
+
+```mermaid
+flowchart LR
+  agent["AI Agent or Harness"]
+  subgraph publicDoors["Level 0-2 Public Discovery"]
+    health["GET /health & /api/v1/health"]
+    robots["GET /robots.txt (Content-Signal)"]
+    llms["GET /llms.txt"]
+    pubInfo["GET /api/public/info"]
+    pubOpenApi["GET /api/public/openapi.json"]
+  end
+  subgraph mcpGate["Level 3 Delegated MCP"]
+    mcp["POST /mcp (64 KiB cap, Bearer key, rate limit)"]
+    store["agent-access.json (Unix 0600, 500-entry audit)"]
+    ping["In-memory ping_count & rejected_summary"]
+  end
+  subgraph humanOnly["Human-Only Admin Gate"]
+    policy["GET/PATCH /api/v1/agent-access/policy"]
+    audit["GET /api/v1/agent-access/audit"]
+  end
+  agent --> publicDoors
+  agent --> mcp
+  mcp --> store
+  mcp --> ping
+  agent -. "Blocked (403 human_only_gate)" .-> policy
+  agent -. "Blocked (403 human_only_gate)" .-> audit
+```
+
+See [docs/AGENT-API.md](docs/AGENT-API.md) for endpoint contracts, env overrides, and `twb doctor --json`.
+
 Mileage is on line 4 and expenses on line 3 on purpose: a mileage entry or a per diem claim can
 make an expense (`create_expense`), and expenses never calls mileage. The call goes one way only,
 so there is no circle. `portal` is on line 6 and `onlinepay` on line 7 because the portal starts

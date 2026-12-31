@@ -438,3 +438,29 @@ flowchart LR
 ```
 
 *Intel macOS (`x86_64`) is excluded from release builds; native mobile apps (iOS / Android) are scheduled for v1.1.*
+
+---
+
+### 7. AI Agent Access Controls (Non-Technical, Technical & Architectural)
+
+Tagged release **`v0.1.1`** publishes verified Level 1 download metadata in `install-manifest.json`. The unreleased **`rebuild`** branch adds full **Level 3** agent controls so administrators decide exactly what AI assistants may read or run:
+
+- **Non-technical summary:** Open **AI Helper Tools (MCP)** in the admin menu. By default, live search/reading of public metadata is **on**, bulk AI model training is **off**, and **delegated MCP access for AI assistants is off** until you flip the switch on. API keys can never change these switches or turn themselves on.
+- **Technical controls:** `GET/PATCH /api/v1/agent-access/policy` and `GET /api/v1/agent-access/audit` require a signed-in human admin session (Bearer keys receive `403 human_only_gate`). Policy and the latest 500 authenticated MCP calls persist atomically in `<data_dir>/agent-access.json` (`0600` on Unix). Run `twb doctor --data ./data --json` to check the folder, database, policy file, and listen address without changing any files.
+- **Architectural boundary:**
+
+```mermaid
+flowchart TD
+    caller["AI Agent / Setup Harness"]
+    pub["Public Discovery: /health, /robots.txt, /llms.txt, /api/public/*"]
+    mcp["POST /mcp (OFF by default; 64 KiB cap; Bearer API key; rate limit)"]
+    admin["Human-Only Admin: /api/v1/agent-access/*"]
+    sidecar["agent-access.json (fail-closed, atomic, Unix 0600)"]
+    caller --> pub
+    caller --> mcp
+    mcp --> sidecar
+    caller -. "403 human_only_gate" .-> admin
+    admin --> sidecar
+```
+
+Full API details are in [docs/AGENT-API.md](AGENT-API.md).

@@ -88,6 +88,16 @@ async fn app() -> TestApp {
         Ok(())
     })
     .await;
+    // Delegated MCP access ships OFF by default; existing 61-tool tests exercise it when enabled.
+    app.app
+        .agent_access()
+        .update_policy(twb_core::agent_access::AgentAccessPolicyPatch {
+            delegated_agents_enabled: Some(true),
+            rate_limit_per_minute: Some(600),
+            ..Default::default()
+        })
+        .await
+        .expect("enable delegated MCP for test app");
     app
 }
 

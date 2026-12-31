@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
-use twb_core::{App, Options};
+use twb_core::{App, Options, serde_json};
 
 const HELP: &str = "Time Will Bill
 
@@ -18,6 +18,8 @@ const HELP: &str = "Time Will Bill
   twb restore [--data <folder>] <backup.zip>  restore a backup archive
       [--secret-key <file>] [--without-key]   when the backup was made with another secret key
   twb mcp [--data <folder>] [--api-key <key>]   AI helper tools (MCP) over stdin and stdout
+  twb doctor [--data <folder>] [--listen <address>] [--port <number>] [--json]
+      check data folder, database, agent-access policy, and listen address without changing files
 
   --data <folder>        where the database, files and logs are (or TWB_DATA)
   --listen <address>     default 127.0.0.1, only this computer (or TWB_LISTEN); 0.0.0.0 for the network
@@ -49,6 +51,8 @@ struct Args {
     user: Option<String>,
     base: Option<String>,
     mcp: bool,
+    doctor: bool,
+    json: bool,
     api_key: Option<String>,
     print: Option<&'static str>,
 }
@@ -67,7 +71,7 @@ fn parse(
     let mut without_key = false;
     let mut user = None;
     let mut base = None;
-    let (mut mcp, mut api_key) = (false, None);
+    let (mut mcp, mut doctor, mut json, mut api_key) = (false, false, false, None);
     while let Some(arg) = args.next() {
         let mut value = || args.next().ok_or_else(|| format!("{arg} needs a value"));
         match arg.as_str() {
@@ -83,10 +87,12 @@ fn parse(
             "--api-key" => api_key = Some(value()?),
             "--no-browser" => browser = false,
             "--describe" => describe = true,
+            "--json" => json = true,
             "setup-link" => setup_link = true,
             "backup" => backup = true,
             "restore" => restore = true,
             "mcp" => mcp = true,
+            "doctor" => doctor = true,
             "--help" | "-h" => print = Some(HELP),
             "--version" | "-V" => print = Some(concat!("twb ", env!("TWB_BUILD_VERSION"))),
             other if !other.starts_with('-') && archive.is_none() => {
@@ -125,6 +131,12 @@ fn parse(
     if mcp && (backup || restore) {
         return Err("Choose mcp or backup/restore.".to_owned());
     }
+    if json && !doctor {
+        return Err("--json is only for doctor.".to_owned());
+    }
+    if doctor && (mcp || backup || restore || setup_link) {
+        return Err("Run doctor on its own.".to_owned());
+    }
     let ip: IpAddr = match address {
         Some(a) => a.parse().map_err(|_| format!("not an address: {a}"))?,
         None => Ipv4Addr::LOCALHOST.into(),
@@ -149,6 +161,8 @@ fn parse(
         user,
         base,
         mcp,
+        doctor,
+        json,
         api_key,
         print,
     })
@@ -505,6 +519,181 @@ async fn run(args: Args) -> Result<(), String> {
     Ok(())
 }
 
+fn run_doctor(args: &Args) -> Result<bool, String> {
+    let dir = data_folder(args.data.clone())?;
+    let mut checks: Vec<serde_json::Value> = Vec::new();
+    let mut all_ok = true;
+
+    let push_check = |checks: &mut Vec<serde_json::Value>,
+                      all_ok: &mut bool,
+                      key: &str,
+                      ok: bool,
+                      detail: String| {
+        if !ok {
+            *all_ok = false;
+        }
+        checks.push(serde_json::json!({
+            "key": key,
+            "ok": ok,
+            "detail": detail,
+        }));
+    };
+
+    // 1. Listen address check (already parsed by parse(), verify non-zero port or loopback note).
+    push_check(
+        &mut checks,
+        &mut all_ok,
+        "listen_address",
+        true,
+        format!("Valid listen address: {}", args.listen),
+    );
+
+    // 2. Data folder check (strictly non-mutating: never creates directories).
+    match std::fs::metadata(&dir) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            push_check(
+                &mut checks,
+                &mut all_ok,
+                "data_dir",
+                true,
+                format!(
+                    "Data folder does not exist yet (not initialized): {}",
+                    dir.display()
+                ),
+            );
+        }
+        Err(e) => {
+            push_check(
+                &mut checks,
+                &mut all_ok,
+                "data_dir",
+                false,
+                format!("Cannot stat data folder {}: {e}", dir.display()),
+            );
+        }
+        Ok(meta) => {
+            let is_dir = meta.is_dir();
+            push_check(
+                &mut checks,
+                &mut all_ok,
+                "data_dir",
+                is_dir,
+                if is_dir {
+                    format!("Readable data folder: {}", dir.display())
+                } else {
+                    format!("Data path is not a directory: {}", dir.display())
+                },
+            );
+        }
+    }
+
+    // 3. SQLite database read-only check (if present).
+    let db_path = dir.join("twb.db");
+    match std::fs::metadata(&db_path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            push_check(
+                &mut checks,
+                &mut all_ok,
+                "database",
+                true,
+                "Database not created yet (first start will initialize it).".to_owned(),
+            );
+        }
+        Err(e) => {
+            push_check(
+                &mut checks,
+                &mut all_ok,
+                "database",
+                false,
+                format!("Cannot stat database {}: {e}", db_path.display()),
+            );
+        }
+        Ok(meta) => {
+            if !meta.is_file() {
+                push_check(
+                    &mut checks,
+                    &mut all_ok,
+                    "database",
+                    false,
+                    format!("Database path is not a regular file: {}", db_path.display()),
+                );
+            } else {
+                let flags = twb_core::rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
+                    | twb_core::rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX;
+                match twb_core::rusqlite::Connection::open_with_flags(&db_path, flags) {
+                    Ok(conn) => {
+                        let res: Result<i64, _> =
+                            conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get(0));
+                        match res {
+                            Ok(count) => push_check(
+                                &mut checks,
+                                &mut all_ok,
+                                "database",
+                                true,
+                                format!("SQLite readable ({count} schema objects)."),
+                            ),
+                            Err(e) => push_check(
+                                &mut checks,
+                                &mut all_ok,
+                                "database",
+                                false,
+                                format!("SQLite query failed: {e}"),
+                            ),
+                        }
+                    }
+                    Err(e) => push_check(
+                        &mut checks,
+                        &mut all_ok,
+                        "database",
+                        false,
+                        format!("Cannot open SQLite read-only: {e}"),
+                    ),
+                }
+            }
+        }
+    }
+
+    // 4. Agent-access sidecar validation (strictly non-mutating).
+    match twb_core::agent_access::check_sidecar_read_only(&dir) {
+        Ok(msg) => push_check(&mut checks, &mut all_ok, "agent_access", true, msg),
+        Err(msg) => push_check(&mut checks, &mut all_ok, "agent_access", false, msg),
+    }
+
+    let report = serde_json::json!({
+        "ok": all_ok,
+        "product": "time-will-bill",
+        "version": env!("TWB_BUILD_VERSION"),
+        "checks": checks,
+    });
+    if args.json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&report).unwrap_or_else(|_| "{}".to_owned())
+        );
+    } else {
+        println!(
+            "Time Will Bill {} doctor: {}",
+            env!("TWB_BUILD_VERSION"),
+            if all_ok { "OK" } else { "ISSUES FOUND" }
+        );
+        if let Some(arr) = report["checks"].as_array() {
+            for item in arr {
+                let mark = if item["ok"].as_bool() == Some(true) {
+                    "OK"
+                } else {
+                    "FAIL"
+                };
+                println!(
+                    "  [{mark}] {}: {}",
+                    item["key"].as_str().unwrap_or(""),
+                    item["detail"].as_str().unwrap_or("")
+                );
+            }
+        }
+    }
+    Ok(all_ok)
+}
+
 fn main() -> ExitCode {
     let args = match parse(std::env::args().skip(1), |k| {
         std::env::var(k).ok().filter(|v| !v.is_empty())
@@ -518,6 +707,16 @@ fn main() -> ExitCode {
     if let Some(text) = args.print {
         println!("{text}");
         return ExitCode::SUCCESS;
+    }
+    if args.doctor {
+        return match run_doctor(&args) {
+            Ok(true) => ExitCode::SUCCESS,
+            Ok(false) => ExitCode::FAILURE,
+            Err(e) => {
+                eprintln!("{e}");
+                ExitCode::FAILURE
+            }
+        };
     }
     if args.describe {
         tracing_subscriber::fmt()

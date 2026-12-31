@@ -1,6 +1,6 @@
 // The pretend program for this area: used by `npm run dev`, the walk and tests.
 import { ok, type MockRoute } from "../../../mock/handle.ts";
-import type { McpInfo, ToolInfo } from "./types/index.ts";
+import type { AgentAccessStatus, AgentAuditResponse, McpInfo, ToolInfo } from "./types/index.ts";
 
 const tool = (name: string, description: string, admin: boolean, write: boolean): ToolInfo => ({
   name,
@@ -86,8 +86,55 @@ const info: McpInfo = {
 };
 
 export function mock(): MockRoute[] {
+  const agentStatus: AgentAccessStatus = {
+    policy: {
+      public_agents_enabled: true,
+      ai_training_allowed: false,
+      delegated_agents_enabled: false,
+      rate_limit_per_minute: 60,
+    },
+    content_signal: "Content-Signal: ai-train=no, search=yes, ai-input=yes",
+    ping_count: 2,
+    rejected_summary: {
+      disabled: 1,
+      unauthorized: 0,
+      rate_limited: 0,
+      forbidden: 0,
+      bad_request: 0,
+      payload_too_large: 0,
+    },
+    corrupt_state_detected: false,
+    env_overrides: [],
+  };
+  const agentAudit: AgentAuditResponse = {
+    entries: [
+      {
+        timestamp: "2026-12-30T20:00:00Z",
+        token_id: "1",
+        token_name: "Demo Key",
+        method: "POST",
+        path_or_tool: "tools/call:whoami",
+        outcome: "ok",
+        status_code: 200,
+      },
+    ],
+    ping_count: 2,
+    rejected_summary: agentStatus.rejected_summary,
+  };
   return [
     ["GET", "/api/v1/mcp/info", () => ok(info)],
+    ["GET", "/api/v1/agent-access/policy", () => ok(agentStatus)],
+    [
+      "PATCH",
+      "/api/v1/agent-access/policy",
+      ({ body }) => {
+        const patch = (body ?? {}) as Partial<AgentAccessStatus["policy"]>;
+        agentStatus.policy = { ...agentStatus.policy, ...patch };
+        agentStatus.content_signal = `Content-Signal: ai-train=${agentStatus.policy.ai_training_allowed ? "yes" : "no"}, search=yes, ai-input=${agentStatus.policy.public_agents_enabled ? "yes" : "no"}`;
+        return ok(agentStatus);
+      },
+    ],
+    ["GET", "/api/v1/agent-access/audit", () => ok(agentAudit)],
     [
       "GET",
       "/api/v1/mcp/tools",

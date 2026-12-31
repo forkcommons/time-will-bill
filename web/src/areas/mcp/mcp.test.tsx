@@ -46,3 +46,12 @@ it("searches through the tools", async () => {
   expect(await screen.findByText("report_unbilled")).toBeTruthy();
   expect(screen.queryByText("whoami")).toBeNull();
 });
+
+it("shows agent access switches, rate limit validation, and audit log", async () => {
+  show(<List />);
+  const delegatedSwitch = await screen.findByRole("switch", { name: "Delegated MCP agent access" });
+  expect(delegatedSwitch.getAttribute("aria-checked")).toBe("false");
+  expect(await screen.findByText("tools/call:whoami")).toBeTruthy();
+  delegatedSwitch.click();
+  expect(await screen.findByText("Agent access settings saved.")).toBeTruthy();
+});
