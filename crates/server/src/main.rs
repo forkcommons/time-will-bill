@@ -539,13 +539,18 @@ fn run_doctor(args: &Args) -> Result<bool, String> {
         }));
     };
 
-    // 1. Listen address check (already parsed by parse(), verify non-zero port or loopback note).
+    // 1. Listen address check (verify non-zero port).
+    let port_ok = args.listen.port() > 0;
     push_check(
         &mut checks,
         &mut all_ok,
         "listen_address",
-        true,
-        format!("Valid listen address: {}", args.listen),
+        port_ok,
+        if port_ok {
+            format!("Valid listen target: {}", args.listen)
+        } else {
+            format!("Invalid listen port (0): {}", args.listen)
+        },
     );
 
     // 2. Data folder check (strictly non-mutating: never creates directories).
@@ -618,9 +623,22 @@ fn run_doctor(args: &Args) -> Result<bool, String> {
                     format!("Database path is not a regular file: {}", db_path.display()),
                 );
             } else {
+                // Use URI immutable read-only mode so doctor never creates twb.db-shm or twb.db-wal.
+                let normalized = db_path.to_string_lossy().replace('\\', "/");
+                let encoded = normalized
+                    .replace('%', "%25")
+                    .replace(' ', "%20")
+                    .replace('#', "%23")
+                    .replace('?', "%3F");
+                let uri = if encoded.starts_with('/') {
+                    format!("file:{encoded}?mode=ro&immutable=1")
+                } else {
+                    format!("file:/{encoded}?mode=ro&immutable=1")
+                };
                 let flags = twb_core::rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
+                    | twb_core::rusqlite::OpenFlags::SQLITE_OPEN_URI
                     | twb_core::rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX;
-                match twb_core::rusqlite::Connection::open_with_flags(&db_path, flags) {
+                match twb_core::rusqlite::Connection::open_with_flags(&uri, flags) {
                     Ok(conn) => {
                         let res: Result<i64, _> =
                             conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get(0));

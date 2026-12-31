@@ -55,7 +55,7 @@ pub fn area() -> Area {
             )
             .post(
                 "/api/v1/users",
-                Need::admin_or("create_users").token("admin:all"),
+                Need::admin_or("create_users"),
                 api::create_user,
             )
             .get(
@@ -85,32 +85,32 @@ pub fn area() -> Area {
             )
             .put(
                 "/api/v1/users/{id}",
-                Need::admin_or("edit_users").token("admin:all"),
+                Need::admin_or("edit_users"),
                 api::edit_user,
             )
             .delete(
                 "/api/v1/users/{id}",
-                Need::admin_or("delete_users").token("admin:all"),
+                Need::admin_or("delete_users"),
                 api::delete_user,
             )
             .post(
                 "/api/v1/users/{id}/archive",
-                Need::admin_or("edit_users").token("admin:all"),
+                Need::admin_or("edit_users"),
                 api::archive_user,
             )
             .post(
                 "/api/v1/users/{id}/restore",
-                Need::admin_or("edit_users").token("admin:all"),
+                Need::admin_or("edit_users"),
                 api::restore_user,
             )
             .post(
                 "/api/v1/users/{id}/erase",
-                Need::admin_or("delete_users").token("admin:all"),
+                Need::admin_or("delete_users"),
                 api::erase_user,
             )
             .post(
                 "/api/v1/users/{id}/invite",
-                Need::admin_or("create_users").token("admin:all"),
+                Need::admin_or("create_users"),
                 api::invite_user,
             )
             .get(
@@ -126,7 +126,7 @@ pub fn area() -> Area {
             )
             .put(
                 "/api/v1/users/{id}/roles",
-                Need::admin_or("manage_user_roles").token("admin:all"),
+                Need::admin_or("manage_user_roles"),
                 api::manage_roles_put,
             )
             // roles and permissions
@@ -137,7 +137,7 @@ pub fn area() -> Area {
             )
             .post(
                 "/api/v1/roles",
-                Need::admin_or("manage_roles").token("admin:all"),
+                Need::admin_or("manage_roles"),
                 api::create_role,
             )
             .get(
@@ -157,12 +157,12 @@ pub fn area() -> Area {
             )
             .put(
                 "/api/v1/roles/{id}",
-                Need::admin_or("manage_roles").token("admin:all"),
+                Need::admin_or("manage_roles"),
                 api::update_role,
             )
             .delete(
                 "/api/v1/roles/{id}",
-                Need::admin_or("manage_roles").token("admin:all"),
+                Need::admin_or("manage_roles"),
                 api::delete_role,
             )
             .get(

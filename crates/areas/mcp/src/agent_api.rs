@@ -22,17 +22,52 @@ fn require_human_admin(c: &Ctx) -> Result<()> {
     Ok(())
 }
 
+fn check_public_rate_limit(c: &Ctx) -> Option<Response> {
+    let key = match c.ip {
+        Some(ip) => format!("ip:{ip}"),
+        None => "ip:unknown".to_owned(),
+    };
+    match c.app.agent_access().check_rate_limit(&key) {
+        Ok(()) => None,
+        Err(retry_after) => {
+            c.app.agent_access().record_rejected("rate_limited");
+            let body = serde_json::to_vec(&json!({
+                "error": "rate_limited",
+                "message": "Too many discovery requests. Please slow down.",
+            }))
+            .unwrap_or_default();
+            let mut resp = Response::builder()
+                .status(StatusCode::TOO_MANY_REQUESTS)
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::CACHE_CONTROL, "no-store")
+                .body(twb_core::axum::body::Body::from(body))
+                .unwrap_or_else(|_| StatusCode::TOO_MANY_REQUESTS.into_response());
+            if let Ok(val) = header::HeaderValue::from_str(&retry_after.to_string()) {
+                resp.headers_mut().insert(header::RETRY_AFTER, val);
+            }
+            Some(resp)
+        }
+    }
+}
+
 /// `GET /health`: unauthenticated JSON liveness check (existing `/api/v1/health` remains intact).
-pub async fn health(_c: Ctx) -> Result<Json<serde_json::Value>> {
+pub async fn health(c: Ctx) -> Result<Response> {
+    if let Some(resp) = check_public_rate_limit(&c) {
+        return Ok(resp);
+    }
     Ok(Json(json!({
         "status": "ok",
         "product": "time-will-bill",
         "version": env!("CARGO_PKG_VERSION"),
-    })))
+    }))
+    .into_response())
 }
 
 /// `GET /robots.txt`: crawler rules with `Content-Signal` matching live operator policy.
 pub async fn robots_txt(c: Ctx) -> Result<Response> {
+    if let Some(resp) = check_public_rate_limit(&c) {
+        return Ok(resp);
+    }
     let policy = c.app.agent_access().effective_policy();
     let body = render_robots_txt(&policy);
     Ok(([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], body).into_response())
@@ -40,6 +75,9 @@ pub async fn robots_txt(c: Ctx) -> Result<Response> {
 
 /// `GET /llms.txt`: plain-Markdown summary of public endpoints, MCP, and human-only gates.
 pub async fn llms_txt(c: Ctx) -> Result<Response> {
+    if let Some(resp) = check_public_rate_limit(&c) {
+        return Ok(resp);
+    }
     let policy = c.app.agent_access().effective_policy();
     let company_name: String = c
         .read(|r| r.setting("company_name"))
@@ -54,7 +92,10 @@ pub async fn llms_txt(c: Ctx) -> Result<Response> {
 }
 
 /// `GET /api/public/info`: structured public discovery metadata.
-pub async fn public_info(c: Ctx) -> Result<Json<serde_json::Value>> {
+pub async fn public_info(c: Ctx) -> Result<Response> {
+    if let Some(resp) = check_public_rate_limit(&c) {
+        return Ok(resp);
+    }
     let policy = c.app.agent_access().effective_policy();
     if !policy.public_agents_enabled {
         return Err(Error::new(
@@ -83,11 +124,15 @@ pub async fn public_info(c: Ctx) -> Result<Json<serde_json::Value>> {
         ],
         "mcp_endpoint": "/mcp",
         "human_only_gates": HUMAN_ONLY_GATES,
-    })))
+    }))
+    .into_response())
 }
 
 /// `GET /api/public/openapi.json`: strictly allowlisted public GET routes only (zero `/api/v1/*`).
-pub async fn public_openapi(c: Ctx) -> Result<Json<serde_json::Value>> {
+pub async fn public_openapi(c: Ctx) -> Result<Response> {
+    if let Some(resp) = check_public_rate_limit(&c) {
+        return Ok(resp);
+    }
     let policy = c.app.agent_access().effective_policy();
     if !policy.public_agents_enabled {
         return Err(Error::new(
@@ -109,7 +154,8 @@ pub async fn public_openapi(c: Ctx) -> Result<Json<serde_json::Value>> {
                     "operationId": "get_health",
                     "summary": "Liveness check",
                     "responses": {
-                        "200": { "description": "Service is running." }
+                        "200": { "description": "Service is running." },
+                        "429": { "description": "Discovery rate limit exceeded." }
                     }
                 }
             },
@@ -119,7 +165,8 @@ pub async fn public_openapi(c: Ctx) -> Result<Json<serde_json::Value>> {
                     "summary": "Public agent policy and endpoint metadata",
                     "responses": {
                         "200": { "description": "Public metadata JSON." },
-                        "403": { "description": "Public agent discovery is disabled." }
+                        "403": { "description": "Public agent discovery is disabled." },
+                        "429": { "description": "Discovery rate limit exceeded." }
                     }
                 }
             },
@@ -129,12 +176,14 @@ pub async fn public_openapi(c: Ctx) -> Result<Json<serde_json::Value>> {
                     "summary": "Filtered OpenAPI schema for public GET routes",
                     "responses": {
                         "200": { "description": "OpenAPI 3.1 JSON schema." },
-                        "403": { "description": "Public agent discovery is disabled." }
+                        "403": { "description": "Public agent discovery is disabled." },
+                        "429": { "description": "Discovery rate limit exceeded." }
                     }
                 }
             }
         }
-    })))
+    }))
+    .into_response())
 }
 
 /// `GET /api/v1/agent-access/policy`: human admin session only.

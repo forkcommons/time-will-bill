@@ -925,7 +925,10 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
                 if let Some(id) = key.key_id {
                     let now = app.now();
                     let (per_minute, per_hour) = limits;
-                    app.limit().take(id, now, per_minute, per_hour)?;
+                    if let Err(e) = app.limit().take(id, now, per_minute, per_hour) {
+                        app.agent_access().record_rejected("rate_limited");
+                        return Err(e);
+                    }
                     app.write(move |tx| {
                         tx.execute(
                             "UPDATE api_tokens SET last_used_at = ?1, usage_count = usage_count + 1 WHERE id = ?2",
@@ -960,7 +963,10 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
                 let now = app.now();
                 if let Some(id) = key.key_id {
                     let (per_minute, per_hour) = limits;
-                    app.limit().take(id, now, per_minute, per_hour)?;
+                    if let Err(e) = app.limit().take(id, now, per_minute, per_hour) {
+                        app.agent_access().record_rejected("rate_limited");
+                        return Err(e);
+                    }
                     app.write(move |tx| {
                         tx.execute(
                             "UPDATE api_tokens SET last_used_at = ?1, usage_count = usage_count + 1 WHERE id = ?2",
@@ -1200,8 +1206,53 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
         shows: need.shows,
         takes: need.takes,
     };
+    let audit_method = request.method().as_str().to_owned();
+    let audit_path = request.uri().path().to_owned();
     request.extensions_mut().insert(ctx);
     let mut response = next.run(request).await;
+    if via_key && audit_path.starts_with("/api/v1/") {
+        let status_code = response.status().as_u16();
+        if status_code == 429 {
+            app.agent_access().record_rejected("rate_limited");
+        } else {
+            let token_name: String = if let Some(id) = key_id {
+                app.read(move |r| {
+                    Ok(
+                        r.query_row("SELECT name FROM api_tokens WHERE id = ?1", [id], |row| {
+                            row.get::<_, String>(0)
+                        })
+                        .unwrap_or_else(|_| "api_key".to_owned()),
+                    )
+                })
+                .await
+                .unwrap_or_else(|_| "api_key".to_owned())
+            } else {
+                "oauth_token".to_owned()
+            };
+            let clean_path: String = audit_path
+                .chars()
+                .filter(|ch| ch.is_ascii_graphic() || *ch == ' ')
+                .take(128)
+                .collect();
+            app.agent_access()
+                .record_audit(crate::agent_access::AgentAuditEntry {
+                    timestamp: app.now().to_string(),
+                    token_id: key_id
+                        .map(|id| id.to_string())
+                        .unwrap_or_else(|| "oauth".to_owned()),
+                    token_name,
+                    method: audit_method,
+                    path_or_tool: clean_path,
+                    outcome: if status_code < 400 {
+                        "ok".to_owned()
+                    } else {
+                        "error".to_owned()
+                    },
+                    status_code,
+                })
+                .await;
+        }
+    }
     if let Some((scope, id, key, hooks, _, _, _)) = idem.clone() {
         let json = response
             .headers()

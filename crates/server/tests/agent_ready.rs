@@ -2,7 +2,7 @@
 //! - Level 0/1/2 discovery (`/health`, `/robots.txt`, `/llms.txt`, `/api/public/info`, `/api/public/openapi.json`)
 //! - Level 3 `/mcp` enforcement (default-disabled 403, 401 + WWW-Authenticate, 64 KiB cap, 429 + Retry-After,
 //!   persisted audit trail with Standard fields, unattributed ping_count isolation)
-//! - Hard human-only admin gate (Bearer API key rejected with `403 human_only_gate`)
+//! - Hard human-only admin gate (Bearer API key rejected with `403 forbidden`)
 //! - Corrupt/missing-field `agent-access.json` fail-closed + quarantine backup
 //! - Typo'd env flag fail-closed parsing
 //! - Non-mutating `twb doctor --json` CLI
@@ -135,9 +135,11 @@ async fn mcp_defaults_off_enforces_human_only_gate_and_audits_when_enabled() {
         .await;
     assert_eq!(too_big.status, 413);
 
-    // 3. Hard human-only gate: Bearer API key CANNOT read or change policy or read audit.
+    // 3. Hard human-only gate: Bearer API key CANNOT read or change policy, read audit,
+    // or reach token/OAuth/user-mutation/role-mutation routes (even with admin:all).
     let key_get = agent.get("/api/v1/agent-access/policy").await;
     assert_eq!(key_get.status, 403);
+    assert_eq!(key_get.json["code"], "forbidden");
     let key_patch = agent
         .patch(
             "/api/v1/agent-access/policy",
@@ -145,8 +147,72 @@ async fn mcp_defaults_off_enforces_human_only_gate_and_audits_when_enabled() {
         )
         .await;
     assert_eq!(key_patch.status, 403);
+    assert_eq!(key_patch.json["code"], "forbidden");
     let key_audit = agent.get("/api/v1/agent-access/audit").await;
     assert_eq!(key_audit.status, 403);
+    assert_eq!(key_audit.json["code"], "forbidden");
+
+    // 3b. B1 regression: even an admin:all Bearer key cannot escalate via users/roles/tokens/oauth.
+    let me = admin.get("/api/v1/me").await;
+    let user_id = me.json["id"]
+        .as_i64()
+        .or_else(|| me.json["user"]["id"].as_i64())
+        .expect("admin user_id");
+    let all_token_reply = admin
+        .post(
+            "/api/v1/api-tokens",
+            json!({
+                "name": "Admin All Probe",
+                "user_id": user_id,
+                "scopes": ["admin:all"],
+            }),
+        )
+        .await;
+    assert!(all_token_reply.status == 200 || all_token_reply.status == 201);
+    let all_key = all_token_reply.json["token"].as_str().unwrap().to_owned();
+    let all_agent = app
+        .anonymous()
+        .with_header("authorization", format!("Bearer {all_key}"));
+    for (method, path, body) in [
+        ("GET", "/api/v1/api-tokens", json!({})),
+        (
+            "POST",
+            "/api/v1/api-tokens",
+            json!({"name": "evil", "user_id": user_id, "scopes": ["admin:all"]}),
+        ),
+        (
+            "POST",
+            "/api/v1/users",
+            json!({"username": "evil", "email": "evil@example.com", "password": "Password123!"}),
+        ),
+        (
+            "PUT",
+            &format!("/api/v1/users/{user_id}/roles") as &str,
+            json!({"role_ids": []}),
+        ),
+        ("POST", "/api/v1/roles", json!({"name": "evil"})),
+        (
+            "POST",
+            "/api/v1/oauth/applications",
+            json!({"name": "evil"}),
+        ),
+    ] {
+        let resp = match method {
+            "GET" => all_agent.get(path).await,
+            "PUT" => all_agent.put(path, body).await,
+            _ => all_agent.post(path, body).await,
+        };
+        assert_eq!(
+            resp.status, 403,
+            "{method} {path} must reject admin:all key: {}",
+            resp.json
+        );
+        assert_eq!(
+            resp.json["code"], "forbidden",
+            "{method} {path} code: {}",
+            resp.json
+        );
+    }
 
     // 4. Human admin session enables delegated MCP access with low rate limit for testing.
     let patched = admin
@@ -198,27 +264,171 @@ async fn mcp_defaults_off_enforces_human_only_gate_and_audits_when_enabled() {
     assert_eq!(limited.status, 429);
     assert!(limited.headers.get("retry-after").is_some());
 
+    // Normal allowed /api/v1/* API-key call is audited by twb-core middleware.
+    let me_key = agent.get("/api/v1/users/me").await;
+    assert_eq!(me_key.status, 200, "{}", me_key.json);
+
     // Verify audit log and counters via human admin session.
     let audit = admin.get("/api/v1/agent-access/audit").await;
     assert_eq!(audit.status, 200);
     assert_eq!(audit.json["ping_count"], 1);
     assert_eq!(audit.json["rejected_summary"]["disabled"], 1);
-    assert_eq!(audit.json["rejected_summary"]["payload_too_large"], 1);
     assert_eq!(audit.json["rejected_summary"]["unauthorized"], 1);
     assert_eq!(audit.json["rejected_summary"]["rate_limited"], 1);
 
     let entries = audit.json["entries"].as_array().expect("audit entries");
-    assert_eq!(
-        entries.len(),
-        2,
+    assert!(
+        entries.iter().any(|e| {
+            e["path_or_tool"] == "tools/call:whoami"
+                && e["token_name"] == "Agent Audit Key"
+                && e["status_code"] == 200
+                && e["method"] == "POST"
+        }),
+        "missing tools/call:whoami entry: {entries:?}"
+    );
+    assert!(
+        !entries.iter().any(|e| e["path_or_tool"] == "ping"),
         "ping must not pollute audit entries: {entries:?}"
     );
-    assert!(entries.iter().any(|e| {
-        e["path_or_tool"] == "tools/call:whoami"
-            && e["token_name"] == "Agent Audit Key"
-            && e["status_code"] == 200
-            && e["method"] == "POST"
-    }));
+    // Allowed /api/v1/* API-key calls are audited too.
+    assert!(
+        entries
+            .iter()
+            .any(|e| e["path_or_tool"] == "/api/v1/users/me" && e["status_code"] == 200),
+        "expected /api/v1/users/me key call in audit log: {entries:?}"
+    );
+
+    // 9. B2 regression: JSON-RPC batch arrays are refused with 400 (cannot bypass rate limit/audit).
+    let fresh_admin_key = app
+        .anonymous()
+        .with_header("authorization", format!("Bearer {all_key}"));
+    let batch = fresh_admin_key
+        .post(
+            "/mcp",
+            json!([
+                {"jsonrpc": "2.0", "id": 10, "method": "tools/list"},
+                {"jsonrpc": "2.0", "id": 11, "method": "tools/list"}
+            ]),
+        )
+        .await;
+    assert_eq!(batch.status, 400, "batch must be refused: {}", batch.json);
+
+    // 10. M5 regression: oversized method names are clamped to <= 128 chars in audit log.
+    let long_method = "a".repeat(10_000);
+    let long_resp = fresh_admin_key
+        .post(
+            "/mcp",
+            json!({"jsonrpc": "2.0", "id": 12, "method": long_method}),
+        )
+        .await;
+    assert_eq!(long_resp.status, 200, "{}", long_resp.json);
+    let audit2 = admin.get("/api/v1/agent-access/audit").await;
+    let entries2 = audit2.json["entries"].as_array().unwrap();
+    assert!(
+        entries2
+            .iter()
+            .all(|e| e["path_or_tool"].as_str().unwrap_or("").len() <= 128),
+        "audit path_or_tool exceeded 128 chars"
+    );
+
+    // 11. M4 regression: twb mcp stdio enforces policy, body cap, ping isolation, and audit trail.
+    let stdio_backend = twb_mcp::backend::Backend {
+        app: app.app.clone(),
+        auth: format!("Bearer {key}"),
+        caller: twb_mcp::backend::Caller {
+            user_id: Some(user_id),
+            is_admin: true,
+            scopes: vec!["read:users".to_owned()],
+        },
+        http_mode: false,
+        toolset_override: None,
+        peer: None,
+    };
+    let stdio_batch = twb_mcp::cli::handle_line(
+        &stdio_backend,
+        r#"[{"jsonrpc":"2.0","id":1,"method":"ping"}]"#,
+    )
+    .await
+    .unwrap();
+    assert!(
+        stdio_batch.contains("-32600"),
+        "stdio batch must fail: {stdio_batch}"
+    );
+    let stdio_reply = twb_mcp::cli::handle_line(
+        &stdio_backend,
+        r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#,
+    )
+    .await
+    .unwrap();
+    assert!(
+        stdio_reply.contains("tools"),
+        "stdio tools/list failed: {stdio_reply}"
+    );
+    let stdio_big_line = format!(
+        r#"{{"jsonrpc":"2.0","id":9,"method":"ping","pad":"{}"}}"#,
+        "x".repeat(70 * 1024)
+    );
+    let stdio_too_big = twb_mcp::cli::handle_line(&stdio_backend, &stdio_big_line)
+        .await
+        .unwrap();
+    assert!(
+        stdio_too_big.contains("64 KiB"),
+        "stdio >64 KiB must fail: {stdio_too_big}"
+    );
+    let audit3 = admin.get("/api/v1/agent-access/audit").await;
+    assert!(
+        audit3.json["rejected_summary"]["payload_too_large"]
+            .as_u64()
+            .unwrap_or(0)
+            >= 1,
+        "expected payload_too_large >= 1"
+    );
+    assert!(
+        audit3.json["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["method"] == "STDIO" && e["path_or_tool"] == "tools/list"),
+        "expected STDIO entry in audit log"
+    );
+    // Turning delegated agents OFF immediately blocks stdio too.
+    let _ = app
+        .app
+        .agent_access()
+        .update_policy(AgentAccessPolicyPatch {
+            delegated_agents_enabled: Some(false),
+            ..Default::default()
+        })
+        .await;
+    let stdio_off = twb_mcp::cli::handle_line(
+        &stdio_backend,
+        r#"{"jsonrpc":"2.0","id":3,"method":"tools/list"}"#,
+    )
+    .await
+    .unwrap();
+    assert!(
+        stdio_off.contains("-32001"),
+        "stdio must obey off switch: {stdio_off}"
+    );
+}
+
+#[twb_core::tokio::test]
+async fn public_discovery_routes_enforce_rate_limit() {
+    let app = full_app().await;
+    let _ = app
+        .app
+        .agent_access()
+        .update_policy(AgentAccessPolicyPatch {
+            rate_limit_per_minute: Some(2),
+            ..Default::default()
+        })
+        .await;
+    let anon = app.anonymous();
+    assert_eq!(anon.get("/health").await.status, 200);
+    assert_eq!(anon.get("/robots.txt").await.status, 200);
+    let limited = anon.get("/api/public/info").await;
+    assert_eq!(limited.status, 429);
+    assert!(limited.headers.get("retry-after").is_some());
 }
 
 #[twb_core::tokio::test]
@@ -248,9 +458,18 @@ async fn corrupt_sidecar_fails_closed_and_quarantines() {
     let quarantined: Vec<_> = std::fs::read_dir(&dir)
         .unwrap()
         .flatten()
-        .filter(|e| e.file_name().to_string_lossy().contains(".corrupt-"))
+        .filter(|e| e.file_name().to_string_lossy().contains(".corrupt."))
         .collect();
     assert_eq!(quarantined.len(), 1);
+
+    // Reloading with the same corrupt bytes must NOT create duplicate backup files.
+    let _ = AgentAccessStore::load_with_env(&dir, EnvOverrides::default());
+    let quarantined_after: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().contains(".corrupt."))
+        .collect();
+    assert_eq!(quarantined_after.len(), 1);
 
     // Missing required field fails closed too.
     std::fs::write(
@@ -302,8 +521,36 @@ fn doctor_cli_is_non_mutating_and_reports_corrupt_sidecar() {
     assert_eq!(json["product"], "time-will-bill");
     assert!(!dir.exists(), "doctor must never create data directory");
 
-    // Corrupt sidecar: must fail with exit 1.
+    // Existing SQLite database: doctor must NOT create twb.db-shm or twb.db-wal.
     std::fs::create_dir_all(&dir).unwrap();
+    let db_path = dir.join("twb.db");
+    {
+        let conn = twb_core::rusqlite::Connection::open(&db_path).unwrap();
+        conn.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE t(x INT);")
+            .unwrap();
+    }
+    let _ = std::fs::remove_file(dir.join("twb.db-shm"));
+    let _ = std::fs::remove_file(dir.join("twb.db-wal"));
+    let _ = std::fs::remove_file(dir.join(SIDECAR_FILENAME));
+    let db_doc = Command::new(env!("CARGO_BIN_EXE_twb"))
+        .args(["doctor", "--data", dir.to_str().unwrap(), "--json"])
+        .output()
+        .unwrap();
+    assert!(
+        db_doc.status.success(),
+        "doctor on existing DB failed: {}",
+        String::from_utf8_lossy(&db_doc.stdout)
+    );
+    assert!(
+        !dir.join("twb.db-shm").exists(),
+        "doctor must not create twb.db-shm"
+    );
+    assert!(
+        !dir.join("twb.db-wal").exists(),
+        "doctor must not create twb.db-wal"
+    );
+
+    // Corrupt sidecar: must fail with exit 1.
     std::fs::write(dir.join(SIDECAR_FILENAME), b"broken").unwrap();
     let bad = Command::new(env!("CARGO_BIN_EXE_twb"))
         .args(["doctor", "--data", dir.to_str().unwrap(), "--json"])

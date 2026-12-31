@@ -1,6 +1,6 @@
-# Repository Agent Rules (Remote & Desktop)
+# Time Will Bill — Repository Agent Rules
 
-Copy this file to the root of any repository as `AGENTS.md` so cloud **Remote Agents** inherit the same operating habits as Desktop.
+Default branch: **`rebuild`** (not `main`). Always pass `-j 2` on Windows `cargo` commands to avoid pagefile errors. Never edit `LICENSE` or `packaging/` without explicit instruction.
 
 ## Ambition & Quality Defaults
 

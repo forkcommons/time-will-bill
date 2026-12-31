@@ -14,6 +14,7 @@ import {
   Row,
   Stack,
   t,
+  useMe,
   type Page,
 } from "../../kit";
 import type { AgentAccessStatus, AgentAuditResponse, McpInfo, ToolInfo } from "./types/index.ts";
@@ -51,7 +52,6 @@ function PolicySwitch({
         type="button"
         role="switch"
         aria-checked={checked}
-        aria-label={label}
         disabled={disabled}
         onClick={() => onToggle(!checked)}
         style={{
@@ -73,15 +73,19 @@ function PolicySwitch({
 }
 
 export default function McpTools() {
+  const me = useMe();
+  const isAdmin = me.user.is_admin;
   const queryClient = useQueryClient();
   const info = useQuery({ queryKey: ["mcp", "info"], queryFn: () => api.get<McpInfo>(infoApi) });
   const policy = useQuery({
     queryKey: ["agent-access", "policy"],
     queryFn: () => api.get<AgentAccessStatus>(policyApi),
+    enabled: isAdmin,
   });
   const audit = useQuery({
     queryKey: ["agent-access", "audit"],
     queryFn: () => api.get<AgentAuditResponse>(auditApi),
+    enabled: isAdmin,
   });
 
   const [rateDraft, setRateDraft] = useState("60");
@@ -102,11 +106,24 @@ export default function McpTools() {
       delegated_agents_enabled?: boolean;
       rate_limit_per_minute?: number;
     }) => api.patch<AgentAccessStatus>(policyApi, patch),
-    onSuccess: (updated) => {
+    onSuccess: (updated, patch) => {
       queryClient.setQueryData(["agent-access", "policy"], updated);
       void queryClient.invalidateQueries({ queryKey: ["agent-access", "audit"] });
       setRateError(null);
-      setSaveMessage(t("Agent access settings saved."));
+      const envMap: Record<string, string> = {
+        public_agents_enabled: "TWB_PUBLIC_AGENTS_ENABLED",
+        ai_training_allowed: "TWB_AI_TRAINING_ALLOWED",
+        delegated_agents_enabled: "TWB_DELEGATED_AGENTS_ENABLED",
+        rate_limit_per_minute: "TWB_AGENT_RATE_LIMIT_PER_MINUTE",
+      };
+      const blocked = Object.keys(patch).filter((k) =>
+        updated.env_overrides.includes(envMap[k] ?? ""),
+      );
+      if (blocked.length > 0) {
+        setSaveMessage(t("Saved, but an environment variable currently overrides this setting."));
+      } else {
+        setSaveMessage(t("Agent access settings saved."));
+      }
     },
     onError: () => {
       setSaveMessage(null);
@@ -115,6 +132,11 @@ export default function McpTools() {
 
   const address = info.data ? `${window.location.origin}${info.data.endpoint}` : "";
   const effective = policy.data?.policy;
+  const overrides = policy.data?.env_overrides ?? [];
+  const publicOverridden = overrides.includes("TWB_PUBLIC_AGENTS_ENABLED");
+  const trainOverridden = overrides.includes("TWB_AI_TRAINING_ALLOWED");
+  const delegatedOverridden = overrides.includes("TWB_DELEGATED_AGENTS_ENABLED");
+  const rateOverridden = overrides.includes("TWB_AGENT_RATE_LIMIT_PER_MINUTE");
 
   const submitRate = (event: FormEvent) => {
     event.preventDefault();
@@ -138,12 +160,22 @@ export default function McpTools() {
       <ErrorBox error={info.error} />
       <ErrorBox error={policy.error} />
       <ErrorBox error={updatePolicy.error} />
-      {policy.data && effective && (
+      {!isAdmin && (
+        <Card title={t("Agent Access Controls")}>
+          <p>{t("Only a signed-in human administrator can view or change Agent Access settings and audit logs.")}</p>
+        </Card>
+      )}
+      {isAdmin && policy.data && effective && (
         <Card title={t("Agent Access Controls")}>
           <Stack>
             <p>
               {t("Only a signed-in human administrator can change these settings. API keys can never enable delegated access or raise their own limits.")}
             </p>
+            {overrides.length > 0 && (
+              <Badge tone="warn">
+                {`${t("Locked by environment variables:")} ${overrides.join(", ")}`}
+              </Badge>
+            )}
             {policy.data.corrupt_state_detected && (
               <Badge tone="bad">
                 {t("The saved agent-access file could not be read. All switches failed closed until resolved.")}
@@ -154,7 +186,7 @@ export default function McpTools() {
               label={t("Public agent discovery")}
               description={t("Allow live AI tools to read /llms.txt, /robots.txt, and /api/public/* metadata.")}
               checked={effective.public_agents_enabled}
-              disabled={updatePolicy.isPending}
+              disabled={updatePolicy.isPending || publicOverridden}
               onToggle={(next) => {
                 setSaveMessage(null);
                 updatePolicy.mutate({ public_agents_enabled: next });
@@ -165,7 +197,7 @@ export default function McpTools() {
               label={t("AI model training crawlers")}
               description={t("Set Content-Signal ai-train=yes in /robots.txt. Off by default.")}
               checked={effective.ai_training_allowed}
-              disabled={updatePolicy.isPending}
+              disabled={updatePolicy.isPending || trainOverridden}
               onToggle={(next) => {
                 setSaveMessage(null);
                 updatePolicy.mutate({ ai_training_allowed: next });
@@ -176,7 +208,7 @@ export default function McpTools() {
               label={t("Delegated MCP agent access")}
               description={t("Allow scoped Bearer API keys to call the MCP server endpoint. Off by default.")}
               checked={effective.delegated_agents_enabled}
-              disabled={updatePolicy.isPending}
+              disabled={updatePolicy.isPending || delegatedOverridden}
               onToggle={(next) => {
                 setSaveMessage(null);
                 updatePolicy.mutate({ delegated_agents_enabled: next });
@@ -192,12 +224,13 @@ export default function McpTools() {
                   min={1}
                   max={600}
                   value={rateDraft}
+                  disabled={updatePolicy.isPending || rateOverridden}
                   onChange={(e) => setRateDraft(e.target.value)}
                   aria-invalid={rateError ? true : undefined}
                   aria-describedby={rateError ? "agent-rate-limit-error" : undefined}
                   style={{ minHeight: "44px", width: "6rem", padding: "0 10px" }}
                 />
-                <Button type="submit" disabled={updatePolicy.isPending}>
+                <Button type="submit" disabled={updatePolicy.isPending || rateOverridden}>
                   {t("Save limit")}
                 </Button>
               </Row>
@@ -244,38 +277,53 @@ export default function McpTools() {
           </Stack>
         </Card>
       )}
-      <Card title={t("Recent Agent Audit Log")}>
-        <ErrorBox error={audit.error} />
-        {audit.data && audit.data.entries.length === 0 && (
-          <p>{t("No authenticated agent calls have been recorded yet.")}</p>
-        )}
-        {audit.data && audit.data.entries.length > 0 && (
-          <div style={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse" }}>
-              <thead>
-                <tr>
-                  <th style={{ textAlign: "left", padding: "6px" }}>{t("Time")}</th>
-                  <th style={{ textAlign: "left", padding: "6px" }}>{t("Key")}</th>
-                  <th style={{ textAlign: "left", padding: "6px" }}>{t("Tool or path")}</th>
-                  <th style={{ textAlign: "left", padding: "6px" }}>{t("Outcome")}</th>
-                  <th style={{ textAlign: "left", padding: "6px" }}>{t("Status")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {audit.data.entries.slice(0, 25).map((entry, idx) => (
-                  <tr key={`${entry.timestamp}-${entry.token_id}-${idx}`}>
-                    <td style={{ padding: "6px" }}><Data>{entry.timestamp}</Data></td>
-                    <td style={{ padding: "6px" }}><Data>{entry.token_name}</Data></td>
-                    <td style={{ padding: "6px" }}><Data>{entry.path_or_tool}</Data></td>
-                    <td style={{ padding: "6px" }}><Badge>{entry.outcome}</Badge></td>
-                    <td style={{ padding: "6px" }}><Data>{String(entry.status_code)}</Data></td>
+      {isAdmin && (
+        <Card title={t("Recent Agent Audit Log")}>
+          <Row between>
+            <p style={{ margin: 0 }}>
+              {audit.data && audit.data.entries.length > 25
+                ? `${t("Showing latest 25 of")} ${audit.data.entries.length}`
+                : t("Authenticated API key, HTTP MCP, and stdio MCP calls.")}
+            </p>
+            <Button
+              type="button"
+              onClick={() => void queryClient.invalidateQueries({ queryKey: ["agent-access", "audit"] })}
+            >
+              {t("Refresh")}
+            </Button>
+          </Row>
+          <ErrorBox error={audit.error} />
+          {audit.data && audit.data.entries.length === 0 && (
+            <p>{t("No authenticated agent calls have been recorded yet.")}</p>
+          )}
+          {audit.data && audit.data.entries.length > 0 && (
+            <div style={{ overflowX: "auto" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                <thead>
+                  <tr>
+                    <th style={{ textAlign: "left", padding: "6px" }}>{t("Time")}</th>
+                    <th style={{ textAlign: "left", padding: "6px" }}>{t("Key")}</th>
+                    <th style={{ textAlign: "left", padding: "6px" }}>{t("Tool or path")}</th>
+                    <th style={{ textAlign: "left", padding: "6px" }}>{t("Outcome")}</th>
+                    <th style={{ textAlign: "left", padding: "6px" }}>{t("Status")}</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Card>
+                </thead>
+                <tbody>
+                  {audit.data.entries.slice(0, 25).map((entry, idx) => (
+                    <tr key={`${entry.timestamp}-${entry.token_id}-${idx}`}>
+                      <td style={{ padding: "6px" }}><Data>{entry.timestamp}</Data></td>
+                      <td style={{ padding: "6px" }}><Data>{entry.token_name}</Data></td>
+                      <td style={{ padding: "6px" }}><Data>{entry.path_or_tool}</Data></td>
+                      <td style={{ padding: "6px" }}><Badge>{entry.outcome}</Badge></td>
+                      <td style={{ padding: "6px" }}><Data>{String(entry.status_code)}</Data></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+      )}
       <Card title={t("Tools")}>
         <DataTable<ToolInfo>
           id="mcp-tools"

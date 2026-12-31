@@ -226,23 +226,40 @@ async fn unauthorized(c: &Ctx, headers: &HeaderMap, had_token: bool) -> Response
     response
 }
 
-fn path_or_tool_for(message: &Value) -> (String, bool) {
+const MAX_AUDIT_METHOD_CHARS: usize = 128;
+
+fn sanitize_audit_label(raw: &str) -> String {
+    raw.chars()
+        .filter(|c| c.is_ascii_graphic() || *c == ' ')
+        .take(MAX_AUDIT_METHOD_CHARS)
+        .collect()
+}
+
+pub(crate) fn path_or_tool_for(message: &Value) -> (String, bool) {
     if let Some(method) = message.get("method").and_then(Value::as_str) {
         if method == "ping" {
             return ("ping".to_owned(), true);
         }
-        if method == "tools/call"
-            && let Some(name) = message
+        if method == "tools/call" {
+            let name = message
                 .get("params")
                 .and_then(|p| p.get("name"))
                 .and_then(Value::as_str)
-        {
-            return (format!("tools/call:{name}"), false);
+                .unwrap_or("");
+            if catalog::all().iter().any(|t| t.name == name) {
+                return (format!("tools/call:{name}"), false);
+            }
+            return ("tools/call:<unknown>".to_owned(), false);
         }
-        return (method.to_owned(), false);
-    }
-    if message.is_array() {
-        return ("batch".to_owned(), false);
+        let clean = sanitize_audit_label(method);
+        return (
+            if clean.is_empty() {
+                "unknown".to_owned()
+            } else {
+                clean
+            },
+            false,
+        );
     }
     ("unknown".to_owned(), false)
 }
@@ -265,16 +282,9 @@ fn rate_limited_response(retry_after: u64) -> Response {
     response
 }
 
-/// The MCP endpoint, streamable HTTP: one JSON-RPC message per POST, with the API key as Bearer.
+/// The MCP endpoint, streamable HTTP: one JSON-RPC message object per POST, with the API key as Bearer.
 pub async fn mcp_post(c: Ctx, headers: HeaderMap, body: Bytes) -> Result<Response> {
     let store = c.app.agent_access();
-    if body.len() > MAX_MCP_BODY_BYTES {
-        store.record_rejected("payload_too_large");
-        return Ok(json_response(
-            StatusCode::PAYLOAD_TOO_LARGE,
-            &json!({"error": "payload_too_large", "message": "MCP request body exceeds 64 KiB."}),
-        ));
-    }
     if !store.effective_policy().delegated_agents_enabled {
         store.record_rejected("disabled");
         return Ok(json_response(
@@ -283,6 +293,13 @@ pub async fn mcp_post(c: Ctx, headers: HeaderMap, body: Bytes) -> Result<Respons
                 "error": "delegated_agents_disabled",
                 "message": "Delegated MCP agent access is disabled by the operator."
             }),
+        ));
+    }
+    if body.len() > MAX_MCP_BODY_BYTES {
+        store.record_rejected("payload_too_large");
+        return Ok(json_response(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            &json!({"error": "payload_too_large", "message": "MCP request body exceeds 64 KiB."}),
         ));
     }
     let Some(token) = bearer(&headers) else {
@@ -348,11 +365,16 @@ pub async fn mcp_post(c: Ctx, headers: HeaderMap, body: Bytes) -> Result<Respons
             ));
         }
     };
-    if !message.is_object() && !message.is_array() {
+    if !message.is_object() {
         store.record_rejected("bad_request");
+        let msg = if message.is_array() {
+            "Batch requests are not supported; send one JSON-RPC object per POST."
+        } else {
+            "Invalid Request"
+        };
         return Ok(json_response(
             StatusCode::BAD_REQUEST,
-            &json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32600, "message": "Invalid Request"}}),
+            &json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32600, "message": msg}}),
         ));
     }
     let token_for_scopes = token.clone();

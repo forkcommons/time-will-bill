@@ -34,9 +34,9 @@ pub const ENV_DELEGATED_AGENTS: &str = "TWB_DELEGATED_AGENTS_ENABLED";
 pub const ENV_RATE_LIMIT: &str = "TWB_AGENT_RATE_LIMIT_PER_MINUTE";
 
 pub const HUMAN_ONLY_GATES: &[&str] = &[
-    "Agent Access policy administration (/api/v1/agent-access/*)",
-    "API key, user role, and SSO administration",
-    "Financial payments, email/e-invoice dispatch, and backup/restore operations",
+    "Agent Access policy and audit administration (/api/v1/agent-access/*)",
+    "API token administration and OAuth, user, and role mutation administration",
+    "Initial office setup and SSO provider configuration",
 ];
 
 fn default_true() -> bool {
@@ -49,6 +49,7 @@ fn default_rate_limit() -> u32 {
 
 /// Operator-controlled Agent Access policy.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
 pub struct AgentAccessPolicy {
     #[serde(default = "default_true")]
     pub public_agents_enabled: bool,
@@ -83,6 +84,7 @@ pub struct AgentAccessPolicyPatch {
 
 /// Persisted record of one authenticated non-`ping`, non-`429` delegated agent call.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
 pub struct AgentAuditEntry {
     pub timestamp: String,
     pub token_id: String,
@@ -168,6 +170,7 @@ pub struct EnvOverrides {
     pub ai_training_allowed: Option<bool>,
     pub delegated_agents_enabled: Option<bool>,
     pub rate_limit_per_minute: Option<u32>,
+    pub rate_limit_invalid: bool,
 }
 
 impl EnvOverrides {
@@ -185,16 +188,29 @@ impl EnvOverrides {
         let delegated = lookup(ENV_DELEGATED_AGENTS).and_then(|v| {
             (!v.trim().is_empty()).then(|| parse_bool_env(Some(&v), ENV_DELEGATED_AGENTS, false))
         });
+        let mut rate_limit_invalid = false;
         let rate = lookup(ENV_RATE_LIMIT).and_then(|v| {
-            (!v.trim().is_empty()).then(|| {
-                parse_rate_limit_env(Some(&v), ENV_RATE_LIMIT, DEFAULT_RATE_LIMIT_PER_MINUTE)
-            })
+            let trimmed = v.trim();
+            if trimmed.is_empty() {
+                return None;
+            }
+            match trimmed.parse::<u32>() {
+                Ok(n) if (1..=MAX_RATE_LIMIT_PER_MINUTE).contains(&n) => Some(n),
+                _ => {
+                    tracing::warn!(
+                        "invalid rate limit for {ENV_RATE_LIMIT}={trimmed:?} (must be 1..={MAX_RATE_LIMIT_PER_MINUTE}); clamping to <= {DEFAULT_RATE_LIMIT_PER_MINUTE}"
+                    );
+                    rate_limit_invalid = true;
+                    None
+                }
+            }
         });
         Self {
             public_agents_enabled: public,
             ai_training_allowed: train,
             delegated_agents_enabled: delegated,
             rate_limit_per_minute: rate,
+            rate_limit_invalid,
         }
     }
 
@@ -209,7 +225,7 @@ impl EnvOverrides {
         if self.delegated_agents_enabled.is_some() {
             names.push(ENV_DELEGATED_AGENTS.to_owned());
         }
-        if self.rate_limit_per_minute.is_some() {
+        if self.rate_limit_per_minute.is_some() || self.rate_limit_invalid {
             names.push(ENV_RATE_LIMIT.to_owned());
         }
         names
@@ -227,6 +243,10 @@ impl EnvOverrides {
         }
         if let Some(v) = self.rate_limit_per_minute {
             policy.rate_limit_per_minute = v;
+        } else if self.rate_limit_invalid {
+            policy.rate_limit_per_minute = policy
+                .rate_limit_per_minute
+                .min(DEFAULT_RATE_LIMIT_PER_MINUTE);
         }
         policy
     }
@@ -372,6 +392,15 @@ fn parse_sidecar(bytes: &[u8]) -> io::Result<SidecarFile> {
             "rate_limit_per_minute out of range",
         ));
     }
+    if sidecar.audit.len() > MAX_AUDIT_ENTRIES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!(
+                "audit log exceeds max {MAX_AUDIT_ENTRIES} entries (got {})",
+                sidecar.audit.len()
+            ),
+        ));
+    }
     Ok(sidecar)
 }
 
@@ -389,7 +418,11 @@ fn quarantine_corrupt(path: &Path, raw: &[u8]) -> io::Result<PathBuf> {
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or(SIDECAR_FILENAME);
-    let backup = path.with_file_name(format!("{file_name}.corrupt-{}-{hash12}", unix_ms()));
+    // Deduplicate by content hash so repeated restarts with the same corrupt file do not flood disk.
+    let backup = path.with_file_name(format!("{file_name}.corrupt.{hash12}"));
+    if backup.exists() {
+        return Ok(backup);
+    }
     let mut file = private::new_file().truncate(true).open(&backup)?;
     file.write_all(raw)?;
     file.sync_all()?;
@@ -415,19 +448,25 @@ fn atomic_write_sidecar(path: &Path, sidecar: &SidecarFile) -> io::Result<()> {
     std::fs::rename(&tmp, path).inspect_err(|_| {
         let _ = std::fs::remove_file(&tmp);
     })?;
+    #[cfg(unix)]
+    if let Some(parent) = path.parent()
+        && let Ok(dir) = std::fs::File::open(parent)
+    {
+        let _ = dir.sync_all();
+    }
     Ok(())
 }
 
 /// Non-mutating validation helper for `twb doctor --json`.
 pub fn check_sidecar_read_only(data_dir: &Path) -> std::result::Result<String, String> {
     let path = data_dir.join(SIDECAR_FILENAME);
-    match std::fs::metadata(&path) {
+    match std::fs::symlink_metadata(&path) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(
             "Not yet created (safe defaults apply: delegated MCP OFF, AI training OFF).".to_owned(),
         ),
         Err(e) => Err(format!("Cannot stat {}: {e}", path.display())),
         Ok(meta) => {
-            if !meta.is_file() {
+            if meta.file_type().is_symlink() || !meta.is_file() {
                 return Err(format!("{} is not a regular file.", path.display()));
             }
             let raw =
@@ -480,7 +519,7 @@ impl AgentAccessStore {
         let mut corrupt_detected = false;
         let mut quarantine_failed = false;
 
-        match std::fs::metadata(&path) {
+        match std::fs::symlink_metadata(&path) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => {
                 tracing::warn!("cannot stat {}: {e}; failing closed", path.display());
@@ -494,7 +533,7 @@ impl AgentAccessStore {
                 };
             }
             Ok(meta) => {
-                if !meta.is_file() {
+                if meta.file_type().is_symlink() || !meta.is_file() {
                     tracing::warn!("{} is not a regular file; failing closed", path.display());
                     corrupt_detected = true;
                     quarantine_failed = true;
@@ -640,9 +679,13 @@ impl AgentAccessStore {
             mem.windows
                 .retain(|_, q| q.back().is_some_and(|t| now.duration_since(*t) < window));
             if mem.windows.len() >= MAX_RATE_LIMIT_KEYS
-                && let Some(first_key) = mem.windows.keys().next().cloned()
+                && let Some(oldest_key) = mem
+                    .windows
+                    .iter()
+                    .min_by_key(|(_, q)| q.back().copied())
+                    .map(|(k, _)| k.clone())
             {
-                mem.windows.remove(&first_key);
+                mem.windows.remove(&oldest_key);
             }
         }
         let q = mem.windows.entry(key.to_owned()).or_default();
@@ -719,18 +762,27 @@ impl AgentAccessStore {
         Ok(self.status())
     }
 
-    /// Record an authenticated non-`ping`, non-`429` MCP call in memory and persist atomically.
+    /// Record an authenticated non-`ping`, non-`429` agent call in memory and persist atomically.
     pub async fn record_audit(&self, entry: AgentAuditEntry) {
-        let Ok(_guard) = tokio::time::timeout(LOCK_TIMEOUT, self.0.io_lock.lock()).await else {
-            tracing::warn!("agent-access audit lock timeout; dropping disk persist");
-            return;
-        };
-        let sidecar = {
+        let should_persist = {
             let mut mem = self.0.mem.lock().unwrap_or_else(|e| e.into_inner());
             mem.audit.push_front(entry);
             while mem.audit.len() > MAX_AUDIT_ENTRIES {
                 mem.audit.pop_back();
             }
+            !mem.quarantine_failed
+        };
+        if !should_persist {
+            return;
+        }
+        let Ok(_guard) = tokio::time::timeout(LOCK_TIMEOUT, self.0.io_lock.lock()).await else {
+            tracing::warn!(
+                "agent-access audit lock timeout; entry kept in memory, disk persist skipped"
+            );
+            return;
+        };
+        let sidecar = {
+            let mem = self.0.mem.lock().unwrap_or_else(|e| e.into_inner());
             if mem.quarantine_failed {
                 return;
             }

@@ -45,7 +45,8 @@ pub fn area() -> Area {
         .post(
             "/mcp",
             Need::public("AI helper tools over MCP; every call sends an API key")
-                .token("read:users"),
+                .token("read:users")
+                .body_limit(twb_core::agent_access::MAX_MCP_BODY_BYTES),
             api::mcp_post,
         )
         .get(

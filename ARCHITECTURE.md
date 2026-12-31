@@ -119,8 +119,8 @@ flowchart LR
   agent --> mcp
   mcp --> store
   mcp --> ping
-  agent -. "Blocked (403 human_only_gate)" .-> policy
-  agent -. "Blocked (403 human_only_gate)" .-> audit
+  agent -. "Blocked (403 forbidden)" .-> policy
+  agent -. "Blocked (403 forbidden)" .-> audit
 ```
 
 See [docs/AGENT-API.md](docs/AGENT-API.md) for endpoint contracts, env overrides, and `twb doctor --json`.

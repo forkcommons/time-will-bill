@@ -52,7 +52,8 @@ jobs:
         with:
           components: clippy, rustfmt
       - run: cargo fmt --check
-      - run: cargo test -p twb-mcp -p twb-server --test agent_ready
+      - run: cargo test -p twb-mcp
+      - run: cargo test -p twb-server --test agent_ready
 
   agent-ready-web:
     runs-on: ubuntu-latest

@@ -161,6 +161,7 @@ twb setup-link [--data <folder>] [--user <name>] [--base <url>]
 twb backup [--data <folder>] [--to <file>]
 twb restore [--data <folder>] <backup.zip> [--secret-key <file>] [--without-key]
 twb mcp [--data <folder>] [--api-key <key>]
+twb doctor [--data <folder>] [--json]
 ```
 
 | Flag / Environment Variable | Default | Purpose |
@@ -197,9 +198,9 @@ twb mcp [--data <folder>] [--api-key <key>]
 - **Interactive API docs:** `/api/docs/` and `/api/openapi.json` (self-contained HTML/JSON, zero CDN dependencies).
 - **Consistent JSON envelope & errors:** Standard `{"error": "...", "code": "...", "fields": {...}}` responses with HTTP `401`/`403`/`404`/`422`.
 - **Idempotent time writes:** `POST /api/v1/time-entries` honors `Idempotency-Key` to prevent duplicate timer stops across retries.
-- **MCP Server (61 tools):**
-  - HTTP transport: `POST /mcp` (`Authorization: Bearer tt_...`).
-  - Stdio transport: `twb mcp --data /var/lib/twb --api-key tt_...`.
+- **MCP Server (61 tools, OFF by default on `rebuild`):**
+  - Both HTTP (`POST /mcp`, `Authorization: Bearer tt_...`) and stdio (`twb mcp --data /var/lib/twb --api-key tt_...`) are disabled until an administrator flips **Delegated MCP agent access** on (or sets `TWB_DELEGATED_AGENTS_ENABLED=true`).
+  - JSON-RPC batch arrays are refused; send one JSON-RPC object per request so every call is individually rate-limited and audited.
   - Write operations return structured previews and require confirmation unless explicitly confirmed.
 
 ### 5. Integrations & Synthetic Testing
@@ -446,20 +447,20 @@ flowchart LR
 Tagged release **`v0.1.1`** publishes verified Level 1 download metadata in `install-manifest.json`. The unreleased **`rebuild`** branch adds full **Level 3** agent controls so administrators decide exactly what AI assistants may read or run:
 
 - **Non-technical summary:** Open **AI Helper Tools (MCP)** in the admin menu. By default, live search/reading of public metadata is **on**, bulk AI model training is **off**, and **delegated MCP access for AI assistants is off** until you flip the switch on. API keys can never change these switches or turn themselves on.
-- **Technical controls:** `GET/PATCH /api/v1/agent-access/policy` and `GET /api/v1/agent-access/audit` require a signed-in human admin session (Bearer keys receive `403 human_only_gate`). Policy and the latest 500 authenticated MCP calls persist atomically in `<data_dir>/agent-access.json` (`0600` on Unix). Run `twb doctor --data ./data --json` to check the folder, database, policy file, and listen address without changing any files.
+- **Technical controls:** `GET/PATCH /api/v1/agent-access/policy` and `GET /api/v1/agent-access/audit` (plus API token, OAuth app, user mutation, and role mutation routes) require a signed-in human session (Bearer keys receive `403 forbidden` from `twb-core` middleware, with handler-level `human_only_gate` defense-in-depth on `/api/v1/agent-access/*`). Policy and the latest 500 authenticated API-key / HTTP MCP / stdio MCP calls persist atomically in `<data_dir>/agent-access.json` (`0600` on Unix). Run `twb doctor --data ./data --json` to check the folder, database (read-only immutable open, zero `-wal`/`-shm` files created), policy file, and listen port without changing any files.
 - **Architectural boundary:**
 
 ```mermaid
 flowchart TD
     caller["AI Agent / Setup Harness"]
-    pub["Public Discovery: /health, /robots.txt, /llms.txt, /api/public/*"]
-    mcp["POST /mcp (OFF by default; 64 KiB cap; Bearer API key; rate limit)"]
-    admin["Human-Only Admin: /api/v1/agent-access/*"]
+    pub["Public Discovery: /health, /robots.txt, /llms.txt, /api/public/* (rate-limited)"]
+    mcp["POST /mcp & twb mcp stdio (OFF by default; 64 KiB cap; object-only; rate limit)"]
+    admin["Human-Only Admin: /api/v1/agent-access/*, api-tokens, oauth/apps, user/role writes"]
     sidecar["agent-access.json (fail-closed, atomic, Unix 0600)"]
     caller --> pub
     caller --> mcp
     mcp --> sidecar
-    caller -. "403 human_only_gate" .-> admin
+    caller -. "403 forbidden" .-> admin
     admin --> sidecar
 ```
 

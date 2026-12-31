@@ -1,5 +1,5 @@
-//! fix20 plan line 94: an API key with `admin:all` makes and changes a person; a key without it
-//! gets 403.
+//! Agent-Ready Standard v1.0 human-only gate: user mutations reject ALL API keys (even
+//! `admin:all`) with `403 forbidden`; read-only `GET /api/v1/users` keeps `admin:all` scoping.
 
 use twb_core::serde_json::json;
 use twb_core::testing::TestApp;
@@ -9,7 +9,7 @@ async fn app() -> TestApp {
 }
 
 #[tokio::test]
-async fn an_admin_all_key_makes_and_edits_a_person_and_another_key_gets_403() {
+async fn an_admin_all_key_cannot_mutate_users_and_read_scope_stays_restricted() {
     let app = app().await;
     let admin = app.admin().await;
     let key = app.api_key(&admin, &["admin:all"]).await;
@@ -19,16 +19,21 @@ async fn an_admin_all_key_makes_and_edits_a_person_and_another_key_gets_403() {
             json!({"username": "keymade", "password": "a-test-password", "role": "user", "full_name": "Key Made"}),
         )
         .await;
-    assert_eq!(created.status, 201, "{}", created.json);
-    let id = created.json["user"]["id"].as_i64().expect("id");
+    assert_eq!(created.status, 403, "{}", created.json);
+    assert_eq!(created.json["code"], "forbidden");
+
     let edited = key
         .put(
-            &format!("/api/v1/users/{id}"),
+            &format!("/api/v1/users/{}", admin.user_id),
             json!({"full_name": "Key Changed"}),
         )
         .await;
-    assert_eq!(edited.status, 200, "{}", edited.json);
-    assert_eq!(edited.json["user"]["full_name"], "Key Changed");
+    assert_eq!(edited.status, 403, "{}", edited.json);
+    assert_eq!(edited.json["code"], "forbidden");
+
+    // Read-only listing still works for admin:all keys.
+    let list_ok = key.get("/api/v1/users").await;
+    assert_eq!(list_ok.status, 200, "{}", list_ok.json);
 
     let other = app.api_key(&admin, &["read:users"]).await;
     let refused = other
@@ -39,7 +44,10 @@ async fn an_admin_all_key_makes_and_edits_a_person_and_another_key_gets_403() {
         .await;
     assert_eq!(refused.status, 403, "{}", refused.json);
     let refused_edit = other
-        .put(&format!("/api/v1/users/{id}"), json!({"full_name": "No"}))
+        .put(
+            &format!("/api/v1/users/{}", admin.user_id),
+            json!({"full_name": "No"}),
+        )
         .await;
     assert_eq!(refused_edit.status, 403, "{}", refused_edit.json);
     let refused_list = other.get("/api/v1/users").await;
