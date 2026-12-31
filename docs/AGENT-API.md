@@ -40,7 +40,7 @@ All five public discovery endpoints share per-IP sliding-window rate limiting (`
 - **Single message only:** JSON-RPC batch arrays are rejected (`400` / JSON-RPC `-32600`) so every tool call is individually rate-limited and audited.
 - **Auth when enabled:** Missing or invalid Bearer API key returns `401 unauthorized` with `WWW-Authenticate`.
 - **Rate limit:** Monotonic LRU-bounded sliding-window limiter (max 4096 keys) returns `429 rate_limited` with `Retry-After` (JSON-RPC `-32002` on stdio).
-- **Audit trail:** Every authenticated non-`ping`, non-`429` call on `POST /mcp`, `twb mcp` stdio (`method: "STDIO"`), and `/api/v1/*` API-key routes records `timestamp`, `token_id`, `token_name`, `method`, `path_or_tool` (tool names allowlisted against the 61-tool catalog; other labels ASCII-sanitized and capped at 128 chars), `outcome`, and `status_code` (bounded to 500 entries). JSON-RPC `ping` increments an unattributed in-memory `ping_count` so pings never evict tool audit records. Rejected probes increment bounded in-memory `rejected_summary` counters with zero disk churn.
+- **Audit trail:** Every allowed/handler-handled authenticated non-`ping`, non-`429` call on `POST /mcp`, `twb mcp` stdio (`method: "STDIO"`), and `/api/v1/*` API-key routes records `timestamp`, `token_id`, `token_name`, `method`, `path_or_tool` (tool names allowlisted against the 61-tool catalog; other labels ASCII-sanitized and capped at 128 chars), `outcome`, and `status_code` (bounded to 500 entries). Cross-process policy and audit writes synchronize via a file lock so `twb mcp` always re-reads disk policy and can never revert an operator's OFF switch. JSON-RPC `ping` increments an unattributed in-memory `ping_count` so pings never evict tool audit records. Pre-handler rejected probes (including `403 forbidden` API-key rejections) increment bounded in-memory `rejected_summary` counters with zero disk churn.
 
 ## Human-Only Admin Gates
 
@@ -51,7 +51,7 @@ The following routes require a signed-in **human administrator browser session**
 | Agent Access controls | `GET/PATCH /api/v1/agent-access/policy`, `GET /api/v1/agent-access/audit` |
 | API token administration | All `/api/v1/api-tokens*` routes |
 | OAuth application mutations | `POST /api/v1/oauth/applications`, `POST /api/v1/oauth/applications/{id}/rotate`, `DELETE /api/v1/oauth/applications/{id}` |
-| User & role mutations | `POST/PUT/DELETE /api/v1/users*` (incl. `archive`, `restore`, `erase`, `invite`, `PUT .../roles`), `POST/PUT/DELETE /api/v1/roles*` |
+| User & role mutations | `POST/PUT/DELETE /api/v1/users*` (incl. `archive`, `restore`, `erase`, `me/erase`, `invite`, `PUT .../roles`), `POST/PUT/DELETE /api/v1/roles*` (except user-scoped `POST/DELETE /api/v1/users/me/favorites/projects`, which take `write:projects`) |
 
 Delegated API keys can **never** toggle `delegated_agents_enabled`, widen their own rate limit, mint new API tokens, register OAuth apps, or create/elevate user accounts or roles. Scoped API keys may continue calling read/business `/api/v1/*` routes allowed by their granted scopes (for example `GET /api/v1/users` with `admin:all` or time/expense/invoice routes).
 

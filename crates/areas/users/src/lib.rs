@@ -43,11 +43,7 @@ pub fn area() -> Area {
                 Need::signed_in().token("read:users"),
                 api::users_me,
             )
-            .post(
-                "/api/v1/users/me/erase",
-                Need::signed_in().token("read:users"),
-                api::erase_self,
-            )
+            .post("/api/v1/users/me/erase", Need::signed_in(), api::erase_self)
             .get(
                 "/api/v1/users",
                 Need::admin_or("view_users").token("admin:all"),

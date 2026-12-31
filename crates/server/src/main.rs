@@ -519,6 +519,40 @@ async fn run(args: Args) -> Result<(), String> {
     Ok(())
 }
 
+fn sqlite_ro_uri_from_str(raw: &str) -> String {
+    let encode = |s: &str| {
+        s.replace('%', "%25")
+            .replace(' ', "%20")
+            .replace('#', "%23")
+            .replace('?', "%3F")
+    };
+    let normalized = raw.replace('\\', "/");
+    if let Some(rest) = normalized.strip_prefix("//?/UNC/") {
+        format!("file://{}?mode=ro&immutable=1", encode(rest))
+    } else if let Some(rest) = normalized.strip_prefix("//?/") {
+        let enc = encode(rest);
+        if enc.starts_with('/') {
+            format!("file:{enc}?mode=ro&immutable=1")
+        } else {
+            format!("file:/{enc}?mode=ro&immutable=1")
+        }
+    } else if let Some(rest) = normalized.strip_prefix("//") {
+        format!("file://{}?mode=ro&immutable=1", encode(rest))
+    } else {
+        let enc = encode(&normalized);
+        if enc.starts_with('/') {
+            format!("file:{enc}?mode=ro&immutable=1")
+        } else {
+            format!("file:/{enc}?mode=ro&immutable=1")
+        }
+    }
+}
+
+fn sqlite_ro_uri(path: &std::path::Path) -> String {
+    let abs = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    sqlite_ro_uri_from_str(&abs.to_string_lossy())
+}
+
 fn run_doctor(args: &Args) -> Result<bool, String> {
     let dir = data_folder(args.data.clone())?;
     let mut checks: Vec<serde_json::Value> = Vec::new();
@@ -624,17 +658,7 @@ fn run_doctor(args: &Args) -> Result<bool, String> {
                 );
             } else {
                 // Use URI immutable read-only mode so doctor never creates twb.db-shm or twb.db-wal.
-                let normalized = db_path.to_string_lossy().replace('\\', "/");
-                let encoded = normalized
-                    .replace('%', "%25")
-                    .replace(' ', "%20")
-                    .replace('#', "%23")
-                    .replace('?', "%3F");
-                let uri = if encoded.starts_with('/') {
-                    format!("file:{encoded}?mode=ro&immutable=1")
-                } else {
-                    format!("file:/{encoded}?mode=ro&immutable=1")
-                };
+                let uri = sqlite_ro_uri(&db_path);
                 let flags = twb_core::rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
                     | twb_core::rusqlite::OpenFlags::SQLITE_OPEN_URI
                     | twb_core::rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX;
@@ -865,5 +889,29 @@ mod tests {
         assert!(args(&["--port", "x"]).is_err());
         assert!(args(&["--port"]).is_err());
         assert!(args(&["--what"]).is_err());
+    }
+
+    #[test]
+    fn sqlite_ro_uri_handles_posix_drive_unc_and_verbatim_paths() {
+        assert_eq!(
+            sqlite_ro_uri_from_str("/tmp/data/twb.db"),
+            "file:/tmp/data/twb.db?mode=ro&immutable=1"
+        );
+        assert_eq!(
+            sqlite_ro_uri_from_str(r"C:\Users\My Name\data\twb.db"),
+            "file:/C:/Users/My%20Name/data/twb.db?mode=ro&immutable=1"
+        );
+        assert_eq!(
+            sqlite_ro_uri_from_str(r"\\?\C:\data\twb.db"),
+            "file:/C:/data/twb.db?mode=ro&immutable=1"
+        );
+        assert_eq!(
+            sqlite_ro_uri_from_str(r"\\server\share\dir\twb.db"),
+            "file://server/share/dir/twb.db?mode=ro&immutable=1"
+        );
+        assert_eq!(
+            sqlite_ro_uri_from_str(r"\\?\UNC\server\share\dir\twb.db"),
+            "file://server/share/dir/twb.db?mode=ro&immutable=1"
+        );
     }
 }

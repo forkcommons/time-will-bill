@@ -906,6 +906,7 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
             Who::Key(key) if key.client_id.is_some() => {
                 if !public && need.client {
                     if !need.takes_keys() {
+                        app.agent_access().record_rejected("forbidden");
                         return Err(Error::new(
                             StatusCode::FORBIDDEN,
                             "forbidden",
@@ -913,6 +914,7 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
                         ));
                     }
                     if !need.accepts_scope(&key.scopes) {
+                        app.agent_access().record_rejected("forbidden");
                         let wanted = need.scopes().join(", ");
                         return Err(Error::new(
                             StatusCode::FORBIDDEN,
@@ -946,6 +948,7 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
             }
             Who::Key(key) => {
                 if !need.takes_keys() {
+                    app.agent_access().record_rejected("forbidden");
                     return Err(Error::new(
                         StatusCode::FORBIDDEN,
                         "forbidden",
@@ -953,6 +956,7 @@ async fn pass(door: &Door, mut request: axum::extract::Request, next: Next) -> R
                     ));
                 }
                 if !need.accepts_scope(&key.scopes) {
+                    app.agent_access().record_rejected("forbidden");
                     let wanted = need.scopes().join(", ");
                     return Err(Error::new(
                         StatusCode::FORBIDDEN,

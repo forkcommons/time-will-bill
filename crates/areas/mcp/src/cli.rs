@@ -23,6 +23,7 @@ pub async fn handle_line(backend: &Backend, line: &str) -> Option<String> {
         return None;
     }
     let store = backend.app.agent_access();
+    store.refresh_from_disk();
     if !store.effective_policy().delegated_agents_enabled {
         store.record_rejected("disabled");
         return Some(
@@ -175,6 +176,7 @@ pub async fn run(
         trusted_proxies: Vec::new(),
     };
     let app = App::open(options, areas).await.map_err(|e| e.message)?;
+    app.agent_access().refresh_from_disk();
     if !app
         .agent_access()
         .effective_policy()

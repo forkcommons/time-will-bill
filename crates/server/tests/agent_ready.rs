@@ -191,6 +191,7 @@ async fn mcp_defaults_off_enforces_human_only_gate_and_audits_when_enabled() {
             json!({"role_ids": []}),
         ),
         ("POST", "/api/v1/roles", json!({"name": "evil"})),
+        ("POST", "/api/v1/users/me/erase", json!({})),
         (
             "POST",
             "/api/v1/oauth/applications",
@@ -213,6 +214,10 @@ async fn mcp_defaults_off_enforces_human_only_gate_and_audits_when_enabled() {
             resp.json
         );
     }
+    // N3 regression: a read:users API key cannot erase its own user either.
+    let erase_read = agent.post("/api/v1/users/me/erase", json!({})).await;
+    assert_eq!(erase_read.status, 403, "{}", erase_read.json);
+    assert_eq!(erase_read.json["code"], "forbidden", "{}", erase_read.json);
 
     // 4. Human admin session enables delegated MCP access with low rate limit for testing.
     let patched = admin
@@ -275,6 +280,13 @@ async fn mcp_defaults_off_enforces_human_only_gate_and_audits_when_enabled() {
     assert_eq!(audit.json["rejected_summary"]["disabled"], 1);
     assert_eq!(audit.json["rejected_summary"]["unauthorized"], 1);
     assert_eq!(audit.json["rejected_summary"]["rate_limited"], 1);
+    assert!(
+        audit.json["rejected_summary"]["forbidden"]
+            .as_u64()
+            .unwrap_or(0)
+            >= 1,
+        "expected pre-handler 403s to increment rejected_summary.forbidden"
+    );
 
     let entries = audit.json["entries"].as_array().expect("audit entries");
     assert!(
@@ -550,6 +562,24 @@ fn doctor_cli_is_non_mutating_and_reports_corrupt_sidecar() {
         "doctor must not create twb.db-wal"
     );
 
+    // N2 regression: relative --data ./data path must resolve cleanly and pass doctor.
+    let parent = dir.parent().unwrap();
+    let rel_name = dir.file_name().unwrap().to_str().unwrap();
+    let rel_arg = format!("./{rel_name}");
+    let rel_doc = Command::new(env!("CARGO_BIN_EXE_twb"))
+        .current_dir(parent)
+        .args(["doctor", "--data", &rel_arg, "--json"])
+        .output()
+        .unwrap();
+    assert!(
+        rel_doc.status.success(),
+        "doctor with relative path failed: {} {}",
+        String::from_utf8_lossy(&rel_doc.stdout),
+        String::from_utf8_lossy(&rel_doc.stderr)
+    );
+    let rel_json: Value = serde_json::from_slice(&rel_doc.stdout).unwrap();
+    assert_eq!(rel_json["ok"], true);
+
     // Corrupt sidecar: must fail with exit 1.
     std::fs::write(dir.join(SIDECAR_FILENAME), b"broken").unwrap();
     let bad = Command::new(env!("CARGO_BIN_EXE_twb"))
@@ -595,4 +625,77 @@ async fn windows_socket_50_loop_smoke() {
         assert_eq!(body["status"], "ok");
     }
     server.abort();
+}
+
+#[twb_core::tokio::test]
+async fn cross_process_two_stores_off_switch_wins() {
+    let dir = std::env::temp_dir().join(format!(
+        "twb-agent-n1-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+
+    // Simulate two independent processes (server + twb mcp) pointing at the same data folder.
+    let server_store = AgentAccessStore::load_with_env(&dir, EnvOverrides::default());
+    let stdio_store = AgentAccessStore::load_with_env(&dir, EnvOverrides::default());
+
+    server_store
+        .update_policy(AgentAccessPolicyPatch {
+            delegated_agents_enabled: Some(true),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    stdio_store.refresh_from_disk();
+    assert!(stdio_store.effective_policy().delegated_agents_enabled);
+
+    // Server turns delegated access OFF while stdio_store still holds stale `true` in memory.
+    server_store
+        .update_policy(AgentAccessPolicyPatch {
+            delegated_agents_enabled: Some(false),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert!(
+        stdio_store.effective_policy().delegated_agents_enabled,
+        "precondition: stale in-memory cache was true before disk refresh/audit"
+    );
+
+    // Stale stdio_store records an audit entry: must NOT flip disk policy back to true!
+    stdio_store
+        .record_audit(twb_core::agent_access::AgentAuditEntry {
+            timestamp: "2026-12-31T00:00:00Z".to_owned(),
+            token_id: "stdio".to_owned(),
+            token_name: "stdio".to_owned(),
+            method: "STDIO".to_owned(),
+            path_or_tool: "tools/call:whoami".to_owned(),
+            outcome: "ok".to_owned(),
+            status_code: 200,
+        })
+        .await;
+
+    let raw: Value =
+        serde_json::from_slice(&std::fs::read(dir.join(SIDECAR_FILENAME)).unwrap()).unwrap();
+    assert_eq!(
+        raw["policy"]["delegated_agents_enabled"], false,
+        "stale stdio store must NEVER revert operator OFF switch on disk: {raw}"
+    );
+    assert!(!stdio_store.effective_policy().delegated_agents_enabled);
+    assert_eq!(raw["audit"].as_array().unwrap().len(), 1);
+
+    // Fresh server refresh sees the audit entry written by stdio_store and stays OFF.
+    server_store.refresh_from_disk();
+    assert!(!server_store.effective_policy().delegated_agents_enabled);
+    assert_eq!(server_store.audit_snapshot().entries.len(), 1);
+
+    // Subsequent refresh_from_disk obeys OFF immediately.
+    stdio_store.refresh_from_disk();
+    assert!(!stdio_store.effective_policy().delegated_agents_enabled);
+
+    let _ = std::fs::remove_dir_all(&dir);
 }

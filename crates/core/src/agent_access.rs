@@ -501,6 +501,66 @@ struct Inner {
     io_lock: tokio::sync::Mutex<()>,
 }
 
+const LOCK_FILENAME: &str = "agent-access.json.lock";
+
+enum DiskSidecar {
+    Missing,
+    Valid(SidecarFile),
+    Corrupt(String),
+}
+
+fn read_disk_sidecar(path: &Path) -> DiskSidecar {
+    match std::fs::symlink_metadata(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => DiskSidecar::Missing,
+        Err(e) => DiskSidecar::Corrupt(format!("cannot stat {}: {e}", path.display())),
+        Ok(meta) => {
+            if meta.file_type().is_symlink() || !meta.is_file() {
+                return DiskSidecar::Corrupt(format!("{} is not a regular file", path.display()));
+            }
+            match std::fs::read(path) {
+                Err(e) => DiskSidecar::Corrupt(format!("cannot read {}: {e}", path.display())),
+                Ok(raw) => match parse_sidecar(&raw) {
+                    Ok(sidecar) => DiskSidecar::Valid(sidecar),
+                    Err(e) => DiskSidecar::Corrupt(format!("corrupt {}: {e}", path.display())),
+                },
+            }
+        }
+    }
+}
+
+fn closed_policy() -> AgentAccessPolicy {
+    AgentAccessPolicy {
+        public_agents_enabled: false,
+        ai_training_allowed: false,
+        delegated_agents_enabled: false,
+        rate_limit_per_minute: DEFAULT_RATE_LIMIT_PER_MINUTE,
+    }
+}
+
+fn acquire_file_lock(sidecar_path: &Path) -> io::Result<std::fs::File> {
+    let lock_path = sidecar_path.with_file_name(LOCK_FILENAME);
+    let file = private::new_file()
+        .read(true)
+        .truncate(false)
+        .open(&lock_path)?;
+    let deadline = MonoInstant::now() + LOCK_TIMEOUT;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(std::fs::TryLockError::WouldBlock) if MonoInstant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(std::fs::TryLockError::WouldBlock) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "agent-access cross-process lock timed out",
+                ));
+            }
+            Err(std::fs::TryLockError::Error(e)) => return Err(e),
+        }
+    }
+}
+
 /// Thread-safe, fail-closed agent-access store attached to [`crate::App`].
 #[derive(Clone)]
 pub struct AgentAccessStore(Arc<Inner>);
@@ -613,6 +673,27 @@ impl AgentAccessStore {
         }))
     }
 
+    /// Re-read policy and audit state from `<data_dir>/agent-access.json` so a separate process
+    /// (such as `twb mcp` over stdio) immediately obeys operator toggles made in the server.
+    /// Missing files leave in-memory defaults intact; corrupt/symlinked files fail closed.
+    pub fn refresh_from_disk(&self) {
+        match read_disk_sidecar(&self.0.path) {
+            DiskSidecar::Missing => {}
+            DiskSidecar::Valid(sidecar) => {
+                let mut mem = self.0.mem.lock().unwrap_or_else(|e| e.into_inner());
+                mem.policy = sidecar.policy;
+                mem.audit = sidecar.audit.into_iter().take(MAX_AUDIT_ENTRIES).collect();
+                mem.corrupt_detected = false;
+            }
+            DiskSidecar::Corrupt(reason) => {
+                tracing::warn!("{reason}; failing closed");
+                let mut mem = self.0.mem.lock().unwrap_or_else(|e| e.into_inner());
+                mem.policy = closed_policy();
+                mem.corrupt_detected = true;
+            }
+        }
+    }
+
     pub fn effective_policy(&self) -> AgentAccessPolicy {
         let mem = self.0.mem.lock().unwrap_or_else(|e| e.into_inner());
         self.0.env.apply(mem.policy.clone())
@@ -706,7 +787,9 @@ impl AgentAccessStore {
         Ok(())
     }
 
-    /// Persist a policy patch atomically. Refuses overwrite if corrupt backup failed or lock timed out.
+    /// Persist a policy patch atomically under a cross-process file lock, merging any audit
+    /// entries written by another process (`twb mcp`). Refuses overwrite if corrupt backup failed
+    /// or lock timed out.
     pub async fn update_policy(
         &self,
         patch: AgentAccessPolicyPatch,
@@ -721,7 +804,7 @@ impl AgentAccessStore {
         let _guard = tokio::time::timeout(LOCK_TIMEOUT, self.0.io_lock.lock())
             .await
             .map_err(|_| "Agent access store lock timed out.".to_owned())?;
-        let sidecar = {
+        let (fallback_policy, fallback_audit) = {
             let mem = self.0.mem.lock().unwrap_or_else(|e| e.into_inner());
             if mem.quarantine_failed {
                 return Err(
@@ -729,7 +812,19 @@ impl AgentAccessStore {
                         .to_owned(),
                 );
             }
-            let mut next = mem.policy.clone();
+            (
+                mem.policy.clone(),
+                mem.audit.iter().cloned().collect::<Vec<_>>(),
+            )
+        };
+        let path = self.0.path.clone();
+        let sidecar = tokio::task::spawn_blocking(move || -> io::Result<SidecarFile> {
+            let _file_lock = acquire_file_lock(&path)?;
+            let (base_policy, base_audit) = match read_disk_sidecar(&path) {
+                DiskSidecar::Valid(disk) => (disk.policy, disk.audit),
+                DiskSidecar::Missing | DiskSidecar::Corrupt(_) => (fallback_policy, fallback_audit),
+            };
+            let mut next = base_policy;
             if let Some(v) = patch.public_agents_enabled {
                 next.public_agents_enabled = v;
             }
@@ -742,60 +837,126 @@ impl AgentAccessStore {
             if let Some(v) = patch.rate_limit_per_minute {
                 next.rate_limit_per_minute = v;
             }
-            SidecarFile {
+            let sidecar = SidecarFile {
                 schema_version: 1,
                 policy: next,
-                audit: mem.audit.iter().cloned().collect(),
-            }
-        };
-        let path = self.0.path.clone();
-        let to_write = sidecar.clone();
-        tokio::task::spawn_blocking(move || atomic_write_sidecar(&path, &to_write))
-            .await
-            .map_err(|e| format!("Failed to persist agent-access policy: {e}"))?
-            .map_err(|e| format!("Failed to persist agent-access policy: {e}"))?;
+                audit: base_audit.into_iter().take(MAX_AUDIT_ENTRIES).collect(),
+            };
+            atomic_write_sidecar(&path, &sidecar)?;
+            Ok(sidecar)
+        })
+        .await
+        .map_err(|e| format!("Failed to persist agent-access policy: {e}"))?
+        .map_err(|e| format!("Failed to persist agent-access policy: {e}"))?;
         {
             let mut mem = self.0.mem.lock().unwrap_or_else(|e| e.into_inner());
             mem.policy = sidecar.policy;
+            mem.audit = sidecar.audit.into_iter().collect();
             mem.corrupt_detected = false;
         }
         Ok(self.status())
     }
 
-    /// Record an authenticated non-`ping`, non-`429` agent call in memory and persist atomically.
+    /// Record an authenticated non-`ping`, non-`429` agent call in memory and persist atomically
+    /// under a cross-process file lock. Always re-reads policy from disk before writing so a
+    /// stale process (such as `twb mcp`) can never overwrite an operator's OFF switch.
     pub async fn record_audit(&self, entry: AgentAuditEntry) {
         let should_persist = {
+            let mem = self.0.mem.lock().unwrap_or_else(|e| e.into_inner());
+            !mem.quarantine_failed
+        };
+        if !should_persist {
             let mut mem = self.0.mem.lock().unwrap_or_else(|e| e.into_inner());
             mem.audit.push_front(entry);
             while mem.audit.len() > MAX_AUDIT_ENTRIES {
                 mem.audit.pop_back();
             }
-            !mem.quarantine_failed
-        };
-        if !should_persist {
             return;
         }
         let Ok(_guard) = tokio::time::timeout(LOCK_TIMEOUT, self.0.io_lock.lock()).await else {
             tracing::warn!(
                 "agent-access audit lock timeout; entry kept in memory, disk persist skipped"
             );
+            let mut mem = self.0.mem.lock().unwrap_or_else(|e| e.into_inner());
+            mem.audit.push_front(entry);
+            while mem.audit.len() > MAX_AUDIT_ENTRIES {
+                mem.audit.pop_back();
+            }
             return;
         };
-        let sidecar = {
+        let (fallback_policy, fallback_audit) = {
             let mem = self.0.mem.lock().unwrap_or_else(|e| e.into_inner());
             if mem.quarantine_failed {
+                drop(mem);
+                let mut mem = self.0.mem.lock().unwrap_or_else(|e| e.into_inner());
+                mem.audit.push_front(entry);
+                while mem.audit.len() > MAX_AUDIT_ENTRIES {
+                    mem.audit.pop_back();
+                }
                 return;
             }
-            SidecarFile {
-                schema_version: 1,
-                policy: mem.policy.clone(),
-                audit: mem.audit.iter().cloned().collect(),
-            }
+            (
+                mem.policy.clone(),
+                mem.audit.iter().cloned().collect::<Vec<_>>(),
+            )
         };
         let path = self.0.path.clone();
-        let res = tokio::task::spawn_blocking(move || atomic_write_sidecar(&path, &sidecar)).await;
-        if let Ok(Err(e)) = res {
-            tracing::warn!("failed to persist agent-access audit log: {e}");
+        let entry_for_disk = entry.clone();
+        enum AuditDiskResult {
+            Written(SidecarFile),
+            Corrupt(String),
+        }
+        let res = tokio::task::spawn_blocking(move || -> io::Result<AuditDiskResult> {
+            let _file_lock = acquire_file_lock(&path)?;
+            let (policy, mut audit) = match read_disk_sidecar(&path) {
+                DiskSidecar::Valid(disk) => (disk.policy, disk.audit),
+                DiskSidecar::Missing => (fallback_policy, fallback_audit),
+                DiskSidecar::Corrupt(reason) => return Ok(AuditDiskResult::Corrupt(reason)),
+            };
+            audit.insert(0, entry_for_disk);
+            audit.truncate(MAX_AUDIT_ENTRIES);
+            let sidecar = SidecarFile {
+                schema_version: 1,
+                policy,
+                audit,
+            };
+            atomic_write_sidecar(&path, &sidecar)?;
+            Ok(AuditDiskResult::Written(sidecar))
+        })
+        .await;
+        match res {
+            Ok(Ok(AuditDiskResult::Written(sidecar))) => {
+                let mut mem = self.0.mem.lock().unwrap_or_else(|e| e.into_inner());
+                mem.policy = sidecar.policy;
+                mem.audit = sidecar.audit.into_iter().collect();
+                mem.corrupt_detected = false;
+            }
+            Ok(Ok(AuditDiskResult::Corrupt(reason))) => {
+                tracing::warn!("{reason}; failing closed and skipping audit overwrite");
+                let mut mem = self.0.mem.lock().unwrap_or_else(|e| e.into_inner());
+                mem.policy = closed_policy();
+                mem.corrupt_detected = true;
+                mem.audit.push_front(entry);
+                while mem.audit.len() > MAX_AUDIT_ENTRIES {
+                    mem.audit.pop_back();
+                }
+            }
+            Ok(Err(e)) => {
+                tracing::warn!("failed to persist agent-access audit log: {e}");
+                let mut mem = self.0.mem.lock().unwrap_or_else(|e| e.into_inner());
+                mem.audit.push_front(entry);
+                while mem.audit.len() > MAX_AUDIT_ENTRIES {
+                    mem.audit.pop_back();
+                }
+            }
+            Err(e) => {
+                tracing::warn!("failed to persist agent-access audit log task: {e}");
+                let mut mem = self.0.mem.lock().unwrap_or_else(|e| e.into_inner());
+                mem.audit.push_front(entry);
+                while mem.audit.len() > MAX_AUDIT_ENTRIES {
+                    mem.audit.pop_back();
+                }
+            }
         }
     }
 }
